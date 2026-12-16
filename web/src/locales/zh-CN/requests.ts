@@ -140,6 +140,7 @@ export default {
     gw_rpm_exceeded: '网关RPM限流',
     gw_concurrent_exceeded: '网关并发限流',
     gw_tpm_exceeded: '网关TPM限流',
+    gw_limiter_unavailable: '限流后端不可用',
     gw_key_throttled: '密钥节流',
     gw_budget_exhausted: '预算耗尽',
     gw_no_candidate: '无可用路由',

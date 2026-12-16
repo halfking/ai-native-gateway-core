@@ -131,6 +131,7 @@ export default {
     gw_rpm_exceeded: 'Limite RPM passerelle',
     gw_concurrent_exceeded: 'Limite de concurrence passerelle',
     gw_tpm_exceeded: 'Limite TPM passerelle',
+    gw_limiter_unavailable: 'Socle du limiteur indisponible',
     gw_key_throttled: 'Clé limitée',
     gw_budget_exhausted: 'Budget épuisé',
     gw_no_candidate: 'Aucune route candidate',

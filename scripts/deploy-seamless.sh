@@ -1274,6 +1274,36 @@ do_deploy() {
   # 2–3. 前端 + 后端串行构建（降低 2GB 主机峰值内存）
   log "[2/9] 前端 + 后端串行构建"
   local tmpbin="/tmp/__seamless_${TARGET}_binary"
+  # ── 2026-12-16 P0-2：构建 build tags ────────────────────────────────
+  # ★ 为什么需要：附件存储的 S3/MinIO 与 OSS 后端是 **build-tag gated**
+  #   （domains/attachments/storage_backend_s3.go 的 `//go:build storage_s3`、
+  #   storage_backend_oss.go 的 `//go:build storage_oss`）⇒ **不带 tag 的
+  #   二进制里它们是 stub**（返回 "not available - build with -tags …"）
+  #   ⇒ ⇒ 运维即使把 LLM_GATEWAY_STORAGE_TYPE 配成 s3，附件也只会静默
+  #   退化到本地磁盘（cmd/gateway/attachment_storage_init.go 的 fallback）
+  #   ⇒ ⇒ **多副本下附件仍然是节点私有的**。
+  #   ⇒ 这是「P0-2 附件切共享后端」的前置：先让二进制**真的**带 S3 后端。
+  #
+  # ★ 默认值＝storage_s3,storage_oss（两者都是纯 Go 实现，无需 CGO 依赖）。
+  #   可用 LLM_GATEWAY_BUILD_TAGS 覆盖；传空字符串可**显式**退回无 tag 构建
+  #   （逃生舱：万一某个 tag 在某台构建宿主上编译不过）。
+  local build_tags="${LLM_GATEWAY_BUILD_TAGS-storage_s3,storage_oss}"
+  local build_tags_arg=()
+  local build_tags_shell=""
+  if [[ -n "$build_tags" ]]; then
+    # ★ 字符集守卫：build_tags 会被拼进 shell 命令行 ⇒ 只允许
+    #   字母数字、下划线、逗号、连字符 ⇒ 挡掉空格/引号/分号等
+    #   可改变命令结构的字符（env 是外部输入 ⇒ 必须守卫）。
+    if [[ ! "$build_tags" =~ ^[A-Za-z0-9_,-]+$ ]]; then
+      err "LLM_GATEWAY_BUILD_TAGS 含非法字符（只允许字母数字/下划线/逗号/连字符）: ${build_tags}; refusing to continue"
+      exit 1
+    fi
+    build_tags_arg=(-tags "$build_tags")
+    build_tags_shell="-tags ${build_tags}"
+    log "构建 build tags：${build_tags}"
+  else
+    warn "LLM_GATEWAY_BUILD_TAGS 为空 ⇒ 不带 storage tag 构建（S3/OSS 后端将是 stub）"
+  fi
   # go build refuses to overwrite a path that already holds a non-object file
   # (e.g. a leftover stub script from a previously interrupted run). Drop any
   # stale artifact before invoking the toolchain so the build never trips the
@@ -1347,7 +1377,7 @@ do_deploy() {
   # （预编译入口已就位时整段构建跳过——tmpbin 非空即表示带外产物就绪。）
   if [[ -s "$tmpbin" ]]; then
     : # prebuilt binary supplied via LLM_GATEWAY_PREBUILT_BINARY
-  elif ! CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w" \
+  elif ! CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false "${build_tags_arg[@]}" -ldflags="-s -w" \
     -o "$tmpbin" ./cmd/gateway; then
     command -v docker >/dev/null 2>&1 || {
       err "CGO=0 构建失败且 docker 不可用，无法回退容器 CGO 构建; refusing to continue with stale binary"
@@ -1385,8 +1415,9 @@ do_deploy() {
         -e HOST_UID -e HOST_GID \
         -e CGO_ENABLED=1 -e GOOS=linux -e GOARCH=amd64 \
         -e GOCACHE=/tmp/go-build-cache -e GOPATH=/tmp/go-path \
+        -e BUILD_TAGS=\"$build_tags_shell\" \
         "$build_image" \
-        sh -c 'apk add --no-cache gcc musl-dev >/dev/null && go build -trimpath -buildvcs=false -ldflags="-s -w -extldflags -static" -o /src/.build-local/seamless-binary.'"$$"' ./cmd/gateway && chown "$HOST_UID:$HOST_GID" /src/.build-local/seamless-binary.'"$$") \
+        sh -c 'apk add --no-cache gcc musl-dev >/dev/null && go build -trimpath -buildvcs=false $BUILD_TAGS -ldflags="-s -w -extldflags -static" -o /src/.build-local/seamless-binary.'"$$"' ./cmd/gateway && chown "$HOST_UID:$HOST_GID" /src/.build-local/seamless-binary.'"$$") \
       || { err "backend CGO container build failed (GOOS=linux GOARCH=amd64); refusing to continue with stale binary"; exit 1; }
     if [[ ! -s "$cgo_out" ]]; then
       err "CGO container build produced no output at $cgo_out (docker run returned 0 but file is missing or empty)"

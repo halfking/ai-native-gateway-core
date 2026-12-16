@@ -707,10 +707,35 @@ export function deleteOrg(id: number) {
 
 export function updateOrgWallet(id: number, data: {
   balance_credits?: number
-  credit_limit_credits?: number | null
+  credit_limit_credits?: number | 'unlimited'
   credit_policy?: 'warn' | 'block'
 }) {
   return req<{ wallet: WalletInfo }>('PATCH', `/api/admin/orgs/${id}/wallet`, data)
+}
+
+// 2026-12-16 核实修复（缺口 #7）：用户级钱包写接口（后端 admin/users.go
+// PATCH /api/users/{id}/wallet 早已存在，但前端 API 层从未封装 ⇒ UI 无法
+// 给用户设上限/充值）。限 super_admin/admin_key（后端已加角色闸）。
+export function updateUserWallet(id: number, data: {
+  balance_credits?: number
+  credit_limit_credits?: number | 'unlimited'
+  credit_policy?: 'warn' | 'block'
+}) {
+  return req<{ wallet: WalletInfo }>('PATCH', `/api/users/${id}/wallet`, data)
+}
+
+// 2026-12-16 核实修复（缺口 #7）：租户级信用上限/策略读写（新增后端端点
+// GET/PATCH /api/admin/tenants/{code}/wallet）。
+export function getTenantWallet(code: string) {
+  return req<{ wallet: WalletInfo }>('GET', `/api/admin/tenants/${encodeURIComponent(code)}/wallet`)
+}
+
+export function updateTenantWallet(code: string, data: {
+  balance_credits?: number
+  credit_limit_credits?: number | 'unlimited'
+  credit_policy?: 'warn' | 'block'
+}) {
+  return req<{ wallet: WalletInfo }>('PATCH', `/api/admin/tenants/${encodeURIComponent(code)}/wallet`, data)
 }
 
 export function getOrgMembers(id: number) {

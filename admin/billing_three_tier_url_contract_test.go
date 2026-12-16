@@ -138,8 +138,10 @@ func TestThreeTier_FrontendURLs_ReachBackendRoute(t *testing.T) {
 
 	expects := []urlExpectation{
 		{
+			// 2026-12-16 复审修复（低-5）：tenantId 做 URL 编码（encodeURIComponent），
+			// concreteURL 的正则仍按 ${...} 通配段替换探测。
 			fn:              "getThreeTierQuotaSummary",
-			urlTemplate:     "/api/admin/billing/quotas/${tenantId}/summary",
+			urlTemplate:     "/api/admin/billing/quotas/${encodeURIComponent(tenantId)}/summary",
 			wantPrefix:      "/api/admin/billing/quotas/",
 			wantLastSegment: "summary",
 		},

@@ -9,9 +9,8 @@
 //   头部  区间统计面板（客户端+供应商+模型三组 + 请求数/token/成功率总量行，
 //         5分钟/1小时/当天，可折叠；2026-10-29 owner 口径：全页只有这一份统计，
 //         SSE 三块汇总退役；在途/排队等流程状态并入总量行）
-//   左    客户端请求逐条明细（聚合已上移头部）
-//   中    实时拓扑：客户端 → 网关核心 → 模型 → 供应端节点
-//   右    供应商端响应的请求（点行弹摘要浮层，「查看全景」开新窗）
+//   主区  全宽实时拓扑：客户端 → 网关核心 → 模型 → 供应端节点
+//   浮层  左上为客户端请求，右上为供应商响应。展开列表后点行查看摘要。
 //
 // 点选联动（owner 2026-10-29）：3D 详情中选择筛选或在 2D 直接点节点 ⇒ 左右
 // 两栏自动收敛到该节点（写入同一份 filters，与 URL 双向同步）；再点同一个
@@ -21,15 +20,18 @@
 // **关键约束**：图、头部统计面板、左右两栏必须收敛到同一个
 // 过滤子集，否则用户会看到「图里没有、右栏却有」的矛盾画面。
 
-import { computed, nextTick, onMounted, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, type ComponentPublicInstance, type ComputedRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useLiveStream } from '../composables/useLiveStream'
-import { requestsRef, redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
+import { connectionRef, initialDataReceivedRef, requestsRef, redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
 import { useLiveTopology, type PanelEntry } from '../composables/useLiveTopology'
 import { newJourneys, type Journey } from '../lib/liveFlow'
+import { gatewayTrace, type GatewayTrace } from '../lib/gatewayTrace'
+import { externalEdges } from '../lib/flowFlight'
 import { openRequestDetailPage } from '../utils/openRequestDetailPage'
 import { isIdleMarker } from '../lib/liveStreamIdle'
+import FlowDock from '../components/live-topology/FlowDock.vue'
 import FlowStage from '../components/live-topology/FlowStage.vue'
 import ClientRequestPanel from '../components/live-topology/ClientRequestPanel.vue'
 import ProviderResponsePanel from '../components/live-topology/ProviderResponsePanel.vue'
@@ -45,7 +47,11 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const { connection, initialDataReceived } = useLiveStream()
+const props = defineProps<{ preview?: boolean }>()
+// A local fixture must never subscribe to live traffic or be overwritten by a reconnect.
+const { connection, initialDataReceived } = import.meta.env.DEV && props.preview
+  ? { connection: connectionRef, initialDataReceived: initialDataReceivedRef }
+  : useLiveStream()
 const topo = useLiveTopology()
 
 // 2026-11-25（owner 指令）：阶段树菜单暂时隐藏 ⇒ /live 顶栏的页内入口与菜单
@@ -57,45 +63,40 @@ const showStageTreeEntry = !isHiddenNavPath('/live2')
 const selectedNodeId = ref<string | null>(null)
 const selectedRequestId = ref<string | null>(null)
 
-/**
- * 三栏整体全屏（owner2026-11-06）：用原生 Fullscreen API 把
- * .live-topology 本体推成全屏元素 —— 左中右三栏 +顶栏过滤 +
- * 头部统计作为一个整体占满视口，用于显示更多信息。ESC /系统手势退出。
- * 选原生 API而非 CSS覆盖层：element-plus 的 popper/overlay挂在
- * body 下、不进任何 CSS 全屏层（z-index竞赛不可赢）；退出即恢复原布局。
- */
-const shellRef = ref<HTMLElement | null>(null)
-const isFullscreen = ref(false)
-
-function toggleFullscreen() {
-  const el = shellRef.value
-  if (!el) return
-  if (document.fullscreenElement) {
-    void document.exitFullscreen().catch(() => {})
-  } else {
-    void el.requestFullscreen().catch(() => {})
-  }
-}
-
-// F11 /系统手势也会改全屏态：监听 fullscreenchange 同步按钮文案与
-// 全屏布局；离开页面若还在全屏，主动退出（不带全屏态回壳布局）。
-function onFullscreenChange() {
-  isFullscreen.value = document.fullscreenElement === shellRef.value
-}
-onMounted(() => document.addEventListener('fullscreenchange', onFullscreenChange))
-onUnmounted(() => {
-  document.removeEventListener('fullscreenchange', onFullscreenChange)
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-})
 /** 点行弹出的内联摘要浮层（两步交互第一步：先摘要，后全景）。
  *  side 记录浮层归属哪一列（2026-10-28 owner 口径）：点左栏请求 → 浮层
  *  弹在左栏、点右栏请求 → 弹在右栏 —— 摘要跟着点击侧走，不跨屏搬运。 */
 const zoomEntry = ref<PanelEntry | null>(null)
 const zoomSide = ref<'left' | 'right'>('right')
+function onCollapse(side: 'left' | 'right') {
+  if (zoomSide.value === side) zoomEntry.value = null
+}
+
 /** 摘要浮层组件引用（左右两处共用一名：两处 v-if 互斥，同时最多存在一个）。 */
 const zoomPanelRef = ref<ComponentPublicInstance | null>(null)
+// Lifecycle frames can arrive after the request without changing the graph.
+// Cache by request so animation frames reuse the same snapshot until its data changes.
+const traces = new Map<string, ComputedRef<GatewayTrace | undefined>>()
+function lookupTrace(id: string) {
+  let trace = traces.get(id)
+  if (!trace) {
+    const request = computed(() => topo.requestById.value.get(id))
+    trace = computed(() => request.value && gatewayTrace(request.value, topo.decisionsFor(id)))
+    traces.set(id, trace)
+    if (traces.size > 128) traces.delete(traces.keys().next().value!)
+  }
+  return trace.value
+}
+const latestRequestId = computed(() => topo.clientRequests.value.find(entry => !isIdleMarker(entry))?.requestId)
+const selectedTrace = computed(() => selectedRequestId.value ? lookupTrace(selectedRequestId.value) : undefined)
 const highlightEdges = computed(() => {
-  if (selectedRequestId.value) return topo.edgePathFor(selectedRequestId.value)
+  if (selectedRequestId.value) {
+    return externalEdges({
+      edges: topo.edgePathFor(selectedRequestId.value),
+      trace: selectedTrace.value,
+      status: selectedTrace.value?.status ?? 'in_progress',
+    })
+  }
   const id = selectedNodeId.value
   return id ? topo.graph.value.edges.filter(e => e.from === id || e.to === id).map(e => e.id) : []
 })
@@ -109,7 +110,7 @@ watch(topo.requestById, visible => {
     zoomEntry.value = topo.panelEntryFor(id)
   }
 })
-const journeys = ref<Journey[]>([])
+const journeys = shallowRef<Journey[]>([])
 /** 点网关模块 → 高亮该格（纯视觉聚焦，不改变过滤子集）。 */
 const selectedModule = ref<GatewayModuleKey | null>(null)
 
@@ -193,6 +194,7 @@ onMounted(() => {
 
 const live = computed(() => connection.value === 'open' && initialDataReceived.value)
 const seen = new Map<string, string>()
+
 // Even when two filters share the same edge, an old flight belongs to its original subset.
 watch(() => JSON.stringify(topo.filters.value), () => { journeys.value = [] })
 watch([topo.requestById, live], ([visible, connected]) => {
@@ -201,7 +203,9 @@ watch([topo.requestById, live], ([visible, connected]) => {
     return
   }
   const batch = newJourneys(requestsRef.value, seen, visible)
-  if (batch.length && !document.hidden) journeys.value = batch
+  if (batch.length && !document.hidden) {
+    journeys.value = batch.map(journey => ({ ...journey, trace: lookupTrace(journey.id) }))
+  }
 }, { immediate: true })
 
 function onSelectNode(node: TopoNode | null) {
@@ -244,12 +248,15 @@ function toggleSingle(list: readonly string[], value: string): string[] {
   return list.length === 1 && list[0] === value ? [] : [value]
 }
 
-function onSelectRequest(requestId: string) {
-  selectedRequestId.value = requestId
-  const path = topo.edgePathFor(requestId)
-  const req = topo.requestById.value.get(requestId)
-  if (req && path.length) journeys.value = [{ id: requestId, edges: path, status: req.status ?? 'in_progress', isProbe: !!req.is_probe }]
-  selectedNodeId.value = null
+const replayVersion = ref(0)
+function replaySelected() {
+  const id = selectedRequestId.value
+  if (!id) return
+  const req = topo.requestById.value.get(id)
+  const edges = topo.edgePathFor(id)
+  if (!req || !edges.length) return
+  replayVersion.value++
+  journeys.value = [{ id, edges, status: req.status ?? 'in_progress', isProbe: !!req.is_probe, trace: selectedTrace.value }]
 }
 
 /**
@@ -267,7 +274,11 @@ function onZoomRequest(entry: PanelEntry, side: 'left' | 'right') {
   // but never navigate as if this were a real request id.
   zoomEntry.value = entry
   zoomSide.value = side
-  if (!isIdleMarker(entry)) onSelectRequest(entry.requestId)
+  // Both panels emit zoom. Listening to the client's additional select-request would play it twice.
+  if (isIdleMarker(entry)) return
+  selectedRequestId.value = entry.requestId
+  selectedNodeId.value = null
+  replaySelected()
 }
 
 /** 浮层出现后保证它落在视野内（2026-11-01 量具盲区轮）。浮层锚在列的
@@ -334,7 +345,7 @@ function onSelectModel(model: string) {
 </script>
 
 <template>
-  <div ref="shellRef" class="live-topology" :class="{ 'is-fullscreen': isFullscreen }">
+  <div class="live-topology">
     <header class="live-topology__bar">
       <h2 class="live-topology__title">{{ t('liveTopology.title') }}</h2>
       <span class="live-topology__conn" :class="connectionTone">
@@ -363,11 +374,8 @@ function onSelectModel(model: string) {
         :filters="topo.filters.value"
         :options="topo.options.value"
         :active-filter-count="topo.activeFilterCount.value"
-        show-fullscreen
-        :is-fullscreen="isFullscreen"
         @patch="onFilterPatch"
         @clear="clearFilters"
-        @toggle-fullscreen="toggleFullscreen"
       />
     </header>
 
@@ -414,67 +422,71 @@ function onSelectModel(model: string) {
     </p>
 
     <div class="live-topology__body">
-      <div class="live-topology__left">
-        <ClientRequestPanel
-          class="live-topology__clients"
-          :requests="topo.clientRequests.value"
-          :active-request-id="selectedRequestId ?? undefined"
-          @select-request="onSelectRequest"
-          @zoom="(entry) => onZoomRequest(entry, 'left')"
-          @open-page="onOpenPage"
-        />
-        <RequestZoomPanel
-          v-if="zoomEntry && zoomSide === 'left'"
-          ref="zoomPanelRef"
-          :side="zoomSide"
-          :entry="zoomEntry"
-          :decisions="zoomDecisions"
-          @close="zoomEntry = null"
-          @open-page="onOpenPage"
-        />
-      </div>
-
-      <div class="live-topology__stage">
-        <FlowStage
-          :graph="topo.graph.value"
-          :journeys="journeys"
-          :live="live"
-          :highlight-edges="highlightEdges"
-          :selected-node-id="selectedNodeId ?? undefined"
-          :selected-request-id="selectedRequestId ?? undefined"
-          :selected-module="selectedModule"
-          :gateway-stats="topo.gatewayStats.value"
-          :plugins="topo.plugins.value"
-          :queue-depth="queueDepth"
-          :selection="topo.selectionStats.value"
-          :direct-measured="topo.localProviderCodes.value !== undefined"
-          :local-provider-codes="topo.localProviderCodes.value"
-          @select-node="onSelectNode"
-          @select-module="onSelectModule"
-        />
-        <RoutingDecisionTimeline :decisions="decisions" />
-      </div>
-
-      <div class="live-topology__right">
-        <ProviderResponsePanel
-          :responses="topo.providerResponses.value"
-          :active-request-id="selectedRequestId ?? undefined"
-          @select-request="onSelectRequest"
-          @zoom="(entry) => onZoomRequest(entry, 'right')"
-          @open-page="onOpenPage"
-        />
-        <RequestZoomPanel
-          v-if="zoomEntry && zoomSide === 'right'"
-          ref="zoomPanelRef"
-          :side="zoomSide"
-          :entry="zoomEntry"
-          :decisions="zoomDecisions"
-          @close="zoomEntry = null"
-          @open-page="onOpenPage"
-        />
-      </div>
+      <FlowStage
+        :show-probe="topo.filters.value.showProbe"
+        @toggle-probe="onFilterPatch({ showProbe: !topo.filters.value.showProbe })"
+        :graph="topo.graph.value"
+        :journeys="journeys"
+        :trace="selectedTrace"
+        :lookup-trace="lookupTrace"
+        :live="live"
+        :highlight-edges="highlightEdges"
+        :selected-node-id="selectedNodeId ?? undefined"
+        :selected-request-id="selectedRequestId ?? undefined"
+        :latest-request-id="latestRequestId"
+        :replay-version="replayVersion"
+        :selected-module="selectedModule"
+        :gateway-stats="topo.gatewayStats.value"
+        :plugins="topo.plugins.value"
+        :queue-depth="queueDepth"
+        :selection="topo.selectionStats.value"
+        :direct-measured="topo.localProviderCodes.value !== undefined"
+        :local-provider-codes="topo.localProviderCodes.value"
+        @replay="replaySelected"
+        @select-node="onSelectNode"
+        @select-module="onSelectModule"
+      >
+        <template #docks="{ width }">
+          <FlowDock :width="width" :clients="topo.clientRequests.value" :providers="topo.providerResponses.value" @collapse="onCollapse">
+            <template #left>
+              <ClientRequestPanel
+                :requests="topo.clientRequests.value"
+                :active-request-id="selectedRequestId ?? undefined"
+                @zoom="(entry) => onZoomRequest(entry, 'left')"
+                @open-page="onOpenPage"
+              />
+              <RequestZoomPanel
+                v-if="zoomEntry && zoomSide === 'left'"
+                ref="zoomPanelRef"
+                :side="zoomSide"
+                :entry="zoomEntry"
+                :decisions="zoomDecisions"
+                @close="zoomEntry = null"
+                @open-page="onOpenPage"
+              />
+            </template>
+            <template #right>
+              <ProviderResponsePanel
+                :responses="topo.providerResponses.value"
+                :active-request-id="selectedRequestId ?? undefined"
+                @zoom="(entry) => onZoomRequest(entry, 'right')"
+                @open-page="onOpenPage"
+              />
+              <RequestZoomPanel
+                v-if="zoomEntry && zoomSide === 'right'"
+                ref="zoomPanelRef"
+                :side="zoomSide"
+                :entry="zoomEntry"
+                :decisions="zoomDecisions"
+                @close="zoomEntry = null"
+                @open-page="onOpenPage"
+              />
+            </template>
+          </FlowDock>
+        </template>
+      </FlowStage>
+      <RoutingDecisionTimeline :decisions="decisions" />
     </div>
-
   </div>
 </template>
 
@@ -484,10 +496,8 @@ function onSelectModel(model: string) {
   flex-direction: column;
   gap: 8px;
   position: relative;
-  /* 窄屏（<1024）：高度自然增长、由 .main-body 整页滚动 —— 钉死 100% 会把
-     内容压进视口（栅格行塌成等分三段、列表 0 高，2026-10-28 实测）。
-     桌面（≥1024）：100% 铺满主区，配合栅格行 minmax(min(320px,50vh),1fr)
-     收进视口（下限的由来见 .live-topology__body 的「行下限」注释）。 */
+  min-width: 0;
+  flex: 1 0 auto;
   height: auto;
   min-height: 0;
   padding: 8px 12px 12px;
@@ -591,20 +601,6 @@ function onSelectModel(model: string) {
   border-color: var(--kx-primary);
 }
 
-
-
-/*全屏态：:fullscreen 的宽高由 UA钉死(100%);高度交给内部栅格收进视口,
- 并补全屏层背景(透明会把两侧留成黑边)。 */
-.live-topology:fullscreen {
-  height: 100%;
-  overflow: auto;
-  background: var(--bg, var(--kx-surface));
-}
-
-.live-topology.is-fullscreen {
-  height: 100%;
-}
-
 /* 头部区间统计面板：不参与伸缩（高度=内容），把剩余高度全部留给 body。 */
 .live-topology__statspanel {
   flex: none;
@@ -626,146 +622,28 @@ function onSelectModel(model: string) {
   border: 1px dashed var(--kx-border);
 }
 
-/* 默认（窄）：单列堆叠 —— 客户端请求 / 拓扑 / 供应商响应。
-   ≥1024：左栏 + 拓扑两列，右侧面板落到下一行；
-   ≥1440：左面板 / 拓扑 / 右面板三列并排。
-   断点只允许用 scripts/responsive-audit.mjs 的白名单值（480/640/768/1024/1440）。
-   ★ 行高（2026-10-28 浮层归属轮）：桌面 grid 行必须收进视口（minmax(0,1fr)），
-   否则行高被 50 行/页的明细内容撑到两三千像素 —— 浮层锚在「整列底部」
-   ⇒ 点行后摘要弹在视口外一千多像素处，用户根本看不见（本轮实测抓到）。
-   窄屏两个请求列表各自限高 + 列表内滚动：不限高时整页 4623px（390 宽实测），
-   拓扑与右栏被推到「永远划不到」的地方，手机上没法观察请求。
-   ★★ 行下限（2026-10-31 浮层塌缩轮）：纯 minmax(0,1fr) 有另一个失败模式 ——
-   当头部统计面板足够高（1280×713 实测吃掉 ~450px）而 .live-topology 高度
-   钉死 100% 时，body 只剩 90px，第 1 行被压到 **0px**：拓扑画布整块不可见、
-   摘要浮层的 max-height: calc(100% - 24px) 以 0 高列为基准 ⇒ 塌成 16px 一条缝
-   ⇒ 点行「看不见摘要」（线上实测读数，详见本轮审计档）。
-   ⇒ 第 1 行加下限 min(320px, 50vh)（与 .live-topology__clients 的既有
-   min-height: 320px 对齐）：空间充足时行为与旧版完全一致（1fr 吃满剩余），
-   空间不足时行保住 320px、栅格内容溢出由 .main-body 滚动兜底 ——
-   宁可滚，不可塌。 */
-.live-topology__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  flex: 1;
-  min-height: 0;
-}
-
-.live-topology__left,
-.live-topology__right,
-.live-topology__stage {
+/* Guest pages have no fixed-height main container, so percentage height alone
+   leaves a gap beneath the diagram in tall windows. */
+:global(.guest-main:has(> .live-topology)) {
   display: flex;
   flex-direction: column;
+}
+
+/* The stage owns its minimum height. Keep both the canvas and timeline reachable
+   when a short viewport or expanded statistics leave less space than that. */
+.live-topology__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
   gap: 8px;
-  min-height: 0;
-  /* RequestZoomPanel 是 position:absolute 的内联摘要浮层。没有这行，
-     它的 containing block 会退到视口，右下角那块 460px 面板会盖住拓扑区
-     和左栏 —— 窄屏下几乎占满整屏。必须由本列当定位基准（stage 列里的
-     TopologyCanvas 覆盖层同样依赖它）。 */
-  position: relative;
-}
-
-/* 窄屏（手机/平板）：两个请求列表限高，列表体内滚动（.cp__list /
-   .pp__list 本来就是 overflow-y:auto，缺的只是容器高度约束）。 */
-.live-topology__clients {
-  max-height: 70vh;
-}
-
-.live-topology__right {
-  max-height: 70vh;
-}
-
-.live-topology__clients {
-  flex: 1;
-  min-height: 0;
-}
-
-.live-topology__stage {
-  flex: 1;
   min-width: 0;
 }
-.live-topology__body:has(.flow-stage.plane) {
-  --flow-height: 982px;
-}
-@media (width < 1024px) {
-  .live-topology__stage { order: -1; }
-  .live-topology__body { flex: none; }
-  .live-topology__left, .live-topology__right { height: min(52vh, 420px); }
-}
-@media (min-width: 1024px) {
-  .live-topology__left :deep(.zoom), .live-topology__right :deep(.zoom) {
-    width: min(420px, calc(100vw - 64px));
-    box-sizing: border-box;
-  }
-}
+.live-topology__body > .decisions { flex: none; }
 
 @media (min-width: 1024px) {
   .live-topology {
     height: 100%;
     max-height: 100dvh;
-  }
-
-  .live-topology__body {
-    /* ★ 2026-12-08 左列再次收窄：220px → 200px，进一步扩大中央拓扑区域 */
-    grid-template-columns: 200px minmax(0, 1fr);
-    /* Reserve the plot, its status strip, the row gap and the second request list. */
-    min-height: calc(var(--flow-height, 758px) + 8px + min(240px, 40vh));
-    /* 行收进视口：第一行（左栏+拓扑）吃满剩余高度，第二行（右栏横排）
-      由内容自定（max-height 240px 封顶）。
-      ★ 下限 min(320px, 50vh) 见上方「行下限」注释：统计面板挤占空间时
-      第 1 行不许塌 0（塌0 ⇒ 拓扑不可见 + 摘要浮层缩成一条缝）。
-      ★★ 第 2 行同样要下限（2026-10-31 部署后原生复测补的）：面板本体是
-      flex 列 + flex:1/min-height:0 的子面板 ⇒ 其 max-content 贡献 ≈ 0，
-      auto 行在空间不足时整行塌 0 ⇒ 右栏摘要浮层照样缩成 16px 一条缝
-     （1280×713 部署后实测：左 296px / 右 16px）。下限取 min(240px,40vh)
-      与该行 max-height: 240px 封顶对齐。 */
-    /* ★ 2026-11-23 第十九轮调整：用户要求间隔至少 30+，增加间距。
-     * 行下限从 760px 提升到 820px，确保各层之间有足够的间距（30+）。 */
-    grid-template-rows: minmax(min(820px, 70vh), 1fr) min(240px, 40vh);
-  }
-
-  .live-topology__right {
-    grid-column: 1 / -1;
-    max-height:240px;
-  }
-
-  .live-topology__clients {
-    /* ★★★ **2026-10-31 12h 审计轮修（★ 原值 `min-height: 320px` 是硬钉）**：★★★
-     * ★ 原值 320px **大于**所在栅格行的下限 `min(320px, 50vh)`（★ 50vh < 320px
-     * ★ 的矮窗下，★ 视口高 < 640px 时行下限 = 50vh < 320px）⇒ ⇒ ⇒ ★★ **项比行高**
-     * ★★ ⇒ ⇒ 溢出 ⇒ ⇒ ⇒ **压到第 2 行（右栏）**⇒ ⇒ ⇒ ★★ ⇒ 而那正是本轮要修的
-     * ★★ 「右栏摘要浮层被压成 16px 一条缝」**同一种形态** ⇒ ⇒ ⇒ ★★ ⇒
-     * ★★ **也就是说：行下限被它自己项上的硬钉抵消了** ⇒ ⇒ ⇒ ★★ ⇒
-     * ★★ 修法：★ 项的 min-height 与**行下限同口径** ⇒ ⇒ ★ `min(320px, 50vh)`
-     * ★★ ⇒ ⇒ 项永不超过行 ⇒ ⇒ ⇒ 跨行压盖消失 ⇒ ⇒ ⇒ ★★ 且行仍不会塌 0
-     * ★★ （★ 50vh > 0 ⇒ ⇒ 矮窗也留得住）⇒ ⇒ ⇒ ★★ ⇒ 修复的意图一条没丢。
-     * ★★ （窄屏 < 1024px 不受本规则影响 ⇒ ⇒ 那里由 65vh 帽子管。） */
-    min-height: min(320px, 50vh);
-    /* 桌面行高已收进视口，限高交给栅格行；65vh 帽子只在窄屏起作用。 */
-    max-height: none;
- }
-}
-
-@media (min-width: 1440px) {
-  .live-topology__body {
-    /* ★ 2026-12-08 左右列再次收窄：240px→220px, 240px→220px，进一步扩大中央拓扑区域 */
-    min-height: var(--flow-height, 758px);
-    grid-template-columns: clamp(210px, 17vw, 300px) minmax(0, 1fr) clamp(210px, 17vw, 300px);
-    /* 三列单行：行高 = 本体高度 ⇒ 三列都在视口内，浮层锚列底必然可见。
-       ★ 同样带 320px 下限：矮窗（如 1440×768）下统计面板挤占后剩余空间
-       若小于下限，行保住 320px、交给 .main-body 滚动兜底。 */
-    /* ★ 同行下限修（见上方 @1024 的注释）：320px < 画布 min-height 480px
-     * ⇒ 画布溢出被裁 ⇒ 改 560px，让画布完整可见。
-     * 
-     * 2026-11-23 第十九轮调整：用户要求间隔至少 30+，行下限从 760px 提升到 820px，
-     * 与 @1024 断点保持一致。 */
-    grid-template-rows: minmax(min(820px, 70vh), 1fr);
-  }
-
-  .live-topology__right {
-    grid-column:auto;
-    max-height: none;
   }
 }
 </style>

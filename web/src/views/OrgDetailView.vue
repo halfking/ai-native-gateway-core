@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
 import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getOrg, getOrgMembers, updateOrgWallet, deleteOrg, updateOrg } from '../api'
+import { getOrg, getOrgMembers, updateOrgWallet, updateUserWallet, deleteOrg, updateOrg } from '../api'
 import type { Org, OrgMember, WalletInfo } from '../api'
 import SubjectModelPolicyPanel from '../components/SubjectModelPolicyPanel.vue'
 
@@ -20,12 +20,72 @@ const error = ref('')
 
 // 钱包调整表单
 const editBalance = ref<number | null>(null)
-const editLimit = ref<string>('') // '' = 不改；'none' = 设为不限；数字串 = 设值
+// 2026-12-16 二审修复（高-2 残留）：信用额度改为「数字输入 + 不限制」复选——
+// 数字输入始终可见可达（原 select 只有「不限制」一项，NULL 钱包改不回数值）。
+const editUnlimited = ref(false)
+const editLimitValue = ref<number | null>(null)
 const editPolicy = ref<string>('')
 const savingWallet = ref(false)
 const walletMsg = ref('')
 
 const orgId = computed(() => Number(route.params.orgId))
+
+// 用户钱包调整（2026-12-16 缺口 #7：补用户级钱包前端接线）
+const editingUserId = ref<number | null>(null)
+const userBalance = ref<number | null>(null)
+const userUnlimited = ref(false)
+const userLimitValue = ref<number | null>(null)
+const userPolicy = ref<string>('')
+const savingUserWallet = ref(false)
+const userWalletMsg = ref('')
+
+function startEditUserWallet(m: OrgMember) {
+  editingUserId.value = m.id
+  userWalletMsg.value = ''
+  userBalance.value = m.user_wallet?.balance_credits ?? 0
+  // 2026-12-16 复审修复（高-2）：原恒设 'keep' 且 select 只有 keep/none
+  // ⇒ 数值输入框永不可达。现改为「数字输入 + 不限制复选框」：NULL 钱包
+  // 勾选不限制（输入禁用），取消勾选即可输入数值；数值钱包直接可改。
+  const lim = m.user_wallet?.credit_limit_credits
+  userUnlimited.value = lim == null
+  userLimitValue.value = lim == null ? null : Number(lim)
+  userPolicy.value = m.user_wallet?.credit_policy || 'warn'
+}
+
+function cancelEditUserWallet() {
+  editingUserId.value = null
+  userWalletMsg.value = ''
+}
+
+async function saveUserWallet(m: OrgMember) {
+  savingUserWallet.value = true
+  userWalletMsg.value = ''
+  try {
+    const body: {
+      balance_credits?: number
+      credit_limit_credits?: number | 'unlimited'
+      credit_policy?: 'warn' | 'block'
+    } = {}
+    if (userBalance.value != null) body.balance_credits = userBalance.value
+    // 后端 parseCreditLimit：JSON null = keep（保持现状），只有 "unlimited" 才是
+    // 设 NULL（不限制），数字才是设值——2026-12-16 复审修复（高-1）。
+    if (userUnlimited.value) body.credit_limit_credits = 'unlimited'
+    else if (userLimitValue.value != null && Number.isFinite(userLimitValue.value)) {
+      body.credit_limit_credits = userLimitValue.value
+    }
+    if (userPolicy.value === 'warn' || userPolicy.value === 'block') {
+      body.credit_policy = userPolicy.value
+    }
+    const r = await updateUserWallet(m.id, body)
+    m.user_wallet = r.wallet
+    userWalletMsg.value = t('orgs.detail.walletSaved')
+    editingUserId.value = null
+  } catch (e: unknown) {
+    userWalletMsg.value = surfaceError(e, { key: 'orgs.detail.walletSaveFailed' })
+  } finally {
+    savingUserWallet.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -36,9 +96,9 @@ async function load() {
     members.value = data.members || []
     if (org.value?.wallet) {
       editBalance.value = org.value.wallet.balance_credits
-      editLimit.value = org.value.wallet.credit_limit_credits == null
-        ? 'none'
-        : String(org.value.wallet.credit_limit_credits)
+      const lim = org.value.wallet.credit_limit_credits
+      editUnlimited.value = lim == null
+      editLimitValue.value = lim == null ? null : Number(lim)
       editPolicy.value = org.value.wallet.credit_policy
     }
   } catch (e: unknown) {
@@ -55,12 +115,14 @@ async function saveWallet() {
   try {
     const body: {
       balance_credits?: number
-      credit_limit_credits?: number | null
+      credit_limit_credits?: number | 'unlimited'
       credit_policy?: 'warn' | 'block'
     } = {}
     if (editBalance.value != null) body.balance_credits = editBalance.value
-    if (editLimit.value === 'none') body.credit_limit_credits = null
-    else if (editLimit.value !== '') body.credit_limit_credits = Number(editLimit.value)
+    if (editUnlimited.value) body.credit_limit_credits = 'unlimited'
+    else if (editLimitValue.value != null && Number.isFinite(editLimitValue.value)) {
+      body.credit_limit_credits = editLimitValue.value
+    }
     if (editPolicy.value === 'warn' || editPolicy.value === 'block') body.credit_policy = editPolicy.value
     const r = await updateOrgWallet(org.value.id, body)
     if (org.value) org.value.wallet = r.wallet
@@ -153,11 +215,18 @@ onMounted(load)
           </label>
           <label>
             {{ t('orgs.detail.limitLabel') }}
-            <select v-model="editLimit">
-              <option value="none">{{ t('orgs.detail.limitUnlimited') }}</option>
-              <option value="" disabled hidden></option>
-            </select>
-            <input v-if="editLimit !== 'none'" v-model="editLimit" type="number" step="1" />
+            <input
+              v-model.number="editLimitValue"
+              type="number"
+              step="1"
+              min="0"
+              :disabled="editUnlimited"
+              placeholder="∞"
+            />
+          </label>
+          <label class="inline-check">
+            <input v-model="editUnlimited" type="checkbox" />
+            {{ t('orgs.detail.limitUnlimited') }}
           </label>
           <label>
             {{ t('orgs.detail.policyLabel') }}
@@ -186,20 +255,67 @@ onMounted(load)
             <th>{{ $t('tenants.detail.orgBalanceCol') }}</th>
             <th>{{ $t('common.terms.role') }}</th>
             <th>{{ $t('common.terms.status') }}</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="m in sortedMembers" :key="m.id">
-            <td>{{ m.id }}</td>
-            <td><strong>{{ m.username }}</strong></td>
-            <td>{{ m.display_name || '-' }}</td>
-            <td><span class="mono" :class="{ 'wallet-negative': (m.user_wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(m.user_wallet) }}</span></td>
-            <td><span class="mono" :class="{ 'wallet-negative': (m.org_wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(m.org_wallet) }}</span></td>
-            <td><span class="badge badge-blue">{{ m.role }}</span></td>
-            <td><span class="badge" :class="m.enabled ? 'badge-green' : 'badge-red'">{{ m.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span></td>
-          </tr>
+          <template v-for="m in sortedMembers" :key="m.id">
+            <tr>
+              <td>{{ m.id }}</td>
+              <td><strong>{{ m.username }}</strong></td>
+              <td>{{ m.display_name || '-' }}</td>
+              <td><span class="mono" :class="{ 'wallet-negative': (m.user_wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(m.user_wallet) }}</span></td>
+              <td><span class="mono" :class="{ 'wallet-negative': (m.org_wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(m.org_wallet) }}</span></td>
+              <td><span class="badge badge-blue">{{ m.role }}</span></td>
+              <td><span class="badge" :class="m.enabled ? 'badge-green' : 'badge-red'">{{ m.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span></td>
+              <td>
+                <button class="btn btn-ghost btn-sm" @click="startEditUserWallet(m)">
+                  {{ $t('common.button.edit') }}
+                </button>
+              </td>
+            </tr>
+            <tr v-if="editingUserId === m.id">
+              <td colspan="8">
+                <form class="wallet-form" @submit.prevent="saveUserWallet(m)">
+                  <label>
+                    {{ t('orgs.detail.balanceLabel') }}
+                    <input v-model.number="userBalance" type="number" step="1" />
+                  </label>
+                  <label>
+                    {{ t('orgs.detail.limitLabel') }}
+                    <input
+                      v-model.number="userLimitValue"
+                      type="number"
+                      step="1"
+                      min="0"
+                      :disabled="userUnlimited"
+                      placeholder="∞"
+                    />
+                  </label>
+                  <label class="inline-check">
+                    <input v-model="userUnlimited" type="checkbox" />
+                    {{ t('orgs.detail.limitUnlimited') }}
+                  </label>
+                  <label>
+                    {{ t('orgs.detail.policyLabel') }}
+                    <select v-model="userPolicy">
+                      <option value="warn">warn</option>
+                      <option value="block">block</option>
+                    </select>
+                  </label>
+                  <button type="submit" class="btn btn-primary btn-sm" :disabled="savingUserWallet">
+                    {{ savingUserWallet ? t('orgs.detail.saving') : t('orgs.detail.save') }}
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="cancelEditUserWallet">
+                    {{ $t('common.button.cancel') }}
+                  </button>
+                  <span v-if="userWalletMsg" class="wallet-msg">{{ userWalletMsg }}</span>
+                </form>
+              </td>
+            </tr>
+          </template>
           <tr v-if="members.length === 0">
-            <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.detail.noMembers') }}</td>
+            <td colspan="8" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.detail.noMembers') }}</td>
           </tr>
         </tbody>
       </table>
@@ -230,6 +346,7 @@ onMounted(load)
 .wallet-summary { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px; font-size: 15px; }
 .wallet-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .wallet-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.wallet-form label.inline-check { flex-direction: row; align-items: center; gap: 4px; }
 .wallet-form input, .wallet-form select {
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
   font-size: 13px; background: var(--bg); color: var(--text); min-width: 140px;

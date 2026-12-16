@@ -34,8 +34,11 @@ package logging
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log"
 	"log/slog"
@@ -123,6 +126,32 @@ type bleveIndexRecord struct {
 	Raw       string                 `json:"raw"`
 }
 
+// newBleveInstanceID 生成本进程唯一的 doc id 前缀。
+//
+// ★ 组成＝「主机名 hash + 进程启动时刻 + 进程内随机数」⇒
+//
+//	· 同机不同进程 ⇒ 不同（启动时刻 + 随机数不同）；
+//	· 跨机同进程 ⇒ 不同（主机名 hash 不同）；
+//	· 跨机同机名（同名容器）⇒ 仍可能相同 ⇒ 追加随机数兜底。
+//
+// ⇒目标是「doc id 空间不相交」，**不是**密码学唯一性。
+func newBleveInstanceID() string {
+	host, err := os.Hostname()
+	if err != nil {
+		host = "unknown-host"
+	}
+	h := fnv.New64a()
+	h.Write([]byte(host))
+	var randBytes [4]byte
+	if _, rerr := rand.Read(randBytes[:]); rerr != nil {
+		// 随机源不可用时退化为时间戳（仍能区分同机的不同进程）。
+		binary.LittleEndian.PutUint32(randBytes[:], uint32(time.Now().UnixNano()))
+	}
+	return strconv.FormatUint(h.Sum64(), 36) + "-" +
+		strconv.FormatInt(time.Now().UnixNano(), 36) + "-" +
+		strconv.FormatUint(uint64(binary.LittleEndian.Uint32(randBytes[:])), 36)
+}
+
 // bleveIndexer is the package-singleton background worker.
 type bleveIndexer struct {
 	cfg     BleveConfig
@@ -135,6 +164,18 @@ type bleveIndexer struct {
 	indexed uint64 // records successfully indexed
 	failed  uint64 // records that failed to index (any reason)
 	seq     uint64 // per-process sequence for bleve doc id uniqueness
+	// instance is a per-process unique prefix for doc ids.
+	//
+	// ★ 2026-12-16 P0-4（多副本形态）：doc id 原先是
+	//   "UnixNano-<进程内 seq>" ⇒ 两个副本的 seq **都从 1 开始**
+	//   ⇒ 同纳秒的两条记录在**共享索引目录**下会算出**同一个 doc id**
+	//   ⇒ bleve 的 Index 是 upsert ⇒ 后者**静默覆盖**前者
+	//   ⇒ ⇒ 共享挂载 = 数据损坏（且没有任何报错）。
+	//   ⇒ 加一个**进程唯一前缀**后，两个副本的 doc id 空间不再相交
+	//   ⇒ 共享挂载从「静默写坏」降级为「两段互不干扰的 doc id 空间」
+	//   ⇒ ★ 仍**不建议**共享挂载（bleve scorch 不支持多进程并发写同一
+	//     索引文件），但至少不会**互相覆盖记录**。
+	instance string
 }
 
 var (
@@ -195,10 +236,11 @@ func EnableBleveFanout(parent slog.Handler, cfg BleveConfig) *bleveIndexer {
 	}
 
 	bi := &bleveIndexer{
-		cfg:   cfg,
-		ch:    make(chan *bleveIndexRecord, cfg.BufferSize),
-		index: idx,
-		stop:  make(chan struct{}),
+		cfg:      cfg,
+		ch:       make(chan *bleveIndexRecord, cfg.BufferSize),
+		index:    idx,
+		stop:     make(chan struct{}),
+		instance: newBleveInstanceID(),
 	}
 	bleveIdx = bi
 	bi.wg.Add(1)
@@ -315,8 +357,15 @@ func (b *bleveIndexer) addToBatch(batch *bleve.Batch, rec *bleveIndexRecord) {
 	// nanosecond (bleve Index is an upsert — the later record would
 	// silently overwrite the earlier one). Serialize with a per-batch
 	// sequence suffix.
+	//
+	// ★ 2026-12-16 P0-4：再前置一个**进程唯一前缀**（instance）——
+	//   进程内 seq 在两个副本里都从 1 开始 ⇒ 同纳秒的记录在**共享索引
+	//   目录**下会算出同一个 doc id ⇒ 后者**静默覆盖**前者（数据损坏）。
+	//   加前缀后两个进程的 doc id 空间不相交 ⇒ 不会互相覆盖。
 	seq := atomic.AddUint64(&b.seq, 1)
-	if err := batch.Index(strconv.FormatInt(rec.Timestamp.UnixNano(), 10)+"-"+strconv.FormatUint(seq, 36), doc); err != nil {
+	docID := b.instance + "-" + strconv.FormatInt(rec.Timestamp.UnixNano(), 10) +
+		"-" + strconv.FormatUint(seq, 36)
+	if err := batch.Index(docID, doc); err != nil {
 		atomic.AddUint64(&b.failed, 1)
 	}
 }

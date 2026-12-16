@@ -60,3 +60,39 @@ func TestSecurityHeadersPluginFrameExemption(t *testing.T) {
 		}
 	}
 }
+
+// TestSecurityHeadersPermissionsPolicySyntax 钉住 Permissions-Policy 的
+// Structured Fields 语法：每个指令必须是 feature=()，缺 "=" 会让 Chromium
+// 报 "Parse of permissions policy failed because of errors reported by
+// structured header parser" 并整条策略失效。
+func TestSecurityHeadersPermissionsPolicySyntax(t *testing.T) {
+	mw := NewSecurityHeadersMiddleware()
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	mw.Wrap(next).ServeHTTP(rec, req)
+
+	got := rec.Header().Get("Permissions-Policy")
+	if got == "" {
+		t.Fatal("Permissions-Policy header missing")
+	}
+	parts := strings.Split(got, ",")
+	if len(parts) == 0 {
+		t.Fatal("Permissions-Policy header has no directives")
+	}
+	for _, raw := range parts {
+		d := strings.TrimSpace(raw)
+		if !strings.HasSuffix(d, "=()") {
+			t.Errorf("malformed Permissions-Policy directive %q in %q", d, got)
+		}
+		if strings.Count(d, "=") != 1 {
+			t.Errorf("directive %q must contain exactly one '=' in %q", d, got)
+		}
+	}
+	wantSuffix := "accelerometer=()"
+	if !strings.HasSuffix(got, wantSuffix) {
+		t.Errorf("Permissions-Policy = %q, want suffix %q", got, wantSuffix)
+	}
+}

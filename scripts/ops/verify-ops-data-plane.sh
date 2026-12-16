@@ -23,7 +23,12 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$ROOT/scripts/deploy-lib-resolve.sh"
 # shellcheck source=../../deploy-lib/targets.sh
 source "$AIAN_DEPLOY_LIB/targets.sh"
-ssh_target_prepare "$TARGET" "$SSH_TARGET_HOST" "$SSH_KEY_FILE" || { echo "ERROR: 解析 ssh 参数失败" >&2; exit 1; }
+# ★ 2026-12-16（L306 轮实测修正）：★ 第 2 参是 **host_override（入参）** ★
+#   ssh_target_prepare <target> [host_override] [key_override] ⇒ 出参才是
+#   SSH_TARGET_HOST / SSH_TARGET_OPTS。原文传的是 "$SSH_TARGET_HOST"
+#   （此刻还没定义）⇒ set -u 下直接报 "SSH_TARGET_HOST: unbound variable"
+#   ⇒ verify-245-full.sh 尾部串联本脚本时崩在第 26 行。改为传 "$SSH_HOST"。
+ssh_target_prepare "$TARGET" "$SSH_HOST" "$SSH_KEY_FILE" || { echo "ERROR: 解析 ssh 参数失败" >&2; exit 1; }
 SSH_OPTS=("${SSH_TARGET_OPTS[@]}")
 
 echo "[verify-ops-data-plane] 通过 $TARGET 查询 252 数据面..."

@@ -1957,7 +1957,7 @@ func writeTenantBudgetRejection(w http.ResponseWriter, envelope tenantBudgetEnve
 //
 //	返回 true = 放行；false = 已写出拒绝响应，调用方必须立即 return。
 func applyTenantMonthlyBudgetGate(ctx context.Context, w http.ResponseWriter, checker tenantBudgetChecker, keyInfo *authentication.KeyInfo, requestID string, onReject tenantBudgetRejectHook, envelope tenantBudgetEnvelope) bool {
-	if checker == nil || keyInfo == nil || keyInfo.TenantID == "" || keyInfo.TenantID == "default" || keyInfo.IsInternal {
+	if checker == nil || keyInfo == nil || keyInfo.TenantID == "" || defaultTenantExempt(keyInfo.TenantID) || keyInfo.IsInternal {
 		return true
 	}
 	verdict, err := checker.CheckMonthlyBudget(ctx, keyInfo.TenantID)
@@ -2276,7 +2276,7 @@ func (h *ChatHandler) serveWithExecutor(
 
 	// ── MaaS credits pre-check (non-default tenants) ─────────────────────
 	billingExempt := tenantBillingExempt(r.Context(), keyInfo)
-	if !billingExempt && keyInfo != nil && h.maasSvc != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if !billingExempt && keyInfo != nil && h.maasSvc != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		if err := h.maasSvc.PreCheckCredits(r.Context(), keyInfo.TenantID); err != nil {
 			if _, ok := err.(*maas.InsufficientCreditsError); ok {
 				captureAndEmitFailure("insufficient_credits", "insufficient credits", nil, nil, http.StatusPaymentRequired)
@@ -2618,7 +2618,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// Pre-check tenant balance before starting the stream to prevent streaming
 	// requests that will fail due to insufficient balance. This runs after
 	// authentication and model parsing, but before any streaming starts.
-	if h.maasSvc != nil && h.maasSvc.Enabled() && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if h.maasSvc != nil && h.maasSvc.Enabled() && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		// 1. Estimate request cost
 		// ★ 2026-11-27 12h 审计轮：bodyBytes 是 handler.go:3189 已读入的
 		//   请求体（r.Body 此后已排空，不能再读），改用 FromBody 变体。
@@ -2671,7 +2671,7 @@ func (h *ChatHandler) serveWithExecutor(
 		}
 		// 预估成本与租户级同源（FromBody 变体，body 已排空）。
 		tieredCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
-		blocked, err := h.maasSvc.PreCheckOrgAndUserForOwner(r.Context(), owner, tieredCost)
+		blocked, err := h.maasSvc.PreCheckOrgAndUserForOwnerWithRequest(r.Context(), keyInfo.TenantID, owner, requestID, tieredCost)
 		if err != nil {
 			slog.Warn("tiered balance precheck query failed, allowing request (fail-open)",
 				"request_id", requestID, "owner_user", owner, "error", err)
@@ -2697,7 +2697,7 @@ func (h *ChatHandler) serveWithExecutor(
 	//   两侧都排除 "default"（maas 计费链本就排除该租户 ⇒ 它不是计费租户）。
 	//   原先预检侧**包含** default、结算侧排除 ⇒ 不对称：default 租户的请求
 	//   会被闸拦下（阻断），却永远不记账（拦了也不结算，口径打架）。
-	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		billingCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
 		if verdict := h.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
 			captureAndEmitFailure("billing_insufficient_balance", verdict.Reason, nil, nil, http.StatusPaymentRequired)
@@ -3402,9 +3402,25 @@ func (h *ChatHandler) serveWithExecutor(
 	}
 	// 2026-11-15：TPM 接入——入口估计（len(body)/3.5）随 RPM 闸一并预检。
 	rlOutcome := checkGatewayRateLimit(r.Context(), keyInfo, h.rateLimiter, notifyRateLimitWait(w, isStream), estimatePromptTokens(bodyBytes))
-	h.emitTrace(r.Context(), requestID,
-		gwtrace.RateLimitCheck(!rlOutcome.Blocked, rateLimitOutcomeKind(rlOutcome), rlOutcome.Remaining).
-			WithDetails("limit", rlOutcome.Limit, "reset_sec", rlOutcome.ResetSec))
+	// 2026-12-16：限流闸的 trace 事件补「闸类型」与「Key 身份」。
+	// ① reason：rateLimitOutcomeKind 只给 passed/blocked/skipped ⇒ 事后看
+	//   链路分不出「请求数闸（RPM）」/「token 预算闸（TPM）」/「排队准入闸」
+	//   ——而这三者的处置完全不同（提 RPM 对 TPM 闸无效，见 rate_limit.go 的
+	//   rateLimitDetailCode 注释）。reason 就是限流闸内部已有的成因码
+	//   （rpm_limit / tpm_limit / queue_full / queue_budget_exceeded /
+	//   bucket_timeout / admission_error），此前只落在 request_logs 的
+	//   failure_detail_code 上、链路事件里没有。
+	// ② api_key_id：让「链路 ↔ Key」可直接对齐（认证事件里也有，但静态数据面
+	//   key 路径不产生认证事件 ⇒ 限流事件自带 id 才能定位到具体 Key）。
+	rlTrace := gwtrace.RateLimitCheck(!rlOutcome.Blocked, rateLimitOutcomeKind(rlOutcome), rlOutcome.Remaining).
+		WithDetails("limit", rlOutcome.Limit, "reset_sec", rlOutcome.ResetSec)
+	if rlOutcome.Reason != "" {
+		rlTrace = rlTrace.WithDetails("reason", rlOutcome.Reason)
+	}
+	if keyInfo != nil {
+		rlTrace = rlTrace.WithDetails("api_key_id", keyInfo.ID)
+	}
+	h.emitTrace(r.Context(), requestID, rlTrace)
 	if !rlOutcome.Skipped {
 		writeRateLimitHeaders(w, rlOutcome)
 		if rlOutcome.Blocked {
@@ -7517,7 +7533,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	// （EstimateRequestCostCreditsFromBody，与预检侧同一函数 ⇒ 口径一致）。
 	var tieredCredits int64
 
-	if !billingExempt && h.maasSvc != nil && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if !billingExempt && h.maasSvc != nil && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		if shouldChargeUsage(reqLog.Success, reqLog.FailureStage, reqLog.ErrorKind, pt, ct, crt, cwt, streamChunkCount) {
 			canonical := evt.CanonicalName
 			if canonical == "" {
@@ -7624,7 +7640,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	//     ⇒ maas 故障期计费反而**放大**（最坏时机最贵）。修法：兜底改用
 	//     **已经在手的实际 token 用量**折算（费率与估算函数同款，但不含
 	//     猜测的输出量、余量与地板）。
-	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" &&
+	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) &&
 		shouldChargeUsage(reqLog.Success, reqLog.FailureStage, reqLog.ErrorKind, pt, ct, crt, cwt, streamChunkCount) {
 		credits := tieredCredits
 		if credits <= 0 {
@@ -8426,6 +8442,14 @@ func mapGatewayErrorToDetail(errCode string) string {
 		return "gw_concurrent_exceeded"
 	case "tpm_limit_exceeded":
 		return "gw_tpm_exceeded"
+	case "limiter_unavailable":
+		// 2026-12-16 P0-1: the limiter's backing store (Redis) became
+		// unusable ⇒ the limiter fails closed and denies the request.
+		// This is **not** "this key exceeded its quota" ⇒ it needs its own
+		// detail code, otherwise the ledger would report it as
+		// gw_rpm_exceeded and operators would raise a quota on a key that
+		// was never limited.
+		return "gw_limiter_unavailable"
 	case "key_throttled":
 		return "gw_key_throttled"
 	case "budget_exhausted":
@@ -8491,6 +8515,7 @@ func classifyFailureStage(errCode string) string {
 	case "rate_limit_exceeded",
 		"concurrent_limit_exceeded",
 		"tpm_limit_exceeded",
+		"limiter_unavailable",
 		"key_throttled",
 		"budget_exhausted",
 		"insufficient_credits",
@@ -10991,7 +11016,7 @@ func (h *ChatHandler) deductCreditsAsync(ctx context.Context, tenantID, ownerUse
 	defer cancel()
 
 	// 调用专用的扣减方法（只扣减钱包，不重新计算积分）
-	deducted, err := h.maasSvc.DeductCreditsWithDetail(
+	deducted, err := h.maasSvc.DeductCreditsThreeTier(
 		deductCtx,
 		tenantID,
 		ownerUser,

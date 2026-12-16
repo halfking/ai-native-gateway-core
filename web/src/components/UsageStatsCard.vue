@@ -168,11 +168,11 @@ const cardItems = computed(() => {
 
 <style scoped lang="scss">
 .usage-stats-card {
-  background: white;
+  background: var(--card);
   border-radius: 4px;
   padding: 16px;
   margin-bottom: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--kx-shadow-xs);
 
   &.loading {
     opacity: 0.6;
@@ -189,13 +189,13 @@ const cardItems = computed(() => {
     display: flex;
     flex-direction: column;
     padding: 12px;
-    background: #f5f7fa;
+    background: var(--bg);
     border-radius: 4px;
-    border-left: 3px solid #409eff;
+    border-left: 3px solid var(--accent);
 
     .stat-label {
       font-size: 12px;
-      color: #909399;
+      color: var(--muted);
       margin-bottom: 8px;
       white-space: nowrap;
       overflow: hidden;
@@ -210,12 +210,12 @@ const cardItems = computed(() => {
       .value {
  font-size: 18px;
         font-weight: 600;
-        color: #303133;
+        color: var(--text);
       }
 
       .unit {
         font-size: 12px;
-        color: #909399;
+        color: var(--muted);
       }
     }
   }

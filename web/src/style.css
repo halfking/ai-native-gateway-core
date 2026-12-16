@@ -144,6 +144,7 @@
   --kx-flow-grid: #5792c738;
   --kx-flow-edge: #254362;
   --kx-flow-control: #172d49;
+  --kx-flow-model: #b9a1ff;
   --kx-flow-label: #0c1e33f5;
   --kx-flow-text: #e5f3ff;
   --kx-flow-muted: #abc3dc;
@@ -777,6 +778,16 @@ input[type="radio"], input[type="checkbox"] {
   background: var(--accent-h);
   border-color: color-mix(in srgb, var(--accent-h) 75%, transparent);
   transform: translateY(-1px);
+}
+/* 深色皮肤主按钮：白字（--on-primary 钉死 #fff）在 --accent #5b8cff 上仅 3.16:1；
+   背景改用同源暗阶 --accent-dark #2d5fe3（5.44:1），hover 用两阶混色（4.87:1）。 */
+html[data-theme='dark'] .btn-primary {
+  background: var(--accent-dark);
+  border-color: color-mix(in srgb, var(--accent-dark) 70%, transparent);
+}
+html[data-theme='dark'] .btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-dark) 80%, var(--accent));
+  border-color: color-mix(in srgb, var(--accent-dark) 75%, var(--accent));
 }
 /* 危险：danger 填充 */
 .btn-danger {

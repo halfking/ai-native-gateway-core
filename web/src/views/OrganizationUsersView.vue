@@ -12,7 +12,16 @@ const { t } = useI18n()
 const route = useRoute()
 
 const orgId = computed(() => Number(route.params.orgId))
-const orgName = computed(() => String(route.params.orgName || 'Organization'))
+// 组织用户配额页由 TenantDetailView 以 `/orgs/{id}/users?org=组织名` 进入，
+// 路由本身没有 `:orgName` 参数（旧实现只读 params.orgName ⇒ 标题恒为
+// 硬编码的 "Organization"）。优先读 query.org，其次兼容 params，最后回落 i18n。
+const orgName = computed(() => {
+  const queryOrg = route.query.org
+  if (typeof queryOrg === 'string' && queryOrg.trim()) return queryOrg.trim()
+  const paramOrg = route.params.orgName
+  if (typeof paramOrg === 'string' && paramOrg.trim()) return paramOrg.trim()
+  return t('common.terms.org')
+})
 
 const users = ref<UserQuotaInfo[]>([])
 const usageStats = ref<UsageStats>()
@@ -82,10 +91,10 @@ function formatUtilization(value: number | undefined): string {
 // ★ 阈值同步到 0–100 口径：原阈值 0.5 / 0.8 是按 0–1 写的，
 //   配 0–100 的数据 ⇒ 恒落第一档（绿）⇒ 超限也显示绿色。
 function getUtilizationStyle(utilization: number | undefined): Record<string, string> {
-  if (utilization === undefined || utilization === null) return { color: '#909399' }
-  if (utilization < 50) return { color: '#67C23A' }
-  if (utilization < 80) return { color: '#E6A23C' }
-  return { color: '#F56C6C' }
+  if (utilization === undefined || utilization === null) return { color: 'var(--muted)' }
+  if (utilization < 50) return { color: 'var(--success-dark)' }
+  if (utilization < 80) return { color: 'var(--warning-dark)' }
+  return { color: 'var(--danger)' }
 }
 </script>
 
@@ -161,7 +170,7 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
 
     .subtitle {
       margin: 0;
-      color: #909399;
+      color: var(--muted);
       font-size: 14px;
     }
   }
@@ -169,10 +178,10 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
   .error-box {
     padding: 12px;
     margin-bottom: 16px;
-    background-color: #fef0f0;
-    border: 1px solid #fde2e2;
+    background-color: var(--danger-soft);
+    border: 1px solid var(--danger-bd);
     border-radius: 4px;
-    color: #f56c6c;
+    color: var(--danger);
   }
 
   .loading-container,
@@ -183,10 +192,25 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
     min-height: 300px;
   }
 
+  /* Element Plus 默认空态文字 #909399 在浅色页面底上只有 2.84:1，
+     改用主题次级文字令牌（浅色 5.01:1 / 深色 6.52:1）。 */
+  .empty-container :deep(.el-empty__description p) {
+    color: var(--muted);
+  }
+
   .table-container {
-    background: white;
+    background: var(--card);
+    border: 1px solid var(--border);
     border-radius: 4px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    box-shadow: var(--kx-shadow-xs);
+
+    // Element Plus 默认链接按钮用 --el-color-primary（亮色 #409eff ⇒ 2.78:1），
+    // 统一回落到应用语义主色（亮色 6.68:1 / 深色 5.1:1）。
+    :deep(.el-button.el-button--primary.is-link) {
+      --el-button-text-color: var(--accent);
+      --el-button-hover-link-text-color: var(--accent-h);
+      --el-button-active-color: var(--accent-h);
+    }
   }
 }
 </style>

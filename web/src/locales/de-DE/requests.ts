@@ -131,6 +131,7 @@ export default {
     gw_rpm_exceeded: 'Gateway-RPM-Limit',
     gw_concurrent_exceeded: 'Gateway-Parallelitätslimit',
     gw_tpm_exceeded: 'Gateway-TPM-Limit',
+    gw_limiter_unavailable: 'Limitier-Backend nicht verfügbar',
     gw_key_throttled: 'Schlüssel gedrosselt',
     gw_budget_exhausted: 'Budget erschöpft',
     gw_no_candidate: 'Keine Kandidatenroute',

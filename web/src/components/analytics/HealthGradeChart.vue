@@ -210,7 +210,7 @@ watch(() => props.avgScore, () => {
     <template #header>
       <div class="chart-header">
         <span class="chart-title">{{ t('dashboard.charts.healthDistribution') }}</span>
-        <el-tag v-if="hasData" size="small" type="info">
+        <el-tag v-if="hasData" size="small" type="info" class="health-total-tag">
           {{ t('dashboard.charts.totalSessions', { n: total }) }}
         </el-tag>
       </div>
@@ -240,6 +240,14 @@ watch(() => props.avgScore, () => {
   font-size: 16px;
 }
 
+/* Element Plus 默认 info tag 的 #909399 在浅色底上只有 2.8:1；
+   改用主题 token 后浅色 5.01:1 / 深色 6.52:1。 */
+.chart-header :deep(.el-tag.health-total-tag) {
+  --el-tag-text-color: var(--muted);
+  --el-tag-bg-color: var(--bg);
+  --el-tag-border-color: var(--border);
+}
+
 .chart-container {
   height: 280px;
   position: relative;
@@ -255,6 +263,10 @@ watch(() => props.avgScore, () => {
   align-items: center;
   justify-content: center;
   height: 100%;
+}
+
+.chart-empty :deep(.el-empty__description p) {
+  color: var(--muted);
 }
 
 :deep(.el-card) {

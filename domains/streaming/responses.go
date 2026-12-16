@@ -364,7 +364,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 				owner = *keyInfo.OwnerUser
 			}
 			tieredCost := h.chatHandler.EstimateRequestCostCreditsFromBody(bodyBytes, logCtx.ClientModel)
-			if blocked, err := maasSvc.PreCheckOrgAndUserForOwner(r.Context(), owner, tieredCost); err != nil {
+			if blocked, err := maasSvc.PreCheckOrgAndUserForOwnerWithRequest(r.Context(), keyInfo.TenantID, owner, requestID, tieredCost); err != nil {
 				slog.Warn("tiered balance precheck failed on responses surface, allowing (fail-open)",
 					"request_id", requestID, "owner_user", owner, "error", err)
 			} else if blocked != nil && !blocked.Allow {
@@ -383,7 +383,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		// ★ 2026-11-30 12h 审计轮 A-2 收口：租户口径与完成侧结算**对齐** ——
 		//   两侧都排除 "default"（maas 计费链本就排除该租户）。原先本面
 		//   **包含** default 而结算侧排除 ⇒ 不对称（拦了却不记账）。
-		if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+		if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 			billingCost := h.chatHandler.EstimateRequestCostCreditsFromBody(bodyBytes, logCtx.ClientModel)
 			if verdict := h.chatHandler.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
 				slog.Warn("billing engine gate rejected responses request",

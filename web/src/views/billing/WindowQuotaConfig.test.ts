@@ -223,4 +223,23 @@ describe('WindowQuotaConfigView 接线门', () => {
 
     expect(ElMessage.warning).toHaveBeenCalled()
   })
+
+  it('GET 404（新租户无配置行）⇒ 不报错、空表单可编辑保存', async () => {
+    const { ApiError } = await import('../../api/_core')
+    vi.mocked(getBillingConfig).mockRejectedValueOnce(
+      new ApiError(404, 'billing config not found'),
+    )
+    wrapper = mountComponent()
+    await flushPromises()
+
+    expect(ElMessage.error).not.toHaveBeenCalled()
+    const vm = wrapper.vm as unknown as {
+      formData: Record<string, { limit_credits: number; overage_policy: string }>
+    }
+    expect(vm.formData.five_hour).toBeUndefined()
+    // 仍可进入编辑态并点保存（updateWindowQuotasConfig 由 API 层负责 404 回退）
+    await wrapper.findAll('button')[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('input[type="number"]').length).toBe(3)
+  })
 })

@@ -47,7 +47,7 @@ func (s *Service) DeductCreditsWithDetail(ctx context.Context, tenantID, ownerUs
 		return 0, nil
 	}
 
-	if tenantID == "" || tenantID == "default" {
+	if tenantID == "" || tenantDefaultExempt(tenantID) {
 		return 0, nil
 	}
 

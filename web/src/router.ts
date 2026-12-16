@@ -100,6 +100,7 @@ const UsageTrendExplorerView = () => import('./views/admin/UsageTrendExplorer.vu
 const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
 // 窗口配额使用情况页面（计费模块）
 const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
+const WindowQuotaConfigPage = () => import('./views/WindowQuotaConfigPage.vue')
 // 插件管理页面（2026-12-11）
 const PluginManagementView = () => import('./views/PluginManagement.vue')
 // 插件市场页面（2026-12-12）—— 后端 /api/v1/marketplace/* 已实现（admin/marketplace.go）
@@ -448,6 +449,7 @@ export const router = createRouter({
     { path: '/admin/reconciliation', component: ReconciliationReportView, meta: { requiresSuper: true } }, // 对账报表（供应商/内部双视角 + Excel 导出，2026-09-25）
     { path: '/admin/request-cost-analysis', component: RequestCostAnalysisView, meta: { requiresSuper: true } }, // 请求成本分析（成本统计 + 高成本请求列表，2026-12-12）
     { path: '/admin/billing/window-quota', component: WindowQuotaUsageView, meta: { requiresAuth: true } }, // 窗口配额使用情况（三窗口用量趋势 + 配额卡片）
+    { path: '/admin/billing/window-quota/config', component: WindowQuotaConfigPage, meta: { requiresAuth: true } }, // 窗口配额配置（写页；2026-12-16 补齐路由）
     { path: '/admin/plugin-settings', component: PluginSettingsPage, meta: { requiresSuper: true } }, // 插件提供商配置（Native/Casdoor 切换，2026-11-15）
     // P2-4 插件页 iframe 宿主（2026-12-06）。鉴权与 /admin/* 同档 requiresAuth：
     //   页面内容是各插件自己的 web 产物（网关 /plugins/* 静态服务，端点自守卫），

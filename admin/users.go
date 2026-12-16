@@ -490,6 +490,13 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "wallet requires PATCH", nil)
 			return
 		}
+		// 2026-12-16 核实修复（缺口 #11）：user 钱包与 model-policies 同属
+		// 平台级财务配置，限 super_admin/admin_key；此前缺这道闸 ⇒
+		// tenant_admin 可改其它租户用户的钱包（越权）。
+		if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for wallet management", nil)
+			return
+		}
 		h.updateUserWallet(w, r, id)
 		return
 	}
@@ -829,6 +836,13 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	// 2026-12-16 核实修复（缺口 §8）：users.org_id NOT NULL + 触发器
+	// ensure_user_has_org 要求租户有默认组织；缺默认组织的租户此前建用户必
+	// 500（"tenant % has no default organization"）。这里按需建默认组织。
+	if _, derr := ensureDefaultOrganization(ctx, h.userDB(), req.TenantID); derr != nil {
+		writeInternalWriteErr(w, "ensure default organization failed", derr)
+		return
+	}
 	var u userInfo
 	err = h.userDB().QueryRow(ctx, `
 		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, must_change_password)

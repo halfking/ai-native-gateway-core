@@ -774,3 +774,99 @@ func TestDeductThreeTier_LockOrdering(t *testing.T) {
 	assert.Equal(t, expectedUserBalance, user2Balance,
 		"user2 wallet reflects exactly user2's 5 deductions (★ 没死锁 ≠ 扣对了 ★)")
 }
+
+// ═════════════════════════════════════════════════════════════
+// 2026-12-16 核实修复：三级扣减降级（缺口 #5 接线）
+// ═════════════════════════════════════════════════════════════
+
+// TestDeductCreditsThreeTier_UnknownOwnerDegradesToTenantOnly
+// 公共入口在 owner 解析失败（用户不存在/无默认组织）时不再整体回滚：
+// 租户层照常扣，避免历史数据缺 users 行导致整笔漏扣。
+func TestDeductCreditsThreeTier_UnknownOwnerDegradesToTenantOnly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
+	tenantID := fmt.Sprintf("test-tenant-ghost-%s", suffix)
+
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name, status) VALUES ($1::VARCHAR, $1::VARCHAR || '_name', 'active')`, tenantID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO tenant_credit_wallets (tenant_id, balance_credits, granted_balance, purchased_balance)
+		VALUES ($1, 1000, 0, 1000)
+	`, tenantID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM credit_ledger WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(bg, `DELETE FROM tenant_credit_wallets WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(bg, `DELETE FROM tenants WHERE code = $1`, tenantID)
+	})
+
+	requestID := fmt.Sprintf("test-req-ghost-%d", time.Now().UnixNano())
+	deducted, err := svc.DeductCreditsThreeTier(ctx, tenantID, "ghost-user-not-in-users", requestID, 100, nil)
+	require.NoError(t, err, "unknown owner must degrade to tenant-only, not roll back")
+	assert.Equal(t, int64(100), deducted)
+	assert.Equal(t, int64(900), getWalletBalance(t, pool, "tenant", tenantID), "tenant layer still deducted")
+	assert.Equal(t, 1, countLedgerEntries(t, pool, requestID), "only tenant ledger written")
+}
+
+// TestDeductCreditsThreeTier_OrgWalletMissingSkipsOrgLayer
+// 组织钱包行缺失（历史租户）⇒ 跳过组织层并继续扣用户层，不整体回滚。
+func TestDeductCreditsThreeTier_OrgWalletMissingSkipsOrgLayer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
+	tenantID := fmt.Sprintf("test-tenant-noorgwallet-%s", suffix)
+	ownerUser := fmt.Sprintf("user-noorgwallet-%s", suffix)
+
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name, status) VALUES ($1::VARCHAR, $1::VARCHAR || '_name', 'active')`, tenantID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO tenant_credit_wallets (tenant_id, balance_credits, granted_balance, purchased_balance)
+		VALUES ($1, 10000, 0, 10000)
+	`, tenantID)
+	require.NoError(t, err)
+	var orgID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO organizations (tenant_id, code, name, is_default, enabled)
+		VALUES ($1, $2::VARCHAR, $2::VARCHAR || '_name', false, true) RETURNING id
+	`, tenantID, fmt.Sprintf("org-noorgwallet-%s", suffix)).Scan(&orgID)
+	require.NoError(t, err)
+	var userID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, org_id, password_hash)
+		VALUES ($1, $2, $3, 'test-password-hash') RETURNING id
+	`, tenantID, ownerUser, orgID).Scan(&userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_policy)
+		VALUES ($1, $2, 500, 'warn')
+	`, userID, tenantID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM credit_ledger WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(bg, `DELETE FROM user_credit_wallets WHERE user_id = $1`, userID)
+		_, _ = pool.Exec(bg, `DELETE FROM users WHERE id = $1`, userID)
+		_, _ = pool.Exec(bg, `DELETE FROM org_credit_wallets WHERE org_id = $1`, orgID)
+		_, _ = pool.Exec(bg, `DELETE FROM organizations WHERE id = $1`, orgID)
+		_, _ = pool.Exec(bg, `DELETE FROM tenant_credit_wallets WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(bg, `DELETE FROM tenants WHERE code = $1`, tenantID)
+	})
+
+	requestID := fmt.Sprintf("test-req-noorgwallet-%d", time.Now().UnixNano())
+	deducted, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, 100, nil)
+	require.NoError(t, err, "missing org wallet must be skipped, not roll back")
+	assert.Equal(t, int64(100), deducted)
+	assert.Equal(t, int64(9900), getWalletBalance(t, pool, "tenant", tenantID))
+	assert.Equal(t, int64(400), getWalletBalance(t, pool, "user", userID), "user layer still deducted")
+	assert.Equal(t, 2, countLedgerEntries(t, pool, requestID), "tenant + user ledgers only")
+}

@@ -239,20 +239,21 @@
 1. **配置环境变量** (211 服务器)
    ```bash
    # 通过 plugin-config API 配置（推荐）
+   # ★ client_secret 从环境变量注入，★ 不写进命令历史 / shell trace ★
    curl -X PUT http://192.168.31.211:3003/api/admin/plugin-config \
      -H "Authorization: Bearer $ADMIN_TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{
-       "user_manager": "casdoor",
-       "tenant_manager": "casdoor",
-       "casdoor_params": {
-         "endpoint": "https://auth.itestu.cn",
-         "client_id": "llm-gateway-bff",
-         "client_secret": "c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c",
-         "organization": "built-in",
-         "application": "llm-gateway-bff"
+     -d "{
+       \"user_manager\": \"casdoor\",
+       \"tenant_manager\": \"casdoor\",
+       \"casdoor_params\": {
+         \"endpoint\": \"https://auth.itestu.cn\",
+         \"client_id\": \"llm-gateway-bff\",
+         \"client_secret\": \"${CASDOOR_CLIENT_SECRET}\",
+         \"organization\": \"built-in\",
+         \"application\": \"llm-gateway-bff\"
        }
-     }'
+     }"
    ```
 
 2. **编译新版本**

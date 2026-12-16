@@ -66,12 +66,24 @@ bash scripts/deploy-245.sh --no-frontend     # 仅后端（紧急回滚用）
 
 **✅ 正确操作**：
 ```bash
-# 自动 +1（deploy-*.sh 自动调用）
+# 全局统一取号（deploy-*.sh 自动调用）
 bash scripts/bump-version.sh
 
-# 手动指定（特殊场景）
+# 手动指定（特殊场景：★ 例如「同一台机器重发同一构建」撞了
+# deploy-seamless.sh「拒绝覆盖活跃 release」防线时 ★）
 bash scripts/bump-version.sh --seq 1120
 ```
+
+**★ 取号语义（2026-12-16 L434 轮，owner 决策）★**：
+- **同一构建**（`version.json` 的 `git_sha` == 本次 HEAD）⇒ **复用**同一个 `build_seq`
+  ⇒ 一个 commit 部署到 245 / 154 / 211 都拿**同一个号**（不再「一个部署一个序号」）。
+- **新构建** ⇒ **全局统一 +1**：`max(仓内 seq, 部署机 floor, 三端在役最高号) + 1`
+  ⇒ 序号在**整个 fleet** 上单调且唯一（不再是机器级计数器）。
+- **探测不到任一端 ⇒ 拒绝取新号**（fail-closed，不写任何版本文件）。
+  唯一绕过是显式声明 `LLM_GATEWAY_BUILD_SEQ_FLEET_MAX=<n>`（运维声明，脚本会打印）。
+- 源码树脏（版本文件除外）时**不复用**，按新构建取号。
+- 实现：`scripts/deploy-seq-align.sh --allocate`（`bump-version.sh` 与 211 的 `--via`
+  路径都走它）；三端现状用 `bash scripts/deploy-seq-align.sh --probe` 看。
 
 ---
 

@@ -81,12 +81,20 @@ func checkGatewayRateLimit(ctx context.Context, keyInfo *authentication.KeyInfo,
 		if tpmLimit := keyInfo.EffectiveTPM(); tpmLimit > 0 {
 			if tpmc, ok := rl.(ratelimit.TPMChecker); ok {
 				if !tpmc.CheckTPM(keyInfo.ID, estimatedTokens, tpmLimit) {
+					// ★ 2026-12-16 P0-1：同 RPM 闸 —— 降级拒绝单独归因
+					//   （详见 admitGatewayRPM 里的同名注释）。
+					reason := "tpm_limit"
+					resetSec := 60
+					if limiterDegraded(rl) {
+						reason = "limiter_unavailable"
+						resetSec = 5
+					}
 					return rateLimitOutcome{
 						Blocked:   true,
 						Limit:     tpmLimit,
 						Remaining: 0,
-						ResetSec:  60,
-						Reason:    "tpm_limit",
+						ResetSec:  resetSec,
+						Reason:    reason,
 					}
 				}
 			}
@@ -98,6 +106,26 @@ func checkGatewayRateLimit(ctx context.Context, keyInfo *authentication.KeyInfo,
 // TPMChecker 是支持 token 预算预检的限流器可选能力（SlidingWindowLimiter /
 // RedisLimiter 均已实现，此前零调用方）。
 var _ ratelimit.TPMChecker = (*ratelimit.SlidingWindowLimiter)(nil)
+
+// limiterDegraded 报告限流器是否处于「后端存储不可用」的 fail-closed 态。
+//
+// ★ 2026-12-16 P0-1：Redis 限流器在 Redis 挂掉时**拒绝**而不是退回进程内
+//
+//	计数（进程内计数在 N 副本下把全局配额放大 N 倍）。但「拒绝」这个动作
+//	 与「命中 RPM/TPM 上限」长得一模一样 ⇒ 若共用成因码，运维会去调一把
+//	 **根本没被限**的 Key 的限额 ⇒ ⇒ 必须能单独归因。
+//
+// ★ 判据用**能力接口**（ratelimit.DegradationState）而不是具体类型 ⇒
+//
+//	限流包不反向依赖本包（避免 import 环）⇒ 单进程限流器
+//	（SlidingWindowLimiter）天然不实现该接口 ⇒ 不会被误判为 degraded。
+func limiterDegraded(rl ratelimit.RPMLimiter) bool {
+	d, ok := rl.(ratelimit.DegradationState)
+	if !ok {
+		return false
+	}
+	return d.Degraded()
+}
 
 // admitGatewayRPM 是既有的 RPM 准入逻辑（原 checkGatewayRateLimit 函数体），
 // 提取出来以便 TPM 作为第二道闸叠加。
@@ -181,12 +209,26 @@ func admitGatewayRPM(ctx context.Context, keyInfo *authentication.KeyInfo, rl ra
 		if remaining < 0 {
 			remaining = 0
 		}
+		// ★ 2026-12-16 P0-1：降级拒绝必须**单独归因**。
+		//   Redis 限流器在 Redis 不可用时 fail-closed（拒绝）⇒ 这时
+		//   「拒绝」不代表这把 Key 超额 ⇒ 若仍记成 rpm_limit，运维会去
+		//   调一把根本没被限的 Key 的限额 ⇒ ⇒换成 limiter_unavailable。
+		reason := "rpm_limit"
+		resetSec := 60
+		if limiterDegraded(rl) {
+			reason = "limiter_unavailable"
+			remaining = 0
+			// ★ Retry-After 用**秒级**：降级拒绝的可恢复性取决于后端恢复
+			//   （Redis 探活每 5 秒一次、恢复即自动放行）⇒ 给 60 秒会让
+			//   客户端白等一个分钟窗口。
+			resetSec = 5
+		}
 		return rateLimitOutcome{
 			Blocked:   true,
 			Limit:     limit,
 			Remaining: remaining,
-			ResetSec:  60,
-			Reason:    "rpm_limit",
+			ResetSec:  resetSec,
+			Reason:    reason,
 		}
 	}
 	return rateLimitOutcome{Limit: limit, Remaining: -1, ResetSec: 0}
@@ -241,6 +283,12 @@ func rateLimitDetailCode(o rateLimitOutcome) string {
 	switch o.Reason {
 	case "tpm_limit":
 		return mapGatewayErrorToDetail("tpm_limit_exceeded")
+	case "limiter_unavailable":
+		// ★ 2026-12-16 P0-1：降级拒绝（限流后端 Redis 不可用 ⇒ fail-closed）
+		//   **不是**这把 Key 超额 ⇒ 必须有自己的明细码 ⇒ 否则会落到
+		//   default 臂（gw_rpm_exceeded）⇒ 运维会去调一把根本没被限的 Key
+		//   的限额 ⇒ 与 2026-12-16「限流成因误归因修正」要消除的错误同类。
+		return mapGatewayErrorToDetail("limiter_unavailable")
 	default:
 		return mapGatewayErrorToDetail("rate_limit_exceeded")
 	}

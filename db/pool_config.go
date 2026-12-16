@@ -111,6 +111,72 @@ func poolMaxConnsFromEnv(def int32) int32 {
 	return int32(n)
 }
 
+// replicaCountEnv 是声明「本部署形态有几个网关副本」的环境变量。
+//
+// ★ 为什么需要它（★ 2026-12-16 P1-5/P1-3，★ 多副本形态）：
+//
+//	池子上限是**每个进程**的上限 ⇒ N 个副本 ⇒ 总占用是 N 倍 ⇒
+//	PG 是**多服务共用**实例时，网关一家的总占用会随副本数线性膨胀
+//	（★ 211 实测：max_connections=500、当前 135 条客户端连接；网关两实例
+//	  分别占 31 与 20 条 ⇒ 合计 51 条）。
+//	⇒ 副本数变多时，**必须**按副本数分摊池子上限，否则总占用会失控。
+//
+// ★ 口径：**每个副本的池子上限** = floor(总预算 / 副本数)。
+const replicaCountEnv = "LLM_GATEWAY_REPLICA_COUNT"
+
+// replicaCountFromEnv 解析声明的副本数。
+//
+// ★ 语义：**未设置 ⇒ 1**（⇒行为与今天完全一致，★ 零回归面）。
+//
+//	非法值（非正整数）⇒ 记 Warn 并按 1 处理（★ 不阻断启动）。
+func replicaCountFromEnv() int32 {
+	v := strings.TrimSpace(os.Getenv(replicaCountEnv))
+	if v == "" {
+		return 1
+	}
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || n <= 0 {
+		slog.Warn("postgres: invalid LLM_GATEWAY_REPLICA_COUNT, treating as 1",
+			"value", v)
+		return 1
+	}
+	return int32(n)
+}
+
+// poolBudgetForReplicas 把「总连接预算」按副本数分摊成**每副本**的池上限。
+//
+// ★ 输入：
+//   - budget：网关**全部**副本合计允许占用的连接数
+//   - replicas：副本数
+//
+// ★ 输出：每副本的池上限（≥ 1，★ 永不为 0 ⇒ 池子不会退化成"完全连不上"）。
+//
+// ★ 为什么 floor 而不是 ceil：
+//
+//	floor ⇒ N份之和 **不超过** budget（★ 预算不被超支）。
+//	ceil  ⇒ 可能超预算（★ 违背「分摊」的语义）。
+//
+// ★ 为什么下限是 1 而不是 0：
+//
+//	副本数极多时 floor 会算出 0 ⇒ 池子上限 0 ⇒ 该副本**完全连不上 PG**
+//	⇒ 静默变成 no-DB 模式 ⇒ 比「多占几条」危险得多 ⇒ ⇒ 下限钉 1，
+//	并**显式 Warn**（提示预算/副本数配得不合理）。
+func poolBudgetForReplicas(budget, replicas int32) int32 {
+	if replicas <= 1 {
+		return budget
+	}
+	if budget <= 0 {
+		return 1
+	}
+	per := budget / replicas
+	if per < 1 {
+		slog.Warn("postgres: replica budget yields zero per-replica pool size; clamping to 1",
+			"budget", budget, "replicas", replicas)
+		return 1
+	}
+	return per
+}
+
 // poolCapForInstance 把池子上限收敛到【实例容量的 1/8】以内（★ 且不超过 32）。
 //
 // ★ 为什么（★ 211 生产读数，★ 2026-10-30）：
@@ -226,4 +292,3 @@ func probeInstanceMaxConnections(ctx context.Context, databaseURL string) (int32
 // no-DB mode ("postgres disabled") and trips deploy auto-rollback. Retrying
 // once after a short backoff (bounded well under systemd TimeoutStartSec=90s:
 // worst case ≈ 30s statement_timeout + 5s + 30s) lets a transient lock window
-

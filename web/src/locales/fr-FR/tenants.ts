@@ -206,6 +206,13 @@ export default {
       emptyNoResult: 'Aucun détail de facturation',
     },
     wallet: {
+      limitTitle: 'Plafond de crédit et politique du locataire',
+      limitBalanceLabel: 'Solde (crédits)',
+      limitLabel: 'Plafond de crédit (crédits)',
+      limitUnlimited: 'Illimité',
+      limitPolicyLabel: 'Politique de dépassement',
+      limitSaved: 'Enregistré',
+      limitSaveFailed: 'Échec de l\'enregistrement',
       grantTitle: 'Accorder des crédits',
       grantAmountLabel: 'Montant',
       grantAmountPlaceholder: 'Entier positif',

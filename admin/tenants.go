@@ -206,6 +206,13 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 		h.handleTenantRecordingConsent(w, r, code, sub)
 		return
 	}
+	// 2026-12-16 核实修复（缺口 #7）：租户级信用上限/策略写点
+	// GET/PATCH /api/admin/tenants/{code}/wallet（此前只有 maas 包内
+	// UpdateTenantCreditLimit/Policy 两个零调用函数，UI 无处可写）。
+	if sub == "wallet" {
+		h.handleTenantWallet(w, r, code)
+		return
+	}
 	if r.Method != http.MethodGet {
 		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
@@ -253,7 +260,10 @@ func (h *Handler) listTenantsAdmin(w http.ResponseWriter, r *http.Request) {
 	// Casdoor 双路由：检查是否启用 Casdoor 租户管理
 	// (2026-12-16 Casdoor 集成轮)
 	if h.isCasdoorMode() {
-		tenants, err := h.listTenantsFromCasdoor(ctx)
+		// ★ 2026-12-16（Casdoor 分支审计轮）★ status 过滤在 Casdoor 路径上**补齐**
+		// （★ 原生路径用 `WHERE status = $1`、★ 原 Casdoor 路径无差别返回 ⇒
+		// ★ 同一端点两种 provider 语义不一致 ★）。
+		tenants, err := h.listTenantsFromCasdoor(ctx, queryString(r, "status"))
 		if err != nil {
 			slog.Error("failed to list tenants from casdoor, falling back to native mode",
 				"error", err)
@@ -471,16 +481,25 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 2026-12-16 核实修复（缺口 §8）：新租户必须先有默认组织，否则
+	// users.org_id NOT NULL + 触发器 ensure_user_has_org 会拒绝插入默认管理员
+	// （现网 POST /api/admin/tenants 恒 500 create default admin failed）。
+	defaultOrgID, err := ensureDefaultOrganization(ctx, tx, req.Code)
+	if err != nil {
+		writeInternalWriteErr(w, "create default organization failed", err)
+		return
+	}
+
 	displayName := req.Name + " 管理员"
 	if req.ContactEmail != "" {
 		displayName = req.Name + " Admin"
 	}
 	var admin userInfo
 	err = tx.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, enabled, must_change_password)
-		VALUES ($1, $2, $3, $4, $5, 'tenant_admin', TRUE, TRUE)
+		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, enabled, must_change_password, org_id)
+		VALUES ($1, $2, $3, $4, $5, 'tenant_admin', TRUE, TRUE, $6)
 		RETURNING id, tenant_id, username, display_name, email, role, enabled, must_change_password, created_at
-	`, req.Code, adminUsername, string(hash), displayName, req.ContactEmail).Scan(
+	`, req.Code, adminUsername, string(hash), displayName, req.ContactEmail, defaultOrgID).Scan(
 		&admin.ID, &admin.TenantID, &admin.Username, &admin.DisplayName, &admin.Email,
 		&admin.Role, &admin.Enabled, &admin.MustChangePassword, &admin.CreatedAt,
 	)

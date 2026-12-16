@@ -21,7 +21,7 @@
 ### Casdoor 配置（CSV 第 8 行）
 - **应用名**: llm-gateway-bff
 - **Client ID**: llm-gateway-bff
-- **Client Secret**: c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c
+- **Client Secret**: <从密钥库读取，勿入库：CASDOOR_CLIENT_SECRET>
 - **Organization**: built-in
 - **Endpoint**: https://auth.itestu.cn
 - **回调 URL**: http://localhost:3003/api/auth/callback | https://llm.itestu.cn/api/auth/callback
@@ -129,20 +129,21 @@ docker exec llm-gateway-211-a ps aux | grep llm-gateway
 # 假设你已经有 ADMIN_TOKEN
 
 # 配置 Casdoor 参数
+# ★ client_secret 从环境变量注入，★ 不写进命令历史 / shell trace ★
 curl -X PUT http://192.168.31.211:8781/api/admin/plugin-config \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{
-    "user_manager": "casdoor",
-    "tenant_manager": "casdoor",
-    "casdoor_params": {
-      "endpoint": "https://auth.itestu.cn",
-      "client_id": "llm-gateway-bff",
-      "client_secret": "c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c",
-      "organization": "built-in",
-      "application": "llm-gateway-bff"
+  -d "{
+    \"user_manager\": \"casdoor\",
+    \"tenant_manager\": \"casdoor\",
+    \"casdoor_params\": {
+      \"endpoint\": \"https://auth.itestu.cn\",
+      \"client_id\": \"llm-gateway-bff\",
+      \"client_secret\": \"${CASDOOR_CLIENT_SECRET}\",
+      \"organization\": \"built-in\",
+      \"application\": \"llm-gateway-bff\"
     }
-  }'
+  }"
 
 # 预期响应: {"status": "success"} 或类似确认
 ```
@@ -160,7 +161,7 @@ INSERT INTO plugin_config (key, value, updated_at)
 VALUES 
   ('auth.casdoor.endpoint', 'https://auth.itestu.cn', NOW()),
   ('auth.casdoor.client_id', 'llm-gateway-bff', NOW()),
-  ('auth.casdoor.client_secret', 'c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c', NOW()),
+  ('auth.casdoor.client_secret', '<从密钥库读取，勿入库：CASDOOR_CLIENT_SECRET>', NOW()),
   ('auth.casdoor.organization', 'built-in', NOW()),
   ('auth.casdoor.application', 'llm-gateway-bff', NOW())
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
@@ -345,7 +346,10 @@ curl http://192.168.31.211:8781/api/admin/plugin-config \
   -H "Authorization: Bearer $ADMIN_TOKEN" | jq '.current'
 
 # 2. 检查 Casdoor 是否有数据
-curl "https://auth.itestu.cn/api/get-organizations?owner=admin&clientId=llm-gateway-bff&clientSecret=c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c" | jq .
+# ★ 凭据走 HTTP Basic（与网关内 pkg/authplugin/casdoor 及官方 SDK 同形态）★
+# ★ ⇒ secret 不进 URL ⇒ 不进 nginx / 网关访问日志 ★
+curl -u "llm-gateway-bff:${CASDOOR_CLIENT_SECRET}" \
+  "https://auth.itestu.cn/api/get-organizations?owner=admin" | jq .
 
 # 3. 检查容器日志
 docker logs --tail 100 llm-gateway-211-a | grep -E "casdoor|tenant|user"

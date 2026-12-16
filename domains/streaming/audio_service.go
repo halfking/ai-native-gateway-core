@@ -1466,7 +1466,7 @@ func (s *AudioService) authenticate(w http.ResponseWriter, r *http.Request, requ
 		if keyInfo.OwnerUser != nil {
 			owner = *keyInfo.OwnerUser
 		}
-		if blocked, err := s.tieredBalanceGate.PreCheckOrgAndUserForOwner(r.Context(), owner, 0); err != nil {
+		if blocked, err := s.tieredBalanceGate.PreCheckOrgAndUserForOwnerWithRequest(r.Context(), keyInfo.TenantID, owner, requestID, 0); err != nil {
 			// fail-open：预检查询失败不阻断音频请求（同租户级预检纪律）。
 			slog.Warn("tiered balance precheck failed on audio surface, allowing (fail-open)",
 				"request_id", requestID, "owner_user", owner, "error", err)

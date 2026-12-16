@@ -86,6 +86,35 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 				"pool_max_conns", cfg.MaxConns)
 		}
 	}
+	// ★ 2026-12-16 P1-3：按**副本数**分摊池子上限。
+	//
+	//   ★ 为什么：池子上限是**每进程**的 ⇒ N 个副本 ⇒ 网关一家的总占用
+	//     是 N 倍 ⇒ PG 是多服务共用实例时（★ 211 实测 max_connections=500、
+	//     当前 135 条客户端连接、网关两实例占 31+20=51 条）⇒副本数变多
+	//     会让网关总占用线性膨胀 ⇒ ⇒ 必须分摊。
+	//
+	//   ★ 口径：分摊在**实例自适应之后**做（自适应算的是"单副本该占多少"，
+	//     再按副本数摊下去 ⇒ 结果是"每副本的上限"）。
+	//
+	//   ★ 未设 LLM_GATEWAY_REPLICA_COUNT ⇒ 副本数=1 ⇒ **行为完全不变**
+	//     （★ 零回归面：现有单实例部署不受影响）。
+	//
+	//   ★ 运维显式设了 LLM_GATEWAY_DB_MAX_CONNS ⇒ 那是**每副本**的意图
+	//     （★ 既有语义就是每进程的池上限）⇒ 不再分摊 ⇒ 只记一条 Info
+	//     以免让人误以为它被摊薄了。
+	if replicas := replicaCountFromEnv(); replicas > 1 {
+		if poolMaxConnsEnvExplicit() {
+			slog.Info("postgres: replica count is set but LLM_GATEWAY_DB_MAX_CONNS is explicit — treating it as the per-replica cap (not divided)",
+				"replicas", replicas, "pool_max_conns", cfg.MaxConns)
+		} else {
+			before := cfg.MaxConns
+			cfg.MaxConns = poolBudgetForReplicas(cfg.MaxConns, replicas)
+			slog.Info("postgres: pool cap divided across replicas",
+				"replicas", replicas,
+				"per_replica_pool_max_conns_before", before,
+				"per_replica_pool_max_conns", cfg.MaxConns)
+		}
+	}
 	var migrationsPinned atomic.Bool
 	cfg.BeforeAcquire = func(ctx context.Context, conn *pgx.Conn) bool {
 		if migrationsPinned.Load() {
@@ -114,8 +143,37 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 	}
 	slog.Info("postgres connected", "max_conns", cfg.MaxConns, "min_conns", cfg.MinConns)
 	db := &DB{pool: pool, migrationsPinned: &migrationsPinned}
-	if err := db.ApplyMigrations(ctx); err != nil {
-		return nil, err
+
+	// ★ 2026-12-16 P1-5：启动期 DDL 的执行模式（多副本形态）。
+	//
+	//   auto（默认）⇒ 跑 DDL（单实例形态的既有行为，**不变**）
+	//   off         ⇒ **不跑 DDL**，只做 catalog 校验；缺关键对象 ⇒ 响亮失败
+	//   validate ⇒ 不跑 DDL，也不校验
+	//
+	//   ★ 为什么多副本需要它：ApplyMigrations 的 ensure 链里有大量
+	//     「ALTER TABLE … ADD COLUMN IF NOT EXISTS」⇒ **列已存在也要取
+	//     ACCESS EXCLUSIVE 锁**（见本文件 columnsAllPresent 的注释）⇒
+	//     N 个副本同时启动会在同一批热表上排队 ⇒ 锁等待放大 ⇒ 可能撞
+	//     角色级 statement_timeout（57014）⇒ boot 重试再撞 ⇒ postgres
+	//     disabled ⇒ 副本起不来。
+	//   ⇒ 多副本的正确形态：**只有一份实例跑 DDL**，其余只校验。
+	//
+	//   ★ 为什么 off 模式要校验并失败：副节点若带着**过期 schema** 去服务，
+	//     错误会出现在**请求路径**上（42703），难以归因 ⇒ 宁可启动期就
+	//     响亮地说「schema 不匹配，请先跑 gateway migrate」。
+	switch MigrationsModeFromEnv() {
+	case MigrationsModeOff:
+		slog.Info("postgres: startup DDL skipped (LLM_GATEWAY_DB_MIGRATIONS_MODE=off); verifying schema compatibility only",
+			"hint", "run `gateway migrate` on one instance before starting replicas")
+		if err := CheckSchemaCompatibility(ctx, pool); err != nil {
+			return nil, err
+		}
+	case MigrationsModeValidate:
+		slog.Info("postgres: startup DDL skipped (LLM_GATEWAY_DB_MIGRATIONS_MODE=validate); no schema check")
+	default:
+		if err := db.ApplyMigrations(ctx); err != nil {
+			return nil, err
+		}
 	}
 	success = true // Mark success to prevent defer from closing pool
 	return db, nil
@@ -133,6 +191,7 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 //   - false / 0 / no / off ⇒ **关**（回到 2026-07-15 的行为：每次重新准备）。
 //   - 其它值 ⇒ **开** + 一条 Warn（★ 与 poolMaxConnsFromEnv 同款容错：
 //     坏值不阻断启动，但必须留痕）。
+//
 // config.applyPositiveIntEnv 同样的容错语义，坏值不阻断启动。
 // ★ 未知（探针失败）⇒ 返回 32 ⇒ **保持既有行为**（★ fail-open，★ 不因探测失败改变任何现状）。
 // ★ 不再按实例容量收敛（★ 运维知道自己在干什么）。

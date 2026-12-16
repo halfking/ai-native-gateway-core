@@ -11,6 +11,7 @@
 // 这里不碰 DOM、不碰 Canvas —— 渲染在组件里，纯函数在 lib/。
 
 import { computed, ref } from 'vue'
+import { gatewayTrace, rejectedAtGateway } from '../lib/gatewayTrace'
 import { isIdleMarker } from '../lib/liveStreamIdle'
 import {
   actionsRef,
@@ -92,9 +93,21 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     filters.value.showInvalidNodes ? undefined : invalidNodes.value,
   )
 
+  // A rejection can arrive before its request snapshot. Keep the display
+  // projection separate so a reserved credential never masks a local exit.
+  const displayFrames = computed<LiveRequest[]>(() => requestsRef.value.map(frame => {
+    if (frame.status === 'success' || isIdleMarker(frame)) return frame
+    const events = frame.request_id ? actionsRef.value.get(frame.request_id) : undefined
+    const trace = events?.length ? gatewayTrace(frame, events) : undefined
+    if (!(trace?.stopped ?? rejectedAtGateway(frame))) return frame
+    const status = trace?.status === 'failure' || trace?.status === 'rate_limited' ? trace.status : frame.status
+    return { ...frame, status, failure_stage: 'gateway', provider_code: undefined,
+      credential_id: undefined, credential_label: undefined }
+  }))
+
   /** Both panels retain idle markers for their quiet-lane strips. */
   const filteredFrames = computed<LiveRequest[]>(() =>
-    applyFilters(requestsRef.value as never, filters.value, now(), hiddenNodes.value) as never[],
+    applyFilters(displayFrames.value, filters.value, now(), hiddenNodes.value) as LiveRequest[],
   )
   const filteredRequests = computed(() => filteredFrames.value.filter(r => !isIdleMarker(r)))
 
@@ -216,13 +229,13 @@ export function useLiveTopology(opts?: { now?: () => number }) {
 
   /**
    * 按 id 取任意一条请求的详情（全页详情路由 /live/request/:id 用）。
-   * **刻意读原始 store 而不是过滤子集**：从面板点开一条被开关隐藏的
+   * 读取未筛选的展示帧：从面板点开一条被开关隐藏的
    * 探测/无效节点请求时，详情页必须还能打开（「隐藏」是展示口径，
    * 不是数据删除）；窗口外/已被淘汰的请求返回 null，由页面如实说明。
    */
   function panelEntryFor(requestId: string): PanelEntry | null {
     if (!requestId) return null
-    const req = (requestsRef.value as LiveRequest[]).find((r) => r.request_id === requestId)
+    const req = displayFrames.value.find((r) => r.request_id === requestId)
     return req ? toPanelEntry(req) : null
   }
 
@@ -280,7 +293,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     if (filters.value.showInvalidNodes || !invalidNodes.value.size) return 0
     const cutoff = now() - filters.value.windowMs
     let n = 0
-    for (const req of requestsRef.value as LiveRequest[]) {
+    for (const req of displayFrames.value) {
       if (isIdleMarker(req)) continue
       const nodeId = providerNodeKeyOf(req as never)
       if (!nodeId || !invalidNodes.value.has(nodeId)) continue

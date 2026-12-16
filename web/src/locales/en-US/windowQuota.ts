@@ -6,10 +6,12 @@ export default {
   utilization: 'Utilization',
   
   button: {
+    config: 'Configure Quotas',
     reset: 'Reset',
   },
   
   chart: {
+    dailyCredits: 'Last 7 Days Daily Usage',
     used: 'Used',
     limit: 'Quota Limit',
     remaining: 'Remaining',
@@ -20,6 +22,7 @@ export default {
   },
   
   label: {
+    tenant: 'Tenant',
     limitCredits: 'Quota Limit (credits)',
     overagePolicy: 'Overage Policy',
     period: 'Window Period',
@@ -76,6 +79,7 @@ export default {
   },
   
   error: {
+    tenantRequired: 'Select a tenant first',
     notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode and cannot use window quota features',
     saveFailed: 'Failed to save',
     invalidLimit: 'The {window} quota limit must be greater than or equal to 0',

@@ -34,11 +34,21 @@
 //
 // ★ 同族的 `by-credential` / `by-provider` / `by-model` / `concurrency` 是
 //   **superAdmin 档**，且 `concurrency` 是 **PATCH 写操作** ⇒ 本页都不碰。
+//
+// 2026-12-16 图表化＋自动刷新（对齐 PC SelfCheckPanel：onMounted 即拉 +
+// 60s 轮询 + document.hidden 跳过）：
+//   · 近 1 小时三项计数 → DonutChart（≤8 片小圆环是移动端 donut 的适用面）；
+//     ★ 图上**不放**「总和」，因为三项之和≠总运行数（expired 不被统计），
+//       口径说明仍由下方 accounted 提示承担 —— donut 只画三片的相对构成。
+//   · 最近运行的 err_code → BarList top5（对齐 PC 错误分类条形）；
+//     ★ err_code 为空串（成功/跳过行）不进分布，分母是**有错误码的行**。
 
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
 import AppIcon from '@/components/common/AppIcon.vue'
 import StatusDot from '@/components/common/StatusDot.vue'
+import DonutChart, { type DonutSlice } from '@/components/common/DonutChart.vue'
+import BarList, { type BarItem } from '@/components/common/BarList.vue'
 import { t } from '@/i18n'
 import { fmtInt, relativeTime } from '@/utils/format'
 import {
@@ -96,6 +106,26 @@ async function load(): Promise<void> {
 }
 void load()
 
+// ── 自动刷新（对齐 PC SelfCheckPanel 的 60s 轮询）──────────────────────────
+// ★ 与 LiveView 同款守卫：document.hidden 时跳过；卸载时清定时器。
+//   轮询沿用 Promise.allSettled 的独立取数：任一端点失败只更新各自错误位，
+//   另一个端点的数据不被清掉。
+const POLL_INTERVAL_MS = 60_000
+let pollTimer: number | null = null
+let disposed = false
+
+onMounted(() => {
+  pollTimer = window.setInterval(() => {
+    if (disposed || document.hidden) return
+    void load()
+  }, POLL_INTERVAL_MS)
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  if (pollTimer !== null) window.clearInterval(pollTimer)
+})
+
 const runList = computed(() => runs.value?.runs ?? [])
 const atCap = computed(() => recentRunsTruncated(runs.value))
 const runsEmpty = computed(() => loaded.value && !loading.value && !error.value && runList.value.length === 0)
@@ -116,6 +146,46 @@ const queueMayBeNotWired = computed(
 )
 const concurrencyIsFallback = computed(() => stats.value?.monitor_concurrency === STATS_CONCURRENCY_FALLBACK)
 
+// ── 图表派生（2026-12-16 图表化）──────────────────────────────────────────
+
+/**
+ * 近 1 小时三片 donut：完成 / 失败 / 跳过，语义色与下方数字卡一致。
+ * ★ 三项全 0 时 DonutChart 自己渲染灰环空态（不渲染假比例）；
+ *   而全 0 本身可能意味着查询失败 —— 那条警告仍由 countsMayBeUnavailable 承担。
+ * ★ 这里**刻意不含** expired：它不在后端三个口径的任何一项里，
+ *   把它画进 donut 反而暗示「图上就是全部」。
+ */
+const hourSlices = computed<DonutSlice[]>(() => {
+  const s = stats.value
+  if (!s) return []
+  return [
+    { label: t('sysmon.completed'), value: s.completed_total_1h ?? 0, color: 'var(--app-success)' },
+    { label: t('sysmon.failed'), value: s.failed_total_1h ?? 0, color: 'var(--app-danger)' },
+    { label: t('sysmon.skipped'), value: s.skipped_total_1h ?? 0, color: 'var(--app-text-muted)' },
+  ]
+})
+
+/**
+ * 最近运行的 err_code 分布 top5（对齐 PC 错误分类条形）。
+ * ★ 空串（成功/跳过行）不是错误码，不进分布；分母是「有错误码的行」，
+ *   percent 按第一名归一（BarList 的口径是相对条长，不是占比百分数）。
+ */
+const errCodeBars = computed<BarItem[]>(() => {
+  const counts = new Map<string, number>()
+  for (const r of runList.value) {
+    const code = (r.err_code ?? '').trim()
+    if (!code) continue
+    counts.set(code, (counts.get(code) ?? 0) + 1)
+  }
+  const items = [...counts.entries()]
+    .map(([label, v]) => ({ label, v }))
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 5)
+  const max = Math.max(...items.map((x) => x.v), 0)
+  if (max <= 0) return []
+  return items.map((x) => ({ label: x.label, valueText: fmtInt(x.v), percent: (x.v / max) * 100 }))
+})
+
 function fmtDuration(run: (typeof runList.value)[number]): string {
   const ms = runDurationMs(run)
   if (ms === null) return '—'
@@ -128,8 +198,7 @@ onBeforeUnmount(() => {
   runs.value = null
   error.value = null
   statsError.value = null
-})
-</script>
+})</script>
 
 <template>
   <div class="view-root sm">
@@ -180,26 +249,44 @@ onBeforeUnmount(() => {
       </template>
     </section>
 
-    <!-- ══════ 近 1 小时计数 ══════ -->
+    <!-- ══════ 近 1 小时计数（数字卡 + 三片 donut）══════ -->
     <section v-if="stats" class="sm__panel">
       <span class="sm__panel-title">{{ t('sysmon.lastHour') }}</span>
-      <div class="sm__grid">
-        <span class="sm__cell">
-          <span class="sm__cell-l">{{ t('sysmon.completed') }}</span>
-          <span class="sm__cell-v sm__cell-v--ok">{{ fmtInt(stats.completed_total_1h) }}</span>
-        </span>
-        <span class="sm__cell">
-          <span class="sm__cell-l">{{ t('sysmon.failed') }}</span>
-          <span class="sm__cell-v sm__cell-v--bad">{{ fmtInt(stats.failed_total_1h) }}</span>
-        </span>
-        <span class="sm__cell">
-          <span class="sm__cell-l">{{ t('sysmon.skipped') }}</span>
-          <span class="sm__cell-v">{{ fmtInt(stats.skipped_total_1h) }}</span>
-        </span>
-        <span class="sm__cell">
-          <span class="sm__cell-l">{{ t('sysmon.tokens') }}</span>
-          <span class="sm__cell-v">{{ fmtInt(stats.total_tokens_1h) }}</span>
-        </span>
+      <div class="sm__hour">
+        <div class="sm__hour-main">
+          <div class="sm__grid">
+            <span class="sm__cell">
+              <span class="sm__cell-l">{{ t('sysmon.completed') }}</span>
+              <span class="sm__cell-v sm__cell-v--ok">{{ fmtInt(stats.completed_total_1h) }}</span>
+            </span>
+            <span class="sm__cell">
+              <span class="sm__cell-l">{{ t('sysmon.failed') }}</span>
+              <span class="sm__cell-v sm__cell-v--bad">{{ fmtInt(stats.failed_total_1h) }}</span>
+            </span>
+            <span class="sm__cell">
+              <span class="sm__cell-l">{{ t('sysmon.skipped') }}</span>
+              <span class="sm__cell-v">{{ fmtInt(stats.skipped_total_1h) }}</span>
+            </span>
+            <span class="sm__cell">
+              <span class="sm__cell-l">{{ t('sysmon.tokens') }}</span>
+              <span class="sm__cell-v">{{ fmtInt(stats.total_tokens_1h) }}</span>
+            </span>
+          </div>
+        </div>
+        <!-- ★ 图例承担语义（donut 本体 aria-hidden）；三片全 0 ⇒ 灰环空态。
+             不在环心放「总数」：三项之和≠总运行数（expired 不被统计）。 -->
+        <div class="sm__hour-donut">
+          <DonutChart :slices="hourSlices" :size="108">
+            <span class="sm__donut-label">{{ t('sysmon.lastHourShort') }}</span>
+          </DonutChart>
+          <ul class="sm__legend-dots">
+            <li v-for="s in hourSlices" :key="s.label">
+              <span class="sm__dot" :style="{ background: s.color }" />
+              <span>{{ s.label }}</span>
+              <span class="num">{{ fmtInt(s.value) }}</span>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- ★★ 三项之和**不是**总数：expired 不被任何一项统计 -->
@@ -212,6 +299,15 @@ onBeforeUnmount(() => {
       <p v-if="countsMayBeUnavailable" class="sm__warn">
         <AppIcon name="alert" :size="13" />
         <span>{{ t('sysmon.countsUnavailable') }}</span>
+      </p>
+    </section>
+
+    <!-- ══════ 错误码分布（最近运行聚合，对齐 PC 错误分类条形）══════ -->
+    <section v-if="errCodeBars.length" class="sm__panel">
+      <span class="sm__panel-title">{{ t('sysmon.errCodeDist') }}</span>
+      <BarList :items="errCodeBars" />
+      <p class="sm__note">
+        <span>{{ t('sysmon.errCodeDistNote', { n: runList.length }) }}</span>
       </p>
     </section>
 
@@ -350,6 +446,54 @@ onBeforeUnmount(() => {
 }
 .sm__cell-v--bad {
   color: var(--app-danger);
+}
+/* 近 1 小时：数字卡 + donut 并排（窄视口换行堆叠） */
+.sm__hour {
+  display: flex;
+  gap: var(--app-space-3);
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.sm__hour-main {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.sm__hour-donut {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+.sm__donut-label {
+  font-size: 10px;
+  color: var(--app-text-muted);
+}
+.sm__legend-dots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+.sm__legend-dots li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sm__legend-dots .num {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text);
+}
+.sm__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 .sm__msg {
   margin: var(--app-space-2) 0;

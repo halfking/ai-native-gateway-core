@@ -53,7 +53,7 @@ CREATE TABLE tenants (
 | 字段 | 值 |
 |------|-----|
 | Client ID | llm-gateway-bff |
-| Client Secret | c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c |
+| Client Secret | <从密钥库读取，勿入库：CASDOOR_CLIENT_SECRET> |
 | Organization | built-in |
 | 回调 URL (本地) | http://localhost:3003/api/auth/callback |
 | 回调 URL (生产) | https://llm.itestu.cn/api/auth/callback |
@@ -636,7 +636,7 @@ func loadUsers(ctx context.Context, pool *pgxpool.Pool, tenantID string) ([]User
 export LLM_GATEWAY_AUTH_MODE=casdoor
 export CASDOOR_ENDPOINT=https://auth.itestu.cn
 export CASDOOR_CLIENT_ID=llm-gateway-bff
-export CASDOOR_CLIENT_SECRET=c3f8a2d91e5b74c06a8d2f4e6b0c9a7d5e3f1b8c6d4a2e0f9b7d5c3a1e6f4b8d2c
+export CASDOOR_CLIENT_SECRET=<从密钥库读取，勿入库：CASDOOR_CLIENT_SECRET>
 export CASDOOR_ORGANIZATION=built-in
 export CASDOOR_APPLICATION=llm-gateway-bff
 

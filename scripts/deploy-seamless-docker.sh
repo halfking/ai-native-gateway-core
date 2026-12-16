@@ -919,8 +919,24 @@ if [[ -n "$VIA" ]]; then
   if [[ -z "${DD_BUILD_SHA:-}" ]]; then
     die "部署机侧取不到构建提交号（DD_REPO_ROOT=$DD_REPO_ROOT 无 .git 或 git rev-parse 失败）⇒ 转发给目标机的号会是空 ⇒ 目标机将因 /version 身份不明而拒绝部署。两条出路：① 换一个带 .git 的部署树（LLM_GATEWAY_ROOT 指向它）；② 显式 export DD_BUILD_SHA=<8位提交号> 后重跑（运维声明的身份，不会追加 -dirty）。"
   fi
+  # ★ L434 轮（owner 决策 2026-12-16）：build_seq 由**部署机**全局统一取号后下发，
+  #   ★ 目标机不再自增 ★（原实现在目标机 floor 上 +1 ⇒ 与 245/154 两套计数器互不可见）。
+  #   · 同一构建（DD_BUILD_SHA == 仓内 version.json 的 git_sha）⇒ **复用**同一个号
+  #     ⇒ 245/154/211 三端同号，不再「一个部署一个序号」；
+  #   · 新构建 ⇒ **全局 +1**：max(仓内 seq, 部署机 floor, 三端在役最高号) + 1；
+  #   · 探测不到任一端 ⇒ **拒绝取新号**（fail-closed）。
+  #   ★ 目标机侧拿不到号会 fail-closed die ⇒ 这里（信息最全处）先拦，别把根因送到远端。
+  if [[ -z "${DD_BUILD_SEQ:-}" ]]; then
+    _dd_engine_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if ! DD_BUILD_SEQ="$(bash "$_dd_engine_dir/deploy-seq-align.sh" --allocate --build-sha "$DD_BUILD_SHA")"; then
+      die "部署机侧全局取号失败（★ 见上方 deploy-seq-align 的说明 ★）⇒ 不发这次 ssh。三条出路：① 修好三端 ssh 连通性后重跑；② 显式 export DD_BUILD_SEQ=<号>（运维声明的号）；③ 显式 export LLM_GATEWAY_BUILD_SEQ_FLEET_MAX=<fleet 最高号>（运维声明的 fleet 现状）。"
+    fi
+    log "全局取号：build_seq=${DD_BUILD_SEQ}（sha=${DD_BUILD_SHA}）"
+  else
+    log "build_seq=${DD_BUILD_SEQ}（运维显式声明，不取号）"
+  fi
   # Read the candidate login password from the encrypted SSH stream, not the process command line.
-  printf '%s\0' "${DD_ADMIN_PASSWORD:-}" | ssh -T "$VIA" "cd '$DD_REMOTE_ROOT' && IFS= read -r -d '' DD_ADMIN_PASSWORD && DD_ADMIN_PASSWORD=\"\$DD_ADMIN_PASSWORD\" DD_BUILD_SHA='${DD_BUILD_SHA}'${_dd_fwd} LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY='${LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY:-}' PROBE_TIMEOUT_SECS='${PROBE_TIMEOUT_SECS:-}' bash scripts/deploy-seamless-docker.sh ${_dd_args}"
+  printf '%s\0' "${DD_ADMIN_PASSWORD:-}" | ssh -T "$VIA" "cd '$DD_REMOTE_ROOT' && IFS= read -r -d '' DD_ADMIN_PASSWORD && DD_ADMIN_PASSWORD=\"\$DD_ADMIN_PASSWORD\" DD_BUILD_SHA='${DD_BUILD_SHA}' DD_BUILD_SEQ='${DD_BUILD_SEQ}'${_dd_fwd} LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY='${LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY:-}' PROBE_TIMEOUT_SECS='${PROBE_TIMEOUT_SECS:-}' bash scripts/deploy-seamless-docker.sh ${_dd_args}"
   _dd_rc=$?
   # 只有远端真的跑完了，才置完成标记（fail-closed 的另一半）。
   if [[ $_dd_rc -eq 0 ]]; then
@@ -1012,6 +1028,19 @@ if [[ "$MODE" == "deploy" && -z "${DD_BUILD_SHA:-}" ]]; then
   log "目标机直跑：DD_BUILD_SHA 从本仓 git 取得 ${DD_BUILD_SHA}"
 elif [[ "$MODE" == "deploy" && -n "${DD_BUILD_SHA:-}" && ! -e "$DD_REPO_ROOT/.git" ]]; then
   log "DD_BUILD_SHA=${DD_BUILD_SHA} 为显式提供（目标树无 .git：或来自 --via 部署机转发，或来自运维声明；两种来源的号都会写进 /version）"
+fi
+
+# ★ L434 轮（owner 决策 2026-12-16）：deploy 模式必须拿到**部署机全局下发的 build_seq**。
+#   ★ 放在这里（★ 任何写操作之前 ★）fail-closed ⇒ 不会留下「起了一半」的状态。
+#   ★ 为什么不能沿用旧行为（旧行为=目标机自增）：那正是「一个部署一个序号」的根因
+#     （2026-11-06 实录：211=2957 vs 245/154=2938，两套计数器互不可见）。
+if [[ "$MODE" == "deploy" ]]; then
+  case "${DD_BUILD_SEQ:-}" in
+    ''|*[!0-9]*)
+      die "deploy 模式没有全局 build_seq（DD_BUILD_SEQ 未下发或非法）⇒ 拒绝部署。★ 序号必须由部署机全局统一取号 ★（同一构建三端同号、新构建全局 +1、探测不到任一端就拒绝）。出路：① 从部署机跑 scripts/deploy-211.sh（--via 自动取号）；② 显式 export DD_BUILD_SEQ=<号>（★ 运维声明的号 ★）。"
+      ;;
+  esac
+  log "全局 build_seq=${DD_BUILD_SEQ}（来源：部署机下发 / 运维声明）"
 fi
 
 mkdir -p "$DD_STATE_DIR/env" "$DD_STATE_DIR/logs"
@@ -2668,6 +2697,36 @@ dd_start_secondary() {
     printf '# 派生自 %s（主槽事实源）；身份面照抄，角色/连接池/本地状态三项显式覆盖\n' "$_gw_env_file"
     printf 'export LLM_GATEWAY_RUNTIME_ROLE=traffic-only\n'
     printf 'export LLM_GATEWAY_DB_MAX_CONNS=%q\n' "${DD_SECONDARY_DB_MAX_CONNS:-10}"
+    # ★ 2026-12-16 P1-5：副节点**不跑启动期 DDL**，只做 catalog 校验。
+    #
+    #   为什么：db.Open 的 ApplyMigrations 链里有大量「ALTER TABLE …
+    #   ADD COLUMN IF NOT EXISTS」⇒ **列已存在也要取 ACCESS EXCLUSIVE 锁**
+    #   ⇒ 主副**同时**启动时会在同一批热表上排队 ⇒ 锁等待放大 ⇒ 可能撞
+    #   角色级 statement_timeout（57014）⇒ boot 重试再撞 ⇒ postgres
+    #   disabled ⇒ **副节点起不来**。
+    #   ⇒ 多副本的正确形态：**主节点跑迁移，副节点只校验**。
+    #
+    #   ★ 迁移由部署序列执行：先跑 `gateway migrate`（主节点/独立一步），
+    #   再起副节点。副节点自己**不改 schema**。
+    #   ★ 逃生舱：DD_SECONDARY_RUN_MIGRATIONS=true 可让副节点也跑 DDL
+    #   （单节点调试时用）。
+    if [[ "${DD_SECONDARY_RUN_MIGRATIONS:-false}" == "true" ]]; then
+      warn "副节点将自行跑启动期 DDL（DD_SECONDARY_RUN_MIGRATIONS=true）—— 与主节点同时启动时会在热表上排队抢 ACCESS EXCLUSIVE 锁"
+    else
+      printf 'export LLM_GATEWAY_DB_MIGRATIONS_MODE=off\n'
+    fi
+    # ★ 2026-12-16 P1-3：声明副本数，让连接池上限**按副本分摊**。
+    #
+    #   池子上限是**每进程**的 ⇒ N 个副本 ⇒ 网关一家在 PG 上的总占用是 N 倍
+    #   ⇒ PG 是多服务共用实例时（211 实测 max_connections=500、当前 135 条
+    #   客户端连接、网关两实例占 31+20=51 条）⇒ 副本数变多会让网关总占用
+    #   线性膨胀 ⇒ ⇒ 必须分摊。
+    #
+    #   ★ 副节点默认声明 **2 个副本**（主 + 副）⇒ 每副本池上限减半
+    #     ⇒ 合计不变 ⇒ 不会因为加副本而多吃 PG 槽位。
+    #   ★ 第三次起副节点时，运维应把两个副节点都改成 3（或用
+    #     DD_REPLICA_COUNT 覆盖）⇒ 否则分摊基数仍按 2 算 ⇒ 总量会超出。
+    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "${DD_REPLICA_COUNT:-2}"
     # ★ 路径必须是**容器内路径**（网关进程在容器里 mkdir）：data-s 挂载点 =
     #   /app/data ⇒ 归档/索引落 /app/data 下。首版写了宿主绝对路径
     #   /opt/kaixuan/... ⇒ 容器内 mkdir /opt/kaixuan 权限拒绝 ⇒ os.Exit(1)
@@ -2711,7 +2770,7 @@ dd_start_secondary() {
       _line="${_line#export }"
       _key="${_line%%=*}"
       case "$_key" in
-        LLM_GATEWAY_RUNTIME_ROLE|LLM_GATEWAY_DB_MAX_CONNS|LLM_GATEWAY_LOG_INDEX_DIR|LLM_GATEWAY_SESSION_RAW_DIR) continue ;;
+        LLM_GATEWAY_RUNTIME_ROLE|LLM_GATEWAY_DB_MAX_CONNS|LLM_GATEWAY_LOG_INDEX_DIR|LLM_GATEWAY_SESSION_RAW_DIR|LLM_GATEWAY_DB_MIGRATIONS_MODE|LLM_GATEWAY_REPLICA_COUNT) continue ;;
       esac
       printf 'export %s\n' "$_line"
     done < "$_gw_env_file"
@@ -4282,26 +4341,29 @@ if [[ -f "$DD_REPO_ROOT/version.json" ]]; then
   #   的另一个路径**）且 python 只传了 2 个参数却读 sys.argv[3] ⇒ IndexError
   #   被 `|| warn` 吞掉 ⇒ 版本戳实际从未被改写。
   if [[ -n "${DD_BUILD_SHA:-}" ]]; then
-    # ★ 2026-10-31（211 部署验证轮）：补 build_seq 递增。
-    #   原改写只更新 sha/date/target/version 四字段 ⇒ build_seq 永远停留在
-    #   种子（仓库 version.json）里那次 systemd/本地部署留下的旧值 ⇒ 10-29
-    #   之后所有 211 部署 /version 的 build_seq 恒为 2910（槽 a=9a0c71c3 与
-    #   槽 b=28e0076e 两轮部署同读数实证）。docker 路径不调 bump-version.sh
-    #   （它会改写三个被 git 跟踪的版本产物 ⇒ 弄脏共享 checkout，见上方
-    #   2026-10-23 注），所以 seq 的递增必须落在这个**槽位副本**上。
-    #   语义与 bump-version.sh 对齐：base = max(种子, 对侧槽, 机器级 floor) + 1，
-    #   floor 先落盘（只增不减，json 写崩也不复用旧号）；floor 故障降级为
-    #   无 floor 模式——撞号防护失效但不阻塞部署。
-    #   ★ 这个 floor 在**目标机** HOME 下（本块随 --via 在远端执行），
-    #   与部署机上 bump-version.sh 的 floor 是**两套计数器** ⇒ 211 的
-    #   build_seq 与 245/154 的不可比（2026-11-06 实录：211=2957 vs
-    #   245/154=2938；差距自 10-31 build_seq 解冻（恒 2910）后随 211 更高的
-    #   部署频次累积，非丢号非落后）。
+    # ★ L434 轮（owner 决策 2026-12-16）：★ 目标机**不再自增** build_seq ★
+    #   号由**部署机**全局统一取好后经 DD_BUILD_SEQ 下发（--via 路径）：
+    #   · 同一构建 ⇒ 三端同号；新构建 ⇒ 全局 +1；探测不到任一端 ⇒ 部署机侧就拒绝。
+    #   ★ 本块拿不到 DD_BUILD_SEQ ⇒ **fail-closed**（宁可不部署，也不要产出一份
+    #     「序号来源不明」的生产槽 ⇒ 那会让 /version 的 build_seq 与 245/154 不可比，
+    #     正是本轮要根除的「一个部署一个序号」）。
+    #   ★ 出路：① 从部署机跑 scripts/deploy-211.sh（--via 自动取号）；
+    #           ② 显式 export DD_BUILD_SEQ=<号>（★ 运维声明的号 ★）。
+    #
+    #   ★ 历史（★ 已被上面取代，留痕勿复活 ★）：2026-10-31 起本块在**目标机**上
+    #     base = max(种子, 对侧槽, 目标机 floor) + 1 ⇒ 与部署机计数器互不可见
+    #     （2026-11-06 实录：211=2957 vs 245/154=2938）。
+    case "${DD_BUILD_SEQ:-}" in
+      ''|*[!0-9]*)
+        dd_fail "目标机侧没有全局 build_seq（DD_BUILD_SEQ 未下发或非法）⇒ 拒绝部署。★ 序号必须由部署机全局统一取号 ★。出路：① 从部署机跑 scripts/deploy-211.sh（--via 自动取号）；② 显式 export DD_BUILD_SEQ=<号>（运维声明）。"
+        ;;
+    esac
     if ! DD_CANDIDATE_BUILD_SEQ="$(python3 - "$DD_GW_DATA_ROOT/version/$DD_CANDIDATE_SLOT.json" "$DD_BUILD_SHA" "$DD_TARGET" \
       "$DD_GW_DATA_ROOT/version/$DD_ACTIVE_SLOT.json" \
-      "${LLM_GATEWAY_BUILD_SEQ_FLOOR_DIR:-$HOME/.llm-gateway-go}/build_seq.floor" <<'PY'
+      "${LLM_GATEWAY_BUILD_SEQ_FLOOR_DIR:-$HOME/.llm-gateway-go}/build_seq.floor" \
+      "$DD_BUILD_SEQ" <<'PY'
 import json, os, sys, time
-path, sha, target, other, floor_file = sys.argv[1:6]
+path, sha, target, other, floor_file, override = sys.argv[1:7]
 
 def read_seq(p, as_json):
     try:
@@ -4349,26 +4411,31 @@ while True:
         sys.stderr.write("deploy: build_seq floor 锁不可用（%s），降级无 floor 模式\n" % e)
         break
 
+forced = int(override) if override.isdigit() and int(override) > 0 else 0
+
 if got_hold:
     try:
-        # ★ 锁内读 floor —— 这是本轮修的关键（原来在锁外）。
+        # ★ 锁内读 floor —— 这是 2026-11-01 修的关键（原来在锁外）。
         floor_seq = read_seq(floor_file, False)
         base = max(read_seq(path, True), read_seq(other, True), floor_seq)
-        new_seq = base + 1
+        # ★ L434：号由部署机全局下发 ⇒ **权威值是 forced**（同构建复用 / 全局 +1
+        #   都已在部署机侧判完）；无下发时才回落到本机 base+1（★ 正常路径走不到，
+        #   因为上面的 bash 门已 fail-closed ★）。
+        new_seq = forced if forced > 0 else base + 1
+        # floor 只增不减：即使 forced 低于本机 base（复用旧号），也不把 floor 拉回去。
         with open(floor_file, "w") as f:
-            f.write("%d\n" % new_seq)
+            f.write("%d\n" % max(floor_seq, new_seq))
     except Exception as e:
         sys.stderr.write("deploy: build_seq floor 不可写（%s），降级无 floor 模式\n" % e)
-        # 降级路径仍要算一个号（无 floor 语义：与 bump-version.sh 的 else 分支一致）。
         base = max(read_seq(path, True), read_seq(other, True))
-        new_seq = base + 1
+        new_seq = forced if forced > 0 else base + 1
     finally:
         import shutil
         shutil.rmtree(hold, ignore_errors=True)
 else:
-    # 无 floor 模式（锁拿不到 / 锁不可用）：退化为「种子与对侧槽的最大值 + 1」。
+    # 无 floor 模式（锁拿不到 / 锁不可用）：号仍以部署机下发的为准。
     base = max(read_seq(path, True), read_seq(other, True))
-    new_seq = base + 1
+    new_seq = forced if forced > 0 else base + 1
 
 v = json.load(open(path))
 date = time.strftime("%Y%m%d")
@@ -4386,7 +4453,10 @@ date = time.strftime("%Y%m%d")
 v.update(git_sha=sha, build_date=date, target=target, build_seq=new_seq,
          version="%s-%s-%s-%s" % (v.get("git_tag", "dev"), sha, date, new_seq))
 json.dump(v, open(path, "w"), indent=2)
-print("build_seq bumped: %d -> %d (base=seed/other-slot/floor max, floor=%s)" % (base, new_seq, "locked" if got_hold else "degraded"), file=sys.stderr)
+print("build_seq: %d（本机 base=%d；来源=%s；floor=%s）" % (
+    new_seq, base,
+    "部署机全局下发" if forced > 0 else "本机回落 base+1",
+    "locked" if got_hold else "degraded"), file=sys.stderr)
 print(new_seq)
 PY
     )"; then

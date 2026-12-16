@@ -1124,6 +1124,9 @@ onMounted(() => {
 }
 .src-badge.src-db {
   background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success-dark);
+}
+:global(html[data-theme='dark'] .src-badge.src-db) {
   color: var(--success);
 }
 .src-badge.src-env {
@@ -1131,8 +1134,8 @@ onMounted(() => {
   color: var(--accent-h);
 }
 .src-badge.src-default {
-  background: color-mix(in srgb, var(--text-secondary) 15%, transparent);
-  color: var(--text-secondary);
+  background: var(--bg);
+  color: var(--muted);
 }
 
 /* === Detail pane === */

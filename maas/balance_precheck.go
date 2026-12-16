@@ -2,9 +2,13 @@ package maas
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // BillingDecision 计费预检决策结果
@@ -16,6 +20,9 @@ type BillingDecision struct {
 	CreditLimit     int64  // 信用额度（积分）
 	EstimatedCost   int64  // 预估成本（积分）
 	AvailableCredit int64  // 可用额度 = 余额 + 信用额度
+	// CreditLimitUnlimited 为 true 表示 credit_limit_credits IS NULL（不限额）。
+	// 2026-12-16 缺口 #12：日志列 credit_limit_credits 为 NOT NULL，不限额写 -1。
+	CreditLimitUnlimited bool
 }
 
 // PreCheckBalance 预检租户余额是否足够支付预估成本
@@ -49,16 +56,25 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 	}
 
 	// 1. 查询租户余额、信用额度、策略
-	var balance, creditLimit int64
+	// 2026-12-16 复审修复（高-3）：credit_limit_credits 可空（NULL = 不限额，
+	// 且新管理 API 支持设 "unlimited" 写 NULL）。原先扫进 int64 会在 NULL 时
+	// Scan 失败 ⇒ 租户预检变成 fail-open 且不写审计日志。改为 *int64 + 哨兵。
+	var balance int64
+	var creditLimitPtr *int64
 	var policy string
 
 	err := s.pool.QueryRow(ctx, `
 		SELECT balance_credits, credit_limit_credits, credit_policy
 		FROM tenant_credit_wallets
 		WHERE tenant_id = $1
-	`, tenantID).Scan(&balance, &creditLimit, &policy)
+	`, tenantID).Scan(&balance, &creditLimitPtr, &policy)
 
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			recordPrecheckFailOpen("tenant", "wallet_absent")
+		} else {
+			recordPrecheckFailOpen("tenant", "query_failed")
+		}
 		slog.Warn("failed to query tenant wallet for precheck",
 			"tenant_id", tenantID,
 			"error", err)
@@ -72,15 +88,25 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 		}, nil
 	}
 
+	unlimited := creditLimitPtr == nil
+	creditLimit := int64(math.MaxInt64)
+	if !unlimited {
+		creditLimit = *creditLimitPtr
+	}
+
 	// 2. 计算可用额度
 	availableCredit := balance + creditLimit
+	if unlimited {
+		availableCredit = int64(math.MaxInt64)
+	}
 
 	// 3. 构建决策对象
 	decision := &BillingDecision{
-		BalanceBefore:   balance,
-		CreditLimit:     creditLimit,
-		EstimatedCost:   estimatedCostCredits,
-		AvailableCredit: availableCredit,
+		BalanceBefore:        balance,
+		CreditLimit:          creditLimit,
+		CreditLimitUnlimited: unlimited,
+		EstimatedCost:        estimatedCostCredits,
+		AvailableCredit:      availableCredit,
 	}
 
 	// 4. 执行判定逻辑
@@ -110,6 +136,8 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 			balance, creditLimit, availableCredit, estimatedCostCredits)
 	}
 
+	recordPrecheckDecision("tenant", decision)
+
 	// 5. 异步记录预检日志（不阻塞主流程）
 	// ★ 2026-11-27 12h 审计轮（P2-E）：日志 goroutine 加 panic 防护与 5s
 	//   超时——裸 go + context.Background() 下，Exec panic 会崩掉整个进程
@@ -137,12 +165,16 @@ func (s *Service) logBillingPrecheck(ctx context.Context, tenantID, requestID st
 		decisionStr = "reject"
 	}
 
+	creditLimitForLog := decision.CreditLimit
+	if decision.CreditLimitUnlimited {
+		creditLimitForLog = -1
+	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO billing_precheck_log 
 		(request_id, tenant_id, balance_before_credits, credit_limit_credits, 
 		 estimated_cost_credits, policy, decision, reason)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, requestID, tenantID, decision.BalanceBefore, decision.CreditLimit,
+	`, requestID, tenantID, decision.BalanceBefore, creditLimitForLog,
 		decision.EstimatedCost, decision.Policy, decisionStr, decision.Reason)
 
 	if err != nil {
@@ -152,13 +184,19 @@ func (s *Service) logBillingPrecheck(ctx context.Context, tenantID, requestID st
 
 // GetTenantCreditInfo 获取租户的积分信息（用于展示）
 func (s *Service) GetTenantCreditInfo(ctx context.Context, tenantID string) (balance, creditLimit int64, policy string, err error) {
+	var limitPtr *int64
 	err = s.pool.QueryRow(ctx, `
 		SELECT balance_credits, credit_limit_credits, credit_policy
 		FROM tenant_credit_wallets
 		WHERE tenant_id = $1
-	`, tenantID).Scan(&balance, &creditLimit, &policy)
-
-	return balance, creditLimit, policy, err
+	`, tenantID).Scan(&balance, &limitPtr, &policy)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	if limitPtr == nil {
+		return balance, math.MaxInt64, policy, nil
+	}
+	return balance, *limitPtr, policy, nil
 }
 
 // UpdateTenantCreditPolicy 更新租户的信用策略

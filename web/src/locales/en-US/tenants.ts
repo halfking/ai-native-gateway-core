@@ -210,6 +210,13 @@ export default {
       emptyNoResult: 'No billing details',
     },
     wallet: {
+      limitTitle: 'Tenant credit limit & policy',
+      limitBalanceLabel: 'Balance (credits)',
+      limitLabel: 'Credit limit (credits)',
+      limitUnlimited: 'Unlimited',
+      limitPolicyLabel: 'Overage policy',
+      limitSaved: 'Saved',
+      limitSaveFailed: 'Save failed',
       grantTitle: 'Grant credits',
       grantAmountLabel: 'Amount',
       grantAmountPlaceholder: 'Positive integer',

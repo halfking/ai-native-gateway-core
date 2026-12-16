@@ -12,6 +12,7 @@ import {
   getAdminMaasWallet, getAdminMaasLedger, adjustAdminMaasCredits, grantAdminMaasCredits,
   getAdminMaasTenantOrders, confirmAdminMaasOrder,
   getAdminMaasConsumptionDetail,
+  getTenantWallet, updateTenantWallet,
   TENANT_STATUS_COLORS,
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
@@ -96,6 +97,13 @@ function handleBillingRangeApply(range: KxDateRange) {
 
 const showEdit = ref(false)
 const maasWallet = ref<MaasWallet | null>(null)
+// 租户级信用上限/策略（2026-12-16 缺口 #7：新增写点 GET/PATCH tenants/{code}/wallet）
+const tenantWallet = ref<{ balance_credits: number | null; credit_limit_credits: number | null; credit_policy: string } | null>(null)
+const tenantLimitInput = ref<string>('')
+const tenantUnlimited = ref(false)
+const tenantPolicyInput = ref<string>('warn')
+const tenantWalletSaving = ref(false)
+const tenantWalletMsg = ref('')
 const maasLedger = ref<MaasLedgerEntry[]>([])
 const maasOrders = ref<MaasBillingOrder[]>([])
 const adjustAmount = ref('')
@@ -391,6 +399,45 @@ async function loadWallet() {
   }
 }
 
+async function loadTenantWallet() {
+  try {
+    const r = await getTenantWallet(tenantCode.value)
+    tenantWallet.value = r.wallet
+    tenantUnlimited.value = r.wallet.credit_limit_credits == null
+    tenantLimitInput.value = r.wallet.credit_limit_credits == null
+      ? ''
+      : String(r.wallet.credit_limit_credits)
+    tenantPolicyInput.value = r.wallet.credit_policy || 'warn'
+  } catch {
+    // 老后端/无钱包行：静默（区块仍展示默认值）
+    tenantWallet.value = null
+  }
+}
+
+async function saveTenantWallet() {
+  tenantWalletSaving.value = true
+  tenantWalletMsg.value = ''
+  try {
+    const body: { credit_limit_credits?: number | 'unlimited'; credit_policy?: 'warn' | 'block' } = {}
+    // 后端 parseCreditLimit：null = keep；"unlimited" 才写 NULL（2026-12-16 复审修复 高-1）。
+    if (tenantUnlimited.value) body.credit_limit_credits = 'unlimited'
+    else if (tenantLimitInput.value !== '') body.credit_limit_credits = Number(tenantLimitInput.value)
+    if (tenantPolicyInput.value === 'warn' || tenantPolicyInput.value === 'block') {
+      body.credit_policy = tenantPolicyInput.value
+    }
+    const r = await updateTenantWallet(tenantCode.value, body)
+    tenantWallet.value = r.wallet
+    tenantUnlimited.value = r.wallet.credit_limit_credits == null
+    tenantLimitInput.value = r.wallet.credit_limit_credits == null ? '' : String(r.wallet.credit_limit_credits)
+    tenantPolicyInput.value = r.wallet.credit_policy || 'warn'
+    tenantWalletMsg.value = t('tenants.detail.wallet.limitSaved')
+  } catch {
+    tenantWalletMsg.value = t('tenants.detail.wallet.limitSaveFailed')
+  } finally {
+    tenantWalletSaving.value = false
+  }
+}
+
 async function loadLedger() {
   try {
     const res = await getAdminMaasLedger(tenantCode.value, 100)
@@ -555,6 +602,7 @@ async function switchTab(t: TenantTab) {
   if (t === 'stats' && !stats.value) await loadStats()
   if (t === 'billing' && !billing.value) await loadBilling()
   if (t === 'wallet' && !maasWallet.value) await loadWallet()
+  if (t === 'wallet' && !tenantWallet.value) await loadTenantWallet()
   if (t === 'ledger' && maasLedger.value.length === 0) await loadLedger()
   if (t === 'orders' && maasOrders.value.length === 0) await loadOrders()
   if (t === 'org-quotas' && !quotaSummary.value) await loadQuotaSummary()
@@ -1076,6 +1124,29 @@ watch(() => route.params.tenantId, () => {
         </div>
 
         <div class="adjust-form">
+          <h3>{{ $t('tenants.detail.wallet.limitTitle') }}</h3>
+          <div class="adjust-row">
+            <label>{{ $t('tenants.detail.wallet.limitLabel') }}</label>
+            <input v-if="!tenantUnlimited" v-model="tenantLimitInput" type="number" step="1" />
+            <label>
+              <input type="checkbox" v-model="tenantUnlimited" />
+              {{ $t('tenants.detail.wallet.limitUnlimited') }}
+            </label>
+          </div>
+          <div class="adjust-row">
+            <label>{{ $t('tenants.detail.wallet.limitPolicyLabel') }}</label>
+            <select v-model="tenantPolicyInput">
+              <option value="warn">warn</option>
+              <option value="block">block</option>
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" :disabled="tenantWalletSaving" @click="saveTenantWallet">
+            {{ tenantWalletSaving ? $t('tenants.detail.wallet.adjustSubmitting') : $t('orgs.detail.save') }}
+          </button>
+          <span v-if="tenantWalletMsg" class="wallet-msg">{{ tenantWalletMsg }}</span>
+        </div>
+
+        <div class="adjust-form">
           <h3>{{ $t('tenants.detail.wallet.adjustTitle') }}</h3>
           <div class="adjust-row">
             <label>{{ $t('tenants.detail.wallet.adjustAmountLabel') }}</label>
@@ -1206,7 +1277,7 @@ watch(() => route.params.tenantId, () => {
          <tr v-for="org in quotaSummary.organizations" :key="org.org_id">
     <td>
       <router-link
- :to="`/orgs/${org.org_id}/users?org=${org.org_name}`"
+        :to="{ path: `/orgs/${org.org_id}/users`, query: { org: org.org_name } }"
         style="color: var(--primary); text-decoration: none; cursor: pointer;"
       >
         {{ org.org_name }}
@@ -1223,12 +1294,12 @@ watch(() => route.params.tenantId, () => {
       </span>
       <span 
  v-else-if="org.balance_credits < (org.limit_credits ?? 1000000) * 0.2"
-        style="color: var(--warning); font-weight: 500;">
+        style="color: var(--warning-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
       </span>
       <span 
         v-else
- style="color: var(--success); font-weight: 500;">
+ style="color: var(--success-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNormal') }}
       </span>
     </td>
@@ -1267,12 +1338,12 @@ watch(() => route.params.tenantId, () => {
       </span>
       <span 
         v-else-if="user.balance_credits < (user.limit_credits ?? 1000000) * 0.2"
-        style="color: var(--warning); font-weight: 500;">
+        style="color: var(--warning-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
       </span>
       <span 
         v-else
-        style="color: var(--success); font-weight: 500;">
+        style="color: var(--success-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNormal') }}
       </span>
     </td>
@@ -1445,11 +1516,13 @@ watch(() => route.params.tenantId, () => {
 }
 
 .badge-purple { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-h); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-blue { background: var(--info-bg); color: var(--accent); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-red { background: var(--danger-bg); color: var(--danger); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-green { background: var(--success-bg); color: var(--success); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-yellow { background: var(--warning-bg); color: var(--warning); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-gray { background: var(--neutral-bg); color: var(--muted); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-blue { background: var(--info-bg); color: var(--accent-h); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-red { background: var(--danger-bg); color: var(--danger-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-green { background: var(--success-bg); color: var(--success-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-yellow { background: var(--warning-bg); color: var(--warning-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-gray { background: var(--bg); color: var(--muted); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+:global(html[data-theme='dark'] .badge-red) { color: var(--danger); }
+:global(html[data-theme='dark'] .badge-green) { color: var(--success); }
 
 .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
 .wallet-negative { color: var(--danger); font-weight: 600; }

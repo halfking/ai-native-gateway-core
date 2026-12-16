@@ -7,10 +7,12 @@ export default {
   title: 'Fensterkontingent-Verwaltung',
   
   button: {
+    config: 'Kontingent konfigurieren',
     reset: 'Zurücksetzen',
   },
   
   chart: {
+    dailyCredits: 'Tägliche Nutzung der letzten 7 Tage',
     used: 'Verwendet',
     limit: 'Kontingentlimit',
     remaining: 'Verbleibend',
@@ -21,6 +23,7 @@ export default {
   },
   
   label: {
+    tenant: 'Mandant',
     limitCredits: 'Kontingentlimit (Kredite)',
     overagePolicy: 'Überschreitungsrichtlinie',
     period: 'Fensterzeitraum',
@@ -77,6 +80,7 @@ export default {
   },
   
   error: {
+    tenantRequired: 'Bitte zuerst einen Mandanten auswählen',
     notTokenPlanMode: "Der aktuelle Mandant hat den token_plan Abrechnungsmodus nicht aktiviert und kann Fensterkontingent-Funktionen nicht verwenden",
     saveFailed: 'Speichern fehlgeschlagen',
     invalidLimit: 'Das Kontingentlimit für {window} muss größer oder gleich 0 sein',

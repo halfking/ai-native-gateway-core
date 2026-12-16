@@ -3,8 +3,33 @@
 // Uses a single Lua script executed atomically via EVALSHA so that
 // "check + record" is a single Redis round-trip with no race conditions.
 //
-// Fallback: if Redis is unavailable the call transparently delegates to the
-// in-process SlidingWindowLimiter so the gateway keeps running.
+// ── 降级语义（2026-12-16 P0-1 改造）──────────────────────────────
+//
+// **两态降级**，不是一态：
+//
+//	① 【Redis 未配置】⇒ 进程内限流器就是**既定的部署形态**（单机开发／
+//	   无 Redis 的轻量部署）⇒ 行为不变，仍用进程内计数。
+//	② 【Redis 已配置但不可用】（连接失败／超时／脚本装载失败／熔断打开）
+//	   ⇒ **fail-closed（拒绝）**，**不再**退回进程内计数。
+//
+// ★ 为什么 ② 必须 fail-closed（这是本轮改造的核心）：
+//
+//	进程内计数在 **N 副本**下把一把 Key 的全局配额放大 **N 倍**
+//	（每个副本各自记一份计数）⇒ 成本保护被稀释成 1/N。
+//	★ 这与 2026-11-23 修过的同一类事故同源：那次是「限流器静默退化成
+//	in-process」，这次是「Redis 抖动时的降级路径」。
+//	★ **fail-open 的代价是不可逆的**（放行的请求已经花掉上游成本），
+//	而 **fail-closed 的代价是可逆的**（Redis 恢复即自动放行）⇒ 取后者。
+//
+// ★ 读面（RPMStatus）不是「拒绝面」：Redis 不可用时**不能**谎报还有配额
+//
+//	⇒ 报 used=limit / remaining=0（最保守），让响应头不宣称一个当前
+//	并不存在的可用配额。
+//
+// ★ 拒绝的**成因**必须可区分（否则运维会去调一把根本没被限的 Key）：
+//
+//	降级态通过 DegradationState 能力接口暴露给上层 ⇒ 上层据此归因到
+//	「限流基础设施不可用」而不是「命中 RPM 上限」。
 package ratelimit
 
 import (
@@ -121,10 +146,19 @@ type RedisLimiter struct {
 	// goroutine; recoveryStop signals the live one to exit.
 	recovering   bool
 	recoveryStop chan struct{}
+	// degradedSince records when the limiter first entered the
+	// fail-closed state (Redis configured but unusable). Zero value means
+	// "not degraded". Guarded by mu.
+	degradedSince time.Time
 }
 
 // NewRedisLimiter creates a limiter backed by the given Redis client.
-// If rdb is nil, the limiter falls back to pure in-memory operation.
+//
+// ★ 两态降级（2026-12-16 P0-1）：
+//
+//	① rdb == nil ⇒ **Redis 未配置** ⇒ 进程内限流器就是既定的部署形态
+//	  （单机开发／无 Redis 的轻量部署）⇒ 行为不变，仍用进程内计数。
+//	② rdb != nil 但不可用 ⇒ **fail-closed（拒绝）** ⇒ 理由见文件头注。
 func NewRedisLimiter(rdb *redis.Client) *RedisLimiter {
 	return &RedisLimiter{
 		client:       rdb,
@@ -285,6 +319,12 @@ func isNoScript(err error) bool {
 }
 
 // isRedisAvailable checks the circuit flag.
+//
+// ★ 2026-12-16 P0-1：**Redis 未配置**（client == nil）与 **Redis 已配置
+// 但不可用**（熔断打开）是**两种不同的状态** ⇒ 调用方据此选降级路径：
+//
+//	client == nil            ⇒ 无 Redis 的既定部署形态 ⇒ 进程内计数
+//	client != nil && unhealthy ⇒ Redis 抖动/故障 ⇒ **fail-closed（拒绝）**
 func (l *RedisLimiter) isRedisAvailable() bool {
 	if l.client == nil {
 		return false
@@ -294,6 +334,21 @@ func (l *RedisLimiter) isRedisAvailable() bool {
 	return !l.unhealthy
 }
 
+// redisConfigured reports whether a Redis client is wired at all.
+//
+// ★ 它是「两态降级」的判据：**没配置** ≠ **配了但挂了**。
+func (l *RedisLimiter) redisConfigured() bool {
+	return l.client != nil
+}
+
+// degraded reports whether the limiter is currently in the fail-closed
+// state (Redis configured but unusable). Guarded by mu.
+func (l *RedisLimiter) degraded() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.client != nil && l.unhealthy
+}
+
 // markUnhealthy trips the circuit; background goroutine will try to recover.
 //
 // 2026-07-27 concurrency fix: `wasHealthy` alone did not guarantee a single
@@ -301,9 +356,12 @@ func (l *RedisLimiter) isRedisAvailable() bool {
 // spawned another one, and they never exited while Redis stayed down. The
 // `recovering` flag (under l.mu) now admits at most one live prober.
 func (l *RedisLimiter) markUnhealthy(err error) {
-	slog.Warn("rate-limit Redis error, switching to in-memory fallback", "error", err)
+	slog.Warn("rate-limit Redis error, switching to fail-closed (requests denied until Redis recovers)", "error", err)
 	l.mu.Lock()
 	l.unhealthy = true
+	if l.degradedSince.IsZero() {
+		l.degradedSince = time.Now()
+	}
 	start := !l.recovering
 	if start {
 		l.recovering = true
@@ -356,6 +414,10 @@ func (l *RedisLimiter) waitForRecovery(stop <-chan struct{}) {
 			if err == nil {
 				l.mu.Lock()
 				l.unhealthy = false
+				// ★ 2026-12-16 P0-1：恢复时必须**清掉** degradedSince ——
+				//   否则它在恢复后仍是「进入降级态的时刻」⇒ 上层读到的
+				//   降级时长会**持续增长**（误导：实际早已恢复）。
+				l.degradedSince = time.Time{}
 				l.mu.Unlock()
 				// Force a script reload on the next check.
 				l.resetScripts()
@@ -370,6 +432,77 @@ func (l *RedisLimiter) waitForRecovery(stop <-chan struct{}) {
 // Public API — mirrors SlidingWindowLimiter
 // ----------------------------------------------------------------------------
 
+// degradeRPM is the degradation decision for the RPM gate.
+//
+// ★ 2026-12-16 P0-1（两态降级）：
+//
+//	① **Redis 未配置**（client == nil）⇒ 进程内限流器就是既定的部署形态
+//	  （单机开发／无 Redis 的轻量部署）⇒ **行为不变**，仍用进程内计数。
+//	② **Redis 已配置但不可用** ⇒ **fail-closed**：拒绝本次请求。
+//
+// ★ 为什么 ② 不退回进程内：进程内计数在 N 副本下把一把 Key 的全局配额
+//
+//	放大 N 倍 ⇒ 成本保护被稀释成 1/N ⇒ 这正是本轮要修的正确性问题。
+//	且 fail-open 的代价**不可逆**（放行的请求已花掉上游成本），
+//	fail-closed 的代价**可逆**（Redis 恢复即自动放行）⇒ 取后者。
+//
+// ★ 拒绝动作本身不携带成因 ⇒ 上层用 DegradationState 接口问「这次拒绝
+//
+//	是不是降级导致的」⇒ 降级 ⇒ reason=limiter_unavailable；
+//	否则 ⇒ 沿用 rpm_limit / tpm_limit。
+func (l *RedisLimiter) degradeRPM(keyID int, limit int) bool {
+	if !l.redisConfigured() {
+		// ① 无 Redis 的既定形态 ⇒ 进程内计数。
+		return l.fallback.CheckRPM(keyID, limit)
+	}
+	// ② Redis 已配置但不可用 ⇒ fail-closed。
+	return false
+}
+
+// degradeTPM is the degradation decision for the TPM gate. Same two-state
+// contract as degradeRPM (see its comment).
+func (l *RedisLimiter) degradeTPM(keyID int, estimatedTokens int, limit int) bool {
+	if !l.redisConfigured() {
+		return l.fallback.CheckTPM(keyID, estimatedTokens, limit)
+	}
+	return false
+}
+
+// DegradationState 是限流器可报告「**后端存储不可用**」的可选能力。
+//
+// ★ 为什么需要它（2026-12-16 P0-1）：
+//
+//	fail-closed 把「Redis 挂了」与「Key 超额」变成**同一个拒绝动作**
+//	⇒ 若两者共用同一个成因码，运维会去调一把**根本没被限**的 Key 的限额
+//	⇒ 这正是 2026-12-16 那笔「限流成因误归因修正」（68ac8e5897）要消除的
+//	同一类错误 ⇒ ⇒ 降级拒绝必须能被上层**单独归因**。
+type DegradationState interface {
+	// Degraded reports whether the limiter is currently failing closed
+	// because its backing store became unusable.
+	Degraded() bool
+}
+
+var _ DegradationState = (*RedisLimiter)(nil)
+
+// Degraded reports whether the limiter is currently in the fail-closed
+// state (Redis configured but unusable).
+//
+// ★ 语义边界：**Redis 未配置**（client == nil）**不是** degraded ——
+// 那是既定的部署形态，进程内限流正常工作，不该被报成故障。
+func (l *RedisLimiter) Degraded() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.client != nil && l.unhealthy
+}
+
+// DegradedSince reports when the limiter entered the fail-closed state.
+// The zero value means "not degraded".
+func (l *RedisLimiter) DegradedSince() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.degradedSince
+}
+
 // CheckRPM returns true if the request is within the RPM limit.
 // Internal callers (IsInternal=true) are always allowed through.
 func (l *RedisLimiter) CheckRPM(keyID int, limit int) bool {
@@ -381,7 +514,7 @@ func (l *RedisLimiter) CheckRPMCtx(ctx context.Context, keyID int, limit int) bo
 		return true
 	}
 	if !l.isRedisAvailable() {
-		return l.fallback.CheckRPM(keyID, limit)
+		return l.degradeRPM(keyID, limit)
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
@@ -389,7 +522,7 @@ func (l *RedisLimiter) CheckRPMCtx(ctx context.Context, keyID int, limit int) bo
 
 	if err := l.loadScripts(tctx); err != nil {
 		l.markUnhealthy(err)
-		return l.fallback.CheckRPM(keyID, limit)
+		return l.degradeRPM(keyID, limit)
 	}
 
 	rpmSHA, _ := l.shaPair()
@@ -402,7 +535,7 @@ func (l *RedisLimiter) CheckRPMCtx(ctx context.Context, keyID int, limit int) bo
 		if errors.Is(err, context.DeadlineExceeded) || isRedisNetErr(err) {
 			l.markUnhealthy(err)
 		}
-		return l.fallback.CheckRPM(keyID, limit)
+		return l.degradeRPM(keyID, limit)
 	}
 	return allowed
 }
@@ -413,7 +546,7 @@ func (l *RedisLimiter) CheckTPM(keyID int, estimatedTokens int, limit int) bool 
 		return true
 	}
 	if !l.isRedisAvailable() {
-		return l.fallback.CheckTPM(keyID, estimatedTokens, limit)
+		return l.degradeTPM(keyID, estimatedTokens, limit)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -421,7 +554,7 @@ func (l *RedisLimiter) CheckTPM(keyID int, estimatedTokens int, limit int) bool 
 
 	if err := l.loadScripts(ctx); err != nil {
 		l.markUnhealthy(err)
-		return l.fallback.CheckTPM(keyID, estimatedTokens, limit)
+		return l.degradeTPM(keyID, estimatedTokens, limit)
 	}
 
 	_, tpmSHA := l.shaPair()
@@ -434,7 +567,7 @@ func (l *RedisLimiter) CheckTPM(keyID int, estimatedTokens int, limit int) bool 
 		if isRedisNetErr(err) {
 			l.markUnhealthy(err)
 		}
-		return l.fallback.CheckTPM(keyID, estimatedTokens, limit)
+		return l.degradeTPM(keyID, estimatedTokens, limit)
 	}
 	return allowed
 }
@@ -446,7 +579,12 @@ func (l *RedisLimiter) RPMStatus(keyID int, limit int) (used int, remaining int)
 		return 0, -1
 	}
 	if !l.isRedisAvailable() {
-		return l.fallback.RPMStatus(keyID, limit)
+		if !l.redisConfigured() {
+			// ① 无 Redis 的既定形态 ⇒ 进程内读数。
+			return l.fallback.RPMStatus(keyID, limit)
+		}
+		// ② Redis 已配置但不可用 ⇒ 最保守读数（不谎报「还有配额」）。
+		return limit, 0
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -457,7 +595,10 @@ func (l *RedisLimiter) RPMStatus(keyID int, limit int) (used int, remaining int)
 	count, err := l.client.ZCount(ctx, redisKey("rpm", keyID),
 		strconv.FormatFloat(cutoff, 'f', 0, 64), "+inf").Result()
 	if err != nil {
-		return l.fallback.RPMStatus(keyID, limit)
+		if !l.redisConfigured() {
+			return l.fallback.RPMStatus(keyID, limit)
+		}
+		return limit, 0
 	}
 	used = int(count)
 	remaining = limit - used

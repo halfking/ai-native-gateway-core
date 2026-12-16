@@ -32,11 +32,11 @@ const openSpy = vi.fn((_href: string, _target?: string, _features?: string) =>
   ({ focus: () => {} }) as unknown as Window,)
 
 vi.mock('../composables/liveStreamStore', async () => {
-  const { computed, ref } = await import('vue')
+  const { computed, ref, reactive } = await import('vue')
   const requestsRef = ref<Frame[]>([])
   const nodesRef = ref<Frame[]>([])
   const queueRef = ref<unknown>(null)
-  const actionsMap = new Map<string, Frame[]>()
+  const actionsMap = reactive(new Map<string, Frame[]>())
   // 真实 store 里 actionsRef 是包住 Map 的 computedRef，这里保持同一形状
   const actionsRef = computed(() => actionsMap)
   const connectionRef = ref('open')
@@ -219,6 +219,9 @@ async function mountView(initialPath = '/live') {
     },
   })
   await flushPromises()
+  // Exercise the rendered lists, including the real disclosure buttons.
+  await wrapper.get('[data-testid="flow-dock-left"]').trigger('click')
+  await wrapper.get('[data-testid="flow-dock-right"]').trigger('click')
   return { wrapper, router }
 }
 
@@ -394,6 +397,55 @@ describe('LiveTopologyView filter convergence', () => {
     testApi.setRequests([])
     await flushPromises()
     expect(wrapper.find('.zoom').exists()).toBe(false)
+  })
+
+  it('plays the same measured gateway trace on arrival, selection and replay, then clears it on eviction', async () => {
+    const { wrapper } = await mountView()
+    const stage = wrapper.getComponent({ name: 'FlowStage' })
+    testApi.setActions('blocked', [{ seq: 1, action: 'arrive' }, { seq: 2, action: 'no_route' }])
+    testApi.setRequests([{ ...REQUESTS[3], request_id: 'blocked' }])
+    await flushPromises()
+    const arrival = stage.props('journeys')
+    expect(arrival).toMatchObject([{ id: 'blocked', trace: { stopped: true, steps: [{ action: 'arrive' }, { action: 'no_route' }] } }])
+    await wrapper.get('.cp__item').trigger('click')
+    const selected = stage.props('journeys')
+    expect(selected).toEqual(arrival)
+    expect(stage.props('trace')).toEqual(selected[0].trace)
+    stage.vm.$emit('replay')
+    await flushPromises()
+    expect(stage.props('journeys')).not.toBe(selected)
+    expect(stage.props('journeys')).toEqual(selected)
+    testApi.setRequests([])
+    await flushPromises()
+    expect(stage.props('trace')).toBeUndefined()
+  })
+
+  it('updates active paths on lifecycle-only events without replaying the whole batch', async () => {
+    testApi.setRequests([{ ...REQUESTS[0], status: 'in_progress' }, REQUESTS[1]])
+    const { wrapper } = await mountView()
+    const stage = wrapper.getComponent({ name: 'FlowStage' })
+    const lookup = stage.props('lookupTrace')
+    const other = lookup('r-ds-2')
+    await wrapper.findAll('.cp__item')[1].trigger('click')
+    const original = stage.props('journeys')
+    expect(original[0].trace).toBe(lookup('r-ds-1'))
+    // A provider assignment alone does not prove dispatch. The upstream event below does.
+    expect(stage.props('trace').dispatched).toBe(false)
+    expect(stage.props('highlightEdges')).toEqual(['client:claude-code->gateway:core'])
+    for (const action of ['node_enqueued', 'no_route', 'upstream_request']) {
+      testApi.setActions('r-ds-1', [{ seq: 1, action }])
+      await flushPromises()
+      const trace = lookup('r-ds-1')
+      expect(trace.steps[0].action).toBe(action)
+      expect(trace.stopped).toBe(action === 'no_route')
+      expect(stage.props('trace')).toBe(trace)
+      expect(stage.props('highlightEdges')).toHaveLength(action === 'upstream_request' ? 3 : 1)
+      expect(stage.props('journeys')).toBe(original)
+      expect(lookup('r-ds-2')).toBe(other)
+    }
+    testApi.setRequests([])
+    await flushPromises()
+    expect(lookup('r-ds-1')).toBeUndefined()
   })
 
   it('drops the current playback batch on a filter change', async () => {

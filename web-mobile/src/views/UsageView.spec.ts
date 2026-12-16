@@ -142,3 +142,122 @@ describe('UsageView 降级呈现', () => {
     expect(w.text()).not.toContain('cost view is not ready')
   })
 })
+
+// ── 2026-12-16 图表化＋自动刷新 ────────────────────────────────────────────
+// 判据（对齐 PC SessionStatsPanel：5 分钟自动刷新 + 图表化）：
+//   1. ★★ 按模型 tab：Top8 请求量条形（>8 个模型只取前 8、零请求模型不计入）；
+//   2. ★★ 成本趋势 tab：top8 成本占比 donut + 图例（降级/真空不渲染）；
+//   3. ★★ 5min 轮询：页面可见推进 300s ⇒ 重拉；卸载后推进 ⇒ 不再拉。
+describe('图表化与自动刷新（2026-12-16）', () => {
+  const model = (over: Partial<Record<string, unknown>> = {}) => ({
+    model: 'm', provider_code: 'p', total_requests: 0, total_tokens: 0, total_cost_usd: 0, ...over,
+  })
+
+  it('★★ 按模型 tab 渲染 Top8 条形（9 个模型只取 8、零请求不进）', async () => {
+    ;(fetchUsageSummary as ReturnType<typeof vi.fn>).mockResolvedValueOnce(summary())
+    ;(fetchUsageByModel as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      degraded: false,
+      items: [
+        model({ model: 'a', total_requests: 100 }),
+        model({ model: 'b', total_requests: 80 }),
+        model({ model: 'c', total_requests: 60 }),
+        model({ model: 'd', total_requests: 40 }),
+        model({ model: 'e', total_requests: 30 }),
+        model({ model: 'f', total_requests: 20 }),
+        model({ model: 'g', total_requests: 10 }),
+        model({ model: 'h', total_requests: 5 }),
+        model({ model: 'i', total_requests: 1 }),
+        model({ model: 'zero', total_requests: 0 }),
+      ],
+    })
+    const w = await mountView()
+    const tab = w.findAll('.usage__tab').find((t) => t.text().includes('By model'))
+    if (!tab) throw new Error('按模型 Tab 不存在')
+    await tab.trigger('click')
+    await flushPromises()
+
+    const rows = w.findAll('.barlist__row')
+    expect(rows.length).toBe(8)
+    expect(rows[0]!.text()).toContain('a')
+    expect(rows[0]!.text()).toContain('100')
+    // 零请求模型不进条形（表格里仍显示全集 —— 表格承担精确读数）
+    const barText = rows.map((r) => r.text()).join('\n')
+    expect(barText).not.toContain('zero')
+    expect(barText).not.toContain('i')
+  })
+
+  it('★★ 成本趋势 tab 渲染 top8 成本 donut + 图例', async () => {
+    ;(fetchUsageSummary as ReturnType<typeof vi.fn>).mockResolvedValueOnce(summary())
+    ;(fetchUsageByModel as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ items: [], degraded: false })
+    ;(fetchCostTrend as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      group_by: 'model', date_from: '2026-10-01', date_to: '2026-10-07',
+      total_cost: 3, entries: [
+        { dimension_value: 'm1', request_count: 10, total_cost_usd: 1.5, input_cost_usd: 1, output_cost_usd: 0.5, prompt_tokens: 1, completion_tokens: 1, avg_latency_ms: 1, error_rate: 0, percentage: 50 },
+        { dimension_value: 'm2', request_count: 5, total_cost_usd: 1.5, input_cost_usd: 1, output_cost_usd: 0.5, prompt_tokens: 1, completion_tokens: 1, avg_latency_ms: 1, error_rate: 0, percentage: 50 },
+      ], other_cost: 0, other_count: 0, degraded: false,
+    })
+    const w = await mountView()
+    const tab = w.findAll('.usage__tab').find((t) => t.text().includes('Cost trend'))
+    if (!tab) throw new Error('成本趋势 Tab 不存在')
+    await tab.trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(w.find('.usage__chart-card .donut').exists()).toBe(true)
+    const legend = w.findAll('.usage__legend li')
+    expect(legend.length).toBe(2)
+    expect(w.text()).toContain('m1')
+  })
+
+  it('★★ 成本趋势降级 ⇒ donut 不渲染（只有降级说明）', async () => {
+    ;(fetchUsageSummary as ReturnType<typeof vi.fn>).mockResolvedValueOnce(summary())
+    ;(fetchUsageByModel as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ items: [], degraded: false })
+    ;(fetchCostTrend as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      group_by: 'model', date_from: '2026-10-01', date_to: '2026-10-07',
+      total_cost: 0, entries: [], other_cost: 0, other_count: 0,
+      degraded: true, degraded_reason: 'relation "usage_cost_daily" does not exist',
+    })
+    const w = await mountView()
+    const tab = w.findAll('.usage__tab').find((t) => t.text().includes('Cost trend'))
+    if (!tab) throw new Error('成本趋势 Tab 不存在')
+    await tab.trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(w.find('.usage__chart-card .donut').exists()).toBe(false)
+  })
+
+  it('★★ 页面可见时推进 300s ⇒ 自动重拉一次', async () => {
+    vi.useFakeTimers()
+    try {
+      ;(fetchUsageSummary as ReturnType<typeof vi.fn>).mockResolvedValue(summary())
+      ;(fetchUsageByModel as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [], degraded: false })
+      const w = await mountView()
+      const calls = (fetchUsageSummary as ReturnType<typeof vi.fn>).mock.calls.length
+      expect(calls).toBeGreaterThanOrEqual(1)
+      vi.advanceTimersByTime(300_000)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect((fetchUsageSummary as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 1)
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('★★ 卸载后推进 300s ⇒ 不再发请求', async () => {
+    vi.useFakeTimers()
+    try {
+      ;(fetchUsageSummary as ReturnType<typeof vi.fn>).mockResolvedValue(summary())
+      ;(fetchUsageByModel as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [], degraded: false })
+      const w = await mountView()
+      const calls = (fetchUsageSummary as ReturnType<typeof vi.fn>).mock.calls.length
+      w.unmount()
+      vi.advanceTimersByTime(600_000)
+      await Promise.resolve()
+      expect((fetchUsageSummary as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

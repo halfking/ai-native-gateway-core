@@ -35,6 +35,43 @@ const EnvInstanceID = "LLM_GATEWAY_INSTANCE_ID"
 // machine in the session family's host column.
 const Fallback = "llm-gateway"
 
+// EnvLegacyNodeID 是历史遗留的**观测标签**变量（零文档，REFACTORING_PROGRESS.md
+// 待确认项 21 登记的静默分叉就是它）。
+//
+// ★ 它与 EnvInstanceID **不是**同一个概念：
+//   - EnvInstanceID  → **身份**：必须每副本唯一，用于队列/围栏归属与
+//     session_turns.host 行归因。
+//   - EnvLegacyNodeID → **观测标签**：可读性优先，可能多副本同值。
+//
+// ★★ 为什么**不能**把它并进 Resolve()：
+//
+//	cmd/gateway/main_dispatch.go:56-58 自述「a hostname alone is shared by
+//	sibling processes on one host and must not grant reclaim rights」⇒ 身份
+//	必须唯一。GATEWAY_NODE_ID 零文档 ⇒ 语义未知，完全可能被设成**集群级**
+//	名字；一旦并进 Resolve()，两个副本会拿到**同一个身份** ⇒ 围栏/归属
+//	失效，且 session_turns.host 再也答不出「这行是哪台机器写的」。
+//	⇒ 所以它只进**标签**解析，不进身份解析（★ TestResolveIgnoresLegacyNodeID
+//	   钉死这一条，防止后来者「顺手合并」）。
+const EnvLegacyNodeID = "GATEWAY_NODE_ID"
+
+// ResolveNodeLabel 返回**观测用**的节点标签（指标 / 日志的 gateway_node）。
+//
+// 顺序：GATEWAY_NODE_ID → LLM_GATEWAY_INSTANCE_ID → hostname → Fallback
+//
+// ★ 为什么 GATEWAY_NODE_ID 排第一：它今天就是 `gateway_node` 标签的唯一来源
+//
+//	（internal/metricsstore/processor.go、cmd/gateway/main.go）⇒ 排第一
+//	＝ 对已设该变量的部署**零行为变化**；两者都没设时仍回落 hostname
+//	（与今天一致）。
+//
+// ★★ **绝不可**用于身份 / 归属 / 围栏 / 行归因 —— 那些必须用 Resolve()。
+func ResolveNodeLabel() string {
+	if legacy := strings.TrimSpace(os.Getenv(EnvLegacyNodeID)); legacy != "" {
+		return legacy
+	}
+	return Resolve()
+}
+
 // Resolve returns the stable identity of this gateway instance.
 func Resolve() string {
 	if configured := strings.TrimSpace(os.Getenv(EnvInstanceID)); configured != "" {

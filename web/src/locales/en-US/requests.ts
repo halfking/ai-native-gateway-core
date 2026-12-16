@@ -129,6 +129,7 @@ export default {
     gw_rpm_exceeded: 'Gateway RPM limit',
     gw_concurrent_exceeded: 'Gateway concurrency limit',
     gw_tpm_exceeded: 'Gateway TPM limit',
+    gw_limiter_unavailable: 'Limiter backend unavailable',
     gw_key_throttled: 'Key throttled',
     gw_budget_exhausted: 'Budget exhausted',
     gw_no_candidate: 'No candidate route',

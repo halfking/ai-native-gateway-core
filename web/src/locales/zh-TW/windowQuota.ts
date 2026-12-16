@@ -7,10 +7,12 @@ export default {
   title: '視窗配額管理',
   
   button: {
+    config: '設定視窗額度',
     reset: '重置',
   },
   
   chart: {
+    dailyCredits: '近 7 日每日用量',
     used: '已使用',
     limit: '配額上限',
     remaining: '剩餘配額',
@@ -21,6 +23,7 @@ export default {
   },
   
   label: {
+    tenant: '租戶',
     limitCredits: '配額上限（credits）',
     overagePolicy: '超額策略',
     period: '視窗週期',
@@ -77,6 +80,7 @@ export default {
   },
   
   error: {
+    tenantRequired: '請先選擇租戶',
     notTokenPlanMode: "當前租戶未啟用 token_plan 計費模式，無法使用視窗配額功能",
     saveFailed: '保存失敗',
     invalidLimit: '{window} 的配額上限必須大於等於 0',

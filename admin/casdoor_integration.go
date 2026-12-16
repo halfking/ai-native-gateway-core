@@ -53,7 +53,14 @@ func (h *Handler) isCasdoorMode() bool {
 
 // listTenantsFromCasdoor fetches tenants from Casdoor (as organizations)
 // and augments them with local statistics.
-func (h *Handler) listTenantsFromCasdoor(ctx context.Context) ([]tenantInfo, error) {
+//
+// ★ 2026-12-16（Casdoor 分支审计轮）★ **statusFilter 补齐**：
+// 原实现把 Casdoor 组织**无差别**返回 ⇒ ⇒ 原生路径（listTenantsAdmin）支持的
+// `?status=`过滤在 Casdoor 路径上**静默失效** ⇒ ⇒ 同一个端点在两种 provider
+// 下语义不同 ⇒ ⇒ 前端按 status 过滤会拿到全集。
+// ⇒ ⇒ 现补齐：statusFilter 非空时按 status 精确匹配（★ 与原生路径的
+// `WHERE status = $1` 同语义 ★）。
+func (h *Handler) listTenantsFromCasdoor(ctx context.Context, statusFilter string) ([]tenantInfo, error) {
 	client, err := h.getCasdoorClient()
 	if err != nil {
 		return nil, fmt.Errorf("get casdoor client: %w", err)
@@ -71,6 +78,11 @@ func (h *Handler) listTenantsFromCasdoor(ctx context.Context) ([]tenantInfo, err
 	tenants := make([]tenantInfo, 0, len(orgs))
 	for _, org := range orgs {
 		fields := casdoor.MapOrganizationToTenantFields(org)
+
+		// ★ status 过滤（★ 与原生路径同语义 ★）
+		if statusFilter != "" && fields.Status != statusFilter {
+			continue
+		}
 
 		tenant := tenantInfo{
 			Code:        fields.TenantID,
@@ -104,7 +116,7 @@ func (h *Handler) augmentTenantStats(ctx context.Context, tenant *tenantInfo) {
 	var limit *int64
 	var policy string
 
-	err := h.db.QueryRow(statsCtx, `
+	err := h.userDB().QueryRow(statsCtx, `
 		SELECT 
 			COALESCE((SELECT COUNT(*) FROM users WHERE tenant_id = $1), 0),
 			COALESCE((SELECT COUNT(*) FROM api_keys WHERE tenant_id = $1), 0),
@@ -133,36 +145,21 @@ func (h *Handler) augmentTenantStats(ctx context.Context, tenant *tenantInfo) {
 		CreditPolicy:       policy,
 	}
 
-	// Optionally attach 7-day usage (like listTenantsAdmin does)
-	// This is done separately in the original implementation
-	h.attachTenantUsage7dSingle(statsCtx, tenant)
-}
-
-// attachTenantUsage7dSingle attaches 7-day usage statistics for a single tenant.
-func (h *Handler) attachTenantUsage7dSingle(ctx context.Context, tenant *tenantInfo) {
-	var requests, tokens, credits int64
-	var cost float64
-
-	err := h.db.QueryRow(ctx, `
-		SELECT 
-			COUNT(*)::bigint,
-			COALESCE(SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0)::bigint,
-			COALESCE(SUM(COALESCE(credits_charged, 0)), 0)::bigint,
-			COALESCE(SUM(COALESCE(cost_usd, 0)), 0)::float8
-		FROM request_logs_with_current_month
-		WHERE tenant_id = $1
-		  AND ts >= NOW() - INTERVAL '7 days'
-	`, tenant.Code).Scan(&requests, &tokens, &credits, &cost)
-
-	if err != nil {
-		slog.Warn("failed to attach 7-day usage", "tenant", tenant.Code, "error", err)
-		return
-	}
-
-	tenant.Requests7d = requests
-	tenant.Tokens7d = tokens
-	tenant.Credits7d = credits
-	tenant.Cost7d = cost
+	// ★ 2026-12-16（Casdoor 分支审计轮）★ **7 天用量不在这里逐租户查**。
+	//
+	// 原实现在本函数末尾调 attachTenantUsage7dSingle（每租户一次聚合）⇒
+	// ① **N+1**：租户数 N ⇒ N 次扫 canonical 视图 ⇒ 逐租户线性放大；
+	// ② **读点重复**：它读的表与 tenants.go 里已有的批量版
+	//    attachTenantUsage7d（admin/tenants.go:329）**完全同一张** ⇒
+	//    ⇒ 同一份用量被查了两遍（一次逐租户、一次批量）；
+	// ③ **canonical 读点门红**：这条读点让 admin/casdoor_integration.go
+	//    成为「带 ts范围谓词且直接读 canonical 视图」的文件 ⇒ ⇒ 它必须登记进
+	//    canonicalReadPointRegistry 与 canonicalTimeWindowedReadPoints
+	//    （admin/canonical_read_points_registry_test.go）⇒ ⇒ 而这条读点本身
+	//    是**可去掉的冗余** ⇒ ⇒ 不登记才是正确处置（登记＝把冗余固化进台账）。
+	//
+	// ⇒ 7 天用量统一由调用方（tenants.go 的 Casdoor 分支）走**批量版**
+	// attachTenantUsage7d 一次性算完 ⇒ 行为等价、读点归一。
 }
 
 // listUsersFromCasdoor fetches users from Casdoor for a specific organization
@@ -217,7 +214,7 @@ func (h *Handler) augmentUserStats(ctx context.Context, user *userInfo) {
 	// to get their local ID and stats
 	var localID int
 	var lastLogin *time.Time
-	err := h.db.QueryRow(statsCtx,
+	err := h.userDB().QueryRow(statsCtx,
 		`SELECT id, last_login_at FROM users WHERE username = $1 AND tenant_id = $2`,
 		user.Username, user.TenantID).Scan(&localID, &lastLogin)
 
@@ -229,7 +226,7 @@ func (h *Handler) augmentUserStats(ctx context.Context, user *userInfo) {
 		var balance int64
 		var limit *int64
 		var policy string
-		err := h.db.QueryRow(statsCtx, `
+		err := h.userDB().QueryRow(statsCtx, `
 			SELECT 
 				COALESCE(balance_credits, 0),
 				credit_limit_credits,

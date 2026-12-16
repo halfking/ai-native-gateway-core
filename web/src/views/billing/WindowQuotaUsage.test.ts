@@ -63,9 +63,15 @@ vi.mock('vue-router', () => ({
   }),
 }))
 
+// Mock admin tenant list API（无 ?tenant= 时页面只调它；测试用例均带 ?tenant=）
+vi.mock('../../api/admin', () => ({
+  getTenantsAdmin: vi.fn().mockResolvedValue([]),
+}))
+
 // Mock window quota API
 vi.mock('../../api/windowQuota', () => ({
   getWindowQuotaUsageSummary: vi.fn(),
+  getWindowQuotaTrend: vi.fn(),
   formatWindowName: vi.fn((window, t) => window),
   formatOveragePolicy: vi.fn((policy, t) => policy),
   hasWindowLimit: vi.fn((usage) => usage.limit > 0),
@@ -76,6 +82,14 @@ vi.mock('../../api/windowQuota', () => ({
 describe('WindowQuotaUsage.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(windowQuotaApi.getWindowQuotaTrend).mockResolvedValue({
+      tenant_id: 'test-tenant-123',
+      days: 7,
+      points: [
+        { date: '2026-12-01', requests: 2, tokens: 200, credits: 100 },
+        { date: '2026-12-02', requests: 3, tokens: 300, credits: 150 },
+      ],
+    })
   })
 
   it('renders component with mock data', async () => {
@@ -145,6 +159,7 @@ describe('WindowQuotaUsage.vue', () => {
 
     await flushPromises()
     expect((wrapper.vm as any).usageSummary).toEqual(mockSummary)
+    expect(windowQuotaApi.getWindowQuotaTrend).toHaveBeenCalledWith('test-tenant-123', 7)
     expect(wrapper.text()).toContain('Window Quota Management')
   })
 
@@ -223,49 +238,37 @@ describe('WindowQuotaUsage.vue', () => {
     expect(wrapper.exists()).toBe(true)
   })
 
-  it('formats chart data correctly', () => {
+  it('formats chart data correctly (real daily credits trend)', () => {
     const wrapper = mount(WindowQuotaUsage, {
       global: {
- plugins: [i18n],
+        plugins: [i18n],
         stubs: {
           'el-card': { template: '<div><slot /><slot name="header" /></div>' },
-   'el-button': { template: '<button><slot /></button>' },
-   'el-skeleton': { template: '<div>Loading</div>' },
+          'el-button': { template: '<button><slot /></button>' },
+          'el-skeleton': { template: '<div>Loading</div>' },
           'el-row': { template: '<div><slot /></div>' },
-   'el-col': { template: '<div><slot /></div>' },
-   'el-tag': { template: '<span><slot /></span>' },
-   'el-statistic': {
-     template: '<div>{{ title }}: {{ value }}</div>',
-     props: ['title', 'value'],
+          'el-col': { template: '<div><slot /></div>' },
+          'el-tag': { template: '<span><slot /></span>' },
+          'el-statistic': {
+            template: '<div>{{ title }}: {{ value }}</div>',
+            props: ['title', 'value'],
           },
           'el-progress': { template: '<div></div>' },
           'el-alert': { template: '<div></div>' },
-   'el-empty': { template: '<div>Empty</div>' },
+          'el-empty': { template: '<div>Empty</div>' },
         },
       },
     })
 
-    const trendData = [
-      {
-        timestamp: '2026-12-01T00:00:00Z',
-        five_hour: 100,
- weekly: 500,
-        monthly: 2000,
-      },
-      {
-        timestamp: '2026-12-02T00:00:00Z',
-        five_hour: 150,
-        weekly: 600,
-        monthly: 2500,
-      },
+    const points = [
+      { date: '2026-12-01', requests: 2, tokens: 200, credits: 100 },
+      { date: '2026-12-02', requests: 3, tokens: 300, credits: 150 },
     ]
 
-    const formatted = (wrapper.vm as any).formatChartData(trendData)
+    const formatted = (wrapper.vm as any).formatChartData(points)
 
-    expect(formatted.dates).toHaveLength(2)
-    expect(formatted.five_hour).toEqual([100, 150])
-    expect(formatted.weekly).toEqual([500, 600])
-    expect(formatted.monthly).toEqual([2000, 2500])
+    expect(formatted.dates).toEqual(['2026-12-01', '2026-12-02'])
+    expect(formatted.credits).toEqual([100, 150])
   })
 
   it('determines progress status correctly', () => {

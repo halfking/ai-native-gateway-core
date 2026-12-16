@@ -16,6 +16,7 @@ package maas
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -97,10 +98,8 @@ func (s *Service) deductOrgWallet(
 	`, credits, orgID).Scan(&balanceAfter)
 
 	if err == pgx.ErrNoRows {
-		// 组织钱包不存在（理论上不应该发生）
-		// 对于默认组织：迁移1004A已创建钱包
-		// 对于自定义组织：应该在创建组织时同步创建钱包
-		return 0, fmt.Errorf("org wallet not found: org_id=%d (should have been created with org)", orgID)
+		// 组织钱包不存在：可按调用方策略降级（errors.Is(err, pgx.ErrNoRows) 可判）。
+		return 0, fmt.Errorf("org wallet not found: org_id=%d: %w", orgID, pgx.ErrNoRows)
 	}
 
 	if err != nil {
@@ -173,10 +172,11 @@ func (s *Service) deductUserWallet(
 //   - 任一步骤失败，整个事务回滚
 //   - 三级钱包余额保持一致
 //
-// 降级策略：
-//   - 如果用户不存在：失败回滚（严格模式）
-//   - 如果组织钱包不存在：失败回滚（严格模式）
-//   - 如果用户钱包不存在：优雅降级，跳过用户层（Warn日志）
+// 降级策略（2026-12-16 核实修复）：
+//   - 如果用户/组织解析失败（用户不存在、租户无默认组织）：降级只扣租户层（Warn）
+//   - 如果组织钱包不存在：跳过组织层（Warn），租户层已扣，不回滚
+//   - 如果用户钱包不存在：优雅降级，跳过用户层（Warn 日志）
+//   - 真 DB 错误仍整体回滚
 //
 // 参数：同 DeductCreditsWithDetail
 //
@@ -193,7 +193,7 @@ func (s *Service) DeductCreditsThreeTier(
 		return 0, nil
 	}
 
-	if tenantID == "" || tenantID == "default" {
+	if tenantID == "" || tenantDefaultExempt(tenantID) {
 		return 0, nil
 	}
 
@@ -227,10 +227,15 @@ func (s *Service) DeductCreditsThreeTier(
 		}
 	}
 
-	// 2. 解析用户和组织（使用默认组织兜底）
+	// 2. 解析用户和组织（使用默认组织兜底）。
+	// 2026-12-16 核实修复（缺口 #5 接线）：解析失败（owner_user 不在 users
+	// 表 / 租户无默认组织）不再让整笔扣费回滚——否则生产上 owner 缺失的
+	// 请求会连租户层都不扣（静默漏费）。降级为只扣租户层并 Warn。
 	userID, orgID, err := s.resolveUserOrgWithDefault(ctx, tx, tenantID, ownerUser)
 	if err != nil {
-		return 0, fmt.Errorf("resolve user org: %w", err)
+		slog.Warn("three-tier deduction: resolve user/org failed, degrade to tenant-only",
+			"tenant_id", tenantID, "owner_user", ownerUser, "error", err)
+		userID, orgID = 0, 0
 	}
 
 	slog.Info("three-tier deduction: resolved user and org",
@@ -285,7 +290,8 @@ func (s *Service) DeductCreditsThreeTier(
 //
 // ★ ★★ **★ 而【降级策略】★★：
 //
-//	★ · 组织钱包扣不动 ⇒ ★ **整体回滚**（★ 返回 error ★）★★
+//	★ · 组织钱包**不存在** ⇒ ★ **优雅降级**（★ 跳过组织层、★ 记 Warn、★ **不失败** ★）★★
+//	★ · 组织钱包存在但真 DB 错 ⇒ ★ **整体回滚**（★ 返回 error ★）★★
 //	★ · 用户钱包**不存在** ⇒ ★ **优雅降级**（★ 跳过用户层、★ 记 Warn、★ **不失败** ★）★★
 //	★ · 用户钱包存在但扣不动 ⇒ ★ **整体回滚**（★ 返回 error ★）★★
 //
@@ -322,21 +328,28 @@ func (s *Service) deductThreeTier(
 
 	if orgID > 0 {
 		orgBalance, err := s.deductOrgWallet(ctx, tx, orgID, credits)
-		if err != nil {
-			// 组织钱包扣费失败：整体回滚（通过返回 error）
+		if errors.Is(err, pgx.ErrNoRows) {
+			// 组织钱包不存在：优雅降级（跳过组织层，租户层已扣）。
+			// 与预检口径「钱包行不存在 = 该层不限额」对齐；避免历史租户
+			// 因缺 org_credit_wallets 行导致整笔扣费回滚（漏扣租户层）。
+			slog.Warn("org wallet not found, skip org-level deduction (graceful degradation)",
+				"tenant_id", tenantID, "org_id", orgID, "credits", credits)
+		} else if err != nil {
+			// 组织钱包扣费失败（真 DB 错误）：整体回滚（通过返回 error）
 			return 0, fmt.Errorf("deduct org wallet (org_id=%d): %w", orgID, err)
-		}
+		} else {
 
-		// 写组织级 ledger
-		if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -credits,
-			orgBalance, "org_wallet", "request", requestID, fmt.Sprintf("org_id:%d", orgID), ownerUser, 0, nil); err != nil {
-			return 0, fmt.Errorf("write org ledger: %w", err)
-		}
+			// 写组织级 ledger
+			if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -credits,
+				orgBalance, "org_wallet", "request", requestID, fmt.Sprintf("org_id:%d", orgID), ownerUser, 0, nil); err != nil {
+				return 0, fmt.Errorf("write org ledger: %w", err)
+			}
 
-		slog.Info("org wallet deducted",
-			"org_id", orgID,
-			"credits", credits,
-			"balance_after", orgBalance)
+			slog.Info("org wallet deducted",
+				"org_id", orgID,
+				"credits", credits,
+				"balance_after", orgBalance)
+		}
 	} else {
 		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
 		slog.Warn("org wallet skipped (org_id=0, should not happen with default org mechanism)",

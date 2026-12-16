@@ -13,6 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// ErrBillingConfigNotFound 表示「该租户/查询条件下没有计费配置行」（区别于
+// DB/网络错误）。写路径 UpdateBillingConfig 用 errors.Is 区分「新建」与「读取失败」：
+// 前者允许按默认值创建，后者必须返回错误而不是拿默认值覆盖旧配置。
+var ErrBillingConfigNotFound = errors.New("billing config not found")
+
 // ConfigLoader 定义配置加载接口（用于测试和依赖注入）。
 type ConfigLoader interface {
 	LoadByTenantID(ctx context.Context, tenantID string) (*BillingConfig, error)
@@ -99,7 +104,7 @@ func (l *DatabaseConfigLoader) LoadByTenantID(ctx context.Context, tenantID stri
 		// ★ 12h 审计轮 A-9：同 LoadByAPIKey —— 缓存的 L3 已经查过数据库 ⇒
 		//   「无此行」时不再二次查询（未接入分层的租户每请求 2 次等价查询）。
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
+			return nil, fmt.Errorf("config not found for tenant: %s: %w", tenantID, ErrBillingConfigNotFound)
 		}
 	}
 
@@ -110,7 +115,7 @@ func (l *DatabaseConfigLoader) LoadByTenantID(ctx context.Context, tenantID stri
 	}
 
 	if config == nil {
-		return nil, fmt.Errorf("config not found for tenant: %s", tenantID)
+		return nil, fmt.Errorf("config not found for tenant: %s: %w", tenantID, ErrBillingConfigNotFound)
 	}
 
 	// 回填缓存

@@ -2986,6 +2986,10 @@ export const zhCN = {
     legendNotWired: '队列 / 运行中 / 并发的 0 与 5 可能是「没接线」「读不到配置」的产物，不是实测值。',
     legendTotal: '完成 / 失败 / 跳过三项不含 expired，相加不等于一小时总运行数。',
     legendTotalIsPageRows: '记录条数 {n} 是本页返回的行数（后端跳过了扫描失败的行），不是数据库里的总记录数。',
+    // 2026-12-16 图表化：donut 环心短标签 + 错误码分布
+    lastHourShort: '近1小时',
+    errCodeDist: '错误码分布',
+    errCodeDistNote: '按最近 {n} 条已结束运行里的错误码聚合（成功 / 跳过行没有错误码，不计入）。',
   },
   probeModel: {
     title: '模型健康',
@@ -3188,6 +3192,9 @@ export const zhCN = {
     tokens: 'Token',
     cost: '费用 (USD)',
     period: '近 7 日',
+    // 2026-12-16 图表化
+    topModelBars: 'Top 8 模型（请求量）',
+    costShareDonut: '成本占比（Top 8）',
   },
   users: {
     title: '用户用量',

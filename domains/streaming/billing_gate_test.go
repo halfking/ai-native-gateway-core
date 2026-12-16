@@ -653,15 +653,16 @@ func TestApplyBillingEngineGate_WindowBlockedReason_NotOverageRate(t *testing.T)
 	assert.Contains(t, v.Reason, "policy=block")
 }
 
-// TestBillingStackGateAdapter_WindowsNil_Inert：Windows 缺席 ⇒ 判定读数恒 0、
-// 记账 no-op（窗口面整体降级，不报错）。
-func TestBillingStackGateAdapter_WindowsNil_Inert(t *testing.T) {
+// TestBillingStackGateAdapter_WindowsNil_LoudDegrade：Windows 缺席（Redis
+// 未配置）⇒ 读/记账返回显式 error（而非静默 0/no-op），使上层 fail-open
+// 分支的 Warn + metric 生效（2026-12-16 缺口 #14）。
+func TestBillingStackGateAdapter_WindowsNil_LoudDegrade(t *testing.T) {
 	gate := &BillingStackGate{}
 	used, err := gate.WindowUsage(context.Background(), "t", billing.WindowFiveHour, billing.TimePeriod{})
-	require.NoError(t, err)
+	require.Error(t, err, "nil Windows must surface an explicit error (loud degrade)")
 	assert.Equal(t, int64(0), used)
 	err = gate.RecordWindowUsage(context.Background(), "t", billing.WindowFiveHour, billing.TimePeriod{}, 100)
-	assert.NoError(t, err)
+	require.Error(t, err, "nil Windows recording must not silently succeed")
 	wcfg, err := gate.WindowQuotas(context.Background(), "t")
 	require.NoError(t, err)
 	assert.Nil(t, wcfg, "nil Loader ⇒ 无配置 ⇒ 无窗口")
@@ -672,3 +673,26 @@ func TestBillingStackGateAdapter_WindowsNil_Inert(t *testing.T) {
 // ─────────────────────────────────────────────────────────────
 
 func int64Ptr(v int64) *int64 { return &v }
+
+// TestApplyBillingEngineGate_MonthlyOnly_DoesNotBlock：月窗只观测不判定。
+//
+// 2026-12-16 核实修复（缺口 #8）：原实现 monthly start:true 且循环未读 start
+// ⇒ 月窗会 402 拦请求（与三处注释相反）。配置 monthly=block 且已超限时，
+// 预检必须放行；但完成侧仍记 monthly 键（供展示）。
+func TestApplyBillingEngineGate_MonthlyOnly_DoesNotBlock(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			Monthly: &billing.WindowSpec{LimitCredits: 1, OveragePolicy: billing.WindowPolicyBlock},
+		},
+		map[billing.WindowKind]int64{billing.WindowMonthly: 999999},
+	)
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 10)
+	assert.False(t, v.Block, "月窗只观测不阻断（monthly start=false）")
+	assert.Equal(t, billing.ModeTokenPlan, v.Mode)
+
+	// 完成侧仍按配置把 monthly 记一笔（观测语义保留）。
+	h.ObserveBillingConsumption(context.Background(), "tenant-x", 50)
+	assert.Equal(t, int64(50), f.windowRecorded[billing.WindowMonthly],
+		"monthly 仍参与完成侧记账（仅供观测）")
+}

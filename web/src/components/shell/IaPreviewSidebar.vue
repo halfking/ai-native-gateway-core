@@ -4,8 +4,9 @@
  * 数据与 AppTopbar / AppNavDrawer 同源（useAppNav）。
  * 仅在预览 IA + 非移动布局下由 App.vue 挂载；旧 IA 不渲染。
  * 2026-12-08: 支持折叠/展开状态（useSidebarCollapse）。
+ * 2026-12-09: 折叠态点击分组按钮弹出浮层子菜单，保证收起后仍可完整操作。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppNav } from '../../composables/useAppNav'
 import { useRequestAnomalyBadge } from '../../composables/useRequestAnomalyBadge'
@@ -25,6 +26,10 @@ type ResolvedItem = {
 }
 
 const expanded = ref<Set<string>>(new Set())
+const flyoutGroupId = ref<string | null>(null)
+const flyoutStyle = ref<Record<string, string>>({})
+const flyoutTrigger = ref<HTMLElement | null>(null)
+const flyoutEl = ref<HTMLElement | null>(null)
 
 const sections = computed(() => [
   {
@@ -41,6 +46,20 @@ const sections = computed(() => [
   })),
 ])
 
+const flyoutSection = computed(() => {
+  const id = flyoutGroupId.value
+  if (!id) return null
+  const section = sections.value.find((s) => !s.flat && s.id === id)
+  if (!section || section.flat) return null
+  return section
+})
+
+const flyoutGroupLabel = computed(() => {
+  const section = flyoutSection.value
+  if (!section) return ''
+  return navLabel(section.labelKey, section.label)
+})
+
 function groupActive(items: ResolvedItem[]): boolean {
   const cur = navActivePath(route.path)
   return items.some(({ item }) => isNavItemActive(item.path, cur, item.exact))
@@ -54,18 +73,105 @@ function ensureActiveGroupsExpanded() {
   expanded.value = next
 }
 
-watch(
-  () => route.path,
-  () => ensureActiveGroupsExpanded(),
-  { immediate: true },
-)
-
 function toggleGroup(id: string) {
   const next = new Set(expanded.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expanded.value = next
 }
+
+function closeFlyout() {
+  flyoutGroupId.value = null
+  flyoutTrigger.value = null
+}
+
+function syncFlyoutPosition() {
+  const trigger = flyoutTrigger.value
+  if (!trigger || typeof window === 'undefined') return
+  const rect = trigger.getBoundingClientRect()
+  const flyoutHeight = flyoutEl.value?.offsetHeight ?? 0
+  const flyoutWidth = flyoutEl.value?.offsetWidth ?? 0
+  const gap = 8
+  const maxTop = Math.max(gap, window.innerHeight - flyoutHeight - gap)
+  const style: Record<string, string> = {
+    position: 'fixed',
+    top: `${Math.max(gap, Math.min(rect.top, maxTop))}px`,
+    zIndex: '1000',
+  }
+  const isRtl = getComputedStyle(trigger).direction === 'rtl'
+  if (isRtl) {
+    // RTL 下侧栏位于右侧，浮层应出现在触发按钮左侧（用 right 定位避免溢出视口）
+    const rawRight = window.innerWidth - rect.left + gap
+    const maxRight = Math.max(gap, window.innerWidth - flyoutWidth - gap)
+    style.right = `${Math.round(Math.max(gap, Math.min(rawRight, maxRight)))}px`
+  } else {
+    const rawLeft = rect.right + gap
+    const maxLeft = Math.max(gap, window.innerWidth - flyoutWidth - gap)
+    style.left = `${Math.round(Math.max(gap, Math.min(rawLeft, maxLeft)))}px`
+  }
+  flyoutStyle.value = style
+}
+
+function openFlyout(id: string, trigger: EventTarget | null) {
+  if (trigger instanceof HTMLElement) flyoutTrigger.value = trigger
+  flyoutGroupId.value = id
+  nextTick(() => syncFlyoutPosition())
+}
+
+function onGroupClick(section: { id: string }, event: MouseEvent) {
+  if (sidebarCollapsed.value) {
+    if (flyoutGroupId.value === section.id) {
+      closeFlyout()
+      return
+    }
+    openFlyout(section.id, event.currentTarget)
+    return
+  }
+  toggleGroup(section.id)
+}
+
+function handleOutsideClick(event: MouseEvent) {
+  if (!flyoutGroupId.value) return
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  if (target.closest('.ia-sidebar') || target.closest('.ia-sidebar__flyout')) return
+  closeFlyout()
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && flyoutGroupId.value) closeFlyout()
+}
+
+function handleViewportChange() {
+  if (flyoutGroupId.value) closeFlyout()
+}
+
+watch(
+  () => route.path,
+  () => {
+    closeFlyout()
+    ensureActiveGroupsExpanded()
+  },
+  { immediate: true },
+)
+
+watch(sidebarCollapsed, (collapsed) => {
+  if (!collapsed) closeFlyout()
+})
+
+onMounted(() => {
+  document.addEventListener('click', handleOutsideClick)
+  document.addEventListener('keydown', handleKeydown)
+  window.addEventListener('resize', handleViewportChange)
+  window.addEventListener('scroll', handleViewportChange, true)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleOutsideClick)
+  document.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', handleViewportChange)
+  window.removeEventListener('scroll', handleViewportChange, true)
+})
 
 function itemLabel(entry: ResolvedItem): string {
   return navLabel(
@@ -134,9 +240,10 @@ function itemIcon(entry: ResolvedItem): string {
             type="button"
             class="ia-sidebar__group-btn"
             :class="{ 'is-open': expanded.has(section.id), 'has-active': groupActive(section.items) }"
-            :aria-expanded="expanded.has(section.id)"
+            :aria-expanded="sidebarCollapsed ? flyoutGroupId === section.id : expanded.has(section.id)"
+            :aria-haspopup="sidebarCollapsed ? 'menu' : undefined"
             :title="sidebarCollapsed ? (section.labelKey ? t(section.labelKey) : section.label) : undefined"
-            @click="toggleGroup(section.id)"
+            @click="onGroupClick(section, $event)"
           >
             <span class="ia-sidebar__group-icon" aria-hidden="true">{{ navLabel(section.labelKey, section.label).charAt(0) }}</span>
             <span class="ia-sidebar__group-text">{{ section.labelKey ? t(section.labelKey) : section.label }}</span>
@@ -178,6 +285,55 @@ function itemIcon(entry: ResolvedItem): string {
       </div>
     </nav>
   </aside>
+
+  <Teleport to="body">
+    <div
+      v-if="sidebarCollapsed && flyoutSection"
+      ref="flyoutEl"
+      class="ia-sidebar__flyout"
+      :style="flyoutStyle"
+      role="menu"
+      :aria-label="flyoutGroupLabel"
+      data-testid="ia-preview-sidebar-flyout"
+    >
+      <div class="ia-sidebar__flyout-title">{{ flyoutGroupLabel }}</div>
+      <template
+        v-for="entry in flyoutSection.items"
+        :key="entry.item.path + (entry.item.labelKey || '')"
+      >
+        <a
+          v-if="entry.resolved.external"
+          :href="entry.resolved.path"
+          class="ia-sidebar__flyout-item"
+          :class="{ active: linkActive(entry) }"
+          role="menuitem"
+          @click="closeFlyout()"
+        >
+          <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+          <span class="ia-sidebar__flyout-text">{{ itemLabel(entry) }}</span>
+          <span
+            v-if="showAnomalyBadge(entry.item.path)"
+            class="ia-sidebar__badge"
+          >{{ requestAnomalyCount }}</span>
+        </a>
+        <router-link
+          v-else
+          :to="entry.resolved.path"
+          class="ia-sidebar__flyout-item"
+          :class="{ active: linkActive(entry) }"
+          role="menuitem"
+          @click="closeFlyout()"
+        >
+          <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+          <span class="ia-sidebar__flyout-text">{{ itemLabel(entry) }}</span>
+          <span
+            v-if="showAnomalyBadge(entry.item.path)"
+            class="ia-sidebar__badge"
+          >{{ requestAnomalyCount }}</span>
+        </router-link>
+      </template>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -337,6 +493,55 @@ function itemIcon(entry: ResolvedItem): string {
 }
 .ia-sidebar--collapsed .ia-sidebar__group-body {
   display: none;
+}
+.ia-sidebar__flyout {
+  min-width: 220px;
+  max-width: 320px;
+  max-height: min(70vh, 480px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--kx-surface, var(--card));
+  border: 1px solid var(--kx-border, var(--border));
+  border-radius: 12px;
+  box-shadow: var(--kx-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ia-sidebar__flyout-title {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--kx-muted, var(--muted));
+}
+.ia-sidebar__flyout-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: var(--kx-text, var(--text));
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ia-sidebar__flyout-item:hover {
+  background: var(--kx-surface-soft, var(--bg-hover));
+}
+.ia-sidebar__flyout-item.active {
+  background: var(--kx-primary-soft, var(--bg-subtle));
+  color: var(--kx-primary, var(--accent));
+  font-weight: 600;
+}
+.ia-sidebar__flyout-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 /*
   ★ 2026-12-07 L417 轮订正：原写 1023px（白名单外）⇒ 收敛到白名单值 1024。

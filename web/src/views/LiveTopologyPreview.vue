@@ -74,6 +74,7 @@ function buildRequests(): LiveRequest[] {
         agent_type: 'cli',
         client_protocol: client.client_protocol,
         is_probe: k % 11 === 0,
+        ...(k % 11 === 0 ? { probe_origin: 'scheduled' as const, probe_attempt: 1 } : {}),
         // 2026-10-28 选路层轮：让选路扇出带与压缩格有非零读数可验收。
         // 每 7 条里 1 条 auto（带任务类型分布）；压缩按环回口径标
         // compressed（2026-10-28 遗留②：压缩格计数判据从 token_band 档位
@@ -116,11 +117,56 @@ function buildRequests(): LiveRequest[] {
     credential_label: 'qz-key-c', status: 'in_progress', latency_ms: null,
     total_tokens: 2400, agent_name: 'codex', client_protocol: 'openai',
   } satisfies LiveRequest)
+  const route = { model: 'deepseek-chat', provider_code: 'deepseek', credential_id: 7, agent_name: 'codex' }
+  out.push(
+    { ...route, ts: iso(115), request_id: 'preview-budget', status: 'rate_limited',
+      error_kind: 'tenant_budget_exceeded', failure_stage: 'upstream', latency_ms: 3 },
+    { ...route, ts: iso(113), request_id: 'preview-retry', status: 'success', latency_ms: 1389 },
+    { ...route, ts: iso(111), request_id: 'preview-upstream-limit', status: 'rate_limited',
+      failure_stage: 'upstream', error_kind: 'upstream_rate_limited', latency_ms: 172 },
+    { ...route, ts: iso(105), request_id: 'preview-timeout', status: 'failure',
+      failure_stage: 'upstream', error_kind: 'upstream_timeout', latency_ms: 5021 },
+    { ts: iso(100), request_id: 'preview-gateway-limit', agent_name: 'curl', model: 'deepseek-chat',
+      status: 'rate_limited', failure_stage: 'gateway', error_kind: 'rate_limit_exceeded', latency_ms: 4 },
+    { ...route, ts: iso(80), request_id: 'preview-delivered', status: 'success',
+      gw_session_id: 'preview-only', is_auto_request: true, task_type: 'code',
+      latency_ms: 862, prompt_tokens: 1168, completion_tokens: 286, total_tokens: 1454 },
+  )
   return out
 }
 
 function buildActions(): Map<string, ActionEvent[]> {
   const map = new Map<string, ActionEvent[]>()
+  const pipeline: ActionEvent[] = [
+    { seq: 1, action: 'arrive' },
+    { seq: 2, action: 'approval_decided', detail: { decision: 'pass', dur_ms: '3' } },
+    { seq: 3, action: 'injection_scored', detail: { decision: 'pass', dur_ms: '2' } },
+    { seq: 4, action: 'route_resolved', detail: { candidates: '4' } },
+    { seq: 5, action: 'credential_selected', detail: { weight: '0.75' } },
+    { seq: 6, action: 'node_enqueued', detail: { queue_depth: '2' } },
+    { seq: 7, action: 'upstream_request', detail: { attempt: '1' } },
+  ]
+  const classified = pipeline.map(event => event.action === 'route_resolved'
+    ? { ...event, detail: { ...event.detail, auto: 'true', auto_task_type: 'code', auto_confidence: '0.94' } } : event)
+  map.set('preview-delivered', [...classified, { seq: 8, action: 'first_byte', detail: { ttfb_ms: '173' } },
+    { seq: 9, action: 'reply', detail: { status: 'success', latency_ms: '862' } }])
+  map.set('preview-retry', [...pipeline,
+    { seq: 8, action: 'node_switch', retry: true },
+    { seq: 9, action: 'upstream_request', detail: { attempt: '2' } },
+    { seq: 10, action: 'first_byte', detail: { ttfb_ms: '571' } },
+    { seq: 11, action: 'reply', detail: { status: 'success', latency_ms: '1389' } }])
+  map.set('preview-timeout', [...pipeline, { seq: 8, action: 'reply', detail: { status: 'failure' } }])
+  map.set('preview-upstream-limit', [...pipeline, { seq: 8, action: 'reply', detail: { status: 'rate_limited' } }])
+  map.set('preview-gateway-limit', [{ seq: 1, action: 'arrive' },
+    { seq: 2, action: 'reply', detail: { status: 'rate_limited', latency_ms: '4' } }])
+  // DEV-only example of ordered, partial telemetry for the in-flight request.
+  map.set('preview-inflight-1', [
+    { seq: 1, action: 'arrive', stage_category: 'routing' },
+    { seq: 2, action: 'route_resolved', stage_category: 'routing' },
+    { seq: 3, action: 'model_enqueued', stage_category: 'routing', queue_depth: 2 },
+    { seq: 4, action: 'node_selected', stage_category: 'routing' },
+    { seq: 5, action: 'upstream_request', stage_category: 'llm' },
+  ])
   const target = liveStreamState.requests.find((r) => r.credential_id === 10)?.request_id
   if (!target) return map
   map.set(target, [
@@ -189,5 +235,5 @@ onUnmounted(() => restore?.())
 </script>
 
 <template>
-  <LiveTopologyView />
+  <LiveTopologyView preview />
 </template>

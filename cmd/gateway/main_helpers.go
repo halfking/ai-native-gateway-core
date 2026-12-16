@@ -171,6 +171,17 @@ func openDBWithBootRetry(ctx context.Context, databaseURL string) *db.DB {
 				"hint", "this deployment role lacks expected schema objects; run the DB bootstrap/migrations for this role or point LLM_GATEWAY_DATABASE_URL at the right database")
 			return nil
 		}
+		// ★ 2026-12-16 P1-5：schema 兼容性校验失败（LLM_GATEWAY_DB_MIGRATIONS_MODE=off
+		//   且关键对象缺失）⇒ 这**不是**连通性问题，重试无用 ⇒ 同样不重试。
+		//   ★ 单独一臂而不是并进 IsSchemaMismatchError：那一臂判的是 PG 错误码
+		//   （42P01/42703/…），这一臂是**我们自己**的 catalog 校验 ⇒ 两者
+		//   的处置不同（前者可能是权限问题，后者是版本问题）。
+		if db.IsSchemaCompatibilityError(err) {
+			slog.Error("postgres schema compatibility check failed at boot — NOT a connectivity problem; skipping connection retries",
+				"error", err,
+				"hint", "this instance runs with LLM_GATEWAY_DB_MIGRATIONS_MODE=off and the database is missing required objects; run `gateway migrate` on one instance before starting replicas")
+			return nil
+		}
 		if time.Now().After(deadline) || budget == 0 {
 			break
 		}

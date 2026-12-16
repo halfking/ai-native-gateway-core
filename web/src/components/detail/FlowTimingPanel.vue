@@ -7,9 +7,19 @@ import { getRequestTrace, type RequestTrace, type TraceEvent } from '../../api/t
 import { getRequestJourney, type RequestJourney } from '../../api/request-journeys'
 import { fetchDispatchJournal, type DispatchJournalSnapshot } from '../../api/dispatchJournal'
 import { fetchWaterfallByRequestId, type WaterfallRequest } from '../../api/dispatch'
+import type { RequestLogDetail } from '../../api/logs'
 import RequestProcessingFlowDiagram from './RequestProcessingFlowDiagram.vue'
+import RequestRateLimitPanel from './RequestRateLimitPanel.vue'
 
-const props = defineProps<{ requestId: string | null }>()
+const props = defineProps<{
+  requestId: string | null
+  /**
+   * ★ 2026-12-16：请求账本（用于限流分析卡片取 api_key_id / 明细码）。
+   *   链路事件本身只有「闸类型」，「这个 Key 是谁」在账本里 ⇒ 两边合起来
+   *   才能回答「哪个 Key 被限流了、它的限额是多少」。
+   */
+  log?: RequestLogDetail | null
+}>()
 const emit = defineEmits<{
   (e: 'goto', section: 'waterfall' | 'attempts'): void
 }>()
@@ -93,6 +103,15 @@ function statusClass(status: string): string {
     <div v-if="loading" class="text-muted">{{ t('requestDetail.flow.loading') }}</div>
     <div v-else-if="error && !journey && !waterfall" class="err" role="alert">{{ error }}</div>
     <template v-else-if="trace || journey || waterfall">
+      <!-- ★ 2026-12-16：链路里出现被拒的 rate_limit_check 事件时，在流程
+           页签顶部给出该 Key 的限流情况 + 分析 + 快捷跳转到 Key 设置页。 -->
+      <RequestRateLimitPanel
+        :api-key-id="props.log?.api_key_id ?? null"
+        :trace="trace"
+        :request-status="props.log?.request_status ?? null"
+        :error-kind="props.log?.error_kind ?? null"
+        :failure-detail-code="props.log?.failure_detail_code ?? null"
+      />
       <div class="flow-summary">
         <template v-if="trace">
           <span>{{ t('requestDetail.flow.total') }} <strong>{{
