@@ -198,6 +198,13 @@ func TestSecondaryStartWarnsWhenPrimaryLacksReplicaCount(t *testing.T) {
 	if strings.Contains(hit, "false &&") || strings.Contains(hit, "true ||") {
 		t.Errorf("★ 主槽 REPLICA_COUNT 检查行含恒假/恒真项 —— 提醒是死分支：%s", hit)
 	}
+	// ★ 2026-12-17 变异实测漏网补口：去掉取反（`if grep -qE …; then warn`）
+	//   会让上面①②③④ 四道判据**全部照绿**，但语义整个反过来 ——
+	//   主槽**已声明**时才提醒、真正未声明时反而静默。⇒ 必须钉住取反形态。
+	if !strings.Contains(hit, "if ! grep -qE") {
+		t.Errorf("★ 主槽 REPLICA_COUNT 检查行不是取反形态（须为 `if ! grep -qE`）—— "+
+			"提醒会在主槽已声明时触发、真正未声明时反而静默：%s", hit)
+	}
 	if !strings.Contains(s, "未声明 LLM_GATEWAY_REPLICA_COUNT") {
 		t.Error("★ 有检查但没有 warn 提醒文案 —— 运维看不到这条风险")
 	}
