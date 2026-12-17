@@ -141,6 +141,29 @@ FALLBACK_PACKAGES=(
 log() { printf '[test-gate] %s\n' "$*" >&2; }
 die() { printf '[test-gate] FAIL: %s\n' "$*" >&2; exit 1; }
 
+# ── 测试构建的 tag 集合（★ 必须与【生产构建】同款）────────────────────────
+#
+# ★ 为什么：★ attachments 的 S3/OSS 后端是 build-tag 门控的
+#   （`domains/attachments/storage_backend_s3.go` 的 `//go:build storage_s3`、
+#    `storage_backend_oss.go` 的 `//go:build storage_oss`）⇒ 不带 tag 时是 stub
+#   （返回 "not available - build with -tags …"）⇒ 而生产构建默认带
+#   `storage_s3,storage_oss`（scripts/deploy-seamless.sh 的 LLM_GATEWAY_BUILD_TAGS）
+#   ⇒ ⇒ 闸门若不带 tag ⇒ **生产跑真后端、闸门测的是 stub**
+#   ⇒ ⇒ 测的就不是真正上线的那份代码。
+# ★ 2026-12-17 实测：7 个受影响的包（attachments 与其全部导入方 ——
+#   session / attachmentmirror / streaming / streaming/executors / cmd/gateway / admin）
+#   带与不带 tag **都全绿**（admin 81.5s vs 82.0s；streaming 106.6s vs 106.8s）
+#   ⇒ ⇒ 补 tag 不动任何既有读数。
+# ★ 口径与生产**共用同一个环境变量名与同一个默认值** ⇒ 运维改生产 tag 时
+#   闸门自动跟着改；两者默认值必须一致 ⇒ 由
+#   `scripts/deploygate/deploy_gate_build_tags_gate_test.go` 的门钉住。
+GATE_BUILD_TAGS="${LLM_GATEWAY_BUILD_TAGS-storage_s3,storage_oss}"
+# ★ 字符集守卫：★ tags 会被拼进 docker 路径的 `sh -c` 命令行（★ 见 run_docker）
+#   ⇒ env 是外部输入 ⇒ 只允许字母数字、下划线、逗号、连字符（与生产构建同款守卫）。
+if [[ -n "$GATE_BUILD_TAGS" && ! "$GATE_BUILD_TAGS" =~ ^[A-Za-z0-9_,-]+$ ]]; then
+  die "LLM_GATEWAY_BUILD_TAGS 含非法字符（只允许字母数字/下划线/逗号/连字符）: ${GATE_BUILD_TAGS}; refusing to continue"
+fi
+
 # ── 参数处理（★ 2026-11-02 第十九轮 F-23）──────────────────────────────
 #
 # ★ 为什么必须有：此前本脚本**不处理任何参数** ⇒ `bash scripts/deploy-test-gate.sh
@@ -523,11 +546,15 @@ modflag_for() {
 run_native() {
   local tree="$1" outfile="$2" subdir="$3"; shift 3
   local modflag; modflag="$(modflag_for "$tree" "$subdir")"
-  log "跑法：原生 go（$(GOTOOLCHAIN=local "$NATIVE_GO" version 2>/dev/null | awk '{print $3}')，复用本机构建缓存；超时 ${TEST_TIMEOUT}；${subdir:-主模块根} ${modflag}）"
+  # ★ 测试构建 tag（与生产同款；空串 = 显式退回无 tag 构建）⇒ 走数组而非字符串
+  #   （★ 空串时不能留下一个没有取值的 `-tags` ⇒ 否则 go test 自己报 flag 错）。
+  local -a tags_arg=()
+  if [[ -n "$GATE_BUILD_TAGS" ]]; then tags_arg=(-tags "$GATE_BUILD_TAGS"); fi
+  log "跑法：原生 go（$(GOTOOLCHAIN=local "$NATIVE_GO" version 2>/dev/null | awk '{print $3}')，复用本机构建缓存；超时 ${TEST_TIMEOUT}；tags=${GATE_BUILD_TAGS:-<none>}；${subdir:-主模块根} ${modflag}）"
   log "首个包出结果前有 1~2 分钟编译静默，属 go test 正常形态（不是卡死）…"
   (
     cd "$tree${subdir:+/$subdir}" &&
-    GOFLAGS="$modflag" GOTOOLCHAIN=local "$NATIVE_GO" test -count=1 -timeout "$TEST_TIMEOUT" "$@"
+    GOFLAGS="$modflag" GOTOOLCHAIN=local "$NATIVE_GO" test -count=1 ${tags_arg[@]+"${tags_arg[@]}"} -timeout "$TEST_TIMEOUT" "$@"
   ) 2>&1 | tee "$outfile"
   # 红绿由结果行判定，不按退出码（红退出码非 0 是**预期**，不能让 set -e 杀掉解析）。
 }
@@ -545,6 +572,11 @@ run_native() {
 run_docker() {
   local tree="$1" outfile="$2" subdir="$3"; shift 3
   local modflag; modflag="$(modflag_for "$tree" "$subdir")"
+  # ★ 测试构建 tag（与生产同款）：★ 这里拼进 `sh -c` 命令行 ⇒ 取值已由脚本顶部的
+  #   字符集守卫限定为 `[A-Za-z0-9_,-]+`（★ 无空格/引号/分号 ⇒ 不能改变命令结构）。
+  #   空串（逃生舱）时**整段不出现** ⇒ 不留无取值的 `-tags`。
+  local tags_cli=""
+  if [[ -n "$GATE_BUILD_TAGS" ]]; then tags_cli="-tags ${GATE_BUILD_TAGS}"; fi
   # ★★★ 2026-11-23 L30 轮：★ **给 `go test` 补上自己的 `-timeout`**。
   # ★ 实测（★ 真跑、★ 本机 alpine 容器 ＋ 嵌套 docker）：★ `./admin/` 包
   # （★ **525 个测试文件**、★ 仓内最大包）在 **600.356s** 处被腰斩 ⇒ ★ 栈顶是
@@ -556,7 +588,7 @@ run_docker() {
   # ★ 修法＝**补 `-timeout`，与原生路径同口径**（★ 不动 admin 包源码、★ 不抬高上限）。
   # ★ ★ 外层 `timeout` 留作**兜底杀开关**（★ 比 go test 自己的上限多 5 分钟 ⇒
   #   ★ ★ 留出让 go test 打印完整 panic 栈的余量 ⇒ ★ 否则又是「腰斩却看不到为什么」）。
-  log "跑法：docker（${GO_IMAGE}；CGO_ENABLED=1（与 Dockerfile 同款）；GOCACHE 用持久卷 ${CACHE_VOLUME} ⇒ 仅首次冷编译；★ go test 自身超时 ${TEST_TIMEOUT}、★ 外层兜底 ${DOCKER_TIMEOUT_SECS}s；${subdir:-主模块根} ${modflag}）"
+  log "跑法：docker（${GO_IMAGE}；CGO_ENABLED=1（与 Dockerfile 同款）；GOCACHE 用持久卷 ${CACHE_VOLUME} ⇒ 仅首次冷编译；★ go test 自身超时 ${TEST_TIMEOUT}、★ 外层兜底 ${DOCKER_TIMEOUT_SECS}s；tags=${GATE_BUILD_TAGS:-<none>}；${subdir:-主模块根} ${modflag}）"
   docker run --rm \
     -v "$tree":/w -w "/w${subdir:+/$subdir}" \
     -v "$CACHE_VOLUME":/tmp/gocache \
@@ -567,7 +599,7 @@ run_docker() {
            if ! (apk update >/dev/null 2>&1 && apk --no-cache add gcc musl-dev >/dev/null 2>&1); then \
              echo '[test-gate] ★ 容器内 gcc/musl-dev 安装失败 ⇒ CGO 不可用 ⇒ SQLite 类测试会红（**环境问题，不是代码问题**）' >&2; \
            fi; \
-           timeout $DOCKER_TIMEOUT_SECS go test -count=1 -timeout $TEST_TIMEOUT $*" 2>&1 | tee "$outfile"
+           timeout $DOCKER_TIMEOUT_SECS go test -count=1 $tags_cli -timeout $TEST_TIMEOUT $*" 2>&1 | tee "$outfile"
 }
 
 # ── 判定原语 ──────────────────────────────────────────────────────────
@@ -653,10 +685,10 @@ assert_full_coverage() {
   local import_paths
   if [[ "$mode" == "native" ]]; then
     import_paths="$( cd "$tree${subdir:+/$subdir}" && \
-      GOTOOLCHAIN=local GOFLAGS="$(modflag_for "$tree" "$subdir")" "$NATIVE_GO" list "$@" 2>/dev/null || true )"
+      GOTOOLCHAIN=local GOFLAGS="$(modflag_for "$tree" "$subdir")" "$NATIVE_GO" list -tags "$GATE_BUILD_TAGS" "$@" 2>/dev/null || true )"
   else
     import_paths="$(docker run --rm -v "$tree":/w -w "/w${subdir:+/$subdir}" \
-      -e GOFLAGS="$(modflag_for "$tree" "$subdir")" "$GO_IMAGE" go list "$@" 2>/dev/null || true)"
+      -e GOFLAGS="$(modflag_for "$tree" "$subdir")" "$GO_IMAGE" go list -tags "$GATE_BUILD_TAGS" "$@" 2>/dev/null || true)"
   fi
   if [[ -z "$import_paths" ]]; then
     die "go list 拿不到被测包清单（根=${tree}${subdir:+/$subdir}）⇒ 覆盖断言做不成 ⇒ 按失败处理"
