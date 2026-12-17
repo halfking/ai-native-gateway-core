@@ -10,16 +10,19 @@
 //     tenant_admin 鉴权下 403），抽屉只拿到 unified 也能展示关键信息。
 //     只读字段（latency_ms/client_model 等）使用 ?? 短路 fallback；嵌套
 //     结构（compression_meta 等）则保持 log-only，不污染类型。
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RequestLogDetail } from '../../api/logs'
 import type { UnifiedRequestDetail } from '../../api/requestDetail'
+import { getRequestTrace, type RequestTrace } from '../../api/trace'
 import {
   extractAssistantReply,
   extractLastUserPrompt,
 } from './messageHelpers'
 import RequestApiKeyPanel from './RequestApiKeyPanel.vue'
 import RequestRateLimitPanel from './RequestRateLimitPanel.vue'
+import RequestDiagnosisPanel from './RequestDiagnosisPanel.vue'
+import { buildRequestDiagnosis } from './requestDiagnosis'
 import { statusToneClass } from './statusTone'
 import { useFormat } from '../../i18n/useFormat'
 
@@ -39,6 +42,49 @@ const emit = defineEmits<{
 }>()
 
 const qaExpanded = ref(false)
+
+// ── 失败诊断说明的链路证据（2026-12-17）────────────────────────────────
+// 概览页默认只拿请求账本；只有「非限流族失败」需要通用诊断卡时才拉一次
+// 链路（getRequestTrace），用于补全失败阶段、上游 HTTP 状态与错误摘要。
+// 成功/在途/限流族请求不拉（限流卡的链路证据在「流程 Trace」页签）。
+const diagnosisTrace = ref<RequestTrace | null>(null)
+const diagnosisTraceLoading = ref(false)
+let diagnosisTraceSeq = 0
+const diagnosisKey = computed(() =>
+  [
+    props.log?.request_id ?? '',
+    props.log?.request_status ?? '',
+    props.log?.error_kind ?? '',
+    props.log?.failure_detail_code ?? '',
+  ].join('|'),
+)
+watch(
+  diagnosisKey,
+  async () => {
+    const seq = ++diagnosisTraceSeq
+    diagnosisTrace.value = null
+    const log = props.log
+    if (!log?.request_id) {
+      diagnosisTraceLoading.value = false
+      return
+    }
+    // 先用账本判定是否属于「非限流族失败」——不是就不花这次链路请求。
+    if (!buildRequestDiagnosis(log, null)) {
+      diagnosisTraceLoading.value = false
+      return
+    }
+    diagnosisTraceLoading.value = true
+    try {
+      const tr = await getRequestTrace(log.request_id)
+      if (seq === diagnosisTraceSeq) diagnosisTrace.value = tr
+    } catch {
+      if (seq === diagnosisTraceSeq) diagnosisTrace.value = null
+    } finally {
+      if (seq === diagnosisTraceSeq) diagnosisTraceLoading.value = false
+    }
+  },
+  { immediate: true },
+)
 
 const sourceLabel = computed(() => {
   const s = props.unified?.source
@@ -185,6 +231,15 @@ function clip(text: string, max = 480): string {
 
 <template>
   <div class="overview">
+    <!-- ★ 2026-12-17：非限流族失败的通用「请求诊断」说明（结论/证据/检查点/建议）。
+         限流族由下方 RequestRateLimitPanel 负责（本组件自身判定为 null 时不渲染）。 -->
+    <RequestDiagnosisPanel
+      :log="log"
+      :trace="diagnosisTrace"
+      :trace-loading="diagnosisTraceLoading"
+      context="overview"
+      @goto="emit('goto', $event)"
+    />
     <!-- ★ 2026-12-16：本次请求用的 API Key（身份 + 限额配置 + 设置页快捷入口）。
          概览页此前只有一行纯文本「应用 / Key」，看到限流报错时无法从这一页
          跳到该 Key 的设置页调限额。 -->

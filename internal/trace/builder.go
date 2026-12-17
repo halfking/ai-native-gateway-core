@@ -260,6 +260,36 @@ func UpstreamFailureWithBody(url string, uErr error) EventBuilder {
 	return eb
 }
 
+// UpstreamAttemptFailure 构造「上游执行失败」的摘要事件（失败链路补齐）。
+//
+// 背景（2026-12-17 审计）：上游调用失败时此前链路里只有 route_resolve →
+// request_complete，没有任何事件说明上游返回了什么（245 实测 provider_error /
+// rate_limit 样本皆如此），诊断只能靠账本的 error_kind 猜。这里把 handler
+// 收到的最终执行错误压成一条 upstream_request 失败事件，携带上游 HTTP 状态、
+// 错误分类、尝试次数与脱敏后的错误摘要（调用方负责脱敏与截断）。
+func UpstreamAttemptFailure(statusCode int, errKind string, tried int, errSummary string) EventBuilder {
+	details := map[string]any{}
+	if statusCode > 0 {
+		details["http_status"] = statusCode
+	}
+	if errKind != "" {
+		details["error_kind"] = errKind
+	}
+	if tried > 0 {
+		details["tried"] = tried
+	}
+	if errSummary != "" {
+		details["error_summary"] = errSummary
+	}
+	return EventBuilder{
+		stage:   StageUpstreamRequest,
+		module:  ModuleUpstream,
+		status:  StatusFailed,
+		errMsg:  errSummary,
+		details: details,
+	}
+}
+
 // StreamStart 构造 stream_start 事件。
 func StreamStart(ttfbMs int) EventBuilder {
 	return EventBuilder{

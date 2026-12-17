@@ -265,7 +265,16 @@ export function isRateLimited(signal: RateLimitSignal): boolean {
   ) {
     return true
   }
-  if ((signal.requestStatus || '').trim() === 'rate_limited') return true
+  if ((signal.requestStatus || '').trim() === 'rate_limited') {
+    // ★ 2026-12-17 审计修正：`request_status='rate_limited'` 是**投影列**——
+    //   任何 429 响应都会落进这个标签（824 迁移的 status_code=429 臂）。
+    //   典型误报：no_candidate 因上游额度耗尽返回 429 ⇒ 245 生产 7 天有
+    //   9,909 行被记成 rate_limited，但它们**不是限流**，而是路由零候选
+    //   （见 RequestDiagnosisPanel 的 routing 诊断）。写入侧 error_kind 是
+    //   真值：只要它非空且不在限流码家族里，就不把这条请求当限流。
+    if (ek !== '') return false
+    return true
+  }
   return false
 }
 
