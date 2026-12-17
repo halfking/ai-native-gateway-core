@@ -59,7 +59,8 @@ async function handleMessage(ev: MessageEvent): Promise<void> {
     case 'hyper:navigate-back': {
       try {
         const outcome = await back.request('button')
-        postAck(req, outcome === 'navigated' || outcome === 'dismissed-overlay', outcome)
+        const ok = outcome === 'navigated' || outcome === 'dismissed-overlay'
+        postAck(req, ok, ok ? undefined : outcome)
       } catch (err) {
         reportError('[plugin-bridge] navigate-back failed', { pluginId: pluginId.value })
         postAck(req, false, err instanceof Error ? err.message : 'navigate-back-failed')
