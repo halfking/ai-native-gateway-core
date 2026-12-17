@@ -21,6 +21,7 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 // resolveUserOrgWithDefault 解析用户和组织，保证返回有效的 orgID
@@ -201,6 +202,55 @@ func (s *Service) DeductCreditsThreeTier(
 		return 0, nil
 	}
 
+	// ═════════════════════════════════════════════════════════════
+	// 2026-12-17: 三级扣减分阶段启用开关判定
+	// ═════════════════════════════════════════════════════════════
+	
+	// 1. 检查全局开关（默认 false，启用前零行为变化）
+	if !settings.ThreeTierDeductionEnabled() {
+		// 未启用：降级到租户层扣减（调用方负责）
+		return 0, nil
+	}
+	
+	// 2. 观测模式：记录意图但不实际扣减（Phase 1）
+	if settings.ThreeTierObserveOnly() {
+		slog.Info("three_tier_deduction_observe_mode",
+			"tenant_id", tenantID,
+			"owner_user", ownerUser,
+			"request_id", requestID,
+			"credits", credits,
+			"would_deduct_tenant", credits,
+			"would_deduct_org", credits,
+			"would_deduct_user", credits,
+			"detail_bytes", len(detail),
+		)
+		recordObserveModeHit()
+		// 观测模式：返回成功但不实际扣减
+		// （调用方看到成功，不会再调用租户层扣减）
+		return credits, nil
+	}
+	
+	// 3. 租户白名单判定（Phase 2 灰度）
+	whitelist := settings.ThreeTierTenantWhitelist()
+	if len(whitelist) > 0 {
+		found := false
+		for _, t := range whitelist {
+			if t == tenantID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			// 不在白名单：降级到租户层扣减
+			slog.Debug("three_tier_deduction: tenant not in whitelist, skip",
+				"tenant_id", tenantID)
+			recordWhitelistSkip(tenantID)
+			return 0, nil
+		}
+	}
+	
+	// 注意：组织黑名单判定需要先解析 orgID，放在后面
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -244,6 +294,24 @@ func (s *Service) DeductCreditsThreeTier(
 		"user_id", userID,
 		"org_id", orgID)
 
+	// 4. 组织黑名单判定（紧急关闭特定组织扣减）
+	if orgID > 0 {
+		blacklist := settings.ThreeTierOrgBlacklist()
+		for _, id := range blacklist {
+			if id == int64(orgID) {
+				slog.Warn("three_tier_deduction: org in blacklist, skip",
+					"org_id", orgID, "tenant_id", tenantID)
+				recordBlacklistSkip(tenantID, orgID)
+				// 组织在黑名单：降级到租户层扣减
+				// （需要提交事务以保留幂等性检查）
+				if err := tx.Commit(ctx); err != nil {
+					return 0, err
+				}
+				return 0, nil
+			}
+		}
+	}
+
 	// ═════════════════════════════════════════════════════════════
 	// 步骤3~5：三级扣费本体（★ 走【事务内】那一步 ★ ⇒ ★ 事务边界只有这一处 ★）
 	// ═════════════════════════════════════════════════════════════
@@ -259,6 +327,7 @@ func (s *Service) DeductCreditsThreeTier(
 
 	// 6. 提交事务
 	if err := tx.Commit(ctx); err != nil {
+		recordThreeTierDeduction(tenantID, "failure")
 		return 0, err
 	}
 
@@ -268,6 +337,7 @@ func (s *Service) DeductCreditsThreeTier(
 		"total_credits", credits,
 		"tenant_deducted", credits)
 
+	recordThreeTierDeduction(tenantID, "success")
 	return credits, nil
 }
 
@@ -321,6 +391,7 @@ func (s *Service) deductThreeTier(
 		"subscription_consumed", debit.subscription,
 		"granted_consumed", debit.granted,
 		"purchased_consumed", debit.purchased)
+	recordThreeTierCredits(tenantID, "tenant", credits)
 
 	// ═════════════════════════════════════════════════════════════
 	// 步骤2：扣减组织钱包（新增）
@@ -349,6 +420,7 @@ func (s *Service) deductThreeTier(
 				"org_id", orgID,
 				"credits", credits,
 				"balance_after", orgBalance)
+			recordThreeTierCredits(tenantID, "org", credits)
 		}
 	} else {
 		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
@@ -377,6 +449,7 @@ func (s *Service) deductThreeTier(
 				"user_id", userID,
 				"credits", credits,
 				"balance_after", userBalance)
+			recordThreeTierCredits(tenantID, "user", credits)
 		} else {
 			// 真正的数据库错误（非钱包不存在）
 			return 0, fmt.Errorf("deduct user wallet (user_id=%d): %w", userID, err)

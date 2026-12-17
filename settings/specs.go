@@ -83,6 +83,9 @@ func PlatformSpecs() []*Spec {
 	// 2026-11-28: 三级/四级配额闸豁免独立开关（owner 决策落地：default 租户
 	// 与内部 key 的豁免从判定体写死改为独立可配置，默认值=存量行为零变化）。
 	out = append(out, TieredQuotaExemptionSpecs()...)
+	// 2026-12-17: 三级钱包扣减（租户→组织→用户）的分阶段启用开关
+	// （全局主开关 + 观测模式 + 租户白名单 + 组织黑名单，默认关闭零行为变化）。
+	out = append(out, ThreeTierDeductionSpecs()...)
 	// 2026-11-29: 数据面 billing 引擎闸（P0 任务 3 接线包：分层计费栈进数据面，
 	// 判定体 fail-open，默认值=接线前行为零变化）。
 	out = append(out, BillingDataPlaneSpecs()...)
