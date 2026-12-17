@@ -1,6 +1,8 @@
 package maas
 
 import (
+	"strconv"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -102,8 +104,10 @@ func recordWhitelistSkip(tenantID string) {
 }
 
 // recordBlacklistSkip 记录黑名单过滤（在黑名单判定分支调用）
+// ★ 2026-12-18 修：原实现 `string(rune(orgID))` 把 int 转成**单个字符**
+//   （如 113 → "q"）⇒ 标签值不可读且会碰撞。改用 strconv.Itoa。
 func recordBlacklistSkip(tenantID string, orgID int) {
-	threeTierBlacklistSkip.WithLabelValues(tenantID, string(rune(orgID))).Inc()
+	threeTierBlacklistSkip.WithLabelValues(tenantID, strconv.Itoa(orgID)).Inc()
 }
 
 // recordThreeTierDegradation 记录降级（在降级分支调用）

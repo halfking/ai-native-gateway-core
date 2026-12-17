@@ -204,33 +204,40 @@ func (s *Service) DeductCreditsThreeTier(
 
 	// ═════════════════════════════════════════════════════════════
 	// 2026-12-17: 三级扣减分阶段启用开关判定
+	//
+	// ★★★ P0 修复（2026-12-18）：★ 本段原实现「开关未启用/观测模式/过滤命中」
+	//   时 `return 0, nil` 或 `return credits, nil`（**不扣任何钱包**），
+	//   ★ 而**唯一调用点** `domains/streaming/handler.go#deductCreditsAsync`
+	//   ★ **没有任何回落逻辑**（注释写明「只扣减钱包，不重新计算积分」），
+	//   ⇒ ⇒ **⇒ 默认关闭状态下所有非 default 租户请求都会【漏扣租户层】**，
+	//   ⇒ ⇒ **⇒ 观测模式下更会「返回已扣但实际未扣」造成账务不一致**。
+	//   ★ 修复：所有非三级扣减路径**一律回落 `DeductCreditsWithDetail`**
+	//   （仅扣租户层 = 存量行为），★ 使「默认关闭」真正等于零行为变化。
 	// ═════════════════════════════════════════════════════════════
-	
-	// 1. 检查全局开关（默认 false，启用前零行为变化）
+
+	// 1. 全局开关未启用（默认）⇒ 回落租户层扣减（存量行为）
 	if !settings.ThreeTierDeductionEnabled() {
-		// 未启用：降级到租户层扣减（调用方负责）
-		return 0, nil
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
 	}
-	
-	// 2. 观测模式：记录意图但不实际扣减（Phase 1）
+
+	// 2. 观测模式（Phase 1）：记录 org/user 层「本应扣减」的意图，
+	//    实际仍只扣租户层 ⇒ 零行为变化、零扣减风险。
 	if settings.ThreeTierObserveOnly() {
 		slog.Info("three_tier_deduction_observe_mode",
 			"tenant_id", tenantID,
 			"owner_user", ownerUser,
 			"request_id", requestID,
 			"credits", credits,
-			"would_deduct_tenant", credits,
 			"would_deduct_org", credits,
 			"would_deduct_user", credits,
+			"actual", "tenant_only",
 			"detail_bytes", len(detail),
 		)
 		recordObserveModeHit()
-		// 观测模式：返回成功但不实际扣减
-		// （调用方看到成功，不会再调用租户层扣减）
-		return credits, nil
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
 	}
-	
-	// 3. 租户白名单判定（Phase 2 灰度）
+
+	// 3. 租户白名单判定（Phase 2 灰度）⇒ 不在白名单回落租户层
 	whitelist := settings.ThreeTierTenantWhitelist()
 	if len(whitelist) > 0 {
 		found := false
@@ -241,14 +248,13 @@ func (s *Service) DeductCreditsThreeTier(
 			}
 		}
 		if !found {
-			// 不在白名单：降级到租户层扣减
-			slog.Debug("three_tier_deduction: tenant not in whitelist, skip",
+			slog.Debug("three_tier_deduction: tenant not in whitelist, fallback to tenant-only",
 				"tenant_id", tenantID)
 			recordWhitelistSkip(tenantID)
-			return 0, nil
+			return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
 		}
 	}
-	
+
 	// 注意：组织黑名单判定需要先解析 orgID，放在后面
 
 	tx, err := s.pool.Begin(ctx)
@@ -294,20 +300,18 @@ func (s *Service) DeductCreditsThreeTier(
 		"user_id", userID,
 		"org_id", orgID)
 
-	// 4. 组织黑名单判定（紧急关闭特定组织扣减）
+	// 4. 组织黑名单判定（紧急关闭特定组织扣减）⇒ 回落租户层
 	if orgID > 0 {
 		blacklist := settings.ThreeTierOrgBlacklist()
 		for _, id := range blacklist {
 			if id == int64(orgID) {
-				slog.Warn("three_tier_deduction: org in blacklist, skip",
+				slog.Warn("three_tier_deduction: org in blacklist, fallback to tenant-only",
 					"org_id", orgID, "tenant_id", tenantID)
 				recordBlacklistSkip(tenantID, orgID)
-				// 组织在黑名单：降级到租户层扣减
-				// （需要提交事务以保留幂等性检查）
-				if err := tx.Commit(ctx); err != nil {
-					return 0, err
-				}
-				return 0, nil
+				// ★ P0 修复：回落租户层扣减（不能 return 0 ⇒ 漏扣租户层）。
+				//   本事务只有查询、无写入，defer tx.Rollback 生效即可；
+				//   DeductCreditsWithDetail 自己开事务并做幂等检查。
+				return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
 			}
 		}
 	}
