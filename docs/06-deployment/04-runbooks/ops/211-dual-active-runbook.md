@@ -1,9 +1,9 @@
 # 211 多节点（双活 + 副节点）Runbook
 
-> 最后核对：2026-12-17（补「请求体镜像（hotzone requests）的取数路径」一节）；
+> 最后核对：2026-12-17（补「请求体镜像（hotzone requests）的取数路径」、upstream `least_conn` 与 k6 容量基线）；
 > 2026-12-02 为双主处置轮（旧槽停用复核）。
 > 本文描述 211 的**现役多节点形态**：蓝绿双槽（a/b）＋ 双活副节点（-s），
-> 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`wm-acc-chain-redis` db5）。
+> 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`salesdecorate-redis` db5，2026-12-17 实测）。
 > 蓝绿单活的切流语义见 [BLUE-GREEN-2S.md](BLUE-GREEN-2S.md)（154/245 同族）；
 > 本文只写 211 特有的双活面。
 
@@ -14,7 +14,8 @@
 | 主槽（蓝绿活跃槽） | `llm-gateway-211-a` / `-b` | 8781 / 8783 | `active`（全部后台循环归属） | `data/` `logs/` |
 | 副节点 | `llm-gateway-211-s` | 8784 | `traffic-only`（只接流量） | `data-s/` `logs-s/`（独立卷） |
 
-- nginx upstream `ns_llm_gateway_upstream` 双行轮询：主行 = 蓝绿活跃槽端口，副行 = 8784。
+- nginx upstream `ns_llm_gateway_upstream` 双行 `least_conn`（2026-12-17 起；此前为默认轮询）：主行 = 蓝绿活跃槽端口，副行 = 8784。
+- `least_conn;` 于 2026-12-17 加入（改前备份 `/etc/nginx/conf.d/ns-gateway-211.conf.bak-least-conn-20261217`）；`scripts/ops/nginx-upstream-port.py` 的 `--add-server` / `--remove-server` / `--switch` 实测均保留该行。
 - 副节点镜像/env 复用在役主槽（`--start-secondary` 派生），与在役二进制零漂移。
 - 副节点 env：`/opt/llm-gateway-go-211/env/secondary.env`（600），显式覆盖
   `LLM_GATEWAY_RUNTIME_ROLE=traffic-only`、`LLM_GATEWAY_DB_MAX_CONNS=10`、
@@ -210,10 +211,10 @@ Redis slowlog 是**定长环形缓冲**，`max-slowlog-entries` 默认 **128**�
 - 判据必须用 **ID 区间 ＋ 时间分布**（ID 单调递增）
 - 本实例 `slowlog-log-slower-than = 10000`（10ms 阈值）
 
-服务端统计（**只取命令名、避开命令参数里的非 UTF-8 字节**）：
+服务端统计（**只取命令名、避开命令参数里的非 UTF-8 字节**；2026-12-17 复核容器为 `salesdecorate-redis`，需先从 gateway.env 导出 `REDISCLI_AUTH`）：
 
 ```bash
-docker exec wm-acc-chain-redis redis-cli -n 5 EVAL "
+docker exec -e REDISCLI_AUTH salesdecorate-redis redis-cli -n 5 EVAL "
 local e = redis.call('SLOWLOG','GET',200)
 local base=tonumber(ARGV[1]); local winend=tonumber(ARGV[2])
 local cnt={}; local total=0; local sumdur=0; local maxdur=0
@@ -266,3 +267,29 @@ docker exec acc-pg17 psql -U postgres -d llm_gateway -tAc \
 
 - PG 连接：主槽池按 `clamp(instance/8,4,32)` 自动下调（`db/db.go`）；副节点显式 `LLM_GATEWAY_DB_MAX_CONNS=10`。双节点 idle 合计约 24 槽，给同机 acc-pg17 上其它产品留窗口。
 - Redis：会话/限流/任务队列全共享；副节点不加写入面（traffic-only 跳过数据面专属循环；物化视图刷新**有意**双实例共存，由 advisory lock/distlock 去重，2026-09-01 设计口径）。
+
+## 容量基线（k6，2026-12-17 实测）
+
+- 场景脚本：`tests/k6/scenarios/04-211-dual-baseline.js`（零副作用健康面：交替 `/readyz` 与 `/healthz`；每个请求都会让网关 Ping PG + Redis）。
+- 运行方式（在 211 本机、经 nginx 的 mesh 入口，不经公网/TLS；目标 `http://100.106.67.198:8000` + `Host: llm.itestu.cn`）：
+
+```bash
+k6 run --summary-export=/tmp/k6-211-summary.json tests/k6/scenarios/04-211-dual-baseline.js
+```
+
+- 负载模型：`ramping-arrival-rate`，20（起始 5s）→ 50 → 100 → 200 → 400 req/s（每档 10s 爬升 + 15s 平台，末尾 5s 降载，总 1m50s）。
+- 结果（k6 v1.4.0，`k6_rc=0`，全部 threshold 通过）：
+
+| 指标 | 实测 |
+| --- | --- |
+| 总请求 / 失败 | 17,950 / 0（失败率 0.00%） |
+| 平均吞吐（含爬升） | 163.17 req/s；最高档 400 req/s 平台无错误 |
+| 延迟 avg / med | 1.25 ms / 0.64 ms |
+| p90 / p95 / p99 | 1.79 ms / 4.93 ms / 10.96 ms |
+| max | 68.07 ms |
+| 最大并发 VU | 3（`preAllocatedVUs=50` 未打满） |
+
+- 双节点分布（网关 `http_request` 日志按 UA `k6-211-dual-baseline/2026-12-17` 计数；`/healthz` 不入网关访问日志，故按 `/readyz` 半量统计）：主槽 `llm-gateway-211-a` **4,560** / 副节点 `llm-gateway-211-s` **4,436** ⇒ **50.7% / 49.3%**（`least_conn` 生效）。
+- 压测前后 PG（`acc-pg17` / `llm_gateway`）：`max_connections=500`，总会话 113 → 111；按客户端连接数逐项不变；`conflicts=0→0`、`deadlocks=0→0`、锁等待 0、idle in transaction >30s 0、事务年龄 >60s 0。
+- 压测前后 Redis（`salesdecorate-redis` db5）：slowlog `len=9→9`，最新条目 ID 仍为 8（ts=1797495990），**无新增慢查询**（slowlog 阈值 10ms）。
+- 口径边界：本基线覆盖的是 **nginx → 网关 HTTP 控制面 + PG/Redis Ping 路径**；未压 `/v1/chat/completions`（需要有效 `sk-*` key 且会触发上游 LLM 计费）与 `/v1/models`（211 现有 env API key 实测 401）。模型推理链路容量需另配测试 key 后单独测。
