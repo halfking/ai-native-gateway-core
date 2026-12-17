@@ -3162,6 +3162,11 @@ func main() {
 			if err != nil {
 				slog.Error("failed to initialize auth registry", "error", err)
 				// Continue without registry for now (legacy mode)
+			} else if authRegistry != nil {
+				// 2026-12-17（Casdoor 统一决策轮）：Casdoor 权威模式下把 Casdoor 目录
+				// 周期镜像到本地（tenants/users/auth_id_mapping），供管理台与统计 JOIN。
+				// 未选中 Casdoor provider 时 worker 静默跳过（见 casdoor_directory_sync.go）。
+				startCasdoorDirectorySync(adminDB, authRegistry)
 			}
 		} else if storageRt != nil && storageRt.factory != nil && storageRt.factory.SQLiteDB() != nil {
 			liteDB := storageRt.factory.SQLiteDB()
@@ -8696,6 +8701,9 @@ func main() {
 					// Continue without plugin registry - handlers will fall back to legacy implementations
 				} else {
 					slog.Info("plugin registry initialized successfully")
+					// 2026-12-17：兜底装配路径同样拉起 Casdoor 目录同步 worker
+					// （未选中 Casdoor provider 时静默跳过）。
+					startCasdoorDirectorySync(dbConn.Pool(), pluginRegistry)
 				}
 			}
 		}
