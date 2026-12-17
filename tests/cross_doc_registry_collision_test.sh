@@ -294,7 +294,18 @@ fi
 # ★ 用兄弟档里**与主档同义**的那份窗口档做对照 ⇒ 那里不该有分歧。
 # ★ 该档由 AUDIT_SIB_CONTROL 覆盖；缺省用仓里同名的「2026-11-02-0350」。
 # ★ ★ 判据面必须**非零**（★ 零行 ⇒ 这个断言就是空的 ⇒ 绿着漏）。
-FP_DOC="${AUDIT_SIB_CONTROL:-$REPO_ROOT/docs/12小时内修订审计-2026-11-02-0350.md}"
+# ★ 2026-12-18 路径漂移修正：对照档已于 2026-12-02（445ca26019）归档到
+#   docs/audit-archives/2026-11/ ⇒ 旧路径不存在 ⇒ 本门自那天起恒红
+#   （「对照档缺失」）⇒ 与 tests/audit_ledger_consistency_test.sh 同一根因。
+# ⇒ 默认路径跟随归档位置；旧路径保留作兜底。
+FP_DOC_ARCHIVED="$REPO_ROOT/docs/audit-archives/2026-11/12小时内修订审计-2026-11-02-0350.md"
+FP_DOC_LEGACY="$REPO_ROOT/docs/12小时内修订审计-2026-11-02-0350.md"
+if [[ -f "$FP_DOC_ARCHIVED" ]]; then
+  FP_DOC_DEFAULT="$FP_DOC_ARCHIVED"
+else
+  FP_DOC_DEFAULT="$FP_DOC_LEGACY"
+fi
+FP_DOC="${AUDIT_SIB_CONTROL:-$FP_DOC_DEFAULT}"
 if [[ ! -f "$FP_DOC" ]]; then
   bad "对照档缺失：${FP_DOC}（★ 无法测假阳性）"
 else
