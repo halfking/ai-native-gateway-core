@@ -303,8 +303,9 @@ sudo dnf install llm-gw-installer
 # macOS Homebrew
 brew install kxpms/tap/llm-gateway-installer
 
-# npm (for developers)
-npm install -g @kaixuan/llm-gw-installer
+# npm (for developers) — pending first publish; until then install from source:
+npm install -g ./npm/llm-gw-installer
+# (after first publish: npm install -g @kaixuan/llm-gw-installer)
 ```
 
 #### 🎯 Installation Features
@@ -481,10 +482,11 @@ The installer's own README ([installer/README.md](installer/README.md)) covers:
 - Rollback (`upgrade --action rollback`)
 - Multi-environment deploys (custom install dirs, env vars, alternate DB targets)
 
-The same installer is published as:
+The same installer is available as:
 
-1. **npm global package**: `npm install -g @kaixuan/llm-gw-installer` (or from
-   source: `npm install -g ./npm/llm-gw-installer`), which unpacks a binary
+1. **npm from source**: `npm install -g ./npm/llm-gw-installer` (no registry
+   needed); the registry package `@kaixuan/llm-gw-installer` is pending first
+   publish and 404s until then — either way it unpacks a binary
    built for your platform
 2. **Go ecosystem**: `go install
    github.com/kaixuan/llm-gateway-go/installer/cmd/llm-gw-installer@latest`

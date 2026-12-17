@@ -401,26 +401,19 @@ func (p *CasdoorAuthProvider) SupportsFeature(feature authplugin.AuthFeature) bo
 }
 
 // mapRole converts Casdoor roles to internal role enum.
-// Priority: super_admin > tenant_admin > user
+// 判据收口到 mapCasdoorRoleNames（directory_sync.go），与目录同步同一口径。
 func (p *CasdoorAuthProvider) mapRole(user *casdoorsdk.User) string {
 	if user == nil || user.Roles == nil {
 		return "user"
 	}
-
-	// Check roles in priority order
+	names := make([]string, 0, len(user.Roles))
 	for _, role := range user.Roles {
 		if role == nil {
 			continue
 		}
-		switch role.Name {
-		case "admin", "super_admin", "super-admin":
-			return "super_admin"
-		case "tenant_admin", "org_admin", "tenant-admin", "org-admin":
-			return "tenant_admin"
-		}
+		names = append(names, role.Name)
 	}
-
-	return "user" // Default role
+	return mapCasdoorRoleNames(names)
 }
 
 // mapRoleFromClaims extracts role from JWT claims.

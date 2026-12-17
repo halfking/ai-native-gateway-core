@@ -663,34 +663,13 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	// Casdoor 双路由：检查是否启用 Casdoor 用户管理
-	// (2026-12-16 Casdoor 集成轮)
-	if h.isCasdoorMode() {
-		var users []userInfo
-		var err error
-
-		// tenant_admin 只能看自己租户的用户
-		if IsTenantAdmin(r) {
-			tenantID := GetTenantID(r)
-			users, err = h.listUsersFromCasdoor(ctx, tenantID)
-		} else {
-			// super_admin 可以看所有用户
-			users, err = h.listAllUsersFromCasdoor(ctx)
-		}
-
-		if err != nil {
-			slog.Error("failed to list users from casdoor, falling back to native mode",
-				"error", err, "is_tenant_admin", IsTenantAdmin(r))
-			// 降级到 native 模式：继续执行下面的本地查询
-		} else {
-			// Casdoor 模式成功：直接返回
-			if users == nil {
-				users = []userInfo{}
-			}
-			respPkg.WriteJSON(w, http.StatusOK, users)
-			return
-		}
-	}
+	// ★ 2026-12-17（Casdoor 统一决策轮）：管理台统一读本地表（含 Casdoor 目录镜像）。
+	//
+	// 原「Casdoor 双路由」（request 期直连 Casdoor GetUsers 逐组织拉取 + 本地统计
+	// 富化）已退役：在「体系一（Casdoor 权威 + 本地镜像）」下，Casdoor 组织/用户由
+	// pkg/authplugin/casdoor/directory_sync.go 周期镜像进本地 tenants/users 表 ⇒
+	// 本端点与 native 模式**同一条查询路径**（过滤/分页/钱包 JOIN/角色口径全部一致），
+	// 不再有 N+1 与「Casdoor 用户本地无行 ⇒ 统计空白」的缺口。
 
 	// tenant_admin can only list users in their own tenant
 	// 三级配额制（2026-12-03 修复）：LEFT JOIN 用户钱包行。移动端 UserUsageView

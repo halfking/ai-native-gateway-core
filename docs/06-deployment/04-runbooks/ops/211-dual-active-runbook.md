@@ -1,8 +1,9 @@
 # 211 多节点（双活 + 副节点）Runbook
 
-> 最后核对：2026-12-02（211 双主处置轮：旧槽停用复核 + 本节补写）。
+> 最后核对：2026-12-17（补「请求体镜像（hotzone requests）的取数路径」、upstream `least_conn` 与 k6 容量基线）；
+> 2026-12-02 为双主处置轮（旧槽停用复核）。
 > 本文描述 211 的**现役多节点形态**：蓝绿双槽（a/b）＋ 双活副节点（-s），
-> 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`wm-acc-chain-redis` db5）。
+> 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`salesdecorate-redis` db5，2026-12-17 实测）。
 > 蓝绿单活的切流语义见 [BLUE-GREEN-2S.md](BLUE-GREEN-2S.md)（154/245 同族）；
 > 本文只写 211 特有的双活面。
 
@@ -13,7 +14,8 @@
 | 主槽（蓝绿活跃槽） | `llm-gateway-211-a` / `-b` | 8781 / 8783 | `active`（全部后台循环归属） | `data/` `logs/` |
 | 副节点 | `llm-gateway-211-s` | 8784 | `traffic-only`（只接流量） | `data-s/` `logs-s/`（独立卷） |
 
-- nginx upstream `ns_llm_gateway_upstream` 双行轮询：主行 = 蓝绿活跃槽端口，副行 = 8784。
+- nginx upstream `ns_llm_gateway_upstream` 双行 `least_conn`（2026-12-17 起；此前为默认轮询）：主行 = 蓝绿活跃槽端口，副行 = 8784。
+- `least_conn;` 于 2026-12-17 加入（改前备份 `/etc/nginx/conf.d/ns-gateway-211.conf.bak-least-conn-20261217`）；`scripts/ops/nginx-upstream-port.py` 的 `--add-server` / `--remove-server` / `--switch` 实测均保留该行。
 - 副节点镜像/env 复用在役主槽（`--start-secondary` 派生），与在役二进制零漂移。
 - 副节点 env：`/opt/llm-gateway-go-211/env/secondary.env`（600），显式覆盖
   `LLM_GATEWAY_RUNTIME_ROLE=traffic-only`、`LLM_GATEWAY_DB_MAX_CONNS=10`、
@@ -39,8 +41,71 @@ bash scripts/deploy-211.sh                     # 常规蓝绿部署（双活常�
 | --- | --- | --- |
 | Bleve 全文索引 | 各自 `data*/bleve-index/` | `/api/admin/logs/search` 只搜**本节点**日志。查另一节点：对 8781/8784 分别调用同一端点再人工合并 |
 | 请求原始归档 | 各自 `data*/session-archive/` | 请求详情按节点落盘。查某条请求先看 `request_id` 被哪个节点接流（nginx access log 或两侧日志各 grep 一次） |
+| 请求体镜像（hotzone `requests/`） | 各自 `data*/hotzone/requests/` | 仅灾备人工取数、**不参与任何读路径**；DB 无节点列 ⇒ 逐副本卷查找，见下节「请求体镜像（hotzone requests）的取数路径」 |
+| 附件（`LLM_GATEWAY_STORAGE_TYPE=local`） | 各自 `data*/attachments/`（容器 `/app/data/attachments/`） | **多副本下不跨副本可见**：上传落 A 副本的文件在 B 副本读不到。2026-12-17 拍板**暂不切对象存储**（保持 local）；211 存量约 388 文件 / 47M，切 S3/OSS 前需先做迁移 |
 | 会话/限流/任务队列 | PG / Redis 共享 | 无节点差异 |
 | 凭据熔断 `circuit_state` | PG 共享列 | 多实例下是 last-writer-wins **近似信号**（`domains/credential/state_sync.go` 注释明示）；以此做自动决策前先对两节点 `/version` 与凭据健康端点交叉核对 |
+
+## 请求体镜像（hotzone requests）的取数路径
+
+> 2026-12-17 拍板：**保持现状 + 文档化取数路径**（不落共享对象存储、不显式关闭）。
+> 理由：镜像不参与任何读路径，跨副本碎片化不构成正确性问题；它只是 7h / 1GB 的短期热区，
+> 不是归档；落共享对象存储需新写后端（镜像不接入 `StorageBackend` 抽象）且会把敏感正文搬上共享存储。
+
+**定位与写入语义**
+
+- 镜像**不参与任何读路径**：admin 请求详情查 PG（避免文件缺失导致详情 404 的语义分裂）；
+  镜像只服务**灾备人工取数** + G2「文件命中」观察。
+- 写入 **fail-open**：写失败仅记监控计数，绝不阻断主链路（`storage/file/request_mirror.go`）。
+- 路径布局（`{HotZone.Dir}` 下，按 UTC 日期分桶）：
+
+  ```
+  {HotZone.Dir}/requests/{tenantID}/{YYYY-MM-DD}/{requestID}.{req|resp|out}.json.gz
+  ```
+
+  `req` = 上行请求 body；`resp` = 非流式下行响应；`out` = 流式终态。
+- **按节点分片**：主槽与副节点热区物理隔离（主槽 `data/`、副节点 `data-s/`），
+  跨节点**不共享、不可见**。
+
+**磁盘落点（211，容器内 `/app/data/hotzone` = 宿主 bind mount）**
+
+| 节点 | 宿主路径 | 容器内路径 |
+| --- | --- | --- |
+| 主槽（蓝绿活跃槽） | `/opt/kaixuan/data/llm-gateway/data/hotzone/requests/` | `/app/data/hotzone/requests/` |
+| 副节点（`-s`） | `/opt/kaixuan/data/llm-gateway/data-s/hotzone/requests/` | `/app/data/hotzone/requests/` |
+
+**取数命令（按 requestID 逐副本卷找）**
+
+`request_logs` **没有**节点/实例列，镜像写失败的 Warn 走默认 `slog`（不带 `gateway_node`）
+⇒ **无法从 DB 定位这条请求落在哪个副本**。要么看 nginx access log / 两侧日志 grep `request_id`
+判断落点（与「请求原始归档」同一做法），要么直接两个副本卷都找：
+
+```bash
+# 211 上执行：两个副本卷都查（命中即为落盘节点）
+for root in /opt/kaixuan/data/llm-gateway/data /opt/kaixuan/data/llm-gateway/data-s; do
+  find "$root/hotzone/requests" -name '<requestID>.*.json.gz' -print 2>/dev/null
+done
+
+# 解压预览（gzip 压缩的 JSON）
+gzip -dc /opt/kaixuan/data/llm-gateway/data/hotzone/requests/<tenantID>/<YYYY-MM-DD>/<requestID>.req.json.gz | head -c 2000
+```
+
+目录按 `{tenantID}/{UTC 日期}` 两级分桶 ⇒ 已知道租户与日期时可直接缩小查找面。
+
+**保留窗口（不是归档）**
+
+| 旋钮 | 默认 | 范围 | 说明 |
+| --- | --- | --- | --- |
+| `LLM_GATEWAY_HOTZONE_RETENTION_HOURS` | 7 | 1–168 | trimmer 按小时阈值删文件（保留日期目录） |
+| `LLM_GATEWAY_HOTZONE_MAX_SIZE_GB` | 1 | 1–100 | `requests/` `cache/` `session_bodies/` 三子树**共享**的硬上限 |
+| `LLM_GATEWAY_HOTZONE_ENABLED` | true | — | 热区总开关 |
+| `LLM_GATEWAY_HOTZONE_DIR` | `./data/hotzone` | — | 容器 WORKDIR=`/app` ⇒ `/app/data/hotzone` |
+| `LLM_GATEWAY_HOTZONE_REQUEST_MIRROR` | full 模式 true | — | lite 模式不装配镜像；显式关闭设 `false` |
+
+- 默认值来源：`config/storage.go` 的 `ApplyHotZoneDefaults()` 与 `cmd/gateway/storage_mode_init.go` 的 full 分支。
+- **211 实测（2026-12-17，只读）**：`/opt/kaixuan/data/llm-gateway/data/hotzone/requests/` 约 650M / 18441 个文件；
+  超 24 小时的 0 个、最近 1 小时新增约 2350 个 ⇒ **有效窗口仅约 7 小时**（trimmer 按 7h 阈值删除）。
+  主机 `rpool/docker-data` 可用 969G（两副本各几百 MB 无容量压力）。
 
 ## 常见症状 → 首查项 → 修正动作
 
@@ -146,10 +211,10 @@ Redis slowlog 是**定长环形缓冲**，`max-slowlog-entries` 默认 **128**�
 - 判据必须用 **ID 区间 ＋ 时间分布**（ID 单调递增）
 - 本实例 `slowlog-log-slower-than = 10000`（10ms 阈值）
 
-服务端统计（**只取命令名、避开命令参数里的非 UTF-8 字节**）：
+服务端统计（**只取命令名、避开命令参数里的非 UTF-8 字节**；2026-12-17 复核容器为 `salesdecorate-redis`，需先从 gateway.env 导出 `REDISCLI_AUTH`）：
 
 ```bash
-docker exec wm-acc-chain-redis redis-cli -n 5 EVAL "
+docker exec -e REDISCLI_AUTH salesdecorate-redis redis-cli -n 5 EVAL "
 local e = redis.call('SLOWLOG','GET',200)
 local base=tonumber(ARGV[1]); local winend=tonumber(ARGV[2])
 local cnt={}; local total=0; local sumdur=0; local maxdur=0
@@ -202,3 +267,29 @@ docker exec acc-pg17 psql -U postgres -d llm_gateway -tAc \
 
 - PG 连接：主槽池按 `clamp(instance/8,4,32)` 自动下调（`db/db.go`）；副节点显式 `LLM_GATEWAY_DB_MAX_CONNS=10`。双节点 idle 合计约 24 槽，给同机 acc-pg17 上其它产品留窗口。
 - Redis：会话/限流/任务队列全共享；副节点不加写入面（traffic-only 跳过数据面专属循环；物化视图刷新**有意**双实例共存，由 advisory lock/distlock 去重，2026-09-01 设计口径）。
+
+## 容量基线（k6，2026-12-17 实测）
+
+- 场景脚本：`tests/k6/scenarios/04-211-dual-baseline.js`（零副作用健康面：交替 `/readyz` 与 `/healthz`；每个请求都会让网关 Ping PG + Redis）。
+- 运行方式（在 211 本机、经 nginx 的 mesh 入口，不经公网/TLS；目标 `http://100.106.67.198:8000` + `Host: llm.itestu.cn`）：
+
+```bash
+k6 run --summary-export=/tmp/k6-211-summary.json tests/k6/scenarios/04-211-dual-baseline.js
+```
+
+- 负载模型：`ramping-arrival-rate`，20（起始 5s）→ 50 → 100 → 200 → 400 req/s（每档 10s 爬升 + 15s 平台，末尾 5s 降载，总 1m50s）。
+- 结果（k6 v1.4.0，`k6_rc=0`，全部 threshold 通过）：
+
+| 指标 | 实测 |
+| --- | --- |
+| 总请求 / 失败 | 17,950 / 0（失败率 0.00%） |
+| 平均吞吐（含爬升） | 163.17 req/s；最高档 400 req/s 平台无错误 |
+| 延迟 avg / med | 1.25 ms / 0.64 ms |
+| p90 / p95 / p99 | 1.79 ms / 4.93 ms / 10.96 ms |
+| max | 68.07 ms |
+| 最大并发 VU | 3（`preAllocatedVUs=50` 未打满） |
+
+- 双节点分布（网关 `http_request` 日志按 UA `k6-211-dual-baseline/2026-12-17` 计数；`/healthz` 不入网关访问日志，故按 `/readyz` 半量统计）：主槽 `llm-gateway-211-a` **4,560** / 副节点 `llm-gateway-211-s` **4,436** ⇒ **50.7% / 49.3%**（`least_conn` 生效）。
+- 压测前后 PG（`acc-pg17` / `llm_gateway`）：`max_connections=500`，总会话 113 → 111；按客户端连接数逐项不变；`conflicts=0→0`、`deadlocks=0→0`、锁等待 0、idle in transaction >30s 0、事务年龄 >60s 0。
+- 压测前后 Redis（`salesdecorate-redis` db5）：slowlog `len=9→9`，最新条目 ID 仍为 8（ts=1797495990），**无新增慢查询**（slowlog 阈值 10ms）。
+- 口径边界：本基线覆盖的是 **nginx → 网关 HTTP 控制面 + PG/Redis Ping 路径**；未压 `/v1/chat/completions`（需要有效 `sk-*` key 且会触发上游 LLM 计费）与 `/v1/models`（211 现有 env API key 实测 401）。模型推理链路容量需另配测试 key 后单独测。

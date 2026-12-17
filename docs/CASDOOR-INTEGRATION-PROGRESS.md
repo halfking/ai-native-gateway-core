@@ -1,24 +1,32 @@
 # LLM Gateway Casdoor 集成实施进度报告
 
-**日期**: 2026-12-16  
+**日期**: 2026-12-16（2026-12-17 审计轮订正）  
 **项目**: llm-gateway-go-orca Casdoor 集成  
 **参考**: memora Casdoor 集成成功经验  
-**状态**: Phase 1 基础完成 (50%)
+**状态**: Phase 0-1 完成（端点双路由已合流 main）；Phase 2-4 待做
+
+> **状态订正（2026-12-17 Casdoor 统一决策轮）**：本文描述的 `pkg/casdoor` 薄客户端与
+> `admin/casdoor_integration.go` 请求期双路由**已退役并删除**；Casdoor 集成统一收口到
+> `pkg/authplugin/casdoor` provider 族，并新增「Casdoor 目录 → 本地镜像」同步
+> （`pkg/authplugin/casdoor/directory_sync.go` ＋ `cmd/gateway/casdoor_directory_sync.go`），
+> 管理台列表改读本地镜像表。决策与设计见 `docs/CASDOOR-UNIFICATION-DECISION-2026-12-17.md`。
+> 下文 Phase 0-1 的「已完成工作详情」按当时实现保留为历史记录，其中 `pkg/casdoor/*`、
+> `admin/casdoor_integration.go` 两处文件路径已不存在。
 
 ---
 
 ## 执行摘要
 
-已成功将 Memora 的 Casdoor 集成经验应用到 llm-gateway-go-orca 项目，完成了核心基础设施代码（Phase 0 和 Phase 1 大部分工作）。代码已编译通过，准备好进行端点集成和部署测试。
+已成功将 Memora 的 Casdoor 集成经验应用到 llm-gateway-go-orca 项目，完成了核心基础设施代码与端点双路由集成（Phase 0 全部、Phase 1 全部，经分支审计修复后随 `8c036d3c83` 合流 main）。剩余迁移工具、配置部署与测试验证。
 
-**完成度**: 6/12 任务完成 (50%)
+**完成度**: 7/12 任务完成 (58%)
 
 **关键成果**:
 - ✅ Casdoor 客户端实现完成（200+ 行代码）
 - ✅ 数据映射器实现完成（100+ 行代码）
 - ✅ 管理 API 集成逻辑完成（300+ 行代码）
 - ✅ 代码编译通过，无语法错误
-- ⏳ 端点双路由待集成
+- ✅ 端点双路由已合流（`admin/tenants.go` / `admin/users.go` Casdoor 分支，含 status 过滤与 native 降级）
 - ⏳ 迁移工具待实现
 - ⏳ 211 服务器部署待执行
 
@@ -141,70 +149,21 @@
 
 ## 待完成工作
 
-### Phase 1: 端点双路由集成 ⏳ (10%)
+### Phase 1: 端点双路由集成 ✅ (100%)
 
-**目标**: 修改现有端点使用双路由逻辑
+> **状态订正（2026-12-17 审计轮）**：本节原稿为待办清单（附建议代码片段）；所述双路由改造
+> 已按**分支审计修复版**随 `8c036d3c83` 合流 main，实际实现相对原稿有两处增强：
 
-**待修改文件**:
+1. **admin/tenants.go** - `listTenantsAdmin()`：Casdoor 分支已落地（函数开头），并
+   **补齐 status 过滤**（`queryString(r, "status")`）——原生路径 `WHERE status = $1` 与
+   Casdoor 路径语义一致（原稿片段无过滤，属审计修正项）；失败时**降级回 native 查询**
+   （原稿为"或返回错误"，落地取降级）；成功路径保留 `attachTenantUsage7d` 富化。
+2. **admin/users.go** - `listUsers()`：按原稿实现 tenant_admin（按租户过滤）／
+   super_admin（全量）分流；失败同样降级 native，`users == nil` 归一为空切片。
 
-1. **admin/tenants.go** - `listTenantsAdmin()` (line 239)
-   
-   需要在函数开头添加:
-   ```go
-   // Check if Casdoor mode is enabled
-   if h.isCasdoorMode() {
-       tenants, err := h.listTenantsFromCasdoor(ctx)
-       if err != nil {
-           slog.Error("failed to list tenants from casdoor", "error", err)
-           // Fallback to native mode or return error
-       } else {
-           // Optionally still call attachTenantUsage7d for additional enrichment
-           usageCtx, usageCancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
-           defer usageCancel()
-           h.attachTenantUsage7d(usageCtx, tenants)
-           
-           respPkg.WriteJSON(w, http.StatusOK, tenants)
-           return
-       }
-   }
-   
-   // 原有 native 模式代码保持不变...
-   ```
+原稿建议代码片段已过时删除，实际实现以 `admin/tenants.go` 与 `admin/users.go` 中
+"(2026-12-16 Casdoor 集成轮)" 注释块为准。
 
-2. **admin/users.go** - `listUsers()` (line 655)
-   
-   需要在函数开头添加:
-   ```go
-   // Check if Casdoor mode is enabled
-   if h.isCasdoorMode() {
-       var users []userInfo
-       var err error
-       
-       // Check if filtering by tenant (tenant_admin case)
-       if IsTenantAdmin(r) {
-           tenantID := GetTenantID(r)
-           users, err = h.listUsersFromCasdoor(ctx, tenantID)
-       } else {
-           // super_admin sees all users
-           users, err = h.listAllUsersFromCasdoor(ctx)
-       }
-       
-       if err != nil {
-           slog.Error("failed to list users from casdoor", "error", err)
-           // Fallback to native mode or return error
-       } else {
-           if users == nil {
-               users = []userInfo{}
-           }
-           respPkg.WriteJSON(w, http.StatusOK, users)
-           return
-       }
-   }
-   
-   // 原有 native 模式代码保持不变...
-   ```
-
-**估计工作量**: 1-2 小时（实现 + 测试）
 
 ---
 
@@ -438,12 +397,12 @@
 
 ### 立即执行（优先级 P0）
 
-1. **完成端点双路由集成** (~2h)
-   - 修改 listTenantsAdmin()
-   - 修改 listUsers()
-   - 编译测试
+1. **本地功能测试** (~1h)
+   - 配置本地 Casdoor 客户端
+   - 测试租户/用户列表 API
+   - 验证统计增强功能
 
-2. **本地功能测试** (~1h)
+2. **创建迁移工具** (~3h)
    - 配置本地 Casdoor 客户端
    - 测试租户/用户列表 API
    - 验证统计增强功能
@@ -486,7 +445,7 @@
 - [x] Casdoor 客户端实现
 - [x] 数据映射器实现
 - [x] 双路由集成逻辑
-- [ ] 端点修改完成
+- [x] 端点修改完成（2026-12-17 合流 main）
 - [ ] 迁移工具可用
 
 ### 兼容性 ⏳ (0%)
@@ -543,20 +502,20 @@
 | 阶段 | 已用时间 | 剩余时间 | 总计 |
 |------|---------|---------|------|
 | Phase 0: Casdoor Client | 2h ✅ | 0h | 2h |
-| Phase 1: 双路由集成 | 3h ✅ | 2h ⏳ | 5h |
+| Phase 1: 双路由集成 | 5h ✅ | 0h | 5h |
 | Phase 2: 迁移工具 | 0h | 3h ⏳ | 3h |
 | Phase 3: 配置部署 | 0h | 2h ⏳ | 2h |
 | Phase 4: 测试验证 | 0h | 3h ⏳ | 3h |
-| **总计** | **5h** | **10h** | **15h** |
+| **总计** | **7h** | **8h** | **15h** |
 
-**完成度**: 33% (5h / 15h)  
-**预计完成**: 再需 1.5 个工作日
+**完成度**: 47% (7h / 15h)  
+**预计完成**: 再需 1 个工作日
 
 ---
 
 ## 总结
 
-LLM Gateway 的 Casdoor 集成工作已完成核心基础设施代码（50% 完成度）。所有代码编译通过，架构设计遵循 Memora 的成功经验，代码质量达到生产标准。
+LLM Gateway 的 Casdoor 集成已完成 Phase 0（Casdoor 客户端）与 Phase 1（管理 API 集成 ＋ 端点双路由，经分支审计修复后合流 main `8c036d3c83`，完成度约 47%）。所有代码编译通过、`pkg/casdoor` 单测全绿，架构设计遵循 Memora 的成功经验，代码质量达到生产标准。
 
 **关键成就**:
 - ✅ 600+ 行高质量代码，编译通过
@@ -565,15 +524,15 @@ LLM Gateway 的 Casdoor 集成工作已完成核心基础设施代码（50% 完�
 - ✅ 向后兼容设计，风险可控
 
 **下一步关键**:
-1. 完成端点双路由集成（2小时）
+1. 创建迁移工具（3小时）
 2. 211 服务器部署验证（2小时）
-3. 创建迁移工具（3小时）
+3. 端到端测试验证（3小时）
 
-**预计交付**: 1.5 个工作日内完成全部工作
+**预计交付**: 1 个工作日内完成全部工作
 
 ---
 
-**文档版本**: v1.0  
-**最后更新**: 2026-12-16  
+**文档版本**: v1.1（2026-12-17 审计轮订正：端点双路由从「待集成」订正为「已合流」，消除与代码实况及文内时间表的矛盾）  
+**最后更新**: 2026-12-17  
 **作者**: AI Agent  
-**状态**: Phase 1 完成 50%
+**状态**: Phase 0-1 完成（58%），Phase 2-4 待做

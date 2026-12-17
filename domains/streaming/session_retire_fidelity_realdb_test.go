@@ -167,9 +167,9 @@ func TestRoutingStageFailureFinalizesTraceAsFailed(t *testing.T) {
 		// no_candidate → ClassifyFailureToStage 表内有 route_resolve 这一映射，
 		// 所以它同时是终态与阶段的判据。
 		{"no_candidate", true, http.StatusServiceUnavailable, "no_candidate", gwtrace.StageRouteResolve},
-		// invalid_model 不在映射表内 → 落 catch-all request_complete，但终态
-		// 仍必须是 failed（缺陷本身与是否可分类无关）。
-		{"invalid_model", false, http.StatusBadRequest, "invalid_model", gwtrace.StageRequestComplete},
+		// ★ 2026-12-17 审计：invalid_model 也补进路由零候选类映射 ⇒ route_resolve
+		// （此前落 catch-all request_complete，与真实失败阶段不符）。
+		{"invalid_model", false, http.StatusBadRequest, "invalid_model", gwtrace.StageRouteResolve},
 	} {
 		for _, landing := range []string{"session_turns_hot", "session_turns"} {
 			t.Run(tc.name+"/"+landing, func(t *testing.T) {

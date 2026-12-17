@@ -4,6 +4,12 @@
 **目标**: 将 Memora 的 Casdoor 集成经验应用到 llm-gateway-go，在 211 服务器部署并确保用户操作与数据查询不受影响  
 **参考实现**: memora (commit b338c958, Phase 0-4 完成)
 
+> **状态订正（2026-12-17 Casdoor 统一决策轮）**：方向定为**体系一（Casdoor 是认证与权限的
+> 权威源）＋ 本地目录镜像同步**；两套 Casdoor 实现合并到 `pkg/authplugin/casdoor` provider 族，
+> 本文 §3.1 的 `pkg/casdoor` 薄客户端与 §3.2 的请求期直连双路由（`admin/casdoor_integration.go`）
+> 已退役删除，管理台改读本地镜像表。最新设计见 `docs/CASDOOR-UNIFICATION-DECISION-2026-12-17.md`；
+> 下文保留为历史计划原文。
+
 ---
 
 ## 1. 现状分析
@@ -834,7 +840,7 @@ git revert <commit-hash>
 
 ---
 
-**文档版本**: v1.0  
-**最后更新**: 2026-12-16  
+**文档版本**: v1.1（2026-12-17 审计轮订正状态：Phase 0-1 已随 `8c036d3c83` 实施合流 main，Phase 2-4 仍待实施）  
+**最后更新**: 2026-12-17  
 **作者**: AI Agent  
-**状态**: 待实施
+**状态**: Phase 0-1 已实施（合流 main）；Phase 2-4 待实施

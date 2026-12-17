@@ -109,6 +109,8 @@ describe('RequestRateLimitPanel', () => {
     expect(wrapper.get('[data-testid="rate-limit-cause"]').text()).toBe('Token 预算闸（TPM）')
     expect(wrapper.get('[data-testid="rate-limit-analysis"]').text()).toContain('5000')
     expect(wrapper.get('[data-testid="rate-limit-advice"]').text()).toContain('60 秒后')
+    // 2026-12-17：每类成因给出可核对的检查点（不只是结论与建议）。
+    expect(wrapper.get('[data-testid="rate-limit-checkpoints"]').text()).toContain('TPM')
   })
 
   it('链路 reason=rpm_limit ⇒ 成因是请求数闸', () => {

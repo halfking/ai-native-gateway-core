@@ -1,6 +1,7 @@
 import { CubicBezierCurve3, MathUtils, PerspectiveCamera, Vector3 } from 'three'
 import { GATEWAY_STATIONS } from './gatewayTrace'
 import { GATEWAY_CORE_ID } from '../types/liveTopology'
+import { placeServices } from './serviceSpace'
 import type { FlowLayout } from './liveFlow'
 
 export type Space = ReturnType<typeof createSpace>
@@ -19,12 +20,13 @@ export function moveView(view: View, delta: Motion) {
 
 // The conveyor doubles back on phones, keeping all six machine footprints
 // large enough to inspect. Paths, hit targets and the moving load share anchors.
-export function createSpace({ width, height, points, links }: FlowLayout) {
+function boardSpace({ width, height, points, links }: FlowLayout) {
   const folded = width < 700 && !(width >= 640 && height < 440)
   const columns = folded ? 3 : GATEWAY_STATIONS.length
   const pitch = 166
-  const stationScale = .9
-  const deviceScale = .84
+  const compact = height < 490
+  const stationScale = compact ? .78 : .9
+  const deviceScale = compact ? .72 : .84
   const half = columns * pitch / 2
   const depth = folded ? 187 : 81
   const board = new Vector3(0, 0, -48)
@@ -35,12 +37,12 @@ export function createSpace({ width, height, points, links }: FlowLayout) {
   })
   const anchors = new Map<string, Vector3>()
   const scale = new Map<string, number>()
-  const span = folded ? 362 : MathUtils.clamp(width / height * 448, 755, 1190)
-  const stretch = folded ? 1.5 : MathUtils.clamp(height / width * 1.97, .84, 1.5)
+  const span = folded ? 362 : MathUtils.clamp(width / height * 396, 735, 962)
+  const stretch = folded ? 2.45 : MathUtils.clamp(height / width * 1.97, .84, 1.5)
   const banks = {
     client: { y: 44 + 103 * stretch, z: board.z - depth - 51 * stretch, spread: 1, shift: -.055 },
     model: { y: -66 * stretch, z: board.z + depth + 57 * stretch, spread: .9, shift: .025 },
-    provider: { y: -148 * stretch, z: board.z + depth + 133 * stretch, spread: .84, shift: .05 },
+    provider: { y: -66 * stretch - (folded ? 128 : 82 * stretch), z: board.z + depth + 57 * stretch + (folded ? 114 : 76 * stretch), spread: .84, shift: .05 },
   }
   const core = new Vector3(0, -23, board.z + depth + 8)
   for (const column of ['client', 'model', 'provider'] as const) {
@@ -72,7 +74,20 @@ export function createSpace({ width, height, points, links }: FlowLayout) {
     const start = stations[i]
     return new CubicBezierCurve3(start, start.clone().lerp(end, 1 / 3), start.clone().lerp(end, 2 / 3), end)
   })
-  return { width, height, anchors, scale, board, pitch, stations, stationScale, paths, rails, half, depth, folded }
+  // A rejection may leave every tier except the client empty. Reserve those
+  // positions so the service devices never drift on top of the conveyor.
+  const tiers = Object.values(banks).map(({ y, z, shift }) => new Vector3(span * shift, y, z))
+  return { width, height, tiers, anchors, scale, board, pitch, stations, stationScale, paths, rails, half, depth, folded }
+}
+
+export function createSpace(layout: FlowLayout) {
+  const space = boardSpace(layout)
+  const camera = new PerspectiveCamera()
+  frameSpace(camera, space, defaultView())
+  const services = placeServices(camera, space.width, space.height, space.folded)
+  const scale = MathUtils.clamp(Math.min(space.width / 54, space.height / 18), 15, 32)
+  const serviceScale = scale * 2 * camera.position.length() / (32 * camera.projectionMatrix.elements[5] * space.height)
+  return { ...space, services, serviceScale }
 }
 
 export function project(v: Vector3, camera: PerspectiveCamera, size: { width: number; height: number }) {
@@ -82,7 +97,7 @@ export function project(v: Vector3, camera: PerspectiveCamera, size: { width: nu
 
 // Keep all tiers in frame when rotating the overview. Fit to the active
 // orientation before applying the user's zoom and screen-space translation.
-export function frameSpace(camera: PerspectiveCamera, space: Space, view: View) {
+export function frameSpace(camera: PerspectiveCamera, space: ReturnType<typeof boardSpace> & Partial<Pick<Space, 'services'>>, view: View) {
   const { width, height, anchors, stations, board } = space
   const center = view.focus ? board : new Vector3()
   const radius = space.folded ? 1280 : 1720
@@ -100,17 +115,18 @@ export function frameSpace(camera: PerspectiveCamera, space: Space, view: View) 
   position(view)
   const corners = [-1, 1].flatMap(side => [-1, 1].flatMap(depth => [-26, 74].map(y =>
     board.clone().add(new Vector3(side * space.half, y, depth * space.depth)))))
-  const bounds = view.focus ? corners : [...anchors.values(), ...stations, ...corners]
+  const bounds = view.focus ? corners : [...space.tiers, ...anchors.values(), ...stations, ...corners]
+  if (space.services) bounds.push(...Object.values(space.services))
   const projected = bounds.map(v => v.clone().project(camera))
   const xs = projected.map(p => p.x)
   const ys = projected.map(p => p.y)
   const left = Math.min(...xs), right = Math.max(...xs)
   const top = Math.max(...ys), bottom = Math.min(...ys)
-  const margin = Math.min(width * .054, 54)
+  const margin = space.folded ? width * .075 : width * (space.services ? .084 : .202)
   // Reserve a clear area for the two independently expanding request docks.
   const compact = height < 440
-  const above = compact ? 66 : view.focus ? 96 : 128
-  const below = view.focus ? 42 : compact ? 54 : 76
+  const above = compact ? width < 960 ? 86 : 73 : space.folded ? 122 : view.focus ? 96 : 109
+  const below = compact ? 47 : 65
   const fit = Math.min((2 - 4 * margin / width) / (right - left),
     2 * Math.max(.2, 1 - (above + below) / height) / (top - bottom))
   camera.zoom = fit * view.zoom

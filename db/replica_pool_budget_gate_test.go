@@ -18,6 +18,7 @@ package db
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -151,5 +152,99 @@ func TestSecondaryEnvDerivationDeclaresReplicaCount(t *testing.T) {
 	if !overrideKeyListed(s, "LLM_GATEWAY_REPLICA_COUNT") {
 		t.Error("覆盖键清单里没有 LLM_GATEWAY_REPLICA_COUNT —— " +
 			"照抄段会把主槽的值写进副节点 env，覆盖掉显式派生")
+	}
+}
+
+// ── 腿 5：主槽未声明副本数时必须提醒（2026-12-17，211 实测缺口）──────
+//
+// ★ 为什么需要：副节点派生 env 时显式写了 LLM_GATEWAY_REPLICA_COUNT，
+//
+//	但**主槽**的 env 是运维事实源、脚本不改它。211 实测主槽未声明
+//	⇒ db/db.go:105 的分摊条件 `replicas > 1` 不成立 ⇒ **主槽吃满单副本上限**
+//	⇒ 双副本总预算 = 主槽满额 + 副节点 N，与「按副本分摊」意图不符。
+//	⇒ 起副节点时必须有一条**运维可见**的提醒（只 warn，不改主槽 env）。
+//
+// ★ 判据要指名形态，而且必须是**行为判据**（不只是「字符串在不在」）：
+//
+//	① 必须真的**检查主槽 env**（同一行里同时出现 grep -qE +
+//	   LLM_GATEWAY_REPLICA_COUNT + _gw_env_file）；
+//	② 该行不得含恒假/恒真项（否则是死分支，字符串断言照样绿）；
+//	③ 必须真的 warn（否则运维看不到）；
+//	④ ★ 把该行的 ERE 模式**抽出来真跑**：必须同时命中
+//	   「裸键」与「export 前缀」两种写法（★ 211 的 env 是
+//	   `export KEY=value` 形态 —— 只写裸键形态的模式会让提醒永不触发，
+//	   而纯文本断言对这种漏网**完全无感**），且不得命中注释行/前缀碰撞行。
+func TestSecondaryStartWarnsWhenPrimaryLacksReplicaCount(t *testing.T) {
+	src, err := os.ReadFile("../scripts/deploy-seamless-docker.sh")
+	if err != nil {
+		t.Fatalf("read deploy-seamless-docker.sh: %v", err)
+	}
+	s := string(src)
+
+	var hit string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "grep -qE") &&
+			strings.Contains(line, "LLM_GATEWAY_REPLICA_COUNT") &&
+			strings.Contains(line, "_gw_env_file") {
+			hit = line
+			break
+		}
+	}
+	if hit == "" {
+		t.Fatal("★ 起副节点时没有「检查主槽 env 是否声明 LLM_GATEWAY_REPLICA_COUNT」的行 —— " +
+			"主槽未声明时无人提醒 ⇒ 主槽池不按副本分摊（吃满单副本上限）⇒ " +
+			"双副本总预算超预期（211 实测缺口）")
+	}
+	if strings.Contains(hit, "false &&") || strings.Contains(hit, "true ||") {
+		t.Errorf("★ 主槽 REPLICA_COUNT 检查行含恒假/恒真项 —— 提醒是死分支：%s", hit)
+	}
+	// ★ 2026-12-17 变异实测漏网补口：去掉取反（`if grep -qE …; then warn`）
+	//   会让上面①②③④ 四道判据**全部照绿**，但语义整个反过来 ——
+	//   主槽**已声明**时才提醒、真正未声明时反而静默。⇒ 必须钉住取反形态。
+	if !strings.Contains(hit, "if ! grep -qE") {
+		t.Errorf("★ 主槽 REPLICA_COUNT 检查行不是取反形态（须为 `if ! grep -qE`）—— "+
+			"提醒会在主槽已声明时触发、真正未声明时反而静默：%s", hit)
+	}
+	if !strings.Contains(s, "未声明 LLM_GATEWAY_REPLICA_COUNT") {
+		t.Error("★ 有检查但没有 warn 提醒文案 —— 运维看不到这条风险")
+	}
+
+	// ── 行为判据：抽出 ERE 模式真跑 ────────────────────────────────
+	const marker = `grep -qE "`
+	a := strings.Index(hit, marker)
+	if a < 0 {
+		t.Fatalf("★ 检查行里取不到 ERE 模式（形态变了，请同步本门）：%s", hit)
+	}
+	rest := hit[a+len(marker):]
+	b := strings.Index(rest, `"`)
+	if b < 0 {
+		t.Fatalf("★ ERE 模式没有闭合引号：%s", hit)
+	}
+	pat := rest[:b]
+	re, err := regexp.CompilePOSIX(pat)
+	if err != nil {
+		t.Fatalf("★ 检查行的 ERE 模式无法按 POSIX ERE 编译（%v）：%s", err, pat)
+	}
+	// 正控：两种真实写法都必须命中（211 的 env 是 export 形态）。
+	for _, want := range []string{
+		"LLM_GATEWAY_REPLICA_COUNT=2",
+		"export LLM_GATEWAY_REPLICA_COUNT=2",
+		"  export LLM_GATEWAY_REPLICA_COUNT=2",
+		"export\tLLM_GATEWAY_REPLICA_COUNT=2",
+	} {
+		if !re.MatchString(want) {
+			t.Errorf("★ 模式 %q 漏掉真实写法 %q ⇒ 主槽明明声明了副本数却误报「未声明」", pat, want)
+		}
+	}
+	// 负控：注释行与前缀碰撞行都不得命中（否则「未声明」永不触发）。
+	for _, notWant := range []string{
+		"# LLM_GATEWAY_REPLICA_COUNT=2",
+		"MY_LLM_GATEWAY_REPLICA_COUNT=2",
+		"LLM_GATEWAY_REPLICA_COUNTX=2",
+		"LLM_GATEWAY_REPLICA_COUNTS=2",
+	} {
+		if re.MatchString(notWant) {
+			t.Errorf("★ 模式 %q 误命中 %q ⇒ 主槽未声明时不提醒", pat, notWant)
+		}
 	}
 }

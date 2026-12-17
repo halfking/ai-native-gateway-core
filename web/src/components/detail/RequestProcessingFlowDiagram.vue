@@ -35,7 +35,27 @@ const hasSynthesizedBars = computed(() => waterfallLayout.value.row?.bars.some((
 const degraded = computed(() => props.journey?.observation_status === 'observation_degraded' || journeyEvents.value.some((event) => event.observation_status === 'observation_degraded'))
 
 function journeyDetail(event: RequestJourneyEvent): string { return [event.attempt && `attempt #${event.attempt.attempt_no}`, event.provider || event.attempt?.provider, event.model || event.resolved_model, event.retry_reason || event.switch_reason].filter(Boolean).join(' · ') }
-function stageLabel(event: TraceEvent): string { const raw = (event.stage_name || event.stage || '').trim(); const mapped = traceStageToJourney(raw)?.stageKey; const key = `requestDetail.flow.diagram.stages.${mapped || raw}`; const translated = t(key); return translated === key ? raw || t('requestDetail.flow.diagram.event') : translated }
+function stageLabel(event: TraceEvent): string {
+  // 2026-12-17：后端 stage_name 是 i18n key 形态（trace.stage.xxx），此前查不到
+  // diagram.stages.* 时会把原始 key 印到页面。按「映射阶段 → trace.stage.<stage>
+  // → 去前缀后的原始阶段」逐级本地化，不把内部 key 暴露给用户。
+  const raw = (event.stage_name || event.stage || '').trim()
+  const stageId = (event.stage || '').trim()
+  const mapped = traceStageToJourney(stageId)?.stageKey || traceStageToJourney(raw)?.stageKey
+  if (mapped) {
+    const key = `requestDetail.flow.diagram.stages.${mapped}`
+    const translated = t(key)
+    if (translated !== key) return translated
+  }
+  const stripped = raw.replace(/^trace\.stage\./, '')
+  for (const candidate of [stageId, stripped]) {
+    if (!candidate) continue
+    const key = `trace.stage.${candidate}`
+    const translated = t(key)
+    if (translated !== key) return translated
+  }
+  return stripped || t('requestDetail.flow.diagram.event')
+}
 function journeyStageLabel(event: RequestJourneyEvent): string { const key = `requestDetail.flow.diagram.stages.${event.stage}`; const translated = t(key); return translated === key ? event.stage : translated }
 function statusLabel(status: TraceEvent['status']): string { const key = `requestDetail.flow.diagram.status.${status}`; const translated = t(key); return translated === key ? status : translated }
 function statusClass(status: TraceEvent['status']): string { return `flow-node--${status || 'unknown'}` }

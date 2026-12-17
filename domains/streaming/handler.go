@@ -1829,6 +1829,10 @@ func (h *ChatHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request) {
 			fs, failS = terminalTraceOutcome(logCtx)
 			// Finalize 必须使用独立 context；客户端断连后 r.Context 已取消。
 			finalizeCtx, finalizeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// 2026-12-17 审计：失败终态事件先带账本证据写一条 request_complete
+			// （error_kind / failure_detail_code / failure_stage / 状态码）；
+			// Finalize 见已有 request_complete 不再重复插入。
+			h.emitTerminalTrace(finalizeCtx, requestID, logCtx, fs, failS)
 			_ = h.traceRecorder.Finalize(finalizeCtx, requestID, fs, failS)
 			finalizeCancel()
 
@@ -5601,6 +5605,9 @@ goalRetryLoopDone:
 			w = blackholeResponseWriter{}
 		}
 		logCtx.captureExecutionFailure(execErr)
+		// 2026-12-17 审计：上游执行失败补一条 upstream_request 失败事件
+		// （HTTP 状态/错误分类/尝试次数/脱敏摘要），此前链路里没有这一节。
+		h.emitExecutionFailureTrace(r.Context(), requestID, execErr)
 		providerID, credentialID := failureAttribution(execErr, candidates)
 		if providerID != nil && credentialID != nil {
 			auditBuilder.Provider(*providerID).Credential(*credentialID)

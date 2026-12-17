@@ -269,6 +269,36 @@ const adviceText = computed(() => {
   }
 })
 
+// 检查点（2026-12-17 诊断说明轮）：在「分析 / 处置建议」之外给一份可直接
+// 核对的清单——每类成因要去看哪几处（Key 配置 / 链路事件 / 上游状态）。
+// 与 analysis/advice 同口径：不改因果判定，只把人要核对的事实列出来。
+const checkpointText = computed(() => {
+  switch (cause.value) {
+    case 'rpm':
+      return t('requestDetail.rateLimit.checkpointRpm')
+    case 'tpm':
+      return t('requestDetail.rateLimit.checkpointTpm')
+    case 'queue':
+      return t('requestDetail.rateLimit.checkpointQueue')
+    case 'concurrent':
+      return t('requestDetail.rateLimit.checkpointConcurrent')
+    case 'key-throttled':
+      return t('requestDetail.rateLimit.checkpointKeyThrottled')
+    case 'session-loop':
+      return t('requestDetail.rateLimit.checkpointSessionLoop')
+    case 'ingress':
+      return t('requestDetail.rateLimit.checkpointIngress')
+    case 'upstream':
+      return t('requestDetail.rateLimit.checkpointUpstream')
+    case 'limiter-unavailable':
+      return t('requestDetail.rateLimit.checkpointLimiterUnavailable')
+    case 'budget':
+      return t('requestDetail.rateLimit.checkpointBudget')
+    default:
+      return t('requestDetail.rateLimit.checkpointUnknown')
+  }
+})
+
 function openSettings() {
   const id = keyId.value
   if (id == null) return
@@ -333,6 +363,10 @@ function openKeyRequests() {
     <p class="block">
       <span class="lbl">{{ t('requestDetail.rateLimit.analysis') }}</span>
       <span data-testid="rate-limit-analysis">{{ analysisText }}</span>
+    </p>
+    <p class="block">
+      <span class="lbl">{{ t('requestDetail.rateLimit.checkpoints') }}</span>
+      <span data-testid="rate-limit-checkpoints">{{ checkpointText }}</span>
     </p>
     <p class="block">
       <span class="lbl">{{ t('requestDetail.rateLimit.advice') }}</span>

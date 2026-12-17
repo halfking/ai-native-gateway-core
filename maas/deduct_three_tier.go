@@ -21,6 +21,7 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 // resolveUserOrgWithDefault 解析用户和组织，保证返回有效的 orgID
@@ -201,6 +202,61 @@ func (s *Service) DeductCreditsThreeTier(
 		return 0, nil
 	}
 
+	// ═════════════════════════════════════════════════════════════
+	// 2026-12-17: 三级扣减分阶段启用开关判定
+	//
+	// ★★★ P0 修复（2026-12-18）：★ 本段原实现「开关未启用/观测模式/过滤命中」
+	//   时 `return 0, nil` 或 `return credits, nil`（**不扣任何钱包**），
+	//   ★ 而**唯一调用点** `domains/streaming/handler.go#deductCreditsAsync`
+	//   ★ **没有任何回落逻辑**（注释写明「只扣减钱包，不重新计算积分」），
+	//   ⇒ ⇒ **⇒ 默认关闭状态下所有非 default 租户请求都会【漏扣租户层】**，
+	//   ⇒ ⇒ **⇒ 观测模式下更会「返回已扣但实际未扣」造成账务不一致**。
+	//   ★ 修复：所有非三级扣减路径**一律回落 `DeductCreditsWithDetail`**
+	//   （仅扣租户层 = 存量行为），★ 使「默认关闭」真正等于零行为变化。
+	// ═════════════════════════════════════════════════════════════
+
+	// 1. 全局开关未启用（默认）⇒ 回落租户层扣减（存量行为）
+	if !settings.ThreeTierDeductionEnabled() {
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+	}
+
+	// 2. 观测模式（Phase 1）：记录 org/user 层「本应扣减」的意图，
+	//    实际仍只扣租户层 ⇒ 零行为变化、零扣减风险。
+	if settings.ThreeTierObserveOnly() {
+		slog.Info("three_tier_deduction_observe_mode",
+			"tenant_id", tenantID,
+			"owner_user", ownerUser,
+			"request_id", requestID,
+			"credits", credits,
+			"would_deduct_org", credits,
+			"would_deduct_user", credits,
+			"actual", "tenant_only",
+			"detail_bytes", len(detail),
+		)
+		recordObserveModeHit()
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+	}
+
+	// 3. 租户白名单判定（Phase 2 灰度）⇒ 不在白名单回落租户层
+	whitelist := settings.ThreeTierTenantWhitelist()
+	if len(whitelist) > 0 {
+		found := false
+		for _, t := range whitelist {
+			if t == tenantID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			slog.Debug("three_tier_deduction: tenant not in whitelist, fallback to tenant-only",
+				"tenant_id", tenantID)
+			recordWhitelistSkip(tenantID)
+			return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+		}
+	}
+
+	// 注意：组织黑名单判定需要先解析 orgID，放在后面
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -244,6 +300,22 @@ func (s *Service) DeductCreditsThreeTier(
 		"user_id", userID,
 		"org_id", orgID)
 
+	// 4. 组织黑名单判定（紧急关闭特定组织扣减）⇒ 回落租户层
+	if orgID > 0 {
+		blacklist := settings.ThreeTierOrgBlacklist()
+		for _, id := range blacklist {
+			if id == int64(orgID) {
+				slog.Warn("three_tier_deduction: org in blacklist, fallback to tenant-only",
+					"org_id", orgID, "tenant_id", tenantID)
+				recordBlacklistSkip(tenantID, orgID)
+				// ★ P0 修复：回落租户层扣减（不能 return 0 ⇒ 漏扣租户层）。
+				//   本事务只有查询、无写入，defer tx.Rollback 生效即可；
+				//   DeductCreditsWithDetail 自己开事务并做幂等检查。
+				return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+			}
+		}
+	}
+
 	// ═════════════════════════════════════════════════════════════
 	// 步骤3~5：三级扣费本体（★ 走【事务内】那一步 ★ ⇒ ★ 事务边界只有这一处 ★）
 	// ═════════════════════════════════════════════════════════════
@@ -259,6 +331,7 @@ func (s *Service) DeductCreditsThreeTier(
 
 	// 6. 提交事务
 	if err := tx.Commit(ctx); err != nil {
+		recordThreeTierDeduction(tenantID, "failure")
 		return 0, err
 	}
 
@@ -268,6 +341,7 @@ func (s *Service) DeductCreditsThreeTier(
 		"total_credits", credits,
 		"tenant_deducted", credits)
 
+	recordThreeTierDeduction(tenantID, "success")
 	return credits, nil
 }
 
@@ -321,6 +395,7 @@ func (s *Service) deductThreeTier(
 		"subscription_consumed", debit.subscription,
 		"granted_consumed", debit.granted,
 		"purchased_consumed", debit.purchased)
+	recordThreeTierCredits(tenantID, "tenant", credits)
 
 	// ═════════════════════════════════════════════════════════════
 	// 步骤2：扣减组织钱包（新增）
@@ -349,6 +424,7 @@ func (s *Service) deductThreeTier(
 				"org_id", orgID,
 				"credits", credits,
 				"balance_after", orgBalance)
+			recordThreeTierCredits(tenantID, "org", credits)
 		}
 	} else {
 		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
@@ -377,6 +453,7 @@ func (s *Service) deductThreeTier(
 				"user_id", userID,
 				"credits", credits,
 				"balance_after", userBalance)
+			recordThreeTierCredits(tenantID, "user", credits)
 		} else {
 			// 真正的数据库错误（非钱包不存在）
 			return 0, fmt.Errorf("deduct user wallet (user_id=%d): %w", userID, err)
