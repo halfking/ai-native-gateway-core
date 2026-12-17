@@ -150,12 +150,12 @@ func (c *casdoorClient) get(ctx context.Context, path string) (*casdoorEnvelope,
 	return &env, nil
 }
 
-// casdoorQuery 拼 Casdoor 读 API 的查询串（client 凭据走 query 参数）。
+// casdoorQuery 拼 Casdoor 读 API 的查询串（只保留 owner）。
+// 凭据一律走 get() 里的 Authorization: Basic 头，不拼进 URL —— 避免 clientSecret
+// 进入访问日志（与 pkg/authplugin/casdoor 的 DirectoryHTTPSource.doGet 同口径，L436 登记同款缺陷）。
 func (c *casdoorClient) casdoorQuery(path, owner string) string {
 	q := url.Values{}
 	q.Set("owner", owner)
-	q.Set("clientId", c.clientID)
-	q.Set("clientSecret", c.clientSecret)
 	return path + "?" + q.Encode()
 }
 
