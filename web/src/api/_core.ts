@@ -1,6 +1,18 @@
 import { store, clearApiKey, clearAll, authBearer, getLocale, isAuthenticated } from '../store'
 import type { UserInfo } from '../store'
 import { inlineLoginPath } from '../utils/safeRedirect'
+import {
+  buildQueryKey,
+  deleteInflightQuery,
+  getCachedQuery,
+  getInflightQuery,
+  invalidateQueryCache,
+  isQueryCacheEnabled,
+  queryCachePolicy,
+  queryScopeKey,
+  setCachedQuery,
+  setInflightQuery,
+} from './queryCache'
 
 // _core.ts — v6.0 audit T12 (2026-06-22)
 // Low-level fetch plumbing shared by every other api/* module.
@@ -214,10 +226,15 @@ export interface RequestOptions {
   /**
    * 请求超时上限（毫秒）。
    *
-   * 省略 ⇒ 用 {@link DEFAULT_REQUEST_TIMEOUT_MS}；传 `0` ⇒ **显式豁免超时**
+   * 省略 ⇒ GET 用 {@link DEFAULT_GET_TIMEOUT_MS}、其余方法用
+   * {@link DEFAULT_REQUEST_TIMEOUT_MS}；传 `0` ⇒ **显式豁免超时**
    * （仅供「确知不会停滞」的极少数调用点使用；默认禁止）。
    */
   timeoutMs?: number
+  /** 覆盖只读查询缓存 TTL（毫秒）；0 表示只去重不落缓存。 */
+  cacheTtlMs?: number
+  /** @internal 共享在途请求的内部调用标记（不参与缓存查找/再合并）。 */
+  __shared?: boolean
 }
 
 // ── 请求超时上限（2026-12-01 审计轮 F1）─────────────────────────────────────
@@ -251,6 +268,8 @@ export interface RequestOptions {
 //	  都会留一个 300s 的定时器 ⇒ ★ 在测试环境里会累积成悬挂定时器 ★ ⇒
 //	  改用显式 `AbortController` ＋ `setTimeout`，**请求结束即 `clearTimeout`** ★
 export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
+/** GET 查询的默认超时（首屏数据不应被 300s 默认值拖住）。 */
+export const DEFAULT_GET_TIMEOUT_MS = 30_000
 
 /**
  * 一个请求的「截止装置」：把**外部取消信号**与**超时信号**合成一个，
@@ -266,6 +285,30 @@ interface RequestDeadline {
   timedOut(): boolean
   /** 清理：清定时器 + 摘掉挂在外部信号上的监听器（不摘 ⇒ 监听器随信号一起滞留）。 */
   dispose(): void
+}
+
+/**
+ * 调用方取消只影响自己的等待结果，不取消共享在途请求（其他调用方仍在等同一份数据）。
+ */
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted', 'AbortError'))
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
 }
 
 function withRequestDeadline(external: AbortSignal | undefined, timeoutMs: number): RequestDeadline {
@@ -484,8 +527,55 @@ export function throttledFetch(input: RequestInfo | URL, init?: RequestInit): Pr
 }
 
 export async function req<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  const upperMethod = method.toUpperCase()
+  // 统一只读查询缓存 / 在途合并：仅 GET、非内部共享调用、且缓存层启用时生效。
+  // 写入方法永不缓存，2xx 成功后清空全部只读缓存（写后即时一致）。
+  if (upperMethod === 'GET' && !options?.__shared && isQueryCacheEnabled()) {
+    const policy = queryCachePolicy(method, path)
+    const ttlMs = options?.cacheTtlMs ?? policy.ttlMs
+    if (policy.dedupe || ttlMs > 0) {
+      const key = buildQueryKey(
+        queryScopeKey({
+          tenantId: store.userInfo?.tenant_id,
+          userId: store.userInfo?.id,
+          role: store.userInfo?.role,
+        }),
+        method,
+        path,
+      )
+      if (ttlMs > 0) {
+        const cached = getCachedQuery<T>(key)
+        if (cached !== undefined) {
+          if (options?.signal?.aborted) {
+            throw new DOMException('The operation was aborted', 'AbortError')
+          }
+          return cached
+        }
+      }
+      const inflight = getInflightQuery<T>(key)
+      if (inflight) return raceWithSignal(inflight, options?.signal)
+      // 共享请求脱离任一调用方的 signal：单个调用方 cancel 只结束自己的等待。
+      const shared = req<T>(method, path, body, {
+        ...options,
+        signal: undefined,
+        __shared: true,
+        cacheTtlMs: ttlMs,
+      })
+      setInflightQuery(key, shared)
+      const cleanup = () => deleteInflightQuery(key, shared)
+      shared.then(
+        (result) => {
+          cleanup()
+          if (ttlMs > 0) setCachedQuery(key, result, ttlMs)
+        },
+        cleanup,
+      )
+      return raceWithSignal(shared, options?.signal)
+    }
+  }
   const hasBody = body !== undefined
-  const timeoutMs = options?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  const timeoutMs =
+    options?.timeoutMs ?? (upperMethod === 'GET' ? DEFAULT_GET_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS)
   await acquireSlot()
   // ★ 2026-12-01 F1：装上截止装置 ⇒ ★ **fetch 必定 settle** ★
   // ⇒ ★ ① 下面的 finally 必定执行 ⇒ **并发槽必定归还**（否则 4 个停滞请求
@@ -562,6 +652,7 @@ export async function req<T>(method: string, path: string, body?: unknown, optio
     }
     throw new ApiError(r.status, msg, code)
   }
+  if (upperMethod !== 'GET') invalidateQueryCache()
   if (r.status === 204 || r.status === 205) return undefined as T
   const text = await r.text()
   if (!text) return undefined as T

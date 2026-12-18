@@ -1,0 +1,857 @@
+endpoint,method,path,category,api_modules,api_functions,page_ref_count,referenced_by_pages_sample
+GET /api/admin/system-timezone,GET,/api/admin/system-timezone,全局引导/会话,utils/systemTimezone.ts(直连) | views/SettingsView.vue(直连),,64,/ | /admin/agents | /admin/analytics/:dimension/:id | /admin/approvals | /admin/board-operational | /admin/board-operational/:dimension | /admin/compression | /admin/connection-registry/:credentialId/recovery | ...
+GET /api/routing/available-models,GET,/api/routing/available-models,字典/筛选选项,api/models.ts,getAvailableModels,26,/ | /admin/reconciliation | /admin/turns | /admin/usage-trends | /chat | /dashboard | /examples | /format-anomalies | ...
+GET /api/credentials/monitor-summary,GET,/api/credentials/monitor-summary,统计分析/聚合,api/credential-monitor.ts,getCredentialMonitorSummary,15,/ | /admin/connection-registry/:credentialId/recovery | /admin/request-registry/journey/:requestId | /dashboard | /dispatch/waterfall | /free-pool | /probe-health/detail | /providers | ...
+GET /api/admin/dashboard/v2/session-overview,GET,/api/admin/dashboard/v2/session-overview,统计分析/聚合,api/admin.ts | api/dashboard.ts,fetchSessionOverview | getSessionOverview,12,/ | /admin/billing/window-quota | /admin/billing/window-quota/config | /admin/request-cost-analysis | /admin/session-analytics/clients/:id | /admin/session-analytics/tasks/:id | /admin/session-analytics/users | /admin/session-analytics/users/:owner | ...
+GET /api/keys,GET,/api/keys,字典/筛选选项,api/keys.ts,getKeys,12,/ | /admin/usage-trends | /chat | /dashboard | /examples | /keys | /request-logs | /routing-v2 | ...
+GET /api/admin/live-stream,GET,/api/admin/live-stream,实时/流式,composables/liveStreamStore.ts(直连) | composables/useLiveStreamUrl.ts(直连),,10,/ | /admin/request-registry | /admin/request-registry/journey/:requestId | /dashboard | /dev/live-request-preview/:requestId | /dev/live-topology-preview | /live | /live/request/:requestId | ...
+POST /api/admin/live-stream/trigger-snapshot,POST,/api/admin/live-stream/trigger-snapshot,查询型动作(RPC),composables/liveStreamStore.ts(直连),,10,/ | /admin/request-registry | /admin/request-registry/journey/:requestId | /dashboard | /dev/live-request-preview/:requestId | /dev/live-topology-preview | /live | /live/request/:requestId | ...
+GET /api/keys/:id/reveal,GET,/api/keys/:id/reveal,详情/单实体,api/keys.ts,revealKey,9,/chat | /examples | /key-applications | /keys | /routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings | ...
+GET /api/providers,GET,/api/providers,字典/筛选选项,api/providers.ts,getProviders,9,/ | /admin/usage-trends | /dashboard | /format-anomalies | /model-integrity | /models | /pricing | /providers | ...
+GET /api/admin/sessions/:id/turns,GET,/api/admin/sessions/:id/turns,详情/单实体,api/sessionTurnsTree.ts | api/sessions_v2.ts,fetchSessionTurnsTree | listSessionTurns,7,/ | /admin/sessions/:id | /admin/turns | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/settings/:id,GET,/api/admin/settings/:id,配置/设置读取,api/settings.ts,getSetting,7,/ | /admin/compression | /admin/sanitize-rules | /admin/settings | /admin/system-config | /dashboard | /providers
+GET /api/admin/tenants/:id,GET,/api/admin/tenants/:id,详情/单实体,api/admin.ts,getTenant,7,/tenant/account | /tenant/bills | /tenant/models | /tenant/orders/:id | /tenant/pricing | /tenant/usage | /tenants/:tenantId
+GET /api/admin/request-detail/:id,GET,/api/admin/request-detail/:id,详情/单实体,api/requestDetail.ts,getUnifiedRequestDetail,6,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs | /routing-v2/auto-ops
+GET /api/admin/request-journeys/:id,GET,/api/admin/request-journeys/:id,详情/单实体,api/request-journeys.ts,getRequestJourney,6,/ | /admin/request-registry/journey/:requestId | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/requests/:id/trace,GET,/api/admin/requests/:id/trace,详情/单实体,api/trace.ts,getRequestTrace,6,/ | /admin/request-registry/journey/:requestId | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/sessions/:id/snapshot,GET,/api/admin/sessions/:id/snapshot,详情/单实体,api/sessions_v2.ts,getSessionSnapshot,6,/ | /admin/sessions/:id | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/sessions/:id/turns/:id,GET,/api/admin/sessions/:id/turns/:id,详情/单实体,api/sessions_v2.ts,getSessionTurn,6,/ | /admin/sessions/:id | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/tenants,GET,/api/admin/tenants,字典/筛选选项,api/admin.ts,getTenantsAdmin,6,/admin/billing/window-quota | /admin/billing/window-quota/config | /admin/session-analytics/users/overview | /orgs | /tenants | /users
+GET /api/attachments/:path,GET,/api/attachments/:path,导出/下载,api/logs.ts(attachmentURL URL 构造) | components/detail/multimodalHelpers.ts(直连) | components/session/TurnDigestDrawer.vue(直连),,6,/ | /admin/sessions/:id | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/dispatch/journal/:id/:id,GET,/api/admin/dispatch/journal/:id/:id,详情/单实体,api/dispatchJournal.ts,fetchDispatchJournal,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/dispatch/waterfall/request/:id,GET,/api/admin/dispatch/waterfall/request/:id,详情/单实体,api/dispatch.ts,fetchWaterfallByRequestId,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/session-compare,GET,/api/admin/session-compare,统计分析/聚合,api/session.ts,getSessionCompare,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/sessions/:id/sanitize-matches,GET,/api/admin/sessions/:id/sanitize-matches,详情/单实体,api/sanitizeMatches.ts,getSanitizeMatches,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/sessions/:id/turns/bodies,GET,/api/admin/sessions/:id/turns/bodies,详情/单实体,api/sessions_v2.ts,fetchSessionTurnsBodies,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/admin/work-types/l1-task-types,GET,/api/admin/work-types/l1-task-types,字典/筛选选项,api-work-types.ts,listL1TaskTypes,5,/routing-v2 | /routing-v2/auto-ops | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/credentials/sliding-window,GET,/api/credentials/sliding-window,统计分析/聚合,api/credential-monitor.ts,getSlidingWindow,5,/ | /dashboard | /probe-health/detail | /routing-v2 | /routing-v2/credentials
+GET /api/keys/:id,GET,/api/keys/:id,详情/单实体,api/keys.ts,getKeyDetail,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/logs/:id,GET,/api/logs/:id,详情/单实体,api/logs.ts,getRequestLogDetail,5,/ | /dashboard | /keys/:id | /request-detail/:requestId | /request-logs
+GET /api/providers/:id/credentials,GET,/api/providers/:id/credentials,详情/单实体,api/providers.ts,getProviderCredentials,5,/ | /dashboard | /providers | /providers/:id | /request-logs
+GET /api/providers/:id/credentials/:id/fp-slot-stats,GET,/api/providers/:id/credentials/:id/fp-slot-stats,详情/单实体,api/providers.ts,getCredentialFpSlotStats,5,/ | /dashboard | /providers/:id | /routing-v2 | /routing-v2/credentials
+GET /api/routing/resolve,GET,/api/routing/resolve,查询型动作(RPC),api/routing.ts,resolveRouting,5,/ | /dashboard | /examples | /probe-health/detail | /routing-v2
+PATCH /api/providers/:id/credentials/:id,PATCH,/api/providers/:id/credentials/:id,写操作,api/providers.ts,updateCredential,5,/ | /dashboard | /providers | /providers/:id | /routing-v2
+GET /api/admin/auto-route/audit,GET,/api/admin/auto-route/audit,列表/分页,api-autoroute.ts,getAutoRouteAudit,4,/routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/admin/auto-route/decisions,GET,/api/admin/auto-route/decisions,列表/分页,api-autoroute.ts,getAutoRouteDecisions,4,/routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/admin/dashboard/v2/board,GET,/api/admin/dashboard/v2/board,统计分析/聚合,api/board.ts,fetchDashboardBoard,4,/ | /admin/board-operational | /admin/board-operational/:dimension | /dashboard
+GET /api/admin/settings,GET,/api/admin/settings,配置/设置读取,api/settings.ts,listSettings,4,/admin/modules | /admin/output-compliance | /admin/settings | /admin/system-config
+GET /api/admin/topology/plugins,GET,/api/admin/topology/plugins,字典/筛选选项,api/topology.ts,getTopologyPlugins,4,/dev/live-request-preview/:requestId | /dev/live-topology-preview | /live | /live/request/:requestId
+GET /api/admin/topology/provider-kinds,GET,/api/admin/topology/provider-kinds,字典/筛选选项,api/topology.ts,getTopologyProviderKinds,4,/dev/live-request-preview/:requestId | /dev/live-topology-preview | /live | /live/request/:requestId
+GET /api/admin/usage/v2/trend-series,GET,/api/admin/usage/v2/trend-series,统计分析/聚合,api/usage.ts,getUsageTrendSeries,4,/ | /admin/usage-trends | /dashboard | /tenant/usage
+GET /api/admin/work-types,GET,/api/admin/work-types,字典/筛选选项,api-work-types.ts,listWorkTypes,4,/routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/admin/work-types/:id,GET,/api/admin/work-types/:id,详情/单实体,api-work-types.ts,getWorkType,4,/routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/admin/work-types/stats,GET,/api/admin/work-types/stats,统计分析/聚合,api-work-types.ts,getWorkTypeStats,4,/routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/credentials/decisions,GET,/api/credentials/decisions,统计分析/聚合,api/credential-monitor.ts,getCredentialDecisions,4,/ | /dashboard | /routing-v2 | /routing-v2/credentials
+GET /api/credentials/model-history,GET,/api/credentials/model-history,统计分析/聚合,api/credential-monitor.ts,getModelHistory,4,/ | /dashboard | /routing-v2 | /routing-v2/credentials
+GET /api/logs,GET,/api/logs,列表/分页,api/logs.ts,getRequestLogs,4,/keys/:id | /probe-health/detail | /request-detail/:requestId | /request-logs
+GET /api/models,GET,/api/models,字典/筛选选项,api/models.ts,listModels,4,/admin/prompt-injection | /examples | /model-pricing | /models
+GET /api/routing/featured,GET,/api/routing/featured,字典/筛选选项,api/routing.ts,getFeatured,4,/ | /dashboard | /models | /routing-policy
+GET /api/routing/featured-models,GET,/api/routing/featured-models,字典/筛选选项,api/system.ts,getFeaturedModelsDynamic,4,/ | /dashboard | /models | /routing-overview
+GET /api/system/memora-status,GET,/api/system/memora-status,全局引导/会话,api/memora.ts,getMemoraStatus,4,/ | /dashboard | /dev/live-topology-preview | /live
+PATCH /api/providers/:id/credentials/:id/lifecycle,PATCH,/api/providers/:id/credentials/:id/lifecycle,写操作,api/providers.ts,updateCredentialLifecycle,4,/ | /dashboard | /providers/:id | /routing-v2
+POST /api/credentials/model-toggle,POST,/api/credentials/model-toggle,写操作,api/credential-monitor.ts,toggleModelAvailability,4,/ | /dashboard | /routing-v2 | /routing-v2/credentials
+POST /api/credentials/set-concurrency-auto,POST,/api/credentials/set-concurrency-auto,写操作,api/credential-monitor.ts,setConcurrencyAuto,4,/ | /dashboard | /routing-v2 | /routing-v2/credentials
+POST /api/credentials/set-manual-disabled,POST,/api/credentials/set-manual-disabled,写操作,api/credential-monitor.ts,setManualDisabled,4,/ | /dashboard | /routing-v2 | /routing-v2/credentials
+POST /v1/chat/completions,POST,/v1/chat/completions,写操作,api-autoroute.ts,simulateAutoRoute,4,/chat | /examples | /routing-v2 | /routing-v2/auto-ops
+PUT /api/admin/settings/:id,PUT,/api/admin/settings/:id,写操作,api/settings.ts,updateSpecSetting,4,/admin/output-compliance | /admin/sanitize-rules | /admin/settings | /admin/system-config
+PUT /api/admin/work-types/:id/routes,PUT,/api/admin/work-types/:id/routes,写操作,api-work-types.ts,putWorkTypeRoutes,4,/routing-v2 | /routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+DELETE /api/admin/work-types/:id,DELETE,/api/admin/work-types/:id,写操作,api-work-types.ts,deleteWorkType,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/admin/dashboard/errors,GET,/api/admin/dashboard/errors,统计分析/聚合,api/dashboard.ts,fetchErrorStats | getErrorStats,3,/ | /admin/session-analytics/users/overview | /dashboard
+GET /api/admin/dashboard/performance,GET,/api/admin/dashboard/performance,统计分析/聚合,api/dashboard.ts,fetchPerformanceStats | getPerformanceStats,3,/ | /admin/session-analytics/users/overview | /dashboard
+GET /api/admin/data-horizon,GET,/api/admin/data-horizon,全局引导/会话,api/dataHorizon.ts,getDataHorizon,3,/ | /admin/session-analytics/users/overview | /dashboard
+GET /api/admin/probe/system-health,GET,/api/admin/probe/system-health,列表/分页,api-selfcheck.ts,fetchProbeSystemHealth,3,/ | /dashboard | /routing-v2/credentials
+GET /api/admin/report-rollup/v2/summary,GET,/api/admin/report-rollup/v2/summary,统计分析/聚合,api/reportrollup.ts,getReportSummary,3,/ | /admin/reconciliation | /dashboard
+GET /api/admin/request-journeys/queues,GET,/api/admin/request-journeys/queues,列表/分页,api/request-journeys.ts,getRequestJourneyQueues,3,/ | /admin/request-registry | /dashboard
+GET /api/admin/session-analytics/v2/user-ranking,GET,/api/admin/session-analytics/v2/user-ranking,统计分析/聚合,api/sessionAnalytics.ts | api/sessionAnalyticsFilterOptions.ts,getUserRanking | listSessionAnalyticsFilterOptions,3,/admin/session-analytics/filter-options | /admin/session-analytics/user-ranking | /admin/session-analytics/users/overview
+GET /api/admin/topology/clients-today,GET,/api/admin/topology/clients-today,字典/筛选选项,api/topology.ts,getClientsToday,3,/dev/live-topology-preview | /live | /live2
+GET /api/admin/topology/models-today,GET,/api/admin/topology/models-today,字典/筛选选项,api/topology.ts,getTopologyModelsToday,3,/dev/live-topology-preview | /live | /live2
+GET /api/admin/topology/providers-today,GET,/api/admin/topology/providers-today,字典/筛选选项,api/topology.ts,getProvidersToday,3,/dev/live-topology-preview | /live | /live2
+GET /api/admin/work-types/:id/route-learning,GET,/api/admin/work-types/:id/route-learning,详情/单实体,api-work-types.ts,getWorkTypeRouteLearning,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+GET /api/maas/v2/usage/summary,GET,/api/maas/v2/usage/summary,统计分析/聚合,api/maas.ts,getMaasUsageSummary,3,/ | /dashboard | /tenant/usage
+GET /api/maas/wallet,GET,/api/maas/wallet,列表/分页,api/maas.ts,getMaasWallet,3,/ | /dashboard | /tenant/pricing
+GET /api/system/bootstrap/fingerprint,GET,/api/system/bootstrap/fingerprint,全局引导/会话,api/bootstrap.ts,bootstrapApi,3,/bootstrap | /customer/offline-activation | /customer/update-activate
+GET /api/system/bootstrap/status,GET,/api/system/bootstrap/status,全局引导/会话,api/bootstrap.ts,bootstrapApi,3,/bootstrap | /customer/offline-activation | /customer/update-activate
+GET /api/usage/v2/hot-keys,GET,/api/usage/v2/hot-keys,统计分析/聚合,api/usage.ts | api/usageEnhanced.ts,getHotApiKeys | getUsageEnhancedData,3,/ | /admin/usage-enhanced | /dashboard
+GET /maintain-api/license/status,GET,/maintain-api/license/status,外部边缘(maintain-api),api/maintainLifecycle.ts | api/updateActivate.ts,maintainLifecycleApi | updateActivateApi,3,/admin/modules | /bootstrap | /customer/update-activate
+PATCH /api/admin/work-types/:id,PATCH,/api/admin/work-types/:id,写操作,api-work-types.ts,updateWorkType,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+PATCH /api/routing/candidate-binding/:id,PATCH,/api/routing/candidate-binding/:id,写操作,api/routing.ts,patchCandidateBinding,3,/ | /dashboard | /routing-v2
+PATCH /api/routing/candidate-bindings/reorder,PATCH,/api/routing/candidate-bindings/reorder,写操作,api/routing.ts,reorderCandidateBindings,3,/ | /dashboard | /routing-v2
+PATCH /api/routing/emergency-repair,PATCH,/api/routing/emergency-repair,写操作,api/routing.ts,emergencyRepair,3,/ | /dashboard | /routing-v2
+PATCH /api/routing/featured,PATCH,/api/routing/featured,写操作,api/routing.ts,patchFeatured,3,/models | /routing-overview | /routing-policy
+POST /api/admin/credentials/:id/session-ping,POST,/api/admin/credentials/:id/session-ping,写操作,api/credential-monitor.ts,sessionPingCredential,3,/ | /dashboard | /routing-v2
+POST /api/admin/sessions/:id/instant-summary,POST,/api/admin/sessions/:id/instant-summary,写操作,api/sessions_v2.ts,triggerInstantSummary,3,/admin/sessions/:id | /admin/turns | /request-detail/:requestId
+POST /api/admin/work-types,POST,/api/admin/work-types,写操作,api-work-types.ts,createWorkType,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+POST /api/admin/work-types/sync-from-acc,POST,/api/admin/work-types/sync-from-acc,查询型动作(RPC),api-work-types.ts,syncWorkTypesFromACC,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+POST /api/credentials/:id/models/:id/test,POST,/api/credentials/:id/models/:id/test,查询型动作(RPC),api/credential-monitor.ts,testCredentialModel,3,/ | /dashboard | /routing-v2
+POST /api/keys,POST,/api/keys,写操作,api/keys.ts,createKey,3,/keys | /simple/keys | /users
+POST /api/routing/probe,POST,/api/routing/probe,查询型动作(RPC),api/logs.ts,probeModel,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+POST /api/self-check/trigger,POST,/api/self-check/trigger,查询型动作(RPC),api-selfcheck.ts,triggerSelfCheck,3,/ | /dashboard | /routing-v2/credentials
+POST /api/system/bootstrap/activate,POST,/api/system/bootstrap/activate,查询型动作(RPC),api/bootstrap.ts,bootstrapApi,3,/bootstrap | /customer/offline-activation | /customer/update-activate
+POST /api/system/bootstrap/activate-quick,POST,/api/system/bootstrap/activate-quick,查询型动作(RPC),api/bootstrap.ts,bootstrapApi,3,/bootstrap | /customer/offline-activation | /customer/update-activate
+POST /api/system/bootstrap/import-offline,POST,/api/system/bootstrap/import-offline,查询型动作(RPC),api/bootstrap.ts,bootstrapApi,3,/bootstrap | /customer/offline-activation | /customer/update-activate
+POST /api/system/bootstrap/register-center,POST,/api/system/bootstrap/register-center,写操作,api/bootstrap.ts,bootstrapApi,3,/bootstrap | /customer/offline-activation | /customer/update-activate
+PUT /api/admin/work-types/:id/route-learning,PUT,/api/admin/work-types/:id/route-learning,写操作,api-work-types.ts,putWorkTypeRouteLearning,3,/routing-v2/work-types | /routing-v2/work-types/:key | /routing-v2/work-types/settings
+DELETE /api/admin/orgs/:id/model-policies/:id,DELETE,/api/admin/orgs/:id/model-policies/:id,写操作,api/subject-model-policy.ts,deleteSubjectModelPolicy,2,/orgs/:orgId | /users
+DELETE /api/admin/users/:id/model-policies/:id,DELETE,/api/admin/users/:id/model-policies/:id,写操作,api/subject-model-policy.ts,deleteSubjectModelPolicy,2,/orgs/:orgId | /users
+DELETE /api/keys/:id,DELETE,/api/keys/:id,写操作,api/keys.ts,revokeKey,2,/keys | /users
+DELETE /api/providers/:id,DELETE,/api/providers/:id,写操作,api/providers.ts,deleteProvider,2,/providers | /providers/:id
+DELETE /api/providers/:id/credentials/:id,DELETE,/api/providers/:id/credentials/:id,写操作,api/providers.ts,deleteCredential,2,/providers | /providers/:id
+GET /api/admin/attachments/filesystem/stats,GET,/api/admin/attachments/filesystem/stats,统计分析/聚合,api/storageAndLogConfig.ts | api/tuning.ts,attachmentFilesystemStats | getStorageAndLogSnapshot,2,/admin/data-lifecycle | /admin/storage-and-log-config
+GET /api/admin/basic-config,GET,/api/admin/basic-config,配置/设置读取,api/settings.ts,getBasicConfig,2,/admin/settings | /admin/system-config
+GET /api/admin/billing/quotas/:id,GET,/api/admin/billing/quotas/:id,详情/单实体,api/windowQuota.ts,getWindowQuotaUsage | getWindowQuotaUsageSummary,2,/admin/billing/window-quota | /admin/billing/window-quota/config
+GET /api/admin/billing/quotas/:id/summary,GET,/api/admin/billing/quotas/:id/summary,统计分析/聚合,api/windowQuota.ts,getThreeTierQuotaSummary,2,/tenants/:tenantId | /users
+GET /api/admin/billing/usage-stats,GET,/api/admin/billing/usage-stats,统计分析/聚合,api/usageStats.ts,getUsageStats,2,/orgs/:orgId/users | /tenants/:tenantId
+GET /api/admin/dashboard/operational,GET,/api/admin/dashboard/operational,统计分析/聚合,api/board.ts,fetchBoardOperational,2,/ | /dashboard
+GET /api/admin/dashboard/v2/board/error-drill,GET,/api/admin/dashboard/v2/board/error-drill,统计分析/聚合,api/board.ts,fetchBoardErrorDrill,2,/ | /dashboard
+GET /api/admin/diagnostics/credential,GET,/api/admin/diagnostics/credential,列表/分页,components/EmergencyDiagnosticModal.vue(直连),,2,/ | /dashboard
+GET /api/admin/error-playbook/executions,GET,/api/admin/error-playbook/executions,列表/分页,api/errorPlaybook.ts,listExecutions,2,/admin/error-playbook | /admin/error-playbook/:id
+GET /api/admin/logs/config,GET,/api/admin/logs/config,配置/设置读取,api/storageAndLogConfig.ts | api/tuning.ts,getStorageAndLogSnapshot | logConfigGet,2,/admin/data-lifecycle | /admin/storage-and-log-config
+GET /api/admin/maas/market-price-overview,GET,/api/admin/maas/market-price-overview,字典/筛选选项,api/maas.ts,getAdminMaasMarketPriceOverview,2,/model-pricing | /operations/market-prices
+GET /api/admin/maas/tenants/:id/ledger,GET,/api/admin/maas/tenants/:id/ledger,详情/单实体,api/maas.ts,getAdminMaasLedger,2,/tenant/usage | /tenants/:tenantId
+GET /api/admin/maas/tenants/:id/wallet,GET,/api/admin/maas/tenants/:id/wallet,详情/单实体,api/maas.ts,getAdminMaasWallet,2,/tenant/pricing | /tenants/:tenantId
+GET /api/admin/market/platforms,GET,/api/admin/market/platforms,字典/筛选选项,api/market.ts,getAdminMarketPlatforms,2,/model-pricing | /operations/market-prices
+GET /api/admin/model-credibility/list,GET,/api/admin/model-credibility/list,统计分析/聚合,api/model-credibility.ts,getModelCredibilityList,2,/live2 | /model-credibility
+GET /api/admin/orgs,GET,/api/admin/orgs,字典/筛选选项,api/admin.ts,getOrgs,2,/admin/session-analytics/users/overview | /orgs
+GET /api/admin/orgs/:id/model-policies,GET,/api/admin/orgs/:id/model-policies,详情/单实体,api/subject-model-policy.ts,listSubjectModelPolicies,2,/orgs/:orgId | /users
+GET /api/admin/probe/provider-latency,GET,/api/admin/probe/provider-latency,列表/分页,api/provider-probe.ts,fetchProviderLatency,2,/ | /dashboard
+GET /api/admin/probe/stream,GET,/api/admin/probe/stream,实时/流式,composables/probeStreamStore.ts(直连),,2,/ | /dashboard
+GET /api/admin/probe/tasks,GET,/api/admin/probe/tasks,列表/分页,api-selfcheck.ts,fetchProbeTriStateTasks,2,/ | /dashboard
+GET /api/admin/prompt-injection/policy,GET,/api/admin/prompt-injection/policy,配置/设置读取,api/promptInjection.ts,getPolicy,2,/admin/modules | /admin/prompt-injection
+GET /api/admin/prompt-injection/rules,GET,/api/admin/prompt-injection/rules,字典/筛选选项,api/promptInjection.ts,listRules,2,/admin/modules | /admin/prompt-injection
+GET /api/admin/provider-cost-reconciliation/invoices,GET,/api/admin/provider-cost-reconciliation/invoices,统计分析/聚合,api/requestReconciliation.ts,exportSupplierInvoice | listDailySupplierInvoices | readSupplierInvoice,2,/admin/reconciliation | /tenant/bills
+GET /api/admin/route-incidents/:id,GET,/api/admin/route-incidents/:id,详情/单实体,api/routeIncidents.ts,getRouteIncident,2,/ | /dashboard
+GET /api/admin/route-incidents/:id/audit,GET,/api/admin/route-incidents/:id/audit,详情/单实体,api/routeIncidents.ts,getAuditLog,2,/ | /dashboard
+GET /api/admin/route-incidents/:id/events,GET,/api/admin/route-incidents/:id/events,详情/单实体,api/routeIncidents.ts,getRouteIncidentEvents,2,/ | /dashboard
+GET /api/admin/route-incidents/:id/export,GET,/api/admin/route-incidents/:id/export,导出/下载,api/routeIncidents.ts,exportEvidence,2,/ | /dashboard
+GET /api/admin/route-incidents/:id/runs,GET,/api/admin/route-incidents/:id/runs,详情/单实体,api/routeIncidents.ts,getDiagnosticRuns,2,/ | /dashboard
+GET /api/admin/route-incidents/:id/timeline,GET,/api/admin/route-incidents/:id/timeline,详情/单实体,api/routeIncidents.ts,getRouteIncidentTimeline,2,/ | /dashboard
+GET /api/admin/session-analytics/v2/model-ranking,GET,/api/admin/session-analytics/v2/model-ranking,统计分析/聚合,api/sessionAnalytics.ts,getModelRanking,2,/admin/session-analytics/model-ranking | /admin/session-analytics/users/overview
+GET /api/admin/session-analytics/v2/users/usage-matrix,GET,/api/admin/session-analytics/v2/users/usage-matrix,统计分析/聚合,api/admin.ts,getUserModelUsage | getUserUsageMatrix,2,/admin/session-analytics/users | /admin/session-analytics/users/:owner
+GET /api/admin/sessions,GET,/api/admin/sessions,列表/分页,api/session.ts,listCatalogSessions,2,/ | /dashboard
+GET /api/admin/sessions/online,GET,/api/admin/sessions/online,列表/分页,api/sessionTurnsTree.ts,fetchOnlineSessions,2,/ | /dashboard
+GET /api/admin/storage/config,GET,/api/admin/storage/config,配置/设置读取,api/storageAndLogConfig.ts | api/tuning.ts,getStorageAndLogSnapshot | storageConfigGet,2,/admin/data-lifecycle | /admin/storage-and-log-config
+GET /api/admin/storage/migration-state,GET,/api/admin/storage/migration-state,配置/设置读取,api/tuning.ts,getStorageMigrationState,2,/admin/data-lifecycle | /admin/data-lifecycle/migration-state
+GET /api/admin/turns/sessions/filter-options,GET,/api/admin/turns/sessions/filter-options,字典/筛选选项,api/turns.ts,listTurnsFilterOptions,2,/admin/turns | /admin/turns/filter-options
+GET /api/admin/usage/v2/cache-economics,GET,/api/admin/usage/v2/cache-economics,统计分析/聚合,api/usage.ts | api/usageEnhanced.ts,getCacheEconomics | getUsageEnhancedData,2,/admin/usage | /admin/usage-enhanced
+GET /api/admin/usage/v2/cost-trend,GET,/api/admin/usage/v2/cost-trend,统计分析/聚合,api/usage.ts | api/usageEnhanced.ts,getCostTrend | getUsageEnhancedData,2,/admin/usage | /admin/usage-enhanced
+GET /api/admin/usage/v2/period-compare,GET,/api/admin/usage/v2/period-compare,统计分析/聚合,api/usage.ts | api/usageEnhanced.ts,getPeriodCompare | getUsageEnhancedData,2,/admin/usage | /admin/usage-enhanced
+GET /api/admin/usage/v2/request-reconciliation,GET,/api/admin/usage/v2/request-reconciliation,统计分析/聚合,api/requestReconciliation.ts,exportDailyReport | readDailyReport,2,/admin/reconciliation | /tenant/bills
+GET /api/admin/users/:id/model-policies,GET,/api/admin/users/:id/model-policies,详情/单实体,api/subject-model-policy.ts,listSubjectModelPolicies,2,/orgs/:orgId | /users
+GET /api/catalog,GET,/api/catalog,字典/筛选选项,api/catalog.ts,getCatalog,2,/models | /providers
+GET /api/logs/top-models,GET,/api/logs/top-models,统计分析/聚合,api/logs.ts,getRequestLogTopModels,2,/ | /dashboard
+GET /api/maas/v2/usage/requests,GET,/api/maas/v2/usage/requests,统计分析/聚合,api/maas.ts,getMaasUsageRequests,2,/ | /dashboard
+GET /api/pricing/table,GET,/api/pricing/table,字典/筛选选项,views/PricingManagementView.vue(直连) | views/ProbeHealthDetailView.vue(直连),,2,/pricing | /probe-health/detail
+GET /api/routing/decisions,GET,/api/routing/decisions,列表/分页,api/routing.ts,getDecisions,2,/probe-health/detail | /routing-decisions
+GET /api/routing/policy,GET,/api/routing/policy,配置/设置读取,api/routing.ts,getPolicy,2,/routing-policy | /routing-v2
+GET /api/routing/scoring-weights,GET,/api/routing/scoring-weights,列表/分页,api/system.ts,getScoringWeights,2,/routing-policy | /routing-v2
+GET /api/self-check/models,GET,/api/self-check/models,字典/筛选选项,api-selfcheck.ts,fetchSelfCheckModels,2,/ | /dashboard
+GET /api/self-check/runs,GET,/api/self-check/runs,列表/分页,api-selfcheck.ts,fetchSelfCheckRuns,2,/ | /dashboard
+GET /api/self-check/runs/:id,GET,/api/self-check/runs/:id,详情/单实体,api-selfcheck.ts,fetchSelfCheckRunDetail,2,/ | /dashboard
+GET /api/self-check/settings,GET,/api/self-check/settings,配置/设置读取,api-selfcheck.ts,fetchSelfCheckSettings,2,/ | /dashboard
+GET /api/self-check/stats,GET,/api/self-check/stats,统计分析/聚合,api-selfcheck.ts,fetchSelfCheckStats,2,/ | /dashboard
+GET /api/self-check/trigger/availability,GET,/api/self-check/trigger/availability,列表/分页,api-selfcheck.ts,fetchSelfCheckTriggerAvailability,2,/ | /dashboard
+GET /api/system/upgrade/status,GET,/api/system/upgrade/status,全局引导/会话,api/customer.ts | api/selfUpdate.ts | api/updateActivate.ts,getNodeUpgradeStatus | getUpgradeStatus | updateActivateApi,2,/admin/modules | /customer/update-activate
+GET /api/tasks/:id,GET,/api/tasks/:id,详情/单实体,api/providers.ts,checkCredential | checkCredentialHealth | diagnoseProvider | getTask | pollTask,2,/providers | /providers/:id
+GET /api/usage/v2/by-model,GET,/api/usage/v2/by-model,统计分析/聚合,api/usage.ts,getUsageByModel,2,/ | /dashboard
+GET /api/usage/v2/by-provider,GET,/api/usage/v2/by-provider,统计分析/聚合,api/usage.ts,getUsageByProvider,2,/ | /dashboard
+GET /api/usage/v2/providers/:id,GET,/api/usage/v2/providers/:id,统计分析/聚合,api/usage.ts,getProviderUsageSummary,2,/ | /dashboard
+GET /api/usage/v2/providers/:id/daily-models,GET,/api/usage/v2/providers/:id/daily-models,统计分析/聚合,api/usage.ts,getProviderDailyModels,2,/ | /dashboard
+GET /api/usage/v2/providers/:id/export,GET,/api/usage/v2/providers/:id/export,导出/下载,api/usage.ts,downloadProviderDetailExport,2,/ | /dashboard
+GET /api/usage/v2/providers/:id/models,GET,/api/usage/v2/providers/:id/models,统计分析/聚合,api/usage.ts,getProviderUsageModels,2,/ | /dashboard
+GET /api/usage/v2/providers/:id/trend,GET,/api/usage/v2/providers/:id/trend,统计分析/聚合,api/usage.ts,getProviderUsageTrend,2,/ | /dashboard
+GET /api/usage/v2/providers/export,GET,/api/usage/v2/providers/export,导出/下载,api/usage.ts,downloadProviderUsageExport,2,/ | /dashboard
+GET /api/usage/v2/summary,GET,/api/usage/v2/summary,统计分析/聚合,api/usage.ts | api/usageEnhanced.ts,getUsageEnhancedData | getUsageSummary,2,/admin/usage-enhanced | /tenant/usage
+GET /api/users,GET,/api/users,字典/筛选选项,api/admin.ts,getUsers,2,/admin/session-analytics/users/overview | /users
+GET /maintain-api/downloads/catalog,GET,/maintain-api/downloads/catalog,外部边缘(maintain-api),api/updateActivate.ts,updateActivateApi,2,/admin/modules | /customer/update-activate
+GET /maintain-api/modules/catalog,GET,/maintain-api/modules/catalog,外部边缘(maintain-api),api/updateActivate.ts,updateActivateApi,2,/admin/modules | /customer/update-activate
+GET /maintain-api/offline-activation/requests/:id,GET,/maintain-api/offline-activation/requests/:id,外部边缘(maintain-api),api/maintainLifecycle.ts,maintainLifecycleApi,2,/bootstrap | /customer/update-activate
+GET /maintain-api/offline-activation/requests/:id/response,GET,/maintain-api/offline-activation/requests/:id/response,外部边缘(maintain-api),api/maintainLifecycle.ts,maintainLifecycleApi,2,/bootstrap | /customer/update-activate
+GET /v1/sessions/:id/pending-response,GET,/v1/sessions/:id/pending-response,详情/单实体,api/pending-cache.ts,getPendingResponse,2,/chat | /routing-v2/auto-ops
+PATCH /api/keys/:id/disable,PATCH,/api/keys/:id/disable,查询型动作(RPC),api/keys.ts,disableKey,2,/keys | /users
+PATCH /api/keys/:id/enable,PATCH,/api/keys/:id/enable,查询型动作(RPC),api/keys.ts,enableKey,2,/keys | /users
+PATCH /api/models/:id,PATCH,/api/models/:id,写操作,api/models.ts,updateModel,2,/models | /providers/:id
+PATCH /api/providers/:id,PATCH,/api/providers/:id,写操作,api/providers.ts,updateProvider,2,/providers | /providers/:id
+PATCH /api/providers/:id/toggle,PATCH,/api/providers/:id/toggle,查询型动作(RPC),api/providers.ts,toggleProvider,2,/providers | /providers/:id
+PATCH /api/routing/policy,PATCH,/api/routing/policy,写操作,api/routing.ts,patchPolicy,2,/routing-policy | /routing-v2
+PATCH /api/routing/scoring-weights,PATCH,/api/routing/scoring-weights,写操作,api/system.ts,updateScoringWeights,2,/routing-policy | /routing-v2
+POST /api/admin/diagnostics/credential/force-recover,POST,/api/admin/diagnostics/credential/force-recover,查询型动作(RPC),components/EmergencyDiagnosticModal.vue(直连),,2,/ | /dashboard
+POST /api/admin/orgs/:id/model-policies,POST,/api/admin/orgs/:id/model-policies,写操作,api/subject-model-policy.ts,createSubjectModelPolicy,2,/orgs/:orgId | /users
+POST /api/admin/orgs/:id/model-policies/:id/undelete,POST,/api/admin/orgs/:id/model-policies/:id/undelete,写操作,api/subject-model-policy.ts,undeleteSubjectModelPolicy,2,/orgs/:orgId | /users
+POST /api/admin/prompt-injection/rules/:id/toggle,POST,/api/admin/prompt-injection/rules/:id/toggle,查询型动作(RPC),api/promptInjection.ts,toggleRule,2,/admin/modules | /admin/prompt-injection
+POST /api/admin/route-incidents/:id/:id,POST,/api/admin/route-incidents/:id/:id,写操作,api/routeIncidents.ts,dispatchAction,2,/ | /dashboard
+POST /api/admin/settings/:id/rollback,POST,/api/admin/settings/:id/rollback,查询型动作(RPC),api/settings.ts,rollbackSetting,2,/admin/settings | /admin/system-config
+POST /api/admin/users/:id/model-policies,POST,/api/admin/users/:id/model-policies,写操作,api/subject-model-policy.ts,createSubjectModelPolicy,2,/orgs/:orgId | /users
+POST /api/admin/users/:id/model-policies/:id/undelete,POST,/api/admin/users/:id/model-policies/:id/undelete,写操作,api/subject-model-policy.ts,undeleteSubjectModelPolicy,2,/orgs/:orgId | /users
+POST /api/credentials/sliding-window/batch,POST,/api/credentials/sliding-window/batch,写操作,api/credential-monitor.ts,getSlidingWindowBatch,2,/ | /dashboard
+POST /api/providers/:id/check,POST,/api/providers/:id/check,查询型动作(RPC),api/providers.ts,checkProvider,2,/providers | /providers/:id
+POST /api/providers/:id/credentials,POST,/api/providers/:id/credentials,写操作,api/providers.ts,addCredential,2,/providers | /providers/:id
+POST /api/providers/:id/credentials/:id/check,POST,/api/providers/:id/credentials/:id/check,查询型动作(RPC),api/providers.ts,checkCredential | checkCredentialHealth | startCredentialCheck,2,/providers | /providers/:id
+POST /api/providers/:id/credentials/:id/refresh-balance,POST,/api/providers/:id/credentials/:id/refresh-balance,查询型动作(RPC),api/providers.ts,refreshCredentialBalance,2,/providers | /providers/:id
+POST /api/providers/:id/diagnose,POST,/api/providers/:id/diagnose,查询型动作(RPC),api/providers.ts,diagnoseProvider | startDiagnose,2,/providers | /providers/:id
+POST /api/providers/:id/probe-history/trigger,POST,/api/providers/:id/probe-history/trigger,查询型动作(RPC),api/provider-probe.ts,triggerProviderProbe,2,/probe-health/detail | /providers/:id
+POST /api/system/memora-ping,POST,/api/system/memora-ping,写操作,api/memora.ts,pingMemora,2,/ | /dashboard
+POST /api/system/memora-sink,POST,/api/system/memora-sink,写操作,api/memora.ts,controlMemoraSink,2,/ | /dashboard
+POST /api/system/upgrade/check,POST,/api/system/upgrade/check,查询型动作(RPC),api/customer.ts | api/updateActivate.ts,checkForUpgrade | updateActivateApi,2,/admin/modules | /customer/update-activate
+POST /api/users,POST,/api/users,写操作,api/admin.ts,createUser,2,/tenants/:tenantId | /users
+POST /api/v1/approvals/:id/approve,POST,/api/v1/approvals/:id/approve,写操作,api/approval.ts,approveApproval,2,/admin/approvals | /admin/approvals/:id
+POST /api/v1/approvals/:id/reject,POST,/api/v1/approvals/:id/reject,写操作,api/approval.ts,rejectApproval,2,/admin/approvals | /admin/approvals/:id
+POST /maintain-api/consents,POST,/maintain-api/consents,外部边缘(maintain-api),api/maintainLifecycle.ts,maintainLifecycleApi,2,/bootstrap | /customer/update-activate
+POST /maintain-api/downloads/events,POST,/maintain-api/downloads/events,外部边缘(maintain-api),api/updateActivate.ts,updateActivateApi,2,/admin/modules | /customer/update-activate
+POST /maintain-api/downloads/ticket,POST,/maintain-api/downloads/ticket,外部边缘(maintain-api),api/updateActivate.ts,updateActivateApi,2,/admin/modules | /customer/update-activate
+POST /maintain-api/license/activate,POST,/maintain-api/license/activate,外部边缘(maintain-api),api/maintainLifecycle.ts,maintainLifecycleApi,2,/bootstrap | /customer/update-activate
+POST /maintain-api/offline-activation/requests,POST,/maintain-api/offline-activation/requests,外部边缘(maintain-api),api/maintainLifecycle.ts,maintainLifecycleApi,2,/bootstrap | /customer/update-activate
+POST /maintain-api/public/license/activate,POST,/maintain-api/public/license/activate,外部边缘(maintain-api),api/maintainLifecycle.ts,maintainLifecycleApi,2,/bootstrap | /customer/update-activate
+POST /maintain-api/upgrade/report,POST,/maintain-api/upgrade/report,外部边缘(maintain-api),api/updateActivate.ts,updateActivateApi,2,/admin/modules | /customer/update-activate
+POST /v1/sessions,POST,/v1/sessions,写操作,api/auth.ts,createGatewaySession,2,/chat | /routing-v2/auto-ops
+PUT /api/admin/prompt-injection/policy,PUT,/api/admin/prompt-injection/policy,写操作,api/promptInjection.ts,updatePolicy,2,/admin/modules | /admin/prompt-injection
+PUT /api/admin/prompt-injection/rules/:id,PUT,/api/admin/prompt-injection/rules/:id,写操作,api/promptInjection.ts,updateRule,2,/admin/modules | /admin/prompt-injection
+PUT /api/self-check/settings/update,PUT,/api/self-check/settings/update,写操作,api-selfcheck.ts,updateSelfCheckSettings,2,/ | /dashboard
+PUT /api/users/:id,PUT,/api/users/:id,写操作,api/admin.ts,updateUser,2,/tenants/:tenantId | /users
+DELETE /api/admin/error-playbook/entries/:id,DELETE,/api/admin/error-playbook/entries/:id,写操作,api/errorPlaybook.ts,deleteEntry,1,/admin/error-playbook/:id
+DELETE /api/admin/maas/model-rates/:id,DELETE,/api/admin/maas/model-rates/:id,写操作,api/maas.ts,deleteAdminMaasModelRate,1,/model-pricing
+DELETE /api/admin/orgs/:id,DELETE,/api/admin/orgs/:id,写操作,api/admin.ts,deleteOrg,1,/orgs/:orgId
+DELETE /api/admin/prompt-injection/canary-tokens/:id,DELETE,/api/admin/prompt-injection/canary-tokens/:id,写操作,api/promptInjection.ts,removeCanaryToken,1,/admin/prompt-injection
+DELETE /api/admin/prompt-injection/engines/:id,DELETE,/api/admin/prompt-injection/engines/:id,写操作,api/promptInjection.ts,removeEngine,1,/admin/prompt-injection
+DELETE /api/admin/prompt-injection/rules/:id,DELETE,/api/admin/prompt-injection/rules/:id,写操作,api/promptInjection.ts,deleteRule,1,/admin/prompt-injection
+DELETE /api/admin/routing/overrides/:id,DELETE,/api/admin/routing/overrides/:id,写操作,api/tuning.ts,deleteRoutingOverride,1,/routing/overrides
+DELETE /api/admin/teams/:id,DELETE,/api/admin/teams/:id,写操作,api-teams.ts,deleteTeam,1,/admin/teams
+DELETE /api/admin/tenants/:id/model-policies/:id,DELETE,/api/admin/tenants/:id/model-policies/:id,写操作,api/tenant-model-policy.ts,deleteTenantModelPolicy,1,/tenants/:tenantId
+DELETE /api/free-discovery/templates/:id,DELETE,/api/free-discovery/templates/:id,写操作,api/free-discovery.ts,deleteFreeDiscoveryTemplate,1,/free-discovery
+DELETE /api/models/name-mapping/:id,DELETE,/api/models/name-mapping/:id,写操作,api/models.ts,deleteModelNameMapping,1,/models
+DELETE /api/providers/:id/credentials/:id/models,DELETE,/api/providers/:id/credentials/:id/models,写操作,api/providers.ts,clearCredentialModels,1,/providers/:id
+DELETE /api/providers/:id/endpoints/:id,DELETE,/api/providers/:id/endpoints/:id,写操作,api/provider-endpoints.ts,deleteProviderEndpoint,1,/providers/:id
+DELETE /api/providers/:id/models,DELETE,/api/providers/:id/models,写操作,api/providers.ts,clearProviderModels,1,/providers/:id
+DELETE /api/providers/:id/settings/:id,DELETE,/api/providers/:id/settings/:id,写操作,api/provider-settings.ts,deleteProviderSetting,1,/providers/:id
+DELETE /api/proxy/nodes/:id,DELETE,/api/proxy/nodes/:id,写操作,api/proxy.ts,deleteProxyNode,1,/admin/proxy
+DELETE /api/proxy/subscriptions/:id,DELETE,/api/proxy/subscriptions/:id,写操作,api/proxy.ts,deleteProxySubscription,1,/admin/proxy
+DELETE /api/users/:id,DELETE,/api/users/:id,写操作,api/admin.ts,deleteUser,1,/users
+DELETE /v1/sessions/:id,DELETE,/v1/sessions/:id,写操作,api/auth.ts,deleteGatewaySession,1,/chat
+GET /api/admin/analytics/v2/:id/:id,GET,/api/admin/analytics/v2/:id/:id,统计分析/聚合,api/board.ts,fetchAnalyticsDetail,1,/admin/analytics/:dimension/:id
+GET /api/admin/annotations/first-turn-samples,GET,/api/admin/annotations/first-turn-samples,列表/分页,api/annotations.ts,getFirstTurnSamples,1,/routing-v2/auto-ops
+GET /api/admin/annotations/stats,GET,/api/admin/annotations/stats,统计分析/聚合,api/annotations.ts,getAnnotationStats,1,/routing-v2/auto-ops
+GET /api/admin/approvals,GET,/api/admin/approvals,列表/分页,api/approval.ts,getApprovalList,1,/admin/approvals
+GET /api/admin/approvals/stats,GET,/api/admin/approvals/stats,统计分析/聚合,api/approval.ts,getApprovalStats,1,/admin/approvals
+GET /api/admin/attachments,GET,/api/admin/attachments,列表/分页,api/tuning.ts,attachmentList,1,/admin/data-lifecycle
+GET /api/admin/attachments/policy,GET,/api/admin/attachments/policy,配置/设置读取,api/tuning.ts,attachmentPolicyGet,1,/admin/data-lifecycle
+GET /api/admin/attachments/stats,GET,/api/admin/attachments/stats,统计分析/聚合,api/tuning.ts,attachmentStats,1,/admin/data-lifecycle
+GET /api/admin/audit-logs,GET,/api/admin/audit-logs,列表/分页,api/admin.ts,getAuditLogs,1,/audit-logs
+GET /api/admin/auto-route/analytics/decision/:id,GET,/api/admin/auto-route/analytics/decision/:id,统计分析/聚合,api-autoroute.ts,getDecisionReplay,1,/routing-v2
+GET /api/admin/auto-route/analytics/flow,GET,/api/admin/auto-route/analytics/flow,统计分析/聚合,api-autoroute.ts,getAnalyticsFlow,1,/routing-v2
+GET /api/admin/auto-route/analytics/funnel,GET,/api/admin/auto-route/analytics/funnel,统计分析/聚合,api-autoroute.ts,getAnalyticsFunnel,1,/routing-v2
+GET /api/admin/auto-route/analytics/matrix,GET,/api/admin/auto-route/analytics/matrix,统计分析/聚合,api-autoroute.ts,getAnalyticsMatrix,1,/routing-v2
+GET /api/admin/auto-route/analytics/model-task-index,GET,/api/admin/auto-route/analytics/model-task-index,统计分析/聚合,api-autoroute.ts,getModelTaskIndex,1,/routing-v2
+GET /api/admin/auto-route/correlations,GET,/api/admin/auto-route/correlations,列表/分页,api/tuning.ts,getAutoRouteCorrelations,1,/correlations
+GET /api/admin/auto-route/cost/customer,GET,/api/admin/auto-route/cost/customer,统计分析/聚合,api-autoroute.ts,getCustomerCost,1,/routing-v2
+GET /api/admin/auto-route/cost/model,GET,/api/admin/auto-route/cost/model,统计分析/聚合,api-autoroute.ts,getModelCost,1,/routing-v2
+GET /api/admin/auto-route/index,GET,/api/admin/auto-route/index,列表/分页,api-autoroute.ts,getAutoRouteIndex,1,/routing-v2
+GET /api/admin/auto-route/quality-correlations,GET,/api/admin/auto-route/quality-correlations,列表/分页,api/tuning.ts,getQualityCorrelations,1,/quality-correlations
+GET /api/admin/auto-route/tuning/accuracy,GET,/api/admin/auto-route/tuning/accuracy,列表/分页,api/tuning.ts,getTuningAccuracy,1,/routing-v2/auto-ops
+GET /api/admin/auto-route/tuning/proposals,GET,/api/admin/auto-route/tuning/proposals,列表/分页,api/tuning.ts,getTuningProposals,1,/routing-v2/auto-ops
+GET /api/admin/billing/configs/:id,GET,/api/admin/billing/configs/:id,配置/设置读取,api/windowQuota.ts,getBillingConfig | updateWindowQuotasConfig,1,/admin/billing/window-quota/config
+GET /api/admin/billing/quotas/:id/window-trend,GET,/api/admin/billing/quotas/:id/window-trend,详情/单实体,api/windowQuota.ts,getWindowQuotaTrend,1,/admin/billing/window-quota
+GET /api/admin/capabilities,GET,/api/admin/capabilities,字典/筛选选项,api/requestReconciliation.ts,readDailyReconciliationDefault,1,/admin/reconciliation
+GET /api/admin/compression/sessions,GET,/api/admin/compression/sessions,列表/分页,api/compression.ts,getCompressionSessions,1,/admin/compression
+GET /api/admin/compression/stats,GET,/api/admin/compression/stats,统计分析/聚合,api/compression.ts,getCompressionStats,1,/admin/compression
+GET /api/admin/connection-registry,GET,/api/admin/connection-registry,列表/分页,api/connection-registry.ts,fetchConnectionRegistry,1,/admin/connection-registry
+GET /api/admin/connection-registry/:id,GET,/api/admin/connection-registry/:id,详情/单实体,api/connection-registry.ts,fetchConnectionByRequestId,1,/admin/connection-registry
+GET /api/admin/data-lifecycle/blobs/top,GET,/api/admin/data-lifecycle/blobs/top,列表/分页,api/tuning.ts,dataLifecycleBlobTop,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/data-init/catalog,GET,/api/admin/data-lifecycle/data-init/catalog,字典/筛选选项,api/dataInit.ts,dataInitCatalog,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/degradation/status,GET,/api/admin/data-lifecycle/degradation/status,列表/分页,views/data-lifecycle/DegradationRecovery.vue(直连),,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/degradation/tasks/:id,GET,/api/admin/data-lifecycle/degradation/tasks/:id,详情/单实体,views/data-lifecycle/DegradationRecovery.vue(直连),,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/jobs,GET,/api/admin/data-lifecycle/jobs,列表/分页,api/tuning.ts,dataLifecycleJobs | listLifecycleJobs,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/jobs/:id,GET,/api/admin/data-lifecycle/jobs/:id,详情/单实体,api/tuning.ts,dataLifecycleJob | getLifecycleJob,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/partitions,GET,/api/admin/data-lifecycle/partitions,列表/分页,views/data-lifecycle/HotPartitionManager.vue(直连),,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/stats,GET,/api/admin/data-lifecycle/stats,统计分析/聚合,api/tuning.ts,dataLifecycleStats,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/storage,GET,/api/admin/data-lifecycle/storage,配置/设置读取,api/tuning.ts,dataLifecycleStorage,1,/admin/data-lifecycle
+GET /api/admin/data-lifecycle/storage/tables,GET,/api/admin/data-lifecycle/storage/tables,配置/设置读取,api/tuning.ts,dataLifecycleTableSizes,1,/admin/data-lifecycle
+GET /api/admin/diagnostics/routing-blocked,GET,/api/admin/diagnostics/routing-blocked,列表/分页,api/provider-probe.ts,getRoutingBlockedDiagnostic,1,/providers/:id
+GET /api/admin/dispatch/queues,GET,/api/admin/dispatch/queues,列表/分页,api/dispatch.ts,fetchDispatchQueues,1,/dispatch/waterfall
+GET /api/admin/dispatch/waterfall,GET,/api/admin/dispatch/waterfall,列表/分页,api/dispatch.ts,fetchDispatchWaterfall,1,/dispatch/waterfall
+GET /api/admin/error-playbook/entries,GET,/api/admin/error-playbook/entries,列表/分页,api/errorPlaybook.ts,listEntries,1,/admin/error-playbook
+GET /api/admin/error-playbook/entries/:id,GET,/api/admin/error-playbook/entries/:id,详情/单实体,api/errorPlaybook.ts,getEntry,1,/admin/error-playbook/:id
+GET /api/admin/format-anomalies,GET,/api/admin/format-anomalies,统计分析/聚合,api/format-anomalies.ts,getFormatAnomalies,1,/format-anomalies
+GET /api/admin/format-anomalies/count,GET,/api/admin/format-anomalies/count,统计分析/聚合,api/format-anomalies.ts,getFormatAnomalyCounts,1,/format-anomalies
+GET /api/admin/format-anomaly-summary,GET,/api/admin/format-anomaly-summary,统计分析/聚合,api/format-anomalies.ts,getFormatAnomalySummary,1,/format-anomalies
+GET /api/admin/logs/archive/list,GET,/api/admin/logs/archive/list,列表/分页,api/tuning.ts,logArchiveList,1,/admin/data-lifecycle
+GET /api/admin/logs/body-cache-stats,GET,/api/admin/logs/body-cache-stats,列表/分页,api/logs.ts,getBodyCacheStats,1,/request-logs
+GET /api/admin/logs/files,GET,/api/admin/logs/files,列表/分页,api/tuning.ts,logFilesList,1,/admin/data-lifecycle
+GET /api/admin/logs/stats,GET,/api/admin/logs/stats,统计分析/聚合,api/tuning.ts,logStats,1,/admin/data-lifecycle
+GET /api/admin/maas/campaigns,GET,/api/admin/maas/campaigns,列表/分页,api/maas.ts,getAdminMaasCampaigns,1,/operations/marketing
+GET /api/admin/maas/coupons,GET,/api/admin/maas/coupons,字典/筛选选项,api/maas.ts,getAdminMaasCoupons,1,/operations/marketing
+GET /api/admin/maas/market-price-sync-status,GET,/api/admin/maas/market-price-sync-status,字典/筛选选项,api/maas.ts,getAdminMaasMarketPriceSyncStatus,1,/operations/market-prices
+GET /api/admin/maas/model-price-changes,GET,/api/admin/maas/model-price-changes,列表/分页,api/maas.ts,getAdminMaasModelPriceChanges,1,/model-pricing
+GET /api/admin/maas/model-price-history,GET,/api/admin/maas/model-price-history,列表/分页,api/maas.ts,getAdminMaasModelPriceHistory,1,/model-pricing
+GET /api/admin/maas/model-rates,GET,/api/admin/maas/model-rates,列表/分页,api/maas.ts,getAdminMaasModelRates,1,/model-pricing
+GET /api/admin/maas/plans,GET,/api/admin/maas/plans,字典/筛选选项,api/maas.ts,getAdminMaasPlans,1,/operations/marketing
+GET /api/admin/maas/tenants/:id/account,GET,/api/admin/maas/tenants/:id/account,详情/单实体,api/maas.ts,getAdminMaasAccount,1,/tenant/account
+GET /api/admin/maas/tenants/:id/orders,GET,/api/admin/maas/tenants/:id/orders,详情/单实体,api/maas.ts,getAdminMaasTenantOrders,1,/tenants/:tenantId
+GET /api/admin/maas/topup-packages,GET,/api/admin/maas/topup-packages,列表/分页,api/maas.ts,getAdminMaasTopupPackages,1,/operations/marketing
+GET /api/admin/maas/v2/tenants/:id/usage/detail,GET,/api/admin/maas/v2/tenants/:id/usage/detail,统计分析/聚合,api/maas.ts,getAdminMaasConsumptionDetail,1,/tenants/:tenantId
+GET /api/admin/maas/v2/tenants/:id/usage/summary,GET,/api/admin/maas/v2/tenants/:id/usage/summary,统计分析/聚合,api/maas.ts,getAdminMaasUsageSummary,1,/tenant/usage
+GET /api/admin/market/compare,GET,/api/admin/market/compare,字典/筛选选项,api/market.ts,getAdminMarketCompare,1,/model-pricing
+GET /api/admin/market/model-platforms,GET,/api/admin/market/model-platforms,字典/筛选选项,api/market.ts,getAdminMarketModelPlatforms,1,/model-pricing
+GET /api/admin/market/pricing-batches,GET,/api/admin/market/pricing-batches,字典/筛选选项,api/market.ts,getAdminMarketPricingBatches,1,/model-pricing
+GET /api/admin/model-credibility/detail,GET,/api/admin/model-credibility/detail,统计分析/聚合,api/model-credibility.ts,getModelCredibilityDetail,1,/model-credibility
+GET /api/admin/model-credibility/history,GET,/api/admin/model-credibility/history,统计分析/聚合,api/model-credibility.ts,getModelCredibilityHistory,1,/model-credibility
+GET /api/admin/model-integrity/events,GET,/api/admin/model-integrity/events,统计分析/聚合,api/integrity.ts,getModelIntegrityEvents,1,/model-integrity
+GET /api/admin/model-integrity/fingerprint-drift,GET,/api/admin/model-integrity/fingerprint-drift,统计分析/聚合,api/integrity.ts,getModelIntegrityFingerprintDrift,1,/model-integrity
+GET /api/admin/model-integrity/summary,GET,/api/admin/model-integrity/summary,统计分析/聚合,api/integrity.ts,getModelIntegritySummary,1,/model-integrity
+GET /api/admin/model-iq/history,GET,/api/admin/model-iq/history,统计分析/聚合,api/model-iq.ts,getModelIQHistory,1,/providers/:id
+GET /api/admin/modules,GET,/api/admin/modules,字典/筛选选项,api/modules.ts | api/ops.ts,getModuleEnabled | getProductModules | listModules,1,/admin/modules
+GET /api/admin/modules/:id,GET,/api/admin/modules/:id,详情/单实体,api/modules.ts,getModule,1,/admin/modules
+GET /api/admin/modules/:id/config,GET,/api/admin/modules/:id/config,配置/设置读取,api/modules.ts,getModuleConfig,1,/admin/modules
+GET /api/admin/node-health/:id/timeline,GET,/api/admin/node-health/:id/timeline,详情/单实体,api/node-health.ts,fetchNodeRecoveryTimeline,1,/admin/connection-registry/:credentialId/recovery
+GET /api/admin/ops/overview,GET,/api/admin/ops/overview,统计分析/聚合,api/opsOverview.ts,getOpsOverview,1,/admin/ops-overview
+GET /api/admin/orgs/:id,GET,/api/admin/orgs/:id,详情/单实体,api/admin.ts,getOrg,1,/orgs/:orgId
+GET /api/admin/orgs/:id/users/quotas,GET,/api/admin/orgs/:id/users/quotas,详情/单实体,api/windowQuota.ts,getUserQuotasByOrg,1,/orgs/:orgId/users
+GET /api/admin/output-compliance/records,GET,/api/admin/output-compliance/records,列表/分页,views/OutputComplianceView.vue(直连),,1,/admin/output-compliance
+GET /api/admin/output-compliance/stats,GET,/api/admin/output-compliance/stats,统计分析/聚合,views/OutputComplianceView.vue(直连),,1,/admin/output-compliance
+GET /api/admin/pi-analysis/queue,GET,/api/admin/pi-analysis/queue,列表/分页,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+GET /api/admin/pi-analysis/queue/:id,GET,/api/admin/pi-analysis/queue/:id,详情/单实体,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+GET /api/admin/pi-analysis/queue/:id/evidence,GET,/api/admin/pi-analysis/queue/:id/evidence,详情/单实体,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+GET /api/admin/pi-analysis/results,GET,/api/admin/pi-analysis/results,列表/分页,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+GET /api/admin/pi-analysis/results/:id,GET,/api/admin/pi-analysis/results/:id,详情/单实体,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+GET /api/admin/pi-analysis/stats,GET,/api/admin/pi-analysis/stats,统计分析/聚合,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+GET /api/admin/plugin-config,GET,/api/admin/plugin-config,列表/分页,api/modules/plugin-config.ts,pluginConfigAPI,1,/admin/plugin-settings
+GET /api/admin/plugin-providers,GET,/api/admin/plugin-providers,列表/分页,api/modules/plugin-config.ts,pluginConfigAPI,1,/admin/plugin-settings
+GET /api/admin/probe/dashboard,GET,/api/admin/probe/dashboard,统计分析/聚合,views/probe/ProbeHealthPanel.vue(直连),,1,/routing-v2/credentials
+GET /api/admin/probe/lane/requests,GET,/api/admin/probe/lane/requests,列表/分页,api/probe-lane.ts,getProbeLaneRequests,1,/probe-health/detail
+GET /api/admin/probe/model/:id/nodes,GET,/api/admin/probe/model/:id/nodes,详情/单实体,views/ProbeHealthDetailView.vue(直连),,1,/probe-health/detail
+GET /api/admin/probe/model/:id/state-summary,GET,/api/admin/probe/model/:id/state-summary,详情/单实体,views/ProbeHealthDetailView.vue(直连),,1,/probe-health/detail
+GET /api/admin/probe/queue-snapshot,GET,/api/admin/probe/queue-snapshot,列表/分页,views/probe/ProbeHealthPanel.vue(直连),,1,/routing-v2/credentials
+GET /api/admin/prompt-injection/canary-tokens,GET,/api/admin/prompt-injection/canary-tokens,字典/筛选选项,api/promptInjection.ts,listCanaryTokens,1,/admin/prompt-injection
+GET /api/admin/prompt-injection/detections,GET,/api/admin/prompt-injection/detections,字典/筛选选项,api/promptInjection.ts,listDetections,1,/admin/prompt-injection
+GET /api/admin/prompt-injection/engines,GET,/api/admin/prompt-injection/engines,字典/筛选选项,api/promptInjection.ts,listEngines,1,/admin/prompt-injection
+GET /api/admin/prompt-injection/engines/:id,GET,/api/admin/prompt-injection/engines/:id,详情/单实体,api/promptInjection.ts,getEngine,1,/admin/prompt-injection
+GET /api/admin/prompt-injection/rules/:id,GET,/api/admin/prompt-injection/rules/:id,详情/单实体,api/promptInjection.ts,getRule,1,/admin/prompt-injection
+GET /api/admin/prompt-injection/severity-matrix,GET,/api/admin/prompt-injection/severity-matrix,字典/筛选选项,api/promptInjection.ts,getSeverityMatrix,1,/admin/prompt-injection
+GET /api/admin/prompt-injection/stats,GET,/api/admin/prompt-injection/stats,统计分析/聚合,api/promptInjection.ts,listStats,1,/admin/prompt-injection
+GET /api/admin/releases/check-status,GET,/api/admin/releases/check-status,列表/分页,api/selfUpdate.ts,getCheckStatus | runCheck,1,/customer/update-activate
+GET /api/admin/releases/install-status,GET,/api/admin/releases/install-status,列表/分页,api/selfUpdate.ts,getInstallStatus,1,/customer/update-activate
+GET /api/admin/releases/notifications,GET,/api/admin/releases/notifications,列表/分页,api/selfUpdate.ts,getNotifications,1,/customer/update-activate
+GET /api/admin/report-rollup/v2/daily,GET,/api/admin/report-rollup/v2/daily,统计分析/聚合,api/reportrollup.ts,getReportDailyPage,1,/admin/reconciliation
+GET /api/admin/report-rollup/v2/dimensions,GET,/api/admin/report-rollup/v2/dimensions,统计分析/聚合,api/reportrollup.ts,getReportDimensions,1,/admin/reconciliation
+GET /api/admin/report-rollup/v2/export,GET,/api/admin/report-rollup/v2/export,导出/下载,api/reportrollup.ts,downloadReportExport,1,/admin/reconciliation
+GET /api/admin/request-anomalies,GET,/api/admin/request-anomalies,统计分析/聚合,api/request-anomalies.ts,getRequestAnomalies,1,/format-anomalies
+GET /api/admin/request-anomalies/count,GET,/api/admin/request-anomalies/count,统计分析/聚合,api/request-anomalies.ts,getRequestAnomalyCounts,1,/format-anomalies
+GET /api/admin/request-cost-analysis,GET,/api/admin/request-cost-analysis,统计分析/聚合,api/admin.ts,getRequestCostAnalysis,1,/admin/request-cost-analysis
+GET /api/admin/requests/:id/actions,GET,/api/admin/requests/:id/actions,详情/单实体,api/requestActions.ts,getRequestActions,1,/admin/request-actions/:id
+GET /api/admin/routing/overrides,GET,/api/admin/routing/overrides,列表/分页,api/tuning.ts,getRoutingOverrides,1,/routing/overrides
+GET /api/admin/routing/overrides/audit,GET,/api/admin/routing/overrides/audit,列表/分页,api/tuning.ts,getRoutingAudit,1,/routing/overrides/audit
+GET /api/admin/sales/dashboard,GET,/api/admin/sales/dashboard,统计分析/聚合,api/sales.ts,getSalesDashboard,1,/operations/sales
+GET /api/admin/sales/demand,GET,/api/admin/sales/demand,列表/分页,api/sales.ts,listDemandCards,1,/operations/sales
+GET /api/admin/sales/quotes,GET,/api/admin/sales/quotes,列表/分页,api/sales.ts,listQuotes,1,/operations/sales
+GET /api/admin/sales/quotes/:id/approvals,GET,/api/admin/sales/quotes/:id/approvals,详情/单实体,api/sales.ts,listQuoteApprovals,1,/operations/sales
+GET /api/admin/sales/quotes/:id/shares,GET,/api/admin/sales/quotes/:id/shares,详情/单实体,api/sales.ts,listQuoteShares,1,/operations/sales
+GET /api/admin/sales/quotes/:id/versions,GET,/api/admin/sales/quotes/:id/versions,详情/单实体,api/sales.ts,listQuoteVersions,1,/operations/sales
+GET /api/admin/sales/sellable,GET,/api/admin/sales/sellable,列表/分页,api/sales.ts,getSalesSellable,1,/operations/sales
+GET /api/admin/sales/supply,GET,/api/admin/sales/supply,列表/分页,api/sales.ts,listSupplyAnnotations,1,/operations/sales
+GET /api/admin/sanitize-rules,GET,/api/admin/sanitize-rules,配置/设置读取,api/sanitize-rules.ts,getSanitizeRules,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/blocked-reviews,GET,/api/admin/sanitize-rules/blocked-reviews,配置/设置读取,api/sanitize-rules.ts,listBlockedReviews,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/blocked-reviews/insights,GET,/api/admin/sanitize-rules/blocked-reviews/insights,配置/设置读取,api/sanitize-rules.ts,listBlockReviewInsights,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/events,GET,/api/admin/sanitize-rules/events,配置/设置读取,api/sanitize-rules.ts,listSanitizeRuleEvents,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/hardblock,GET,/api/admin/sanitize-rules/hardblock,配置/设置读取,api/sanitize-rules.ts,getHardBlockRules,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/instances,GET,/api/admin/sanitize-rules/instances,配置/设置读取,api/sanitize-rules.ts,listSanitizeRuleInstances,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/output-check,GET,/api/admin/sanitize-rules/output-check,配置/设置读取,api/sanitize-rules.ts,getOutputCheckSwitch,1,/admin/sanitize-rules
+GET /api/admin/sanitize-rules/versions,GET,/api/admin/sanitize-rules/versions,配置/设置读取,api/sanitize-rules.ts,listSanitizeRuleVersions,1,/admin/sanitize-rules
+GET /api/admin/session-analytics/v2/agent-ranking,GET,/api/admin/session-analytics/v2/agent-ranking,统计分析/聚合,api/sessionAnalytics.ts,getAgentRanking,1,/admin/session-analytics/agent-ranking
+GET /api/admin/session-analytics/v2/clients,GET,/api/admin/session-analytics/v2/clients,统计分析/聚合,api/admin.ts | api/sessionAnalyticsFilterOptions.ts,getClientAnalyticsList | listSessionAnalyticsFilterOptions,1,/admin/session-analytics/filter-options
+GET /api/admin/session-analytics/v2/clients/:id,GET,/api/admin/session-analytics/v2/clients/:id,统计分析/聚合,api/admin.ts,getClientAnalyticsDetail,1,/admin/session-analytics/clients/:id
+GET /api/admin/session-analytics/v2/provider-ranking,GET,/api/admin/session-analytics/v2/provider-ranking,统计分析/聚合,api/sessionAnalytics.ts,getProviderRanking,1,/admin/session-analytics/users/overview
+GET /api/admin/session-analytics/v2/task-ranking,GET,/api/admin/session-analytics/v2/task-ranking,统计分析/聚合,api/sessionAnalytics.ts,getTaskRanking,1,/admin/session-analytics/users/overview
+GET /api/admin/session-analytics/v2/tasks,GET,/api/admin/session-analytics/v2/tasks,统计分析/聚合,api/admin.ts | api/sessionAnalyticsFilterOptions.ts,getTaskAnalyticsList | listSessionAnalyticsFilterOptions,1,/admin/session-analytics/filter-options
+GET /api/admin/session-analytics/v2/tasks/:id,GET,/api/admin/session-analytics/v2/tasks/:id,统计分析/聚合,api/admin.ts,getTaskAnalyticsDetail,1,/admin/session-analytics/tasks/:id
+GET /api/admin/session-analytics/v2/user-ranking/:id,GET,/api/admin/session-analytics/v2/user-ranking/:id,统计分析/聚合,api/sessionAnalytics.ts,getUserDetail,1,/admin/session-analytics/user-ranking/:owner
+GET /api/admin/session-analytics/v2/user-ranking/:id/api-keys,GET,/api/admin/session-analytics/v2/user-ranking/:id/api-keys,统计分析/聚合,api/sessionAnalytics.ts,getUserAPIKeyUsage,1,/admin/session-analytics/user-ranking/:owner
+GET /api/admin/session-analytics/v2/user-ranking/:id/models,GET,/api/admin/session-analytics/v2/user-ranking/:id/models,统计分析/聚合,api/sessionAnalytics.ts,getUserModelUsage,1,/admin/session-analytics/user-ranking/:owner
+GET /api/admin/session-analytics/v2/user-ranking/:id/projects,GET,/api/admin/session-analytics/v2/user-ranking/:id/projects,统计分析/聚合,api/sessionAnalytics.ts,getUserProjects,1,/admin/session-analytics/user-ranking/:owner
+GET /api/admin/session-analytics/v2/user-ranking/:id/projects/:id/tasks,GET,/api/admin/session-analytics/v2/user-ranking/:id/projects/:id/tasks,统计分析/聚合,api/sessionAnalytics.ts,getProjectTasks,1,/admin/session-analytics/user-ranking/:owner
+GET /api/admin/session-analytics/v2/users,GET,/api/admin/session-analytics/v2/users,统计分析/聚合,api/admin.ts,getUserProfileList,1,/admin/session-analytics/users
+GET /api/admin/session-analytics/v2/users/:id,GET,/api/admin/session-analytics/v2/users/:id,统计分析/聚合,api/admin.ts,getUserProfile,1,/admin/session-analytics/users/:owner
+GET /api/admin/session-analytics/v2/users/:id/projects,GET,/api/admin/session-analytics/v2/users/:id/projects,统计分析/聚合,api/admin.ts,getUserProjects,1,/admin/session-analytics/users/:owner
+GET /api/admin/sessions/detail,GET,/api/admin/sessions/detail,详情/单实体,api/sessions_v2.ts,getSessionDetailV2,1,/admin/sessions/:id
+GET /api/admin/system-config-unified,GET,/api/admin/system-config-unified,配置/设置读取,views/SystemConfigView.vue(直连),,1,/admin/system-config
+GET /api/admin/task-profile,GET,/api/admin/task-profile,列表/分页,api/taskProfile.ts,getTaskProfile,1,/routing-v2/auto-ops
+GET /api/admin/task-profile/corrections/export,GET,/api/admin/task-profile/corrections/export,导出/下载,api/taskProfile.ts,exportCorrections,1,/routing-v2/auto-ops
+GET /api/admin/task-profile/corrections/stats,GET,/api/admin/task-profile/corrections/stats,统计分析/聚合,api/taskProfile.ts,getTaskTypeCorrectionStats,1,/routing-v2/auto-ops
+GET /api/admin/teams,GET,/api/admin/teams,字典/筛选选项,api-teams.ts,listTeams,1,/admin/teams
+GET /api/admin/teams/:id,GET,/api/admin/teams/:id,详情/单实体,api-teams.ts,getTeam,1,/admin/teams/:id
+GET /api/admin/teams/budget,GET,/api/admin/teams/budget,字典/筛选选项,api-teams.ts,getTeamBudget,1,/admin/teams/:id
+GET /api/admin/teams/budget/stats,GET,/api/admin/teams/budget/stats,统计分析/聚合,api-teams.ts,getTeamBudgetStats,1,/admin/teams/:id
+GET /api/admin/tenant-approval-config/default/approval-config,GET,/api/admin/tenant-approval-config/default/approval-config,列表/分页,api/approval.ts,getApprovalConfig,1,/admin/approval-config
+GET /api/admin/tenants/:id/keys,GET,/api/admin/tenants/:id/keys,详情/单实体,api/admin.ts,getTenantKeys,1,/tenants/:tenantId
+GET /api/admin/tenants/:id/model-policies,GET,/api/admin/tenants/:id/model-policies,详情/单实体,api/tenant-model-policy.ts,listTenantModelPolicies,1,/tenants/:tenantId
+GET /api/admin/tenants/:id/model-policies/audit,GET,/api/admin/tenants/:id/model-policies/audit,详情/单实体,api/tenant-model-policy.ts,listTenantModelPoliciesAudit,1,/tenants/:tenantId
+GET /api/admin/tenants/:id/users,GET,/api/admin/tenants/:id/users,详情/单实体,api/admin.ts,getTenantUsers,1,/tenants/:tenantId
+GET /api/admin/tenants/:id/wallet,GET,/api/admin/tenants/:id/wallet,详情/单实体,api/admin.ts,getTenantWallet,1,/tenants/:tenantId
+GET /api/admin/tenants/v2/:id/stats,GET,/api/admin/tenants/v2/:id/stats,统计分析/聚合,api/admin.ts,getTenantStats,1,/tenants/:tenantId
+GET /api/admin/tiers,GET,/api/admin/tiers,字典/筛选选项,api/ops.ts,getSubscriptionTiers,1,/admin/subscription-tiers
+GET /api/admin/turns/sessions,GET,/api/admin/turns/sessions,列表/分页,api/turns.ts,listTurnsSessions,1,/admin/turns
+GET /api/admin/usage/v2/top-rankings,GET,/api/admin/usage/v2/top-rankings,统计分析/聚合,api/usage.ts,getTopRankings,1,/admin/usage-trends
+GET /api/admin/users/v2/:id/stats,GET,/api/admin/users/v2/:id/stats,统计分析/聚合,api/admin.ts,getUserStats,1,/users
+GET /api/admin/users/v2/usage-summary,GET,/api/admin/users/v2/usage-summary,字典/筛选选项,api/admin.ts,getUserUsageSummary,1,/users
+GET /api/admin/vibecoding/projects,GET,/api/admin/vibecoding/projects,列表/分页,api/ops.ts,getVibeCodingProjects,1,/ops/vibecoding
+GET /api/admin/vibecoding/reviews,GET,/api/admin/vibecoding/reviews,列表/分页,api/ops.ts,getCodeReviews,1,/ops/vibecoding
+GET /api/admin/vibecoding/sessions,GET,/api/admin/vibecoding/sessions,列表/分页,api/ops.ts,getVibeCodingSessions,1,/ops/vibecoding
+GET /api/agents,GET,/api/agents,字典/筛选选项,api/agents.ts,getAgents,1,/admin/agents
+GET /api/agents/:id,GET,/api/agents/:id,详情/单实体,api/agents.ts,getAgent,1,/admin/agents
+GET /api/agents/:id/neighbors,GET,/api/agents/:id/neighbors,详情/单实体,api/agents.ts,getAgentNeighbors,1,/admin/agents
+GET /api/agents/stats,GET,/api/agents/stats,统计分析/聚合,api/agents.ts,getAgentStats,1,/admin/agents
+GET /api/client-configs/featured,GET,/api/client-configs/featured,字典/筛选选项,api/routing.ts,getClientConfigFeatured,1,/examples
+GET /api/config/default-limits,GET,/api/config/default-limits,配置/设置读取,api/tenants.ts,getDefaultLimits,1,/keys
+GET /api/credentials/heatmap,GET,/api/credentials/heatmap,统计分析/聚合,api/credential-monitor.ts,getCredentialHeatmap,1,/routing-v2/credentials
+GET /api/credentials/routing-log,GET,/api/credentials/routing-log,统计分析/聚合,api/credential-monitor.ts,getCredentialRoutingLog,1,/routing-v2/credentials
+GET /api/errors/trend,GET,/api/errors/trend,统计分析/聚合,api/errors-trend.ts,getErrorsTrend,1,/routing-v2/credentials
+GET /api/free-discovery/tasks,GET,/api/free-discovery/tasks,列表/分页,api/free-discovery.ts,listFreeDiscoveryTasks,1,/free-discovery
+GET /api/free-discovery/tasks/:id/results,GET,/api/free-discovery/tasks/:id/results,详情/单实体,api/free-discovery.ts,listFreeDiscoveryTaskResults,1,/free-discovery
+GET /api/free-discovery/templates,GET,/api/free-discovery/templates,列表/分页,api/free-discovery.ts,listFreeDiscoveryTemplates,1,/free-discovery
+GET /api/free-discovery/templates/presets,GET,/api/free-discovery/templates/presets,列表/分页,api/free-discovery.ts,getFreeDiscoveryPresets,1,/free-discovery
+GET /api/free-pool/keys,GET,/api/free-pool/keys,字典/筛选选项,api/free-pool.ts,getFreePoolKeys,1,/free-pool
+GET /api/free-pool/methods,GET,/api/free-pool/methods,列表/分页,api/free-pool.ts,getFreePoolMethods,1,/free-pool
+GET /api/free-pool/signup-hub,GET,/api/free-pool/signup-hub,列表/分页,api/free-pool.ts,getFreePoolSignupHub,1,/free-pool
+GET /api/free-pool/status,GET,/api/free-pool/status,列表/分页,api/free-pool.ts,getFreePoolStatus,1,/free-pool
+GET /api/free-pool/stream,GET,/api/free-pool/stream,实时/流式,api/free-pool.ts,openFreePoolStream,1,/free-pool
+GET /api/key-applications,GET,/api/key-applications,列表/分页,api/key-applications.ts,listKeyApplications,1,/key-applications
+GET /api/keys/lookup,GET,/api/keys/lookup,详情/单实体,api/keys.ts,getKeyConflict,1,/keys
+GET /api/logs/:id/attachments,GET,/api/logs/:id/attachments,详情/单实体,api/logs.ts,getRequestAttachments,1,/request-detail/:requestId
+GET /api/maas/account,GET,/api/maas/account,列表/分页,api/maas.ts,getMaasAccount,1,/tenant/account
+GET /api/maas/bills,GET,/api/maas/bills,列表/分页,api/maas.ts,getMaasBills,1,/tenant/bills
+GET /api/maas/bills/export,GET,/api/maas/bills/export,导出/下载,api/maas.ts,exportMaasBillsCSV,1,/tenant/bills
+GET /api/maas/coupons/redemptions,GET,/api/maas/coupons/redemptions,字典/筛选选项,api/maas.ts,getMaasCouponRedemptions,1,/tenant/bills
+GET /api/maas/ledger,GET,/api/maas/ledger,列表/分页,api/maas.ts,getMaasLedger,1,/tenant/usage
+GET /api/maas/models,GET,/api/maas/models,字典/筛选选项,api/maas.ts,getMaasModels,1,/tenant/models
+GET /api/maas/orders/:id,GET,/api/maas/orders/:id,详情/单实体,api/maas.ts,getMaasOrder,1,/tenant/orders/:id
+GET /api/maas/plans,GET,/api/maas/plans,字典/筛选选项,api/maas.ts,getMaasPlans,1,/tenant/pricing
+GET /api/maas/settings,GET,/api/maas/settings,配置/设置读取,api/maas.ts,getMaasSettings,1,/tenant/pricing
+GET /api/maas/topup-packages,GET,/api/maas/topup-packages,列表/分页,api/maas.ts,getMaasTopupPackages,1,/tenant/pricing
+GET /api/models/:id,GET,/api/models/:id,详情/单实体,api/models.ts,getModel,1,/models
+GET /api/models/discover/status,GET,/api/models/discover/status,字典/筛选选项,api/models.ts,getModelDiscoveryStatus,1,/models
+GET /api/models/families,GET,/api/models/families,字典/筛选选项,api/models.ts,listModelFamilies,1,/models
+GET /api/models/name-mapping,GET,/api/models/name-mapping,字典/筛选选项,api/models.ts,listModelNameMappings,1,/models
+GET /api/my/profile,GET,/api/my/profile,配置/设置读取,api/admin.ts,getMyProfile,1,/users
+GET /api/pricing/export,GET,/api/pricing/export,导出/下载,views/PricingManagementView.vue(直连),,1,/pricing
+GET /api/pricing/summary,GET,/api/pricing/summary,统计分析/聚合,views/PricingManagementView.vue(直连),,1,/pricing
+GET /api/pricing/tree,GET,/api/pricing/tree,字典/筛选选项,views/PricingManagementView.vue(直连),,1,/pricing
+GET /api/providers/:id,GET,/api/providers/:id,详情/单实体,api/providers.ts,getProviderDetail,1,/providers/:id
+GET /api/providers/:id/credentials/:id/models,GET,/api/providers/:id/credentials/:id/models,详情/单实体,api/providers.ts,getCredentialModels,1,/providers/:id
+GET /api/providers/:id/diagnose,GET,/api/providers/:id/diagnose,详情/单实体,api/providers.ts,getDiagnoseResult,1,/providers/:id
+GET /api/providers/:id/endpoints,GET,/api/providers/:id/endpoints,详情/单实体,api/provider-endpoints.ts,getProviderEndpoints,1,/providers/:id
+GET /api/providers/:id/logs,GET,/api/providers/:id/logs,详情/单实体,api/providers.ts,getProviderLogs,1,/providers/:id
+GET /api/providers/:id/models,GET,/api/providers/:id/models,详情/单实体,api/providers.ts,getProviderModels,1,/providers/:id
+GET /api/providers/:id/models/:id/suggestions,GET,/api/providers/:id/models/:id/suggestions,详情/单实体,api/providers.ts,getModelOfferSuggestions,1,/providers/:id
+GET /api/providers/:id/probe-history,GET,/api/providers/:id/probe-history,详情/单实体,api/provider-probe.ts,getProviderProbeHistory,1,/providers/:id
+GET /api/providers/:id/probe-history/recent-failures,GET,/api/providers/:id/probe-history/recent-failures,详情/单实体,api/provider-probe.ts,getProviderRecentProbeFailures,1,/providers/:id
+GET /api/providers/:id/probe-states,GET,/api/providers/:id/probe-states,详情/单实体,api/provider-probe.ts,getProviderProbeStates,1,/providers/:id
+GET /api/providers/:id/refresh-models,GET,/api/providers/:id/refresh-models,详情/单实体,api/providers.ts,getProviderRefreshStatus,1,/providers/:id
+GET /api/providers/:id/routable-summary,GET,/api/providers/:id/routable-summary,详情/单实体,api/provider-probe.ts,getRoutableSummary,1,/providers/:id
+GET /api/providers/:id/settings,GET,/api/providers/:id/settings,配置/设置读取,api/provider-settings.ts,getProviderSettings,1,/providers/:id
+GET /api/proxy/nodes,GET,/api/proxy/nodes,字典/筛选选项,api/proxy.ts,getProxyNodes,1,/admin/proxy
+GET /api/proxy/policy,GET,/api/proxy/policy,配置/设置读取,api/proxy.ts,getProxyPolicy,1,/admin/proxy
+GET /api/proxy/regions,GET,/api/proxy/regions,字典/筛选选项,api/proxy.ts,getProxyRegions,1,/admin/proxy
+GET /api/proxy/status,GET,/api/proxy/status,字典/筛选选项,api/proxy.ts,getProxyStatus,1,/admin/proxy
+GET /api/proxy/subscriptions,GET,/api/proxy/subscriptions,字典/筛选选项,api/proxy.ts,getProxySubscriptions,1,/admin/proxy
+GET /api/public/quote/:id,GET,/api/public/quote/:id,详情/单实体,api/publicQuote.ts,fetchPublicQuote,1,/public/quote/:token
+GET /api/quality/providers/:id,GET,/api/quality/providers/:id,统计分析/聚合,api/quality.ts,getProviderQualityDetail,1,/providers/:id
+GET /api/quality/summary,GET,/api/quality/summary,统计分析/聚合,api/quality.ts,getQualitySummary,1,/providers
+GET /api/routing/model-tree,GET,/api/routing/model-tree,列表/分页,api/routing.ts,getRoutingModelTree,1,/routing-overview
+GET /api/sessions/my,GET,/api/sessions/my,列表/分页,api/admin.ts,getMySessions,1,/my/sessions
+GET /api/system/background-tasks,GET,/api/system/background-tasks,全局引导/会话,api/system.ts,getBackgroundTasksStatus,1,/providers
+GET /api/tags,GET,/api/tags,字典/筛选选项,api/models.ts,listTags,1,/models
+GET /api/usage/my,GET,/api/usage/my,统计分析/聚合,api/admin.ts,getMyUsage,1,/my/usage
+GET /api/usage/tenants,GET,/api/usage/tenants,统计分析/聚合,api/tenants.ts,getTenants,1,/admin/usage-trends
+GET /api/usage/v2/keys/:id,GET,/api/usage/v2/keys/:id,统计分析/聚合,api/usage.ts,getKeyUsage,1,/keys/:id
+GET /api/usage/v2/keys/:id/models,GET,/api/usage/v2/keys/:id/models,统计分析/聚合,api/usage.ts,getKeyUsageByModel,1,/keys/:id
+GET /api/usage/v2/keys/:id/trend,GET,/api/usage/v2/keys/:id/trend,统计分析/聚合,api/usage.ts,getKeyUsageTrend,1,/keys/:id
+GET /api/v1/approvals/:id,GET,/api/v1/approvals/:id,详情/单实体,api/approval.ts,getApprovalDetail,1,/admin/approvals/:id
+GET /api/vendors/credentials/:id/error-detail,GET,/api/vendors/credentials/:id/error-detail,详情/单实体,api/vendor-credential-error.ts,getVendorCredentialErrorDetail,1,/providers/:id
+GET /maintain-api/admin/module-entitlements,GET,/maintain-api/admin/module-entitlements,外部边缘(maintain-api),api/moduleEntitlements.ts,moduleEntitlementApi,1,/admin/modules
+GET /maintain-api/admin/module-entitlements/mine,GET,/maintain-api/admin/module-entitlements/mine,外部边缘(maintain-api),api/moduleEntitlements.ts,moduleEntitlementApi,1,/admin/modules
+GET /v1/models,GET,/v1/models,字典/筛选选项,views/ExamplesView.vue(直连),,1,/examples
+HEAD /api/admin/report-rollup/v2/export,HEAD,/api/admin/report-rollup/v2/export,导出/下载,api/reportrollup.ts,downloadReportExport,1,/admin/reconciliation
+PATCH /api/admin/maas/campaigns/:id/status,PATCH,/api/admin/maas/campaigns/:id/status,写操作,api/maas.ts,patchAdminMaasCampaignStatus,1,/operations/marketing
+PATCH /api/admin/maas/coupons/:id,PATCH,/api/admin/maas/coupons/:id,写操作,api/maas.ts,patchAdminMaasCoupon,1,/operations/marketing
+PATCH /api/admin/maas/model-rates/:id,PATCH,/api/admin/maas/model-rates/:id,写操作,api/maas.ts,resetAdminMaasModelRateFields,1,/model-pricing
+PATCH /api/admin/maas/plans/:id,PATCH,/api/admin/maas/plans/:id,写操作,api/maas.ts,patchAdminMaasPlan,1,/operations/marketing
+PATCH /api/admin/maas/topup-packages/:id,PATCH,/api/admin/maas/topup-packages/:id,写操作,api/maas.ts,patchAdminMaasTopup,1,/operations/marketing
+PATCH /api/admin/orgs/:id,PATCH,/api/admin/orgs/:id,写操作,api/admin.ts,updateOrg,1,/orgs/:orgId
+PATCH /api/admin/orgs/:id/wallet,PATCH,/api/admin/orgs/:id/wallet,写操作,api/admin.ts,updateOrgWallet,1,/orgs/:orgId
+PATCH /api/admin/routing/overrides/:id/extend,PATCH,/api/admin/routing/overrides/:id/extend,写操作,api/tuning.ts,extendRoutingOverride,1,/routing/overrides
+PATCH /api/admin/tenants/:id,PATCH,/api/admin/tenants/:id,写操作,api/admin.ts,updateTenant,1,/tenants/:tenantId
+PATCH /api/admin/tenants/:id/wallet,PATCH,/api/admin/tenants/:id/wallet,写操作,api/admin.ts,updateTenantWallet,1,/tenants/:tenantId
+PATCH /api/free-discovery/templates/:id,PATCH,/api/free-discovery/templates/:id,写操作,api/free-discovery.ts,updateFreeDiscoveryTemplate,1,/free-discovery
+PATCH /api/keys/:id,PATCH,/api/keys/:id,写操作,api/routing.ts,patchKeyProfile,1,/keys
+PATCH /api/keys/:id/limits,PATCH,/api/keys/:id/limits,写操作,api/keys.ts,updateKeyLimits,1,/keys/:id
+PATCH /api/models/:id/aliases/:id,PATCH,/api/models/:id/aliases/:id,写操作,api/models.ts,updateModelAlias,1,/models
+PATCH /api/models/:id/tags,PATCH,/api/models/:id/tags,写操作,api/models.ts,patchModelTags,1,/models
+PATCH /api/models/name-mapping/:id,PATCH,/api/models/name-mapping/:id,写操作,api/models.ts,updateModelNameMapping,1,/models
+PATCH /api/providers/:id/credentials/:id/default-probe-model,PATCH,/api/providers/:id/credentials/:id/default-probe-model,写操作,api/provider-probe.ts,setDefaultProbeModel,1,/providers/:id
+PATCH /api/providers/:id/credentials/:id/manual-disabled,PATCH,/api/providers/:id/credentials/:id/manual-disabled,写操作,api/provider-probe.ts,setCredentialManualDisabled,1,/providers/:id
+PATCH /api/providers/:id/manual-disabled,PATCH,/api/providers/:id/manual-disabled,写操作,api/provider-probe.ts,setProviderManualDisabled,1,/providers/:id
+PATCH /api/providers/:id/models/:id,PATCH,/api/providers/:id/models/:id,写操作,api/providers.ts,updateModelOffer,1,/providers/:id
+PATCH /api/providers/:id/models/:id/state,PATCH,/api/providers/:id/models/:id/state,写操作,api/providers.ts,toggleModelOfferState,1,/providers/:id
+PATCH /api/users/:id/wallet,PATCH,/api/users/:id/wallet,写操作,api/admin.ts,updateUserWallet,1,/orgs/:orgId
+POST /api/admin/annotations,POST,/api/admin/annotations,写操作,api/annotations.ts,createAnnotation,1,/routing-v2/auto-ops
+POST /api/admin/attachments/cleanup/execute,POST,/api/admin/attachments/cleanup/execute,查询型动作(RPC),api/tuning.ts,attachmentCleanupExecute,1,/admin/data-lifecycle
+POST /api/admin/attachments/cleanup/preview,POST,/api/admin/attachments/cleanup/preview,查询型动作(RPC),api/tuning.ts,attachmentCleanupPreview,1,/admin/data-lifecycle
+POST /api/admin/attachments/filesystem/cleanup,POST,/api/admin/attachments/filesystem/cleanup,查询型动作(RPC),api/tuning.ts,attachmentFilesystemCleanup,1,/admin/data-lifecycle
+POST /api/admin/auth-config/switch,POST,/api/admin/auth-config/switch,写操作,api/settings.ts,switchAuthMode,1,/admin/system-config
+POST /api/admin/auth-config/test,POST,/api/admin/auth-config/test,查询型动作(RPC),api/settings.ts,testAuthConfig,1,/admin/system-config
+POST /api/admin/auto-route/tuning/analyze,POST,/api/admin/auto-route/tuning/analyze,查询型动作(RPC),api/tuning.ts,triggerTuningAnalyze,1,/routing-v2/auto-ops
+POST /api/admin/auto-route/tuning/proposals/:id/approve,POST,/api/admin/auto-route/tuning/proposals/:id/approve,写操作,api/tuning.ts,approveTuningProposal,1,/routing-v2/auto-ops
+POST /api/admin/auto-route/tuning/proposals/:id/reject,POST,/api/admin/auto-route/tuning/proposals/:id/reject,写操作,api/tuning.ts,rejectTuningProposal,1,/routing-v2/auto-ops
+POST /api/admin/auto-route/tuning/proposals/generate,POST,/api/admin/auto-route/tuning/proposals/generate,写操作,api/tuning.ts,generateCorrectionProposals,1,/routing-v2/auto-ops
+POST /api/admin/data-lifecycle/blobs/cleanup/execute,POST,/api/admin/data-lifecycle/blobs/cleanup/execute,查询型动作(RPC),api/tuning.ts,dataLifecycleBlobCleanupExecute,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/blobs/cleanup/preview,POST,/api/admin/data-lifecycle/blobs/cleanup/preview,查询型动作(RPC),api/tuning.ts,dataLifecycleBlobCleanupPreview,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/cleanup/preview,POST,/api/admin/data-lifecycle/cleanup/preview,查询型动作(RPC),api/tuning.ts,dataLifecycleCleanupPreview,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/data-init/execute,POST,/api/admin/data-lifecycle/data-init/execute,查询型动作(RPC),api/dataInit.ts,dataInitExecute,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/data-init/preview,POST,/api/admin/data-lifecycle/data-init/preview,查询型动作(RPC),api/dataInit.ts,dataInitPreview,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/degradation/control,POST,/api/admin/data-lifecycle/degradation/control,写操作,views/data-lifecycle/DegradationRecovery.vue(直连),,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/degradation/recover,POST,/api/admin/data-lifecycle/degradation/recover,写操作,views/data-lifecycle/DegradationRecovery.vue(直连),,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/hot/promote,POST,/api/admin/data-lifecycle/hot/promote,查询型动作(RPC),api/tuning.ts,promoteHotTable,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/partitions/drop,POST,/api/admin/data-lifecycle/partitions/drop,写操作,api/tuning.ts,dropPartition,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/storage/tables/reindex,POST,/api/admin/data-lifecycle/storage/tables/reindex,写操作,api/tuning.ts,dataLifecycleTableReindex | tableReindex,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/storage/tables/reindex-async,POST,/api/admin/data-lifecycle/storage/tables/reindex-async,写操作,api/tuning.ts,dataLifecycleReindexAsync,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/storage/tables/vacuum,POST,/api/admin/data-lifecycle/storage/tables/vacuum,写操作,api/tuning.ts,dataLifecycleTableVacuum | tableVacuum,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/storage/tables/vacuum-async,POST,/api/admin/data-lifecycle/storage/tables/vacuum-async,写操作,api/tuning.ts,dataLifecycleVacuumAsync,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/storage/tables/vacuum-full,POST,/api/admin/data-lifecycle/storage/tables/vacuum-full,写操作,api/tuning.ts,dataLifecycleTableVacuumFull | tableVacuumFull,1,/admin/data-lifecycle
+POST /api/admin/data-lifecycle/storage/tables/vacuum-full-async,POST,/api/admin/data-lifecycle/storage/tables/vacuum-full-async,写操作,api/tuning.ts,dataLifecycleVacuumFullAsync,1,/admin/data-lifecycle
+POST /api/admin/diagnostics/routing-blocked/fix,POST,/api/admin/diagnostics/routing-blocked/fix,写操作,api/provider-probe.ts,fixRoutingBlocked,1,/providers/:id
+POST /api/admin/error-playbook/entries,POST,/api/admin/error-playbook/entries,写操作,api/errorPlaybook.ts,createEntry,1,/admin/error-playbook
+POST /api/admin/error-playbook/entries/:id/execute,POST,/api/admin/error-playbook/entries/:id/execute,查询型动作(RPC),api/errorPlaybook.ts,executeEntry,1,/admin/error-playbook/:id
+POST /api/admin/error-playbook/executions/:id/revert,POST,/api/admin/error-playbook/executions/:id/revert,写操作,api/errorPlaybook.ts,revertExecution,1,/admin/error-playbook/:id
+POST /api/admin/format-anomalies/:id/resolve,POST,/api/admin/format-anomalies/:id/resolve,查询型动作(RPC),api/format-anomalies.ts,resolveFormatAnomaly,1,/format-anomalies
+POST /api/admin/logs/archive,POST,/api/admin/logs/archive,写操作,api/tuning.ts,logArchive,1,/admin/data-lifecycle
+POST /api/admin/logs/cleanup,POST,/api/admin/logs/cleanup,查询型动作(RPC),api/tuning.ts,logCleanup,1,/admin/data-lifecycle
+POST /api/admin/maas/campaigns,POST,/api/admin/maas/campaigns,写操作,api/maas.ts,postAdminMaasCampaign,1,/operations/marketing
+POST /api/admin/maas/model-rates/batch,POST,/api/admin/maas/model-rates/batch,写操作,api/maas.ts,batchUpsertAdminMaasModelRates,1,/model-pricing
+POST /api/admin/maas/model-rates/batch-fill-global,POST,/api/admin/maas/model-rates/batch-fill-global,写操作,api/maas.ts,batchFillGlobalAdminMaasModelRates,1,/model-pricing
+POST /api/admin/maas/model-rates/batch-reset,POST,/api/admin/maas/model-rates/batch-reset,写操作,api/maas.ts,batchResetAdminMaasModelRates,1,/model-pricing
+POST /api/admin/maas/orders/:id/confirm,POST,/api/admin/maas/orders/:id/confirm,写操作,api/maas.ts,confirmAdminMaasOrder,1,/tenants/:tenantId
+POST /api/admin/maas/tenants/:id/adjust,POST,/api/admin/maas/tenants/:id/adjust,写操作,api/maas.ts,adjustAdminMaasCredits,1,/tenants/:tenantId
+POST /api/admin/maas/tenants/:id/grant,POST,/api/admin/maas/tenants/:id/grant,写操作,api/maas.ts,grantAdminMaasCredits,1,/tenants/:tenantId
+POST /api/admin/market/pricing-apply,POST,/api/admin/market/pricing-apply,写操作,api/market.ts,postAdminMarketPricingApply,1,/model-pricing
+POST /api/admin/market/pricing-suggestions,POST,/api/admin/market/pricing-suggestions,写操作,api/market.ts,postAdminMarketPricingSuggestions,1,/model-pricing
+POST /api/admin/model-credibility/scan,POST,/api/admin/model-credibility/scan,写操作,api/model-credibility.ts,triggerModelCredibilityScanAll,1,/model-credibility
+POST /api/admin/model-credibility/trigger,POST,/api/admin/model-credibility/trigger,查询型动作(RPC),api/model-credibility.ts,triggerModelCredibilityScan,1,/model-credibility
+POST /api/admin/model-integrity/events/:id/resolve,POST,/api/admin/model-integrity/events/:id/resolve,查询型动作(RPC),api/integrity.ts,resolveModelIntegrity,1,/model-integrity
+POST /api/admin/model-iq/trigger,POST,/api/admin/model-iq/trigger,查询型动作(RPC),api/model-iq.ts,triggerModelIQTest,1,/providers/:id
+POST /api/admin/modules/:id/test,POST,/api/admin/modules/:id/test,查询型动作(RPC),api/modules.ts,testModule,1,/admin/modules
+POST /api/admin/orgs,POST,/api/admin/orgs,写操作,api/admin.ts,createOrg,1,/orgs
+POST /api/admin/pi-analysis/queue/:id/analyze,POST,/api/admin/pi-analysis/queue/:id/analyze,查询型动作(RPC),views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/pi-analysis/queue/:id/verify,POST,/api/admin/pi-analysis/queue/:id/verify,查询型动作(RPC),views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/pi-analysis/results/:id/apply,POST,/api/admin/pi-analysis/results/:id/apply,查询型动作(RPC),views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/pi-analysis/results/:id/reparse,POST,/api/admin/pi-analysis/results/:id/reparse,写操作,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/pi-analysis/results/:id/revert,POST,/api/admin/pi-analysis/results/:id/revert,写操作,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/pi-analysis/results/reparse-failed,POST,/api/admin/pi-analysis/results/reparse-failed,写操作,views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/pi-analysis/trigger,POST,/api/admin/pi-analysis/trigger,查询型动作(RPC),views/admin/PIAnalysisView.vue(直连),,1,/admin/pi-analysis
+POST /api/admin/plugin-config/casdoor/test-connection,POST,/api/admin/plugin-config/casdoor/test-connection,查询型动作(RPC),api/modules/plugin-config.ts,pluginConfigAPI,1,/admin/plugin-settings
+POST /api/admin/prompt-injection/canary-tokens,POST,/api/admin/prompt-injection/canary-tokens,写操作,api/promptInjection.ts,createCanaryToken,1,/admin/prompt-injection
+POST /api/admin/prompt-injection/engines,POST,/api/admin/prompt-injection/engines,写操作,api/promptInjection.ts,createEngine,1,/admin/prompt-injection
+POST /api/admin/prompt-injection/rules,POST,/api/admin/prompt-injection/rules,写操作,api/promptInjection.ts,createRule,1,/admin/prompt-injection
+POST /api/admin/releases/:id/install,POST,/api/admin/releases/:id/install,写操作,api/selfUpdate.ts,installVersion,1,/customer/update-activate
+POST /api/admin/releases/:id/source-build,POST,/api/admin/releases/:id/source-build,写操作,api/selfUpdate.ts,sourceBuildVersion,1,/customer/update-activate
+POST /api/admin/releases/check,POST,/api/admin/releases/check,查询型动作(RPC),api/selfUpdate.ts,runCheck,1,/customer/update-activate
+POST /api/admin/request-anomalies/:id/resolve,POST,/api/admin/request-anomalies/:id/resolve,查询型动作(RPC),api/request-anomalies.ts,resolveRequestAnomaly,1,/format-anomalies
+POST /api/admin/request-anomalies/batch-resolve,POST,/api/admin/request-anomalies/batch-resolve,写操作,api/request-anomalies.ts,batchResolveRequestAnomalies,1,/format-anomalies
+POST /api/admin/requests/:id/ai-prompt,POST,/api/admin/requests/:id/ai-prompt,写操作,api/trace.ts,buildAIPrompt,1,/admin/request-registry/journey/:requestId
+POST /api/admin/routing/overrides,POST,/api/admin/routing/overrides,写操作,api/tuning.ts,createRoutingOverride,1,/routing/overrides
+POST /api/admin/sales/demand,POST,/api/admin/sales/demand,写操作,api/sales.ts,createDemandCard,1,/operations/sales
+POST /api/admin/sales/demand/:id/claim,POST,/api/admin/sales/demand/:id/claim,写操作,api/sales.ts,claimDemandCard,1,/operations/sales
+POST /api/admin/sales/demand/:id/close,POST,/api/admin/sales/demand/:id/close,写操作,api/sales.ts,closeDemandCard,1,/operations/sales
+POST /api/admin/sales/quotes,POST,/api/admin/sales/quotes,写操作,api/sales.ts,createQuote,1,/operations/sales
+POST /api/admin/sales/quotes/:id/close,POST,/api/admin/sales/quotes/:id/close,写操作,api/sales.ts,closeQuote,1,/operations/sales
+POST /api/admin/sales/quotes/:id/decide,POST,/api/admin/sales/quotes/:id/decide,写操作,api/sales.ts,decideQuote,1,/operations/sales
+POST /api/admin/sales/quotes/:id/send,POST,/api/admin/sales/quotes/:id/send,写操作,api/sales.ts,sendQuote,1,/operations/sales
+POST /api/admin/sales/quotes/:id/shares,POST,/api/admin/sales/quotes/:id/shares,写操作,api/sales.ts,createQuoteShare,1,/operations/sales
+POST /api/admin/sales/quotes/:id/shares/:id/revoke,POST,/api/admin/sales/quotes/:id/shares/:id/revoke,写操作,api/sales.ts,revokeQuoteShare,1,/operations/sales
+POST /api/admin/sales/quotes/:id/submit,POST,/api/admin/sales/quotes/:id/submit,写操作,api/sales.ts,submitQuote,1,/operations/sales
+POST /api/admin/sales/supply,POST,/api/admin/sales/supply,写操作,api/sales.ts,upsertSupplyAnnotation,1,/operations/sales
+POST /api/admin/sanitize-rules/blocked-reviews/:id/label,POST,/api/admin/sanitize-rules/blocked-reviews/:id/label,写操作,api/sanitize-rules.ts,labelBlockedReview,1,/admin/sanitize-rules
+POST /api/admin/sanitize-rules/blocked-reviews/:id/review,POST,/api/admin/sanitize-rules/blocked-reviews/:id/review,写操作,api/sanitize-rules.ts,decideBlockedReview,1,/admin/sanitize-rules
+POST /api/admin/sanitize-rules/events/:id/review,POST,/api/admin/sanitize-rules/events/:id/review,写操作,api/sanitize-rules.ts,reviewSanitizeRuleEvent,1,/admin/sanitize-rules
+POST /api/admin/sanitize-rules/publish,POST,/api/admin/sanitize-rules/publish,写操作,api/sanitize-rules.ts,publishSanitizeRules,1,/admin/sanitize-rules
+POST /api/admin/sanitize-rules/rollback,POST,/api/admin/sanitize-rules/rollback,查询型动作(RPC),api/sanitize-rules.ts,rollbackSanitizeRules,1,/admin/sanitize-rules
+POST /api/admin/sanitize-rules/validate,POST,/api/admin/sanitize-rules/validate,查询型动作(RPC),api/sanitize-rules.ts,validateSanitizeRules,1,/admin/sanitize-rules
+POST /api/admin/storage/config/test-path,POST,/api/admin/storage/config/test-path,查询型动作(RPC),api/tuning.ts,storageConfigTestPath,1,/admin/data-lifecycle
+POST /api/admin/system-config-unified/env/reveal,POST,/api/admin/system-config-unified/env/reveal,查询型动作(RPC),api/systemConfigEnv.ts,revealEnvSecret,1,/admin/system-config
+POST /api/admin/system-config-unified/env/write,POST,/api/admin/system-config-unified/env/write,写操作,api/systemConfigEnv.ts,applyEnvWrite | previewEnvWrite,1,/admin/system-config
+POST /api/admin/task-profile/apply-tier-config,POST,/api/admin/task-profile/apply-tier-config,查询型动作(RPC),api/taskProfile.ts,applyTierConfig,1,/routing-v2/auto-ops
+POST /api/admin/task-profile/corrections,POST,/api/admin/task-profile/corrections,写操作,api/taskProfile.ts,createTaskTypeCorrection,1,/routing-v2/auto-ops
+POST /api/admin/task-profile/corrections/import,POST,/api/admin/task-profile/corrections/import,查询型动作(RPC),api/taskProfile.ts,importCorrections,1,/routing-v2/auto-ops
+POST /api/admin/task-profile/reload,POST,/api/admin/task-profile/reload,写操作,api/taskProfile.ts,reloadTaskProfile,1,/routing-v2/auto-ops
+POST /api/admin/teams,POST,/api/admin/teams,写操作,api-teams.ts,createTeam,1,/admin/teams
+POST /api/admin/teams/members/remove,POST,/api/admin/teams/members/remove,写操作,api-teams.ts,removeTeamMember,1,/admin/teams/:id
+POST /api/admin/tenant-approval-config/default/test-notification,POST,/api/admin/tenant-approval-config/default/test-notification,查询型动作(RPC),api/approval.ts,testNotificationChannel,1,/admin/approval-config
+POST /api/admin/tenants,POST,/api/admin/tenants,写操作,api/admin.ts,createTenant,1,/tenants
+POST /api/admin/tenants/:id/model-policies,POST,/api/admin/tenants/:id/model-policies,写操作,api/tenant-model-policy.ts,createTenantModelPolicy,1,/tenants/:tenantId
+POST /api/admin/tenants/:id/model-policies/:id/undelete,POST,/api/admin/tenants/:id/model-policies/:id/undelete,写操作,api/tenant-model-policy.ts,undeleteTenantModelPolicy,1,/tenants/:tenantId
+POST /api/admin/tenants/:id/model-policies/check,POST,/api/admin/tenants/:id/model-policies/check,查询型动作(RPC),api/tenant-model-policy.ts,checkTenantModelPolicy,1,/tenants/:tenantId
+POST /api/admin/vibecoding/projects,POST,/api/admin/vibecoding/projects,写操作,api/ops.ts,createVibeCodingProject,1,/ops/vibecoding
+POST /api/admin/vibecoding/sessions,POST,/api/admin/vibecoding/sessions,写操作,api/ops.ts,createVibeCodingSession,1,/ops/vibecoding
+POST /api/agents/:id/link,POST,/api/agents/:id/link,写操作,api/agents.ts,linkAgent,1,/admin/agents
+POST /api/auth/logout,POST,/api/auth/logout,写操作,api/auth.ts,logout,1,/forbidden
+POST /api/client-configs/audit,POST,/api/client-configs/audit,写操作,composables/useClientConfig.ts(直连),,1,/examples
+POST /api/credentials/:id/reveal,POST,/api/credentials/:id/reveal,查询型动作(RPC),api/providers.ts,revealUnifiedCredentialKey,1,/providers/:id
+POST /api/credentials/:id/set-key,POST,/api/credentials/:id/set-key,写操作,api/providers.ts,setUnifiedCredentialKey,1,/providers/:id
+POST /api/credentials/clear-manual-disabled,POST,/api/credentials/clear-manual-disabled,写操作,api/credential-monitor.ts,clearManualDisabled,1,/routing-v2/credentials
+POST /api/credentials/demote,POST,/api/credentials/demote,查询型动作(RPC),api/credential-monitor.ts,demoteCredential,1,/routing-v2/credentials
+POST /api/credentials/promote,POST,/api/credentials/promote,查询型动作(RPC),api/credential-monitor.ts,promoteCredential,1,/routing-v2/credentials
+POST /api/free-discovery/import,POST,/api/free-discovery/import,查询型动作(RPC),api/free-discovery.ts,importFreeDiscoveryResults,1,/free-discovery
+POST /api/free-discovery/scan,POST,/api/free-discovery/scan,写操作,api/free-discovery.ts,scanFreeDiscovery,1,/free-discovery
+POST /api/free-discovery/templates,POST,/api/free-discovery/templates,写操作,api/free-discovery.ts,createFreeDiscoveryTemplate,1,/free-discovery
+POST /api/free-discovery/templates/import-orbi,POST,/api/free-discovery/templates/import-orbi,查询型动作(RPC),api/free-discovery.ts,importFreeDiscoveryOrbiTemplate,1,/free-discovery
+POST /api/free-pool/bootstrap,POST,/api/free-pool/bootstrap,写操作,api/free-pool.ts,bootstrapFreePool,1,/free-pool
+POST /api/free-pool/bridge-oauth,POST,/api/free-pool/bridge-oauth,写操作,api/free-pool.ts,bridgeFreePoolOAuth,1,/free-pool
+POST /api/free-pool/bulk-register,POST,/api/free-pool/bulk-register,写操作,api/free-pool.ts,bulkRegisterFreePool,1,/free-pool
+POST /api/free-pool/discover,POST,/api/free-pool/discover,写操作,api/free-pool.ts,discoverFreePool,1,/free-pool
+POST /api/free-pool/import-env,POST,/api/free-pool/import-env,查询型动作(RPC),api/free-pool.ts,importFreePoolEnv,1,/free-pool
+POST /api/free-pool/keys,POST,/api/free-pool/keys,写操作,api/free-pool.ts,addFreePoolKey,1,/free-pool
+POST /api/free-pool/probe,POST,/api/free-pool/probe,查询型动作(RPC),api/free-pool.ts,probeFreePoolCredential,1,/free-pool
+POST /api/free-pool/quick-entry,POST,/api/free-pool/quick-entry,写操作,api/free-pool.ts,quickEntryFreePool,1,/free-pool
+POST /api/free-pool/register,POST,/api/free-pool/register,写操作,api/free-pool.ts,registerFreeProvider,1,/free-pool
+POST /api/free-pool/temp-email,POST,/api/free-pool/temp-email,写操作,api/free-pool.ts,createFreePoolTempEmail,1,/free-pool
+POST /api/free-pool/temp-email/poll,POST,/api/free-pool/temp-email/poll,写操作,api/free-pool.ts,pollFreePoolTempEmail,1,/free-pool
+POST /api/key-applications/:id/approve,POST,/api/key-applications/:id/approve,写操作,api/key-applications.ts,approveKeyApplication,1,/key-applications
+POST /api/key-applications/:id/reject,POST,/api/key-applications/:id/reject,写操作,api/key-applications.ts,rejectKeyApplication,1,/key-applications
+POST /api/keys/:id/approve,POST,/api/keys/:id/approve,写操作,api/keys.ts,approveKey,1,/keys
+POST /api/keys/apply,POST,/api/keys/apply,查询型动作(RPC),api/keys.ts,applyForKey,1,/examples
+POST /api/logs/session-summary,POST,/api/logs/session-summary,写操作,api/logs.ts,getSessionSummary,1,/request-logs
+POST /api/logs/session-summary-to-memora,POST,/api/logs/session-summary-to-memora,写操作,api/logs.ts,sessionSummaryToMemora,1,/request-logs
+POST /api/maas/coupons/activate,POST,/api/maas/coupons/activate,查询型动作(RPC),api/maas.ts,activateMaasCoupon,1,/tenant/bills
+POST /api/maas/orders,POST,/api/maas/orders,写操作,api/maas.ts,createMaasOrder,1,/tenant/pricing
+POST /api/models,POST,/api/models,写操作,api/models.ts,createModel,1,/models
+POST /api/models/:id/aliases,POST,/api/models/:id/aliases,写操作,api/models.ts,createModelAlias,1,/models
+POST /api/models/:id/aliases/bulk,POST,/api/models/:id/aliases/bulk,写操作,api/models.ts,createModelAliasesBulk,1,/models
+POST /api/models/:id/tags/reset,POST,/api/models/:id/tags/reset,查询型动作(RPC),api/models.ts,resetModelTags,1,/models
+POST /api/models/discover,POST,/api/models/discover,写操作,api/models.ts,discoverModels,1,/models
+POST /api/models/name-mapping,POST,/api/models/name-mapping,写操作,api/models.ts,createModelNameMapping,1,/models
+POST /api/models/name-mapping/sync,POST,/api/models/name-mapping/sync,查询型动作(RPC),api/models.ts,syncModelNameMappings,1,/models
+POST /api/pricing/auto-inherit,POST,/api/pricing/auto-inherit,写操作,views/PricingManagementView.vue(直连),,1,/pricing
+POST /api/pricing/bulk-update,POST,/api/pricing/bulk-update,写操作,views/PricingManagementView.vue(直连),,1,/pricing
+POST /api/pricing/import,POST,/api/pricing/import,查询型动作(RPC),views/PricingManagementView.vue(直连),,1,/pricing
+POST /api/providers,POST,/api/providers,写操作,api/providers.ts,createProvider,1,/providers
+POST /api/providers/:id/batch-recover,POST,/api/providers/:id/batch-recover,写操作,api/providers.ts,batchRecoverCredentials,1,/providers/:id
+POST /api/providers/:id/credentials/:id/models,POST,/api/providers/:id/credentials/:id/models,写操作,api/providers.ts,createCredentialModel,1,/providers/:id
+POST /api/providers/:id/credentials/:id/pick-default-probe-model,POST,/api/providers/:id/credentials/:id/pick-default-probe-model,写操作,api/provider-probe.ts,pickDefaultProbeModel,1,/providers/:id
+POST /api/providers/:id/credentials/:id/refresh-models,POST,/api/providers/:id/credentials/:id/refresh-models,查询型动作(RPC),api/providers.ts,refreshCredentialModels,1,/providers/:id
+POST /api/providers/:id/credentials/:id/release-fp-slot,POST,/api/providers/:id/credentials/:id/release-fp-slot,写操作,api/providers.ts,releaseCredentialFpSlot,1,/providers/:id
+POST /api/providers/:id/credentials/:id/reset-availability,POST,/api/providers/:id/credentials/:id/reset-availability,查询型动作(RPC),api/providers.ts,resetCredentialAvailability,1,/providers/:id
+POST /api/providers/:id/credentials/:id/reset-fp-slots,POST,/api/providers/:id/credentials/:id/reset-fp-slots,查询型动作(RPC),api/providers.ts,resetCredentialFpSlots,1,/providers/:id
+POST /api/providers/:id/credentials/:id/reset-quota,POST,/api/providers/:id/credentials/:id/reset-quota,查询型动作(RPC),api/providers.ts,resetCredentialQuota,1,/providers/:id
+POST /api/providers/:id/credentials/:id/reveal,POST,/api/providers/:id/credentials/:id/reveal,查询型动作(RPC),api/providers.ts,revealCredentialKey,1,/providers/:id
+POST /api/providers/:id/node-probe-state/reset,POST,/api/providers/:id/node-probe-state/reset,查询型动作(RPC),api/provider-probe.ts,resetNodeProbeState,1,/providers/:id
+POST /api/providers/:id/probe-history/trigger-all,POST,/api/providers/:id/probe-history/trigger-all,查询型动作(RPC),api/provider-probe.ts,triggerProviderProbeAll,1,/providers/:id
+POST /api/providers/:id/probe-url,POST,/api/providers/:id/probe-url,查询型动作(RPC),api/providers.ts,probeProviderURL,1,/providers
+POST /api/providers/:id/refresh-models,POST,/api/providers/:id/refresh-models,查询型动作(RPC),api/providers.ts,refreshProviderModels,1,/providers/:id
+POST /api/providers/credentials/:id/force-recover,POST,/api/providers/credentials/:id/force-recover,查询型动作(RPC),api/providers.ts,forceRecoverCredential,1,/providers/:id
+POST /api/providers/probe-url,POST,/api/providers/probe-url,查询型动作(RPC),api/providers.ts,probeURL,1,/providers
+POST /api/proxy/health-check-all,POST,/api/proxy/health-check-all,写操作,api/proxy.ts,healthCheckAllProxyNodes,1,/admin/proxy
+POST /api/proxy/nodes,POST,/api/proxy/nodes,写操作,api/proxy.ts,createProxyNode,1,/admin/proxy
+POST /api/proxy/nodes/:id/health-check,POST,/api/proxy/nodes/:id/health-check,写操作,api/proxy.ts,healthCheckProxyNode,1,/admin/proxy
+POST /api/proxy/subscriptions,POST,/api/proxy/subscriptions,写操作,api/proxy.ts,createProxySubscription,1,/admin/proxy
+POST /api/proxy/subscriptions/:id/health-check,POST,/api/proxy/subscriptions/:id/health-check,写操作,api/proxy.ts,healthCheckProxySubscription,1,/admin/proxy
+POST /api/proxy/subscriptions/:id/refresh,POST,/api/proxy/subscriptions/:id/refresh,查询型动作(RPC),api/proxy.ts,refreshProxySubscription,1,/admin/proxy
+POST /api/proxy/swap,POST,/api/proxy/swap,写操作,api/proxy.ts,forceSwapProxy,1,/admin/proxy
+POST /api/system/no-topic-session/extract-to-memora,POST,/api/system/no-topic-session/extract-to-memora,写操作,api/memora.ts,extractNoTopicSessionToMemora,1,/admin/turns
+POST /api/system/session-context/:id/extract-to-memora,POST,/api/system/session-context/:id/extract-to-memora,写操作,api/memora.ts,extractSessionToMemora,1,/admin/turns
+POST /maintain-api/admin/module-entitlements/:id/open,POST,/maintain-api/admin/module-entitlements/:id/open,外部边缘(maintain-api),api/moduleEntitlements.ts,moduleEntitlementApi,1,/admin/modules
+POST /maintain-api/admin/module-entitlements/:id/reject,POST,/maintain-api/admin/module-entitlements/:id/reject,外部边缘(maintain-api),api/moduleEntitlements.ts,moduleEntitlementApi,1,/admin/modules
+POST /maintain-api/admin/module-entitlements/apply,POST,/maintain-api/admin/module-entitlements/apply,外部边缘(maintain-api),api/moduleEntitlements.ts,moduleEntitlementApi,1,/admin/modules
+PUT /api/admin/auth-config,PUT,/api/admin/auth-config,写操作,api/settings.ts,updateAuthConfig,1,/admin/system-config
+PUT /api/admin/billing/configs/:id,PUT,/api/admin/billing/configs/:id,写操作,api/windowQuota.ts,updateWindowQuotasConfig,1,/admin/billing/window-quota/config
+PUT /api/admin/error-playbook/entries/:id,PUT,/api/admin/error-playbook/entries/:id,写操作,api/errorPlaybook.ts,updateEntry,1,/admin/error-playbook/:id
+PUT /api/admin/logs/config,PUT,/api/admin/logs/config,写操作,api/tuning.ts,logConfigUpdate,1,/admin/data-lifecycle
+PUT /api/admin/maas/model-rates/:id,PUT,/api/admin/maas/model-rates/:id,写操作,api/maas.ts,upsertAdminMaasModelRate,1,/model-pricing
+PUT /api/admin/maas/plans-upsert,PUT,/api/admin/maas/plans-upsert,写操作,api/maas.ts,putAdminMaasPlan,1,/operations/marketing
+PUT /api/admin/maas/settings,PUT,/api/admin/maas/settings,写操作,api/maas.ts,updateAdminMaasSettings,1,/model-pricing
+PUT /api/admin/maas/topup-packages-upsert,PUT,/api/admin/maas/topup-packages-upsert,写操作,api/maas.ts,putAdminMaasTopup,1,/operations/marketing
+PUT /api/admin/market/platforms/:id,PUT,/api/admin/market/platforms/:id,写操作,api/market.ts,putAdminMarketPlatform,1,/operations/market-prices
+PUT /api/admin/modules/:id/toggle,PUT,/api/admin/modules/:id/toggle,查询型动作(RPC),api/modules.ts,toggleModule,1,/admin/modules
+PUT /api/admin/plugin-config,PUT,/api/admin/plugin-config,写操作,api/modules/plugin-config.ts,pluginConfigAPI,1,/admin/plugin-settings
+PUT /api/admin/prompt-injection/canary-tokens/:id,PUT,/api/admin/prompt-injection/canary-tokens/:id,写操作,api/promptInjection.ts,updateCanaryToken,1,/admin/prompt-injection
+PUT /api/admin/prompt-injection/engines/:id,PUT,/api/admin/prompt-injection/engines/:id,写操作,api/promptInjection.ts,updateEngine,1,/admin/prompt-injection
+PUT /api/admin/prompt-injection/severity-matrix,PUT,/api/admin/prompt-injection/severity-matrix,写操作,api/promptInjection.ts,updateSeverityMatrix,1,/admin/prompt-injection
+PUT /api/admin/sanitize-rules/hardblock,PUT,/api/admin/sanitize-rules/hardblock,写操作,api/sanitize-rules.ts,updateHardBlockRules,1,/admin/sanitize-rules
+PUT /api/admin/sanitize-rules/output-check,PUT,/api/admin/sanitize-rules/output-check,写操作,api/sanitize-rules.ts,updateOutputCheckSwitch,1,/admin/sanitize-rules
+PUT /api/admin/storage/config,PUT,/api/admin/storage/config,写操作,api/tuning.ts,storageConfigUpdate,1,/admin/data-lifecycle
+PUT /api/admin/teams/:id,PUT,/api/admin/teams/:id,写操作,api-teams.ts,updateTeam,1,/admin/teams
+PUT /api/admin/tenant-approval-config/default/approval-config,PUT,/api/admin/tenant-approval-config/default/approval-config,写操作,api/approval.ts,updateApprovalConfig,1,/admin/approval-config
+PUT /api/config/default-limits,PUT,/api/config/default-limits,写操作,api/tenants.ts,setDefaultLimits,1,/keys
+PUT /api/providers/:id/endpoints/:id,PUT,/api/providers/:id/endpoints/:id,写操作,api/provider-endpoints.ts,putProviderEndpoint,1,/providers/:id
+PUT /api/providers/:id/settings/:id,PUT,/api/providers/:id/settings/:id,写操作,api/provider-settings.ts,setProviderSetting,1,/providers/:id
+PUT /api/proxy/nodes/:id/region-ban,PUT,/api/proxy/nodes/:id/region-ban,写操作,api/proxy.ts,setProxyNodeRegionBan,1,/admin/proxy
+PUT /api/proxy/policy,PUT,/api/proxy/policy,写操作,api/proxy.ts,setProxyPolicy,1,/admin/proxy
+PUT /api/proxy/subscriptions/:id,PUT,/api/proxy/subscriptions/:id,写操作,api/proxy.ts,updateProxySubscription,1,/admin/proxy
+PUT /api/users/:id/password,PUT,/api/users/:id/password,写操作,api/admin.ts,resetUserPassword,1,/users
+DELETE /api/admin/annotations/:id,DELETE,/api/admin/annotations/:id,写操作,api/annotations.ts,deleteAnnotation,0,（未被页面闭包引用；壳层/未使用）
+DELETE /api/admin/auto-route/defaults/:id,DELETE,/api/admin/auto-route/defaults/:id,写操作,api/tuning.ts,deleteRoutingDefault,0,（未被页面闭包引用；壳层/未使用）
+DELETE /api/admin/faults/rules/:id,DELETE,/api/admin/faults/rules/:id,写操作,api/ops.ts,deleteFaultRule,0,（未被页面闭包引用；壳层/未使用）
+DELETE /api/admin/licenses/:id/modules/:id,DELETE,/api/admin/licenses/:id/modules/:id,写操作,api/ops.ts,deleteLicenseModule,0,（未被页面闭包引用；壳层/未使用）
+DELETE /api/system/session-context/:id/title,DELETE,/api/system/session-context/:id/title,写操作,api/memora.ts,deleteSessionTitle,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/annotations/samples,GET,/api/admin/annotations/samples,列表/分页,api/annotations.ts,getSamples,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/attachments/:id,GET,/api/admin/attachments/:id,详情/单实体,api/tuning.ts,attachmentItem,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/auth-config,GET,/api/admin/auth-config,列表/分页,api/settings.ts,getAuthConfig,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/auto-route/defaults,GET,/api/admin/auto-route/defaults,列表/分页,api/tuning.ts,getRoutingDefaults,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/auto-route/defaults/audit,GET,/api/admin/auto-route/defaults/audit,列表/分页,api/tuning.ts,getRoutingDefaultsAudit,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/auto-route/tuning/strategies,GET,/api/admin/auto-route/tuning/strategies,列表/分页,api/tuning.ts,getTuningStrategies,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/alerts,GET,/api/admin/center/alerts,列表/分页,api/ops.ts,getCenterAlerts,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/commands/:id/status,GET,/api/admin/center/commands/:id/status,详情/单实体,api/ops.ts,getCommandStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/dashboard/stats,GET,/api/admin/center/dashboard/stats,统计分析/聚合,api/ops.ts,getCenterStats,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/instances,GET,/api/admin/center/instances,列表/分页,api/ops.ts,getCenterInstances,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/instances/:id,GET,/api/admin/center/instances/:id,详情/单实体,api/ops.ts,getCenterInstance,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/instances/:id/heartbeats,GET,/api/admin/center/instances/:id/heartbeats,详情/单实体,api/ops.ts,getHeartbeatHistory,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/instances/:id/runtime-alerts,GET,/api/admin/center/instances/:id/runtime-alerts,详情/单实体,api/ops.ts,getInstanceRuntimeAlerts,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/instances/:id/runtime-metrics,GET,/api/admin/center/instances/:id/runtime-metrics,详情/单实体,api/ops.ts,getInstanceRuntimeMetrics,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/center/instances/:id/status,GET,/api/admin/center/instances/:id/status,详情/单实体,api/ops.ts,getInstanceStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/dashboard/module-stats,GET,/api/admin/dashboard/module-stats,统计分析/聚合,api/dashboard.ts,fetchModuleStats | getModuleStats,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/dashboard/session-anomalies,GET,/api/admin/dashboard/session-anomalies,统计分析/聚合,api/dashboard.ts,getSessionAnomalies,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/dashboard/session-recent,GET,/api/admin/dashboard/session-recent,统计分析/聚合,api/dashboard.ts,getRecentSessions,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/dashboard/v2/session-active,GET,/api/admin/dashboard/v2/session-active,统计分析/聚合,api/dashboard.ts,fetchActiveSessions | getActiveSessions,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/dashboard/v2/session-health,GET,/api/admin/dashboard/v2/session-health,统计分析/聚合,api/dashboard.ts,getHealthDistribution,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/dashboard/v2/session-trend,GET,/api/admin/dashboard/v2/session-trend,统计分析/聚合,api/dashboard.ts,fetchSessionTrend | getSessionTrend,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/data-lifecycle/metrics,GET,/api/admin/data-lifecycle/metrics,统计分析/聚合,api/tuning.ts,dataLifecycleMetrics,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/downloads/artifacts,GET,/api/admin/downloads/artifacts,列表/分页,api/ops.ts,getReleaseArtifacts,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/downloads/publish-runs,GET,/api/admin/downloads/publish-runs,列表/分页,api/ops.ts,getPublishRuns,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/env-vars,GET,/api/admin/env-vars,配置/设置读取,api/settings.ts,getEnvVars,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/error-playbook/executions/:id,GET,/api/admin/error-playbook/executions/:id,详情/单实体,api/errorPlaybook.ts,getExecution,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/error-playbook/stats,GET,/api/admin/error-playbook/stats,统计分析/聚合,api/errorPlaybook.ts,getStats,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/faults/events,GET,/api/admin/faults/events,列表/分页,api/ops.ts,getFaultEvents,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/faults/rules,GET,/api/admin/faults/rules,列表/分页,api/ops.ts,getFaultRules,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/faults/stats,GET,/api/admin/faults/stats,统计分析/聚合,api/ops.ts,getFaultStats,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/licenses,GET,/api/admin/licenses,列表/分页,api/ops.ts,getLicenses,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/licenses/:id/devices,GET,/api/admin/licenses/:id/devices,详情/单实体,api/ops.ts,getLicenseDevices,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/licenses/:id/modules,GET,/api/admin/licenses/:id/modules,详情/单实体,api/ops.ts,getLicenseModuleOverrides,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/licenses/offline-requests,GET,/api/admin/licenses/offline-requests,列表/分页,api/ops.ts,getOfflineActivationRequests,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/maas/orders,GET,/api/admin/maas/orders,列表/分页,api/maas.ts,getAdminMaasOrders,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/maas/settings,GET,/api/admin/maas/settings,配置/设置读取,api/maas.ts,getAdminMaasSettings,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/model-credibility/catalog,GET,/api/admin/model-credibility/catalog,统计分析/聚合,api/model-credibility.ts,getModelCredibilityCatalog,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/model-iq/catalog,GET,/api/admin/model-iq/catalog,统计分析/聚合,api/model-iq.ts,getCatalogIQ,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/model-iq/node-latest,GET,/api/admin/model-iq/node-latest,统计分析/聚合,api/model-iq.ts,getNodeIQLatest,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/orgs/:id/members,GET,/api/admin/orgs/:id/members,详情/单实体,api/admin.ts,getOrgMembers,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/orgs/:id/quotas,GET,/api/admin/orgs/:id/quotas,详情/单实体,api/windowQuota.ts,getOrgQuotas,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/probe/lane/stats,GET,/api/admin/probe/lane/stats,统计分析/聚合,api/probe-lane.ts,getProbeLaneStats,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/probe/node-tasks,GET,/api/admin/probe/node-tasks,列表/分页,api-selfcheck.ts,fetchProbeNodeTasks,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/probe/queue-tasks,GET,/api/admin/probe/queue-tasks,列表/分页,api-selfcheck.ts,fetchProbeQueueTasks,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/releases,GET,/api/admin/releases,列表/分页,api/ops.ts,getReleases,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/releases/:id/gray,GET,/api/admin/releases/:id/gray,详情/单实体,api/ops.ts,getGrayRelease,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/releases/:id/rollout-status,GET,/api/admin/releases/:id/rollout-status,详情/单实体,api/ops.ts,getRolloutStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/releases/gray-rules,GET,/api/admin/releases/gray-rules,列表/分页,api/ops.ts,getGrayRules,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/releases/upgrade-logs,GET,/api/admin/releases/upgrade-logs,列表/分页,api/ops.ts,getUpgradeLogs,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/route-incidents,GET,/api/admin/route-incidents,列表/分页,api/routeIncidents.ts,listRouteIncidents,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/sales/quotes/:id,GET,/api/admin/sales/quotes/:id,详情/单实体,api/sales.ts,getQuote,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/session-analytics/v2/overview,GET,/api/admin/session-analytics/v2/overview,统计分析/聚合,api/sessionAnalytics.ts,getOverview,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/sessions/:id/turns/:id/attachments/:id/url,GET,/api/admin/sessions/:id/turns/:id/attachments/:id/url,详情/单实体,api/sessions_v2.ts,getAttachmentSignedUrl,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/settings/:id/history,GET,/api/admin/settings/:id/history,配置/设置读取,api/settings.ts,getSettingHistory,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/tenant-settings/:id/:id,GET,/api/admin/tenant-settings/:id/:id,详情/单实体,api/settings.ts,getTenantSetting,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/turns,GET,/api/admin/turns,列表/分页,api/turns.ts,listTurns,0,（未被页面闭包引用；壳层/未使用）
+GET /api/admin/usage/v2/trend-models,GET,/api/admin/usage/v2/trend-models,统计分析/聚合,api/usage.ts,getUsageTrendModels,0,（未被页面闭包引用；壳层/未使用）
+GET /api/auth/captcha,GET,/api/auth/captcha,全局引导/会话,api/auth.ts,getCaptcha,0,（未被页面闭包引用；壳层/未使用）
+GET /api/auth/me,GET,/api/auth/me,全局引导/会话,api/admin.ts,getAuthMe,0,（未被页面闭包引用；壳层/未使用）
+GET /api/catalog/:id,GET,/api/catalog/:id,详情/单实体,api/catalog.ts,getCatalogEntry,0,（未被页面闭包引用；壳层/未使用）
+GET /api/credentials/:id/slots,GET,/api/credentials/:id/slots,详情/单实体,api/providers.ts,getCredentialSlots,0,（未被页面闭包引用；壳层/未使用）
+GET /api/free-discovery/tasks/:id,GET,/api/free-discovery/tasks/:id,详情/单实体,api/free-discovery.ts,getFreeDiscoveryTask,0,（未被页面闭包引用；壳层/未使用）
+GET /api/free-pool/catalog,GET,/api/free-pool/catalog,字典/筛选选项,api/free-pool.ts,getFreePoolCatalog,0,（未被页面闭包引用；壳层/未使用）
+GET /api/free-pool/models,GET,/api/free-pool/models,字典/筛选选项,api/free-pool.ts,getFreePoolModels,0,（未被页面闭包引用；壳层/未使用）
+GET /api/health/system,GET,/api/health/system,列表/分页,api/system.ts,getSystemHealth,0,（未被页面闭包引用；壳层/未使用）
+GET /api/maas/orders,GET,/api/maas/orders,列表/分页,api/maas.ts,getMaasOrders,0,（未被页面闭包引用；壳层/未使用）
+GET /api/models/name-mapping/:id,GET,/api/models/name-mapping/:id,详情/单实体,api/models.ts,getModelNameMapping,0,（未被页面闭包引用；壳层/未使用）
+GET /api/providers/:id/credentials/:id/usage,GET,/api/providers/:id/credentials/:id/usage,详情/单实体,api/providers.ts,getCredentialUsage,0,（未被页面闭包引用；壳层/未使用）
+GET /api/providers/:id/query,GET,/api/providers/:id/query,详情/单实体,api/providers.ts,queryProviderModels,0,（未被页面闭包引用；壳层/未使用）
+GET /api/providers/:id/settings/:id,GET,/api/providers/:id/settings/:id,配置/设置读取,api/provider-settings.ts,getProviderSetting,0,（未被页面闭包引用；壳层/未使用）
+GET /api/quality/providers/:id/stats,GET,/api/quality/providers/:id/stats,统计分析/聚合,api/quality.ts,getProviderRequestStats,0,（未被页面闭包引用；壳层/未使用）
+GET /api/routing/audit,GET,/api/routing/audit,列表/分页,api/routing.ts,getAudit,0,（未被页面闭包引用；壳层/未使用）
+GET /api/routing/available-models/raw,GET,/api/routing/available-models/raw,字典/筛选选项,api/models.ts,getAvailableModelsRaw,0,（未被页面闭包引用；壳层/未使用）
+GET /api/routing/health,GET,/api/routing/health,列表/分页,api/routing.ts,getRoutingHealth,0,（未被页面闭包引用；壳层/未使用）
+GET /api/routing/overview,GET,/api/routing/overview,统计分析/聚合,api/routing.ts,getRoutingOverview,0,（未被页面闭包引用；壳层/未使用）
+GET /api/routing/recent-model-failures,GET,/api/routing/recent-model-failures,列表/分页,api/provider-probe.ts,getRecentModelFailures,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/license/health,GET,/api/system/license/health,列表/分页,api/ops.ts,getLicenseHealth,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/license/info,GET,/api/system/license/info,列表/分页,api/customer.ts,getLicenseInfo,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/license/status,GET,/api/system/license/status,列表/分页,api/customer.ts | api/ops.ts,getLicenseStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/memora-context/:id,GET,/api/system/memora-context/:id,全局引导/会话,api/memora.ts,getMemoraContext,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/memora-sessions,GET,/api/system/memora-sessions,全局引导/会话,api/memora.ts,getMemoraSessions,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/no-topic-session/extraction-status,GET,/api/system/no-topic-session/extraction-status,列表/分页,api/memora.ts,getNoTopicSessionExtractionStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/no-topic-session/messages,GET,/api/system/no-topic-session/messages,列表/分页,api/memora.ts,getNoTopicSessionMessages,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/session-context/:id/extraction-status,GET,/api/system/session-context/:id/extraction-status,详情/单实体,api/memora.ts,getSessionExtractionStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/session-messages/:id,GET,/api/system/session-messages/:id,详情/单实体,api/memora.ts,getSessionMessages,0,（未被页面闭包引用；壳层/未使用）
+GET /api/system/version,GET,/api/system/version,全局引导/会话,App.vue(壳层),,0,（未被页面闭包引用；壳层/未使用）
+GET /api/tenant/autoupdate/check,GET,/api/tenant/autoupdate/check,列表/分页,api/ops.ts,getTenantUpdates,0,（未被页面闭包引用；壳层/未使用）
+GET /api/tenant/license/status,GET,/api/tenant/license/status,列表/分页,api/ops.ts,getTenantLicenseStatus,0,（未被页面闭包引用；壳层/未使用）
+GET /api/tenant/telemetry-preference,GET,/api/tenant/telemetry-preference,列表/分页,api/customer.ts,getRuntimeTelemetryPreference,0,（未被页面闭包引用；壳层/未使用）
+GET /api/usage/by-tenant,GET,/api/usage/by-tenant,统计分析/聚合,api/tenants.ts,getTenantUsage,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/marketplace/my-plugins,GET,/api/v1/marketplace/my-plugins,字典/筛选选项,api/marketplace.ts,listMyPlugins,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/marketplace/plugins,GET,/api/v1/marketplace/plugins,字典/筛选选项,api/marketplace.ts,listMarketplacePlugins,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/marketplace/plugins/:id,GET,/api/v1/marketplace/plugins/:id,详情/单实体,api/marketplace.ts,getPluginDetail,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/marketplace/plugins/:id/reviews,GET,/api/v1/marketplace/plugins/:id/reviews,详情/单实体,api/marketplace.ts,getPluginReviews,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/plugins,GET,/api/v1/plugins,字典/筛选选项,api/plugins.ts,listPlugins,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/plugins/:id,GET,/api/v1/plugins/:id,详情/单实体,api/plugins.ts,getPlugin,0,（未被页面闭包引用；壳层/未使用）
+GET /api/v1/plugins/nav,GET,/api/v1/plugins/nav,字典/筛选选项,api/plugins.ts,fetchPluginNav,0,（未被页面闭包引用；壳层/未使用）
+GET /healthz,GET,/healthz,全局引导/会话,api/system.ts,getHealth,0,（未被页面闭包引用；壳层/未使用）
+GET /maintain-api/healthz,GET,/maintain-api/healthz,全局引导/会话,config/edition.ts(壳层),,0,（未被页面闭包引用；壳层/未使用）
+GET /maintain-api/menu/ops,GET,/maintain-api/menu/ops,全局引导/会话,config/edition.ts(壳层),,0,（未被页面闭包引用；壳层/未使用）
+GET /readyz,GET,/readyz,全局引导/会话,api/system.ts,getReadyz,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/admin/auto-route/defaults/:id,PATCH,/api/admin/auto-route/defaults/:id,写操作,api/tuning.ts,updateRoutingDefault,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/admin/orgs/:id/model-policies/:id,PATCH,/api/admin/orgs/:id/model-policies/:id,写操作,api/subject-model-policy.ts,patchSubjectModelPolicy,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/admin/releases/:id/gray,PATCH,/api/admin/releases/:id/gray,写操作,api/ops.ts,updateGrayPhase,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/admin/tenants/:id/model-policies/:id,PATCH,/api/admin/tenants/:id/model-policies/:id,写操作,api/tenant-model-policy.ts,patchTenantModelPolicy,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/admin/users/:id/model-policies/:id,PATCH,/api/admin/users/:id/model-policies/:id,写操作,api/subject-model-policy.ts,patchSubjectModelPolicy,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/keys/applications/:id/profile,PATCH,/api/keys/applications/:id/profile,写操作,api/routing.ts,patchApplicationProfile,0,（未被页面闭包引用；壳层/未使用）
+PATCH /api/routing/manual-priority,PATCH,/api/routing/manual-priority,写操作,api/system.ts,updateManualPriority,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/annotations/batch,POST,/api/admin/annotations/batch,写操作,api/annotations.ts,batchAnnotate,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/auto-route/defaults,POST,/api/admin/auto-route/defaults,写操作,api/tuning.ts,createRoutingDefault,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/auto-route/refresh,POST,/api/admin/auto-route/refresh,查询型动作(RPC),api-autoroute.ts,refreshAutoRouteIndex,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/center/alerts/:id/acknowledge,POST,/api/admin/center/alerts/:id/acknowledge,写操作,api/ops.ts,acknowledgeCenterAlert,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/center/alerts/:id/resolve,POST,/api/admin/center/alerts/:id/resolve,查询型动作(RPC),api/ops.ts,resolveCenterAlert,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/center/alerts/:id/suppress,POST,/api/admin/center/alerts/:id/suppress,写操作,api/ops.ts,suppressCenterAlert,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/center/instances/:id/command,POST,/api/admin/center/instances/:id/command,写操作,api/ops.ts,sendCommand,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/dashboard/session-export,POST,/api/admin/dashboard/session-export,导出/下载,api/dashboard.ts,exportSessionData,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/data-lifecycle/partitions/drop-async,POST,/api/admin/data-lifecycle/partitions/drop-async,写操作,api/tuning.ts,dataLifecycleDropPartitionAsync,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/downloads/artifacts,POST,/api/admin/downloads/artifacts,写操作,api/ops.ts,upsertReleaseArtifact,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/downloads/publish,POST,/api/admin/downloads/publish,写操作,api/ops.ts,publishDownloadRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/error-playbook/analyze,POST,/api/admin/error-playbook/analyze,查询型动作(RPC),api/errorPlaybook.ts,analyzeUnknown,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/faults/events/:id/acknowledge,POST,/api/admin/faults/events/:id/acknowledge,写操作,api/ops.ts,acknowledgeFaultEvent,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/faults/events/:id/resolve,POST,/api/admin/faults/events/:id/resolve,查询型动作(RPC),api/ops.ts,resolveFaultEvent,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/faults/rules,POST,/api/admin/faults/rules,写操作,api/ops.ts,createFaultRule,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/licenses,POST,/api/admin/licenses,写操作,api/ops.ts,createLicense,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/licenses/:id/devices/:id/deactivate,POST,/api/admin/licenses/:id/devices/:id/deactivate,写操作,api/ops.ts,deactivateDevice,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/licenses/:id/modules,POST,/api/admin/licenses/:id/modules,写操作,api/ops.ts,upsertLicenseModule,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/licenses/:id/revoke,POST,/api/admin/licenses/:id/revoke,写操作,api/ops.ts,revokeLicense,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/licenses/offline-requests/:id/approve,POST,/api/admin/licenses/offline-requests/:id/approve,写操作,api/ops.ts,approveOfflineActivation,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/licenses/offline-requests/:id/reject,POST,/api/admin/licenses/offline-requests/:id/reject,写操作,api/ops.ts,rejectOfflineActivation,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/maas/coupons,POST,/api/admin/maas/coupons,写操作,api/maas.ts,createAdminMaasCoupon,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases,POST,/api/admin/releases,写操作,api/ops.ts,createRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases/:id/gray,POST,/api/admin/releases/:id/gray,写操作,api/ops.ts,createGrayRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases/:id/gray/pause,POST,/api/admin/releases/:id/gray/pause,写操作,api/ops.ts,pauseGrayRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases/:id/gray/resume,POST,/api/admin/releases/:id/gray/resume,写操作,api/ops.ts,resumeGrayRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases/:id/publish,POST,/api/admin/releases/:id/publish,写操作,api/ops.ts,publishRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases/:id/unpublish,POST,/api/admin/releases/:id/unpublish,写操作,api/ops.ts,unpublishRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/releases/rollback,POST,/api/admin/releases/rollback,查询型动作(RPC),api/ops.ts,rollbackRelease,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/report-rollup/run,POST,/api/admin/report-rollup/run,查询型动作(RPC),api/reportrollup.ts,runReportRollup,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/sales/quotes/:id,POST,/api/admin/sales/quotes/:id,写操作,api/sales.ts,reviseQuote,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/session-handoff,POST,/api/admin/session-handoff,写操作,api/session.ts,executeHandoff,0,（未被页面闭包引用；壳层/未使用）
+POST /api/admin/teams/members/add,POST,/api/admin/teams/members/add,写操作,api-teams.ts,addTeamMember,0,（未被页面闭包引用；壳层/未使用）
+POST /api/auth/token,POST,/api/auth/token,写操作,api/auth.ts,login,0,（未被页面闭包引用；壳层/未使用）
+POST /api/free-pool/keys/bulk,POST,/api/free-pool/keys/bulk,写操作,api/free-pool.ts,addFreePoolKeysBulk,0,（未被页面闭包引用；壳层/未使用）
+POST /api/maas/invoices,POST,/api/maas/invoices,写操作,api/maas.ts,createMaasInvoicePlaceholder,0,（未被页面闭包引用；壳层/未使用）
+POST /api/providers/:id/credentials/:id/rotate-primary-key,POST,/api/providers/:id/credentials/:id/rotate-primary-key,查询型动作(RPC),api/providers.ts,rotateCredentialPrimaryKey,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/client-error,POST,/api/system/client-error,写操作,utils/errorReporter.ts(壳层),,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/license/activate,POST,/api/system/license/activate,查询型动作(RPC),api/customer.ts,activateLicense,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/license/heartbeat,POST,/api/system/license/heartbeat,写操作,api/customer.ts,sendHeartbeat,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/license/offline-activate,POST,/api/system/license/offline-activate,写操作,api/customer.ts,offlineActivate,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/license/offline-request,POST,/api/system/license/offline-request,写操作,api/customer.ts,createOfflineRequest,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/license/trial,POST,/api/system/license/trial,写操作,api/customer.ts,requestTrial,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/no-topic-session/summarize-title,POST,/api/system/no-topic-session/summarize-title,写操作,api/memora.ts,summarizeNoTopicSessionTitle,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/session-context/:id/summarize-title,POST,/api/system/session-context/:id/summarize-title,写操作,api/memora.ts,summarizeSessionTitle,0,（未被页面闭包引用；壳层/未使用）
+POST /api/system/session-context/titles/batch,POST,/api/system/session-context/titles/batch,写操作,api/memora.ts,batchGetSessionTitles,0,（未被页面闭包引用；壳层/未使用）
+POST /api/v1/marketplace/install,POST,/api/v1/marketplace/install,写操作,api/marketplace.ts,installPlugin,0,（未被页面闭包引用；壳层/未使用）
+POST /api/v1/marketplace/purchase,POST,/api/v1/marketplace/purchase,写操作,api/marketplace.ts,purchasePlugin,0,（未被页面闭包引用；壳层/未使用）
+POST /api/v1/marketplace/uninstall/:id,POST,/api/v1/marketplace/uninstall/:id,写操作,api/marketplace.ts,uninstallPlugin,0,（未被页面闭包引用；壳层/未使用）
+POST /api/v1/plugins/:id/activate,POST,/api/v1/plugins/:id/activate,查询型动作(RPC),api/plugins.ts,activatePlugin,0,（未被页面闭包引用；壳层/未使用）
+POST /api/v1/plugins/:id/deactivate,POST,/api/v1/plugins/:id/deactivate,写操作,api/plugins.ts,deactivatePlugin,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/admin/faults/rules/:id,PUT,/api/admin/faults/rules/:id,写操作,api/ops.ts,updateFaultRule,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/admin/licenses/:id,PUT,/api/admin/licenses/:id,写操作,api/ops.ts,updateLicense,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/admin/maas/model-price-mode,PUT,/api/admin/maas/model-price-mode,写操作,api/maas.ts,putAdminMaasModelPriceMode,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/admin/teams/budget,PUT,/api/admin/teams/budget,写操作,api-teams.ts,upsertTeamBudget,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/admin/tenant-settings/:id/:id,PUT,/api/admin/tenant-settings/:id/:id,写操作,api/settings.ts,updateTenantSetting,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/auth/change-password,PUT,/api/auth/change-password,写操作,api/admin.ts,changeMyPassword,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/system/session-context/:id/title,PUT,/api/system/session-context/:id/title,写操作,api/memora.ts,updateSessionTitle,0,（未被页面闭包引用；壳层/未使用）
+PUT /api/tenant/telemetry-preference,PUT,/api/tenant/telemetry-preference,写操作,api/customer.ts,setRuntimeTelemetryPreference,0,（未被页面闭包引用；壳层/未使用）

@@ -1,18 +1,20 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { store, isDefaultTenant } from './store'
-import { throttledFetch } from './api/_core'
+import { fetchBootstrapStatus } from './utils/bootstrapStatus'
 import { showOpsPlatform } from './config/edition'
 import { waitForAuthHydration } from './router/authHydration'
 import { locationFromInternalPath } from './utils/safeRedirect'
 
-// Critical views loaded immediately (login, home, layout)
+// Critical view loaded immediately (login); everything else is lazy so the
+// entry chunk does not pull in ECharts / dashboard / topology code.
 import LoginView from './views/LoginView.vue'
-import HomeView from './views/HomeView.vue'
-import LiveTopologyView from './views/LiveTopologyView.vue'
+// 2026-12-17 首屏拆包：首页/实时拓扑/详情/禁止页改为路由级异步块。
+const HomeView = () => import('./views/HomeView.vue')
+const LiveTopologyView = () => import('./views/LiveTopologyView.vue')
 // 2026-11-16: 请求阶段树（live2）—— 与 /live 并存，可回退。
-import LiveStageTreeView from './views/LiveStageTreeView.vue'
-import RequestDetailPage from './views/RequestDetailPage.vue'
-import ForbiddenView from './views/ForbiddenView.vue'
+const LiveStageTreeView = () => import('./views/LiveStageTreeView.vue')
+const RequestDetailPage = () => import('./views/RequestDetailPage.vue')
+const ForbiddenView = () => import('./views/ForbiddenView.vue')
 
 // All other views are lazy-loaded to reduce initial bundle size
 const MaintainUnavailableView = () => import('./views/MaintainUnavailableView.vue')
@@ -539,9 +541,6 @@ export const router = createRouter({
 })
 
 /** Soft bootstrap gate: fail-open when status cannot be fetched. */
-let bootstrapGateCache: { at: number; redirect: boolean } | null = null
-const BOOTSTRAP_GATE_TTL_MS = 15_000
-
 async function shouldRedirectToBootstrap(toPath: string): Promise<boolean> {
   if (toPath === '/bootstrap' || toPath === '/forbidden' || toPath === '/login') return false
   if (toPath.startsWith('/customer/')) return false
@@ -552,42 +551,16 @@ async function shouldRedirectToBootstrap(toPath: string): Promise<boolean> {
   } catch {
     return false
   }
-  const now = Date.now()
-  if (bootstrapGateCache && now - bootstrapGateCache.at < BOOTSTRAP_GATE_TTL_MS) {
-    return bootstrapGateCache.redirect
+  // 共享读取器：与 useAppNav 共用单飞 + 15s 缓存（首屏不再重复请求该端点）。
+  const status = await fetchBootstrapStatus()
+  if (!status.reachable) return false // fail-open
+  if (status.activated) {
+    try {
+      localStorage.setItem('llmgw_activated', '1')
+    } catch { /* ignore */ }
+    return false
   }
-  try {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-    const timer = controller ? window.setTimeout(() => controller.abort(), 2500) : 0
-    const res = await throttledFetch('/api/system/bootstrap/status', {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: controller?.signal,
-    })
-    if (timer) window.clearTimeout(timer)
-    if (!res.ok) {
-      bootstrapGateCache = { at: now, redirect: false }
-      return false // fail-open
-    }
-    const body = await res.json().catch(() => null)
-    if (!body || typeof body !== 'object') {
-      bootstrapGateCache = { at: now, redirect: false }
-      return false
-    }
-    if (body.activated) {
-      try {
-        localStorage.setItem('llmgw_activated', '1')
-      } catch { /* ignore */ }
-      bootstrapGateCache = { at: now, redirect: false }
-      return false
-    }
-    bootstrapGateCache = { at: now, redirect: true }
-    return true
-  } catch {
-    bootstrapGateCache = { at: now, redirect: false }
-    return false // fail-open on network / missing API
-  }
+  return true
 }
 
 router.beforeEach(async (to) => {

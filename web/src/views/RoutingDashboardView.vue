@@ -356,10 +356,11 @@ const POLICY_FIELDS: { key: keyof RoutingPolicy; label: string; min?: number; ma
 
 async function loadPolicy() {
   try {
-    policy.value = await getPolicy()
-    policyDraft.value = { ...policy.value }
-    weights.value = await getScoringWeights()
-    weightsDraft.value = { ...weights.value }
+    const [p, w] = await Promise.all([getPolicy(), getScoringWeights()])
+    policy.value = p
+    policyDraft.value = { ...p }
+    weights.value = w
+    weightsDraft.value = { ...w }
   } catch (e) { console.error('loadPolicy', e) }
 }
 
@@ -396,8 +397,9 @@ const modelCost = ref<ModelCostRow[]>([])
 
 async function loadCosts() {
   try {
-    customerCost.value = await getCustomerCost(10)
-    modelCost.value = await getModelCost(10)
+    const [customers, models] = await Promise.all([getCustomerCost(10), getModelCost(10)])
+    customerCost.value = customers
+    modelCost.value = models
   } catch (e) { console.error('loadCosts', e) }
 }
 
@@ -988,18 +990,20 @@ onMounted(async () => {
   if (route.query.filter && typeof route.query.filter === 'string') {
     analyticsRowDim.value = 'work_type'
   }
-  await loadIndex()
-  await loadAudit()
+  // 首屏各数据块彼此独立：并发发出，按各自 loading/error 状态渲染。
+  const tasks: Promise<unknown>[] = [loadIndex(), loadAudit()]
   // Refresh L1 task type taxonomy (DB-backed). Composable seeds canonical 8
   // immediately so the toolbar pills + analytics labels are non-blank on first
   // paint even before this fetch completes.
   void refreshL1TaskTypes()
-  try {
-    const wt = await getWorkTypeStats()
-    wtSyncMeta.value = wt.sync_meta ?? null
-  } catch { /* non-blocking */ }
-  if (activeTab.value === 'analytics') await loadAnalytics()
+  tasks.push(
+    getWorkTypeStats()
+      .then((wt) => { wtSyncMeta.value = wt.sync_meta ?? null })
+      .catch(() => { /* non-blocking */ }),
+  )
+  if (activeTab.value === 'analytics') tasks.push(loadAnalytics())
   if (activeTab.value === 'resolve') loadResolveLog()
+  await Promise.all(tasks)
 })
 onUnmounted(() => stopPoll())
 </script>

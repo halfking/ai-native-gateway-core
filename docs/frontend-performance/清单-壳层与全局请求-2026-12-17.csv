@@ -1,0 +1,24 @@
+scope,source,trigger_timing,method,path,purpose,current_caching_dedup,priority_note
+router guard,router.ts,beforeEach 导航前（首次访问/激活状态未知）,GET,/api/system/bootstrap/status,首启是否需跳转 /bootstrap；软门控 fail-open,2.5s Abort；进程内 15s TTL 缓存；与 useAppNav 重复发一次,P0 关键
+App 水合,App.vue,onMounted（无 JWT/API Key 时）,GET,/api/auth/me,恢复登录态/用户信息,一次性；失败不清状态（维护/断网自愈）,P0 关键
+App 版本,App.vue,watch(isLoggedIn) immediate / 登录后,GET,/api/system/version,顶栏/关于版本号展示,无统一缓存，随登录状态触发,P1 延后
+数据地平线,App.vue → useDataHorizon,onMounted,GET,/api/admin/data-horizon,流量数据覆盖范围提示横幅,in-flight Promise 去重；无 TTL 缓存,P1 延后
+系统时区,App.vue → utils/systemTimezone.ts,onMounted,GET,/api/admin/system-timezone,全局时间格式化时区,模块级状态一次加载；失败回退浏览器时区,P1 延后
+凭据标签,App.vue → useCredentialLabels,watch(isLoggedIn) immediate,GET,/api/credentials/monitor-summary?mode=core,全局凭据 label 缓存,按租户 TTL 60s + in-flight 去重；登出清理,P1 延后
+导航激活状态,useAppNav.ts,startBackgroundLoading（首次 useAppNav）,GET,/api/system/bootstrap/status,菜单是否展示需激活项,无缓存，与 router guard 重复,P1 重复
+运维菜单探测,config/edition.ts → useAppNav,useAppNav 背景加载 refreshOpsMenu,GET,/maintain-api/healthz,探测 maintain 边缘是否可达,既有 probeMaintainAvailable 缓存/promise 去重,P1 延后
+运维菜单数据,config/edition.ts → useAppNav,maintain 可用时,GET,/maintain-api/menu/ops?tenant_id=default,远端运维菜单覆盖项,探测成功后拉取；结果缓存于模块状态,P1 延后
+插件菜单,useAppNav → usePluginNav,useAppNav() 首次调用,GET,/api/v1/plugins/nav,动态插件导航条目,模块级 loaded 标记（await 后才置 true；并发首调可能重复一次）；失败吞掉,P2 延后
+PI 分析探测,config/piAnalysis.ts → useAppNav,startBackgroundLoading,GET,/api/admin/pi-analysis/stats,探测 PI 分析后端是否注册；不可用则隐藏菜单,TTL 5 分钟 + probePromise 单飞去重 + 监听变化,P2 延后
+工作模式默认值,useWorkMode → useAppNav,useAppNav() 首次调用 refreshPlatformDefault,GET,/api/admin/settings/:id (gateway.mode),简易/专家模式平台默认,useAppNav 守卫只调一次；localStorage 优先；失败回落 expert，无 TTL/重试,P2 延后
+系统状态灯-存活,SystemStatusIndicator.vue,onMounted + 30s 轮询,GET,/healthz,顶栏系统健康状态,无去重；30s setInterval；未暂停隐藏页,P1 轮询
+系统状态灯-就绪,SystemStatusIndicator.vue,onMounted + 30s 轮询,GET,/readyz,数据库/Redis 就绪状态,与 healthz Promise.all 并行；30s 轮询,P1 轮询
+系统状态灯-后台任务,SystemStatusIndicator.vue,healthz/readyz 之后（已登录）,GET,/api/system/background-tasks,后台循环存活情况,串行 await 在 health/ready 之后；30s 轮询,P1 轮询
+异常徽标-格式,AppTopbar → useRequestAnomalyBadge,首次渲染 + 60s 轮询,GET,/api/admin/format-anomalies/count,超管异常徽标计数,与 request-anomalies 并行；60s setInterval,P2 轮询
+异常徽标-请求,AppTopbar → useRequestAnomalyBadge,首次渲染 + 60s 轮询,GET,/api/admin/request-anomalies/count,超管异常徽标计数,与 format-anomalies 并行；60s setInterval,P2 轮询
+部署序号检查,useDeploySeqUpdate.ts,首查延迟 5s；每 5min；不可见暂停,GET,/index.html,比对 llmgw:deploy-seq meta 提示更新,访问 HTML 非 API；有可见性门控,P2 延后
+登出,App.vue logout,用户点击退出,POST,/api/auth/logout,清会话,动作，不在首屏路径,动作
+实时流(单例),composables/liveStreamStore.ts,页面使用 useLiveStream 时按引用计数打开,GET,/api/admin/live-stream,SSE 实时事件流,全局单例 EventSource，隐藏页/重连有管理,实时/非首屏
+实时流快照触发,composables/liveStreamStore.ts,手动触发或重连补快照,POST,/api/admin/live-stream/trigger-snapshot,请求后端推送当前快照,动作，非首屏,动作
+探测流(单例),composables/probeStreamStore.ts,探测类页面打开时,GET,/api/admin/probe/stream,SSE 探测事件流,单例 EventSource；按引用计数,实时/非首屏
+前端错误上报,utils/errorReporter.ts,全局 error/unhandledrejection/Vue error 或 reportError 调用,POST,/api/system/client-error,上报前端运行时错误到后端日志,sendBeacon 优先（降级 fetch keepalive POST）；前端 10 条/分钟限流；无重试,P2 延后

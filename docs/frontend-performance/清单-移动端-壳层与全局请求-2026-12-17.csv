@@ -1,0 +1,11 @@
+scope,source,trigger_timing,method,path,purpose,current_caching_dedup,priority_note
+冷启动水合,main.ts → stores/auth.ts hydrate,应用 mount 后立即触发；路由守卫可能再触发一次,GET,/api/auth/me,恢复登录态、用户信息与 access_token,无请求去重/单飞；hydrate 每次都 abort 前一次；维护态/5xx 不清本地用户,P0 关键
+路由守卫水合,hyper-wiring.ts beforeEach,受保护路由首次导航且 authHydrated=false,GET,/api/auth/me,等待冷启动水合后再放行/重定向登录,守卫内本地 hydration Promise 复用；与 main.ts 的 hydrate 非全局单飞，冷启动可能重复一次（前一次被 abort）,P0 重复风险
+能力位,hyper-wiring.ts → stores/capabilities.ts refresh,已登录且 capabilities.loaded=false 时，每次导航守卫,GET,/api/admin/capabilities,按已装配功能隐藏/拦截导航,loaded 标记防重复（失败也置 loaded=true，按 fail-closed 当作全关，不自动重试）,P0 关键
+401 会话探针,api/client.ts sessionReallyDead,任意受保护请求收到 401 且不在登录页/非探针路径,GET,/api/auth/me,判定会话是否真失效，避免未注册端点 401 误踢登录,单飞 Promise（并发 401 只探一次）；维护态/EpochError/Abort/非 ApiError 不判死,P1 健壮性
+账户二维码,components/shell/AppAccountSheet.vue showNodeQr,用户打开账户 Sheet 并展示节点二维码,GET,/api/admin/mobile-node/descriptor,获取节点绑定二维码载荷与签名指纹,每次显示重新请求；AbortController 取消前次；无缓存,P2 按需
+部署序号检查,hyper/update/useDeploySeqUpdate.ts,启动后 5s 首查；每 5min 轮询；页面不可见暂停，回前台补查,GET,/index.html,读取 llmgw:deploy-seq meta 比对版本并提示更新,非 API；fetch cache:no-store；可见性门控；模块单例 start() 防重复启动,P2 延后
+登出,AppAccountSheet.vue → stores/auth.ts logout,用户点击退出登录,POST,/api/auth/logout,清会话并跳转登录页,立即清本地态 + 5s AbortController 超时；离线也保持登出,动作
+原生传输探针,api/nativeTransport.ts probeNativeTransport,原生壳安装 CapacitorHttp 传输前,GET,/healthz,诊断原生传输是否可达网关（8s 超时）,安装时一次；结果不影响 installed 判定；无缓存,P2 原生壳
+登录验证码,views/LoginView.vue onMounted,进入登录页时,GET,/api/auth/captcha,自适应图形验证码,页面级一次性获取；无缓存,P2 页面
+登录提交,views/LoginView.vue → stores/auth.ts login,用户提交登录表单,POST,/api/auth/token,登录并签发会话/token,动作；由页面提交态约束；失败展示验证码/凭据错误,动作

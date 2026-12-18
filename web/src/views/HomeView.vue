@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElAlert } from 'element-plus'
 import { store } from '../store'
 import { probeMaintainAvailable } from '../config/edition'
+import SimpleOverviewView from './SimpleOverviewView.vue'
 import { waitForAuthHydration } from '../router/authHydration'
 import { decideGuestRedirectAction, MAINTAIN_HOME_PATH } from './homeView.guestRedirect'
 import { useWorkMode } from '../composables/useWorkMode'
-import DashboardView from './DashboardView.vue'
-import LandingView from './LandingView.vue'
-import SimpleOverviewView from './SimpleOverviewView.vue'
+// 2026-12-17 首屏拆包：重入口视图按登录态按需加载
+// （DashboardView 静态链会拉入 ECharts，不应进入入口块）。
+const DashboardView = defineAsyncComponent(() => import('./DashboardView.vue'))
+const LandingView = defineAsyncComponent(() => import('./LandingView.vue'))
 
 const route = useRoute()
 const router = useRouter()

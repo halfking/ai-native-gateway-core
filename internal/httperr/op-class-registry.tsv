@@ -341,7 +341,7 @@ list failed	read	admin/handoff_logs_handler.go:189,admin/handoff_logs_handler.go
 list incidents failed	read	admin/route_incidents.go:110
 list license modules failed	read	licensing/module_api.go:108
 list licenses failed	read	licensing/admin_api.go:123
-list log files	read	admin/log_management.go:302
+list log files	read	admin/log_management.go:320
 list module features failed	read	licensing/module_api.go:35
 list modules failed	read	licensing/module_api.go:31
 list nodes	read	admin/proxy.go:1094,admin/proxy.go:544,admin/proxy.go:590
@@ -362,6 +362,7 @@ load local catalog failed	read	admin/local_service.go:123,admin/local_service.go
 load provider failed	read	admin/providers.go:1098,admin/providers.go:1315
 load reorder scope failed	read	admin/routing.go:1729,admin/routing.go:1745
 load tag	read	admin/session_panorama_handler.go:343
+log stats	read	admin/log_management.go:381
 lookup failed	read	admin/aggregate_read_guard.go:203,admin/keys.go:1137,admin/keys.go:1199,admin/model_policies.go:585
 lookup user failed	read	admin/user_usage_stats.go:294
 mark applied failed	write	admin/pi_analysis_fix_apply.go:442
@@ -448,7 +449,7 @@ query tenant wallet failed	read	admin/billing_three_tier.go:198
 query total failed	read	admin/dashboard_session_stats.go:130
 query turn bodies failed	read	admin/session_turns_v2.go:643
 query turns failed	read	admin/session_turns_v2.go:144,admin/turns_list.go:147,admin/turns_sessions.go:373
-query usage stats failed	read	admin/billing_usage_stats.go:127
+query usage stats failed	read	admin/billing_usage_stats.go:146
 query user wallets failed	read	admin/billing_three_tier.go:152,admin/billing_three_tier.go:272
 query window trend failed	read	admin/billing_window_trend.go:84
 query within transaction failed	write	admin/logs.go:1011
@@ -554,7 +555,7 @@ summary query failed	read	admin/format_anomalies.go:266,admin/model_integrity.go
 sync failed	write	admin/model_name_mapping.go:412
 tenant lookup failed	read	admin/routing_reset.go:88
 tenant precheck failed	read	admin/billing_three_tier.go:88,admin/billing_window_trend.go:60,admin/tenant_wallet.go:69
-tenant request metrics response failed	read	admin/tenant_stats_v2.go:74
+tenant request metrics response failed	read	admin/tenant_stats_v2.go:103
 tenant usage query failed	read	admin/usage.go:1372
 tenants query failed	read	admin/usage.go:1396,admin/usage.go:1438
 test failed	read	admin/model_iq.go:289

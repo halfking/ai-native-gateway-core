@@ -1,13 +1,63 @@
 package admin
 
 import (
+	"bytes"
+	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/admin/dashboardapi"
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 )
+
+const dashboardReadCacheTTL = 15 * time.Second
+
+// cachedHTTPResponse 是经 serveDashboardAPI 捕获的成功响应快照。
+type cachedHTTPResponse struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+type capturingResponseWriter struct {
+	header      http.Header
+	status      int
+	wroteHeader bool
+	body        bytes.Buffer
+}
+
+func newCapturingResponseWriter() *capturingResponseWriter {
+	return &capturingResponseWriter{header: make(http.Header), status: http.StatusOK}
+}
+
+func (w *capturingResponseWriter) Header() http.Header { return w.header }
+
+func (w *capturingResponseWriter) WriteHeader(statusCode int) {
+	if w.wroteHeader {
+		return
+	}
+	w.status = statusCode
+	w.wroteHeader = true
+}
+
+func (w *capturingResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.body.Write(p)
+}
+
+func writeCachedHTTPResponse(w http.ResponseWriter, resp *cachedHTTPResponse) {
+	for k, vs := range resp.header {
+		w.Header()[k] = append([]string(nil), vs...)
+	}
+	w.WriteHeader(resp.status)
+	if len(resp.body) > 0 {
+		_, _ = w.Write(resp.body)
+	}
+}
 
 type dashboardResponseWriter struct {
 	http.ResponseWriter
@@ -33,15 +83,72 @@ func (w *dashboardResponseWriter) Write(body []byte) (int, error) {
 
 func (h *Handler) serveDashboardAPI(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
 	startedAt := time.Now()
-	wrapped := &dashboardResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 	request := dashboardAPIRequest(r)
-	next(wrapped, request)
-
-	if h.dashboardEventRecorder == nil {
-		return
-	}
 	auth := GetAuthContext(r)
-	if auth == nil {
+	if r.Method == http.MethodGet && auth != nil {
+		if h.serveDashboardAPICached(w, r, request, next, auth, startedAt) {
+			return
+		}
+	}
+	wrapped := &dashboardResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
+	next(wrapped, request)
+	h.recordDashboardAccess(r, auth, wrapped.statusCode, time.Since(startedAt), false)
+}
+
+// serveDashboardAPICached 处理 GET 看板请求的 TTL 结果缓存（15s + singleflight）。
+// 仅缓存 200 且带 JSON Content-Type 的响应；返回 true 表示响应已写出。
+func (h *Handler) serveDashboardAPICached(
+	w http.ResponseWriter,
+	r *http.Request,
+	request *http.Request,
+	next http.HandlerFunc,
+	auth *AuthContext,
+	startedAt time.Time,
+) bool {
+	rc := h.responseReadCache()
+	key := "dashboard|" + r.URL.Path + "?" + r.URL.Query().Encode() + "|" + requestAuthScopeKey(r)
+	if raw, ok := rc.get(key); ok {
+		if cached, ok := raw.(*cachedHTTPResponse); ok {
+			writeCachedHTTPResponse(w, cached)
+			h.recordDashboardAccess(r, auth, cached.status, time.Since(startedAt), true)
+			return true
+		}
+	}
+	raw, err := rc.getOrCompute(r.Context(), key, dashboardReadCacheTTL, func(base context.Context) (any, error) {
+		cctx, cancel := context.WithTimeout(base, 30*time.Second)
+		defer cancel()
+		rec := newCapturingResponseWriter()
+		next(rec, request.WithContext(cctx))
+		out := &cachedHTTPResponse{
+			status: rec.status,
+			header: rec.header.Clone(),
+			body:   append([]byte(nil), rec.body.Bytes()...),
+		}
+		// 只缓存成功 JSON 响应；其余响应交给调用方原样写出但不落缓存。
+		if out.status != http.StatusOK || len(out.body) == 0 ||
+			!strings.Contains(strings.ToLower(out.header.Get("Content-Type")), "json") {
+			return uncacheable{Value: out}, nil
+		}
+		return out, nil
+	})
+	if err != nil {
+		if r.Context().Err() != nil {
+			// 调用方已断开：无需再写响应。
+			return true
+		}
+		return false
+	}
+	out, ok := raw.(*cachedHTTPResponse)
+	if !ok || out == nil {
+		return false
+	}
+	writeCachedHTTPResponse(w, out)
+	h.recordDashboardAccess(r, auth, out.status, time.Since(startedAt), false)
+	return true
+}
+
+func (h *Handler) recordDashboardAccess(r *http.Request, auth *AuthContext, statusCode int, elapsed time.Duration, cacheHit bool) {
+	if h.dashboardEventRecorder == nil || auth == nil {
 		return
 	}
 	h.dashboardEventRecorder.RecordAccess(
@@ -51,9 +158,9 @@ func (h *Handler) serveDashboardAPI(w http.ResponseWriter, r *http.Request, next
 		"",
 		r.URL.Path,
 		r.Method,
-		wrapped.statusCode,
-		time.Since(startedAt),
-		false,
+		statusCode,
+		elapsed,
+		cacheHit,
 	)
 }
 

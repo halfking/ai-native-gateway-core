@@ -148,7 +148,7 @@ describe('① ★★★★★★ 服务端是真门；本层兜的是体验层',
     // ★★★ 承重判据：中间件里逐字比 role ⇒ 它是**真门**
     const auth = goSrc('admin/auth.go')
     expect(
-      auth.match(/if claims\.Role != "super_admin" \{[\s\S]{0,200}?writeError\(w, http\.StatusForbidden/),
+      auth.match(/if claims\.Role != "super_admin" \{[\s\S]{0,200}?WriteJSONError\(w, http\.StatusForbidden/),
       '没找到 SuperAdminMiddleware 里的 role 比对（正则失配会让这条恒绿）',
     ).toBeTruthy()
   })

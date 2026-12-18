@@ -41,16 +41,19 @@ bash scripts/deploy-211.sh                     # 常规蓝绿部署（双活常�
 | --- | --- | --- |
 | Bleve 全文索引 | 各自 `data*/bleve-index/` | `/api/admin/logs/search` 只搜**本节点**日志。查另一节点：对 8781/8784 分别调用同一端点再人工合并 |
 | 请求原始归档 | 各自 `data*/session-archive/` | 请求详情按节点落盘。查某条请求先看 `request_id` 被哪个节点接流（nginx access log 或两侧日志各 grep 一次） |
-| 请求体镜像（hotzone `requests/`） | 各自 `data*/hotzone/requests/` | 仅灾备人工取数、**不参与任何读路径**；DB 无节点列 ⇒ 逐副本卷查找，见下节「请求体镜像（hotzone requests）的取数路径」 |
-| 附件（`LLM_GATEWAY_STORAGE_TYPE=local`） | 各自 `data*/attachments/`（容器 `/app/data/attachments/`） | **多副本下不跨副本可见**：上传落 A 副本的文件在 B 副本读不到。2026-12-17 拍板**暂不切对象存储**（保持 local）；211 存量约 388 文件 / 47M，切 S3/OSS 前需先做迁移 |
+| 请求体镜像（hotzone `requests/`） | 各自 `data*/hotzone/requests/` | 仅灾备人工取数、**不参与任何读路径**；**多副本（`LLM_GATEWAY_REPLICA_COUNT>1`）默认关闭**（P1-1）；opt-in / 单实例时 DB 无节点列 ⇒ 逐副本卷查找，见下节「请求体镜像（hotzone requests）的取数路径」 |
+| 附件（`LLM_GATEWAY_STORAGE_TYPE=local`） | 各自 `data*/attachments/`（容器 `/app/data/attachments/`） | **多副本下不跨副本可见**：上传落 A 副本的文件在 B 副本读不到。当前保持 **local**（未切对象存储）；211 存量约 388 文件 / 47M，切 S3/OSS 需 owner 提供对象存储凭证与迁移窗口（切换前先做存量迁移） |
 | 会话/限流/任务队列 | PG / Redis 共享 | 无节点差异 |
 | 凭据熔断 `circuit_state` | PG 共享列 | 多实例下是 last-writer-wins **近似信号**（`domains/credential/state_sync.go` 注释明示）；以此做自动决策前先对两节点 `/version` 与凭据健康端点交叉核对 |
 
 ## 请求体镜像（hotzone requests）的取数路径
 
-> 2026-12-17 拍板：**保持现状 + 文档化取数路径**（不落共享对象存储、不显式关闭）。
-> 理由：镜像不参与任何读路径，跨副本碎片化不构成正确性问题；它只是 7h / 1GB 的短期热区，
-> 不是归档；落共享对象存储需新写后端（镜像不接入 `StorageBackend` 抽象）且会把敏感正文搬上共享存储。
+> 2026-12-18 P1-1 收口：**多副本（`LLM_GATEWAY_REPLICA_COUNT>1`）默认显式关闭**
+> 请求体镜像（`HotZone.RequestMirror` 默认 false，启动日志记录「请求体镜像未装配」）；
+> 单实例（未设或 ≤1）保持默认开启。确需在多副本写入可设
+> `LLM_GATEWAY_HOTZONE_REQUEST_MIRROR=true` 显式 opt-in。
+> 2026-12-17 的「保持现状 + 文档化取数路径」只适用于 opt-in / 单实例场景——镜像不参与
+> 任何读路径、只是 7h / 1GB 短期热区、落共享对象存储需新写后端且会把敏感正文搬上共享存储。
 
 **定位与写入语义**
 
@@ -100,9 +103,9 @@ gzip -dc /opt/kaixuan/data/llm-gateway/data/hotzone/requests/<tenantID>/<YYYY-MM
 | `LLM_GATEWAY_HOTZONE_MAX_SIZE_GB` | 1 | 1–100 | `requests/` `cache/` `session_bodies/` 三子树**共享**的硬上限 |
 | `LLM_GATEWAY_HOTZONE_ENABLED` | true | — | 热区总开关 |
 | `LLM_GATEWAY_HOTZONE_DIR` | `./data/hotzone` | — | 容器 WORKDIR=`/app` ⇒ `/app/data/hotzone` |
-| `LLM_GATEWAY_HOTZONE_REQUEST_MIRROR` | full 模式 true | — | lite 模式不装配镜像；显式关闭设 `false` |
+| `LLM_GATEWAY_HOTZONE_REQUEST_MIRROR` | 单实例 true / 多副本（`REPLICA_COUNT>1`）false | — | lite 模式不装配镜像；opt-in 设 `true`，关闭设 `false` |
 
-- 默认值来源：`config/storage.go` 的 `ApplyHotZoneDefaults()` 与 `cmd/gateway/storage_mode_init.go` 的 full 分支。
+- 默认值来源：`config/storage.go` 的 `ApplyHotZoneDefaults()`（`RequestMirror` 默认值按 `LLM_GATEWAY_REPLICA_COUNT` 区分：单实例 true / 多副本 false）与 `cmd/gateway/storage_mode_init.go` 的 full 分支。
 - **211 实测（2026-12-17，只读）**：`/opt/kaixuan/data/llm-gateway/data/hotzone/requests/` 约 650M / 18441 个文件；
   超 24 小时的 0 个、最近 1 小时新增约 2350 个 ⇒ **有效窗口仅约 7 小时**（trimmer 按 7h 阈值删除）。
   主机 `rpool/docker-data` 可用 969G（两副本各几百 MB 无容量压力）。

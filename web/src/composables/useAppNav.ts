@@ -11,7 +11,7 @@
  * navDrawerOpen：移动导航抽屉的共享开关，AppTopbar 汉堡按钮打开、
  * App.vue 挂载的 AppNavDrawer 消费。
  */
-import { throttledFetch } from '../api/_core'
+import { fetchBootstrapStatus } from '../utils/bootstrapStatus'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -66,11 +66,8 @@ let stopPIAnalysisWatch: (() => void) | null = null
 
 async function checkActivationStatus() {
   try {
-    const resp = await throttledFetch('/api/system/bootstrap/status')
-    if (resp.ok) {
-      const data = await resp.json()
-      isActivated.value = data.activated === true
-    }
+    const status = await fetchBootstrapStatus()
+    if (status.reachable) isActivated.value = status.activated
   } catch {
     // 忽略错误，默认未激活
   }
@@ -120,6 +117,7 @@ export function _resetUseAppNavForTests() {
   navDrawerOpen.value = false
 }
 
+// 合并远端运维菜单（保持 AGENTS 行号锚 mergeRemoteOps）
 export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] | null): NavGroup[] {
   if (!remote || !remote.length) return localGroups
   // ★ 中心服务器门控：运维中心仅当 ai-native-maintain 可达（isCoreNode /

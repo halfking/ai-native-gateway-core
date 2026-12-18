@@ -28,7 +28,9 @@
 //     灾备人工取数 + 文件命中观察。
 //  5. ✅ cfg.HotZone.Dir 驱动子树父目录（NewRequestMirror(hz.Dir, 0)）。
 //
-// 装配开关：HotZone.RequestMirrorEnabled（默认 true）；lite 模式不装配
+// 装配开关：HotZone.RequestMirrorEnabled（单实例默认 true；多副本
+// LLM_GATEWAY_REPLICA_COUNT>1 默认 false——P1-1 显式关闭，可用
+// LLM_GATEWAY_HOTZONE_REQUEST_MIRROR=true opt-in）；lite 模式不装配
 // （沿用既有 session_bodies 写入路径，不重复镜像）。
 package file
 

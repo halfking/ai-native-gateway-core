@@ -595,6 +595,11 @@ type Handler struct {
 	// to simple string truncation. Wired from cmd/gateway/main.go.
 	// See: domains/session/title_generator.go, Migration 1013.
 	titleGenerator *session.TitleGenerator
+
+	// readCache（2026-12-17 性能优化轮）：热点读聚合接口的有界 TTL + singleflight
+	// 结果缓存；惰性初始化（responseReadCache，见 admin/read_cache.go）。
+	readCacheOnce sync.Once
+	readCache     *readCache
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model

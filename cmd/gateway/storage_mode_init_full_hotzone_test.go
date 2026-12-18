@@ -56,6 +56,8 @@ func pinHotZoneSettingsEnv(t *testing.T) {
 	t.Setenv("LLM_GATEWAY_HOTZONE_DIR", "")
 	t.Setenv("LLM_GATEWAY_HOTZONE_RETENTION_HOURS", "")
 	t.Setenv("LLM_GATEWAY_HOTZONE_MAX_SIZE_GB", "")
+	t.Setenv("LLM_GATEWAY_HOTZONE_REQUEST_MIRROR", "")
+	t.Setenv("LLM_GATEWAY_REPLICA_COUNT", "")
 }
 
 // TestInitStorageModeFullHotZoneAssembly P3 主验收：full + 热区启用 →
