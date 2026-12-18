@@ -142,3 +142,57 @@ describe('queryCache 逐 API 盘点（移动端全量端点）', () => {
     }
   })
 })
+
+// ── 验证结果表（清单-逐API验证结果-2026-12-18.csv）与真实策略逐行对拍 ──────────
+interface ValidationRow {
+  app: string
+  method: string
+  path: string
+  policyLabel: string
+}
+
+function loadValidationResults(app: string): ValidationRow[] {
+  const file = resolve(process.cwd(), '../docs/frontend-performance/清单-逐API验证结果-2026-12-18.csv')
+  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '')
+  const header = parseCSVLine(lines[0] ?? '')
+  const iApp = header.indexOf('app')
+  const iMethod = header.indexOf('method')
+  const iPath = header.indexOf('path')
+  const iPolicy = header.indexOf('client_cache_policy')
+  const out: ValidationRow[] = []
+  for (const line of lines.slice(1)) {
+    const cols = parseCSVLine(line)
+    if ((cols[iApp] ?? '') !== app) continue
+    const method = (cols[iMethod] ?? '').toUpperCase()
+    const path = cols[iPath] ?? ''
+    if (!method || !path) continue
+    out.push({ app, method, path, policyLabel: cols[iPolicy] ?? '' })
+  }
+  return out
+}
+
+function policyFromLabel(label: string): QueryPolicy {
+  if (label.startsWith('写操作')) return { dedupe: false, ttlMs: 0 }
+  if (label.startsWith('不缓存')) return { dedupe: false, ttlMs: 0 }
+  if (label.includes('（不叠加结果缓存）') || label.includes('本地 60s')) return { dedupe: true, ttlMs: 0 }
+  if (label.startsWith('仅单飞')) return { dedupe: true, ttlMs: 0 }
+  const m = label.match(/ttlMs=(\d+)/)
+  if (m) return { dedupe: true, ttlMs: Number(m[1]) }
+  throw new Error(`unknown client_cache_policy label: ${label}`)
+}
+
+const validationRows = loadValidationResults('mobile')
+
+describe('queryCache 逐 API 验证结果表一致性（移动端 269 行）', () => {
+  it('验证结果表行数与盘点一致', () => {
+    expect(validationRows.length).toBe(rows.length)
+  })
+
+  it.each(validationRows.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    '%s 的 client_cache_policy 与真实 queryCachePolicy 一致',
+    (_label, row) => {
+      expect(queryCachePolicy(row.method, row.path)).toEqual(policyFromLabel(row.policyLabel))
+    },
+  )
+})

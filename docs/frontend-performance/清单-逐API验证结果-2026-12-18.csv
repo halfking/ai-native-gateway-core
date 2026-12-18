@@ -97,7 +97,7 @@ desktop,DELETE,/api/keys/:id,写操作,写操作：不缓存；2xx 后清空只�
 desktop,DELETE,/api/providers/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id」,通过
 desktop,DELETE,/api/providers/:id/credentials/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id/credentials/:id」,通过
 desktop,GET,/api/admin/attachments/filesystem/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/filesystem/stats」,通过
-desktop,GET,/api/admin/basic-config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/basic-config」,通过
+desktop,GET,/api/admin/basic-config,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/basic-config」,通过
 desktop,GET,/api/admin/billing/quotas/:id,详情/单实体,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/quotas/:id」,通过
 desktop,GET,/api/admin/billing/quotas/:id/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/quotas/:id/summary」,通过
 desktop,GET,/api/admin/billing/usage-stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 30s 结果缓存 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/usage-stats」; admin/read_cache_handlers_test.go::TestUsageStats_SecondCallServedFromCache,通过
@@ -346,14 +346,14 @@ desktop,GET,/api/admin/sales/quotes/:id/shares,详情/单实体,仅单飞 dedupe
 desktop,GET,/api/admin/sales/quotes/:id/versions,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/quotes/:id/versions」,通过
 desktop,GET,/api/admin/sales/sellable,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/sellable」,通过
 desktop,GET,/api/admin/sales/supply,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/supply」,通过
-desktop,GET,/api/admin/sanitize-rules,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules」,通过
-desktop,GET,/api/admin/sanitize-rules/blocked-reviews,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/blocked-reviews」,通过
-desktop,GET,/api/admin/sanitize-rules/blocked-reviews/insights,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/blocked-reviews/insights」,通过
-desktop,GET,/api/admin/sanitize-rules/events,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/events」,通过
-desktop,GET,/api/admin/sanitize-rules/hardblock,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/hardblock」,通过
-desktop,GET,/api/admin/sanitize-rules/instances,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/instances」,通过
-desktop,GET,/api/admin/sanitize-rules/output-check,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/output-check」,通过
-desktop,GET,/api/admin/sanitize-rules/versions,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/versions」,通过
+desktop,GET,/api/admin/sanitize-rules,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules」,通过
+desktop,GET,/api/admin/sanitize-rules/blocked-reviews,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/blocked-reviews」,通过
+desktop,GET,/api/admin/sanitize-rules/blocked-reviews/insights,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/blocked-reviews/insights」,通过
+desktop,GET,/api/admin/sanitize-rules/events,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/events」,通过
+desktop,GET,/api/admin/sanitize-rules/hardblock,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/hardblock」,通过
+desktop,GET,/api/admin/sanitize-rules/instances,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/instances」,通过
+desktop,GET,/api/admin/sanitize-rules/output-check,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/output-check」,通过
+desktop,GET,/api/admin/sanitize-rules/versions,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/versions」,通过
 desktop,GET,/api/admin/session-analytics/v2/agent-ranking,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/agent-ranking」,通过
 desktop,GET,/api/admin/session-analytics/v2/clients,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/clients」,通过
 desktop,GET,/api/admin/session-analytics/v2/clients/:id,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/clients/:id」,通过
