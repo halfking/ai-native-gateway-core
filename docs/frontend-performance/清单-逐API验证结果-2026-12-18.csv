@@ -412,7 +412,7 @@ desktop,GET,/api/free-pool/signup-hub,列表/分页,仅单飞 dedupe=true ttlMs=
 desktop,GET,/api/free-pool/status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/status」,通过
 desktop,GET,/api/free-pool/stream,实时/流式,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/stream」,通过
 desktop,GET,/api/key-applications,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/key-applications」,通过
-desktop,GET,/api/keys/lookup,详情/单实体,仅单飞 dedupe=true ttlMs=0（桌面端 useApiKeyInfo 本地 60s）,本地缓存: useApiKeyInfo 60s / 服务端单查,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys/lookup」,通过
+desktop,GET,/api/keys/lookup,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys/lookup」,通过
 desktop,GET,/api/logs/:id/attachments,详情/单实体,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs/:id/attachments」,通过
 desktop,GET,/api/maas/account,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/account」,通过
 desktop,GET,/api/maas/bills,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/bills」,通过
