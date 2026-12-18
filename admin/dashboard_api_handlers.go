@@ -114,7 +114,10 @@ func (h *Handler) serveDashboardAPICached(
 			return true
 		}
 	}
-	raw, err := rc.getOrCompute(r.Context(), key, dashboardReadCacheTTL, func(base context.Context) (any, error) {
+	// 必须从 request.Context() 派生计算上下文：request 携带 dashboardapi 的
+	// 认证信息（dashboardAPIRequest 注入）；若从 r.Context() 派生会丢掉该值，
+	// 导致缓存路径上的真实 handler 全部返回 401 authentication required。
+	raw, err := rc.getOrCompute(request.Context(), key, dashboardReadCacheTTL, func(base context.Context) (any, error) {
 		cctx, cancel := context.WithTimeout(base, 30*time.Second)
 		defer cancel()
 		rec := newCapturingResponseWriter()

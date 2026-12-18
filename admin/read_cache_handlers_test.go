@@ -166,7 +166,20 @@ func getLogStats(t *testing.T, h *Handler) LogStatsResponse {
 	return out
 }
 
-func TestLogHandlers_CacheHitAndCleanupInvalidates(t *testing.T) {
+// postLogCleanup 触发一次非 dry-run 清理，用于验证 log-admin| 前缀失效。
+func postLogCleanup(t *testing.T, h *Handler) {
+	t.Helper()
+	cleanupReq := httptest.NewRequest(http.MethodPost, "/api/admin/logs/cleanup",
+		strings.NewReader(`{"older_than_days":30,"scope":"all","dry_run":false}`))
+	cleanupReq.Header.Set("Content-Type", "application/json")
+	cleanupRec := httptest.NewRecorder()
+	h.handleLogCleanup(cleanupRec, cleanupReq)
+	if cleanupRec.Code != http.StatusOK {
+		t.Fatalf("cleanup status=%d body=%s", cleanupRec.Code, cleanupRec.Body.String())
+	}
+}
+
+func TestLogFilesHandler_CacheHitAndCleanupInvalidates(t *testing.T) {
 	dir, _ := setupLoggingTempDir(t)
 	h := &Handler{}
 
@@ -177,40 +190,43 @@ func TestLogHandlers_CacheHitAndCleanupInvalidates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "extra.log"), []byte("extra\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// 15s 内第二次请求必须命中缓存（看不到新建的 extra.log）。
 	_, files2 := getLogFiles(t, h)
 	if files2.Total != 1 {
 		t.Fatalf("second files call must hit cache; total=%d, want 1", files2.Total)
 	}
 
-	stats1 := getLogStats(t, h)
-	if stats1.TotalFiles != 2 {
-		t.Fatalf("stats total_files=%d, want 2", stats1.TotalFiles)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "third.log"), []byte("third\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stats2 := getLogStats(t, h)
-	if stats2.TotalFiles != stats1.TotalFiles {
-		t.Fatalf("second stats call must hit cache; total_files=%d, want %d", stats2.TotalFiles, stats1.TotalFiles)
-	}
-
 	// 非 dry-run 清理即便无候选也会触发 log-admin| 前缀失效。
-	cleanupReq := httptest.NewRequest(http.MethodPost, "/api/admin/logs/cleanup",
-		strings.NewReader(`{"older_than_days":30,"scope":"all","dry_run":false}`))
-	cleanupReq.Header.Set("Content-Type", "application/json")
-	cleanupRec := httptest.NewRecorder()
-	h.handleLogCleanup(cleanupRec, cleanupReq)
-	if cleanupRec.Code != http.StatusOK {
-		t.Fatalf("cleanup status=%d body=%s", cleanupRec.Code, cleanupRec.Body.String())
-	}
+	postLogCleanup(t, h)
 
 	_, files3 := getLogFiles(t, h)
-	if files3.Total != 3 {
-		t.Fatalf("files after invalidation total=%d, want 3", files3.Total)
+	if files3.Total != 2 {
+		t.Fatalf("files after invalidation total=%d, want 2", files3.Total)
 	}
+}
+
+func TestLogStatsHandler_CacheHitAndDirectoryIsolation(t *testing.T) {
+	dir, _ := setupLoggingTempDir(t)
+	h := &Handler{}
+
+	stats1 := getLogStats(t, h)
+	if stats1.TotalFiles != 1 {
+		t.Fatalf("initial stats total_files=%d, want 1", stats1.TotalFiles)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra.log"), []byte("extra\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 15s 内第二次请求命中缓存（磁盘已有 2 个文件，但返回仍是 1）。
+	stats2 := getLogStats(t, h)
+	if stats2.TotalFiles != 1 {
+		t.Fatalf("second stats call must hit cache; total_files=%d, want 1", stats2.TotalFiles)
+	}
+
+	postLogCleanup(t, h)
+
 	stats3 := getLogStats(t, h)
-	if stats3.TotalFiles != 3 {
-		t.Fatalf("stats after invalidation total_files=%d, want 3", stats3.TotalFiles)
+	if stats3.TotalFiles != 2 {
+		t.Fatalf("stats after invalidation total_files=%d, want 2", stats3.TotalFiles)
 	}
 
 	// stats 缓存键包含日志目录：切换目录后不得命中旧目录条目。
