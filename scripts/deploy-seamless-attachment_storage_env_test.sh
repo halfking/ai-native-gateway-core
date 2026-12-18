@@ -145,7 +145,7 @@ ERR="$(run_attachment_env "$TMP/env.s3-nosecret" 2>&1 >/dev/null)"; RC=$?
 if [[ $RC -eq 9 && "$ERR" == *"LLM_GATEWAY_S3_SECRET_ACCESS_KEY"* ]]; then
   ok "s3 缺 secret ⇒ die(9) 且点名缺键"
 else
-  bad "s3 缺 secret 未被拦下（rc=$RC err=$ERR）"
+  bad "s3 缺 secret 未被拦下（rc=${RC} err=${ERR}）"
 fi
 
 cat > "$TMP/env.minio-noendpoint" <<'EOF'
@@ -158,7 +158,7 @@ ERR="$(run_attachment_env "$TMP/env.minio-noendpoint" 2>&1 >/dev/null)"; RC=$?
 if [[ $RC -eq 9 && "$ERR" == *"LLM_GATEWAY_S3_ENDPOINT"* ]]; then
   ok "minio 缺 endpoint ⇒ die(9)"
 else
-  bad "minio 缺 endpoint 未被拦下（rc=$RC err=$ERR）"
+  bad "minio 缺 endpoint 未被拦下（rc=${RC} err=${ERR}）"
 fi
 
 cat > "$TMP/env.badtype" <<'EOF'
@@ -168,7 +168,7 @@ ERR="$(run_attachment_env "$TMP/env.badtype" 2>&1 >/dev/null)"; RC=$?
 if [[ $RC -eq 9 && "$ERR" == *"不支持"* ]]; then
   ok "未知 STORAGE_TYPE ⇒ die(9)"
 else
-  bad "未知 STORAGE_TYPE 未被拦下（rc=$RC err=$ERR）"
+  bad "未知 STORAGE_TYPE 未被拦下（rc=${RC} err=${ERR}）"
 fi
 
 cat > "$TMP/env.local" <<'EOF'
@@ -178,7 +178,7 @@ OUT="$(run_attachment_env "$TMP/env.local" 2>&1)"; RC=$?
 if [[ $RC -eq 0 && "$OUT" == *"TYPE=local"* ]]; then
   ok "local 无需凭据、不拦"
 else
-  bad "local 被误拦（rc=$RC out=$OUT）"
+  bad "local 被误拦（rc=${RC} out=${OUT}）"
 fi
 
 # ── 场景⑤：写回 gateway.env 与注入 GW_ENV 的键齐全 ─────────────────────────
@@ -192,7 +192,7 @@ LOG_LINE="$(grep -F 'log "附件存储后端已配置' <<< "$INJ_BLK" || true)"
 if [[ -n "$LOG_LINE" && "$LOG_LINE" != *"SECRET"* ]]; then
   ok "注入日志不展开凭据变量"
 else
-  bad "注入日志可能泄漏凭据（$LOG_LINE）"
+  bad "注入日志可能泄漏凭据（${LOG_LINE}）"
 fi
 
 # ── 场景⑥：副节点 env 派生不跳过存储键 ──────────────────────────────────
