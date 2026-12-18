@@ -248,3 +248,81 @@ func TestSecondaryStartWarnsWhenPrimaryLacksReplicaCount(t *testing.T) {
 		}
 	}
 }
+
+// ── 腿 6：主槽环境必须传递副本数（2026-12-18 P1-3 收口）──────────────
+//
+// ★ 背景：db.Open 已按 LLM_GATEWAY_REPLICA_COUNT 分摊池上限，但
+//
+//	deploy-seamless-docker.sh 的 gateway.env 是**整文件重写**的，且此前只在
+//	副节点 env 派生里写该键 ⇒ 主槽永远读不到它 ⇒ 双副本下主槽仍吃满单副本
+//	上限（211 实测：主槽 env 无该键）。本门钉住三条接线：
+//	① gateway.env 写入块写它（跨部署保留/运维可手改）；
+//	② GW_ENV 注入容器（否则容器里读不到）；
+//	③ --via 转发清单含它（否则远端拿不到部署机传入值）；
+//	④ 副节点从主槽 env 继承同一值（避免主=3/副=2 的口径漂移）；
+//	⑤ 211 入口默认声明 2 副本。
+func TestPrimaryReplicaCountPropagation(t *testing.T) {
+	script, err := os.ReadFile("../scripts/deploy-seamless-docker.sh")
+	if err != nil {
+		t.Fatalf("read deploy-seamless-docker.sh: %v", err)
+	}
+	s := string(script)
+
+	// ① env 写入块（GATEWAY-ENV-WRITE 段内）
+	begin := strings.Index(s, "GATEWAY-ENV-WRITE:BEGIN")
+	end := strings.Index(s, "GATEWAY-ENV-WRITE:END")
+	if begin < 0 || end <= begin {
+		t.Fatal("找不到 GATEWAY-ENV-WRITE 段 —— 引擎形状变了，请同步本门")
+	}
+	writeBlock := s[begin:end]
+	if !strings.Contains(writeBlock, "LLM_GATEWAY_REPLICA_COUNT=%q") ||
+		!strings.Contains(writeBlock, "MAIN_REPLICA_COUNT") {
+		t.Error("GATEWAY-ENV-WRITE 段没有写 LLM_GATEWAY_REPLICA_COUNT——" +
+			"gateway.env 整文件重写会把副本数丢掉 ⇒ 主槽永远不分摊")
+	}
+
+	// ② GW_ENV 注入
+	if !strings.Contains(s, `GW_ENV+=( -e "LLM_GATEWAY_REPLICA_COUNT=${MAIN_REPLICA_COUNT}" )`) {
+		t.Error("GW_ENV 没有注入 LLM_GATEWAY_REPLICA_COUNT——容器里读不到 ⇒ 仍不分摊")
+	}
+	// 主槽值解析必须真的读旧 env 值（跨部署保留），并接受部署机显式变量
+	if !strings.Contains(s, `LLM_GATEWAY_REPLICA_COUNT="$(_dd_unq "$MAIN_REPLICA_COUNT")"`) &&
+		!strings.Contains(s, `MAIN_REPLICA_COUNT="$(_dd_unq "$MAIN_REPLICA_COUNT")"`) {
+		t.Error("主槽副本数解析没有读 gateway.env 既有值（运维手改会被下次部署丢掉）")
+	}
+	if !strings.Contains(s, `MAIN_REPLICA_COUNT="${LLM_GATEWAY_REPLICA_COUNT:-}"`) {
+		t.Error("主槽副本数解析没有接收部署机显式 LLM_GATEWAY_REPLICA_COUNT")
+	}
+
+	// ③ --via 转发清单
+	fwdStart := strings.Index(s, `for _v in DD_TARGET DD_HOST`)
+	fwdEnd := -1
+	if fwdStart >= 0 {
+		if i := strings.Index(s[fwdStart:], "; do"); i >= 0 {
+			fwdEnd = fwdStart + i
+		}
+	}
+	if fwdStart < 0 || fwdEnd < 0 {
+		t.Fatal("取不到 _dd_fwd 转发清单 —— 引擎形状变了，请同步本门")
+	}
+	fwd := s[fwdStart:fwdEnd]
+	for _, v := range []string{"DD_REPLICA_COUNT", "LLM_GATEWAY_REPLICA_COUNT"} {
+		if !strings.Contains(fwd, v) {
+			t.Errorf("--via 转发清单里没有 %s —— 部署机传的值到不了远端", v)
+		}
+	}
+
+	// ④ 副节点从主槽 env 继承同一值
+	if !strings.Contains(s, `dd_read_env_file_value "$_gw_env_file" LLM_GATEWAY_REPLICA_COUNT`) {
+		t.Error("副节点派生没有优先读主槽 env 的 LLM_GATEWAY_REPLICA_COUNT——主副副本数会漂移")
+	}
+
+	// ⑤ 211 入口默认 2 副本
+	entry, err := os.ReadFile("../scripts/deploy-211.sh")
+	if err != nil {
+		t.Fatalf("read deploy-211.sh: %v", err)
+	}
+	if !strings.Contains(string(entry), `export DD_REPLICA_COUNT="${DD_REPLICA_COUNT:-2}"`) {
+		t.Error("deploy-211.sh 没有默认导出 DD_REPLICA_COUNT=2 —— 211 稳态双副本仍不会分摊")
+	}
+}

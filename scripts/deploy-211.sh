@@ -346,6 +346,13 @@ export DD_PG_USER="${DD_PG_USER:-llm_gateway}"
 export DD_REDIS_DB_START="${DD_REDIS_DB_START:-15}"
 export DD_REDIS_DB_END="${DD_REDIS_DB_END:-0}"
 
+# ★ 2026-12-18 P1-3：211 稳态是「主槽 + 副节点」双副本 ⇒ 默认声明 2 个副本，
+# 让主槽连接池也按副本分摊（此前只有副节点声明 REPLICA_COUNT ⇒ 主槽吃满单副本
+# 上限，双副本总预算 ≈ 主槽满额 + 副节点 10）。
+# 覆盖方式：调用方 export DD_REPLICA_COUNT=<N>；或直接改主槽 env 的
+# LLM_GATEWAY_REPLICA_COUNT（引擎跨部署保留，且优先于本默认）。
+export DD_REPLICA_COUNT="${DD_REPLICA_COUNT:-2}"
+
 # ★ goacos（服务注册表）—— 切流时**同步**登记活跃槽的发布口。
 #   注册表记的是「此刻发布在哪」；只切 nginx upstream 会让注册表留着旧槽的口
 #   ⇒ 消费方（编排台 /api/verify）把活着的网关读成不健康（实测 2026-11-02 的假阴性）。

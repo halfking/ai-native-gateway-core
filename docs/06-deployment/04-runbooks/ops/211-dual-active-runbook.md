@@ -267,6 +267,7 @@ docker exec acc-pg17 psql -U postgres -d llm_gateway -tAc \
 
 - PG 连接：主槽池按 `clamp(instance/8,4,32)` 自动下调（`db/db.go`）；副节点显式 `LLM_GATEWAY_DB_MAX_CONNS=10`。双节点 idle 合计约 24 槽，给同机 acc-pg17 上其它产品留窗口。
 - Redis：会话/限流/任务队列全共享；副节点不加写入面（traffic-only 跳过数据面专属循环；物化视图刷新**有意**双实例共存，由 advisory lock/distlock 去重，2026-09-01 设计口径）。
+- 连接池按副本分摊：`deploy-211.sh` 默认 `DD_REPLICA_COUNT=2`；引擎把 `LLM_GATEWAY_REPLICA_COUNT` 写入主槽 `gateway.env` 与 `GW_ENV`（跨部署保留，手改主槽 env 优先于 `DD_REPLICA_COUNT`），副节点从主槽 env 继承同一值（2026-12-18 起）。
 
 ## 容量基线（k6，2026-12-17 实测）
 

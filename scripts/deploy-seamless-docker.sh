@@ -620,7 +620,8 @@ if [[ -n "$VIA" ]]; then
             LLMGatewayPIErrorAnalysisModel LLMGatewayPIErrorAnalysisTimeoutSec \
             LLM_GATEWAY_ANALYSIS_BASE_URL LLM_GATEWAY_ANALYSIS_API_KEY \
             DD_GOACOS_ADDR DD_GOACOS_IP DD_GOACOS_SERVICE DD_GOACOS_NAMESPACE \
-            DD_GOACOS_GROUP DD_GOACOS_ENV DD_REMOTE_LOCK_PATH DD_TEST_GO_BIN PROBE_TIMEOUT_SECS; do
+            DD_GOACOS_GROUP DD_GOACOS_ENV DD_REMOTE_LOCK_PATH DD_TEST_GO_BIN PROBE_TIMEOUT_SECS \
+            DD_REPLICA_COUNT LLM_GATEWAY_REPLICA_COUNT; do
     if [[ -n "${!_v+x}" ]]; then _dd_fwd+=" ${_v}='${!_v}'"; fi
   done
   _dd_fwd+="$DD_STATS_REMOTE_ENV"
@@ -2726,12 +2727,21 @@ dd_start_secondary() {
     #     ⇒ 合计不变 ⇒ 不会因为加副本而多吃 PG 槽位。
     #   ★ 第三次起副节点时，运维应把两个副节点都改成 3（或用
     #     DD_REPLICA_COUNT 覆盖）⇒ 否则分摊基数仍按 2 算 ⇒ 总量会超出。
-    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "${DD_REPLICA_COUNT:-2}"
+    local _sec_replica_count=""
+    _sec_replica_count="$(dd_read_env_file_value "$_gw_env_file" LLM_GATEWAY_REPLICA_COUNT 2>/dev/null || true)"
+    _sec_replica_count="${_sec_replica_count:-${DD_REPLICA_COUNT:-2}}"
+    if [[ ! "$_sec_replica_count" =~ ^[1-9][0-9]*$ ]]; then
+      warn "主槽 env 的 LLM_GATEWAY_REPLICA_COUNT=${_sec_replica_count:-空} 非法 ⇒ 副节点回落 ${DD_REPLICA_COUNT:-2}"
+      _sec_replica_count="${DD_REPLICA_COUNT:-2}"
+    fi
+    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "$_sec_replica_count"
     # ★ 2026-12-17：主槽若**未**声明副本数 ⇒ 主槽池上限**不按副本分摊**
     #   （db/db.go:105 只在 replicas > 1 时分摊；且显式 LLM_GATEWAY_DB_MAX_CONNS
     #    视为「每副本上限」不再分摊）⇒ 双副本总预算 = 主槽**满额** + 副节点 N，
     #    与「按副本分摊」的意图不一致（211 实测：主槽未声明 ⇒ 不分摊）。
-    #   ★ 脚本**不改**主槽 env（那是运维事实源），只在此提醒。
+    #   ★ 2026-12-18：主槽侧已接线（GATEWAY-ENV-WRITE + GW_ENV 写
+    #     LLM_GATEWAY_REPLICA_COUNT，跨部署保留；211 入口默认 DD_REPLICA_COUNT=2）
+    #     ⇒ 本提醒只兜底「主槽 env 确实未声明」的存量/他机形态。
     if ! grep -qE "^[[:space:]]*(export[[:space:]]+)?LLM_GATEWAY_REPLICA_COUNT=" "$_gw_env_file" 2>/dev/null; then
       warn "主槽 env（${_gw_env_file}）未声明 LLM_GATEWAY_REPLICA_COUNT ⇒ 主槽连接池不按副本分摊（吃满单副本上限）⇒ 双副本总预算 ≈ 主槽满额 + 副节点 ${DD_SECONDARY_DB_MAX_CONNS:-10}；建议在主槽 env 设 LLM_GATEWAY_REPLICA_COUNT=${DD_REPLICA_COUNT:-2}（并保持不设 LLM_GATEWAY_DB_MAX_CONNS，让它真的分摊）"
     fi
@@ -3741,6 +3751,30 @@ DD_UPDATE_CHECK_INTERVAL="${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}"
 # ── AUTOUPDATE-ENV-BLOCK:END ──
 
 
+# ── 主槽副本数声明（2026-12-18 P1-3 收口）────────────────────────────
+# 连接池按副本分摊读 LLM_GATEWAY_REPLICA_COUNT（db/pool_config.go）。
+# 此前只有副节点 env 派生写这个键、主槽 gateway.env 整文件重写时把它丢了
+# ⇒ 主槽永远不分摊（211 实测）。这里把它接进主槽事实源与容器 env：
+#   优先级：部署机显式 LLM_GATEWAY_REPLICA_COUNT > gateway.env 既有值
+#           （运维手改可跨部署保留） > 部署机 DD_REPLICA_COUNT > 不设（不分摊）。
+# 格式体检：只接受正整数；非法值忽略并回到「不分摊」（与网关侧回落一致）。
+MAIN_REPLICA_COUNT="${LLM_GATEWAY_REPLICA_COUNT:-}"
+if [[ -z "$MAIN_REPLICA_COUNT" && -f "$ENV_FILE" ]]; then
+  MAIN_REPLICA_COUNT="$(sed -nE 's/^(export )?LLM_GATEWAY_REPLICA_COUNT=(.*)$/\2/p' "$ENV_FILE" | tail -1)"
+  MAIN_REPLICA_COUNT="$(_dd_unq "$MAIN_REPLICA_COUNT")"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT%\'}"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT#\'}"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT%\"}"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT#\"}"
+fi
+if [[ -z "$MAIN_REPLICA_COUNT" ]]; then
+  MAIN_REPLICA_COUNT="${DD_REPLICA_COUNT:-}"
+fi
+if [[ -n "$MAIN_REPLICA_COUNT" && ! "$MAIN_REPLICA_COUNT" =~ ^[1-9][0-9]*$ ]]; then
+  log "LLM_GATEWAY_REPLICA_COUNT 含非法字符（须正整数），忽略并用默认（不分摊）: ${MAIN_REPLICA_COUNT}"
+  MAIN_REPLICA_COUNT=""
+fi
+
 # ── GATEWAY-ENV-WRITE:BEGIN ──
 {
   printf '# llm-gateway-go @ %s（由 deploy-seamless-docker.sh 生成，勿提交）\n' "${DD_HOST:-目标机}"
@@ -3855,6 +3889,9 @@ DD_UPDATE_CHECK_INTERVAL="${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}"
   if [[ -n "${LLM_GATEWAY_SITE_DOMAIN:-}" ]]; then
     printf 'export LLM_GATEWAY_SITE_DOMAIN=%q\n' "$LLM_GATEWAY_SITE_DOMAIN"
   fi
+  if [[ -n "${MAIN_REPLICA_COUNT:-}" ]]; then
+    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "$MAIN_REPLICA_COUNT"
+  fi
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 # ── GATEWAY-ENV-WRITE:END ──
@@ -3905,6 +3942,12 @@ GW_ENV=(
   -e "CURSOR_HMAC_SECRET=${GW_CURSOR_HMAC}"
   ${DD_STATS_CONTAINER_ENV[@]+"${DD_STATS_CONTAINER_ENV[@]}"}
 )
+# ★ 2026-12-18 P1-3 收口：主槽容器也拿到 LLM_GATEWAY_REPLICA_COUNT（此前只有
+# 副节点 env 有 ⇒ 主槽连接池不分摊）。db.Open 按该值把池上限除以副本数。
+if [[ -n "${MAIN_REPLICA_COUNT:-}" ]]; then
+  GW_ENV+=( -e "LLM_GATEWAY_REPLICA_COUNT=${MAIN_REPLICA_COUNT}" )
+  log "连接池分摊 LLM_GATEWAY_REPLICA_COUNT=${MAIN_REPLICA_COUNT}（每副本池上限 = 实例自适应上限 / ${MAIN_REPLICA_COUNT}）"
+fi
 if [[ -n "$CRED_ENC_KEY" ]]; then
   GW_ENV+=( -e "LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY=${CRED_ENC_KEY}" )
 fi
