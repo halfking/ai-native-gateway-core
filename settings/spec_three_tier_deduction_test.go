@@ -45,10 +45,13 @@ func TestThreeTierDeductionSpecs_Metadata(t *testing.T) {
 		danger   DangerLevel
 		hotReload bool
 	}{
+		// ★ 2026-12-18：observe_only 与 org_blacklist 由 Safe 改 Dangerous
+		//   —— ★ 两者都会**改变扣减金额**（回落只扣租户层）⇒ ★ 管理面必须
+		//   ★ 按财务风险提示 ★（原标注与真实风险倒挂）。
 		{"billing.three_tier_deduction_enabled", TypeBool, false, Dangerous, true},
-		{"billing.three_tier_observe_only", TypeBool, false, Safe, true},
+		{"billing.three_tier_observe_only", TypeBool, false, Dangerous, true},
 		{"billing.three_tier_tenant_whitelist", TypeString, "", Dangerous, true},
-		{"billing.three_tier_org_blacklist", TypeString, "", Safe, true},
+		{"billing.three_tier_org_blacklist", TypeString, "", Dangerous, true},
 	}
 
 	for _, c := range cases {
@@ -144,6 +147,11 @@ func TestThreeTierOrgBlacklist_Parse(t *testing.T) {
 		{"含空格", `" 113 , 456 "`, []int64{113, 456}},
 		{"非法段被跳过", `"113,abc,456"`, []int64{113, 456}},
 		{"全非法", `"abc,def"`, []int64{}},
+		// ★ 2026-12-18：严格解析（★ 整串消费 ★）——原实现 fmt.Sscanf 只吃
+		//   数字前缀 ⇒ "113abc" 会被当成 113 ⇒ 手滑就能误伤别的组织。
+		{"数字后缀不合法", `"113abc"`, []int64{}},
+		{"小数不合法", `"113.5"`, []int64{}},
+		{"负数不合法", `"-113"`, []int64{}},
 	}
 
 	for _, c := range cases {
