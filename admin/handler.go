@@ -585,6 +585,10 @@ type Handler struct {
 	// 结果缓存；惰性初始化（responseReadCache，见 admin/read_cache.go）。
 	readCacheOnce sync.Once
 	readCache     *readCache
+
+	// tenantStatsDB（2026-12-18 性能优化验证轮）：租户统计 V2 的窄注入面；
+	// nil ⇒ h.db。让缓存命中/键归一化/错误不缓存可被 pgxmock 直接钉住。
+	tenantStatsDB tenantStatsQuerier
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model

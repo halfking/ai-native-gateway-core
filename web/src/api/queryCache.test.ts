@@ -104,10 +104,17 @@ describe('api/queryCache（桌面端统一只读缓存 + 单飞）', () => {
 
   it('策略表覆盖主要统计与目录端点', () => {
     expect(queryCachePolicy('GET', '/api/routing/available-models').ttlMs).toBe(300_000)
-    expect(queryCachePolicy('GET', '/api/admin/logs/stats').ttlMs).toBe(15_000)
-    expect(queryCachePolicy('GET', '/api/admin/dashboard/v2/session-overview?days=7').ttlMs).toBe(30_000)
-    expect(queryCachePolicy('GET', '/api/admin/tenants/v2/acme/stats?days=7').ttlMs).toBe(30_000)
+    expect(queryCachePolicy('GET', '/api/admin/logs/body-cache-stats').ttlMs).toBe(15_000)
     expect(queryCachePolicy('GET', '/api/admin/settings').ttlMs).toBe(300_000)
+    expect(queryCachePolicy('GET', '/api/keys').ttlMs).toBe(60_000)
+    // 服务端已有 TTL 结果缓存（或桌面端已有本地缓存）的端点：客户端仅单飞，不叠加结果缓存。
+    expect(queryCachePolicy('GET', '/api/admin/logs/stats')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/logs/files')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/billing/usage-stats?scope=tenant&tenant_id=acme')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/dashboard/v2/session-overview?days=7')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/tenants/v2/acme/stats?days=7')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/credentials/monitor-summary?mode=core')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/keys/42?include_revoked=true')).toEqual({ dedupe: true, ttlMs: 0 })
     // 未列入策略的普通 GET 仅去重（不跨时间缓存动态列表/详情）。
     expect(queryCachePolicy('GET', '/api/logs?limit=50')).toEqual({ dedupe: true, ttlMs: 0 })
   })

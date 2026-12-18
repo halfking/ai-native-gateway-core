@@ -86,8 +86,15 @@ describe('api/queryCache（移动端统一只读缓存 + 单飞）', () => {
     expect(queryCachePolicy('GET', '/api/attachments/abc').dedupe).toBe(false)
     expect(queryCachePolicy('GET', '/api/logs/req-1').dedupe).toBe(false)
     expect(queryCachePolicy('POST', '/api/keys').dedupe).toBe(false)
-    expect(queryCachePolicy('GET', '/api/admin/logs/stats').ttlMs).toBe(15_000)
-    expect(queryCachePolicy('GET', '/api/admin/tenants/v2/acme/stats?days=30').ttlMs).toBe(30_000)
+    expect(queryCachePolicy('GET', '/api/keys').ttlMs).toBe(60_000)
+    expect(queryCachePolicy('GET', '/api/admin/logs/body-cache-stats').ttlMs).toBe(15_000)
+    // 服务端已有结果缓存的端点：客户端仅单飞去重，不再叠加结果缓存。
+    expect(queryCachePolicy('GET', '/api/admin/logs/stats')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/logs/files')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/tenants/v2/acme/stats?days=30')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/billing/usage-stats')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/admin/dashboard/v2/session-overview')).toEqual({ dedupe: true, ttlMs: 0 })
+    expect(queryCachePolicy('GET', '/api/credentials/monitor-summary?mode=core')).toEqual({ dedupe: true, ttlMs: 0 })
   })
 
   it('超时按 TimeoutError 上抛（查询级超时）', async () => {

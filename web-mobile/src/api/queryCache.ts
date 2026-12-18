@@ -5,6 +5,8 @@
 //   · 同键在途请求合并为一次（single-flight）；失败不写入缓存；
 //   · 缓存键 = 身份作用域（sessionEpoch / 租户 / 用户 / 角色）+ 方法 + 完整路径；
 //   · 敏感/导出/流式/认证类端点跳过缓存与去重；
+//   · 服务端已有结果缓存的端点（admin/read_cache.go）只做在途去重（ttlMs=0），
+//     不叠加第二层客户端结果缓存；
 //   · 容器使用 BoundedCache（容量 + TTL 双上界）。
 import { BoundedCache } from '@/lib/boundedCache'
 
@@ -69,6 +71,15 @@ const NO_CACHE_PATH_RES = [
 
 const LOG_ADMIN_STATS_RE = /^\/api\/admin\/logs\/(files|stats|body-cache-stats)(\/|$)/
 const STATS_PATH_RE = /\/(dashboard|usage|analytics|stats|monitor-summary|heatmap|sliding-window|routing-log|decisions|model-history|report-rollup|billing|overview|trend|summary|cost)(\/|$)/
+// 服务端已有结果缓存的端点：客户端仅做在途单飞去重，不再叠加结果缓存。
+const SERVER_CACHED_PATH_RES = [
+  /^\/api\/admin\/billing\/usage-stats(\/|$)/,
+  /^\/api\/admin\/tenants\/v2\/[^/]+\/stats(\/|$)/,
+  /^\/api\/admin\/dashboard\/(v2\/)?(session-overview|session-trend|session-health|session-active|module-stats|errors|performance)(\/|$)/,
+  /^\/api\/admin\/logs\/(files|stats)(\/|$)/,
+  /^\/api\/credentials\/monitor-summary(\/|$)/,
+  /^\/api\/keys\/[^/]+(\/|$)/,
+]
 
 const TTL_RULES: Array<{ re: RegExp; ttlMs: number }> = [
   { re: /^\/api\/routing\/(available-models|featured-models|featured|model-tree|policy|scoring-weights)(\/|$)/, ttlMs: 300_000 },
@@ -90,6 +101,7 @@ export function queryCachePolicy(method: string, path: string): QueryPolicy {
   if (!path.startsWith('/api/')) return { dedupe: false, ttlMs: 0 }
   const p = pathnameOf(path)
   if (NO_CACHE_PATH_RES.some((re) => re.test(p))) return { dedupe: false, ttlMs: 0 }
+  if (SERVER_CACHED_PATH_RES.some((re) => re.test(p))) return { dedupe: true, ttlMs: 0 }
 
   if (LOG_ADMIN_STATS_RE.test(p)) return { dedupe: true, ttlMs: 15_000 }
   // 统计聚合优先于目录前缀匹配（例如 /api/admin/tenants/v2/:id/stats）。

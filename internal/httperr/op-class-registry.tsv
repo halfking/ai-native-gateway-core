@@ -555,7 +555,7 @@ summary query failed	read	admin/format_anomalies.go:266,admin/model_integrity.go
 sync failed	write	admin/model_name_mapping.go:412
 tenant lookup failed	read	admin/routing_reset.go:88
 tenant precheck failed	read	admin/billing_three_tier.go:88,admin/billing_window_trend.go:60,admin/tenant_wallet.go:69
-tenant request metrics response failed	read	admin/tenant_stats_v2.go:103
+tenant request metrics response failed	read	admin/tenant_stats_v2.go:121
 tenant usage query failed	read	admin/usage.go:1372
 tenants query failed	read	admin/usage.go:1396,admin/usage.go:1438
 test failed	read	admin/model_iq.go:289

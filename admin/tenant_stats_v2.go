@@ -9,12 +9,29 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 var errTenantStatsBackfillRunning = errors.New("request metrics backfill is running")
 var errTenantStatsPayload = errors.New("tenant request metrics response failed")
+
+// tenantStatsQuerier 是租户统计 V2 读路径的窄注入面（h.db 是具体
+// *pgxpool.Pool，单测注不进 pgxmock）。
+type tenantStatsQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (h *Handler) tenantStatsQueryDB() tenantStatsQuerier {
+	if h.tenantStatsDB != nil {
+		return h.tenantStatsDB
+	}
+	if h.db == nil {
+		return nil
+	}
+	return h.db
+}
 
 type tenantStatsV2 struct {
 	accountProjectionMeta
@@ -52,14 +69,15 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	if h.db == nil {
+	db := h.tenantStatsQueryDB()
+	if db == nil {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
 	defer cancel()
 	var exists bool
-	if err := h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.tenants WHERE code=$1)`, code).Scan(&exists); err != nil {
+	if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.tenants WHERE code=$1)`, code).Scan(&exists); err != nil {
 		writeTenantStatsError(w, ctx, code, "tenant existence check", err)
 		return
 	}
@@ -81,7 +99,7 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 	payload, err := computeCached(r.Context(), h.responseReadCache(), cacheKey, 30*time.Second, func(base context.Context) (tenantStatsV2, error) {
 		cctx, ccancel := context.WithTimeout(base, usageAggregateTimeout)
 		defer ccancel()
-		result, err := metrics.ReadProjectedTenantActivity(cctx, h.db, query.MetricsFilter, query.Timezone)
+		result, err := metrics.ReadProjectedTenantActivity(cctx, db, query.MetricsFilter, query.Timezone)
 		if err != nil {
 			return tenantStatsV2{}, err
 		}

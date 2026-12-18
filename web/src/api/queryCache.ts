@@ -61,9 +61,10 @@ function pathnameOf(path: string): string {
   return i < 0 ? path : path.slice(0, i)
 }
 
-// 同一份数据不重复缓存：这里只定义唯一的 TTL 策略表；服务端已有缓存的端点
-// （如 /api/routing/available-models、/api/credentials/monitor-summary）本层
-// 只做短 TTL 合并与作用域隔离，不叠加第二套持久缓存。
+// 同一份数据不重复缓存：客户端只为「无其他缓存层」的只读端点保存结果。
+// 对服务端已有 TTL 结果缓存的端点（admin/read_cache.go），以及桌面端已有
+// 本地缓存的详情端点（useApiKeyInfo / useCredentialLabels），这里只做在途
+// 请求合并（ttlMs=0），不再叠加第二层结果缓存。
 const NO_CACHE_PATH_RES = [
   /^\/api\/auth(\/|$)/,
   /^\/api\/attachments(\/|$)/,
@@ -72,6 +73,16 @@ const NO_CACHE_PATH_RES = [
   /\/(export|download)(\/|$)/,
   /\/(live-stream|probe\/stream|free-pool\/stream)(\/|$)/,
   /^\/api\/logs\/[^/]+(\/|$)/,
+]
+
+// SERVER_CACHED_PATH_RES：服务端已持有结果缓存的端点，客户端仅去重。
+const SERVER_CACHED_PATH_RES = [
+  /^\/api\/admin\/billing\/usage-stats(\/|$)/,
+  /^\/api\/admin\/tenants\/v2\/[^/]+\/stats(\/|$)/,
+  /^\/api\/admin\/dashboard\/(v2\/)?(session-overview|session-trend|session-health|session-active|module-stats|errors|performance)(\/|$)/,
+  /^\/api\/admin\/logs\/(files|stats)(\/|$)/,
+  /^\/api\/credentials\/monitor-summary(\/|$)/,
+  /^\/api\/keys\/[^/]+(\/|$)/,
 ]
 
 const LOG_ADMIN_STATS_RE = /^\/api\/admin\/logs\/(files|stats|body-cache-stats)(\/|$)/
@@ -97,6 +108,7 @@ export function queryCachePolicy(method: string, path: string): QueryPolicy {
   if (!path.startsWith('/api/')) return { dedupe: false, ttlMs: 0 }
   const p = pathnameOf(path)
   if (NO_CACHE_PATH_RES.some((re) => re.test(p))) return { dedupe: false, ttlMs: 0 }
+  if (SERVER_CACHED_PATH_RES.some((re) => re.test(p))) return { dedupe: true, ttlMs: 0 }
 
   if (LOG_ADMIN_STATS_RE.test(p)) return { dedupe: true, ttlMs: 15_000 }
   // 统计聚合优先于目录前缀匹配（例如 /api/admin/tenants/v2/:id/stats 必须按统计 TTL）。
