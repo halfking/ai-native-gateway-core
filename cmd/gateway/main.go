@@ -6842,6 +6842,11 @@ func main() {
 			"settings_switch", "sanitize.judge_shadow_enabled")
 	}
 
+	// ── Dual-track Security Kernel (Phase 2.2 / S-W1, default OFF) ──
+	// When LLM_GATEWAY_SECURITY_KERNEL_ENABLED is false/unset, this returns
+	// a disabled kernel with zero behavioral change to v1 handlers.
+	_ = initSecurityKernel()
+
 	slog.Info("CHECKPOINT: before static handler init")
 
 	// ── Static files (Vue SPA) ───────────────────────────────────────────
