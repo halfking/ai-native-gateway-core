@@ -346,7 +346,16 @@ func (h *Handler) handleLogStats(w http.ResponseWriter, r *http.Request) {
 		// 主目录统计（排除 archive/）
 		var oldest, newest *time.Time
 		_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
-			if err != nil || fi.IsDir() {
+			if err != nil {
+				return nil
+			}
+			if fi.IsDir() {
+				// session-archive 是会话归档的独立存储（生产可达上万子目录），
+				// 不属于活跃日志主目录；不进入子树，避免统计接口在慢盘/高负载下
+				// 被 filepath.Walk 拖到分钟级超时。
+				if p != dir && fi.Name() == "session-archive" {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			// 跳过 archive 子目录

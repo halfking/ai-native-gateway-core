@@ -245,3 +245,35 @@ func TestLogStatsHandler_CacheHitAndDirectoryIsolation(t *testing.T) {
 		t.Fatalf("stats for new dir = dir %q files %d, want %q / 1", statsOther.LogDir, statsOther.TotalFiles, otherDir)
 	}
 }
+
+// TestLogStatsHandler_PrunesSessionArchive 验证 stats 统计不再深入 session-archive 子树
+// （生产该目录可达上万子目录，会把统计接口拖到分钟级超时）；archive/ 仍计入归档统计。
+func TestLogStatsHandler_PrunesSessionArchive(t *testing.T) {
+	dir, _ := setupLoggingTempDir(t)
+	h := &Handler{}
+
+	sessDir := filepath.Join(dir, "session-archive", "default", "gw")
+	if err := os.MkdirAll(sessDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.json", "b.json"} {
+		if err := os.WriteFile(filepath.Join(sessDir, name), []byte("payload\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archDir := filepath.Join(dir, "archive")
+	if err := os.MkdirAll(archDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archDir, "old.log.gz"), []byte("gz\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stats := getLogStats(t, h)
+	if stats.TotalFiles != 1 {
+		t.Fatalf("session-archive must not count toward active logs; total_files=%d, want 1", stats.TotalFiles)
+	}
+	if stats.ArchiveFiles != 1 {
+		t.Fatalf("archive/ files still counted; archive_files=%d, want 1", stats.ArchiveFiles)
+	}
+}
