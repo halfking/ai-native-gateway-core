@@ -19,6 +19,13 @@ ARG RUNTIME_IMAGE_DIGEST=
 # 构建阶段
 FROM ${GO_BASE_IMAGE}${GO_IMAGE_DIGEST:+@${GO_IMAGE_DIGEST}} AS builder
 
+# 2026-12-18 P0-2：构建必须带 storage_s3,storage_oss（与 deploy-seamless.sh /
+# deploy-test-gate.sh 同款默认值）。不带 tag ⇒ domains/attachments 的 S3/OSS
+# 后端是 stub（"not available - build with -tags …"）⇒ 网关在
+# LLM_GATEWAY_STORAGE_TYPE=s3|minio 时 initAttachmentStorage fail-fast 退出。
+# 运维可经 LLM_GATEWAY_BUILD_TAGS 覆盖（deploy-seamless-docker.sh 透传为 --build-arg）。
+ARG BUILD_TAGS=storage_s3,storage_oss
+
 # China network: proxy.golang.org is unreachable, use goproxy.cn instead.
 # The offline-package build script already does this; Docker builds need it too.
 ENV GOPROXY=https://goproxy.cn,direct
@@ -78,7 +85,7 @@ RUN sed -i -e 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' \
 RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
     && apk update \
     && apk --no-cache add gcc musl-dev \
-    && CGO_ENABLED=1 GOOS=linux go build -mod=vendor -o /app/bin/llm-gateway ./cmd/gateway
+    && CGO_ENABLED=1 GOOS=linux go build -mod=vendor -tags "${BUILD_TAGS}" -o /app/bin/llm-gateway ./cmd/gateway
 
 # 运行阶段
 # Compose the digest-pinned reference when the CI-provided digest is
