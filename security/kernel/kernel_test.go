@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/security/armor"
 )
@@ -477,4 +478,169 @@ func TestRequestSnapshotPinningConcurrency(t *testing.T) {
 		}(g)
 	}
 	wg.Wait()
+}
+
+// ── 12 小时审计轮新增：超时护栏 / panic 护栏 / 模式判定无深拷贝 / route-local 取值面 ──
+
+// TestEvalTimeoutBoundsSlowPlugin —— 影子模式下慢插件不得拖垮主链路：
+// ① 仍然逐字返回 legacy 结果；② 超时被记为 kernel_timeout；③ 耗时被上界约束。
+func TestEvalTimeoutBoundsSlowPlugin(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	cfg.Mode = ModeShadow
+	cfg.Tenants = map[string]bool{"*": true}
+	cfg.EnabledPoints = map[EnforcementPoint]bool{P6OutputGuard: true}
+	cfg.EvalTimeout = 50 * time.Millisecond
+
+	var events []ShadowDiffEvent
+	k := New(cfg, WithDiffObserver(func(ev ShadowDiffEvent) { events = append(events, ev) }))
+	if err := k.RegisterBuiltin(P6OutputGuard, PluginRef{
+		PluginID:      "builtin.slow",
+		Version:       "1.0.0",
+		SecurityClass: true,
+		DataAccess:    DataAccessOriginalText,
+		TrustDomain:   TrustDomainInProcess,
+	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
+		<-ctx.Done() // 遵守 ctx 的慢插件
+		return Verdict{}, ctx.Err()
+	}); err != nil {
+		t.Fatalf("register builtin failed: %v", err)
+	}
+
+	legacyText := "legacy-out"
+	adapter := NewOutputComplianceAdapter(k, func(ctx context.Context, text string) (string, bool, bool, error) {
+		return legacyText, false, false, nil
+	})
+
+	start := time.Now()
+	out, verdict, err := adapter.Check(context.Background(), nil, RequestMeta{
+		RequestID: "req-timeout-1",
+		TenantID:  "tenant-a",
+	}, "payload")
+	elapsed := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out != legacyText || verdict.Action != ActionAllow {
+		t.Fatalf("shadow mode must return the exact legacy result, got out=%q verdict=%+v", out, verdict)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("evaluation bound not applied: elapsed=%v", elapsed)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected exactly one shadow diff event, got %d", len(events))
+	}
+	if events[0].KernelErrCode != "kernel_timeout" {
+		t.Fatalf("expected kernel_timeout error code, got %q", events[0].KernelErrCode)
+	}
+	if m := k.Metrics(); m.ShadowKernelErrors != 1 {
+		t.Fatalf("expected shadowKernelErrors=1, got %d", m.ShadowKernelErrors)
+	}
+}
+
+// TestActiveModePluginPanicFailsClosed —— Active 轨的插件 panic 不得逃逸进请求链路，
+// 且必须按 PEP-aware 规则仲裁（银行画像 ⇒ 阻断）。
+func TestActiveModePluginPanicFailsClosed(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	cfg.Mode = ModeActive
+	cfg.Tenants = map[string]bool{"*": true}
+	cfg.EnabledPoints = map[EnforcementPoint]bool{P3InputSanitize: true}
+	cfg.BankProfileEnabled = true
+	cfg.EvalTimeout = time.Second
+
+	k := New(cfg)
+	if err := k.RegisterBuiltin(P3InputSanitize, PluginRef{
+		PluginID:      "builtin.panic",
+		Version:       "1.0.0",
+		SecurityClass: true,
+		DataAccess:    DataAccessOriginalText,
+		TrustDomain:   TrustDomainInProcess,
+	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
+		panic("plugin boom")
+	}); err != nil {
+		t.Fatalf("register builtin failed: %v", err)
+	}
+
+	snap := k.PinRequest(RequestMeta{RequestID: "req-panic-1", TenantID: "bank-t1"})
+	verdict, err := k.Evaluate(context.Background(), snap, EvalRequest{
+		Meta:  RequestMeta{RequestID: "req-panic-1", TenantID: "bank-t1"},
+		Point: P3InputSanitize,
+	}, nil)
+	if err != nil {
+		t.Fatalf("panic must not surface as an error: %v", err)
+	}
+	if verdict.Action != ActionBlock {
+		t.Fatalf("expected fail-closed block under bank profile, got %+v", verdict)
+	}
+	if verdict.Reason != "kernel_active_panic" {
+		t.Fatalf("expected reason kernel_active_panic, got %q", verdict.Reason)
+	}
+}
+
+// TestEffectiveModeDoesNotCloneConfig —— 每请求的模式判定不得走 Config() 深拷贝路径。
+func TestEffectiveModeDoesNotCloneConfig(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	cfg.Mode = ModeShadow
+	cfg.Tenants = map[string]bool{"tenant-a": true}
+	cfg.EnabledPoints = map[EnforcementPoint]bool{P3InputSanitize: true}
+
+	k := New(cfg)
+	if m := k.EffectiveMode("tenant-a", P3InputSanitize); m != ModeShadow {
+		t.Fatalf("expected shadow, got %s", m)
+	}
+	if m := k.EffectiveMode("tenant-b", P3InputSanitize); m != ModeOff {
+		t.Fatalf("expected off for non-allowlisted tenant, got %s", m)
+	}
+
+	updated := cfg.Clone()
+	updated.Mode = ModeActive
+	k.UpdateConfig(updated)
+	if m := k.EffectiveMode("tenant-a", P3InputSanitize); m != ModeActive {
+		t.Fatalf("expected active after UpdateConfig, got %s", m)
+	}
+}
+
+// TestRouteLocalModelHeaderIsReadable —— route-local 决策必须有一个明确的取值面，
+// 否则下游无从消费（决策会被静默丢弃）。
+func TestRouteLocalModelHeaderIsReadable(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Enabled = true
+	cfg.Mode = ModeActive
+	cfg.Tenants = map[string]bool{"*": true}
+	cfg.EnabledPoints = map[EnforcementPoint]bool{P3InputSanitize: true}
+	cfg.AllowLocalFallback = true
+	cfg.LocalApprovedModel = "local-qwen-bank"
+
+	k := New(cfg)
+	if err := k.RegisterBuiltin(P3InputSanitize, PluginRef{
+		PluginID:      "builtin.route",
+		Version:       "1.0.0",
+		SecurityClass: true,
+		DataAccess:    DataAccessOriginalText,
+		TrustDomain:   TrustDomainInProcess,
+	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
+		return Verdict{Point: P3InputSanitize, Action: ActionRouteLocal, TargetModel: "local-qwen-bank"}, nil
+	}); err != nil {
+		t.Fatalf("register builtin failed: %v", err)
+	}
+
+	var seen string
+	legacyMW := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen = RouteLocalModelFromRequest(r)
+			next.ServeHTTP(w, r)
+		})
+	}
+	h := NewInputSanitizerAdapter(k, legacyMW).Middleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
+
+	if seen != "local-qwen-bank" {
+		t.Fatalf("expected downstream to read the route-local model, got %q", seen)
+	}
 }

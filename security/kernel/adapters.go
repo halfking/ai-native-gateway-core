@@ -8,6 +8,23 @@ import (
 	"github.com/kaixuan/llm-gateway-go/security/armor"
 )
 
+// RouteLocalModelHeader carries the kernel's route-local decision to the
+// downstream v1 handler. It is metadata only (a model id, never content).
+//
+// NOTE: until a v1 handler consumes this header, an ActionRouteLocal verdict
+// has no effect on the outgoing request — the decision must not be treated as
+// enforced. Use RouteLocalModelFromRequest to read it.
+const RouteLocalModelHeader = "X-LLM-Gateway-Route-Local-Model"
+
+// RouteLocalModelFromRequest returns the route-local model requested by the
+// kernel for this request, or "" when no local reroute was requested.
+func RouteLocalModelFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return r.Header.Get(RouteLocalModelHeader)
+}
+
 // InputSanitizerAdapter wraps an existing v1 HTTP input-sanitization middleware
 // (such as SmartSaniGuard's SetSanitizeInputMiddleware) at P3InputSanitize.
 // When the kernel is nil or ModeOff, Middleware returns the legacy middleware
@@ -42,7 +59,7 @@ func (a *InputSanitizerAdapter) Middleware(metaFromReq func(*http.Request) Reque
 			if metaFromReq != nil {
 				meta = metaFromReq(r)
 			}
-			mode := a.kernel.Config().EffectiveMode(meta.TenantID, P3InputSanitize)
+			mode := a.kernel.EffectiveMode(meta.TenantID, P3InputSanitize)
 			if mode == ModeOff {
 				legacyNext.ServeHTTP(w, r)
 				return
@@ -70,7 +87,7 @@ func (a *InputSanitizerAdapter) Middleware(metaFromReq func(*http.Request) Reque
 				return
 			}
 			if verdict.Action == ActionRouteLocal && verdict.TargetModel != "" {
-				r.Header.Set("X-LLM-Gateway-Route-Local-Model", verdict.TargetModel)
+				r.Header.Set(RouteLocalModelHeader, verdict.TargetModel)
 			}
 			legacyNext.ServeHTTP(w, r)
 		})

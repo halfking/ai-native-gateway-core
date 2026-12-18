@@ -6845,7 +6845,12 @@ func main() {
 	// ── Dual-track Security Kernel (Phase 2.2 / S-W1, default OFF) ──
 	// When LLM_GATEWAY_SECURITY_KERNEL_ENABLED is false/unset, this returns
 	// a disabled kernel with zero behavioral change to v1 handlers.
-	_ = initSecurityKernel()
+	//
+	// The instance is retained in the package-level `securityKernel` so that it
+	// stays reachable for the request-path wiring phase. Discarding it (as an
+	// earlier revision did) made the kernel unreachable — the switch then had no
+	// effect at all, without saying so.
+	securityKernel = initSecurityKernel()
 
 	slog.Info("CHECKPOINT: before static handler init")
 

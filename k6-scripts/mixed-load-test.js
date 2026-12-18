@@ -37,8 +37,22 @@ if (__ENV.STAGES && __ENV.STAGES.trim() !== '') {
 }
 
 // max_tokens 区间可调（受控压测用更小上限可减少上游 token 消耗）。
-const MAX_TOKENS_MIN = Number(__ENV.MAX_TOKENS_MIN || 50);
-const MAX_TOKENS_MAX = Number(__ENV.MAX_TOKENS_MAX || 200);
+// 与 STAGES 同样做启动期校验：非法值（NaN / 非整数 / < 1 / 上下界倒置）直接失败，
+// 避免手滑后把 null 送给上游、让基线读数失真。
+function parseTokenBound(name, raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const n = Number(String(raw).trim());
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) {
+    throw new Error(`${name} 必须是 >= 1 的整数（收到 "${raw}"）`);
+  }
+  return n;
+}
+
+const MAX_TOKENS_MIN = parseTokenBound('MAX_TOKENS_MIN', __ENV.MAX_TOKENS_MIN, 50);
+const MAX_TOKENS_MAX = parseTokenBound('MAX_TOKENS_MAX', __ENV.MAX_TOKENS_MAX, 200);
+if (MAX_TOKENS_MIN > MAX_TOKENS_MAX) {
+  throw new Error(`MAX_TOKENS_MIN(${MAX_TOKENS_MIN}) 不得大于 MAX_TOKENS_MAX(${MAX_TOKENS_MAX})`);
+}
 
 export let options = {
   stages,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Mode controls dual-track kernel execution.
@@ -68,7 +69,29 @@ type Config struct {
 
 	// PolicyVersion labels the active policy snapshot pinned at P1.
 	PolicyVersion string
+
+	// EvalTimeout bounds a single plugin evaluation (one enforcement point, one
+	// request). Exceeding it is treated as a plugin failure:
+	//   - shadow mode: records a kernel_timeout diff event and still returns the
+	//     exact legacy result (the shadow track never changes the response);
+	//   - active mode: routes the failure through PEP-aware HandleFailure, i.e.
+	//     fail-closed for Bank Profile.
+	// Without this bound a slow or hanging plugin would add its latency (or its
+	// hang) to the live request path.
+	// Default: 3s (DefaultEvalTimeout). Zero or negative disables the bound.
+	EvalTimeout time.Duration
+
+	// ConfigError records the configuration parse error, if any. It is surfaced
+	// through Config() and the startup log so that a silently degraded
+	// (off-mode) kernel is visible to operators instead of being a guess.
+	ConfigError string
 }
+
+// DefaultEvalTimeout is the default upper bound of a single plugin evaluation.
+const DefaultEvalTimeout = 3 * time.Second
+
+// maxEvalTimeout caps the operator-provided evaluation bound.
+const maxEvalTimeout = 60 * time.Second
 
 // DefaultConfig returns a strictly disabled configuration (zero impact on v1).
 func DefaultConfig() Config {
@@ -83,6 +106,7 @@ func DefaultConfig() Config {
 		LocalApprovedModel:     "",
 		RouteLocalUsePlaintext: false,
 		PolicyVersion:          "v1-default",
+		EvalTimeout:            DefaultEvalTimeout,
 	}
 }
 
@@ -152,10 +176,17 @@ func LoadConfigFromEnv() (Config, error) {
 func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	cfg := DefaultConfig()
 
+	// fail records the parse error on the config so that a degraded (off-mode)
+	// kernel stays visible to operators instead of failing silently.
+	fail := func(err error) (Config, error) {
+		cfg.ConfigError = err.Error()
+		return cfg, err
+	}
+
 	if raw, ok := lookup("LLM_GATEWAY_SECURITY_KERNEL_ENABLED"); ok && strings.TrimSpace(raw) != "" {
 		v, err := parseBoolStrict(raw)
 		if err != nil {
-			return cfg, fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_ENABLED: %w", err)
+			return fail(fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_ENABLED: %w", err))
 		}
 		cfg.Enabled = v
 	}
@@ -163,7 +194,7 @@ func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if raw, ok := lookup("LLM_GATEWAY_SECURITY_KERNEL_MODE"); ok && strings.TrimSpace(raw) != "" {
 		m := Mode(strings.ToLower(strings.TrimSpace(raw)))
 		if !m.Valid() {
-			return cfg, fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_MODE: invalid mode %q (want off|shadow|active)", raw)
+			return fail(fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_MODE: invalid mode %q (want off|shadow|active)", raw))
 		}
 		cfg.Mode = m
 	}
@@ -190,7 +221,7 @@ func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 			}
 			p, err := ParseEnforcementPoint(tok)
 			if err != nil {
-				return cfg, fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_POINTS: %w", err)
+				return fail(fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_POINTS: %w", err))
 			}
 			cfg.EnabledPoints[p] = true
 		}
@@ -201,7 +232,7 @@ func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		if raw, ok := lookup(envKey); ok && strings.TrimSpace(raw) != "" {
 			v, err := parseBoolStrict(raw)
 			if err != nil {
-				return cfg, fmt.Errorf("%s: %w", envKey, err)
+				return fail(fmt.Errorf("%s: %w", envKey, err))
 			}
 			cfg.EnabledPoints[p] = v
 		}
@@ -210,7 +241,7 @@ func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if raw, ok := lookup("LLM_GATEWAY_BANK_SECURITY_PROFILE"); ok && strings.TrimSpace(raw) != "" {
 		v, err := parseBoolStrict(raw)
 		if err != nil {
-			return cfg, fmt.Errorf("LLM_GATEWAY_BANK_SECURITY_PROFILE: %w", err)
+			return fail(fmt.Errorf("LLM_GATEWAY_BANK_SECURITY_PROFILE: %w", err))
 		}
 		cfg.BankProfileEnabled = v
 	}
@@ -226,9 +257,21 @@ func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if raw, ok := lookup("LLM_GATEWAY_SECURITY_KERNEL_ALLOW_LOCAL_FALLBACK"); ok && strings.TrimSpace(raw) != "" {
 		v, err := parseBoolStrict(raw)
 		if err != nil {
-			return cfg, fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_ALLOW_LOCAL_FALLBACK: %w", err)
+			return fail(fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_ALLOW_LOCAL_FALLBACK: %w", err))
 		}
 		cfg.AllowLocalFallback = v
+	}
+
+	if raw, ok := lookup("LLM_GATEWAY_SECURITY_KERNEL_EVAL_TIMEOUT_MS"); ok && strings.TrimSpace(raw) != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err != nil || n <= 0 {
+			return fail(fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_EVAL_TIMEOUT_MS: invalid value %q (want a positive integer of milliseconds)", raw))
+		}
+		d := time.Duration(n) * time.Millisecond
+		if d > maxEvalTimeout {
+			return fail(fmt.Errorf("LLM_GATEWAY_SECURITY_KERNEL_EVAL_TIMEOUT_MS: %d ms exceeds the %d ms cap", n, maxEvalTimeout.Milliseconds()))
+		}
+		cfg.EvalTimeout = d
 	}
 
 	if raw, ok := lookup("LLM_GATEWAY_SECURITY_KERNEL_LOCAL_MODEL"); ok {

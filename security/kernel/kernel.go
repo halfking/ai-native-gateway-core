@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -135,6 +136,19 @@ func (k *Kernel) Config() Config {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	return k.cfg.Clone()
+}
+
+// EffectiveMode resolves the execution mode for a (tenant, point) pair without
+// cloning the whole configuration. Per-request callers must use this instead of
+// Config().EffectiveMode(): Config() deep-copies three maps on every call,
+// which turns a read-only mode check into a per-request allocation hotspot.
+func (k *Kernel) EffectiveMode(tenantID string, point EnforcementPoint) Mode {
+	if k == nil {
+		return ModeOff
+	}
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.cfg.EffectiveMode(tenantID, point)
 }
 
 // UpdateConfig atomically swaps the kernel configuration for future requests.
@@ -441,7 +455,7 @@ func (k *Kernel) evalKernelSafe(
 		}, ""
 	}
 
-	v, err := active.eval(ctx, snap, req)
+	v, err := k.callPlugin(ctx, cfg, snap, req, *active)
 	if err != nil {
 		var builtinRef *PluginRef
 		if builtin != nil {
@@ -454,13 +468,17 @@ func (k *Kernel) evalKernelSafe(
 			OutputGuardHealthy: outputGuardHealthy,
 			Err:                err,
 		})
+		errCode = dec.ReasonCode
+		if errors.Is(err, context.DeadlineExceeded) {
+			errCode = "kernel_timeout"
+		}
 		return Verdict{
 			Point:         req.Point,
 			Action:        dec.Action,
 			PolicyVersion: snap.PolicyVersion,
 			Reason:        dec.ReasonCode,
 			TargetModel:   dec.TargetModel,
-		}, dec.ReasonCode
+		}, errCode
 	}
 	if v.PolicyVersion == "" {
 		v.PolicyVersion = snap.PolicyVersion
@@ -471,13 +489,62 @@ func (k *Kernel) evalKernelSafe(
 	return v, ""
 }
 
+// callPlugin invokes a plugin under the configured evaluation bound.
+//
+// The bound only constrains plugins that honour ctx cancellation; a plugin that
+// ignores ctx can still block the caller (process-level isolation is the
+// remaining safeguard for such plugins).
+func (k *Kernel) callPlugin(
+	ctx context.Context,
+	cfg Config,
+	snap *RequestSnapshot,
+	req EvalRequest,
+	binding pluginBinding,
+) (Verdict, error) {
+	if cfg.EvalTimeout <= 0 {
+		return binding.eval(ctx, snap, req)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, cfg.EvalTimeout)
+	defer cancel()
+	return binding.eval(callCtx, snap, req)
+}
+
 func (k *Kernel) evalActive(
 	ctx context.Context,
 	snap *RequestSnapshot,
 	req EvalRequest,
 	cfg Config,
 	outputGuardHealthy bool,
-) (Verdict, error) {
+) (verdict Verdict, err error) {
+	// A plugin panic must not escape into the request path: the active track is
+	// the enforcing track, so a panic has to be arbitrated by the same
+	// PEP-aware fail-closed rules as an ordinary plugin error.
+	var activeRef PluginRef
+	defer func() {
+		if r := recover(); r != nil {
+			profile := ProfileDefault
+			policyVersion := ""
+			if snap != nil {
+				profile = snap.Profile
+				policyVersion = snap.PolicyVersion
+			}
+			dec := HandleFailure(req.Point, profile, activeRef, nil, FailureOptions{
+				AllowLocalFallback: cfg.AllowLocalFallback,
+				LocalApprovedModel: cfg.LocalApprovedModel,
+				OutputGuardHealthy: outputGuardHealthy,
+				Err:                fmt.Errorf("kernel plugin panic: %v", r),
+			})
+			verdict = Verdict{
+				Point:         req.Point,
+				Action:        dec.Action,
+				PolicyVersion: policyVersion,
+				Reason:        "kernel_active_panic",
+				TargetModel:   dec.TargetModel,
+			}
+			err = nil
+		}
+	}()
+
 	active, builtin := k.resolveBindings(snap, req.Point)
 	if active == nil {
 		if snap.Profile == ProfileBank {
@@ -495,8 +562,9 @@ func (k *Kernel) evalActive(
 			Reason:        "default_no_plugin_registered",
 		}, nil
 	}
+	activeRef = active.ref
 
-	v, err := active.eval(ctx, snap, req)
+	v, err := k.callPlugin(ctx, cfg, snap, req, *active)
 	if err == nil {
 		if v.PolicyVersion == "" {
 			v.PolicyVersion = snap.PolicyVersion
@@ -521,7 +589,7 @@ func (k *Kernel) evalActive(
 
 	if dec.FallbackToBuiltin && builtin != nil && !active.ref.Builtin {
 		k.activeFallbacks.Add(1)
-		bv, berr := builtin.eval(ctx, snap, req)
+		bv, berr := k.callPlugin(ctx, cfg, snap, req, *builtin)
 		if berr == nil {
 			if bv.PolicyVersion == "" {
 				bv.PolicyVersion = snap.PolicyVersion
