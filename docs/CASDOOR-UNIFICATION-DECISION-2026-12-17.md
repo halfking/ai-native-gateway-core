@@ -138,4 +138,6 @@
 | Casdoor 删组织遗留孤儿 | 本地实测 `delete-organization` 只删组织行，该组织下 application/user/role 可能留孤儿；补偿删除按 best-effort 记录日志。 |
 | 历史本地租户在 Casdoor 无同名组织 | 给这类租户建用户时 Casdoor `add-user` 会报组织不存在 ⇒ 502（不写本地）；需先为它建 Casdoor 组织。 |
 | `auth_provider=native` + `user_manager/tenant_manager=casdoor` | 211 现网即该组合：部署本版后管理台写会启用双写（认证仍走 native）；数据库里无 Casdoor 映射的本地用户按 `ErrNotFound` 只写本地。 |
-| 真机端到端未验 | 本轮未在 211 切 provider 跑真机；验证为本地隔离 Casdoor 栈实测写语义 + 单测（`pkg/authplugin/casdoor/manager_write_test.go` 16 项、`admin/provider_write_test.go` 17 项）+ 编译/vet/门禁。 |
+| 真机端到端未验 | 本轮未在 211 切 provider 跑真机；验证为本地隔离 Casdoor 栈：curl 写语义实测 + 真 SDK 集成测试 `TestCasdoorManagerE2E_WritePathAgainstRealCasdoor`（`manager_e2e_test.go`，`CASDOOR_E2E_TEST=1` 门控；建组织/默认应用/改名 → 建用户/RBAC 角色/链映射 → 改字段与角色 → 重置口令并验证旧口令失效新口令可登录 → 删用户与映射）全绿；另有单测 `manager_write_test.go` 16 项、`admin/provider_write_test.go` 17 项，以及编译/vet/门禁。 |
+
+**集成实测修出的缺陷（2026-12-18）**：`resolveLocalUserMapping` 原用 `metadata->>'users_id' = $1::text` 且传入 Go `int` ⇒ 真 pgx 文本协议报 `unable to encode ... into text format for text (OID 25)`（pgxmock 不校验参数编码，单测全绿也发现不了）。已改为按 string 传参（SQL 不再写 `::text`），并在 `manager_e2e_test.go` 用真 Casdoor + 真 pgx 钉住（建号/读回/改/重置/删除全链路）。

@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -171,8 +172,8 @@ func newTestCasdoorTenantManager(t *testing.T, endpoint string) *CasdoorTenantMa
 }
 
 func expectResolveLocalUser(mock pgxmock.PgxPoolIface, localUserID int, internalID int, externalID, tenantID, username string) {
-	mock.ExpectQuery(`SELECT internal_id, external_id, tenant_id, username\s+FROM auth_id_mapping\s+WHERE provider = 'casdoor' AND metadata->>'users_id' = \$1::text`).
-		WithArgs(localUserID).
+	mock.ExpectQuery(`SELECT internal_id, external_id, tenant_id, username\s+FROM auth_id_mapping\s+WHERE provider = 'casdoor' AND metadata->>'users_id' = \$1`).
+		WithArgs(strconv.Itoa(localUserID)).
 		WillReturnRows(mock.NewRows([]string{"internal_id", "external_id", "tenant_id", "username"}).
 			AddRow(internalID, externalID, tenantID, username))
 }
@@ -212,7 +213,7 @@ func TestCasdoorUpdateUser_NoMappingReturnsErrNotFound(t *testing.T) {
 	defer mock.Close()
 
 	mock.ExpectQuery(`SELECT internal_id, external_id, tenant_id, username`).
-		WithArgs(999).
+		WithArgs("999").
 		WillReturnError(pgx.ErrNoRows)
 
 	fake := newFakeCasdoorServer(t)

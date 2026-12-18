@@ -139,13 +139,16 @@ func (m *CasdoorUserManager) resolveLocalUserMapping(ctx context.Context, localU
 		return nil, err
 	}
 	var mapp casdoorUserMapping
+	// ★ 参数按 string 传（SQL 里不写 $1::text）：pgx 文本协议下把 Go int 绑到
+	//   text OID 会报 "cannot find encode plan"（2026-12-18 真 Casdoor 集成实测；
+	//   pgxmock 不校验编码所以单测绿着它也会炸）。
 	err = db.QueryRow(ctx, `
 		SELECT internal_id, external_id, tenant_id, username
 		FROM auth_id_mapping
-		WHERE provider = 'casdoor' AND metadata->>'users_id' = $1::text
+		WHERE provider = 'casdoor' AND metadata->>'users_id' = $1
 		ORDER BY internal_id
 		LIMIT 1
-	`, localUserID).Scan(&mapp.internalID, &mapp.externalID, &mapp.tenantID, &mapp.username)
+	`, strconv.Itoa(localUserID)).Scan(&mapp.internalID, &mapp.externalID, &mapp.tenantID, &mapp.username)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, authplugin.ErrNotFound
