@@ -124,6 +124,14 @@ func TestDirectorySync_CreatesMirrorUser(t *testing.T) {
 		WithArgs(9001).
 		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow(""))
 
+	// 建行前保证租户有默认组织（1004B 触发器要求；已有默认组织 ⇒ 只补钱包）
+	mock.ExpectQuery(`SELECT id FROM organizations`).
+		WithArgs("built-in").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(77))
+	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
+		WithArgs(77, "built-in").
+		WillReturnResult(pgxmock.NewResult("INSERT", 0))
+
 	// INSERT users：role=super_admin（RBAC admin），roles=[super_admin]
 	mock.ExpectQuery(`INSERT INTO users`).
 		WithArgs("built-in", "alice", pgxmock.AnyArg(), "Alice", "a@example.com", "super_admin", []string{"super_admin"}, true, pgxmock.AnyArg()).
@@ -147,6 +155,119 @@ func TestDirectorySync_CreatesMirrorUser(t *testing.T) {
 	assert.Zero(t, rep.UsersUpdated)
 	assert.Zero(t, rep.Failures)
 	assert.Zero(t, rep.Conflicts)
+	assert.True(t, rep.Complete)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// ── ②b 租户无默认组织 ⇒ 建默认组织 + 钱包（211 现网 155 例落不下用户的根修）──
+
+func TestDirectorySync_CreatesDefaultOrganizationWhenMissing(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	src := &fakeDirectorySource{
+		orgs:  []DirectoryOrganization{{Name: "redclaw"}},
+		users: map[string][]DirectoryUser{"redclaw": {{ID: "uuid-r1", Owner: "redclaw", Name: "alice"}}},
+	}
+	syncer := NewDirectorySyncer(mock, src)
+
+	mock.ExpectExec(`INSERT INTO tenants`).
+		WithArgs("redclaw", "redclaw", "", pgxmock.AnyArg()).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mock.ExpectQuery(`SELECT internal_id FROM auth_id_mapping`).
+		WithArgs("casdoor", "uuid-r1", "redclaw").
+		WillReturnRows(pgxmock.NewRows([]string{"internal_id"}).AddRow(9007))
+	mock.ExpectExec(`UPDATE auth_id_mapping`).
+		WithArgs(9007, "casdoor", "uuid-r1", "", "", "alice").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->>'users_id', ''\) FROM auth_id_mapping`).
+		WithArgs(9007).
+		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow(""))
+
+	// 无默认组织 ⇒ INSERT organizations（is_default=true）+ 钱包
+	mock.ExpectQuery(`SELECT id FROM organizations`).
+		WithArgs("redclaw").
+		WillReturnError(pgx.ErrNoRows)
+	mock.ExpectQuery(`INSERT INTO organizations`).
+		WithArgs("redclaw", "redclaw_default_org", pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(88))
+	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
+		WithArgs(88, "redclaw").
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+
+	// 触发器 ensure_user_has_org 现在能取到默认组织 ⇒ INSERT users 成功
+	mock.ExpectQuery(`INSERT INTO users`).
+		WithArgs("redclaw", "alice", pgxmock.AnyArg(), "", "", "user", []string{"user"}, true, pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(601))
+	mock.ExpectExec(`UPDATE auth_id_mapping`).
+		WithArgs(9007, 601).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectExec(`UPDATE users u`).
+		WithArgs([]int32{601}).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+
+	rep, err := syncer.SyncOnce(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, rep.UsersCreated)
+	assert.Zero(t, rep.Failures)
+	assert.Zero(t, rep.Conflicts)
+	assert.True(t, rep.Complete)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// ── ②c 生产事务路径：默认组织 + INSERT users + 切链同一事务提交 ────────────
+
+func TestDirectorySync_CreatesMirrorUserInTransaction(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	src := &fakeDirectorySource{
+		orgs: []DirectoryOrganization{{Name: "built-in", DisplayName: "默认组织"}},
+		users: map[string][]DirectoryUser{
+			"built-in": {{ID: "uuid-1", Owner: "built-in", Name: "alice", DisplayName: "Alice", Email: "a@example.com", RoleNames: []string{"admin"}}},
+		},
+	}
+	syncer := NewDirectorySyncer(mock, src)
+
+	mock.ExpectExec(`INSERT INTO tenants`).
+		WithArgs("built-in", "默认组织", "", pgxmock.AnyArg()).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mock.ExpectQuery(`SELECT internal_id FROM auth_id_mapping`).
+		WithArgs("casdoor", "uuid-1", "built-in").
+		WillReturnRows(pgxmock.NewRows([]string{"internal_id"}).AddRow(9001))
+	mock.ExpectExec(`UPDATE auth_id_mapping`).
+		WithArgs(9001, "casdoor", "uuid-1", "Alice", "a@example.com", "alice").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->>'users_id', ''\) FROM auth_id_mapping`).
+		WithArgs(9001).
+		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow(""))
+
+	// 事务内：默认组织 → INSERT users → 切链，随后提交（原子）
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id FROM organizations`).
+		WithArgs("built-in").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(77))
+	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
+		WithArgs(77, "built-in").
+		WillReturnResult(pgxmock.NewResult("INSERT", 0))
+	mock.ExpectQuery(`INSERT INTO users`).
+		WithArgs("built-in", "alice", pgxmock.AnyArg(), "Alice", "a@example.com", "super_admin", []string{"super_admin"}, true, pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(501))
+	mock.ExpectExec(`UPDATE auth_id_mapping`).
+		WithArgs(9001, 501).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectCommit()
+
+	mock.ExpectExec(`UPDATE users u`).
+		WithArgs([]int32{501}).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+
+	rep, err := syncer.SyncOnce(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, rep.UsersCreated)
+	assert.Zero(t, rep.Failures)
 	assert.True(t, rep.Complete)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -355,6 +476,13 @@ func TestDirectorySync_UsernameConflictRecorded(t *testing.T) {
 	mock.ExpectQuery(`SELECT COALESCE\(metadata->>'users_id', ''\) FROM auth_id_mapping`).
 		WithArgs(9005).
 		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow(""))
+	// 建行前保证租户有默认组织（1004B 触发器要求）
+	mock.ExpectQuery(`SELECT id FROM organizations`).
+		WithArgs("built-in").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(77))
+	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
+		WithArgs(77, "built-in").
+		WillReturnResult(pgxmock.NewResult("INSERT", 0))
 	mock.ExpectQuery(`INSERT INTO users`).
 		WithArgs("built-in", "taken", pgxmock.AnyArg(), "", "", "user", []string{"user"}, true, pgxmock.AnyArg()).
 		WillReturnError(&pgConflict{msg: "duplicate key value violates unique constraint \"users_username_key\""})

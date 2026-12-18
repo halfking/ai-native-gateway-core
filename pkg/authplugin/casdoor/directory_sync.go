@@ -341,6 +341,17 @@ func (s *DirectorySyncer) upsertUser(ctx context.Context, orgName string, u Dire
 		Begin(ctx context.Context) (pgx.Tx, error)
 	}); ok {
 		if tx, txErr := txable.Begin(ctx); txErr == nil {
+			// ★ 2026-12-18（211 现网实录修复）：建行前必须保证租户有默认组织 ——
+			//   1004B 的 users.org_id NOT NULL + 触发器 ensure_user_has_org 在
+			//   org_id 为 NULL 时要取「租户默认组织」，没有就 RAISE EXCEPTION
+			//   'Cannot create user: tenant % has no default organization'。
+			//   Casdoor 同步出来的本地租户没有默认组织（1004A 只补了当时存量）
+			//   ⇒ 211 首次同步 users_seen=198 全部失败（155 触发器错 + 43 冲突）、
+			//   users_created=0。放进同一事务：建组织/钱包 与 建用户/切链 原子提交。
+			if _, derr := ensureDefaultOrganization(ctx, tx, tenantID); derr != nil {
+				_ = tx.Rollback(ctx)
+				return 0, false, false, derr
+			}
 			if err := insertUser(tx); err != nil {
 				_ = tx.Rollback(ctx)
 				return 0, false, false, wrapInsertErr(err)
@@ -355,6 +366,9 @@ func (s *DirectorySyncer) upsertUser(ctx context.Context, orgName string, u Dire
 			return newID, true, true, nil
 		}
 		// Begin 失败（纯 mock 测试面 / 连接异常）⇒ 落到下方非事务补偿路径。
+	}
+	if _, derr := ensureDefaultOrganization(ctx, s.db, tenantID); derr != nil {
+		return 0, false, false, derr
 	}
 	if err := insertUser(s.db); err != nil {
 		return 0, false, false, wrapInsertErr(err)
@@ -391,6 +405,54 @@ func (s *DirectorySyncer) linkMapping(ctx context.Context, mappingID, userID int
 		return fmt.Errorf("link mapping: %w", err)
 	}
 	return nil
+}
+
+// ensureDefaultOrganization 保证租户存在默认组织（is_default=true）及其组织钱包，
+// 返回默认组织 id。
+//
+// ★ 语义与 SQL 必须与 admin/default_org.go#ensureDefaultOrganization 逐字一致
+// （本包不能 import admin：pkg/authplugin/casdoor 是 provider 族，admin 在它上层）。
+// 默认组织 code='default'、钱包 credit_limit NULL(=不限额)/policy='warn'，与迁移
+// 1004A 的口径一致。
+//
+// ★ 为什么目录同步建镜像用户前要调它（2026-12-18 211 现网实证）：迁移 1004B 给
+// users 加了 org_id NOT NULL + BEFORE INSERT 触发器 ensure_user_has_org——
+// org_id 为 NULL 时自动取「租户默认组织」，取不到就
+// RAISE EXCEPTION 'Cannot create user: tenant % has no default organization'。
+// 1004A 只给当时的存量租户补了默认组织；Casdoor 目录同步 upsertTenant 新建的
+// 本地租户没有默认组织 ⇒ 211 首轮同步 users_seen=198 全部落不下去
+// （155 触发器错 + 43 用户名冲突，users_created=0）⇒ 镜像永远为空。
+func ensureDefaultOrganization(ctx context.Context, db DB, tenantCode string) (int, error) {
+	var id int
+	err := db.QueryRow(ctx, `
+		SELECT id FROM organizations
+		WHERE tenant_id = $1 AND is_default = true
+		LIMIT 1
+	`, tenantCode).Scan(&id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("lookup default organization: %w", err)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = db.QueryRow(ctx, `
+			INSERT INTO organizations (tenant_id, code, name, description, is_default, enabled)
+			VALUES ($1, 'default', $2, $3, true, true)
+			ON CONFLICT (tenant_id, code) DO UPDATE SET is_default = true
+			RETURNING id
+		`, tenantCode, tenantCode+"_default_org",
+			"Default organization for tenant "+tenantCode+" (auto-created on demand)").Scan(&id)
+		if err != nil {
+			return 0, fmt.Errorf("create default organization: %w", err)
+		}
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO org_credit_wallets
+			(org_id, tenant_id, balance_credits, locked_credits, credit_limit_credits, credit_policy, updated_at)
+		VALUES ($1, $2, 0, 0, NULL, 'warn', now())
+		ON CONFLICT (org_id) DO NOTHING
+	`, id, tenantCode); err != nil {
+		return 0, fmt.Errorf("create default organization wallet: %w", err)
+	}
+	return id, nil
 }
 
 // disableAbsent 把「Casdoor 侧已不存在」的本地镜像行停用（软停用，不删行）。
