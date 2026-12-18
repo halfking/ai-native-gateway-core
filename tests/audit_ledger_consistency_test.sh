@@ -63,7 +63,20 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAIN_DOC="${AUDIT_MAIN_DOC:-$REPO_ROOT/docs/audit/2026-11-02-上游4xx被记成节点不健康-下一轮修复项.md}"
-SIB_DOC="${AUDIT_SIB_DOC:-$REPO_ROOT/docs/12小时内修订审计-2026-11-02-0350.md}"
+# ★ 2026-12-18 路径漂移修正：兄弟档已于 2026-12-02（445ca26019「文档整合与归档
+# 方案 - 阶段1」）归档到 docs/audit-archives/2026-11/ ⇒ 旧路径不再存在 ⇒
+# 本门自那天起**恒红**（第 433 行 `missing $SIB_DOC` 直接 exit 1）⇒
+# CI 快门族（guards-fast → guards-audit-ledger）常红 16 天 ⇒ 门失去守门意义
+# ⇒ 大家会习惯性忽略它 ⇒ 这比没有门更危险。
+# ⇒ 默认路径跟随归档位置；旧路径保留作兜底（★ 若将来搬回原位仍可用）。
+SIB_DOC_ARCHIVED="$REPO_ROOT/docs/audit-archives/2026-11/12小时内修订审计-2026-11-02-0350.md"
+SIB_DOC_LEGACY="$REPO_ROOT/docs/12小时内修订审计-2026-11-02-0350.md"
+if [[ -f "$SIB_DOC_ARCHIVED" ]]; then
+  SIB_DOC_DEFAULT="$SIB_DOC_ARCHIVED"
+else
+  SIB_DOC_DEFAULT="$SIB_DOC_LEGACY"
+fi
+SIB_DOC="${AUDIT_SIB_DOC:-$SIB_DOC_DEFAULT}"
 
 PASS=0
 FAIL=0
