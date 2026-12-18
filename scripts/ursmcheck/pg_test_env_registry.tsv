@@ -14,7 +14,7 @@ CASDOOR_APPLICATION	component	Casdoor 插件的 OIDC application 名（cmd/gatew
 CASDOOR_CERTIFICATE	component	Casdoor 插件的客户端证书（外部依赖接线参数）⇒ ★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
 CASDOOR_CLIENT_ID	component	Casdoor 插件的 OIDC client id（cmd/gateway/plugin_init.go 读它作外部依赖接线）⇒ ★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
 CASDOOR_CLIENT_SECRET	component	Casdoor 插件的 OIDC client secret（cmd/gateway/plugin_init.go 读它作外部依赖接线）⇒ ★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
-CASDOOR_E2E_TEST	component	Casdoor 真机集成腿开关（pkg/authplugin/casdoor/manager_e2e_test.go 读；=1 才跑、默认跳过）⇒ ★ 是夹具/外部依赖开关，★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-12-18 性能优化验证轮代上游补登记）
+CASDOOR_E2E_TEST	component	真 Casdoor 写路径集成腿的门控开关（仅 pkg/authplugin/casdoor/manager_e2e_test.go 读；=1 才连本地隔离 Casdoor 栈与本地 gateway_e2e 库）⇒ ★ 是夹具/隔离开关，不选择生产 PG 目标、不取消任何连库保护 ⇒ 故不进事实源（2026-12-18 管理台写路径轮新登记）
 CASDOOR_ENDPOINT	component	Casdoor 插件的 OIDC endpoint（cmd/gateway/plugin_init.go 读它作外部依赖接线）⇒ ★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
 CASDOOR_ORGANIZATION	component	Casdoor 插件的 OIDC organization（cmd/gateway/plugin_init.go 读它作外部依赖接线）⇒ ★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
 CASDOOR_TEST_PASSWORD	component	Casdoor 集成腿的测试账号口令（仅 pkg/authplugin/casdoor/integration_test.go 读）⇒ ★ 是**夹具参数**，★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
