@@ -10,16 +10,38 @@ const errorRate = new Rate('errors');
 const apiLatency = new Trend('api_latency');
 const adminLatency = new Trend('admin_latency');
 
+// 默认负载阶梯（23 分钟，升到 100 VU）。
+// 可用 STAGES 环境变量覆盖为受控的短阶梯（JSON 数组），例如：
+//   STAGES='[{"duration":"1m","target":10},{"duration":"2m","target":25},{"duration":"1m","target":0}]'
+// 覆写只改变负载形状，请求混合比例与判据逻辑不变。
+const DEFAULT_STAGES = [
+  { duration: '2m', target: 30 },    // 2分钟升到30用户
+  { duration: '5m', target: 30 },    // 维持30用户5分钟
+  { duration: '2m', target: 60 },    // 2分钟升到60用户
+  { duration: '5m', target: 60 },    // 维持60用户5分钟
+  { duration: '2m', target: 100 },   // 2分钟升到100用户
+  { duration: '5m', target: 100 },   // 维持100用户5分钟
+  { duration: '2m', target: 0 },     // 2分钟降到0
+];
+
+let stages = DEFAULT_STAGES;
+if (__ENV.STAGES && __ENV.STAGES.trim() !== '') {
+  try {
+    stages = JSON.parse(__ENV.STAGES);
+  } catch (e) {
+    throw new Error(`STAGES 不是合法 JSON: ${e}`);
+  }
+  if (!Array.isArray(stages) || stages.length === 0) {
+    throw new Error('STAGES 必须是非空数组，如 [{"duration":"1m","target":10},{"duration":"1m","target":0}]');
+  }
+}
+
+// max_tokens 区间可调（受控压测用更小上限可减少上游 token 消耗）。
+const MAX_TOKENS_MIN = Number(__ENV.MAX_TOKENS_MIN || 50);
+const MAX_TOKENS_MAX = Number(__ENV.MAX_TOKENS_MAX || 200);
+
 export let options = {
-  stages: [
-    { duration: '2m', target: 30 },    // 2分钟升到30用户
-    { duration: '5m', target: 30 },    // 维持30用户5分钟
-    { duration: '2m', target: 60 },    // 2分钟升到60用户
-    { duration: '5m', target: 60 },    // 维持60用户5分钟
-    { duration: '2m', target: 100 },   // 2分钟升到100用户
-    { duration: '5m', target: 100 },   // 维持100用户5分钟
-    { duration: '2m', target: 0 },     // 2分钟降到0
-  ],
+  stages,
   thresholds: {
     'http_req_duration': ['p(95)<1500', 'p(99)<3000'],
     'http_req_failed': ['rate<0.05'],
@@ -85,7 +107,7 @@ export default function (data) {
       model: model,
       messages: [{ role: 'user', content: message }],
       stream: useStreaming,
-      max_tokens: randomIntBetween(50, 200),
+      max_tokens: randomIntBetween(MAX_TOKENS_MIN, MAX_TOKENS_MAX),
     });
 
     const params = {
