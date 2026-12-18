@@ -148,10 +148,11 @@ export default function (data) {
         'Cookie': `llmgw_session=${data.sessionCookie}`,
       };
       
-      // 随机选择一个管理操作
+      // 随机选择一个管理操作（2026-12-18 实测修正：原 /api/dashboard/stats 与
+      // /api/request-logs 已不存在、恒 404；替换为现行路由 /api/admin/stats 与 /api/logs）
       const adminOps = [
-        () => http.get(`${BASE_URL}/api/dashboard/stats`, { headers }),
-        () => http.get(`${BASE_URL}/api/request-logs?limit=20`, { headers }),
+        () => http.get(`${BASE_URL}/api/admin/stats`, { headers }),
+        () => http.get(`${BASE_URL}/api/logs?limit=20`, { headers }),
         () => http.get(`${BASE_URL}/api/providers`, { headers }),
         () => http.get(`${BASE_URL}/api/models`, { headers }),
         () => http.get(`${BASE_URL}/api/keys?limit=10`, { headers }),
