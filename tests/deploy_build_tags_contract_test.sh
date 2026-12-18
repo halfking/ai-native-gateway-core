@@ -100,6 +100,31 @@ else
   note_fail "S3 stub 不再报错 —— 缺后端会静默退化"
 fi
 
+# ── 腿 6：容器镜像构建（211 docker 蓝绿引擎）也必须带 build tags ────────
+# 2026-12-18 实测：根 Dockerfile 与 deploy-seamless-docker.sh 的 docker build
+# 此前都没有 tags ⇒ 211 镜像里 S3/OSS 后端是 stub ⇒ 显式切 minio/s3 时网关
+# fail-fast（initAttachmentStorage os.Exit(1)）⇒ 部署起不来。
+DOCKERFILE="$ROOT/Dockerfile"
+DOCKER_ENGINE="$ROOT/scripts/deploy-seamless-docker.sh"
+if [[ -f "$DOCKERFILE" ]] && grep -qE '^ARG BUILD_TAGS=storage_s3,storage_oss$' "$DOCKERFILE" \
+   && grep -qE 'go build .*-tags .*BUILD_TAGS' "$DOCKERFILE"; then
+  note_ok "Dockerfile 编译带 build tags（默认 storage_s3,storage_oss）"
+else
+  note_fail "Dockerfile 编译没带 build tags —— 211 容器镜像里 S3/OSS 后端是 stub"
+fi
+if [[ -f "$DOCKER_ENGINE" ]] && grep -qF 'LLM_GATEWAY_BUILD_TAGS-storage_s3,storage_oss' "$DOCKER_ENGINE" \
+   && grep -qF -- '--build-arg "BUILD_TAGS=' "$DOCKER_ENGINE" \
+   && grep -qF 'A-Za-z0-9_,-]' "$DOCKER_ENGINE"; then
+  note_ok "docker 引擎透传 LLM_GATEWAY_BUILD_TAGS 并有字符集守卫"
+else
+  note_fail "docker 引擎未透传 build tags 或缺字符集守卫 —— 211 镜像构建会退化成 stub"
+fi
+if [[ -f "$DOCKER_ENGINE" ]] && bash -n "$DOCKER_ENGINE" 2>/dev/null; then
+  note_ok "deploy-seamless-docker.sh 语法通过"
+else
+  note_fail "deploy-seamless-docker.sh 语法错误（bash -n 失败）"
+fi
+
 if [[ $fail -eq 0 ]]; then
   echo "PASS: deploy build-tags contract"
 else
