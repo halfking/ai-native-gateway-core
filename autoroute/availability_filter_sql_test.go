@@ -101,10 +101,10 @@ func TestAvailabilityFilterSQL_UsesUnifiedRoutableView(t *testing.T) {
 //
 // 为什么要一条独立护栏（而不是把 "AND NOT EXISTS" 写进上面的 needle 列表）：
 //
-//   上面那些测全是 **needle 式**（"SQL 里含有某段字符串"）。破损的 SQL 依然
-//   含有全部 needle ⇒ **needle 测全绿而 SQL 是坏的**（2026-11-17 起这条 SQL
-//   坏了整整一个月，闸门没报过一次）。本测改验**结构**（连接词在不在），
-//   破损形态必红。
+//	上面那些测全是 **needle 式**（"SQL 里含有某段字符串"）。破损的 SQL 依然
+//	含有全部 needle ⇒ **needle 测全绿而 SQL 是坏的**（2026-11-17 起这条 SQL
+//	坏了整整一个月，闸门没报过一次）。本测改验**结构**（连接词在不在），
+//	破损形态必红。
 //
 // 生产影响（为什么按 P0 处理而不是 P3）：
 //
