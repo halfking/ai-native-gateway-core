@@ -11,6 +11,16 @@ import (
 
 // CasdoorTenantManager implements authplugin.TenantManager using Casdoor Organizations.
 // It maps Casdoor organizations to internal tenants.
+//
+// ★ 2026-12-18（管理台写路径接 provider 族轮）实测补齐：
+//   - CreateTenant 除建组织外，还给新组织建一个默认应用（<code>-app）——
+//     Casdoor 要求每个组织至少有一个应用，否则该组织下 AddUser 被拒
+//     （"The organization: X should have one application at least"，本地实测）。
+//   - UpdateTenant 接受 Name / DisplayName 两种写法（都落到 org.DisplayName）；
+//     旧实现忽略 req.DisplayName。
+//   - Get/Update/Delete 的组织不存在判定走 org==nil（get-organization 对不存在
+//     的组织返回 status ok + data null ⇒ SDK (nil,nil)），网络/服务错误不再被
+//     误报成 ErrNotFound（否则管理台 rename 在 Casdoor 故障时会被静默跳过）。
 type CasdoorTenantManager struct {
 	client *casdoorsdk.Client
 	config *authplugin.CasdoorConfig
@@ -71,9 +81,8 @@ func (m *CasdoorTenantManager) GetTenant(ctx context.Context, tenantID string) (
 	// Get organization from Casdoor
 	org, err := m.client.GetOrganization(tenantID)
 	if err != nil {
-		return nil, authplugin.ErrNotFound
+		return nil, fmt.Errorf("casdoor: get organization %s: %w", tenantID, err)
 	}
-
 	if org == nil {
 		return nil, authplugin.ErrNotFound
 	}
@@ -112,7 +121,13 @@ func (m *CasdoorTenantManager) ListTenants(ctx context.Context, filter *authplug
 	return result, nil
 }
 
-// CreateTenant creates a new tenant (organization) in Casdoor.
+// defaultApplicationName 是新组织默认应用的命名（Casdoor 应用 owner 恒为 admin，
+// 名字全局唯一 ⇒ 用组织名做前缀避免跨组织撞名）。
+func defaultApplicationName(orgName string) string {
+	return orgName + "-app"
+}
+
+// CreateTenant creates a new tenant (organization + default application) in Casdoor.
 func (m *CasdoorTenantManager) CreateTenant(ctx context.Context, req *authplugin.CreateTenantRequest) (*authplugin.Tenant, error) {
 	if req == nil {
 		return nil, fmt.Errorf("create tenant request is required")
@@ -126,24 +141,55 @@ func (m *CasdoorTenantManager) CreateTenant(ctx context.Context, req *authplugin
 		return nil, fmt.Errorf("tenant name is required")
 	}
 
+	displayName := req.DisplayName
+	if displayName == "" {
+		displayName = req.Name
+	}
+
 	// Create Casdoor organization object
 	org := &casdoorsdk.Organization{
 		Owner:       "admin", // Default owner for organizations
 		Name:        req.ID,
 		CreatedTime: "", // Will be set by Casdoor
-		DisplayName: req.Name,
+		DisplayName: displayName,
 		WebsiteUrl:  "",
 		Favicon:     "",
-		// Additional fields can be set from metadata if needed
 	}
 
 	// Create in Casdoor
 	affected, err := m.client.AddOrganization(org)
 	if err != nil {
+		if isCasdoorAlreadyExists(err) {
+			return nil, fmt.Errorf("%w: %v", authplugin.ErrConflict, err)
+		}
 		return nil, fmt.Errorf("failed to create organization in casdoor: %w", err)
 	}
 	if !affected {
 		return nil, fmt.Errorf("failed to create organization in casdoor: no rows affected")
+	}
+
+	// ★ 新组织必须至少有一个应用：Casdoor 在 AddUser 时校验
+	//   "The organization: <name> should have one application at least"
+	//   （2026-12-18 本地 Casdoor 实测）⇒ 同一步创建默认应用。
+	app := &casdoorsdk.Application{
+		Owner:          "admin",
+		Name:           defaultApplicationName(req.ID),
+		Organization:   req.ID,
+		DisplayName:    defaultApplicationName(req.ID),
+		EnablePassword: true,
+		GrantTypes:     []string{"password", "refresh_token"},
+	}
+	appAffected, aerr := m.client.AddApplication(app)
+	if aerr != nil || !appAffected {
+		// 补偿：删掉刚建的组织，不留「有组织无应用」的半成品
+		if _, derr := m.client.DeleteOrganization(org); derr != nil {
+			// 补删失败只记到返回 error 里（调用方据此 502；组织残留需人工清理）
+			return nil, fmt.Errorf("failed to create default application for organization %s: %v (compensation delete organization failed: %w)", req.ID, aerr, derr)
+		}
+		if aerr != nil {
+			return nil, fmt.Errorf("failed to create default application for organization %s: %w", req.ID, aerr)
+		}
+		return nil, fmt.Errorf("failed to create default application for organization %s: no rows affected", req.ID)
 	}
 
 	// Get created organization to obtain full details
@@ -151,15 +197,17 @@ func (m *CasdoorTenantManager) CreateTenant(ctx context.Context, req *authplugin
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch created organization: %w", err)
 	}
-
 	if createdOrg == nil {
-		return nil, fmt.Errorf("organization not found after creation")
+		return nil, fmt.Errorf("organization not found after creation: %s", req.ID)
 	}
 
 	return m.convertTenant(createdOrg), nil
 }
 
 // UpdateTenant updates an existing tenant (organization) in Casdoor.
+//
+// Name 与 DisplayName 都落到 org.DisplayName（网关侧 tenants.name 是展示名；
+// Casdoor 组织名 org.Name = 租户码不可改）。
 func (m *CasdoorTenantManager) UpdateTenant(ctx context.Context, tenantID string, req *authplugin.UpdateTenantRequest) (*authplugin.Tenant, error) {
 	if req == nil {
 		return nil, fmt.Errorf("update tenant request is required")
@@ -172,18 +220,24 @@ func (m *CasdoorTenantManager) UpdateTenant(ctx context.Context, tenantID string
 	// Get existing organization from Casdoor
 	org, err := m.client.GetOrganization(tenantID)
 	if err != nil {
-		return nil, authplugin.ErrNotFound
+		return nil, fmt.Errorf("casdoor: get organization %s: %w", tenantID, err)
 	}
-
 	if org == nil {
 		return nil, authplugin.ErrNotFound
 	}
 
-	// Update fields
-	if req.Name != nil {
+	changed := false
+	if req.DisplayName != nil && *req.DisplayName != "" {
+		org.DisplayName = *req.DisplayName
+		changed = true
+	} else if req.Name != nil {
 		org.DisplayName = *req.Name
+		changed = true
 	}
-	// Note: Status updates would be handled here if supported by Casdoor
+	if !changed {
+		// 没有需要写回 Casdoor 的字段 ⇒ 直接返回现状
+		return m.convertTenant(org), nil
+	}
 
 	// Update in Casdoor
 	affected, err := m.client.UpdateOrganization(org)
@@ -206,9 +260,8 @@ func (m *CasdoorTenantManager) DeleteTenant(ctx context.Context, tenantID string
 	// Get organization from Casdoor
 	org, err := m.client.GetOrganization(tenantID)
 	if err != nil {
-		return authplugin.ErrNotFound
+		return fmt.Errorf("casdoor: get organization %s: %w", tenantID, err)
 	}
-
 	if org == nil {
 		return authplugin.ErrNotFound
 	}
@@ -227,21 +280,17 @@ func (m *CasdoorTenantManager) DeleteTenant(ctx context.Context, tenantID string
 
 // DisableTenant disables a tenant (prevents user logins).
 // Note: Casdoor organizations don't have a direct enabled/disabled field.
-// This could be implemented by updating organization metadata or a custom field.
 // For now, this is not fully supported.
 func (m *CasdoorTenantManager) DisableTenant(ctx context.Context, tenantID string) error {
 	// Casdoor doesn't have a native disable/enable feature for organizations
-	// This would require custom implementation or metadata storage
 	return fmt.Errorf("disabling tenants is not supported by Casdoor tenant manager")
 }
 
 // EnableTenant enables a tenant (allows user logins).
 // Note: Casdoor organizations don't have a direct enabled/disabled field.
-// This could be implemented by updating organization metadata or a custom field.
 // For now, this is not fully supported.
 func (m *CasdoorTenantManager) EnableTenant(ctx context.Context, tenantID string) error {
 	// Casdoor doesn't have a native disable/enable feature for organizations
-	// This would require custom implementation or metadata storage
 	return fmt.Errorf("enabling tenants is not supported by Casdoor tenant manager")
 }
 

@@ -14,6 +14,7 @@ import (
 
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/licensing"
+	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -438,9 +439,59 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "password hash failed", nil)
 		return
 	}
+	displayName := req.Name + " 管理员"
+	if req.ContactEmail != "" {
+		displayName = req.Name + " Admin"
+	}
 
-	tx, err := h.db.Begin(ctx)
+	// ── Casdoor 双写（体系一：Casdoor 是组织/身份权威源）────────────────────
+	// 见 admin/provider_write.go：仅 registry 选中 casdoor manager 时启用。
+	// 顺序：Casdoor 建组织（含默认应用 — Casdoor 要求组织至少一个应用才能建用户）
+	// → 本地事务（租户 + 默认组织 + 默认管理员）→ Casdoor 建默认管理员 → 链。
+	// 任一步失败：尽量补偿（删 Casdoor 组织 + 回滚本地已提交的半成品租户）。
+	tm := h.casdoorTenantManager()
+	um := h.casdoorUserManager()
+	casdoorTenantCreated := false
+	compensateCasdoorTenant := func() {
+		if !casdoorTenantCreated || tm == nil {
+			return
+		}
+		cctx, ccancel := context.WithTimeout(context.Background(), providerWriteTimeout)
+		defer ccancel()
+		if derr := tm.DeleteTenant(cctx, req.Code); derr != nil {
+			slog.Warn("createTenant: compensate delete casdoor organization failed",
+				"code", req.Code, "error", derr)
+		}
+	}
+	if tm != nil {
+		// 本地 code 预检：已存在的 code 不得到 Casdoor 建孤儿组织
+		var exists bool
+		if qerr := h.tenantDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenants WHERE code = $1)`, req.Code).Scan(&exists); qerr != nil {
+			writeInternalErr(w, "check tenant code failed", qerr)
+			return
+		}
+		if exists {
+			respPkg.WriteJSONError(w, http.StatusConflict, "tenant code already exists", nil)
+			return
+		}
+		if _, terr := tm.CreateTenant(ctx, &authplugin.CreateTenantRequest{
+			ID:          req.Code,
+			Name:        req.Name,
+			DisplayName: req.Name,
+		}); terr != nil {
+			if errors.Is(terr, authplugin.ErrConflict) {
+				respPkg.WriteJSONError(w, http.StatusConflict, "tenant code already exists", nil)
+				return
+			}
+			writeProviderWriteError(w, "create tenant", terr)
+			return
+		}
+		casdoorTenantCreated = true
+	}
+
+	tx, err := h.tenantDB().Begin(ctx)
 	if err != nil {
+		compensateCasdoorTenant()
 		writeInternalErr(w, "transaction start failed", err)
 		return
 	}
@@ -456,6 +507,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 		&t.Code, &t.Name, &t.Status, &t.Description, &t.ContactEmail, &t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
+		compensateCasdoorTenant()
 		if strings.Contains(err.Error(), "duplicate key") {
 			respPkg.WriteJSONError(w, http.StatusConflict, "tenant code already exists", nil)
 			return
@@ -473,14 +525,11 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	// （现网 POST /api/admin/tenants 恒 500 create default admin failed）。
 	defaultOrgID, err := ensureDefaultOrganization(ctx, tx, req.Code)
 	if err != nil {
+		compensateCasdoorTenant()
 		writeInternalWriteErr(w, "create default organization failed", err)
 		return
 	}
 
-	displayName := req.Name + " 管理员"
-	if req.ContactEmail != "" {
-		displayName = req.Name + " Admin"
-	}
 	var admin userInfo
 	err = tx.QueryRow(ctx, `
 		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, enabled, must_change_password, org_id)
@@ -491,6 +540,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 		&admin.Role, &admin.Enabled, &admin.MustChangePassword, &admin.CreatedAt,
 	)
 	if err != nil {
+		compensateCasdoorTenant()
 		if strings.Contains(err.Error(), "duplicate key") {
 			respPkg.WriteJSONError(w, http.StatusConflict, "default admin username already exists: "+adminUsername, nil)
 			return
@@ -500,8 +550,42 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := tx.Commit(ctx); err != nil {
+		compensateCasdoorTenant()
 		writeInternalWriteErr(w, "transaction commit failed", err)
 		return
+	}
+
+	// ── Casdoor 建默认管理员 + 链（失败回滚本地半成品租户 + 补偿删 Casdoor 组织）──
+	if um != nil {
+		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+		created, uerr := um.CreateUser(pctx, &authplugin.CreateUserRequest{
+			TenantID:    req.Code,
+			Username:    adminUsername,
+			Password:    initialPassword,
+			DisplayName: displayName,
+			Email:       req.ContactEmail,
+			Role:        RoleTenantAdmin,
+			Enabled:     true,
+		})
+		if uerr != nil {
+			pcancel()
+			h.rollbackCreatedTenantRows(req.Code, admin.ID, defaultOrgID)
+			compensateCasdoorTenant()
+			if errors.Is(uerr, authplugin.ErrConflict) {
+				respPkg.WriteJSONError(w, http.StatusConflict, "default admin username already exists: "+adminUsername, nil)
+				return
+			}
+			writeProviderWriteError(w, "create default admin", uerr)
+			return
+		}
+		if lerr := linkLocalUserWithRetry(pctx, um, created.ExternalID, req.Code, admin.ID); lerr != nil {
+			pcancel()
+			h.rollbackCreatedTenantRows(req.Code, admin.ID, defaultOrgID)
+			compensateCasdoorTenant()
+			writeProviderWriteError(w, "link default admin", lerr)
+			return
+		}
+		pcancel()
 	}
 
 	t.UserCount = 1
@@ -581,6 +665,14 @@ func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code stri
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	// ── Casdoor 双写：改名同步组织 DisplayName（先写 Casdoor，再更新本地）────
+	// status/description/contact_email 仍是本地治理状态（Casdoor 组织无 status）。
+	// ErrNotFound = 本地遗留租户在 Casdoor 无同名组织 ⇒ 跳过（仅本地写）。
+	if rerr := h.syncCasdoorTenantRename(ctx, code, req.Name); rerr != nil {
+		writeProviderWriteError(w, "update tenant", rerr)
+		return
+	}
+
 	// Build dynamic SET
 	var sets []string
 	var args []any
@@ -616,7 +708,7 @@ func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code stri
 		" RETURNING code, name, status, description, contact_email, created_at, updated_at"
 
 	var t tenantInfo
-	err := h.db.QueryRow(ctx, query, args...).Scan(
+	err := h.tenantDB().QueryRow(ctx, query, args...).Scan(
 		&t.Code, &t.Name, &t.Status, &t.Description, &t.ContactEmail, &t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -1117,7 +1209,7 @@ func (h *Handler) checkCommunityTenantLimit(ctx context.Context) error {
 		return nil
 	}
 	var count int
-	if err := h.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&count); err != nil {
+	if err := h.tenantDB().QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&count); err != nil {
 		return err
 	}
 	if count >= licensing.MaxCommunityTenants {

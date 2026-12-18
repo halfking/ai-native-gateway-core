@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -838,6 +840,40 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		writeInternalWriteErr(w, "create user failed", err)
 		return
 	}
+	// ── Casdoor 双写（体系一：Casdoor 是身份权威源 + 本地镜像）─────────────
+	// 见 admin/provider_write.go 的口径说明：仅 registry 选中 casdoor manager 时
+	// 启用（native 部署零变化）。本地行先落库拿 users.id ⇒ Casdoor 建号失败必须
+	// 回滚本地行（不留 Casdoor 没有的用户）。
+	if um := h.casdoorUserManager(); um != nil {
+		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+		created, cerr := um.CreateUser(pctx, &authplugin.CreateUserRequest{
+			TenantID:    req.TenantID,
+			Username:    req.Username,
+			Password:    req.Password,
+			DisplayName: req.DisplayName,
+			Email:       req.Email,
+			Role:        req.Role,
+			Enabled:     true,
+		})
+		if cerr != nil {
+			pcancel()
+			_, _ = h.userDB().Exec(ctx, `DELETE FROM users WHERE id = $1`, u.ID)
+			if errors.Is(cerr, authplugin.ErrConflict) {
+				respPkg.WriteJSONError(w, http.StatusConflict, "username already exists", nil)
+				return
+			}
+			writeProviderWriteError(w, "create user", cerr)
+			return
+		}
+		if lerr := linkLocalUserWithRetry(pctx, um, created.ExternalID, req.TenantID, u.ID); lerr != nil {
+			pcancel()
+			// 映射在、未指向任何行 ⇒ 删本地行后下一轮目录同步按 Casdoor 重新物化（自愈）。
+			_, _ = h.userDB().Exec(ctx, `DELETE FROM users WHERE id = $1`, u.ID)
+			writeProviderWriteError(w, "link created user", lerr)
+			return
+		}
+		pcancel()
+	}
 	h.writeAuditLog(r, "user.create", "user", u.ID, fmt.Sprintf("username=%s role=%s tenant=%s", u.Username, u.Role, u.TenantID))
 	respPkg.WriteJSON(w, http.StatusCreated, u)
 }
@@ -1025,6 +1061,25 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
+	// ── Casdoor 双写（先写 Casdoor，再写本地镜像）──────────────────────────
+	// ErrNotFound = 该本地用户没有 Casdoor 映射（native / 本地用户）⇒ 仅本地写。
+	// 其它错误 ⇒ 502 且不执行本地 UPDATE（下一轮目录同步也会按 Casdoor 收敛）。
+	if um := h.casdoorUserManager(); um != nil &&
+		(req.DisplayName != nil || req.Email != nil || req.Role != nil || req.Enabled != nil || req.Password != nil) {
+		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+		_, perr := um.UpdateUser(pctx, id, &authplugin.UpdateUserRequest{
+			DisplayName: req.DisplayName,
+			Email:       req.Email,
+			Role:        req.Role,
+			Enabled:     req.Enabled,
+			Password:    req.Password,
+		})
+		pcancel()
+		if perr != nil && !errors.Is(perr, authplugin.ErrNotFound) {
+			writeProviderWriteError(w, "update user", perr)
+			return
+		}
+	}
 	sets = append(sets, "updated_at = now()")
 	args = append(args, id)
 	// roles 进 RETURNING（2026-11-30 L143⑦ 收口）：roles 列 NOT NULL DEFAULT '{}'
@@ -1102,6 +1157,19 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	// ── Casdoor 双写（先删 Casdoor 账号 + 映射，再删本地镜像行）──────────────
+	// ErrNotFound = 非 Casdoor 本地用户 ⇒ 仅删本地。Casdoor 失败 ⇒ 502 且本地不删。
+	// 若 Casdoor 删成功而本地 DELETE 失败：重试时映射已删 ⇒ 第二次按 ErrNotFound
+	// 跳过外部写、删本地行，自愈。
+	if um := h.casdoorUserManager(); um != nil {
+		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+		derr := um.DeleteUser(pctx, id)
+		pcancel()
+		if derr != nil && !errors.Is(derr, authplugin.ErrNotFound) {
+			writeProviderWriteError(w, "delete user", derr)
+			return
+		}
+	}
 	tag, err := h.userDB().Exec(ctx, "DELETE FROM users WHERE id = $1", id)
 	if err != nil {
 		writeInternalWriteErr(w, "delete failed", err)
@@ -1158,6 +1226,17 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	// ── Casdoor 双写（先改 Casdoor 口令，再改本地镜像口令哈希）──────────────
+	// ErrNotFound = 非 Casdoor 本地用户 ⇒ 仅改本地。Casdoor 失败 ⇒ 502 且本地不改。
+	if um := h.casdoorUserManager(); um != nil {
+		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+		perr := um.ResetPassword(pctx, id, req.Password)
+		pcancel()
+		if perr != nil && !errors.Is(perr, authplugin.ErrNotFound) {
+			writeProviderWriteError(w, "reset user password", perr)
+			return
+		}
+	}
 	tag, err := h.userDB().Exec(ctx, `UPDATE users SET password_hash = $1, must_change_password = TRUE, updated_at = now() WHERE id = $2`, string(hash), id)
 	if err != nil {
 		writeInternalWriteErr(w, "update failed", err)

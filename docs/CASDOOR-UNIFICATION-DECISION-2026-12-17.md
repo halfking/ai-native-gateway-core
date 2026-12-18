@@ -79,7 +79,7 @@
 
 | 项 | 说明 |
 |---|---|
-| **管理台写路径仍写本地表** | 建/改/删用户与租户（`admin/users.go` / `admin/tenants.go`）本轮**未**改接到 `authplugin.UserManager` / `TenantManager` ⇒ 在全面 Casdoor 模式下，管理台新建的用户不会出现在 Casdoor 侧（因而无法用 Casdoor 登录）。这是体系一落地的**下一段**（接 provider 族写接口 + 账号/角色同步）。 |
+| **管理台写路径仍写本地表** | 建/改/删用户与租户（`admin/users.go` / `admin/tenants.go`）在 L437 本轮**未**改接到 `authplugin.UserManager` / `TenantManager`。**2026-12-18 已补齐双写**：见 §7。 |
 | **Casdoor 组织删除不自动停用本地租户** | 本地 `tenants` 无「来源」列且 `status` 是本地治理态；自动停用有误伤本地租户的风险 ⇒ 本轮只记录不处理（日志可见 `orgs` 计数变化）。 |
 | **`users.username` 全局唯一** | Casdoor 用户名按组织唯一；跨组织同名时第二个用户无法物化 ⇒ 记 `conflicts` 计数并留日志，不静默改名（统计口径要求 username 与 Casdoor 一致）。 |
 | **多副本并发同步** | 各副本各自跑 worker，写入幂等；并发建同一 `auth_id_mapping` 行时可能一方报唯一键错 ⇒ 记 `failures`、下一拍自愈。 |
@@ -103,7 +103,42 @@
 
 ## 6. 后续（不在本轮）
 
-1. 管理台写路径接 provider 族（`authplugin.UserManager` / `authplugin.TenantManager`），让「建/改/删」与 Casdoor 权威一致。
+1. ~~管理台写路径接 provider 族~~ —— 2026-12-18 已落地，见 §7。
 2. Casdoor 模式真机端到端验收（切 provider → 同步 → 列表/过滤/统计富化）。
 3. `cmd/casdoor-migrate`（本地 → Casdoor 一次性迁移，并行车道在途）：改走 Basic 头（L436 轮已登记其 query 传凭据缺陷）。
 4. 凭据轮换：见 `docs/CASDOOR-CLIENT-SECRET-ROTATION-2026-12-17.md`（待 owner 拍板）。
+
+
+---
+
+## 7. 2026-12-18 落地：管理台写路径接 provider 族（双写）
+
+> §4.4 首行与 §6 第 1 项至此完成。口径说明的代码内真源：`admin/provider_write.go` 文件头注释。
+
+**启用条件**：仅当 registry 选中的 manager 名为 `casdoor`。registry 为 nil 或选中的是 native 时，管理台写路径与之前逐字一致（零外呼、零行为变化）。
+
+**用户写路径**（`admin/users.go` + `pkg/authplugin/casdoor/user_manager.go`）：
+
+- **建用户**：本地 INSERT 先落库（拿 `users.id`）→ Casdoor `add-user`（owner = `req.TenantID`，不再硬编码配置组织；角色写成组织内 RBAC 角色 `admin` / `tenant_admin` 成员，不再用 `type=admin-user`）→ `LinkLocalUser` 把 `auth_id_mapping.metadata.users_id` 指向该 `users.id`。Casdoor 建号失败 ⇒ 删刚落的本地行并回 502（冲突映射 409）；链失败（3 次重试后）⇒ 同样回滚 + 502。映射未指向任何行时，下一轮目录同步按 Casdoor 重新物化（自愈）。
+- **改用户**：先写 Casdoor（`get-user` 取当前对象；`password` 掩码 `"***"` 清空后仅在显式传新口令时写回；角色变化经 RBAC 角色成员增删）→ 再写本地镜像。Casdoor 失败 ⇒ 502 且不写本地；`ErrNotFound`（无映射 = native/本地遗留用户）⇒ 跳过外部仅写本地。
+- **删用户**：先摘受管角色成员 → Casdoor `delete-user` → 删 `auth_id_mapping` 行 → 删本地行；Casdoor 已无该用户时幂等清理映射。Casdoor 失败 ⇒ 502 且不删本地。
+- **重置口令**：先 Casdoor `/api/set-password`（管理员调用，`oldPassword` 为空；本地实测旧口令立即失效、新口令可登录）→ 再改本地口令哈希。Casdoor 失败 ⇒ 502 且本地不改；`ErrNotFound` ⇒ 仅本地。
+- **ID 空间**：`UserManager` 的 `userID` 参数统一按本地 `users.id` 解释（经 `metadata.users_id` 反查映射）；映射在而 Casdoor 侧用户缺失归类为普通 error（不是 `ErrNotFound`，管理台 fail-closed）。
+
+**租户写路径**（`admin/tenants.go` + `pkg/authplugin/casdoor/tenant_manager.go`）：
+
+- **建租户**：本地 `tenants.code` 预检（已存在 ⇒ 409，不得到 Casdoor 建孤儿组织）→ Casdoor `add-organization` + 默认应用 `<code>-app`（Casdoor 要求组织至少有一个应用才能 AddUser；应用失败补偿删组织）→ 本地事务（租户 + 默认组织 + 默认管理员）→ Casdoor 建默认管理员（`tenant_admin` 角色成员）→ 链。任何一步失败：删 Casdoor 组织 + 回滚本地半成品租户行（`users` → `org_credit_wallets` → `organizations` → `tenants`；独立超时上下文，不复用可能已过期的 handler ctx）。
+- **改名**：`tenants.name` 同步 Casdoor `org.DisplayName`（先写 Casdoor，失败 502 且本地不写；Casdoor 组织不存在 = `ErrNotFound` ⇒ 仅本地写）。`status` / `description` / `contact_email` 仍是本地治理状态（Casdoor 组织没有 status 字段）。
+
+**已知边界（如实登记，本轮不改）**：
+
+| 项 | 说明 |
+|---|---|
+| Casdoor 多角色数组 ↔ 网关单角色 | 写路径把主角色写成单一受管 RBAC 角色（`admin` / `tenant_admin`）；同一组织内一个用户多重角色在 `users.role` 单列模型下不可表达，下一轮目录同步按既有 `mapCasdoorRoleNames` 顺序收敛为单角色。 |
+| Casdoor 删组织遗留孤儿 | 本地实测 `delete-organization` 只删组织行，该组织下 application/user/role 可能留孤儿；补偿删除按 best-effort 记录日志。 |
+| 历史本地租户在 Casdoor 无同名组织 | 给这类租户建用户时 Casdoor `add-user` 会报组织不存在 ⇒ 502（不写本地）；需先为它建 Casdoor 组织。 |
+| `auth_provider=native` + `user_manager/tenant_manager=casdoor` | 211 现网即该组合：部署本版后管理台写会启用双写（认证仍走 native）；数据库里无 Casdoor 映射的本地用户按 `ErrNotFound` 只写本地。 |
+| **Casdoor 密码模式按「应用所属组织」找用户** | 2026-12-18 本地实测：应用 `llm-gateway-e2e` 属 `built-in` 时，给新建组织 `e2e-wp-*` 的用户做 password grant，纯 `username` 与 `org/username` 均报 `invalid_grant: the user does not exist`；改用该组织默认应用 `<org>-app` 作 OAuth client 才成功。**211 现网 `llm-gateway-bff` 属 `built-in`** ⇒ 切 `auth_provider=casdoor` 前必须先确认登录形态（为租户组织配独立应用 / 登录上下文带组织 / 其他方案），否则非 built-in 组织用户无法用密码模式登录。当前 211 登录仍是 `auth_provider=native`，不影响现网。 |
+| 真机端到端未验 | 本轮未在 211 切 provider 跑真机；验证为本地隔离 Casdoor 栈：curl 写语义实测 + 真 SDK 集成测试 `TestCasdoorManagerE2E_WritePathAgainstRealCasdoor`（`manager_e2e_test.go`，`CASDOOR_E2E_TEST=1` 门控；建组织/默认应用/改名 → 建用户/RBAC 角色/链映射 → 改字段与角色 → 重置口令并验证旧口令失效新口令可登录 → 删用户与映射）全绿；另有单测 `manager_write_test.go` 16 项、`admin/provider_write_test.go` 17 项，以及编译/vet/门禁。 |
+
+**集成实测修出的缺陷（2026-12-18）**：`resolveLocalUserMapping` 原用 `metadata->>'users_id' = $1::text` 且传入 Go `int` ⇒ 真 pgx 文本协议报 `unable to encode ... into text format for text (OID 25)`（pgxmock 不校验参数编码，单测全绿也发现不了）。已改为按 string 传参（SQL 不再写 `::text`），并在 `manager_e2e_test.go` 用真 Casdoor + 真 pgx 钉住（建号/读回/改/重置/删除全链路）。
