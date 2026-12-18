@@ -118,7 +118,7 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `installer/` | Standalone cross-platform installer / upgrader module |
 | `scripts/`, `deploy/` | Build, deploy, mirror, and verification tooling |
 
-Scale snapshot (2026-12-04 code scan @f8e5499f4): **7,879 Go files · 4,700 test files · 1,398 migration SQLs · 83 domain packages · 71 binaries** under `cmd/` (file counts exclude `vendor/` and `installer/`; migration SQLs = full `sql/migrations/` tree; binaries = packages under `cmd/` per `go list`, of which 69 have a `main.go`; the previous snapshot `@d1b425423f` claimed 7,814 / 4,676 / 1,394 / 83 / 69 and reproduced exactly under these criteria, so it was replaced rather than patched — define the criterion before comparing numbers).
+Scale snapshot (2026-12-19 code scan @2e6dbb126f): **8,146 Go files · 4,851 test files · 1,400 migration SQLs · 83 domain packages · 73 binaries** under `cmd/` (file counts exclude `vendor/` and `installer/`; migration SQLs = full `sql/migrations/` tree; binaries = packages under `cmd/` per `go list`, of which 71 have a `main.go`; the previous snapshot `@f8e5499f4` claimed 7,879 / 4,700 / 1,398 / 83 / 71 and reproduced exactly under these criteria, so it was replaced rather than patched — define the criterion before comparing numbers).
 
 **Deeper reading**
 

@@ -548,10 +548,10 @@ cat >> .env.example << 'EOF'
 
 # ── Bleve 全文索引（可选，admin 看板日志搜索）────────────────────
 # 启用后，日志会同时写入 Bleve 索引，支持 /admin/logs/search 全文搜索
-# LLM_GATEWAY_BLEVE_ENABLED=true
-# LLM_GATEWAY_BLEVE_INDEX_DIR=/var/lib/llm-gateway/bleve
-# LLM_GATEWAY_BLEVE_BATCH_SIZE=100
-# LLM_GATEWAY_BLEVE_FLUSH_INTERVAL=5s
+# LLM_GATEWAY_LOG_BLEVE_ENABLED=true
+# LLM_GATEWAY_LOG_INDEX_DIR=/var/lib/llm-gateway/bleve
+# LLM_GATEWAY_LOG_BLEVE_BATCH=100
+# LLM_GATEWAY_LOG_BLEVE_FLUSH_MS=5000
 EOF
 ```
 
