@@ -4,6 +4,7 @@ import type { UserInfo } from '@/api/client'
 import { bumpSessionEpoch, isMaintenanceMode } from '@/api/client'
 import * as authApi from '@/api/auth'
 import type { LoginOptions } from '@/api/auth'
+import { useCapabilitiesStore } from '@/stores/capabilities'
 import { Hyper } from '@/hyper'
 
 // 鉴权 store — 网关 web/src/store.ts 的 2026-08-26 P1-7 语义照搬：
@@ -111,6 +112,8 @@ export const useAuthStore = defineStore('auth', () => {
   let generation = 0
   let authAborter: AbortController | null = null
   let pendingLogout: Promise<void> | null = null
+  // hydrate 单飞：并发调用复用同一个在途 Promise（不再 abort 前一次）。
+  let hydrateInflight: Promise<void> | null = null
   const userInfo = ref<UserInfo | null>(restored.user)
   const token = ref('') // 内存 only
   const authHydrated = ref(false)
@@ -127,7 +130,18 @@ export const useAuthStore = defineStore('auth', () => {
   const accountId = computed(() => String(userInfo.value?.id ?? 'anon'))
 
   async function hydrate(): Promise<void> {
-    authAborter?.abort()
+    // 并发调用（main.ts 挂载后 + 路由守卫）复用同一个在途请求。
+    if (hydrateInflight) return hydrateInflight
+    const run = doHydrate()
+    hydrateInflight = run
+    try {
+      await run
+    } finally {
+      if (hydrateInflight === run) hydrateInflight = null
+    }
+  }
+
+  async function doHydrate(): Promise<void> {
     authAborter = new AbortController()
     const signal = authAborter.signal
     const current = ++generation
@@ -185,11 +199,13 @@ export const useAuthStore = defineStore('auth', () => {
     // A late logout response must not clear a newly issued session cookie.
     if (pendingLogout) await pendingLogout
     authAborter?.abort()
+    hydrateInflight = null
     authAborter = new AbortController()
     const current = ++generation
     const resp = await authApi.login(username, password, { ...options, signal: authAborter.signal })
     if (current !== generation) throw new Error('Login superseded')
     bumpSessionEpoch()
+    useCapabilitiesStore().reset()
     markLoggedOut(false)
     token.value = resp.access_token
     userInfo.value = resp.user
@@ -219,7 +235,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (pendingLogout) return pendingLogout
     ++generation
     authAborter?.abort()
+    hydrateInflight = null
     bumpSessionEpoch()
+    useCapabilitiesStore().reset()
     markLoggedOut(true)
     token.value = ''
     userInfo.value = null

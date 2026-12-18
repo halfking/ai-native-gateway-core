@@ -93,6 +93,23 @@ func defaultMobileDistProbe() string {
 	return ""
 }
 
+// hashedAssetNameRE 匹配 Vite 产物带内容哈希后缀的文件名（如
+// app-B_x1q2Z9.js / index-C9dfD_2x.css / Inter-abc12345.woff2）。
+// 仅这类文件可安全设置 immutable 长缓存：内容变则文件名变。
+var hashedAssetNameRE = regexp.MustCompile(`-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$`)
+
+// setStaticCacheHeader 为移动端静态资源设置 Cache-Control：
+//
+//	· 带哈希文件名 → 一年 immutable（与桌面端活跃 nginx 模板 /assets 口径一致）
+//	· 其他静态文件 → 短缓存（1 小时），避免改名/更新后长期陈旧
+func setStaticCacheHeader(h http.Header, filename string) {
+	if hashedAssetNameRE.MatchString(filename) {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		return
+	}
+	h.Set("Cache-Control", "public, max-age=3600")
+}
+
 // ServeAssets serves /m-assets/* from <dist>/assets/*.
 func (h *MobileStaticHandler) ServeAssets(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, mobileAssetsMountPath)
@@ -106,6 +123,7 @@ func (h *MobileStaticHandler) ServeAssets(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
+	setStaticCacheHeader(w.Header(), filepath.Base(fpath))
 	http.ServeFile(w, r, fpath)
 }
 
@@ -153,6 +171,7 @@ func (h *MobileStaticHandler) ServeSPA(w http.ResponseWriter, r *http.Request) {
 		// ServeFile, not h.fs.ServeHTTP: the FileServer resolves against
 		// r.URL.Path, which still carries the /m prefix, so it would look
 		// for the same non-existent distDir/m/... path we just rejected.
+		setStaticCacheHeader(w.Header(), filepath.Base(fpath))
 		http.ServeFile(w, r, fpath)
 		return
 	}

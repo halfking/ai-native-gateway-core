@@ -65,7 +65,7 @@ export default {
       official: '原廠',
       unknown: '未知',
       relay: '中轉',
-      local: '本地',
+      local: '本機',
     },
     health: {
       healthy: '正常',

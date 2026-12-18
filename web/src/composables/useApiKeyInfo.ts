@@ -10,6 +10,7 @@
 
 import { ref, watch, type Ref } from 'vue'
 import { getKeyDetail, type ApiKey } from '../api/keys'
+import { BoundedCache } from '../lib/boundedCache'
 
 const TTL_MS = 60_000
 
@@ -18,16 +19,12 @@ interface CacheEntry {
   at: number
 }
 
-const cache = new Map<number, CacheEntry>()
-const inflight = new Map<number, Promise<ApiKey>>()
+const cache = new BoundedCache<number, CacheEntry>({ maxEntries: 256, ttlMs: TTL_MS })
+const inflight = new BoundedCache<number, Promise<ApiKey>>({ maxEntries: 256, ttlMs: TTL_MS })
 
 function cached(id: number): ApiKey | null {
   const hit = cache.get(id)
   if (!hit) return null
-  if (Date.now() - hit.at > TTL_MS) {
-    cache.delete(id)
-    return null
-  }
   return hit.key
 }
 

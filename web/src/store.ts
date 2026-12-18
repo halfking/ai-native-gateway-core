@@ -12,6 +12,15 @@ declare global {
   var __llmgwRelayCacheInvalidator: (() => void) | undefined
   // eslint-disable-next-line no-var
   var __llmgwLiveStreamIdentityInvalidator: (() => void) | undefined
+  // eslint-disable-next-line no-var
+  var __llmgwQueryCacheInvalidator: (() => void) | undefined
+}
+function queryCacheInvalidator(): void {
+  try {
+    globalThis.__llmgwQueryCacheInvalidator?.()
+  } catch {
+    /* api/queryCache.ts not yet loaded — no query cache exists to clear. */
+  }
 }
 function relayCacheInvalidator(): void {
   try {
@@ -136,6 +145,7 @@ export function setApiKey(k: string) {
   // Legacy callers that previously persisted to localStorage keep
   // working for the lifetime of this SPA mount.
   relayCacheInvalidator()
+  queryCacheInvalidator()
   if (changed) liveStreamIdentityInvalidator()
 }
 
@@ -143,6 +153,7 @@ export function clearApiKey() {
   const changed = store.apiKey !== ''
   store.apiKey = ''
   relayCacheInvalidator()
+  queryCacheInvalidator()
   if (changed) liveStreamIdentityInvalidator()
 }
 
@@ -174,6 +185,7 @@ export function setJwtToken(token: string) {
   // in-memory copy is only used by the Authorization: Bearer header
   // for same-origin fetch calls that the cookie does not cover.
   relayCacheInvalidator()
+  queryCacheInvalidator()
 }
 
 // Returns the token that should go into the `Authorization: Bearer` header.
@@ -195,6 +207,7 @@ export function setUserInfo(user: UserInfo | null) {
   // revealed key in the same SPA mount.
   const prevTenant = store.userInfo?.tenant_id
   const prevUserId = store.userInfo?.id
+  const prevRole = store.userInfo?.role
   store.userInfo = normalized
   if (normalized) {
     localStorage.setItem(USER_KEY, JSON.stringify(normalized))
@@ -203,8 +216,10 @@ export function setUserInfo(user: UserInfo | null) {
   }
   const tenantChanged = prevTenant !== normalized?.tenant_id
   const userChanged = prevUserId !== normalized?.id
-  if (tenantChanged || userChanged) {
+  const roleChanged = prevRole !== normalized?.role
+  if (tenantChanged || userChanged || roleChanged) {
     relayCacheInvalidator()
+    queryCacheInvalidator()
     // Live requests, queue snapshots, node labels and action timelines are all
     // tenant/user scoped. Fence and clear them before the new identity can
     // render the dashboard; reconnect only if a consumer is still mounted.
@@ -235,6 +250,7 @@ export function clearJwt() {
   // next user (possibly on a different tenant) never inherits the
   // previous user's revealed key.
   relayCacheInvalidator()
+  queryCacheInvalidator()
   if (identityWasPresent) liveStreamIdentityInvalidator()
 }
 

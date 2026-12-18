@@ -95,16 +95,28 @@ onMounted(async () => {
   // 影响仅是桌面下仍会记录导航条目（sessionStorage），不改变任何可见行为。
   watch(isCompact, () => { void install() })
 
-  // 拉一次「流量数据地平线」告示。失败**不**阻塞挂载：横幅自己会显示
-  // 「无法确认状态」而不是消失 —— 未确认不等于正常。
-  void refreshDataHorizon()
-  // 2026-11-20 时区设置轮：拉系统时区（system.timezone）注入全局状态，
-  // datetime.ts 格式化面与 kxDatePresets/boardTimeRange 日切面按它解释。
-  // 失败静默回退浏览器本地时区，不阻塞挂载。
-  void fetchSystemTimezone()
-  // 部署序号检查（UI规范 18 §4）：首查延迟晚于首屏落地，检查失败不打断页面。
-  // 三态（登录/游客/hydrating）都检查——停在登录页的设备也该收到更新提示。
-  deploySeqUpdate.start()
+  // 非关键壳层请求延后到认证水合之后（空闲档），避免与首屏关键接口
+  // （/api/auth/me、路由守卫、页面数据）抢同源并发槽。
+  const scheduleShellBackground = () => {
+    const run = () => {
+      // 拉一次「流量数据地平线」告示。失败**不**阻塞挂载：横幅自己会显示
+      // 「无法确认状态」而不是消失 —— 未确认不等于正常。
+      void refreshDataHorizon()
+      // 2026-11-20 时区设置轮：拉系统时区（system.timezone）注入全局状态，
+      // datetime.ts 格式化面与 kxDatePresets/boardTimeRange 日切面按它解释。
+      // 失败静默回退浏览器本地时区，不阻塞挂载。
+      void fetchSystemTimezone()
+      // 部署序号检查（UI规范 18 §4）：首查延迟晚于首屏落地，检查失败不打断页面。
+      // 三态（登录/游客/hydrating）都检查——停在登录页的设备也该收到更新提示。
+      deploySeqUpdate.start()
+    }
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+    if (typeof ric === 'function') {
+      ric(run, { timeout: 1500 })
+    } else {
+      window.setTimeout(run, 0)
+    }
+  }
   brandLogo.value = logoSrc(detectTheme())
   logoObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   // 2026-07-10: Auth hydration — probe /api/auth/me if JWT not already in localStorage.
@@ -158,6 +170,7 @@ onMounted(async () => {
     markAuthHydrated()
   }
 
+  scheduleShellBackground()
   void probeMaintainAvailable()
   // 保留 maintain 可用性订阅入口以便未来 topbar 内 onUnmounted 正确清理。
   // 当前无回调（topbar 自取），不会泄漏 — onMaintainAvailabilityChange 在静态模块层仅保留全局 listener。
@@ -198,11 +211,13 @@ async function loadVersion() {
 }
 
 watch(
-  isLoggedIn,
-  (loggedIn) => {
+  [isLoggedIn, () => store.authHydrated],
+  ([loggedIn, hydrated]) => {
+    // 等认证水合完成再取版本号：冷启时 JWT 尚未注入，提前请求会 401 被忽略，
+    // 且与 /api/auth/me 抢并发槽。
     if (loggedIn) {
       closeLogin()
-      loadVersion()
+      if (hydrated) loadVersion()
     }
   },
   { immediate: true },
@@ -223,9 +238,10 @@ watch(
 // 等视图通过 useCredentialLabels 共享这份缓存，避免子组件各自拉取。
 // 登出时必须清空，否则下一位用户（尤其跨租户）会在 TTL 内看到上一
 // 用户的凭据标签——这是跨租户信息泄露。
-watch(isLoggedIn, (loggedIn) => {
+watch([isLoggedIn, () => store.authHydrated], ([loggedIn, hydrated]) => {
   if (loggedIn) {
-    void loadCredentialLabels()
+    // 非关键全局缓存：等认证水合完成后再拉，避免冷启抢首屏并发槽。
+    if (hydrated) void loadCredentialLabels()
   } else {
     clearCredentialLabels()
   }

@@ -840,6 +840,8 @@ describe('孤儿棘轮', () => {
     //     （⑥-3 会验这些面板**确实被挂载**）
     //   · nodeHealthTimeline —— api→api 委托（nodeHealth 转发）
     //   · transport —— api→api 委托
+    //   · queryCache（2026-12-17 新增）—— api→api 委托：client.ts 统一只读查询
+    //     缓存/在途合并层，是全部请求的共享基础设施，无视图直接引用。
     //   · dailyReconciliation（2026-11-24 新增，cdd155fff，huangxt）—— **由共用面板引入**：
     //     日对账证据的取数层（fetchDailyEvidence / listSupplierDayInvoices /
     //     fetchSupplierDayInvoice）。运行时引用方只有
@@ -855,7 +857,7 @@ describe('孤儿棘轮', () => {
     const seen = reachableFromUi()
     const EXPECTED = [
       'credentialWriteOps', 'dailyReconciliation', 'mobileNode',
-      'nodeAudit', 'nodeHealthTimeline', 'transport',
+      'nodeAudit', 'nodeHealthTimeline', 'queryCache', 'transport',
     ]
     const importers = uiImporterIndex(uiSources())
     const actual = apiModules()

@@ -23,6 +23,7 @@ package admin
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -285,6 +286,8 @@ func (h *Handler) logConfigPut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 配置变更可能改变日志目录：文件列表/统计缓存立即失效。
+	h.responseReadCache().deletePrefix("log-admin|")
 	// 返回更新后配置
 	h.logConfigGet(w, r)
 }
@@ -297,23 +300,27 @@ func (h *Handler) handleLogFiles(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
-	files, err := logging.ListFiles()
+	// 15s 结果缓存：目录枚举与文件元数据在短窗口内复用（归档/清理/配置写后失效）。
+	resp, err := computeCached(r.Context(), h.responseReadCache(), "log-admin|files", 15*time.Second, func(_ context.Context) (LogFilesListResponse, error) {
+		files, err := logging.ListFiles()
+		if err != nil {
+			return LogFilesListResponse{}, err
+		}
+		out := make([]LogFileInfoExt, 0, len(files))
+		for _, f := range files {
+			out = append(out, LogFileInfoExt{LogFileInfo: f, SizeHuman: humanBytes(f.SizeBytes)})
+		}
+		dir := ""
+		if cur := logging.ActiveConfig(); cur.File != "" {
+			dir = filepath.Dir(cur.File)
+		}
+		return LogFilesListResponse{Files: out, Total: len(out), Dir: dir}, nil
+	})
 	if err != nil {
 		writeInternalErr(w, "list log files", err)
 		return
 	}
-
-	out := make([]LogFileInfoExt, 0, len(files))
-	for _, f := range files {
-		out = append(out, LogFileInfoExt{LogFileInfo: f, SizeHuman: humanBytes(f.SizeBytes)})
-	}
-
-	dir := ""
-	if cur := logging.ActiveConfig(); cur.File != "" {
-		dir = filepath.Dir(cur.File)
-	}
-
-	respPkg.WriteJSON(w, http.StatusOK, LogFilesListResponse{Files: out, Total: len(out), Dir: dir})
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleLogStats GET /api/admin/logs/stats
@@ -329,46 +336,51 @@ func (h *Handler) handleLogStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := filepath.Dir(cur.File)
-	resp.LogDir = dir
-	resp.Exists = dirExists(dir)
-	if !resp.Exists {
-		respPkg.WriteJSON(w, http.StatusOK, resp)
+	// 15s 结果缓存：filepath.Walk + diskUsageAt 是本地磁盘 IO，短窗口内复用。
+	cacheKey := "log-admin|stats|" + dir
+	resp, err := computeCached(r.Context(), h.responseReadCache(), cacheKey, 15*time.Second, func(_ context.Context) (LogStatsResponse, error) {
+		out := LogStatsResponse{LogDir: dir, Exists: dirExists(dir)}
+		if !out.Exists {
+			return out, nil
+		}
+		// 主目录统计（排除 archive/）
+		var oldest, newest *time.Time
+		_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+			if err != nil || fi.IsDir() {
+				return nil
+			}
+			// 跳过 archive 子目录
+			if strings.Contains(p, string(filepath.Separator)+"archive"+string(filepath.Separator)) ||
+				filepath.Base(filepath.Dir(p)) == "archive" {
+				out.ArchiveFiles++
+				out.ArchiveSize += fi.Size()
+				return nil
+			}
+			out.TotalFiles++
+			out.TotalSizeBytes += fi.Size()
+			mt := fi.ModTime()
+			if oldest == nil || mt.Before(*oldest) {
+				oldest = &mt
+			}
+			if newest == nil || mt.After(*newest) {
+				newest = &mt
+			}
+			return nil
+		})
+		out.TotalSizeHuman = humanBytes(out.TotalSizeBytes)
+		out.OldestMtime = oldest
+		out.NewestMtime = newest
+
+		// 磁盘占比
+		if pct, _, _, _, err := diskUsageAt(dir); err == nil {
+			out.DiskUsagePct = pct
+		}
+		return out, nil
+	})
+	if err != nil {
+		writeInternalErr(w, "log stats", err)
 		return
 	}
-
-	// 主目录统计（排除 archive/）
-	var oldest, newest *time.Time
-	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
-		if err != nil || fi.IsDir() {
-			return nil
-		}
-		// 跳过 archive 子目录
-		if strings.Contains(p, string(filepath.Separator)+"archive"+string(filepath.Separator)) ||
-			filepath.Base(filepath.Dir(p)) == "archive" {
-			resp.ArchiveFiles++
-			resp.ArchiveSize += fi.Size()
-			return nil
-		}
-		resp.TotalFiles++
-		resp.TotalSizeBytes += fi.Size()
-		mt := fi.ModTime()
-		if oldest == nil || mt.Before(*oldest) {
-			oldest = &mt
-		}
-		if newest == nil || mt.After(*newest) {
-			newest = &mt
-		}
-		return nil
-	})
-	resp.TotalSizeHuman = humanBytes(resp.TotalSizeBytes)
-	resp.OldestMtime = oldest
-	resp.NewestMtime = newest
-
-	// 磁盘占比
-	if pct, _, _, _, err := diskUsageAt(dir); err == nil {
-		resp.DiskUsagePct = pct
-	}
-
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -461,6 +473,7 @@ func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 			_ = os.Remove(c.path)
 		}
 		resp.ArchiveFile = archivePath
+		h.responseReadCache().deletePrefix("log-admin|")
 		slog.Info("logs: archived",
 			"files", len(candidates), "archive", archivePath,
 			"bytes", resp.BytesFreed)
@@ -557,6 +570,7 @@ func (h *Handler) handleLogCleanup(w http.ResponseWriter, r *http.Request) {
 		for _, c := range candidates {
 			_ = os.Remove(c.path)
 		}
+		h.responseReadCache().deletePrefix("log-admin|")
 		slog.Info("logs: cleanup executed",
 			"files", len(candidates), "bytes", resp.BytesFreed, "scope", req.Scope)
 	}

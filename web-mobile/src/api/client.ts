@@ -1,5 +1,18 @@
 import { acceptLanguageHeader } from '@/i18n'
 import { getTransport, gatewayBaseUrl, transportUsesCookieJar, type TransportResponse } from './transport'
+import {
+  buildQueryKey,
+  clearQueryCache,
+  deleteInflightQuery,
+  getCachedQuery,
+  getInflightQuery,
+  invalidateQueryCache,
+  isQueryCacheEnabled,
+  queryCachePolicy,
+  queryScopeKey,
+  setCachedQuery,
+  setInflightQuery,
+} from './queryCache'
 
 // client.ts — web-mobile 请求管线（复刻网关 web/src/api/_core.ts 语义，
 // UI规范 17 §5）：cookie 优先（credentials same-origin），无 userInfo 才补
@@ -49,6 +62,8 @@ let sessionEpoch = 0
 
 export function bumpSessionEpoch(): void {
   sessionEpoch++
+  // 身份代次切换（登录/登出/换号）⇒ 只读缓存全部作废（含在途合并条目）。
+  invalidateQueryCache()
 }
 
 export function currentSessionEpoch(): number {
@@ -169,6 +184,7 @@ export function setUnauthorizedHandler(fn: (currentPath: string) => void): void 
 export function resetUnauthorizedForTests(): void {
   redirectStarted = false
   sessionProbe = null
+  clearQueryCache()
 }
 
 function isAuthProbePath(path: string): boolean {
@@ -253,11 +269,229 @@ function errorMessage(statusText: string, text: string): string {
 
 export interface RequestOptions {
   signal?: AbortSignal
+  /**
+   * 请求超时上限（毫秒）。省略 ⇒ GET 用 {@link DEFAULT_GET_TIMEOUT_MS}、
+   * 其余方法用 {@link DEFAULT_REQUEST_TIMEOUT_MS}；传 `0` 显式豁免超时。
+   */
+  timeoutMs?: number
+  /** 覆盖只读查询缓存 TTL（毫秒）；0 表示只去重不落缓存。 */
+  cacheTtlMs?: number
+  /** @internal 共享在途请求的内部调用标记。 */
+  __shared?: boolean
+}
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
+export const DEFAULT_GET_TIMEOUT_MS = 30_000
+
+// ── 同源/原生受控并发闸门（与桌面端 _core.ts 同口径）────────────────────
+const MAX_MOBILE_CONCURRENCY = 6
+let inFlightCount = 0
+const slotWaiters: (() => void)[] = []
+
+function tryAcquireSlot(): boolean {
+  if (inFlightCount < MAX_MOBILE_CONCURRENCY) {
+    inFlightCount++
+    return true
+  }
+  return false
+}
+
+function acquireSlot(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    slotWaiters.push(() => {
+      inFlightCount++
+      resolve()
+    })
+  })
+}
+
+function releaseSlot(): void {
+  inFlightCount--
+  const next = slotWaiters.shift()
+  if (next) next()
+}
+
+function makeAbortError(): Error {
+  const err = new Error('The operation was aborted')
+  err.name = 'AbortError'
+  return err
+}
+
+function makeTimeoutError(message: string): Error {
+  const err = new Error(message)
+  err.name = 'TimeoutError'
+  return err
+}
+
+interface RequestDeadline<T> {
+  promise: Promise<T>
+  timedOut(): boolean
+  dispose(): void
+}
+
+/**
+ * 请求期限/取消兜底：
+ *  · 传输层收到的 `signal` 必须是调用方原对象（未传即 `undefined`），
+ *    取消时传输层抛出的 AbortError 原实例也原样透传；
+ *  · 超时、以及「传输层忽略 signal / 永不 settle」的兜底由这里的 race 完成，
+ *    保证并发槽位不会因挂死请求泄漏。
+ */
+function withRequestDeadline<T>(
+  work: Promise<T>,
+  external: AbortSignal | undefined,
+  timeoutMs: number,
+  timeoutMessage: string,
+): RequestDeadline<T> {
+  let timedOut = false
+  let settled = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
+  let resolveOuter!: (value: T) => void
+  let rejectOuter!: (reason: unknown) => void
+  const promise = new Promise<T>((resolve, reject) => {
+    resolveOuter = resolve
+    rejectOuter = reject
+  })
+  let abortFallbackTimer: ReturnType<typeof setTimeout> | undefined
+  const finish = () => {
+    settled = true
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (abortFallbackTimer !== undefined) {
+      clearTimeout(abortFallbackTimer)
+      abortFallbackTimer = undefined
+    }
+    if (onAbort && external) external.removeEventListener('abort', onAbort)
+  }
+  work.then(
+    (value) => {
+      if (settled) return
+      finish()
+      resolveOuter(value)
+    },
+    (err) => {
+      if (settled) return
+      finish()
+      rejectOuter(err)
+    },
+  )
+  // 取消兜底放到宏任务：给异步传输层自己的 abort 监听器先以原 AbortError 实例
+  // reject（Promise 反应链可能跨多个微任务，不能抢在它前面）。
+  const rejectAbortFallback = () => {
+    abortFallbackTimer = setTimeout(() => {
+      if (settled) return
+      finish()
+      rejectOuter(makeAbortError())
+    }, 0)
+  }
+  if (external) {
+    if (external.aborted) {
+      rejectAbortFallback()
+    } else {
+      onAbort = rejectAbortFallback
+      external.addEventListener('abort', onAbort, { once: true })
+    }
+  }
+  if (timeoutMs > 0) {
+    timer = setTimeout(() => {
+      if (settled) return
+      timedOut = true
+      finish()
+      rejectOuter(makeTimeoutError(timeoutMessage))
+    }, timeoutMs)
+    // Node 测试/SSR 环境下不让未清理的定时器拖住事件循环。
+    const maybeUnref = timer as unknown as { unref?: () => void }
+    if (typeof maybeUnref?.unref === 'function') maybeUnref.unref()
+  }
+  return {
+    promise,
+    timedOut: () => timedOut,
+    dispose: () => {
+      if (!settled) finish()
+    },
+  }
+}
+
+/** 调用方取消只影响自己的等待，不取消共享在途请求。 */
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(makeAbortError())
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(makeAbortError())
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
 }
 
 export async function req<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  const upperMethod = method.toUpperCase()
   const epochAtStart = sessionEpoch
+  // 统一只读查询缓存 / 在途合并：仅 GET、非内部共享调用、且缓存层启用时生效。
+  if (upperMethod === 'GET' && !options?.__shared && isQueryCacheEnabled()) {
+    const policy = queryCachePolicy(method, path)
+    const ttlMs = options?.cacheTtlMs ?? policy.ttlMs
+    if (policy.dedupe || ttlMs > 0) {
+      const user = authContext.getUserInfo()
+      const key = buildQueryKey(
+        queryScopeKey({
+          epoch: epochAtStart,
+          tenantId: user?.tenant_id,
+          userId: user?.id,
+          role: user?.role,
+        }),
+        method,
+        `${gatewayBaseUrl()}|${path}`,
+      )
+      if (ttlMs > 0) {
+        const cached = getCachedQuery<T>(key)
+        if (cached !== undefined) {
+          if (options?.signal?.aborted) throw makeAbortError()
+          if (sessionEpoch !== epochAtStart) throw new EpochError()
+          return cached
+        }
+      }
+      const inflight = getInflightQuery<T>(key)
+      if (inflight) {
+        const value = await raceWithSignal(inflight, options?.signal)
+        if (sessionEpoch !== epochAtStart) throw new EpochError()
+        return value
+      }
+      // 共享请求脱离任一调用方的 signal：单个调用方 cancel 只结束自己的等待。
+      const shared = req<T>(method, path, body, {
+        ...options,
+        signal: undefined,
+        __shared: true,
+        cacheTtlMs: ttlMs,
+      })
+      setInflightQuery(key, shared)
+      const cleanup = () => deleteInflightQuery(key, shared)
+      shared.then(
+        (result) => {
+          cleanup()
+          if (ttlMs > 0) setCachedQuery(key, result, ttlMs)
+        },
+        cleanup,
+      )
+      const value = await raceWithSignal(shared, options?.signal)
+      if (sessionEpoch !== epochAtStart) throw new EpochError()
+      return value
+    }
+  }
+
   const hasBody = body !== undefined
+  const timeoutMs =
+    options?.timeoutMs ?? (upperMethod === 'GET' ? DEFAULT_GET_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS)
   const headers: Record<string, string> = {}
   if (hasBody) headers['Content-Type'] = 'application/json'
   headers['Accept-Language'] = acceptLanguageHeader()
@@ -287,24 +521,44 @@ export async function req<T>(method: string, path: string, body?: unknown, optio
   //   另一轮加的（AbortError 原样抛出 + network_error）。cherry-pick 时两侧
   //   都必须保留 —— 只取接缝那一侧会把断网提示退回成裸 TypeError，
   //   HyperList.vue 的 `status === 0` 分支又永远命中不了。
+  if (!tryAcquireSlot()) await acquireSlot()
   let r: TransportResponse
   try {
-    r = await getTransport()({
-      method,
-      path,
-      baseUrl: gatewayBaseUrl(),
-      headers,
-      credentials: 'same-origin',
-      body: hasBody ? JSON.stringify(body) : undefined,
-      signal: options?.signal,
-    })
-  } catch (err) {
-    // AbortError 是调用方主动取消（连续加载换页、组件卸载），不是故障：
-    // 原样抛出，否则会被上层计入错误态并弹出重试 UI。
-    if (err instanceof Error && err.name === 'AbortError') throw err
-    throw new ApiError(0, 'network_error')
+    let work: Promise<TransportResponse>
+    try {
+      work = getTransport()({
+        method,
+        path,
+        baseUrl: gatewayBaseUrl(),
+        headers,
+        credentials: 'same-origin',
+        body: hasBody ? JSON.stringify(body) : undefined,
+        signal: options?.signal,
+      })
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') throw err
+      throw new ApiError(0, 'network_error')
+    }
+    const deadline = withRequestDeadline(
+      work,
+      options?.signal,
+      timeoutMs,
+      `Request timed out after ${timeoutMs}ms: ${method} ${path}`,
+    )
+    try {
+      r = await deadline.promise
+    } catch (err) {
+      if (deadline.timedOut()) throw err
+      // AbortError 是调用方主动取消（连续加载换页、组件卸载），不是故障：
+      // 原样抛出，否则会被上层计入错误态并弹出重试 UI。
+      if (err instanceof Error && err.name === 'AbortError') throw err
+      throw new ApiError(0, 'network_error')
+    } finally {
+      deadline.dispose()
+    }
+  } finally {
+    releaseSlot()
   }
-
   if (sessionEpoch !== epochAtStart) {
     throw new EpochError()
   }
@@ -352,6 +606,7 @@ export async function req<T>(method: string, path: string, body?: unknown, optio
     throw new ApiError(r.status, msg, code)
   }
 
+  if (upperMethod !== 'GET') invalidateQueryCache()
   if (r.status === 204 || r.status === 205) return undefined as T
   const text = await r.text()
   if (!text) return undefined as T
