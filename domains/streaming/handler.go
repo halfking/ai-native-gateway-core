@@ -5982,47 +5982,174 @@ goalRetryLoopDone:
 			// that special-cases 429. Single-candidate 429 avoidance (routing
 			// away from the limited node) is unchanged.
 			if execErrTyped.LastKind == errorsx.KindRateLimit {
-				retryAfter := overloadRetryAfterSeconds(execErr)
-				msg := fmt.Sprintf("Rate limited by all providers for model '%s'. All %d candidates failed.", clientModel, execErrTyped.Tried)
-				logCtx.SetOutboundModel(explicitOutbound)
-				logCtx.failAndMark("rate_limit",
-					fmt.Sprintf("No available provider for model '%s'. All %d candidates failed (rate limited).", clientModel, execErrTyped.Tried),
-					providerID, credentialID,
-					clientStatusForPrewarmed(preStreamPrepared, http.StatusTooManyRequests))
-				h.emitFailedDecisionLog(requestID, clientModel, keyInfo, clientID, tried, modelResolution, txResult, "rate_limit", failTrace, int(time.Since(startTime).Milliseconds()))
-				markLogged()
-				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-				w.Header().Set("X-Gateway-Last-Kind", string(execErrTyped.LastKind))
-				debugInfo := map[string]any{
-					"stage":       "execution",
-					"kind":        string(execErrTyped.LastKind),
-					"tried":       execErrTyped.Tried,
-					"retryable":   true,
-					"retry_after": retryAfter,
-					"attempts":    execErrTyped.Attempts,
+				// 诊断日志：追踪 rate_limit 错误处理和模型切换决策
+				isAutoReq := logCtx != nil && logCtx.IsAutoRequest
+				hasAlternatives := logCtx != nil && len(logCtx.AutoFallbackModels) > 0
+				modelChangeEnabled := dispatchAllowModelChangeEnabled()
+
+				altCount := 0
+				if logCtx != nil {
+					altCount = len(logCtx.AutoFallbackModels)
 				}
-				if preStreamPrepared {
-					exhaustedProviderID, exhaustedCredentialID := "", ""
-					if len(candidates) > 0 {
-						exhaustedProviderID = strconv.Itoa(candidates[0].ProviderID)
-						exhaustedCredentialID = strconv.Itoa(candidates[0].CredentialID)
-					}
-					recordPrewarmedExhaustion(
-						string(execErrTyped.LastKind),
-						"rate_limit",
-						exhaustedProviderID,
-						exhaustedCredentialID,
-						clientModel,
+				slog.Info("rate_limit: all candidates failed",
+					"request_id", requestID,
+					"model", clientModel,
+					"tried", execErrTyped.Tried,
+					"is_auto_request", isAutoReq,
+					"has_alternatives", hasAlternatives,
+					"alternatives_count", altCount,
+					"model_change_enabled", modelChangeEnabled,
+					"dispatch_allow_model_change", dispatchAllowModelChange)
+
+				// ★ 2026-12-17: rate_limit 也应该触发 auto 模型切换
+				// 修前：rate_limit 分支直接 return → 永远无法触发模型切换
+				// 修后：满足切换条件时尝试 fallback，成功则清除 execErr 跳过错误处理
+				if logCtx != nil && logCtx.IsAutoRequest &&
+					len(logCtx.AutoFallbackModels) > 0 && !dispatchModelAlternativesConsumed &&
+					!isStream && !preStreamPrepared && modelChangeEnabled &&
+					h.autoFallbackModelAllowed(r.Context(), logCtx.AutoFallbackModels[0], keyInfo, clientProfileFromKey(keyInfo)) {
+
+					nextModel := logCtx.AutoFallbackModels[0]
+					logCtx.AutoFallbackModels = logCtx.AutoFallbackModels[1:]
+
+					fbCandidates, fbPolicy, fbModality, fbErr := resolveCandidatesForRequest(
+						r.Context(), h.provider, nextModel,
+						clientID.Fingerprint.ClientProfile, tenantID, upstreamBody,
 					)
-					// 2026-09-23: carry retryable + retry_after on the wire,
-					// matching the non-prewarmed JSON branch.
-					writePrewarmedStreamErrorFull(w, msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind),
-						map[string]any{"retryable": true, "retry_after": retryAfter})
+					if fbErr != nil || len(fbCandidates) == 0 {
+						slog.Warn("rate_limit: cannot resolve candidates for fallback model",
+							"request_id", requestID,
+							"from_model", clientModel,
+							"to_model", nextModel,
+							"error", fbErr,
+						)
+					} else {
+						rewritten := rewriteBodyWithModel(upstreamBody, nextModel)
+						if len(rewritten) > 0 {
+							slog.Info("rate_limit: model-level fallback triggered",
+								"request_id", requestID,
+								"from", clientModel,
+								"to", nextModel,
+							)
+							fallbackResult, fallbackErr := h.executor.Execute(&executors.ExecParams{
+								PlatformOrigin:              platformOriginForKey(r.Context(), keyInfo),
+								AttemptBusinessKey:          reconciliationBusinessKey(keyInfo),
+								W:                           w,
+								R:                           r,
+								BodyBytes:                   rewritten,
+								AttachmentMetadata:          attachmentsForOutbound(logCtx),
+								FailoverNotices:             executors.NewFailoverNoticeCollector(),
+								DispatchAllowProviderChange: hasMultipleProviders(fbCandidates),
+								InternalRequest:             internalKeyRequest(keyInfo),
+								IsStream:                    false,
+								ClientProtocol:              clientProtocol,
+								ClientModel:                 nextModel,
+								OutboundModel:               nextModel,
+								ClientID:                    clientID,
+								Transform:                   txResult,
+								Resolution:                  nil,
+								Candidates:                  fbCandidates,
+								Policy:                      fbPolicy,
+								RequestModality:             fbModality,
+								AuditBuilder:                auditBuilder,
+								Capture:                     streamCapture,
+								ToolsRequested:              requestHasTools(rewritten),
+								SessionKey:                  sessionKey,
+								StickyKey:                   stickyKey,
+								KeyID: func() int {
+									if keyInfo != nil {
+										return keyInfo.ID
+									}
+									return 0
+								}(),
+								KeyConcurrentLimit: func() int {
+									if keyInfo != nil {
+										return keyInfo.ConfiguredConcurrent()
+									}
+									return 0
+								}(),
+								TenantID: func() string {
+									if keyInfo != nil {
+										return keyInfo.TenantID
+									}
+									return ""
+								}(),
+								AppID: func() *int {
+									if keyInfo != nil {
+										return &keyInfo.ApplicationID
+									}
+									return nil
+								}(),
+							})
+							if fallbackErr == nil {
+								// 切换成功：替换 result 和 execErr，跳过错误处理
+								result = fallbackResult
+								clientModel = nextModel
+								explicitOutbound = nextModel
+								execErr = nil
+								slog.Info("rate_limit: model-level fallback succeeded",
+									"request_id", requestID,
+									"from_model", clientModel,
+									"to_model", nextModel,
+								)
+								// execErr=nil 会让外层 if execErr != nil 失败，跳过所有错误处理
+							} else {
+								slog.Warn("rate_limit: fallback execution failed",
+									"request_id", requestID,
+									"fallback_model", nextModel,
+									"error", fallbackErr,
+								)
+								// fallthrough: execErr 仍然不为 nil，继续下面的错误返回逻辑
+							}
+						}
+					}
+				}
+
+				// 只有当 execErr 仍然不为 nil 时才返回 rate_limit 错误
+				// （fallback 成功后 execErr=nil，会跳过这个块）
+				if execErr != nil {
+					retryAfter := overloadRetryAfterSeconds(execErr)
+					msg := fmt.Sprintf("Rate limited by all providers for model '%s'. All %d candidates failed.", clientModel, execErrTyped.Tried)
+					logCtx.SetOutboundModel(explicitOutbound)
+					logCtx.failAndMark("rate_limit",
+						fmt.Sprintf("No available provider for model '%s'. All %d candidates failed (rate limited).", clientModel, execErrTyped.Tried),
+						providerID, credentialID,
+						clientStatusForPrewarmed(preStreamPrepared, http.StatusTooManyRequests))
+					h.emitFailedDecisionLog(requestID, clientModel, keyInfo, clientID, tried, modelResolution, txResult, "rate_limit", failTrace, int(time.Since(startTime).Milliseconds()))
+					markLogged()
+					w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+					w.Header().Set("X-Gateway-Last-Kind", string(execErrTyped.LastKind))
+					debugInfo := map[string]any{
+						"stage":       "execution",
+						"kind":        string(execErrTyped.LastKind),
+						"tried":       execErrTyped.Tried,
+						"retryable":   true,
+						"retry_after": retryAfter,
+						"attempts":    execErrTyped.Attempts,
+					}
+					if preStreamPrepared {
+						exhaustedProviderID, exhaustedCredentialID := "", ""
+						if len(candidates) > 0 {
+							exhaustedProviderID = strconv.Itoa(candidates[0].ProviderID)
+							exhaustedCredentialID = strconv.Itoa(candidates[0].CredentialID)
+						}
+						recordPrewarmedExhaustion(
+							string(execErrTyped.LastKind),
+							"rate_limit",
+							exhaustedProviderID,
+							exhaustedCredentialID,
+							clientModel,
+						)
+						// 2026-09-23: carry retryable + retry_after on the wire,
+						// matching the non-prewarmed JSON branch.
+						writePrewarmedStreamErrorFull(w, msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind),
+							map[string]any{"retryable": true, "retry_after": retryAfter})
+						return
+					}
+					writeErrorJSONWithKindProto(proto, w, http.StatusTooManyRequests, requestID,
+						msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind), debugInfo)
 					return
 				}
-				writeErrorJSONWithKindProto(proto, w, http.StatusTooManyRequests, requestID,
-					msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind), debugInfo)
-				return
 			}
 
 			// ★ 2026-11-18 W1-A：熔断把候选打空 ⇒ 给客户端一个**专属**错误码。

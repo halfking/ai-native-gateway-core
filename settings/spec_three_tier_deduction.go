@@ -1,7 +1,8 @@
 package settings
 
 import (
-	"fmt"
+	"log/slog"
+	"strconv"
 	"strings"
 )
 
@@ -46,13 +47,18 @@ func ThreeTierDeductionSpecs() []*Spec {
 			Scope:       ScopePlatform,
 			Category:    CategoryRateLimit,
 			Default:     false,
+			// ★ 2026-12-18：Safe → Dangerous。
+			//   ★ 原标 Safe 的理由是「只是观测、不动钱」——★ 但 2026-12-18 的
+			//   ★ P0 修复把观测模式改成了「**回落只扣租户层**」⇒ ★ 它**确实
+			//   ★ 改变扣减金额**（相对「开三级扣减」少扣 org/user 两层）⇒
+			//   ★ 管理面必须按财务风险提示 ⇒ ★ 与 tenant_whitelist 同级 ★。
+			DangerLevel: Dangerous,
 			Description: "三级扣减观测模式（记录但不实际扣减）",
 			DescriptionLong: "true ⇒ 记录扣减意图到日志 + 指标，但不实际修改钱包余额（Phase 1 观测期）；" +
 				"false（默认）⇒ 正常扣减。" +
 				"★ 用途：Phase 1 验证扣减逻辑正确性、影响面评估，零风险观测 3-7 天。" +
 				"★ 指标：maas_three_tier_observe_mode_hits_total 记录观测命中次数。",
 			Unit:        "",
-			DangerLevel: Safe,
 			HotReload:   true,
 		},
 		{
@@ -76,13 +82,15 @@ func ThreeTierDeductionSpecs() []*Spec {
 			Scope:       ScopePlatform,
 			Category:    CategoryRateLimit,
 			Default:     "",
+			// ★ 2026-12-18：Safe → Dangerous（同 observe_only 的理由：
+			//   ★ 命中黑名单 ⇒ 回落只扣租户层 ⇒ **金额会变** ★）。
+			DangerLevel: Dangerous,
 			Description: "禁用三级扣减的组织 ID 黑名单（逗号分隔）",
 			DescriptionLong: "空字符串（默认）⇒ 无组织被禁用；" +
 				"非空 ⇒ 黑名单内组织跳过三级扣减（仅扣租户层）。" +
 				"★ 用途：紧急关闭特定组织的扣减（发现 bug 或异常扣减时）。" +
 				"★ 格式：逗号分隔数字，如 \"113,456,789\"",
 			Unit:        "",
-			DangerLevel: Safe,
 			HotReload:   true,
 		},
 	}
@@ -130,10 +138,24 @@ func ThreeTierOrgBlacklist() []int64 {
 		if trimmed == "" {
 			continue
 		}
-		var id int64
-		if _, err := fmt.Sscanf(trimmed, "%d", &id); err == nil {
-			result = append(result, id)
+		// ★ 2026-12-18：改用 strconv.ParseInt（★ **要求整串消费** ★）。
+		//   原实现 fmt.Sscanf(trimmed, "%d", &id) 只吃**数字前缀** ⇒
+		//   "113abc" / "113.5" 都会被解析成 113 ⇒ 配置里一个手滑就能把
+		//   别的组织误列入黑名单（★ 黑名单是「紧急关闭扣减」的闸 ★）。
+		id, err := strconv.ParseInt(trimmed, 10, 64)
+		if err != nil {
+			slog.Warn("settings: three_tier org blacklist entry is not a valid int, skipped",
+				"entry", trimmed, "error", err)
+			continue
 		}
+		if id <= 0 {
+			// ★ 组织 ID 是正整数（serial）⇒ 非正值一律无效（★ 负数会把
+			//   「不存在的组织」写进黑名单、看起来像配过、实则永远不命中 ★）。
+			slog.Warn("settings: three_tier org blacklist entry is not a positive id, skipped",
+				"entry", trimmed)
+			continue
+		}
+		result = append(result, id)
 	}
 	return result
 }

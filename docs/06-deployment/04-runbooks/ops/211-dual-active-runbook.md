@@ -1,6 +1,7 @@
 # 211 多节点（双活 + 副节点）Runbook
 
-> 最后核对：2026-12-17（补「请求体镜像（hotzone requests）的取数路径」、upstream `least_conn` 与 k6 容量基线）；
+> 最后核对：2026-12-18（补 P1-3 连接池分摊与 P1-1 请求体镜像多副本默认关闭的 211 实测读数，部署 build 3477 / `3d72d605`）；
+> 2026-12-17（补「请求体镜像（hotzone requests）的取数路径」、upstream `least_conn` 与 k6 容量基线）；
 > 2026-12-02 为双主处置轮（旧槽停用复核）。
 > 本文描述 211 的**现役多节点形态**：蓝绿双槽（a/b）＋ 双活副节点（-s），
 > 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`salesdecorate-redis` db5，2026-12-17 实测）。
@@ -106,6 +107,7 @@ gzip -dc /opt/kaixuan/data/llm-gateway/data/hotzone/requests/<tenantID>/<YYYY-MM
 | `LLM_GATEWAY_HOTZONE_REQUEST_MIRROR` | 单实例 true / 多副本（`REPLICA_COUNT>1`）false | — | lite 模式不装配镜像；opt-in 设 `true`，关闭设 `false` |
 
 - 默认值来源：`config/storage.go` 的 `ApplyHotZoneDefaults()`（`RequestMirror` 默认值按 `LLM_GATEWAY_REPLICA_COUNT` 区分：单实例 true / 多副本 false）与 `cmd/gateway/storage_mode_init.go` 的 full 分支。
+- **211 实测（2026-12-18，只读）**：部署 build 3477 后两副本启动日志均为「请求体镜像未装配（RequestMirror=false…）」且 `replica_count_env=2` ⇒ 多副本默认关闭已生效。
 - **211 实测（2026-12-17，只读）**：`/opt/kaixuan/data/llm-gateway/data/hotzone/requests/` 约 650M / 18441 个文件；
   超 24 小时的 0 个、最近 1 小时新增约 2350 个 ⇒ **有效窗口仅约 7 小时**（trimmer 按 7h 阈值删除）。
   主机 `rpool/docker-data` 可用 969G（两副本各几百 MB 无容量压力）。
@@ -268,7 +270,8 @@ docker exec acc-pg17 psql -U postgres -d llm_gateway -tAc \
 
 ## 容量口径
 
-- PG 连接：主槽池按 `clamp(instance/8,4,32)` 自动下调（`db/db.go`）；副节点显式 `LLM_GATEWAY_DB_MAX_CONNS=10`。双节点 idle 合计约 24 槽，给同机 acc-pg17 上其它产品留窗口。
+- PG 连接：主槽池按 `clamp(instance/8,4,32)` 自动下调（`db/db.go`），再按 `LLM_GATEWAY_REPLICA_COUNT` 分摊（2026-12-18 实测：211 主槽 `REPLICA_COUNT=2` ⇒ 上限 32→16，日志 `postgres: pool cap divided across replicas`；副节点显式 `LLM_GATEWAY_DB_MAX_CONNS=10`）⇒ 双节点池上限合计 26 槽，给同机 acc-pg17 上其它产品留窗口。
+- 2026-12-18 部署（build 3477 / `3d72d605`）后形态：主槽 `llm-gateway-211-b`@8783（active）＋副节点 `llm-gateway-211-s`@8784（traffic-only），nginx upstream 保留 `least_conn`；副节点启动日志确认 `LLM_GATEWAY_DB_MIGRATIONS_MODE=off`（跳过 DDL，仅做 schema 兼容性校验）。
 - Redis：会话/限流/任务队列全共享；副节点不加写入面（traffic-only 跳过数据面专属循环；物化视图刷新**有意**双实例共存，由 advisory lock/distlock 去重，2026-09-01 设计口径）。
 - 连接池按副本分摊：`deploy-211.sh` 默认 `DD_REPLICA_COUNT=2`；引擎把 `LLM_GATEWAY_REPLICA_COUNT` 写入主槽 `gateway.env` 与 `GW_ENV`（跨部署保留，手改主槽 env 优先于 `DD_REPLICA_COUNT`），副节点从主槽 env 继承同一值（2026-12-18 起）。
 

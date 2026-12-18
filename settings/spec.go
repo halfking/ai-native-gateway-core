@@ -285,14 +285,37 @@ func (r *Registry) AllSpecs() []*Spec {
 	return out
 }
 
-// EffectiveValue resolves a setting following the priority chain
-// DB > env > default. tenantID is required when scope=ScopeTenant.
+// ValueResolution 是一次设置读取的**完整**结果。
 //
-// Returns (rawValue, source, error) where source ∈ {"db","env","default"}.
-func (r *Registry) EffectiveValue(scope Scope, key, tenantID string) (jsonRawMessage, string, error) {
+// ★ 为什么要多一个 BackendErr（2026-12-18 审计轮 P1-2）：
+//
+//	EffectiveValue 的 DB 段是 `if err == nil && len(v) > 0 { return v, "db", nil }`
+//	⇒ **后端读失败时 err 被吞掉**、静默继续走 env→default ⇒
+//	⇒ **「读失败」与「读都没读」对调用方完全不可区分** ⇒
+//	⇒ 读失败时调用方**拿不到任何信号**（对财务开关尤其危险：
+//	   「开关读到 false」会被读成「运营关了它」，而真相是「DB 抖动读不到」）。
+//
+//	⇒ 本结构把 BackendErr **单独带出来**，供需要区分的调用方使用；
+//	⇒ EffectiveValue 的既有语义**完全不变**（它仍然丢弃 BackendErr）。
+type ValueResolution struct {
+	// Value 是解析出的原始值（JSON 文本）。
+	Value jsonRawMessage
+	// Source ∈ {"db","env","default"}。
+	Source string
+	// BackendErr 是**后端读失败**（DB 后端 / env 后端报错）。
+	BackendErr error
+	// Err 是本次**无法给出任何值**（规格未注册 / 租户级缺 tenant_id / marshal 失败）。
+	Err error
+}
+
+// ResolveValue 按 DB > env > default 的优先级链解析一个设置，并把
+// **后端读错误**与「无值」分开返回。
+//
+// ★ 与 EffectiveValue 的差别只有一处：后端读错误不再被吞掉（见 ValueResolution）。
+func (r *Registry) ResolveValue(scope Scope, key, tenantID string) ValueResolution {
 	s := r.Spec(key)
 	if s == nil {
-		return nil, "", fmt.Errorf("unknown setting %q", key)
+		return ValueResolution{Err: fmt.Errorf("unknown setting %q", key)}
 	}
 	// 1. DB
 	// ★ 2026-10-22 12h 审计轮（B5）：`r.backends` 的**读**原先**没有持锁**，
@@ -304,19 +327,23 @@ func (r *Registry) EffectiveValue(scope Scope, key, tenantID string) (jsonRawMes
 	r.mu.RLock()
 	backend, hasBackend := r.backends[scope]
 	r.mu.RUnlock()
+	var backendErr error
 	if b, ok := backend, hasBackend; ok {
 		var v jsonRawMessage
 		var err error
 		if scope == ScopeTenant {
 			if tenantID == "" {
-				return nil, "", fmt.Errorf("setting %q is tenant-scoped; tenant_id required", key)
+				return ValueResolution{Err: fmt.Errorf("setting %q is tenant-scoped; tenant_id required", key)}
 			}
 			v, err = b.GetTenant(tenantID, key)
 		} else {
 			v, err = b.Get(scope, key)
 		}
-		if err == nil && len(v) > 0 {
-			return v, "db", nil
+		if err != nil {
+			// ★ 2026-12-18：不再静默吞掉后端读错误（★ 见 ValueResolution 的说明 ★）
+			backendErr = fmt.Errorf("read setting %q from %s backend: %w", key, scope, err)
+		} else if len(v) > 0 {
+			return ValueResolution{Value: v, Source: "db"}
 		}
 	}
 	// 2. env-var (only for platform scope)
@@ -327,22 +354,39 @@ func (r *Registry) EffectiveValue(scope Scope, key, tenantID string) (jsonRawMes
 		//   `fatal error: concurrent map read and map write`（**不可 recover
 		//   ⇒ 整进程死**）依然可达。
 		//   ⇒ 判据：**同一张 map 的每一次读都要在锁内**。
-		//   只补一处 = 这条修法自身就是半截的（而且症状与没修时同形）。
+		// 只补一处 = 这条修法自身就是半截的（而且症状与没修时同形）。
 		r.mu.RLock()
 		envBackend, hasEnvBackend := r.backends[EnvBackendScope]
 		r.mu.RUnlock()
 		if b, ok := envBackend, hasEnvBackend; ok {
-			if v, err := b.Get(ScopePlatform, s.EnvName); err == nil && len(v) > 0 {
-				return v, "env", nil
+			if v, err := b.Get(ScopePlatform, s.EnvName); err != nil {
+				if backendErr == nil {
+					backendErr = fmt.Errorf("read setting %q from env backend: %w", key, err)
+				}
+			} else if len(v) > 0 {
+				return ValueResolution{Value: v, Source: "env", BackendErr: backendErr}
 			}
 		}
 	}
 	// 3. default
 	b, err := jsonMarshalAny(s.Default)
 	if err != nil {
-		return nil, "", fmt.Errorf("marshal default: %w", err)
+		return ValueResolution{Err: fmt.Errorf("marshal default: %w", err), BackendErr: backendErr}
 	}
-	return b, "default", nil
+	return ValueResolution{Value: b, Source: "default", BackendErr: backendErr}
+}
+
+// EffectiveValue resolves a setting following the priority chain
+// DB > env > default. tenantID is required when scope=ScopeTenant.
+//
+// Returns (rawValue, source, error) where source ∈ {"db","env","default"}.
+//
+// ★ 2026-12-18：语义**未变** —— 后端读错误仍然被静默回落（env→default）。
+//
+//	需要区分「读失败」与「读都没读」的调用方请改用 ResolveValue。
+func (r *Registry) EffectiveValue(scope Scope, key, tenantID string) (jsonRawMessage, string, error) {
+	res := r.ResolveValue(scope, key, tenantID)
+	return res.Value, res.Source, res.Err
 }
 
 // Global is the process-wide Registry. Initialised by Init() at startup.
