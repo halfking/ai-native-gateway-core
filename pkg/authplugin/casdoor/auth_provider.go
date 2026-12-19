@@ -55,6 +55,7 @@ type CasdoorAuthProvider struct {
 	provisioner  *userProvisioner
 	organization string
 	application  string
+	orgAuth      *orgOAuthResolver // 多组织密码登录：按组织解析 OAuth 应用（方案 A，2026-12-18）
 }
 
 // NewCasdoorAuthProvider creates a Casdoor authentication provider.
@@ -118,6 +119,7 @@ func NewCasdoorAuthProvider(config *authplugin.CasdoorConfig, db *pgxpool.Pool) 
 		provisioner:  newUserProvisioner(NewIDMapperFromPool(db), orgMapper),
 		organization: config.Organization,
 		application:  config.Application,
+		orgAuth:      newOrgOAuthResolver(),
 	}, nil
 }
 
@@ -153,43 +155,41 @@ func (p *CasdoorAuthProvider) Authenticate(ctx context.Context, req *authplugin.
 	// 密码登录必然失败且错误被吞成 ErrInvalidCredentials（无日志）。
 	// 正确通道 = Resource Owner Password Credentials Grant
 	// （GetOAuthTokenByPassword；前提：Casdoor 应用 Grant types 勾选 password）。
-	token, err := p.client.GetOAuthTokenByPassword(req.Username, req.Password)
+	// 密码 grant + 多组织回退（2026-12-18 方案 A）：先按配置应用登录；
+	// 凭据错时按本地目录镜像找用户所属组织并改用该组织 OAuth 应用重试。
+	// ★ 2026-11-16 12h 修订审计轮 P2 根修语义保留在 authenticateWithOrgFallback：
+	//   凭据类错误（invalid_grant/invalid_client/unauthorized_client）归
+	//   ErrInvalidCredentials；网络/超时/5xx/配置故障归服务故障并留 WARN 日志
+	//   （否则 Casdoor 一次抖动就把租户登录失败率打上去，且真实故障无日志）。
+	// ★ 多组织边界（2026-12-18 方案 A）：
+	//   ① 只在「凭据类错误」时尝试组织解析：无候选 / 无可用应用 / 组织应用口令错
+	//      一律 ErrInvalidCredentials；管理 API / 证书 API / DB / 网络故障归服务故障；
+	//   ② 候选组织来自本地目录镜像 auth_id_mapping（provider='casdoor'），
+	//      排除配置组织本身；每组织最多试一次，解析结果按组织短期缓存；
+	//   ③ 组织应用凭据取自 Casdoor 管理 API（配置应用需属 built-in 才有全局管理员
+	//      权限）；不在登录热路径创建应用；
+	//   ④ 组织应用签发的 token 用其应用证书验签，get-user 带 owner/name 限定；
+	//   ⑤ 缓存 TTL：正缓存 5 分钟 / 负缓存 30 秒；缓存 client 遇 invalid_client
+	//      时清缓存重取一次（覆盖应用 secret 轮换）。
+	token, tokenClient, err := p.authenticateWithOrgFallback(ctx, req.Username, req.Password)
 	if err != nil {
-		// ★ 2026-11-16 12h 修订审计轮 P2 根修：**区分「凭据错」与「服务故障」**。
-		//   旧实现把 SDK 返回的**所有**错误一律归成 ErrInvalidCredentials，
-		//   且**无任何日志** ⇒ Casdoor 网络不可达 / DNS 失败 / 5xx /
-		//   client_secret 配错 / 应用未勾选 password grant——这些**服务侧故障**
-		//   与「用户输错密码」在调用方完全不可区分。
-		//   后果：① admin/auth.go 会把它映成 401「password does not match」
-		//   并计入登录失败计数（recordLoginFailure）⇒ **Casdoor 一次抖动就
-		//   把该租户的登录失败率打上去**，运维被指向错误方向；
-		//   ② 真实故障无日志 ⇒ 无从排查。
-		//
-		//   现在：凭据类错误（oauth2.RetrieveError / invalid_grant 等）仍归
-		//   ErrInvalidCredentials；其余（网络/超时/5xx/配置）归为**服务故障**
-		//   并**留 WARN 日志**（含错误原文，不含密码）。
-		if isCasdoorCredentialError(err) {
-			return nil, authplugin.ErrInvalidCredentials
-		}
-		slog.Warn("casdoor: password grant failed for a non-credential reason "+
-			"(treat as service fault, not bad password)",
-			"username", req.Username, "error", err)
-		return nil, fmt.Errorf("casdoor password grant failed: %w", err)
+		return nil, err
 	}
 
 	if token == nil || token.AccessToken == "" {
 		return nil, authplugin.ErrInvalidCredentials
 	}
 
-	// Parse JWT to extract claims
-	claims, err := p.client.ParseJwtToken(token.AccessToken)
+	// Parse JWT to extract claims（用签发该 token 的 client 验签：不同组织的
+	// 应用可能用不同证书签发，见 auth_org_resolution.go）。
+	claims, err := tokenClient.ParseJwtToken(token.AccessToken)
 	if err != nil {
 		return nil, fmt.Errorf("parse casdoor token: %w", err)
 	}
 
-	// Get full user details from Casdoor API
-	// This provides more information than what's in the JWT
-	user, err := p.client.GetUser(claims.Name)
+	// Get full user details from Casdoor API（带 "owner/name" 限定：非配置组织
+	// 的用户按裸用户名查会被配置组织限定而查空）。
+	user, err := tokenClient.GetUser(casdoorUserRef(claims))
 	if err != nil {
 		return nil, fmt.Errorf("get casdoor user: %w", err)
 	}
@@ -401,26 +401,19 @@ func (p *CasdoorAuthProvider) SupportsFeature(feature authplugin.AuthFeature) bo
 }
 
 // mapRole converts Casdoor roles to internal role enum.
-// Priority: super_admin > tenant_admin > user
+// 判据收口到 mapCasdoorRoleNames（directory_sync.go），与目录同步同一口径。
 func (p *CasdoorAuthProvider) mapRole(user *casdoorsdk.User) string {
 	if user == nil || user.Roles == nil {
 		return "user"
 	}
-
-	// Check roles in priority order
+	names := make([]string, 0, len(user.Roles))
 	for _, role := range user.Roles {
 		if role == nil {
 			continue
 		}
-		switch role.Name {
-		case "admin", "super_admin", "super-admin":
-			return "super_admin"
-		case "tenant_admin", "org_admin", "tenant-admin", "org-admin":
-			return "tenant_admin"
-		}
+		names = append(names, role.Name)
 	}
-
-	return "user" // Default role
+	return mapCasdoorRoleNames(names)
 }
 
 // mapRoleFromClaims extracts role from JWT claims.

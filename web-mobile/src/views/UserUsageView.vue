@@ -228,6 +228,27 @@ async function loadTenantSection(tenant: TenantInfo, state: TenantSection): Prom
   tenantSections.value = { ...tenantSections.value, [tenant.code]: state }
 }
 
+/**
+ * days 切换时只重取统计（保留已加载的用户列表）。
+ * 旧实现复用 loadTenantSection ⇒ 连带重取 users（与 days 无关），且全部展开租户
+ * 同时扇出 N 次 users 请求，浪费带宽并占用并发槽。
+ */
+async function refreshTenantStats(tenant: TenantInfo, state: TenantSection): Promise<void> {
+  state.stats = null
+  state.statsError = null
+  state.error = null
+  tenantSections.value = { ...tenantSections.value, [tenant.code]: state }
+  try {
+    state.stats = await fetchTenantStats(tenant.code, { days: days.value })
+  } catch (reason) {
+    state.statsError = reason instanceof ApiError && reason.status === 504
+      ? t('users.tenantStatsTimeout')
+      : formatApiError(reason)
+  }
+  if (!state.users && !state.stats) state.error = [state.usersError, state.statsError].filter(Boolean).join(' · ')
+  tenantSections.value = { ...tenantSections.value, [tenant.code]: state }
+}
+
 function retryTenant(tenant: TenantInfo): void {
   const state = tenantSection(tenant.code)
   state.users = null
@@ -252,14 +273,17 @@ async function loadDetail(): Promise<void> {
   detailLoading.value = true
   // 用户列表与画像拆开：画像解包失败时仍要能拿到 selectedUser，
   // 否则「创建密钥」按钮可见但 openCreate 因 selectedUser==null 静默 no-op。
+  // 2026-12-17 性能：两个独立请求并发发出（用户腿先落盘、画像随后补齐）。
+  const usersPromise = fetchManagedUsers({ signal })
+  const statsPromise = fetchUserStats({ userId: selectedId.value, days: days.value }, { signal })
   try {
-    const managedUsers = await fetchManagedUsers({ signal })
+    const managedUsers = await usersPromise
     if (!signal.aborted && !disposed) users.value = managedUsers
   } catch (cause) {
     if (!signal.aborted && !disposed && !detailError.value) detailError.value = formatApiError(cause)
   }
   try {
-    const response = await fetchUserStats({ userId: selectedId.value, days: days.value }, { signal })
+    const response = await statsPromise
     if (!signal.aborted && !disposed) detail.value = response
   } catch (cause) {
     if (!signal.aborted && !disposed) detailError.value = formatApiError(cause)
@@ -375,10 +399,8 @@ watch(days, async () => {
   if (selectedId.value) { await loadDetail(); return }
   const expanded = Object.entries(tenantSections.value).filter(([, state]) => state.expanded)
   await Promise.all(expanded.map(async ([code, state]) => {
-    state.stats = null
-    tenantSections.value = { ...tenantSections.value, [code]: state }
     const tenant = tenants.value.find((item) => item.code === code)
-    if (tenant) await loadTenantSection(tenant, state)
+    if (tenant) await refreshTenantStats(tenant, state)
   }))
 })
 watch(selectedId, () => { closeCreate(); void loadDetail() })

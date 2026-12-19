@@ -24,7 +24,41 @@ func writeMobileDist(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "assets", "app.js"), []byte("console.log('app')"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "assets", "index-BxYz1234.js"), []byte("console.log('hashed')"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return dir
+}
+
+// TestMobileStaticCacheHeaders — 2026-12-17 性能优化：
+// 带哈希文件名的 /m-assets 资源一年 immutable；非哈希静态文件短缓存；
+// SPA shell (index.html 兜底) 仍为 no-cache，避免旧壳引用已删除的哈希资源。
+func TestMobileStaticCacheHeaders(t *testing.T) {
+	dist := writeMobileDist(t)
+	handler := newMobileGatewayHandler(teapotNext(), NewMobileStaticHandler(dist))
+
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"hashed asset immutable", "/m-assets/index-BxYz1234.js", "public, max-age=31536000, immutable"},
+		{"non-hashed asset short cache", "/m-assets/app.js", "public, max-age=3600"},
+		{"spa shell no-cache", "/m/nodes", "no-cache"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d", tc.path, rec.Code)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != tc.want {
+				t.Fatalf("GET %s: Cache-Control = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestMobileStaticNilWhenMissing(t *testing.T) {

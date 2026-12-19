@@ -5,6 +5,14 @@
 **参考**: memora Casdoor 集成成功经验  
 **状态**: Phase 0-1 完成（端点双路由已合流 main）；Phase 2-4 待做
 
+> **状态订正（2026-12-17 Casdoor 统一决策轮）**：本文描述的 `pkg/casdoor` 薄客户端与
+> `admin/casdoor_integration.go` 请求期双路由**已退役并删除**；Casdoor 集成统一收口到
+> `pkg/authplugin/casdoor` provider 族，并新增「Casdoor 目录 → 本地镜像」同步
+> （`pkg/authplugin/casdoor/directory_sync.go` ＋ `cmd/gateway/casdoor_directory_sync.go`），
+> 管理台列表改读本地镜像表。决策与设计见 `docs/CASDOOR-UNIFICATION-DECISION-2026-12-17.md`。
+> 下文 Phase 0-1 的「已完成工作详情」按当时实现保留为历史记录，其中 `pkg/casdoor/*`、
+> `admin/casdoor_integration.go` 两处文件路径已不存在。
+
 ---
 
 ## 执行摘要

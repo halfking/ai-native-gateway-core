@@ -267,7 +267,7 @@ func TestDeductThreeTier_WithDefaultOrg(t *testing.T) {
 	credits := int64(100)
 
 	deducted, err := svc.deductThreeTier(ctx, tx, tenantID, resolvedOrgID, resolvedUserID,
-		ownerUser, requestID, credits, nil)
+		ownerUser, requestID, credits, nil, nil)
 	require.NoError(t, err, "deduct three tier")
 	assert.Equal(t, credits, deducted)
 
@@ -525,7 +525,7 @@ func TestDeductThreeTier_AtomicRollback(t *testing.T) {
 	credits := int64(100)
 
 	_, err = svc.deductThreeTier(ctx, tx, tenantID, orgID, userID,
-		ownerUser, requestID, credits, nil)
+		ownerUser, requestID, credits, nil, nil)
 	require.NoError(t, err)
 
 	// 回滚事务

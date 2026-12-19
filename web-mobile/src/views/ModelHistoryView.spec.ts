@@ -661,7 +661,7 @@ describe('⑬ 后端租户推导链（读 Go 源码）', () => {
     )
     // ★★ 越权必须被挡下来（403），不能是 200 + 全租户
     expect(body, '越权没有返 403').toMatch(
-      /writeError\(w, http\.StatusForbidden, "administrator role required"\)/,
+      /WriteJSONError\(w, http\.StatusForbidden, "administrator role required"/,
     )
     // ★ 反向护栏：白名单是「或」关系（两档任一放行），**多一档就是提权**
     expect(body, '白名单被改成了「且」或加了别的档位 ⇒ 权限档要重判').not.toMatch(

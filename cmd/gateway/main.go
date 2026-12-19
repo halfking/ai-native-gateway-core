@@ -3162,6 +3162,11 @@ func main() {
 			if err != nil {
 				slog.Error("failed to initialize auth registry", "error", err)
 				// Continue without registry for now (legacy mode)
+			} else if authRegistry != nil {
+				// 2026-12-17（Casdoor 统一决策轮）：Casdoor 权威模式下把 Casdoor 目录
+				// 周期镜像到本地（tenants/users/auth_id_mapping），供管理台与统计 JOIN。
+				// 未选中 Casdoor provider 时 worker 静默跳过（见 casdoor_directory_sync.go）。
+				startCasdoorDirectorySync(adminDB, authRegistry)
 			}
 		} else if storageRt != nil && storageRt.factory != nil && storageRt.factory.SQLiteDB() != nil {
 			liteDB := storageRt.factory.SQLiteDB()
@@ -6837,6 +6842,16 @@ func main() {
 			"settings_switch", "sanitize.judge_shadow_enabled")
 	}
 
+	// ── Dual-track Security Kernel (Phase 2.2 / S-W1, default OFF) ──
+	// When LLM_GATEWAY_SECURITY_KERNEL_ENABLED is false/unset, this returns
+	// a disabled kernel with zero behavioral change to v1 handlers.
+	//
+	// The instance is retained in the package-level `securityKernel` so that it
+	// stays reachable for the request-path wiring phase. Discarding it (as an
+	// earlier revision did) made the kernel unreachable — the switch then had no
+	// effect at all, without saying so.
+	securityKernel = initSecurityKernel()
+
 	slog.Info("CHECKPOINT: before static handler init")
 
 	// ── Static files (Vue SPA) ───────────────────────────────────────────
@@ -6870,6 +6885,9 @@ func main() {
 	if sanitizePatternDetector == nil && chatHandler != nil {
 		sanitizePatternDetector = installSmartSaniGuard(chatHandler, imagesGenerationsHandler, videosGenerationsHandler, nil, nil)
 	}
+
+	// S-W2: attach the dual-track kernel after SmartSaniGuard assembly (no-op when off).
+	wireSecurityKernelHandlers(securityKernel, chatHandler, imagesGenerationsHandler, videosGenerationsHandler)
 
 	// ── Sensitive Word Engine (2026-07-18) ───────────────────────────────
 	// AC automaton for multi-pattern sensitive word detection. Lifted out
@@ -7006,6 +7024,7 @@ func main() {
 	//   挂「抓取前刷新抓取时刻求值指标」的包装（mcp_gateway_uptime_seconds
 	//   只有抓取时刻才有意义），拿不到网关实例就没法挂。
 	mcpGateway := registerMCPGateway(mux, slog.Default(), ctxAgentLocalTools)
+	wireSecurityKernelMCP(securityKernel) // S-W2: MCP allowlist P4 (no-op when off)
 
 	// NET-008 fix: /metrics 必须 admin 鉴权（暴露所有 prometheus 注册
 	// 指标含 provider / credential 等敏感标签）。使用
@@ -8696,6 +8715,9 @@ func main() {
 					// Continue without plugin registry - handlers will fall back to legacy implementations
 				} else {
 					slog.Info("plugin registry initialized successfully")
+					// 2026-12-17：兜底装配路径同样拉起 Casdoor 目录同步 worker
+					// （未选中 Casdoor provider 时静默跳过）。
+					startCasdoorDirectorySync(dbConn.Pool(), pluginRegistry)
 				}
 			}
 		}

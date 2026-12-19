@@ -164,6 +164,21 @@ describe('isRateLimited', () => {
     expect(isRateLimited({ requestStatus: 'rate_limited', errorKind: 'team_budget_exceeded' })).toBe(true)
   })
 
+  it('★ 2026-12-17 审计：投影列 rate_limited + 非限流 error_kind ⇒ 不命中（交给通用诊断）', () => {
+    // 824 投影把任何 status_code=429 都记成 rate_limited；no_candidate
+    // 因上游额度耗尽返回 429（245 七天 9,909 行）不是限流。
+    expect(
+      isRateLimited({
+        requestStatus: 'rate_limited',
+        errorKind: 'no_candidate',
+        failureDetailCode: 'upstream_quota_exhausted',
+      }),
+    ).toBe(false)
+    expect(isRateLimited({ requestStatus: 'rate_limited', errorKind: 'provider_error' })).toBe(false)
+    // error_kind 为空时仍按投影兜底（旧行无写入侧真值）。
+    expect(isRateLimited({ requestStatus: 'rate_limited', errorKind: '' })).toBe(true)
+  })
+
   it('与限流无关的请求 ⇒ 不命中', () => {
     expect(
       isRateLimited({

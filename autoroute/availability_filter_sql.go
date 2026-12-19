@@ -144,9 +144,29 @@ func availabilityFilterSQL() string {
 // 与 provider 侧 brokenPairExcludeSQL 同一手法（strings.Builder，避免 raw
 // string 被拼接拆成两半）：表名由 probemode.GuardStateTable() 给出——
 // legacy 栈读 model_probe_state，新栈读 v_node_probe_state_compat 投影。
+//
+// ★★ 2026-12-18 P0 修正：本片段渲染进 WHERE 子句**尾部**，前面一个谓词是
+// `AND EXISTS (... 统一可路由视图闸 ...)`。缺了连接词就会渲染出
+//
+//	AND EXISTS ( ... ) NOT EXISTS ( ... )
+//
+// ——两个谓词直接并列 ⇒ **PostgreSQL 语法错误**（实测：PREPARE 报
+// `syntax error at or near "NOT"`；补上 AND 后同一句只剩
+// `relation "credential_model_bindings" does not exist`，即语法已通）。
+//
+// 影响面不是「决策面报错退出」而是**静默降级**：recommend_v2.go 的
+// `filterCurrentlyAvailable` 把 error 交给调用方，调用方
+// `fallbackSnapshotAvailability(all)` 回落到**快照**（最旧 5 分钟）⇒ 本闸
+// （以及同一条 WHERE 里的 available / manual_disabled / 配额 / 健康态 /
+// 视图闸 / lifecycle / broken_confirmed 全部）**一起失效** ⇒
+// 「决策面活、候选面死」的分歧原样复发（2026-11-17 那轮要治的正是它）。
+// reselect.go 那条则是 fail-open（用未过滤名单）。
+//
+// ⇒ 连接词是这条 SQL 的**硬约束**，不是可选项。回归护栏见
+// availability_filter_sql_test.go 的 TestAvailabilityFilterSQL_EverySubqueryHasConnective。
 func brokenPairGuardSQL() string {
 	var b strings.Builder
-	b.WriteString("NOT EXISTS (\n")
+	b.WriteString("AND NOT EXISTS (\n")
 	b.WriteString("\t\t    SELECT 1 FROM " + probemode.GuardStateTable() + " mps\n")
 	b.WriteString("\t\t    WHERE mps.credential_id = cmb.credential_id\n")
 	b.WriteString("\t\t      AND mps.raw_model_name = pm.raw_model_name\n")

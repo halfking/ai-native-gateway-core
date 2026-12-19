@@ -10,7 +10,7 @@
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| `model_quality.enabled` | bool | false | 是否启用质量监控 |
+| `model_quality.enabled` | bool | true | 是否启用质量监控 |
 | `model_quality.interval_hours` | int | 24 | 检测周期（小时） |
 | `model_quality.use_lite_benchmark` | bool | true | 是否使用快速测试（50题） |
 | `model_quality.alert_threshold` | float | 5.0 | 告警阈值（准确率下降%） |

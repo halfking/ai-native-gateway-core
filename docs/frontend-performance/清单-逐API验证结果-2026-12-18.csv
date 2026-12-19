@@ -1,0 +1,1126 @@
+app,method,path,category,client_cache_policy,server_cache_policy,verification_evidence,result
+desktop,GET,/api/admin/system-timezone,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/system-timezone」,通过
+desktop,GET,/api/routing/available-models,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/available-models」,通过
+desktop,GET,/api/credentials/monitor-summary,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 30s 结果缓存（既有）,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/monitor-summary」,通过
+desktop,GET,/api/admin/dashboard/v2/session-overview,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-overview」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-overview,通过
+desktop,GET,/api/keys,字典/筛选选项,dedupe=true ttlMs=60000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys」,通过
+desktop,GET,/api/admin/live-stream,实时/流式,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/live-stream」,通过
+desktop,POST,/api/admin/live-stream/trigger-snapshot,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/live-stream/trigger-snapshot」,通过
+desktop,GET,/api/keys/:id/reveal,详情/单实体,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys/:id/reveal」,通过
+desktop,GET,/api/providers,字典/筛选选项,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers」,通过
+desktop,GET,/api/admin/sessions/:id/turns,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/turns」,通过
+desktop,GET,/api/admin/settings/:id,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/settings/:id」,通过
+desktop,GET,/api/admin/tenants/:id,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id」,通过
+desktop,GET,/api/admin/request-detail/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-detail/:id」,通过
+desktop,GET,/api/admin/request-journeys/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-journeys/:id」,通过
+desktop,GET,/api/admin/requests/:id/trace,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/requests/:id/trace」,通过
+desktop,GET,/api/admin/sessions/:id/snapshot,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/snapshot」,通过
+desktop,GET,/api/admin/sessions/:id/turns/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/turns/:id」,通过
+desktop,GET,/api/admin/tenants,字典/筛选选项,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants」,通过
+desktop,GET,/api/attachments/:path,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/attachments/:path」,通过
+desktop,GET,/api/admin/dispatch/journal/:id/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/journal/:id/:id」,通过
+desktop,GET,/api/admin/dispatch/waterfall/request/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/waterfall/request/:id」,通过
+desktop,GET,/api/admin/session-compare,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-compare」,通过
+desktop,GET,/api/admin/sessions/:id/sanitize-matches,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/sanitize-matches」,通过
+desktop,GET,/api/admin/sessions/:id/turns/bodies,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/turns/bodies」,通过
+desktop,GET,/api/admin/work-types/l1-task-types,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/l1-task-types」,通过
+desktop,GET,/api/credentials/sliding-window,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/sliding-window」,通过
+desktop,GET,/api/keys/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0（桌面端 useApiKeyInfo 本地 60s）,本地缓存: useApiKeyInfo 60s / 服务端单查,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys/:id」,通过
+desktop,GET,/api/logs/:id,详情/单实体,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs/:id」,通过
+desktop,GET,/api/providers/:id/credentials,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/credentials」,通过
+desktop,GET,/api/providers/:id/credentials/:id/fp-slot-stats,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/credentials/:id/fp-slot-stats」,通过
+desktop,GET,/api/routing/resolve,查询型动作(RPC),仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/resolve」,通过
+desktop,PATCH,/api/providers/:id/credentials/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/credentials/:id」,通过
+desktop,GET,/api/admin/auto-route/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/audit」,通过
+desktop,GET,/api/admin/auto-route/decisions,列表/分页,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/decisions」,通过
+desktop,GET,/api/admin/dashboard/v2/board,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/board」,通过
+desktop,GET,/api/admin/settings,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/settings」,通过
+desktop,GET,/api/admin/topology/plugins,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/plugins」,通过
+desktop,GET,/api/admin/topology/provider-kinds,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/provider-kinds」,通过
+desktop,GET,/api/admin/usage/v2/trend-series,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/trend-series」,通过
+desktop,GET,/api/admin/work-types,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types」,通过
+desktop,GET,/api/admin/work-types/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/:id」,通过
+desktop,GET,/api/admin/work-types/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/stats」,通过
+desktop,GET,/api/credentials/decisions,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/decisions」,通过
+desktop,GET,/api/credentials/model-history,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/model-history」,通过
+desktop,GET,/api/logs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs」,通过
+desktop,GET,/api/models,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models」,通过
+desktop,GET,/api/routing/featured,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/featured」,通过
+desktop,GET,/api/routing/featured-models,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/featured-models」,通过
+desktop,GET,/api/system/memora-status,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/memora-status」,通过
+desktop,PATCH,/api/providers/:id/credentials/:id/lifecycle,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/credentials/:id/lifecycle」,通过
+desktop,POST,/api/credentials/model-toggle,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/model-toggle」,通过
+desktop,POST,/api/credentials/set-concurrency-auto,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/set-concurrency-auto」,通过
+desktop,POST,/api/credentials/set-manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/set-manual-disabled」,通过
+desktop,POST,/v1/chat/completions,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /v1/chat/completions」,通过
+desktop,PUT,/api/admin/settings/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/settings/:id」,通过
+desktop,PUT,/api/admin/work-types/:id/routes,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/work-types/:id/routes」,通过
+desktop,DELETE,/api/admin/work-types/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/work-types/:id」,通过
+desktop,GET,/api/admin/dashboard/errors,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/errors」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/errors,通过
+desktop,GET,/api/admin/dashboard/performance,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/performance」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/performance,通过
+desktop,GET,/api/admin/data-horizon,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-horizon」,通过
+desktop,GET,/api/admin/probe/system-health,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/system-health」,通过
+desktop,GET,/api/admin/report-rollup/v2/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/summary」,通过
+desktop,GET,/api/admin/request-journeys/queues,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-journeys/queues」,通过
+desktop,GET,/api/admin/session-analytics/v2/user-ranking,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/user-ranking」,通过
+desktop,GET,/api/admin/topology/clients-today,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/clients-today」,通过
+desktop,GET,/api/admin/topology/models-today,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/models-today」,通过
+desktop,GET,/api/admin/topology/providers-today,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/providers-today」,通过
+desktop,GET,/api/admin/work-types/:id/route-learning,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/:id/route-learning」,通过
+desktop,GET,/api/maas/v2/usage/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/v2/usage/summary」,通过
+desktop,GET,/api/maas/wallet,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/wallet」,通过
+desktop,GET,/api/system/bootstrap/fingerprint,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/bootstrap/fingerprint」,通过
+desktop,GET,/api/system/bootstrap/status,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/bootstrap/status」,通过
+desktop,GET,/api/usage/v2/hot-keys,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/hot-keys」,通过
+desktop,GET,/maintain-api/license/status,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/license/status」,通过
+desktop,PATCH,/api/admin/work-types/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/work-types/:id」,通过
+desktop,PATCH,/api/routing/candidate-binding/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/candidate-binding/:id」,通过
+desktop,PATCH,/api/routing/candidate-bindings/reorder,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/candidate-bindings/reorder」,通过
+desktop,PATCH,/api/routing/emergency-repair,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/emergency-repair」,通过
+desktop,PATCH,/api/routing/featured,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/featured」,通过
+desktop,POST,/api/admin/credentials/:id/session-ping,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/credentials/:id/session-ping」,通过
+desktop,POST,/api/admin/sessions/:id/instant-summary,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sessions/:id/instant-summary」,通过
+desktop,POST,/api/admin/work-types,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/work-types」,通过
+desktop,POST,/api/admin/work-types/sync-from-acc,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/work-types/sync-from-acc」,通过
+desktop,POST,/api/credentials/:id/models/:id/test,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/:id/models/:id/test」,通过
+desktop,POST,/api/keys,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/keys」,通过
+desktop,POST,/api/routing/probe,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/routing/probe」,通过
+desktop,POST,/api/self-check/trigger,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/self-check/trigger」,通过
+desktop,POST,/api/system/bootstrap/activate,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/bootstrap/activate」,通过
+desktop,POST,/api/system/bootstrap/activate-quick,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/bootstrap/activate-quick」,通过
+desktop,POST,/api/system/bootstrap/import-offline,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/bootstrap/import-offline」,通过
+desktop,POST,/api/system/bootstrap/register-center,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/bootstrap/register-center」,通过
+desktop,PUT,/api/admin/work-types/:id/route-learning,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/work-types/:id/route-learning」,通过
+desktop,DELETE,/api/admin/orgs/:id/model-policies/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/orgs/:id/model-policies/:id」,通过
+desktop,DELETE,/api/admin/users/:id/model-policies/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/users/:id/model-policies/:id」,通过
+desktop,DELETE,/api/keys/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/keys/:id」,通过
+desktop,DELETE,/api/providers/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id」,通过
+desktop,DELETE,/api/providers/:id/credentials/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id/credentials/:id」,通过
+desktop,GET,/api/admin/attachments/filesystem/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/filesystem/stats」,通过
+desktop,GET,/api/admin/basic-config,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/basic-config」,通过
+desktop,GET,/api/admin/billing/quotas/:id,详情/单实体,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/quotas/:id」,通过
+desktop,GET,/api/admin/billing/quotas/:id/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/quotas/:id/summary」,通过
+desktop,GET,/api/admin/billing/usage-stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 30s 结果缓存 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/usage-stats」; admin/read_cache_handlers_test.go::TestUsageStats_SecondCallServedFromCache,通过
+desktop,GET,/api/admin/dashboard/operational,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/operational」,通过
+desktop,GET,/api/admin/dashboard/v2/board/error-drill,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/board/error-drill」,通过
+desktop,GET,/api/admin/diagnostics/credential,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/diagnostics/credential」,通过
+desktop,GET,/api/admin/error-playbook/executions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/executions」,通过
+desktop,GET,/api/admin/logs/config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/config」,通过
+desktop,GET,/api/admin/maas/market-price-overview,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/market-price-overview」,通过
+desktop,GET,/api/admin/maas/tenants/:id/ledger,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/ledger」,通过
+desktop,GET,/api/admin/maas/tenants/:id/wallet,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/wallet」,通过
+desktop,GET,/api/admin/market/platforms,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/market/platforms」,通过
+desktop,GET,/api/admin/model-credibility/list,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-credibility/list」,通过
+desktop,GET,/api/admin/orgs,字典/筛选选项,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/orgs」,通过
+desktop,GET,/api/admin/orgs/:id/model-policies,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/orgs/:id/model-policies」,通过
+desktop,GET,/api/admin/probe/provider-latency,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/provider-latency」,通过
+desktop,GET,/api/admin/probe/stream,实时/流式,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/stream」,通过
+desktop,GET,/api/admin/probe/tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/tasks」,通过
+desktop,GET,/api/admin/prompt-injection/policy,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/policy」,通过
+desktop,GET,/api/admin/prompt-injection/rules,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/rules」,通过
+desktop,GET,/api/admin/provider-cost-reconciliation/invoices,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/provider-cost-reconciliation/invoices」,通过
+desktop,GET,/api/admin/route-incidents/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents/:id」,通过
+desktop,GET,/api/admin/route-incidents/:id/audit,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents/:id/audit」,通过
+desktop,GET,/api/admin/route-incidents/:id/events,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents/:id/events」,通过
+desktop,GET,/api/admin/route-incidents/:id/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents/:id/export」,通过
+desktop,GET,/api/admin/route-incidents/:id/runs,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents/:id/runs」,通过
+desktop,GET,/api/admin/route-incidents/:id/timeline,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents/:id/timeline」,通过
+desktop,GET,/api/admin/session-analytics/v2/model-ranking,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/model-ranking」,通过
+desktop,GET,/api/admin/session-analytics/v2/users/usage-matrix,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/users/usage-matrix」,通过
+desktop,GET,/api/admin/sessions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions」,通过
+desktop,GET,/api/admin/sessions/online,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/online」,通过
+desktop,GET,/api/admin/storage/config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/storage/config」,通过
+desktop,GET,/api/admin/storage/migration-state,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/storage/migration-state」,通过
+desktop,GET,/api/admin/turns/sessions/filter-options,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/turns/sessions/filter-options」,通过
+desktop,GET,/api/admin/usage/v2/cache-economics,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/cache-economics」,通过
+desktop,GET,/api/admin/usage/v2/cost-trend,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/cost-trend」,通过
+desktop,GET,/api/admin/usage/v2/period-compare,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/period-compare」,通过
+desktop,GET,/api/admin/usage/v2/request-reconciliation,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/request-reconciliation」,通过
+desktop,GET,/api/admin/users/:id/model-policies,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/users/:id/model-policies」,通过
+desktop,GET,/api/catalog,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/catalog」,通过
+desktop,GET,/api/logs/top-models,统计分析/聚合,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs/top-models」,通过
+desktop,GET,/api/maas/v2/usage/requests,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/v2/usage/requests」,通过
+desktop,GET,/api/pricing/table,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/pricing/table」,通过
+desktop,GET,/api/routing/decisions,列表/分页,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/decisions」,通过
+desktop,GET,/api/routing/policy,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/policy」,通过
+desktop,GET,/api/routing/scoring-weights,列表/分页,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/scoring-weights」,通过
+desktop,GET,/api/self-check/models,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/models」,通过
+desktop,GET,/api/self-check/runs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/runs」,通过
+desktop,GET,/api/self-check/runs/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/runs/:id」,通过
+desktop,GET,/api/self-check/settings,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/settings」,通过
+desktop,GET,/api/self-check/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/stats」,通过
+desktop,GET,/api/self-check/trigger/availability,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/trigger/availability」,通过
+desktop,GET,/api/system/upgrade/status,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/upgrade/status」,通过
+desktop,GET,/api/tasks/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/tasks/:id」,通过
+desktop,GET,/api/usage/v2/by-model,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/by-model」,通过
+desktop,GET,/api/usage/v2/by-provider,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/by-provider」,通过
+desktop,GET,/api/usage/v2/providers/:id,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/providers/:id」,通过
+desktop,GET,/api/usage/v2/providers/:id/daily-models,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/providers/:id/daily-models」,通过
+desktop,GET,/api/usage/v2/providers/:id/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/providers/:id/export」,通过
+desktop,GET,/api/usage/v2/providers/:id/models,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/providers/:id/models」,通过
+desktop,GET,/api/usage/v2/providers/:id/trend,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/providers/:id/trend」,通过
+desktop,GET,/api/usage/v2/providers/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/providers/export」,通过
+desktop,GET,/api/usage/v2/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/summary」,通过
+desktop,GET,/api/users,字典/筛选选项,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/users」,通过
+desktop,GET,/maintain-api/downloads/catalog,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/downloads/catalog」,通过
+desktop,GET,/maintain-api/modules/catalog,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/modules/catalog」,通过
+desktop,GET,/maintain-api/offline-activation/requests/:id,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/offline-activation/requests/:id」,通过
+desktop,GET,/maintain-api/offline-activation/requests/:id/response,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/offline-activation/requests/:id/response」,通过
+desktop,GET,/v1/sessions/:id/pending-response,详情/单实体,不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /v1/sessions/:id/pending-response」,通过
+desktop,PATCH,/api/keys/:id/disable,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/:id/disable」,通过
+desktop,PATCH,/api/keys/:id/enable,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/:id/enable」,通过
+desktop,PATCH,/api/models/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/:id」,通过
+desktop,PATCH,/api/providers/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id」,通过
+desktop,PATCH,/api/providers/:id/toggle,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/toggle」,通过
+desktop,PATCH,/api/routing/policy,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/policy」,通过
+desktop,PATCH,/api/routing/scoring-weights,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/scoring-weights」,通过
+desktop,POST,/api/admin/diagnostics/credential/force-recover,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/diagnostics/credential/force-recover」,通过
+desktop,POST,/api/admin/orgs/:id/model-policies,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/orgs/:id/model-policies」,通过
+desktop,POST,/api/admin/orgs/:id/model-policies/:id/undelete,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/orgs/:id/model-policies/:id/undelete」,通过
+desktop,POST,/api/admin/prompt-injection/rules/:id/toggle,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/prompt-injection/rules/:id/toggle」,通过
+desktop,POST,/api/admin/route-incidents/:id/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/route-incidents/:id/:id」,通过
+desktop,POST,/api/admin/settings/:id/rollback,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/settings/:id/rollback」,通过
+desktop,POST,/api/admin/users/:id/model-policies,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/users/:id/model-policies」,通过
+desktop,POST,/api/admin/users/:id/model-policies/:id/undelete,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/users/:id/model-policies/:id/undelete」,通过
+desktop,POST,/api/credentials/sliding-window/batch,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/sliding-window/batch」,通过
+desktop,POST,/api/providers/:id/check,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/check」,通过
+desktop,POST,/api/providers/:id/credentials,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials」,通过
+desktop,POST,/api/providers/:id/credentials/:id/check,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/check」,通过
+desktop,POST,/api/providers/:id/credentials/:id/refresh-balance,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/refresh-balance」,通过
+desktop,POST,/api/providers/:id/diagnose,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/diagnose」,通过
+desktop,POST,/api/providers/:id/probe-history/trigger,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/probe-history/trigger」,通过
+desktop,POST,/api/system/memora-ping,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/memora-ping」,通过
+desktop,POST,/api/system/memora-sink,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/memora-sink」,通过
+desktop,POST,/api/system/upgrade/check,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/upgrade/check」,通过
+desktop,POST,/api/users,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/users」,通过
+desktop,POST,/api/v1/approvals/:id/approve,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/approvals/:id/approve」,通过
+desktop,POST,/api/v1/approvals/:id/reject,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/approvals/:id/reject」,通过
+desktop,POST,/maintain-api/consents,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/consents」,通过
+desktop,POST,/maintain-api/downloads/events,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/downloads/events」,通过
+desktop,POST,/maintain-api/downloads/ticket,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/downloads/ticket」,通过
+desktop,POST,/maintain-api/license/activate,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/license/activate」,通过
+desktop,POST,/maintain-api/offline-activation/requests,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/offline-activation/requests」,通过
+desktop,POST,/maintain-api/public/license/activate,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/public/license/activate」,通过
+desktop,POST,/maintain-api/upgrade/report,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/upgrade/report」,通过
+desktop,POST,/v1/sessions,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /v1/sessions」,通过
+desktop,PUT,/api/admin/prompt-injection/policy,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/prompt-injection/policy」,通过
+desktop,PUT,/api/admin/prompt-injection/rules/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/prompt-injection/rules/:id」,通过
+desktop,PUT,/api/self-check/settings/update,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/self-check/settings/update」,通过
+desktop,PUT,/api/users/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/users/:id」,通过
+desktop,DELETE,/api/admin/error-playbook/entries/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/error-playbook/entries/:id」,通过
+desktop,DELETE,/api/admin/maas/model-rates/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/maas/model-rates/:id」,通过
+desktop,DELETE,/api/admin/orgs/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/orgs/:id」,通过
+desktop,DELETE,/api/admin/prompt-injection/canary-tokens/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/prompt-injection/canary-tokens/:id」,通过
+desktop,DELETE,/api/admin/prompt-injection/engines/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/prompt-injection/engines/:id」,通过
+desktop,DELETE,/api/admin/prompt-injection/rules/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/prompt-injection/rules/:id」,通过
+desktop,DELETE,/api/admin/routing/overrides/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/routing/overrides/:id」,通过
+desktop,DELETE,/api/admin/teams/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/teams/:id」,通过
+desktop,DELETE,/api/admin/tenants/:id/model-policies/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/tenants/:id/model-policies/:id」,通过
+desktop,DELETE,/api/free-discovery/templates/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/free-discovery/templates/:id」,通过
+desktop,DELETE,/api/models/name-mapping/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/models/name-mapping/:id」,通过
+desktop,DELETE,/api/providers/:id/credentials/:id/models,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id/credentials/:id/models」,通过
+desktop,DELETE,/api/providers/:id/endpoints/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id/endpoints/:id」,通过
+desktop,DELETE,/api/providers/:id/models,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id/models」,通过
+desktop,DELETE,/api/providers/:id/settings/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/providers/:id/settings/:id」,通过
+desktop,DELETE,/api/proxy/nodes/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/proxy/nodes/:id」,通过
+desktop,DELETE,/api/proxy/subscriptions/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/proxy/subscriptions/:id」,通过
+desktop,DELETE,/api/users/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/users/:id」,通过
+desktop,DELETE,/v1/sessions/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /v1/sessions/:id」,通过
+desktop,GET,/api/admin/analytics/v2/:id/:id,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/analytics/v2/:id/:id」,通过
+desktop,GET,/api/admin/annotations/first-turn-samples,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/annotations/first-turn-samples」,通过
+desktop,GET,/api/admin/annotations/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/annotations/stats」,通过
+desktop,GET,/api/admin/approvals,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/approvals」,通过
+desktop,GET,/api/admin/approvals/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/approvals/stats」,通过
+desktop,GET,/api/admin/attachments,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments」,通过
+desktop,GET,/api/admin/attachments/policy,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/policy」,通过
+desktop,GET,/api/admin/attachments/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/stats」,通过
+desktop,GET,/api/admin/audit-logs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/audit-logs」,通过
+desktop,GET,/api/admin/auto-route/analytics/decision/:id,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/decision/:id」,通过
+desktop,GET,/api/admin/auto-route/analytics/flow,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/flow」,通过
+desktop,GET,/api/admin/auto-route/analytics/funnel,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/funnel」,通过
+desktop,GET,/api/admin/auto-route/analytics/matrix,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/matrix」,通过
+desktop,GET,/api/admin/auto-route/analytics/model-task-index,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/model-task-index」,通过
+desktop,GET,/api/admin/auto-route/correlations,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/correlations」,通过
+desktop,GET,/api/admin/auto-route/cost/customer,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/cost/customer」,通过
+desktop,GET,/api/admin/auto-route/cost/model,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/cost/model」,通过
+desktop,GET,/api/admin/auto-route/index,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/index」,通过
+desktop,GET,/api/admin/auto-route/quality-correlations,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/quality-correlations」,通过
+desktop,GET,/api/admin/auto-route/tuning/accuracy,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/tuning/accuracy」,通过
+desktop,GET,/api/admin/auto-route/tuning/proposals,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/tuning/proposals」,通过
+desktop,GET,/api/admin/billing/configs/:id,配置/设置读取,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/configs/:id」,通过
+desktop,GET,/api/admin/billing/quotas/:id/window-trend,详情/单实体,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/billing/quotas/:id/window-trend」,通过
+desktop,GET,/api/admin/capabilities,字典/筛选选项,dedupe=true ttlMs=60000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/capabilities」,通过
+desktop,GET,/api/admin/compression/sessions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/compression/sessions」,通过
+desktop,GET,/api/admin/compression/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/compression/stats」,通过
+desktop,GET,/api/admin/connection-registry,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/connection-registry」,通过
+desktop,GET,/api/admin/connection-registry/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/connection-registry/:id」,通过
+desktop,GET,/api/admin/data-lifecycle/blobs/top,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/blobs/top」,通过
+desktop,GET,/api/admin/data-lifecycle/data-init/catalog,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/data-init/catalog」,通过
+desktop,GET,/api/admin/data-lifecycle/degradation/status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/degradation/status」,通过
+desktop,GET,/api/admin/data-lifecycle/degradation/tasks/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/degradation/tasks/:id」,通过
+desktop,GET,/api/admin/data-lifecycle/jobs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/jobs」,通过
+desktop,GET,/api/admin/data-lifecycle/jobs/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/jobs/:id」,通过
+desktop,GET,/api/admin/data-lifecycle/partitions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/partitions」,通过
+desktop,GET,/api/admin/data-lifecycle/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/stats」,通过
+desktop,GET,/api/admin/data-lifecycle/storage,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/storage」,通过
+desktop,GET,/api/admin/data-lifecycle/storage/tables,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/storage/tables」,通过
+desktop,GET,/api/admin/diagnostics/routing-blocked,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/diagnostics/routing-blocked」,通过
+desktop,GET,/api/admin/dispatch/queues,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/queues」,通过
+desktop,GET,/api/admin/dispatch/waterfall,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/waterfall」,通过
+desktop,GET,/api/admin/error-playbook/entries,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/entries」,通过
+desktop,GET,/api/admin/error-playbook/entries/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/entries/:id」,通过
+desktop,GET,/api/admin/format-anomalies,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/format-anomalies」,通过
+desktop,GET,/api/admin/format-anomalies/count,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/format-anomalies/count」,通过
+desktop,GET,/api/admin/format-anomaly-summary,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/format-anomaly-summary」,通过
+desktop,GET,/api/admin/logs/archive/list,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/archive/list」,通过
+desktop,GET,/api/admin/logs/body-cache-stats,列表/分页,dedupe=true ttlMs=15000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/body-cache-stats」,通过
+desktop,GET,/api/admin/logs/files,列表/分页,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 结果缓存 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/files」; admin/read_cache_handlers_test.go::TestLogFilesHandler_CacheHitAndCleanupInvalidates,通过
+desktop,GET,/api/admin/logs/stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 结果缓存 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/stats」; admin/read_cache_handlers_test.go::TestLogStatsHandler_CacheHitAndDirectoryIsolation,通过
+desktop,GET,/api/admin/maas/campaigns,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/campaigns」,通过
+desktop,GET,/api/admin/maas/coupons,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/coupons」,通过
+desktop,GET,/api/admin/maas/market-price-sync-status,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/market-price-sync-status」,通过
+desktop,GET,/api/admin/maas/model-price-changes,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/model-price-changes」,通过
+desktop,GET,/api/admin/maas/model-price-history,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/model-price-history」,通过
+desktop,GET,/api/admin/maas/model-rates,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/model-rates」,通过
+desktop,GET,/api/admin/maas/plans,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/plans」,通过
+desktop,GET,/api/admin/maas/tenants/:id/account,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/account」,通过
+desktop,GET,/api/admin/maas/tenants/:id/orders,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/orders」,通过
+desktop,GET,/api/admin/maas/topup-packages,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/topup-packages」,通过
+desktop,GET,/api/admin/maas/v2/tenants/:id/usage/detail,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/v2/tenants/:id/usage/detail」,通过
+desktop,GET,/api/admin/maas/v2/tenants/:id/usage/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/v2/tenants/:id/usage/summary」,通过
+desktop,GET,/api/admin/market/compare,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/market/compare」,通过
+desktop,GET,/api/admin/market/model-platforms,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/market/model-platforms」,通过
+desktop,GET,/api/admin/market/pricing-batches,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/market/pricing-batches」,通过
+desktop,GET,/api/admin/model-credibility/detail,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-credibility/detail」,通过
+desktop,GET,/api/admin/model-credibility/history,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-credibility/history」,通过
+desktop,GET,/api/admin/model-integrity/events,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-integrity/events」,通过
+desktop,GET,/api/admin/model-integrity/fingerprint-drift,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-integrity/fingerprint-drift」,通过
+desktop,GET,/api/admin/model-integrity/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-integrity/summary」,通过
+desktop,GET,/api/admin/model-iq/history,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-iq/history」,通过
+desktop,GET,/api/admin/modules,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/modules」,通过
+desktop,GET,/api/admin/modules/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/modules/:id」,通过
+desktop,GET,/api/admin/modules/:id/config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/modules/:id/config」,通过
+desktop,GET,/api/admin/node-health/:id/timeline,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/node-health/:id/timeline」,通过
+desktop,GET,/api/admin/ops/overview,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/ops/overview」,通过
+desktop,GET,/api/admin/orgs/:id,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/orgs/:id」,通过
+desktop,GET,/api/admin/orgs/:id/users/quotas,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/orgs/:id/users/quotas」,通过
+desktop,GET,/api/admin/output-compliance/records,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/records」,通过
+desktop,GET,/api/admin/output-compliance/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/stats」,通过
+desktop,GET,/api/admin/pi-analysis/queue,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pi-analysis/queue」,通过
+desktop,GET,/api/admin/pi-analysis/queue/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pi-analysis/queue/:id」,通过
+desktop,GET,/api/admin/pi-analysis/queue/:id/evidence,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pi-analysis/queue/:id/evidence」,通过
+desktop,GET,/api/admin/pi-analysis/results,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pi-analysis/results」,通过
+desktop,GET,/api/admin/pi-analysis/results/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pi-analysis/results/:id」,通过
+desktop,GET,/api/admin/pi-analysis/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pi-analysis/stats」,通过
+desktop,GET,/api/admin/plugin-config,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/plugin-config」,通过
+desktop,GET,/api/admin/plugin-providers,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/plugin-providers」,通过
+desktop,GET,/api/admin/probe/dashboard,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/dashboard」,通过
+desktop,GET,/api/admin/probe/lane/requests,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/lane/requests」,通过
+desktop,GET,/api/admin/probe/model/:id/nodes,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/model/:id/nodes」,通过
+desktop,GET,/api/admin/probe/model/:id/state-summary,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/model/:id/state-summary」,通过
+desktop,GET,/api/admin/probe/queue-snapshot,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/queue-snapshot」,通过
+desktop,GET,/api/admin/prompt-injection/canary-tokens,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/canary-tokens」,通过
+desktop,GET,/api/admin/prompt-injection/detections,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/detections」,通过
+desktop,GET,/api/admin/prompt-injection/engines,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/engines」,通过
+desktop,GET,/api/admin/prompt-injection/engines/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/engines/:id」,通过
+desktop,GET,/api/admin/prompt-injection/rules/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/rules/:id」,通过
+desktop,GET,/api/admin/prompt-injection/severity-matrix,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/severity-matrix」,通过
+desktop,GET,/api/admin/prompt-injection/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/stats」,通过
+desktop,GET,/api/admin/releases/check-status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/check-status」,通过
+desktop,GET,/api/admin/releases/install-status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/install-status」,通过
+desktop,GET,/api/admin/releases/notifications,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/notifications」,通过
+desktop,GET,/api/admin/report-rollup/v2/daily,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/daily」,通过
+desktop,GET,/api/admin/report-rollup/v2/dimensions,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/dimensions」,通过
+desktop,GET,/api/admin/report-rollup/v2/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/export」,通过
+desktop,GET,/api/admin/request-anomalies,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-anomalies」,通过
+desktop,GET,/api/admin/request-anomalies/count,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-anomalies/count」,通过
+desktop,GET,/api/admin/request-cost-analysis,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-cost-analysis」,通过
+desktop,GET,/api/admin/requests/:id/actions,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/requests/:id/actions」,通过
+desktop,GET,/api/admin/routing/overrides,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing/overrides」,通过
+desktop,GET,/api/admin/routing/overrides/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing/overrides/audit」,通过
+desktop,GET,/api/admin/sales/dashboard,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/dashboard」,通过
+desktop,GET,/api/admin/sales/demand,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/demand」,通过
+desktop,GET,/api/admin/sales/quotes,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/quotes」,通过
+desktop,GET,/api/admin/sales/quotes/:id/approvals,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/quotes/:id/approvals」,通过
+desktop,GET,/api/admin/sales/quotes/:id/shares,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/quotes/:id/shares」,通过
+desktop,GET,/api/admin/sales/quotes/:id/versions,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/quotes/:id/versions」,通过
+desktop,GET,/api/admin/sales/sellable,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/sellable」,通过
+desktop,GET,/api/admin/sales/supply,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/supply」,通过
+desktop,GET,/api/admin/sanitize-rules,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules」,通过
+desktop,GET,/api/admin/sanitize-rules/blocked-reviews,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/blocked-reviews」,通过
+desktop,GET,/api/admin/sanitize-rules/blocked-reviews/insights,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/blocked-reviews/insights」,通过
+desktop,GET,/api/admin/sanitize-rules/events,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/events」,通过
+desktop,GET,/api/admin/sanitize-rules/hardblock,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/hardblock」,通过
+desktop,GET,/api/admin/sanitize-rules/instances,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/instances」,通过
+desktop,GET,/api/admin/sanitize-rules/output-check,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/output-check」,通过
+desktop,GET,/api/admin/sanitize-rules/versions,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/versions」,通过
+desktop,GET,/api/admin/session-analytics/v2/agent-ranking,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/agent-ranking」,通过
+desktop,GET,/api/admin/session-analytics/v2/clients,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/clients」,通过
+desktop,GET,/api/admin/session-analytics/v2/clients/:id,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/clients/:id」,通过
+desktop,GET,/api/admin/session-analytics/v2/provider-ranking,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/provider-ranking」,通过
+desktop,GET,/api/admin/session-analytics/v2/task-ranking,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/task-ranking」,通过
+desktop,GET,/api/admin/session-analytics/v2/tasks,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/tasks」,通过
+desktop,GET,/api/admin/session-analytics/v2/tasks/:id,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/tasks/:id」,通过
+desktop,GET,/api/admin/session-analytics/v2/user-ranking/:id,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/user-ranking/:id」,通过
+desktop,GET,/api/admin/session-analytics/v2/user-ranking/:id/api-keys,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/user-ranking/:id/api-keys」,通过
+desktop,GET,/api/admin/session-analytics/v2/user-ranking/:id/models,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/user-ranking/:id/models」,通过
+desktop,GET,/api/admin/session-analytics/v2/user-ranking/:id/projects,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/user-ranking/:id/projects」,通过
+desktop,GET,/api/admin/session-analytics/v2/user-ranking/:id/projects/:id/tasks,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/user-ranking/:id/projects/:id/tasks」,通过
+desktop,GET,/api/admin/session-analytics/v2/users,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/users」,通过
+desktop,GET,/api/admin/session-analytics/v2/users/:id,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/users/:id」,通过
+desktop,GET,/api/admin/session-analytics/v2/users/:id/projects,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/users/:id/projects」,通过
+desktop,GET,/api/admin/sessions/detail,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/detail」,通过
+desktop,GET,/api/admin/system-config-unified,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/system-config-unified」,通过
+desktop,GET,/api/admin/task-profile,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/task-profile」,通过
+desktop,GET,/api/admin/task-profile/corrections/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/task-profile/corrections/export」,通过
+desktop,GET,/api/admin/task-profile/corrections/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/task-profile/corrections/stats」,通过
+desktop,GET,/api/admin/teams,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/teams」,通过
+desktop,GET,/api/admin/teams/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/teams/:id」,通过
+desktop,GET,/api/admin/teams/budget,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/teams/budget」,通过
+desktop,GET,/api/admin/teams/budget/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/teams/budget/stats」,通过
+desktop,GET,/api/admin/tenant-approval-config/default/approval-config,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenant-approval-config/default/approval-config」,通过
+desktop,GET,/api/admin/tenants/:id/keys,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/keys」,通过
+desktop,GET,/api/admin/tenants/:id/model-policies,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/model-policies」,通过
+desktop,GET,/api/admin/tenants/:id/model-policies/audit,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/model-policies/audit」,通过
+desktop,GET,/api/admin/tenants/:id/users,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/users」,通过
+desktop,GET,/api/admin/tenants/:id/wallet,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/wallet」,通过
+desktop,GET,/api/admin/tenants/v2/:id/stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 30s 结果缓存 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/v2/:id/stats」; admin/read_cache_handlers_test.go::TestTenantStatsV2_CacheHitNormalizesDefaultDaysAndScope; TestTenantStatsV2_BackfillNotCached,通过
+desktop,GET,/api/admin/tiers,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tiers」,通过
+desktop,GET,/api/admin/turns/sessions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/turns/sessions」,通过
+desktop,GET,/api/admin/usage/v2/top-rankings,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/top-rankings」,通过
+desktop,GET,/api/admin/users/v2/:id/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/users/v2/:id/stats」,通过
+desktop,GET,/api/admin/users/v2/usage-summary,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/users/v2/usage-summary」,通过
+desktop,GET,/api/admin/vibecoding/projects,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/vibecoding/projects」,通过
+desktop,GET,/api/admin/vibecoding/reviews,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/vibecoding/reviews」,通过
+desktop,GET,/api/admin/vibecoding/sessions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/vibecoding/sessions」,通过
+desktop,GET,/api/agents,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/agents」,通过
+desktop,GET,/api/agents/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/agents/:id」,通过
+desktop,GET,/api/agents/:id/neighbors,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/agents/:id/neighbors」,通过
+desktop,GET,/api/agents/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/agents/stats」,通过
+desktop,GET,/api/client-configs/featured,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/client-configs/featured」,通过
+desktop,GET,/api/config/default-limits,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/config/default-limits」,通过
+desktop,GET,/api/credentials/heatmap,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/heatmap」,通过
+desktop,GET,/api/credentials/routing-log,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/routing-log」,通过
+desktop,GET,/api/errors/trend,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/errors/trend」,通过
+desktop,GET,/api/free-discovery/tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/tasks」,通过
+desktop,GET,/api/free-discovery/tasks/:id/results,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/tasks/:id/results」,通过
+desktop,GET,/api/free-discovery/templates,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/templates」,通过
+desktop,GET,/api/free-discovery/templates/presets,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/templates/presets」,通过
+desktop,GET,/api/free-pool/keys,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/keys」,通过
+desktop,GET,/api/free-pool/methods,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/methods」,通过
+desktop,GET,/api/free-pool/signup-hub,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/signup-hub」,通过
+desktop,GET,/api/free-pool/status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/status」,通过
+desktop,GET,/api/free-pool/stream,实时/流式,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/stream」,通过
+desktop,GET,/api/key-applications,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/key-applications」,通过
+desktop,GET,/api/keys/lookup,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys/lookup」,通过
+desktop,GET,/api/logs/:id/attachments,详情/单实体,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs/:id/attachments」,通过
+desktop,GET,/api/maas/account,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/account」,通过
+desktop,GET,/api/maas/bills,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/bills」,通过
+desktop,GET,/api/maas/bills/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/bills/export」,通过
+desktop,GET,/api/maas/coupons/redemptions,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/coupons/redemptions」,通过
+desktop,GET,/api/maas/ledger,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/ledger」,通过
+desktop,GET,/api/maas/models,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/models」,通过
+desktop,GET,/api/maas/orders/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/orders/:id」,通过
+desktop,GET,/api/maas/plans,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/plans」,通过
+desktop,GET,/api/maas/settings,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/settings」,通过
+desktop,GET,/api/maas/topup-packages,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/topup-packages」,通过
+desktop,GET,/api/models/:id,详情/单实体,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models/:id」,通过
+desktop,GET,/api/models/discover/status,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models/discover/status」,通过
+desktop,GET,/api/models/families,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models/families」,通过
+desktop,GET,/api/models/name-mapping,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models/name-mapping」,通过
+desktop,GET,/api/my/profile,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/my/profile」,通过
+desktop,GET,/api/pricing/export,导出/下载,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/pricing/export」,通过
+desktop,GET,/api/pricing/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/pricing/summary」,通过
+desktop,GET,/api/pricing/tree,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/pricing/tree」,通过
+desktop,GET,/api/providers/:id,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id」,通过
+desktop,GET,/api/providers/:id/credentials/:id/models,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/credentials/:id/models」,通过
+desktop,GET,/api/providers/:id/diagnose,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/diagnose」,通过
+desktop,GET,/api/providers/:id/endpoints,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/endpoints」,通过
+desktop,GET,/api/providers/:id/logs,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/logs」,通过
+desktop,GET,/api/providers/:id/models,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/models」,通过
+desktop,GET,/api/providers/:id/models/:id/suggestions,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/models/:id/suggestions」,通过
+desktop,GET,/api/providers/:id/probe-history,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/probe-history」,通过
+desktop,GET,/api/providers/:id/probe-history/recent-failures,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/probe-history/recent-failures」,通过
+desktop,GET,/api/providers/:id/probe-states,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/probe-states」,通过
+desktop,GET,/api/providers/:id/refresh-models,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/refresh-models」,通过
+desktop,GET,/api/providers/:id/routable-summary,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/routable-summary」,通过
+desktop,GET,/api/providers/:id/settings,配置/设置读取,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/settings」,通过
+desktop,GET,/api/proxy/nodes,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/proxy/nodes」,通过
+desktop,GET,/api/proxy/policy,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/proxy/policy」,通过
+desktop,GET,/api/proxy/regions,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/proxy/regions」,通过
+desktop,GET,/api/proxy/status,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/proxy/status」,通过
+desktop,GET,/api/proxy/subscriptions,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/proxy/subscriptions」,通过
+desktop,GET,/api/public/quote/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/public/quote/:id」,通过
+desktop,GET,/api/quality/providers/:id,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/quality/providers/:id」,通过
+desktop,GET,/api/quality/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/quality/summary」,通过
+desktop,GET,/api/routing/model-tree,列表/分页,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/model-tree」,通过
+desktop,GET,/api/sessions/my,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/sessions/my」,通过
+desktop,GET,/api/system/background-tasks,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/background-tasks」,通过
+desktop,GET,/api/tags,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/tags」,通过
+desktop,GET,/api/usage/my,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/my」,通过
+desktop,GET,/api/usage/tenants,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/tenants」,通过
+desktop,GET,/api/usage/v2/keys/:id,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/keys/:id」,通过
+desktop,GET,/api/usage/v2/keys/:id/models,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/keys/:id/models」,通过
+desktop,GET,/api/usage/v2/keys/:id/trend,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/keys/:id/trend」,通过
+desktop,GET,/api/v1/approvals/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/approvals/:id」,通过
+desktop,GET,/api/vendors/credentials/:id/error-detail,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/vendors/credentials/:id/error-detail」,通过
+desktop,GET,/maintain-api/admin/module-entitlements,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/admin/module-entitlements」,通过
+desktop,GET,/maintain-api/admin/module-entitlements/mine,外部边缘(maintain-api),不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/admin/module-entitlements/mine」,通过
+desktop,GET,/v1/models,字典/筛选选项,不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /v1/models」,通过
+desktop,HEAD,/api/admin/report-rollup/v2/export,导出/下载,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「HEAD /api/admin/report-rollup/v2/export」,通过
+desktop,PATCH,/api/admin/maas/campaigns/:id/status,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/maas/campaigns/:id/status」,通过
+desktop,PATCH,/api/admin/maas/coupons/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/maas/coupons/:id」,通过
+desktop,PATCH,/api/admin/maas/model-rates/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/maas/model-rates/:id」,通过
+desktop,PATCH,/api/admin/maas/plans/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/maas/plans/:id」,通过
+desktop,PATCH,/api/admin/maas/topup-packages/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/maas/topup-packages/:id」,通过
+desktop,PATCH,/api/admin/orgs/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/orgs/:id」,通过
+desktop,PATCH,/api/admin/orgs/:id/wallet,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/orgs/:id/wallet」,通过
+desktop,PATCH,/api/admin/routing/overrides/:id/extend,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/routing/overrides/:id/extend」,通过
+desktop,PATCH,/api/admin/tenants/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/tenants/:id」,通过
+desktop,PATCH,/api/admin/tenants/:id/wallet,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/tenants/:id/wallet」,通过
+desktop,PATCH,/api/free-discovery/templates/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/free-discovery/templates/:id」,通过
+desktop,PATCH,/api/keys/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/:id」,通过
+desktop,PATCH,/api/keys/:id/limits,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/:id/limits」,通过
+desktop,PATCH,/api/models/:id/aliases/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/:id/aliases/:id」,通过
+desktop,PATCH,/api/models/:id/tags,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/:id/tags」,通过
+desktop,PATCH,/api/models/name-mapping/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/name-mapping/:id」,通过
+desktop,PATCH,/api/providers/:id/credentials/:id/default-probe-model,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/credentials/:id/default-probe-model」,通过
+desktop,PATCH,/api/providers/:id/credentials/:id/manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/credentials/:id/manual-disabled」,通过
+desktop,PATCH,/api/providers/:id/manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/manual-disabled」,通过
+desktop,PATCH,/api/providers/:id/models/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/models/:id」,通过
+desktop,PATCH,/api/providers/:id/models/:id/state,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/models/:id/state」,通过
+desktop,PATCH,/api/users/:id/wallet,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/users/:id/wallet」,通过
+desktop,POST,/api/admin/annotations,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/annotations」,通过
+desktop,POST,/api/admin/attachments/cleanup/execute,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/attachments/cleanup/execute」,通过
+desktop,POST,/api/admin/attachments/cleanup/preview,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/attachments/cleanup/preview」,通过
+desktop,POST,/api/admin/attachments/filesystem/cleanup,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/attachments/filesystem/cleanup」,通过
+desktop,POST,/api/admin/auth-config/switch,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auth-config/switch」,通过
+desktop,POST,/api/admin/auth-config/test,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auth-config/test」,通过
+desktop,POST,/api/admin/auto-route/tuning/analyze,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auto-route/tuning/analyze」,通过
+desktop,POST,/api/admin/auto-route/tuning/proposals/:id/approve,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auto-route/tuning/proposals/:id/approve」,通过
+desktop,POST,/api/admin/auto-route/tuning/proposals/:id/reject,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auto-route/tuning/proposals/:id/reject」,通过
+desktop,POST,/api/admin/auto-route/tuning/proposals/generate,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auto-route/tuning/proposals/generate」,通过
+desktop,POST,/api/admin/data-lifecycle/blobs/cleanup/execute,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/blobs/cleanup/execute」,通过
+desktop,POST,/api/admin/data-lifecycle/blobs/cleanup/preview,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/blobs/cleanup/preview」,通过
+desktop,POST,/api/admin/data-lifecycle/cleanup/preview,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/cleanup/preview」,通过
+desktop,POST,/api/admin/data-lifecycle/data-init/execute,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/data-init/execute」,通过
+desktop,POST,/api/admin/data-lifecycle/data-init/preview,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/data-init/preview」,通过
+desktop,POST,/api/admin/data-lifecycle/degradation/control,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/degradation/control」,通过
+desktop,POST,/api/admin/data-lifecycle/degradation/recover,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/degradation/recover」,通过
+desktop,POST,/api/admin/data-lifecycle/hot/promote,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/hot/promote」,通过
+desktop,POST,/api/admin/data-lifecycle/partitions/drop,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/partitions/drop」,通过
+desktop,POST,/api/admin/data-lifecycle/storage/tables/reindex,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/storage/tables/reindex」,通过
+desktop,POST,/api/admin/data-lifecycle/storage/tables/reindex-async,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/storage/tables/reindex-async」,通过
+desktop,POST,/api/admin/data-lifecycle/storage/tables/vacuum,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/storage/tables/vacuum」,通过
+desktop,POST,/api/admin/data-lifecycle/storage/tables/vacuum-async,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/storage/tables/vacuum-async」,通过
+desktop,POST,/api/admin/data-lifecycle/storage/tables/vacuum-full,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/storage/tables/vacuum-full」,通过
+desktop,POST,/api/admin/data-lifecycle/storage/tables/vacuum-full-async,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/storage/tables/vacuum-full-async」,通过
+desktop,POST,/api/admin/diagnostics/routing-blocked/fix,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/diagnostics/routing-blocked/fix」,通过
+desktop,POST,/api/admin/error-playbook/entries,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/error-playbook/entries」,通过
+desktop,POST,/api/admin/error-playbook/entries/:id/execute,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/error-playbook/entries/:id/execute」,通过
+desktop,POST,/api/admin/error-playbook/executions/:id/revert,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/error-playbook/executions/:id/revert」,通过
+desktop,POST,/api/admin/format-anomalies/:id/resolve,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/format-anomalies/:id/resolve」,通过
+desktop,POST,/api/admin/logs/archive,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/logs/archive」,通过
+desktop,POST,/api/admin/logs/cleanup,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/logs/cleanup」,通过
+desktop,POST,/api/admin/maas/campaigns,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/campaigns」,通过
+desktop,POST,/api/admin/maas/model-rates/batch,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/model-rates/batch」,通过
+desktop,POST,/api/admin/maas/model-rates/batch-fill-global,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/model-rates/batch-fill-global」,通过
+desktop,POST,/api/admin/maas/model-rates/batch-reset,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/model-rates/batch-reset」,通过
+desktop,POST,/api/admin/maas/orders/:id/confirm,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/orders/:id/confirm」,通过
+desktop,POST,/api/admin/maas/tenants/:id/adjust,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/tenants/:id/adjust」,通过
+desktop,POST,/api/admin/maas/tenants/:id/grant,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/tenants/:id/grant」,通过
+desktop,POST,/api/admin/market/pricing-apply,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/market/pricing-apply」,通过
+desktop,POST,/api/admin/market/pricing-suggestions,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/market/pricing-suggestions」,通过
+desktop,POST,/api/admin/model-credibility/scan,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/model-credibility/scan」,通过
+desktop,POST,/api/admin/model-credibility/trigger,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/model-credibility/trigger」,通过
+desktop,POST,/api/admin/model-integrity/events/:id/resolve,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/model-integrity/events/:id/resolve」,通过
+desktop,POST,/api/admin/model-iq/trigger,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/model-iq/trigger」,通过
+desktop,POST,/api/admin/modules/:id/test,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/modules/:id/test」,通过
+desktop,POST,/api/admin/orgs,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/orgs」,通过
+desktop,POST,/api/admin/pi-analysis/queue/:id/analyze,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/queue/:id/analyze」,通过
+desktop,POST,/api/admin/pi-analysis/queue/:id/verify,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/queue/:id/verify」,通过
+desktop,POST,/api/admin/pi-analysis/results/:id/apply,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/results/:id/apply」,通过
+desktop,POST,/api/admin/pi-analysis/results/:id/reparse,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/results/:id/reparse」,通过
+desktop,POST,/api/admin/pi-analysis/results/:id/revert,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/results/:id/revert」,通过
+desktop,POST,/api/admin/pi-analysis/results/reparse-failed,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/results/reparse-failed」,通过
+desktop,POST,/api/admin/pi-analysis/trigger,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/pi-analysis/trigger」,通过
+desktop,POST,/api/admin/plugin-config/casdoor/test-connection,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/plugin-config/casdoor/test-connection」,通过
+desktop,POST,/api/admin/prompt-injection/canary-tokens,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/prompt-injection/canary-tokens」,通过
+desktop,POST,/api/admin/prompt-injection/engines,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/prompt-injection/engines」,通过
+desktop,POST,/api/admin/prompt-injection/rules,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/prompt-injection/rules」,通过
+desktop,POST,/api/admin/releases/:id/install,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/install」,通过
+desktop,POST,/api/admin/releases/:id/source-build,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/source-build」,通过
+desktop,POST,/api/admin/releases/check,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/check」,通过
+desktop,POST,/api/admin/request-anomalies/:id/resolve,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/request-anomalies/:id/resolve」,通过
+desktop,POST,/api/admin/request-anomalies/batch-resolve,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/request-anomalies/batch-resolve」,通过
+desktop,POST,/api/admin/requests/:id/ai-prompt,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/requests/:id/ai-prompt」,通过
+desktop,POST,/api/admin/routing/overrides,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/routing/overrides」,通过
+desktop,POST,/api/admin/sales/demand,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/demand」,通过
+desktop,POST,/api/admin/sales/demand/:id/claim,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/demand/:id/claim」,通过
+desktop,POST,/api/admin/sales/demand/:id/close,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/demand/:id/close」,通过
+desktop,POST,/api/admin/sales/quotes,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes」,通过
+desktop,POST,/api/admin/sales/quotes/:id/close,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id/close」,通过
+desktop,POST,/api/admin/sales/quotes/:id/decide,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id/decide」,通过
+desktop,POST,/api/admin/sales/quotes/:id/send,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id/send」,通过
+desktop,POST,/api/admin/sales/quotes/:id/shares,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id/shares」,通过
+desktop,POST,/api/admin/sales/quotes/:id/shares/:id/revoke,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id/shares/:id/revoke」,通过
+desktop,POST,/api/admin/sales/quotes/:id/submit,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id/submit」,通过
+desktop,POST,/api/admin/sales/supply,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/supply」,通过
+desktop,POST,/api/admin/sanitize-rules/blocked-reviews/:id/label,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/blocked-reviews/:id/label」,通过
+desktop,POST,/api/admin/sanitize-rules/blocked-reviews/:id/review,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/blocked-reviews/:id/review」,通过
+desktop,POST,/api/admin/sanitize-rules/events/:id/review,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/events/:id/review」,通过
+desktop,POST,/api/admin/sanitize-rules/publish,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/publish」,通过
+desktop,POST,/api/admin/sanitize-rules/rollback,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/rollback」,通过
+desktop,POST,/api/admin/sanitize-rules/validate,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/validate」,通过
+desktop,POST,/api/admin/storage/config/test-path,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/storage/config/test-path」,通过
+desktop,POST,/api/admin/system-config-unified/env/reveal,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/system-config-unified/env/reveal」,通过
+desktop,POST,/api/admin/system-config-unified/env/write,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/system-config-unified/env/write」,通过
+desktop,POST,/api/admin/task-profile/apply-tier-config,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/task-profile/apply-tier-config」,通过
+desktop,POST,/api/admin/task-profile/corrections,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/task-profile/corrections」,通过
+desktop,POST,/api/admin/task-profile/corrections/import,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/task-profile/corrections/import」,通过
+desktop,POST,/api/admin/task-profile/reload,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/task-profile/reload」,通过
+desktop,POST,/api/admin/teams,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/teams」,通过
+desktop,POST,/api/admin/teams/members/remove,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/teams/members/remove」,通过
+desktop,POST,/api/admin/tenant-approval-config/default/test-notification,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/tenant-approval-config/default/test-notification」,通过
+desktop,POST,/api/admin/tenants,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/tenants」,通过
+desktop,POST,/api/admin/tenants/:id/model-policies,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/tenants/:id/model-policies」,通过
+desktop,POST,/api/admin/tenants/:id/model-policies/:id/undelete,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/tenants/:id/model-policies/:id/undelete」,通过
+desktop,POST,/api/admin/tenants/:id/model-policies/check,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/tenants/:id/model-policies/check」,通过
+desktop,POST,/api/admin/vibecoding/projects,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/vibecoding/projects」,通过
+desktop,POST,/api/admin/vibecoding/sessions,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/vibecoding/sessions」,通过
+desktop,POST,/api/agents/:id/link,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/agents/:id/link」,通过
+desktop,POST,/api/auth/logout,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/auth/logout」,通过
+desktop,POST,/api/client-configs/audit,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/client-configs/audit」,通过
+desktop,POST,/api/credentials/:id/reveal,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/:id/reveal」,通过
+desktop,POST,/api/credentials/:id/set-key,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/:id/set-key」,通过
+desktop,POST,/api/credentials/clear-manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/clear-manual-disabled」,通过
+desktop,POST,/api/credentials/demote,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/demote」,通过
+desktop,POST,/api/credentials/promote,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/promote」,通过
+desktop,POST,/api/free-discovery/import,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-discovery/import」,通过
+desktop,POST,/api/free-discovery/scan,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-discovery/scan」,通过
+desktop,POST,/api/free-discovery/templates,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-discovery/templates」,通过
+desktop,POST,/api/free-discovery/templates/import-orbi,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-discovery/templates/import-orbi」,通过
+desktop,POST,/api/free-pool/bootstrap,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/bootstrap」,通过
+desktop,POST,/api/free-pool/bridge-oauth,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/bridge-oauth」,通过
+desktop,POST,/api/free-pool/bulk-register,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/bulk-register」,通过
+desktop,POST,/api/free-pool/discover,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/discover」,通过
+desktop,POST,/api/free-pool/import-env,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/import-env」,通过
+desktop,POST,/api/free-pool/keys,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/keys」,通过
+desktop,POST,/api/free-pool/probe,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/probe」,通过
+desktop,POST,/api/free-pool/quick-entry,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/quick-entry」,通过
+desktop,POST,/api/free-pool/register,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/register」,通过
+desktop,POST,/api/free-pool/temp-email,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/temp-email」,通过
+desktop,POST,/api/free-pool/temp-email/poll,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/temp-email/poll」,通过
+desktop,POST,/api/key-applications/:id/approve,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/key-applications/:id/approve」,通过
+desktop,POST,/api/key-applications/:id/reject,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/key-applications/:id/reject」,通过
+desktop,POST,/api/keys/:id/approve,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/keys/:id/approve」,通过
+desktop,POST,/api/keys/apply,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/keys/apply」,通过
+desktop,POST,/api/logs/session-summary,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/logs/session-summary」,通过
+desktop,POST,/api/logs/session-summary-to-memora,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/logs/session-summary-to-memora」,通过
+desktop,POST,/api/maas/coupons/activate,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/maas/coupons/activate」,通过
+desktop,POST,/api/maas/orders,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/maas/orders」,通过
+desktop,POST,/api/models,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models」,通过
+desktop,POST,/api/models/:id/aliases,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/:id/aliases」,通过
+desktop,POST,/api/models/:id/aliases/bulk,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/:id/aliases/bulk」,通过
+desktop,POST,/api/models/:id/tags/reset,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/:id/tags/reset」,通过
+desktop,POST,/api/models/discover,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/discover」,通过
+desktop,POST,/api/models/name-mapping,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/name-mapping」,通过
+desktop,POST,/api/models/name-mapping/sync,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/name-mapping/sync」,通过
+desktop,POST,/api/pricing/auto-inherit,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/pricing/auto-inherit」,通过
+desktop,POST,/api/pricing/bulk-update,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/pricing/bulk-update」,通过
+desktop,POST,/api/pricing/import,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/pricing/import」,通过
+desktop,POST,/api/providers,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers」,通过
+desktop,POST,/api/providers/:id/batch-recover,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/batch-recover」,通过
+desktop,POST,/api/providers/:id/credentials/:id/models,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/models」,通过
+desktop,POST,/api/providers/:id/credentials/:id/pick-default-probe-model,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/pick-default-probe-model」,通过
+desktop,POST,/api/providers/:id/credentials/:id/refresh-models,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/refresh-models」,通过
+desktop,POST,/api/providers/:id/credentials/:id/release-fp-slot,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/release-fp-slot」,通过
+desktop,POST,/api/providers/:id/credentials/:id/reset-availability,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/reset-availability」,通过
+desktop,POST,/api/providers/:id/credentials/:id/reset-fp-slots,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/reset-fp-slots」,通过
+desktop,POST,/api/providers/:id/credentials/:id/reset-quota,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/reset-quota」,通过
+desktop,POST,/api/providers/:id/credentials/:id/reveal,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/reveal」,通过
+desktop,POST,/api/providers/:id/node-probe-state/reset,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/node-probe-state/reset」,通过
+desktop,POST,/api/providers/:id/probe-history/trigger-all,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/probe-history/trigger-all」,通过
+desktop,POST,/api/providers/:id/probe-url,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/probe-url」,通过
+desktop,POST,/api/providers/:id/refresh-models,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/refresh-models」,通过
+desktop,POST,/api/providers/credentials/:id/force-recover,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/credentials/:id/force-recover」,通过
+desktop,POST,/api/providers/probe-url,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/probe-url」,通过
+desktop,POST,/api/proxy/health-check-all,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/health-check-all」,通过
+desktop,POST,/api/proxy/nodes,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/nodes」,通过
+desktop,POST,/api/proxy/nodes/:id/health-check,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/nodes/:id/health-check」,通过
+desktop,POST,/api/proxy/subscriptions,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/subscriptions」,通过
+desktop,POST,/api/proxy/subscriptions/:id/health-check,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/subscriptions/:id/health-check」,通过
+desktop,POST,/api/proxy/subscriptions/:id/refresh,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/subscriptions/:id/refresh」,通过
+desktop,POST,/api/proxy/swap,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/proxy/swap」,通过
+desktop,POST,/api/system/no-topic-session/extract-to-memora,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/no-topic-session/extract-to-memora」,通过
+desktop,POST,/api/system/session-context/:id/extract-to-memora,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/session-context/:id/extract-to-memora」,通过
+desktop,POST,/maintain-api/admin/module-entitlements/:id/open,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/admin/module-entitlements/:id/open」,通过
+desktop,POST,/maintain-api/admin/module-entitlements/:id/reject,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/admin/module-entitlements/:id/reject」,通过
+desktop,POST,/maintain-api/admin/module-entitlements/apply,外部边缘(maintain-api),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /maintain-api/admin/module-entitlements/apply」,通过
+desktop,PUT,/api/admin/auth-config,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/auth-config」,通过
+desktop,PUT,/api/admin/billing/configs/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/billing/configs/:id」,通过
+desktop,PUT,/api/admin/error-playbook/entries/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/error-playbook/entries/:id」,通过
+desktop,PUT,/api/admin/logs/config,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/logs/config」,通过
+desktop,PUT,/api/admin/maas/model-rates/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/maas/model-rates/:id」,通过
+desktop,PUT,/api/admin/maas/plans-upsert,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/maas/plans-upsert」,通过
+desktop,PUT,/api/admin/maas/settings,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/maas/settings」,通过
+desktop,PUT,/api/admin/maas/topup-packages-upsert,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/maas/topup-packages-upsert」,通过
+desktop,PUT,/api/admin/market/platforms/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/market/platforms/:id」,通过
+desktop,PUT,/api/admin/modules/:id/toggle,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/modules/:id/toggle」,通过
+desktop,PUT,/api/admin/plugin-config,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/plugin-config」,通过
+desktop,PUT,/api/admin/prompt-injection/canary-tokens/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/prompt-injection/canary-tokens/:id」,通过
+desktop,PUT,/api/admin/prompt-injection/engines/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/prompt-injection/engines/:id」,通过
+desktop,PUT,/api/admin/prompt-injection/severity-matrix,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/prompt-injection/severity-matrix」,通过
+desktop,PUT,/api/admin/sanitize-rules/hardblock,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/sanitize-rules/hardblock」,通过
+desktop,PUT,/api/admin/sanitize-rules/output-check,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/sanitize-rules/output-check」,通过
+desktop,PUT,/api/admin/storage/config,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/storage/config」,通过
+desktop,PUT,/api/admin/teams/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/teams/:id」,通过
+desktop,PUT,/api/admin/tenant-approval-config/default/approval-config,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/tenant-approval-config/default/approval-config」,通过
+desktop,PUT,/api/config/default-limits,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/config/default-limits」,通过
+desktop,PUT,/api/providers/:id/endpoints/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/providers/:id/endpoints/:id」,通过
+desktop,PUT,/api/providers/:id/settings/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/providers/:id/settings/:id」,通过
+desktop,PUT,/api/proxy/nodes/:id/region-ban,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/proxy/nodes/:id/region-ban」,通过
+desktop,PUT,/api/proxy/policy,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/proxy/policy」,通过
+desktop,PUT,/api/proxy/subscriptions/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/proxy/subscriptions/:id」,通过
+desktop,PUT,/api/users/:id/password,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/users/:id/password」,通过
+desktop,DELETE,/api/admin/annotations/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/annotations/:id」,通过
+desktop,DELETE,/api/admin/auto-route/defaults/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/auto-route/defaults/:id」,通过
+desktop,DELETE,/api/admin/faults/rules/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/faults/rules/:id」,通过
+desktop,DELETE,/api/admin/licenses/:id/modules/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/licenses/:id/modules/:id」,通过
+desktop,DELETE,/api/system/session-context/:id/title,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/system/session-context/:id/title」,通过
+desktop,GET,/api/admin/annotations/samples,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/annotations/samples」,通过
+desktop,GET,/api/admin/attachments/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/:id」,通过
+desktop,GET,/api/admin/auth-config,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auth-config」,通过
+desktop,GET,/api/admin/auto-route/defaults,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/defaults」,通过
+desktop,GET,/api/admin/auto-route/defaults/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/defaults/audit」,通过
+desktop,GET,/api/admin/auto-route/tuning/strategies,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/tuning/strategies」,通过
+desktop,GET,/api/admin/center/alerts,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/alerts」,通过
+desktop,GET,/api/admin/center/commands/:id/status,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/commands/:id/status」,通过
+desktop,GET,/api/admin/center/dashboard/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/dashboard/stats」,通过
+desktop,GET,/api/admin/center/instances,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/instances」,通过
+desktop,GET,/api/admin/center/instances/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/instances/:id」,通过
+desktop,GET,/api/admin/center/instances/:id/heartbeats,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/instances/:id/heartbeats」,通过
+desktop,GET,/api/admin/center/instances/:id/runtime-alerts,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/instances/:id/runtime-alerts」,通过
+desktop,GET,/api/admin/center/instances/:id/runtime-metrics,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/instances/:id/runtime-metrics」,通过
+desktop,GET,/api/admin/center/instances/:id/status,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/center/instances/:id/status」,通过
+desktop,GET,/api/admin/dashboard/module-stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/module-stats」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/module-stats,通过
+desktop,GET,/api/admin/dashboard/session-anomalies,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/session-anomalies」,通过
+desktop,GET,/api/admin/dashboard/session-recent,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/session-recent」,通过
+desktop,GET,/api/admin/dashboard/v2/session-active,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-active」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-active,通过
+desktop,GET,/api/admin/dashboard/v2/session-health,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-health」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-health,通过
+desktop,GET,/api/admin/dashboard/v2/session-trend,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-trend」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-trend,通过
+desktop,GET,/api/admin/data-lifecycle/metrics,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/metrics」,通过
+desktop,GET,/api/admin/downloads/artifacts,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/downloads/artifacts」,通过
+desktop,GET,/api/admin/downloads/publish-runs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/downloads/publish-runs」,通过
+desktop,GET,/api/admin/env-vars,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/env-vars」,通过
+desktop,GET,/api/admin/error-playbook/executions/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/executions/:id」,通过
+desktop,GET,/api/admin/error-playbook/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/stats」,通过
+desktop,GET,/api/admin/faults/events,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/faults/events」,通过
+desktop,GET,/api/admin/faults/rules,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/faults/rules」,通过
+desktop,GET,/api/admin/faults/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/faults/stats」,通过
+desktop,GET,/api/admin/licenses,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/licenses」,通过
+desktop,GET,/api/admin/licenses/:id/devices,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/licenses/:id/devices」,通过
+desktop,GET,/api/admin/licenses/:id/modules,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/licenses/:id/modules」,通过
+desktop,GET,/api/admin/licenses/offline-requests,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/licenses/offline-requests」,通过
+desktop,GET,/api/admin/maas/orders,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/orders」,通过
+desktop,GET,/api/admin/maas/settings,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/settings」,通过
+desktop,GET,/api/admin/model-credibility/catalog,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-credibility/catalog」,通过
+desktop,GET,/api/admin/model-iq/catalog,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-iq/catalog」,通过
+desktop,GET,/api/admin/model-iq/node-latest,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-iq/node-latest」,通过
+desktop,GET,/api/admin/orgs/:id/members,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/orgs/:id/members」,通过
+desktop,GET,/api/admin/orgs/:id/quotas,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/orgs/:id/quotas」,通过
+desktop,GET,/api/admin/probe/lane/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/lane/stats」,通过
+desktop,GET,/api/admin/probe/node-tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/node-tasks」,通过
+desktop,GET,/api/admin/probe/queue-tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/queue-tasks」,通过
+desktop,GET,/api/admin/releases,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases」,通过
+desktop,GET,/api/admin/releases/:id/gray,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/:id/gray」,通过
+desktop,GET,/api/admin/releases/:id/rollout-status,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/:id/rollout-status」,通过
+desktop,GET,/api/admin/releases/gray-rules,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/gray-rules」,通过
+desktop,GET,/api/admin/releases/upgrade-logs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/releases/upgrade-logs」,通过
+desktop,GET,/api/admin/route-incidents,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/route-incidents」,通过
+desktop,GET,/api/admin/sales/quotes/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sales/quotes/:id」,通过
+desktop,GET,/api/admin/session-analytics/v2/overview,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/overview」,通过
+desktop,GET,/api/admin/sessions/:id/turns/:id/attachments/:id/url,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/turns/:id/attachments/:id/url」,通过
+desktop,GET,/api/admin/settings/:id/history,配置/设置读取,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/settings/:id/history」,通过
+desktop,GET,/api/admin/tenant-settings/:id/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenant-settings/:id/:id」,通过
+desktop,GET,/api/admin/turns,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/turns」,通过
+desktop,GET,/api/admin/usage/v2/trend-models,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/trend-models」,通过
+desktop,GET,/api/auth/captcha,全局引导/会话,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/auth/captcha」,通过
+desktop,GET,/api/auth/me,全局引导/会话,不缓存/不去重（敏感/导出/流式/日志详情）,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/auth/me」,通过
+desktop,GET,/api/catalog/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/catalog/:id」,通过
+desktop,GET,/api/credentials/:id/slots,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/:id/slots」,通过
+desktop,GET,/api/free-discovery/tasks/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/tasks/:id」,通过
+desktop,GET,/api/free-pool/catalog,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/catalog」,通过
+desktop,GET,/api/free-pool/models,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-pool/models」,通过
+desktop,GET,/api/health/system,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/health/system」,通过
+desktop,GET,/api/maas/orders,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/orders」,通过
+desktop,GET,/api/models/name-mapping/:id,详情/单实体,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models/name-mapping/:id」,通过
+desktop,GET,/api/providers/:id/credentials/:id/usage,详情/单实体,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/credentials/:id/usage」,通过
+desktop,GET,/api/providers/:id/query,详情/单实体,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/query」,通过
+desktop,GET,/api/providers/:id/settings/:id,配置/设置读取,dedupe=true ttlMs=120000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/settings/:id」,通过
+desktop,GET,/api/quality/providers/:id/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/quality/providers/:id/stats」,通过
+desktop,GET,/api/routing/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/audit」,通过
+desktop,GET,/api/routing/available-models/raw,字典/筛选选项,dedupe=true ttlMs=300000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/available-models/raw」,通过
+desktop,GET,/api/routing/health,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/health」,通过
+desktop,GET,/api/routing/overview,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/overview」,通过
+desktop,GET,/api/routing/recent-model-failures,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/recent-model-failures」,通过
+desktop,GET,/api/system/license/health,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/license/health」,通过
+desktop,GET,/api/system/license/info,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/license/info」,通过
+desktop,GET,/api/system/license/status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/license/status」,通过
+desktop,GET,/api/system/memora-context/:id,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/memora-context/:id」,通过
+desktop,GET,/api/system/memora-sessions,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/memora-sessions」,通过
+desktop,GET,/api/system/no-topic-session/extraction-status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/no-topic-session/extraction-status」,通过
+desktop,GET,/api/system/no-topic-session/messages,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/no-topic-session/messages」,通过
+desktop,GET,/api/system/session-context/:id/extraction-status,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/session-context/:id/extraction-status」,通过
+desktop,GET,/api/system/session-messages/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/session-messages/:id」,通过
+desktop,GET,/api/system/version,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/version」,通过
+desktop,GET,/api/tenant/autoupdate/check,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/tenant/autoupdate/check」,通过
+desktop,GET,/api/tenant/license/status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/tenant/license/status」,通过
+desktop,GET,/api/tenant/telemetry-preference,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/tenant/telemetry-preference」,通过
+desktop,GET,/api/usage/by-tenant,统计分析/聚合,dedupe=true ttlMs=30000,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/by-tenant」,通过
+desktop,GET,/api/v1/marketplace/my-plugins,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/marketplace/my-plugins」,通过
+desktop,GET,/api/v1/marketplace/plugins,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/marketplace/plugins」,通过
+desktop,GET,/api/v1/marketplace/plugins/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/marketplace/plugins/:id」,通过
+desktop,GET,/api/v1/marketplace/plugins/:id/reviews,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/marketplace/plugins/:id/reviews」,通过
+desktop,GET,/api/v1/plugins,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/plugins」,通过
+desktop,GET,/api/v1/plugins/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/plugins/:id」,通过
+desktop,GET,/api/v1/plugins/nav,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/v1/plugins/nav」,通过
+desktop,GET,/healthz,全局引导/会话,不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /healthz」,通过
+desktop,GET,/maintain-api/healthz,全局引导/会话,不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/healthz」,通过
+desktop,GET,/maintain-api/menu/ops,全局引导/会话,不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /maintain-api/menu/ops」,通过
+desktop,GET,/readyz,全局引导/会话,不缓存/不去重,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /readyz」,通过
+desktop,PATCH,/api/admin/auto-route/defaults/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/auto-route/defaults/:id」,通过
+desktop,PATCH,/api/admin/orgs/:id/model-policies/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/orgs/:id/model-policies/:id」,通过
+desktop,PATCH,/api/admin/releases/:id/gray,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/releases/:id/gray」,通过
+desktop,PATCH,/api/admin/tenants/:id/model-policies/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/tenants/:id/model-policies/:id」,通过
+desktop,PATCH,/api/admin/users/:id/model-policies/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/users/:id/model-policies/:id」,通过
+desktop,PATCH,/api/keys/applications/:id/profile,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/applications/:id/profile」,通过
+desktop,PATCH,/api/routing/manual-priority,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/manual-priority」,通过
+desktop,POST,/api/admin/annotations/batch,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/annotations/batch」,通过
+desktop,POST,/api/admin/auto-route/defaults,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auto-route/defaults」,通过
+desktop,POST,/api/admin/auto-route/refresh,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/auto-route/refresh」,通过
+desktop,POST,/api/admin/center/alerts/:id/acknowledge,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/center/alerts/:id/acknowledge」,通过
+desktop,POST,/api/admin/center/alerts/:id/resolve,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/center/alerts/:id/resolve」,通过
+desktop,POST,/api/admin/center/alerts/:id/suppress,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/center/alerts/:id/suppress」,通过
+desktop,POST,/api/admin/center/instances/:id/command,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/center/instances/:id/command」,通过
+desktop,POST,/api/admin/dashboard/session-export,导出/下载,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/dashboard/session-export」,通过
+desktop,POST,/api/admin/data-lifecycle/partitions/drop-async,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/data-lifecycle/partitions/drop-async」,通过
+desktop,POST,/api/admin/downloads/artifacts,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/downloads/artifacts」,通过
+desktop,POST,/api/admin/downloads/publish,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/downloads/publish」,通过
+desktop,POST,/api/admin/error-playbook/analyze,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/error-playbook/analyze」,通过
+desktop,POST,/api/admin/faults/events/:id/acknowledge,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/faults/events/:id/acknowledge」,通过
+desktop,POST,/api/admin/faults/events/:id/resolve,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/faults/events/:id/resolve」,通过
+desktop,POST,/api/admin/faults/rules,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/faults/rules」,通过
+desktop,POST,/api/admin/licenses,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/licenses」,通过
+desktop,POST,/api/admin/licenses/:id/devices/:id/deactivate,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/licenses/:id/devices/:id/deactivate」,通过
+desktop,POST,/api/admin/licenses/:id/modules,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/licenses/:id/modules」,通过
+desktop,POST,/api/admin/licenses/:id/revoke,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/licenses/:id/revoke」,通过
+desktop,POST,/api/admin/licenses/offline-requests/:id/approve,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/licenses/offline-requests/:id/approve」,通过
+desktop,POST,/api/admin/licenses/offline-requests/:id/reject,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/licenses/offline-requests/:id/reject」,通过
+desktop,POST,/api/admin/maas/coupons,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/maas/coupons」,通过
+desktop,POST,/api/admin/releases,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases」,通过
+desktop,POST,/api/admin/releases/:id/gray,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/gray」,通过
+desktop,POST,/api/admin/releases/:id/gray/pause,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/gray/pause」,通过
+desktop,POST,/api/admin/releases/:id/gray/resume,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/gray/resume」,通过
+desktop,POST,/api/admin/releases/:id/publish,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/publish」,通过
+desktop,POST,/api/admin/releases/:id/unpublish,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/:id/unpublish」,通过
+desktop,POST,/api/admin/releases/rollback,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/releases/rollback」,通过
+desktop,POST,/api/admin/report-rollup/run,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/report-rollup/run」,通过
+desktop,POST,/api/admin/sales/quotes/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sales/quotes/:id」,通过
+desktop,POST,/api/admin/session-handoff,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/session-handoff」,通过
+desktop,POST,/api/admin/teams/members/add,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/teams/members/add」,通过
+desktop,POST,/api/auth/token,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/auth/token」,通过
+desktop,POST,/api/free-pool/keys/bulk,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/free-pool/keys/bulk」,通过
+desktop,POST,/api/maas/invoices,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/maas/invoices」,通过
+desktop,POST,/api/providers/:id/credentials/:id/rotate-primary-key,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/providers/:id/credentials/:id/rotate-primary-key」,通过
+desktop,POST,/api/system/client-error,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/client-error」,通过
+desktop,POST,/api/system/license/activate,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/license/activate」,通过
+desktop,POST,/api/system/license/heartbeat,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/license/heartbeat」,通过
+desktop,POST,/api/system/license/offline-activate,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/license/offline-activate」,通过
+desktop,POST,/api/system/license/offline-request,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/license/offline-request」,通过
+desktop,POST,/api/system/license/trial,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/license/trial」,通过
+desktop,POST,/api/system/no-topic-session/summarize-title,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/no-topic-session/summarize-title」,通过
+desktop,POST,/api/system/session-context/:id/summarize-title,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/session-context/:id/summarize-title」,通过
+desktop,POST,/api/system/session-context/titles/batch,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/session-context/titles/batch」,通过
+desktop,POST,/api/v1/marketplace/install,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/marketplace/install」,通过
+desktop,POST,/api/v1/marketplace/purchase,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/marketplace/purchase」,通过
+desktop,POST,/api/v1/marketplace/uninstall/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/marketplace/uninstall/:id」,通过
+desktop,POST,/api/v1/plugins/:id/activate,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/plugins/:id/activate」,通过
+desktop,POST,/api/v1/plugins/:id/deactivate,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/v1/plugins/:id/deactivate」,通过
+desktop,PUT,/api/admin/faults/rules/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/faults/rules/:id」,通过
+desktop,PUT,/api/admin/licenses/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/licenses/:id」,通过
+desktop,PUT,/api/admin/maas/model-price-mode,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/maas/model-price-mode」,通过
+desktop,PUT,/api/admin/teams/budget,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/teams/budget」,通过
+desktop,PUT,/api/admin/tenant-settings/:id/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/tenant-settings/:id/:id」,通过
+desktop,PUT,/api/auth/change-password,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/auth/change-password」,通过
+desktop,PUT,/api/system/session-context/:id/title,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/system/session-context/:id/title」,通过
+desktop,PUT,/api/tenant/telemetry-preference,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/tenant/telemetry-preference」,通过
+mobile,GET,/api/admin/request-journeys/queues,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-journeys/queues」,通过
+mobile,GET,/api/admin/data-lifecycle/storage/tables,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/storage/tables」,通过
+mobile,GET,/api/admin/logs/body-cache-stats,列表/分页,dedupe=true ttlMs=15000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/body-cache-stats」,通过
+mobile,GET,/api/admin/logs/files,列表/分页,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 结果缓存 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/files」; admin/read_cache_handlers_test.go::TestLogFilesHandler_CacheHitAndCleanupInvalidates,通过
+mobile,GET,/api/admin/logs/stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 结果缓存 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/stats」; admin/read_cache_handlers_test.go::TestLogStatsHandler_CacheHitAndDirectoryIsolation,通过
+mobile,GET,/api/admin/sessions/:id/turns,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/turns」,通过
+mobile,GET,/api/admin/settings,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/settings」,通过
+mobile,GET,/api/admin/tenants,字典/筛选选项,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants」,通过
+mobile,GET,/api/admin/tenants/:id/users,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/users」,通过
+mobile,GET,/api/admin/tenants/v2/:id/stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 30s 结果缓存 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/v2/:id/stats」; admin/read_cache_handlers_test.go::TestTenantStatsV2_CacheHitNormalizesDefaultDaysAndScope; TestTenantStatsV2_BackfillNotCached,通过
+mobile,GET,/api/admin/usage/v2/trend-series,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/trend-series」,通过
+mobile,GET,/api/routing/available-models,字典/筛选选项,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/available-models」,通过
+mobile,GET,/api/routing/featured,字典/筛选选项,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/featured」,通过
+mobile,PATCH,/api/keys/:id/disable,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/:id/disable」,通过
+mobile,PATCH,/api/keys/:id/enable,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/keys/:id/enable」,通过
+mobile,POST,/api/keys,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/keys」,通过
+mobile,PUT,/api/users/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/users/:id」,通过
+mobile,DELETE,/api/admin/routing/overrides/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「DELETE /api/admin/routing/overrides/:id」,通过
+mobile,GET,/api/admin/annotations/first-turn-samples,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/annotations/first-turn-samples」,通过
+mobile,GET,/api/admin/annotations/samples,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/annotations/samples」,通过
+mobile,GET,/api/admin/annotations/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/annotations/stats」,通过
+mobile,GET,/api/admin/approvals,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/approvals」,通过
+mobile,GET,/api/admin/approvals/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/approvals/stats」,通过
+mobile,GET,/api/admin/attachments,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments」,通过
+mobile,GET,/api/admin/attachments/cleanup/preview,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/cleanup/preview」,通过
+mobile,GET,/api/admin/attachments/filesystem/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/filesystem/stats」,通过
+mobile,GET,/api/admin/attachments/policy,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/policy」,通过
+mobile,GET,/api/admin/attachments/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/stats」,通过
+mobile,GET,/api/admin/audit/node-operations,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/audit/node-operations」,通过
+mobile,GET,/api/admin/auto-route/analytics/decision/:id,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/decision/:id」,通过
+mobile,GET,/api/admin/auto-route/analytics/flow,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/flow」,通过
+mobile,GET,/api/admin/auto-route/analytics/funnel,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/funnel」,通过
+mobile,GET,/api/admin/auto-route/analytics/matrix,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/matrix」,通过
+mobile,GET,/api/admin/auto-route/analytics/model-task-index,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/analytics/model-task-index」,通过
+mobile,GET,/api/admin/auto-route/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/audit」,通过
+mobile,GET,/api/admin/auto-route/cost/customer,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/cost/customer」,通过
+mobile,GET,/api/admin/auto-route/cost/model,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/cost/model」,通过
+mobile,GET,/api/admin/auto-route/index,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/index」,通过
+mobile,GET,/api/admin/auto-route/tuning/accuracy,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/tuning/accuracy」,通过
+mobile,GET,/api/admin/auto-route/tuning/proposals,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/auto-route/tuning/proposals」,通过
+mobile,GET,/api/admin/capabilities,字典/筛选选项,dedupe=true ttlMs=60000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/capabilities」,通过
+mobile,GET,/api/admin/compression/sessions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/compression/sessions」,通过
+mobile,GET,/api/admin/compression/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/compression/stats」,通过
+mobile,GET,/api/admin/connection-registry,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/connection-registry」,通过
+mobile,GET,/api/admin/connection-registry/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/connection-registry/:id」,通过
+mobile,GET,/api/admin/dashboard/errors,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/errors」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/errors,通过
+mobile,GET,/api/admin/dashboard/module-stats,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/module-stats」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/module-stats,通过
+mobile,GET,/api/admin/dashboard/operational,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/operational」,通过
+mobile,GET,/api/admin/dashboard/performance,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/performance」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/performance,通过
+mobile,GET,/api/admin/dashboard/v2/board,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/board」,通过
+mobile,GET,/api/admin/dashboard/v2/board/error-drill,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/board/error-drill」,通过
+mobile,GET,/api/admin/dashboard/v2/session-active,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-active」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-active,通过
+mobile,GET,/api/admin/dashboard/v2/session-health,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-health」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-health,通过
+mobile,GET,/api/admin/dashboard/v2/session-overview,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-overview」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-overview,通过
+mobile,GET,/api/admin/dashboard/v2/session-trend,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 15s 响应快照 + singleflight,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dashboard/v2/session-trend」; admin/read_cache_endpoints_test.go::TestDashboardCachedEndpoints_PerEndpoint#/api/admin/dashboard/v2/session-trend,通过
+mobile,GET,/api/admin/data-horizon,全局引导/会话,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-horizon」,通过
+mobile,GET,/api/admin/data-lifecycle/blobs/top,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/blobs/top」,通过
+mobile,GET,/api/admin/data-lifecycle/jobs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/jobs」,通过
+mobile,GET,/api/admin/data-lifecycle/metrics,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/metrics」,通过
+mobile,GET,/api/admin/data-lifecycle/partitions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/partitions」,通过
+mobile,GET,/api/admin/data-lifecycle/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/stats」,通过
+mobile,GET,/api/admin/data-lifecycle/storage,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/data-lifecycle/storage」,通过
+mobile,GET,/api/admin/diagnostics/routing-blocked,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/diagnostics/routing-blocked」,通过
+mobile,GET,/api/admin/dispatch/journal/:id/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/journal/:id/:id」,通过
+mobile,GET,/api/admin/dispatch/queues,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/queues」,通过
+mobile,GET,/api/admin/dispatch/waterfall,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/waterfall」,通过
+mobile,GET,/api/admin/error-playbook/entries,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/entries」,通过
+mobile,GET,/api/admin/error-playbook/executions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/executions」,通过
+mobile,GET,/api/admin/error-playbook/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/error-playbook/stats」,通过
+mobile,GET,/api/admin/format-anomalies,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/format-anomalies」,通过
+mobile,GET,/api/admin/format-anomaly-summary,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/format-anomaly-summary」,通过
+mobile,GET,/api/admin/live-stream/stats,实时/流式,不缓存/不去重（敏感/导出/流式/日志详情）,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/live-stream/stats」,通过
+mobile,GET,/api/admin/logs/archive/list,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/archive/list」,通过
+mobile,GET,/api/admin/logs/config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/logs/config」,通过
+mobile,GET,/api/admin/maas/model-rates,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/model-rates」,通过
+mobile,GET,/api/admin/maas/orders,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/orders」,通过
+mobile,GET,/api/admin/maas/orders/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/orders/:id」,通过
+mobile,GET,/api/admin/maas/plans,字典/筛选选项,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/plans」,通过
+mobile,GET,/api/admin/maas/settings,配置/设置读取,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/settings」,通过
+mobile,GET,/api/admin/maas/tenants/:id/account,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/account」,通过
+mobile,GET,/api/admin/maas/tenants/:id/ledger,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/ledger」,通过
+mobile,GET,/api/admin/maas/topup-packages,列表/分页,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/topup-packages」,通过
+mobile,GET,/api/admin/maas/v2/tenants/:id/usage/detail,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/v2/tenants/:id/usage/detail」,通过
+mobile,GET,/api/admin/maas/v2/tenants/:id/usage/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/v2/tenants/:id/usage/summary」,通过
+mobile,GET,/api/admin/model-integrity/events,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-integrity/events」,通过
+mobile,GET,/api/admin/model-integrity/fingerprint-drift,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-integrity/fingerprint-drift」,通过
+mobile,GET,/api/admin/model-iq/catalog,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-iq/catalog」,通过
+mobile,GET,/api/admin/model-iq/history,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-iq/history」,通过
+mobile,GET,/api/admin/model-iq/node-latest,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-iq/node-latest」,通过
+mobile,GET,/api/admin/modules,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/modules」,通过
+mobile,GET,/api/admin/modules/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/modules/:id」,通过
+mobile,GET,/api/admin/modules/:id/config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/modules/:id/config」,通过
+mobile,GET,/api/admin/node-health/:id/timeline,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/node-health/:id/timeline」,通过
+mobile,GET,/api/admin/ops/overview,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/ops/overview」,通过
+mobile,GET,/api/admin/output-compliance/feedback,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/feedback」,通过
+mobile,GET,/api/admin/output-compliance/keywords,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/keywords」,通过
+mobile,GET,/api/admin/output-compliance/policy,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/policy」,通过
+mobile,GET,/api/admin/output-compliance/records,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/records」,通过
+mobile,GET,/api/admin/output-compliance/review-queue,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/review-queue」,通过
+mobile,GET,/api/admin/output-compliance/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/output-compliance/stats」,通过
+mobile,GET,/api/admin/pending-responses,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pending-responses」,通过
+mobile,GET,/api/admin/pending-responses/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pending-responses/:id」,通过
+mobile,GET,/api/admin/pending-responses/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/pending-responses/stats」,通过
+mobile,GET,/api/admin/probe/availability-timeline,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/availability-timeline」,通过
+mobile,GET,/api/admin/probe/cache-state,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/cache-state」,通过
+mobile,GET,/api/admin/probe/dashboard,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/dashboard」,通过
+mobile,GET,/api/admin/probe/node-tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/node-tasks」,通过
+mobile,GET,/api/admin/probe/provider-latency,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/provider-latency」,通过
+mobile,GET,/api/admin/probe/queue-snapshot,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/queue-snapshot」,通过
+mobile,GET,/api/admin/probe/queue-tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/queue-tasks」,通过
+mobile,GET,/api/admin/probe/system-health,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/system-health」,通过
+mobile,GET,/api/admin/probe/tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/probe/tasks」,通过
+mobile,GET,/api/admin/prompt-injection/attack-vectors,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/attack-vectors」,通过
+mobile,GET,/api/admin/prompt-injection/canary-tokens,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/canary-tokens」,通过
+mobile,GET,/api/admin/prompt-injection/detections,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/detections」,通过
+mobile,GET,/api/admin/prompt-injection/engines,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/engines」,通过
+mobile,GET,/api/admin/prompt-injection/rules,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/rules」,通过
+mobile,GET,/api/admin/prompt-injection/severity-matrix,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/severity-matrix」,通过
+mobile,GET,/api/admin/prompt-injection/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/prompt-injection/stats」,通过
+mobile,GET,/api/admin/provider-cost-reconciliation,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/provider-cost-reconciliation」,通过
+mobile,GET,/api/admin/provider-cost-reconciliation/invoices,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/provider-cost-reconciliation/invoices」,通过
+mobile,GET,/api/admin/report-rollup/v2/daily,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/daily」,通过
+mobile,GET,/api/admin/report-rollup/v2/dimensions,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/dimensions」,通过
+mobile,GET,/api/admin/report-rollup/v2/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/report-rollup/v2/summary」,通过
+mobile,GET,/api/admin/request-anomalies,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-anomalies」,通过
+mobile,GET,/api/admin/request-anomalies/count,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-anomalies/count」,通过
+mobile,GET,/api/admin/request-detail/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-detail/:id」,通过
+mobile,GET,/api/admin/request-journeys/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/request-journeys/:id」,通过
+mobile,GET,/api/admin/requests/:id/actions,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/requests/:id/actions」,通过
+mobile,GET,/api/admin/routing-opt/accuracy,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing-opt/accuracy」,通过
+mobile,GET,/api/admin/routing-opt/metrics,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing-opt/metrics」,通过
+mobile,GET,/api/admin/routing-opt/parameters,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing-opt/parameters」,通过
+mobile,GET,/api/admin/routing-opt/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing-opt/stats」,通过
+mobile,GET,/api/admin/routing/overrides,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing/overrides」,通过
+mobile,GET,/api/admin/routing/overrides/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/routing/overrides/audit」,通过
+mobile,GET,/api/admin/sanitize-rules,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules」,通过
+mobile,GET,/api/admin/sanitize-rules/events,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/events」,通过
+mobile,GET,/api/admin/sanitize-rules/instances,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/instances」,通过
+mobile,GET,/api/admin/sanitize-rules/versions,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sanitize-rules/versions」,通过
+mobile,GET,/api/admin/session-analytics/v2/clients,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/clients」,通过
+mobile,GET,/api/admin/session-analytics/v2/filter-options,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/filter-options」,通过
+mobile,GET,/api/admin/session-analytics/v2/tasks,统计分析/聚合,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/session-analytics/v2/tasks」,通过
+mobile,GET,/api/admin/sessions/:id/timeline,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/:id/timeline」,通过
+mobile,GET,/api/admin/sessions/list,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/list」,通过
+mobile,GET,/api/admin/sessions/online,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/sessions/online」,通过
+mobile,GET,/api/admin/settings/:id/history,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/settings/:id/history」,通过
+mobile,GET,/api/admin/storage/config,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/storage/config」,通过
+mobile,GET,/api/admin/storage/migration-state,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/storage/migration-state」,通过
+mobile,GET,/api/admin/system-monitor/recent-runs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/system-monitor/recent-runs」,通过
+mobile,GET,/api/admin/system-monitor/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/system-monitor/stats」,通过
+mobile,GET,/api/admin/task-profile,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/task-profile」,通过
+mobile,GET,/api/admin/task-profile/corrections/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/task-profile/corrections/stats」,通过
+mobile,GET,/api/admin/tenant-approval-config/:id/approval-config,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenant-approval-config/:id/approval-config」,通过
+mobile,GET,/api/admin/tenant-approval-config/:id/approval-config/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenant-approval-config/:id/approval-config/stats」,通过
+mobile,GET,/api/admin/tenant-approval-config/:id/approval-rules,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenant-approval-config/:id/approval-rules」,通过
+mobile,GET,/api/admin/tenant-approval-config/:id/approvers,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenant-approval-config/:id/approvers」,通过
+mobile,GET,/api/admin/tenants/:id,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id」,通过
+mobile,GET,/api/admin/tenants/:id/keys,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/keys」,通过
+mobile,GET,/api/admin/tenants/:id/model-policies,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/model-policies」,通过
+mobile,GET,/api/admin/tenants/:id/model-policies/audit,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tenants/:id/model-policies/audit」,通过
+mobile,GET,/api/admin/tiers,字典/筛选选项,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/tiers」,通过
+mobile,GET,/api/admin/topology/clients-today,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/clients-today」,通过
+mobile,GET,/api/admin/topology/models-today,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/models-today」,通过
+mobile,GET,/api/admin/topology/providers-today,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/topology/providers-today」,通过
+mobile,GET,/api/admin/turns/sessions,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/turns/sessions」,通过
+mobile,GET,/api/admin/turns/sessions/filter-options,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/turns/sessions/filter-options」,通过
+mobile,GET,/api/admin/usage/v2/cache-economics,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/cache-economics」,通过
+mobile,GET,/api/admin/usage/v2/cost-trend,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/cost-trend」,通过
+mobile,GET,/api/admin/usage/v2/period-compare,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/period-compare」,通过
+mobile,GET,/api/admin/usage/v2/request-reconciliation,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/request-reconciliation」,通过
+mobile,GET,/api/admin/usage/v2/trend-models,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/usage/v2/trend-models」,通过
+mobile,GET,/api/admin/users/:id/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/users/:id/stats」,通过
+mobile,GET,/api/admin/users/usage-summary,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/users/usage-summary」,通过
+mobile,GET,/api/admin/work-types,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types」,通过
+mobile,GET,/api/admin/work-types/l1-task-types,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/l1-task-types」,通过
+mobile,GET,/api/admin/work-types/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/stats」,通过
+mobile,GET,/api/auth/captcha,全局引导/会话,不缓存/不去重（敏感/导出/流式/日志详情）,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/auth/captcha」,通过
+mobile,GET,/api/candidate-failures/alerts,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/candidate-failures/alerts」,通过
+mobile,GET,/api/credentials/:id/models/:id/state,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/:id/models/:id/state」,通过
+mobile,GET,/api/credentials/decisions,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/decisions」,通过
+mobile,GET,/api/credentials/heatmap,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/heatmap」,通过
+mobile,GET,/api/credentials/model-history,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/model-history」,通过
+mobile,GET,/api/credentials/monitor-summary,统计分析/聚合,仅单飞 dedupe=true ttlMs=0（不叠加结果缓存）,server-cache: 30s 结果缓存（既有）,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/monitor-summary」,通过
+mobile,GET,/api/credentials/routing-log,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/routing-log」,通过
+mobile,GET,/api/credentials/sliding-window,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/credentials/sliding-window」,通过
+mobile,GET,/api/errors/trend,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/errors/trend」,通过
+mobile,GET,/api/free-discovery/scan-scheduler/status,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/scan-scheduler/status」,通过
+mobile,GET,/api/free-discovery/tasks,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/tasks」,通过
+mobile,GET,/api/free-discovery/tasks/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/tasks/:id」,通过
+mobile,GET,/api/free-discovery/tasks/:id/results,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/tasks/:id/results」,通过
+mobile,GET,/api/free-discovery/templates,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/templates」,通过
+mobile,GET,/api/free-discovery/templates/presets,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/templates/presets」,通过
+mobile,GET,/api/keys,字典/筛选选项,dedupe=true ttlMs=60000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys」,通过
+mobile,GET,/api/keys/:id/reveal,详情/单实体,不缓存/不去重（敏感/导出/流式/日志详情）,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/keys/:id/reveal」,通过
+mobile,GET,/api/logs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs」,通过
+mobile,GET,/api/maas/models,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/models」,通过
+mobile,GET,/api/maas/plans,字典/筛选选项,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/plans」,通过
+mobile,GET,/api/maas/settings,配置/设置读取,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/settings」,通过
+mobile,GET,/api/maas/topup-packages,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/topup-packages」,通过
+mobile,GET,/api/maas/wallet,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/maas/wallet」,通过
+mobile,GET,/api/models,字典/筛选选项,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models」,通过
+mobile,GET,/api/models/:id,详情/单实体,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/models/:id」,通过
+mobile,GET,/api/providers,字典/筛选选项,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers」,通过
+mobile,GET,/api/providers/:id,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id」,通过
+mobile,GET,/api/providers/:id/credentials,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/credentials」,通过
+mobile,GET,/api/providers/:id/models,详情/单实体,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/providers/:id/models」,通过
+mobile,GET,/api/routing/available-models/raw,字典/筛选选项,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/available-models/raw」,通过
+mobile,GET,/api/routing/featured-models,字典/筛选选项,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/featured-models」,通过
+mobile,GET,/api/routing/health,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/health」,通过
+mobile,GET,/api/routing/model-tree,列表/分页,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/model-tree」,通过
+mobile,GET,/api/routing/overview,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/overview」,通过
+mobile,GET,/api/routing/policy,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/policy」,通过
+mobile,GET,/api/routing/resolve,查询型动作(RPC),仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/resolve」,通过
+mobile,GET,/api/routing/scoring-weights,列表/分页,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/scoring-weights」,通过
+mobile,GET,/api/self-check/models,字典/筛选选项,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/models」,通过
+mobile,GET,/api/self-check/runs,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/runs」,通过
+mobile,GET,/api/self-check/settings,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/settings」,通过
+mobile,GET,/api/self-check/stats,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/stats」,通过
+mobile,GET,/api/self-check/trigger/availability,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/trigger/availability」,通过
+mobile,GET,/api/system/session-context/:id/extraction-status,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/system/session-context/:id/extraction-status」,通过
+mobile,GET,/api/usage/v2/by-model,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/by-model」,通过
+mobile,GET,/api/usage/v2/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/usage/v2/summary」,通过
+mobile,GET,/api/users,字典/筛选选项,dedupe=true ttlMs=120000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/users」,通过
+mobile,GET,/healthz,全局引导/会话,不缓存/不去重,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /healthz」,通过
+mobile,PATCH,/api/admin/routing/overrides/:id/extend,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/routing/overrides/:id/extend」,通过
+mobile,PATCH,/api/admin/tenants/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/admin/tenants/:id」,通过
+mobile,PATCH,/api/models/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/:id」,通过
+mobile,PATCH,/api/models/:id/aliases/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/:id/aliases/:id」,通过
+mobile,PATCH,/api/models/:id/tags,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/models/:id/tags」,通过
+mobile,PATCH,/api/providers/:id/manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/manual-disabled」,通过
+mobile,PATCH,/api/providers/:id/toggle,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/providers/:id/toggle」,通过
+mobile,PATCH,/api/routing/featured,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/routing/featured」,通过
+mobile,PATCH,/api/users/:id/wallet,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PATCH /api/users/:id/wallet」,通过
+mobile,POST,/api/admin/diagnostics/credential/force-recover,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/diagnostics/credential/force-recover」,通过
+mobile,POST,/api/admin/model-integrity/events/:id/resolve,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/model-integrity/events/:id/resolve」,通过
+mobile,POST,/api/admin/routing/overrides,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/routing/overrides」,通过
+mobile,POST,/api/admin/sanitize-rules/events/:id/review,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/events/:id/review」,通过
+mobile,POST,/api/admin/sanitize-rules/publish,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/publish」,通过
+mobile,POST,/api/admin/sanitize-rules/rollback,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/rollback」,通过
+mobile,POST,/api/admin/sanitize-rules/validate,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/sanitize-rules/validate」,通过
+mobile,POST,/api/admin/tenants/:id/model-policies/check,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/admin/tenants/:id/model-policies/check」,通过
+mobile,POST,/api/auth/token,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/auth/token」,通过
+mobile,POST,/api/credentials/:id/test,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/:id/test」,通过
+mobile,POST,/api/credentials/clear-manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/clear-manual-disabled」,通过
+mobile,POST,/api/credentials/demote,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/demote」,通过
+mobile,POST,/api/credentials/model-toggle,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/model-toggle」,通过
+mobile,POST,/api/credentials/promote,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/promote」,通过
+mobile,POST,/api/credentials/set-concurrency-auto,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/set-concurrency-auto」,通过
+mobile,POST,/api/credentials/set-manual-disabled,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/set-manual-disabled」,通过
+mobile,POST,/api/models/:id/aliases,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/models/:id/aliases」,通过
+mobile,POST,/api/routing/credentials/:id/reset-state,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/routing/credentials/:id/reset-state」,通过
+mobile,POST,/api/system/session-context/titles/batch,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/system/session-context/titles/batch」,通过
+mobile,PUT,/api/admin/settings/:id,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「PUT /api/admin/settings/:id」,通过
+mobile,GET,/api/admin/attachments/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/attachments/:id」,通过
+mobile,GET,/api/admin/dispatch/waterfall/request/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/dispatch/waterfall/request/:id」,通过
+mobile,GET,/api/admin/maas/tenants/:id/wallet,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/maas/tenants/:id/wallet」,通过
+mobile,GET,/api/admin/mobile-node/descriptor,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/mobile-node/descriptor」,通过
+mobile,GET,/api/admin/model-integrity/summary,统计分析/聚合,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/model-integrity/summary」,通过
+mobile,GET,/api/admin/settings/:id,配置/设置读取,dedupe=true ttlMs=300000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/settings/:id」,通过
+mobile,GET,/api/admin/work-types/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/admin/work-types/:id」,通过
+mobile,GET,/api/auth/me,全局引导/会话,不缓存/不去重（敏感/导出/流式/日志详情）,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/auth/me」,通过
+mobile,GET,/api/free-discovery/templates/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/free-discovery/templates/:id」,通过
+mobile,GET,/api/logs/:id,详情/单实体,不缓存/不去重（敏感/导出/流式/日志详情）,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/logs/:id」,通过
+mobile,GET,/api/routing/audit,列表/分页,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/audit」,通过
+mobile,GET,/api/routing/decisions,列表/分页,dedupe=true ttlMs=30000,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/routing/decisions」,通过
+mobile,GET,/api/self-check/runs/:id,详情/单实体,仅单飞 dedupe=true ttlMs=0,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /api/self-check/runs/:id」,通过
+mobile,GET,/version,全局引导/会话,不缓存/不去重,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「GET /version」,通过
+mobile,POST,/api/auth/logout,写操作,写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/auth/logout」,通过
+mobile,POST,/api/credentials/test-batch,查询型动作(RPC),写操作：不缓存；2xx 后清空只读缓存,—,web-mobile/src/api/queryCache.inventory.test.ts 逐 API 子用例「POST /api/credentials/test-batch」,通过

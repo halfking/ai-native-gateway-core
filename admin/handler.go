@@ -104,6 +104,18 @@ type usersDB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
+// tenantsDB 是租户写路径（createTenant 预检/事务/补偿回滚 + updateTenant 更新）
+// 的读写查询面（2026-12-18 管理台写路径接 provider 族轮）。db 字段是具体
+// *pgxpool.Pool、单测注入不了 pgxmock，而「Casdoor 建组织失败要补偿删组织 /
+// 回滚本地半成品租户」与「Casdoor 组织不存在（ErrNotFound）仍照写本地」两条
+// 判据必须能被单测钉住 ⇒ 按 usersDB / teamGuardDB 同款范式开窄口。
+// nil ⇒ h.db（生产路径零变化）。
+type tenantsDB interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // providerWriteDB 是**供应商写路径**（PATCH 改属性）的窄注入面。
 // nil ⇒ h.db（生产路径零变化）。
 //
@@ -155,6 +167,9 @@ type Handler struct {
 	// 修订审计轮 P1-3 ★）：nil ⇒ h.db。让「真源写失败必须报错、且不得继续写
 	// 派生副本」这条判据能被单测钉住。
 	providerWriteDB providerWriteDB
+	// tenantsDB 是租户写路径（createTenant / updateTenant）的窄注入面：
+	// nil ⇒ h.db。见 tenantsDB 接口注释。
+	tenantsDB tenantsDB
 	// blockReviewCandidateReader 是「审核单候选规则」的读面（★ 2026-10-31
 	// 拦截归因轮 ★）。★ nil ⇒ 用默认实现（sanitizerules 的逐单窗口读面）★
 	// ⇒ ★ 单测可注入（★ 这个读面的**口径**是本轮的关键：逐单窗口 vs
@@ -580,6 +595,15 @@ type Handler struct {
 	// to simple string truncation. Wired from cmd/gateway/main.go.
 	// See: domains/session/title_generator.go, Migration 1013.
 	titleGenerator *session.TitleGenerator
+
+	// readCache（2026-12-17 性能优化轮）：热点读聚合接口的有界 TTL + singleflight
+	// 结果缓存；惰性初始化（responseReadCache，见 admin/read_cache.go）。
+	readCacheOnce sync.Once
+	readCache     *readCache
+
+	// tenantStatsDB（2026-12-18 性能优化验证轮）：租户统计 V2 的窄注入面；
+	// nil ⇒ h.db。让缓存命中/键归一化/错误不缓存可被 pgxmock 直接钉住。
+	tenantStatsDB tenantStatsQuerier
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model

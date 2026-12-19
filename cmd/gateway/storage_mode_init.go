@@ -342,6 +342,10 @@ func initFullHotZoneStorageMode(storageCfg *config.StorageConfig) (*storageRunti
 	var requestMirror *filestore.RequestMirror
 	if hz.RequestMirrorEnabled(true) {
 		requestMirror = filestore.NewRequestMirror(hz.Dir, 0)
+	} else {
+		slog.Info("storage full: 请求体镜像未装配（RequestMirror=false；多副本默认关闭或由 LLM_GATEWAY_HOTZONE_REQUEST_MIRROR 显式关闭）",
+			"hotzone_dir", hz.Dir,
+			"replica_count_env", os.Getenv("LLM_GATEWAY_REPLICA_COUNT"))
 	}
 
 	rt := &storageRuntime{

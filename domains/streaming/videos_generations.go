@@ -23,6 +23,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
+	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 	"github.com/kaixuan/llm-gateway-go/upstream"
 )
@@ -49,6 +50,7 @@ type VideosGenerationsHandler struct {
 	// 收口，不留「同一缺陷只修一半」）；nil 时零开销直通。
 	sanitizeInput   func(http.Handler) http.Handler
 	restoreHook     *sanitize.SanitizeRestoreInterceptor
+	securityKernel  *seckernel.Kernel
 	attemptRecorder reconciliation.AttemptStore
 }
 
@@ -106,7 +108,7 @@ func (h *VideosGenerationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	// SmartSaniGuard 入口：与 images 同款（鉴权后绑定租户，中间件改写 body）。
 	if h.sanitizeInput != nil {
 		r = r.WithContext(sanitize.WithAuthenticatedTenant(r.Context(), mediaTenantID(keyInfo)))
-		h.sanitizeInput(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		kernelSanitizeInput(h.securityKernel, h.sanitizeInput, func(*http.Request) string { return mediaTenantID(keyInfo) })(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			h.serveMediaInner(w, req, keyInfo)
 		})).ServeHTTP(w, r)
 		return

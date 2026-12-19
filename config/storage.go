@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -472,7 +473,11 @@ func (c *StorageConfig) ApplyDefaults() {
 //   - Dir：lite = "./data/hotzone"，full = "./data/hotzone"
 //   - RetentionHours：7（1–168h）
 //   - MaxSizeGB：1（1–100GB；lite 默认覆盖 cache_max_size_gb=10GB）
-//   - RequestMirror：true（full 写 H3 镜像；lite 不消费该字段）
+//   - RequestMirror：单实例（LLM_GATEWAY_REPLICA_COUNT 未设或 <=1）为 true
+//     （full 写 H3 镜像；lite 不消费该字段）；多副本（>1）默认 false——
+//     请求体镜像是节点本地卷、无跨副本读路径，多副本写入只会把灾备取数
+//     碎片化（P1-1：多副本显式关闭）；需要时可用
+//     LLM_GATEWAY_HOTZONE_REQUEST_MIRROR=true 显式 opt-in。
 func (c *StorageConfig) ApplyHotZoneDefaults() {
 	if c == nil {
 		return
@@ -501,9 +506,29 @@ func (c *StorageConfig) ApplyHotZoneDefaults() {
 		h.Enabled = &e
 	}
 	if h.RequestMirror == nil {
-		rm := true
+		rm := requestMirrorDefaultForReplicas()
 		h.RequestMirror = &rm
 	}
+}
+
+// requestMirrorDefaultForReplicas 返回请求体镜像的默认开关（P1-1 多副本收敛）。
+//
+// 单实例（LLM_GATEWAY_REPLICA_COUNT 未设、非法或 <=1）：true——保持 H3 既有
+// 默认行为，零回归面。
+// 多副本（>1）：false——镜像写各节点本地卷（{HotZone.Dir}/requests），不参与
+// 任何读路径；多副本各写一份只会把灾备取数碎片化且没有共享后端，因此默认
+// 显式关闭。确需开启可设 LLM_GATEWAY_HOTZONE_REQUEST_MIRROR=true（显式配置
+// 优先于默认值，因为 applyEnvOverrides 先于 ApplyHotZoneDefaults 写入指针）。
+func requestMirrorDefaultForReplicas() bool {
+	raw := strings.TrimSpace(os.Getenv("LLM_GATEWAY_REPLICA_COUNT"))
+	if raw == "" {
+		return true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 1 {
+		return true
+	}
+	return false
 }
 
 // PostgresURLAlignment 描述 AlignFullPostgresURL 的对齐结果。

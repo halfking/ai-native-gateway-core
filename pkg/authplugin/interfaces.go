@@ -121,14 +121,14 @@ const (
 
 // Standard authentication errors.
 var (
-	ErrNotFound           = errors.New("not found")
-	ErrConflict           = errors.New("already exists")
-	ErrInvalidCredentials = errors.New("invalid username or password")
-	ErrInvalidToken       = errors.New("invalid or expired token")
-	ErrUserDisabled       = errors.New("user account is disabled")
-	ErrTenantDisabled     = errors.New("tenant is disabled")
-	ErrMFARequired        = errors.New("multi-factor authentication required")
-	ErrPasswordExpired    = errors.New("password must be changed")
+	ErrNotFound            = errors.New("not found")
+	ErrConflict            = errors.New("already exists")
+	ErrInvalidCredentials  = errors.New("invalid username or password")
+	ErrInvalidToken        = errors.New("invalid or expired token")
+	ErrUserDisabled        = errors.New("user account is disabled")
+	ErrTenantDisabled      = errors.New("tenant is disabled")
+	ErrMFARequired         = errors.New("multi-factor authentication required")
+	ErrPasswordExpired     = errors.New("password must be changed")
 	ErrProviderUnavailable = errors.New("authentication provider unavailable")
 )
 
@@ -224,6 +224,20 @@ type UpdateUserRequest struct {
 	Enabled            *bool   // New enabled status
 	MustChangePassword *bool   // New password change requirement
 	Password           *string // New password (plaintext - will be hashed)
+}
+
+// LocalUserLinker is an optional capability implemented by external
+// UserManagers whose identity mapping table (auth_id_mapping) must be linked
+// to the local users row created by the admin dual-write path.
+//
+// 双写口径（2026-12-18）：管理台先落本地 users 行（拿到 users.id）或租户默认
+// 管理员，再让外部 provider 建账号，最后调 LinkLocalUser 把 users.id 写进外部
+// 映射（Casdoor = auth_id_mapping.metadata.users_id）。没有这一步，目录同步会
+// 把该映射当作「尚未物化」并尝试再建一行 ⇒ 撞 users.username 唯一键。
+type LocalUserLinker interface {
+	// LinkLocalUser records localUserID in the provider mapping identified by
+	// (externalID, tenantID) so directory sync / login resolve to that row.
+	LinkLocalUser(ctx context.Context, externalID, tenantID string, localUserID int) error
 }
 
 // UserFeature represents optional user management features.

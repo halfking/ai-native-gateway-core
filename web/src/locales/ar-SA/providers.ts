@@ -64,6 +64,7 @@ export default {
       official: 'المُصنّع الأصلي',
       unknown: 'غير معروف',
       relay: 'ترحيل',
+      local: 'محلي',
     },
     health: {
       healthy: 'طبيعي',

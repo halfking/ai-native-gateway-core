@@ -69,6 +69,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/registry"
 	"github.com/kaixuan/llm-gateway-go/resolve"
 	"github.com/kaixuan/llm-gateway-go/security/armor"
+	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	upstreampkg "github.com/kaixuan/llm-gateway-go/upstream"
 	"go.opentelemetry.io/otel/attribute"
@@ -566,6 +567,8 @@ type ChatHandler struct {
 	pinRuleContext          func(context.Context) context.Context
 	historyGuardFactory     historyGuardFactory
 	sanitizeInputMiddleware func(http.Handler) http.Handler
+	// securityKernel (S-W2) optional dual-track security kernel; nil = pure v1 path.
+	securityKernel *seckernel.Kernel
 
 	// handoffHook may return an explicit resume packet before provider dispatch;
 	// it must never inject gateway control data into the provider request body.
@@ -1598,7 +1601,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.serveHTTPInner(w, r)
 			return
 		}
-		h.sanitizeInputMiddleware(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
+		kernelSanitizeInput(h.securityKernel, h.sanitizeInputMiddleware, chatTenantFromRequest)(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
 		return
 	}
 	h.serveHTTPInner(w, r)
@@ -1829,6 +1832,10 @@ func (h *ChatHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request) {
 			fs, failS = terminalTraceOutcome(logCtx)
 			// Finalize 必须使用独立 context；客户端断连后 r.Context 已取消。
 			finalizeCtx, finalizeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// 2026-12-17 审计：失败终态事件先带账本证据写一条 request_complete
+			// （error_kind / failure_detail_code / failure_stage / 状态码）；
+			// Finalize 见已有 request_complete 不再重复插入。
+			h.emitTerminalTrace(finalizeCtx, requestID, logCtx, fs, failS)
 			_ = h.traceRecorder.Finalize(finalizeCtx, requestID, fs, failS)
 			finalizeCancel()
 
@@ -3534,7 +3541,7 @@ func (h *ChatHandler) serveWithExecutor(
 			}
 
 			judgeStart := time.Now()
-			scoreResp, judgeErr := h.armorJudge.Score(ctx, scoreReq)
+			scoreResp, judgeErr := h.kernelArmorScore(ctx, requestID, keyInfo.TenantID, scoreReq)
 			judgeLatency := time.Since(judgeStart)
 
 			if judgeErr != nil {
@@ -5050,7 +5057,7 @@ func (h *ChatHandler) serveWithExecutor(
 		base := w
 		var survivalIntercepted *interceptingStreamWriter
 		if observeStreamFrames {
-			survivalIntercepted = newInterceptingStreamWriter(w, h.responseInterceptor, r.Context(), response.StreamMeta{
+			survivalIntercepted = newInterceptingStreamWriter(w, h.kernelResponseInterceptor(), r.Context(), response.StreamMeta{
 				ClientType:     extractClientType(r),
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -5133,7 +5140,7 @@ func (h *ChatHandler) serveWithExecutor(
 			streamWriter = retryWriter
 		}
 		if observeStreamFrames {
-			interceptedWriter = newInterceptingStreamWriter(streamWriter, h.responseInterceptor, r.Context(), response.StreamMeta{
+			interceptedWriter = newInterceptingStreamWriter(streamWriter, h.kernelResponseInterceptor(), r.Context(), response.StreamMeta{
 				ClientType:     extractClientType(r),
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -5601,6 +5608,9 @@ goalRetryLoopDone:
 			w = blackholeResponseWriter{}
 		}
 		logCtx.captureExecutionFailure(execErr)
+		// 2026-12-17 审计：上游执行失败补一条 upstream_request 失败事件
+		// （HTTP 状态/错误分类/尝试次数/脱敏摘要），此前链路里没有这一节。
+		h.emitExecutionFailureTrace(r.Context(), requestID, execErr)
 		providerID, credentialID := failureAttribution(execErr, candidates)
 		if providerID != nil && credentialID != nil {
 			auditBuilder.Provider(*providerID).Credential(*credentialID)
@@ -5975,47 +5985,174 @@ goalRetryLoopDone:
 			// that special-cases 429. Single-candidate 429 avoidance (routing
 			// away from the limited node) is unchanged.
 			if execErrTyped.LastKind == errorsx.KindRateLimit {
-				retryAfter := overloadRetryAfterSeconds(execErr)
-				msg := fmt.Sprintf("Rate limited by all providers for model '%s'. All %d candidates failed.", clientModel, execErrTyped.Tried)
-				logCtx.SetOutboundModel(explicitOutbound)
-				logCtx.failAndMark("rate_limit",
-					fmt.Sprintf("No available provider for model '%s'. All %d candidates failed (rate limited).", clientModel, execErrTyped.Tried),
-					providerID, credentialID,
-					clientStatusForPrewarmed(preStreamPrepared, http.StatusTooManyRequests))
-				h.emitFailedDecisionLog(requestID, clientModel, keyInfo, clientID, tried, modelResolution, txResult, "rate_limit", failTrace, int(time.Since(startTime).Milliseconds()))
-				markLogged()
-				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-				w.Header().Set("X-Gateway-Last-Kind", string(execErrTyped.LastKind))
-				debugInfo := map[string]any{
-					"stage":       "execution",
-					"kind":        string(execErrTyped.LastKind),
-					"tried":       execErrTyped.Tried,
-					"retryable":   true,
-					"retry_after": retryAfter,
-					"attempts":    execErrTyped.Attempts,
+				// 诊断日志：追踪 rate_limit 错误处理和模型切换决策
+				isAutoReq := logCtx != nil && logCtx.IsAutoRequest
+				hasAlternatives := logCtx != nil && len(logCtx.AutoFallbackModels) > 0
+				modelChangeEnabled := dispatchAllowModelChangeEnabled()
+
+				altCount := 0
+				if logCtx != nil {
+					altCount = len(logCtx.AutoFallbackModels)
 				}
-				if preStreamPrepared {
-					exhaustedProviderID, exhaustedCredentialID := "", ""
-					if len(candidates) > 0 {
-						exhaustedProviderID = strconv.Itoa(candidates[0].ProviderID)
-						exhaustedCredentialID = strconv.Itoa(candidates[0].CredentialID)
-					}
-					recordPrewarmedExhaustion(
-						string(execErrTyped.LastKind),
-						"rate_limit",
-						exhaustedProviderID,
-						exhaustedCredentialID,
-						clientModel,
+				slog.Info("rate_limit: all candidates failed",
+					"request_id", requestID,
+					"model", clientModel,
+					"tried", execErrTyped.Tried,
+					"is_auto_request", isAutoReq,
+					"has_alternatives", hasAlternatives,
+					"alternatives_count", altCount,
+					"model_change_enabled", modelChangeEnabled,
+					"dispatch_allow_model_change", dispatchAllowModelChange)
+
+				// ★ 2026-12-17: rate_limit 也应该触发 auto 模型切换
+				// 修前：rate_limit 分支直接 return → 永远无法触发模型切换
+				// 修后：满足切换条件时尝试 fallback，成功则清除 execErr 跳过错误处理
+				if logCtx != nil && logCtx.IsAutoRequest &&
+					len(logCtx.AutoFallbackModels) > 0 && !dispatchModelAlternativesConsumed &&
+					!isStream && !preStreamPrepared && modelChangeEnabled &&
+					h.autoFallbackModelAllowed(r.Context(), logCtx.AutoFallbackModels[0], keyInfo, clientProfileFromKey(keyInfo)) {
+
+					nextModel := logCtx.AutoFallbackModels[0]
+					logCtx.AutoFallbackModels = logCtx.AutoFallbackModels[1:]
+
+					fbCandidates, fbPolicy, fbModality, fbErr := resolveCandidatesForRequest(
+						r.Context(), h.provider, nextModel,
+						clientID.Fingerprint.ClientProfile, tenantID, upstreamBody,
 					)
-					// 2026-09-23: carry retryable + retry_after on the wire,
-					// matching the non-prewarmed JSON branch.
-					writePrewarmedStreamErrorFull(w, msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind),
-						map[string]any{"retryable": true, "retry_after": retryAfter})
+					if fbErr != nil || len(fbCandidates) == 0 {
+						slog.Warn("rate_limit: cannot resolve candidates for fallback model",
+							"request_id", requestID,
+							"from_model", clientModel,
+							"to_model", nextModel,
+							"error", fbErr,
+						)
+					} else {
+						rewritten := rewriteBodyWithModel(upstreamBody, nextModel)
+						if len(rewritten) > 0 {
+							slog.Info("rate_limit: model-level fallback triggered",
+								"request_id", requestID,
+								"from", clientModel,
+								"to", nextModel,
+							)
+							fallbackResult, fallbackErr := h.executor.Execute(&executors.ExecParams{
+								PlatformOrigin:              platformOriginForKey(r.Context(), keyInfo),
+								AttemptBusinessKey:          reconciliationBusinessKey(keyInfo),
+								W:                           w,
+								R:                           r,
+								BodyBytes:                   rewritten,
+								AttachmentMetadata:          attachmentsForOutbound(logCtx),
+								FailoverNotices:             executors.NewFailoverNoticeCollector(),
+								DispatchAllowProviderChange: hasMultipleProviders(fbCandidates),
+								InternalRequest:             internalKeyRequest(keyInfo),
+								IsStream:                    false,
+								ClientProtocol:              clientProtocol,
+								ClientModel:                 nextModel,
+								OutboundModel:               nextModel,
+								ClientID:                    clientID,
+								Transform:                   txResult,
+								Resolution:                  nil,
+								Candidates:                  fbCandidates,
+								Policy:                      fbPolicy,
+								RequestModality:             fbModality,
+								AuditBuilder:                auditBuilder,
+								Capture:                     streamCapture,
+								ToolsRequested:              requestHasTools(rewritten),
+								SessionKey:                  sessionKey,
+								StickyKey:                   stickyKey,
+								KeyID: func() int {
+									if keyInfo != nil {
+										return keyInfo.ID
+									}
+									return 0
+								}(),
+								KeyConcurrentLimit: func() int {
+									if keyInfo != nil {
+										return keyInfo.ConfiguredConcurrent()
+									}
+									return 0
+								}(),
+								TenantID: func() string {
+									if keyInfo != nil {
+										return keyInfo.TenantID
+									}
+									return ""
+								}(),
+								AppID: func() *int {
+									if keyInfo != nil {
+										return &keyInfo.ApplicationID
+									}
+									return nil
+								}(),
+							})
+							if fallbackErr == nil {
+								// 切换成功：替换 result 和 execErr，跳过错误处理
+								result = fallbackResult
+								clientModel = nextModel
+								explicitOutbound = nextModel
+								execErr = nil
+								slog.Info("rate_limit: model-level fallback succeeded",
+									"request_id", requestID,
+									"from_model", clientModel,
+									"to_model", nextModel,
+								)
+								// execErr=nil 会让外层 if execErr != nil 失败，跳过所有错误处理
+							} else {
+								slog.Warn("rate_limit: fallback execution failed",
+									"request_id", requestID,
+									"fallback_model", nextModel,
+									"error", fallbackErr,
+								)
+								// fallthrough: execErr 仍然不为 nil，继续下面的错误返回逻辑
+							}
+						}
+					}
+				}
+
+				// 只有当 execErr 仍然不为 nil 时才返回 rate_limit 错误
+				// （fallback 成功后 execErr=nil，会跳过这个块）
+				if execErr != nil {
+					retryAfter := overloadRetryAfterSeconds(execErr)
+					msg := fmt.Sprintf("Rate limited by all providers for model '%s'. All %d candidates failed.", clientModel, execErrTyped.Tried)
+					logCtx.SetOutboundModel(explicitOutbound)
+					logCtx.failAndMark("rate_limit",
+						fmt.Sprintf("No available provider for model '%s'. All %d candidates failed (rate limited).", clientModel, execErrTyped.Tried),
+						providerID, credentialID,
+						clientStatusForPrewarmed(preStreamPrepared, http.StatusTooManyRequests))
+					h.emitFailedDecisionLog(requestID, clientModel, keyInfo, clientID, tried, modelResolution, txResult, "rate_limit", failTrace, int(time.Since(startTime).Milliseconds()))
+					markLogged()
+					w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+					w.Header().Set("X-Gateway-Last-Kind", string(execErrTyped.LastKind))
+					debugInfo := map[string]any{
+						"stage":       "execution",
+						"kind":        string(execErrTyped.LastKind),
+						"tried":       execErrTyped.Tried,
+						"retryable":   true,
+						"retry_after": retryAfter,
+						"attempts":    execErrTyped.Attempts,
+					}
+					if preStreamPrepared {
+						exhaustedProviderID, exhaustedCredentialID := "", ""
+						if len(candidates) > 0 {
+							exhaustedProviderID = strconv.Itoa(candidates[0].ProviderID)
+							exhaustedCredentialID = strconv.Itoa(candidates[0].CredentialID)
+						}
+						recordPrewarmedExhaustion(
+							string(execErrTyped.LastKind),
+							"rate_limit",
+							exhaustedProviderID,
+							exhaustedCredentialID,
+							clientModel,
+						)
+						// 2026-09-23: carry retryable + retry_after on the wire,
+						// matching the non-prewarmed JSON branch.
+						writePrewarmedStreamErrorFull(w, msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind),
+							map[string]any{"retryable": true, "retry_after": retryAfter})
+						return
+					}
+					writeErrorJSONWithKindProto(proto, w, http.StatusTooManyRequests, requestID,
+						msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind), debugInfo)
 					return
 				}
-				writeErrorJSONWithKindProto(proto, w, http.StatusTooManyRequests, requestID,
-					msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind), debugInfo)
-				return
 			}
 
 			// ★ 2026-11-18 W1-A：熔断把候选打空 ⇒ 给客户端一个**专属**错误码。
@@ -6359,7 +6496,7 @@ goalRetryLoopDone:
 				SubAgentsPending:     interceptReq.SubAgentsPending,
 			}
 
-			if endResult, err := h.responseInterceptor.InterceptStreamEnd(r.Context(), interceptMeta); err != nil {
+			if endResult, err := h.kernelResponseInterceptor().InterceptStreamEnd(r.Context(), interceptMeta); err != nil {
 				slog.Warn("response_interceptor_stream_end_failed", "error", err, "session_id", gwSessionID)
 			} else if endResult != nil {
 				if endResult.ClientSignalKind != "" && !clientSignalKindAllowed(r, endResult.ClientSignalKind) {
@@ -6389,7 +6526,7 @@ goalRetryLoopDone:
 			// commit, so a block/mandatory-error/invalid-replacement terminal
 			// never writes provider bytes to the client and never produces a
 			// success audit row.
-			interceptResult, interceptErr := h.responseInterceptor.InterceptNonStream(r.Context(), interceptReq)
+			interceptResult, interceptErr := h.kernelResponseInterceptor().InterceptNonStream(r.Context(), interceptReq)
 			if interceptErr != nil {
 				if outputGovernanceMandatory(h.responseInterceptor) {
 					// A FailClosed-marked interceptor failed (e.g. output

@@ -561,3 +561,7 @@ localctl/
 # Mach-O 提交进仓 ⇒ tracked_binary_artifact_gate 红 ⇒ 与 2026-11-03 A14 / 12-10 localctl
 # 同族 ⇒ git rm --cached ＋ 补此行；产物由 `cd installer-gui && go build ./cmd/tui` 产出）
 installer-gui/llm-gateway-installer-tui
+
+# casdoor-migrate 编译产物（★ 2026-12-17 Casdoor 迁移轮：本地 `go build ./cmd/casdoor-migrate`
+# 产出 15MB darwin/arm64 二进制落在仓根 ⇒ 与 installer-gui/llm-gateway-installer-tui 同族 ⇒ 不入库）
+/casdoor-migrate

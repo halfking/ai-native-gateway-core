@@ -139,9 +139,19 @@ async function loadStatus() {
   try {
     // Load basic health (public endpoint) - returns status, version, Ready flag
     // Load readiness (public endpoint) - returns database/redis connectivity
-    const [healthRes, readyRes] = await Promise.all([
+    // Background tasks (admin endpoint) 与两者并行；其失败不影响健康状态。
+    const authed = isAuthenticated()
+    const bgPromise: Promise<BackgroundTasksStatus | null> = authed
+      ? getBackgroundTasksStatus().catch((e) => {
+          // Background tasks might not be available, ignore
+          console.warn('Background tasks not available:', e)
+          return null
+        })
+      : Promise.resolve(null)
+    const [healthRes, readyRes, bgRes] = await Promise.all([
       getHealth(),
       getReadyz(),
+      bgPromise,
     ])
 
     // Merge: use health for status/version, readyRes for database/redis details
@@ -150,17 +160,7 @@ async function loadStatus() {
       database: readyRes.database,
       redis: readyRes.redis,
     }
-
-    // Load background tasks (admin endpoint — requires user JWT auth)
-    const authed = isAuthenticated()
-    if (authed) {
-      try {
-        bgTasks.value = await getBackgroundTasksStatus()
-      } catch (e) {
-        // Background tasks might not be available, ignore
-        console.warn('Background tasks not available:', e)
-      }
-    }
+    if (bgRes) bgTasks.value = bgRes
 
     lastChecked.value = new Date()
     updateTimeSinceCheck()

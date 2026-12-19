@@ -10,16 +10,52 @@ const errorRate = new Rate('errors');
 const apiLatency = new Trend('api_latency');
 const adminLatency = new Trend('admin_latency');
 
+// 默认负载阶梯（23 分钟，升到 100 VU）。
+// 可用 STAGES 环境变量覆盖为受控的短阶梯（JSON 数组），例如：
+//   STAGES='[{"duration":"1m","target":10},{"duration":"2m","target":25},{"duration":"1m","target":0}]'
+// 覆写只改变负载形状，请求混合比例与判据逻辑不变。
+const DEFAULT_STAGES = [
+  { duration: '2m', target: 30 },    // 2分钟升到30用户
+  { duration: '5m', target: 30 },    // 维持30用户5分钟
+  { duration: '2m', target: 60 },    // 2分钟升到60用户
+  { duration: '5m', target: 60 },    // 维持60用户5分钟
+  { duration: '2m', target: 100 },   // 2分钟升到100用户
+  { duration: '5m', target: 100 },   // 维持100用户5分钟
+  { duration: '2m', target: 0 },     // 2分钟降到0
+];
+
+let stages = DEFAULT_STAGES;
+if (__ENV.STAGES && __ENV.STAGES.trim() !== '') {
+  try {
+    stages = JSON.parse(__ENV.STAGES);
+  } catch (e) {
+    throw new Error(`STAGES 不是合法 JSON: ${e}`);
+  }
+  if (!Array.isArray(stages) || stages.length === 0) {
+    throw new Error('STAGES 必须是非空数组，如 [{"duration":"1m","target":10},{"duration":"1m","target":0}]');
+  }
+}
+
+// max_tokens 区间可调（受控压测用更小上限可减少上游 token 消耗）。
+// 与 STAGES 同样做启动期校验：非法值（NaN / 非整数 / < 1 / 上下界倒置）直接失败，
+// 避免手滑后把 null 送给上游、让基线读数失真。
+function parseTokenBound(name, raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const n = Number(String(raw).trim());
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) {
+    throw new Error(`${name} 必须是 >= 1 的整数（收到 "${raw}"）`);
+  }
+  return n;
+}
+
+const MAX_TOKENS_MIN = parseTokenBound('MAX_TOKENS_MIN', __ENV.MAX_TOKENS_MIN, 50);
+const MAX_TOKENS_MAX = parseTokenBound('MAX_TOKENS_MAX', __ENV.MAX_TOKENS_MAX, 200);
+if (MAX_TOKENS_MIN > MAX_TOKENS_MAX) {
+  throw new Error(`MAX_TOKENS_MIN(${MAX_TOKENS_MIN}) 不得大于 MAX_TOKENS_MAX(${MAX_TOKENS_MAX})`);
+}
+
 export let options = {
-  stages: [
-    { duration: '2m', target: 30 },    // 2分钟升到30用户
-    { duration: '5m', target: 30 },    // 维持30用户5分钟
-    { duration: '2m', target: 60 },    // 2分钟升到60用户
-    { duration: '5m', target: 60 },    // 维持60用户5分钟
-    { duration: '2m', target: 100 },   // 2分钟升到100用户
-    { duration: '5m', target: 100 },   // 维持100用户5分钟
-    { duration: '2m', target: 0 },     // 2分钟降到0
-  ],
+  stages,
   thresholds: {
     'http_req_duration': ['p(95)<1500', 'p(99)<3000'],
     'http_req_failed': ['rate<0.05'],
@@ -85,7 +121,7 @@ export default function (data) {
       model: model,
       messages: [{ role: 'user', content: message }],
       stream: useStreaming,
-      max_tokens: randomIntBetween(50, 200),
+      max_tokens: randomIntBetween(MAX_TOKENS_MIN, MAX_TOKENS_MAX),
     });
 
     const params = {
@@ -126,10 +162,11 @@ export default function (data) {
         'Cookie': `llmgw_session=${data.sessionCookie}`,
       };
       
-      // 随机选择一个管理操作
+      // 随机选择一个管理操作（2026-12-18 实测修正：原 /api/dashboard/stats 与
+      // /api/request-logs 已不存在、恒 404；替换为现行路由 /api/admin/stats 与 /api/logs）
       const adminOps = [
-        () => http.get(`${BASE_URL}/api/dashboard/stats`, { headers }),
-        () => http.get(`${BASE_URL}/api/request-logs?limit=20`, { headers }),
+        () => http.get(`${BASE_URL}/api/admin/stats`, { headers }),
+        () => http.get(`${BASE_URL}/api/logs?limit=20`, { headers }),
         () => http.get(`${BASE_URL}/api/providers`, { headers }),
         () => http.get(`${BASE_URL}/api/models`, { headers }),
         () => http.get(`${BASE_URL}/api/keys?limit=10`, { headers }),

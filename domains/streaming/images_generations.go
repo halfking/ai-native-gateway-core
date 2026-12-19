@@ -24,6 +24,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
+	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 	"github.com/kaixuan/llm-gateway-go/upstream"
 )
@@ -56,6 +57,7 @@ type ImagesGenerationsHandler struct {
 	// 响应占位符无从还原。nil 时行为与历史完全一致（零开销直通）。
 	sanitizeInput   func(http.Handler) http.Handler
 	restoreHook     *sanitize.SanitizeRestoreInterceptor
+	securityKernel  *seckernel.Kernel
 	attemptRecorder reconciliation.AttemptStore
 }
 
@@ -116,7 +118,7 @@ func (h *ImagesGenerationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	// serveMediaInner 读到的已是脱敏后的请求。
 	if h.sanitizeInput != nil {
 		r = r.WithContext(sanitize.WithAuthenticatedTenant(r.Context(), mediaTenantID(keyInfo)))
-		h.sanitizeInput(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		kernelSanitizeInput(h.securityKernel, h.sanitizeInput, func(*http.Request) string { return mediaTenantID(keyInfo) })(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			h.serveMediaInner(w, req, keyInfo)
 		})).ServeHTTP(w, r)
 		return

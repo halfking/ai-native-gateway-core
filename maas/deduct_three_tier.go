@@ -21,7 +21,18 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/settings"
 )
+
+// rowQuerier 取单行查询的最小接口。
+//
+// ★ pgx.Tx 与 pgxpool.Pool 都满足它 ⇒ ★ 「解析用户/组织」既能在事务内
+//
+//	也能在事务外调用 —— ★ 组织黑名单闸**必须在开事务之前**判定
+//	（理由见 DeductCreditsThreeTier 里的 P0 说明）。
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 // resolveUserOrgWithDefault 解析用户和组织，保证返回有效的 orgID
 //
@@ -36,11 +47,11 @@ import (
 //   - err: 解析失败时的错误（用户不存在、租户无默认组织等）
 func (s *Service) resolveUserOrgWithDefault(
 	ctx context.Context,
-	tx pgx.Tx,
+	querier rowQuerier,
 	tenantID, ownerUser string,
 ) (userID, orgID int, err error) {
 	// 查询用户及其组织，如果 org_id 为 NULL 则使用默认组织
-	err = tx.QueryRow(ctx, `
+	err = querier.QueryRow(ctx, `
 		SELECT 
 			u.id,
 			COALESCE(u.org_id, default_org.id) as resolved_org_id
@@ -68,6 +79,27 @@ func (s *Service) resolveUserOrgWithDefault(
 	}
 
 	return userID, orgID, nil
+}
+
+// resolveOrgIDForBlacklist 在**事务外**解析组织 ID，专供组织黑名单闸使用。
+//
+// ★ 为什么要单独一个入口：黑名单闸必须在**开事务之前**判定（★ 否则回落
+//
+//	路径会在持锁事务里嵌套开事务 ⇒ advisory lock 自死锁，见
+//	DeductCreditsThreeTier 里的 P0 说明 ★）。
+//
+// ★ 解析失败时返回 0（= 不命中黑名单）⇒ 后续事务内的解析仍然生效 ⇒
+//
+//	★ **闸门失效不会导致错扣**（黑名单是「紧急关闭」用途，漏命中等于
+//	★ 没关 ⇒ 但那也正是事务内路径原本的行为，不是新引入的风险 ★）。
+func (s *Service) resolveOrgIDForBlacklist(ctx context.Context, tenantID, ownerUser string) int {
+	_, orgID, err := s.resolveUserOrgWithDefault(ctx, s.pool, tenantID, ownerUser)
+	if err != nil {
+		slog.Debug("three_tier_deduction: pre-tx org resolve failed (blacklist gate skipped)",
+			"tenant_id", tenantID, "owner_user", ownerUser, "error", err)
+		return 0
+	}
+	return orgID
 }
 
 // deductOrgWallet 扣减组织钱包
@@ -201,8 +233,112 @@ func (s *Service) DeductCreditsThreeTier(
 		return 0, nil
 	}
 
+	// ═════════════════════════════════════════════════════════════
+	// 2026-12-17: 三级扣减分阶段启用开关判定
+	//
+	// ★★★ P0 修复（2026-12-18）：★ 本段原实现「开关未启用/观测模式/过滤命中」
+	//   时 `return 0, nil` 或 `return credits, nil`（**不扣任何钱包**），
+	//   ★ 而**唯一调用点** `domains/streaming/handler.go#deductCreditsAsync`
+	//   ★ **没有任何回落逻辑**（注释写明「只扣减钱包，不重新计算积分」），
+	//   ⇒ ⇒ **⇒ 默认关闭状态下所有非 default 租户请求都会【漏扣租户层】**，
+	//   ⇒ ⇒ **⇒ 观测模式下更会「返回已扣但实际未扣」造成账务不一致**。
+	//   ★ 修复：所有非三级扣减路径**一律回落 `DeductCreditsWithDetail`**
+	//   （仅扣租户层 = 存量行为），★ 使「默认关闭」真正等于零行为变化。
+	// ═════════════════════════════════════════════════════════════
+
+	// 1. 全局开关未启用（默认）⇒ 回落租户层扣减（存量行为）
+	//    ★ 2026-12-18：读开关时**把「后端读失败」单独带出来** ——
+	//      EffectiveValue 会吞掉后端读错误并静默回落到 env→default
+	//      （settings/spec.go ResolveValue）⇒ 「读失败」与「读都没读」
+	//      不可区分 ⇒ 开关读失败时**没有任何信号**。
+	//      ⇒ 这里显式区分并记一条降级计数（运维可见），行为不变（仍回落租户层）。
+	enabled, switchReadFailed := settings.GetPlatformBoolWithReadStatus(
+		"billing.three_tier_deduction_enabled", false)
+	if switchReadFailed {
+		slog.Warn("three_tier_deduction: switch read failed ⇒ degrade to tenant-only",
+			"tenant_id", tenantID, "request_id", requestID)
+		recordThreeTierDegradation(tenantID, "switch_read_failed")
+	}
+
+	// 2~3. 观测模式 / 租户白名单的判定抽成**纯函数**（decideThreeTierRoute）
+	//      ⇒ ★ 开关的每一个落点都能被**无库单测**直接覆盖 ★
+	//      （★ 2026-12-18：原判定埋在扣减函数里、★ 只能在需要 DB 的集成测试
+	//      里被覆盖 ⇒ ★ 四条回落分支**零单测覆盖** ★ ⇒ ★ P0-1 自死锁就是这样
+	//      溜过去的 ★）。
+	//
+	//      ★ 读取顺序保持「懒读」：开关关 ⇒ 不再读 observe/whitelist（★ 省 2 次
+	//      DB 往返 ★）⇒ 热路径开销不变。
+	switchState := threeTierSwitchState{Enabled: enabled}
+	if enabled {
+		switchState.ObserveOnly = settings.ThreeTierObserveOnly()
+		switchState.Whitelist = settings.ThreeTierTenantWhitelist()
+	}
+	route := decideThreeTierRoute(switchState, tenantID)
+	switch route.Reason {
+	case threeTierFallbackSwitchOff:
+		recordThreeTierDeduction(tenantID, "skipped")
+		recordThreeTierDegradation(tenantID, string(route.Reason))
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+	case threeTierFallbackObserveOnly:
+		// 观测模式（Phase 1）：记录 org/user 层「本应扣减」的意图，
+		// 实际仍只扣租户层 ⇒ 零行为变化、零扣减风险。
+		slog.Info("three_tier_deduction_observe_mode",
+			"tenant_id", tenantID,
+			"owner_user", ownerUser,
+			"request_id", requestID,
+			"credits", credits,
+			"would_deduct_org", credits,
+			"would_deduct_user", credits,
+			"actual", "tenant_only",
+			"detail_bytes", len(detail),
+		)
+		recordObserveModeHit()
+		recordThreeTierDeduction(tenantID, "skipped")
+		recordThreeTierDegradation(tenantID, string(route.Reason))
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+	case threeTierFallbackNotWhitelisted:
+		// 租户白名单判定（Phase 2 灰度）⇒ 不在白名单回落租户层
+		slog.Debug("three_tier_deduction: tenant not in whitelist, fallback to tenant-only",
+			"tenant_id", tenantID)
+		recordWhitelistSkip(tenantID)
+		recordThreeTierDeduction(tenantID, "skipped")
+		recordThreeTierDegradation(tenantID, string(route.Reason))
+		return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+	}
+
+	// ═════════════════════════════════════════════════════════════
+	// 组织黑名单闸（★ 必须在【开事务之前】判定 ★）
+	//
+	// ★★ P0（2026-12-18 审计轮）：本闸原先**在事务内**判定，命中后回落
+	//   `s.DeductCreditsWithDetail(...)` —— 而后者会**另开一条池连接上的
+	//   事务**，并对同一 (tenant_id, request_id) 申请**同一把**
+	//   `pg_advisory_xact_lock`（maas/deduct_credits.go:108）⇒
+	//   **外层事务持锁、内层等锁 ⇒ 自死锁** ⇒
+	//   ★ 黑名单组织**根本没扣成**（与 2026-12-18 那笔 P0 修复的意图正好相反）、
+	//   ★ 每次还白烧一条池连接（外层事务未提交前占着）、
+	//   ★ 且要卡到 ctx 超时（生产链路 5s、补扣队列整批 5 分钟）。
+	// ⇒ 修法：把 org 解析 + 黑名单判定**前移到开事务之前** ⇒ 回落路径与另外
+	//   三条回落路径（开关关 / 观测模式 / 白名单外）**同形**（单层事务、无嵌套）。
+	// ★ 为什么 org 要单独在事务外解析一次：黑名单闸必须知道 orgID，而 orgID
+	//   来自用户表 ⇒ ★ 只能查一次；事务内那次解析**仍然保留**（★ 扣减用的
+	//   快照仍在事务内取得 ★）⇒ ★ 两次解析的窗口极小、且闸门只影响
+	//   「是否回落」而不影响扣减金额本身 ★。
+	if preOrgID := s.resolveOrgIDForBlacklist(ctx, tenantID, ownerUser); preOrgID > 0 {
+		for _, id := range settings.ThreeTierOrgBlacklist() {
+			if id == int64(preOrgID) {
+				slog.Warn("three_tier_deduction: org in blacklist, fallback to tenant-only",
+					"org_id", preOrgID, "tenant_id", tenantID)
+				recordBlacklistSkip(tenantID, preOrgID)
+				recordThreeTierDeduction(tenantID, "skipped")
+				recordThreeTierDegradation(tenantID, "org_blacklisted")
+				return s.DeductCreditsWithDetail(ctx, tenantID, ownerUser, requestID, credits, detail)
+			}
+		}
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		recordThreeTierDeduction(tenantID, "failure")
 		return 0, err
 	}
 	//nolint:errcheck // deferred rollback, best-effort
@@ -212,6 +348,7 @@ func (s *Service) DeductCreditsThreeTier(
 	if requestID != "" {
 		alreadyCharged, err := lookupChargedRequest(ctx, tx, tenantID, requestID)
 		if err != nil {
+			recordThreeTierDeduction(tenantID, "failure")
 			return 0, err
 		}
 
@@ -244,6 +381,10 @@ func (s *Service) DeductCreditsThreeTier(
 		"user_id", userID,
 		"org_id", orgID)
 
+	// ★ 组织黑名单判定**已在开事务之前**完成（见上文「组织黑名单闸」）。
+	//   ★ 这里**绝不能**再判一次 ★ —— 事务内判 + 回落 = 嵌套事务 =
+	//   ★ 与外层事务争同一把 advisory lock ⇒ 自死锁（2026-12-18 P0）★。
+
 	// ═════════════════════════════════════════════════════════════
 	// 步骤3~5：三级扣费本体（★ 走【事务内】那一步 ★ ⇒ ★ 事务边界只有这一处 ★）
 	// ═════════════════════════════════════════════════════════════
@@ -252,14 +393,32 @@ func (s *Service) DeductCreditsThreeTier(
 	//   ★ ⇒ ★ ⇒ 公共接口与测试走【同一段代码】⇒ ★ ⇒ **测出来的行为就是线上行为** ★★
 	//   ★ ★★ **★ 而【绝不能在外面再扣一次租户层】★★（★ 否则【租户钱包被扣两遍】★★
 	//   ★   ⇒ ★ ⇒ **⇒ 所以这里【只调这一次】、★ 不在事务外重复扣 ★** ★★
+	rec := &threeTierCreditsRecorder{}
 	if _, err := s.deductThreeTier(ctx, tx, tenantID, orgID, userID,
-		ownerUser, requestID, credits, detail); err != nil {
+		ownerUser, requestID, credits, detail, rec); err != nil {
+		recordThreeTierDeduction(tenantID, "failure")
 		return 0, err
 	}
 
 	// 6. 提交事务
 	if err := tx.Commit(ctx); err != nil {
+		recordThreeTierDeduction(tenantID, "failure")
 		return 0, err
+	}
+
+	// ★ 提交后才上报 credits（★ 事务回滚时不虚增 ★）
+	//   ★ 2026-12-18：原实现在**事务内**（deductThreeTier 里）就
+	//     recordThreeTierCredits ⇒ 而 Prometheus counter **不可回退** ⇒
+	//     若随后 org/user 层扣减失败、或 tx.Commit 失败 ⇒ 整个事务回滚、
+	//     租户层实际**没扣**，可 credits counter 已永久加值 ⇒ 指标虚高。
+	if rec.tenant {
+		recordThreeTierCredits(tenantID, "tenant", credits)
+	}
+	if rec.org {
+		recordThreeTierCredits(tenantID, "org", credits)
+	}
+	if rec.user {
+		recordThreeTierCredits(tenantID, "user", credits)
 	}
 
 	slog.Info("three-tier deduction completed",
@@ -268,12 +427,106 @@ func (s *Service) DeductCreditsThreeTier(
 		"total_credits", credits,
 		"tenant_deducted", credits)
 
+	recordThreeTierDeduction(tenantID, "success")
 	return credits, nil
 }
 
 // ═════════════════════════════════════════════════════════════
 // 事务内的三级扣费（★ 租户 → 组织 → 用户 ★）
 // ═════════════════════════════════════════════════════════════
+
+// threeTierSwitchState 是三级扣减开关的**快照**（★ 由调用方读好后传入 ★）。
+type threeTierSwitchState struct {
+	// Enabled：全局开关（billing.three_tier_deduction_enabled）。
+	Enabled bool
+	// ObserveOnly：观测模式（billing.three_tier_observe_only）。
+	ObserveOnly bool
+	// Whitelist：租户白名单（★ 空 ⇒ 全部租户 ★）。
+	Whitelist []string
+}
+
+// threeTierFallbackReason 是「回落只扣租户层」的**原因**。
+//
+// ★ 兼作指标维度（maas_three_tier_degradation_total 的 reason 标签）★
+// ⇒ 运维能一眼看出「这次为什么没走三级扣减」。
+type threeTierFallbackReason string
+
+const (
+	// threeTierFallbackNone：走三级扣减（无回落）。
+	threeTierFallbackNone threeTierFallbackReason = ""
+	// threeTierFallbackSwitchOff：全局开关未启用。
+	threeTierFallbackSwitchOff threeTierFallbackReason = "switch_off"
+	// threeTierFallbackObserveOnly：观测模式（Phase 1）。
+	threeTierFallbackObserveOnly threeTierFallbackReason = "observe_only"
+	// threeTierFallbackNotWhitelisted：不在租户白名单（Phase 2 灰度）。
+	threeTierFallbackNotWhitelisted threeTierFallbackReason = "not_whitelisted"
+	// threeTierFallbackOrgBlacklisted：命中组织黑名单（紧急关闭）。
+	threeTierFallbackOrgBlacklisted threeTierFallbackReason = "org_blacklisted"
+)
+
+// threeTierRouteResult 是路由判定结果。
+type threeTierRouteResult struct {
+	// ThreeTier=true ⇒ 走三级扣减；false ⇒ 回落只扣租户层。
+	ThreeTier bool
+	// Reason：回落原因（ThreeTier=true 时为空）。
+	Reason threeTierFallbackReason
+}
+
+// decideThreeTierRoute 判定「三级扣减 vs 回落只扣租户层」。
+//
+// ★ 为什么抽成**纯函数**（2026-12-18 审计轮 P0-2）：
+//
+//	原判定逻辑埋在 `DeductCreditsThreeTier` 里、而它一进来就要 **DB** ⇒
+//	⇒ 开关的每个落点只能在需要 `TEST_DATABASE_URL` 的集成测试里被覆盖 ⇒
+//	⇒ **无库 CI 里这些分支零覆盖** ⇒ ★ P0-1（黑名单回落自死锁）就是这样
+//	溜过去的（★ 而那笔修复自称「go test ⇒ ok」★ 实际是 16 个用例全 SKIP ★）。
+//
+//	⇒ 本函数**不碰 DB、不读设置** ⇒ ⇒ 判定矩阵可以被**无库单测**完整覆盖 ★
+//	⇒ 判定与执行分离 ⇒ 改判定不会动事务边界。
+//
+// 判定顺序（与生产路径一致）：
+//  1. 全局开关未启用 ⇒ 回落（switch_off）
+//  2. 观测模式 ⇒ 回落（observe_only）
+//  3. 白名单非空且不含本租户 ⇒ 回落（not_whitelisted）
+//  4. 其余 ⇒ 走三级扣减
+//
+// ★ 组织黑名单**不在本函数内**（★ 它需要 orgID ⇒ 需要查库 ★）⇒
+//
+//	它的判定在事务外单独做（见 DeductCreditsThreeTier 的「组织黑名单闸」）。
+func decideThreeTierRoute(sw threeTierSwitchState, tenantID string) threeTierRouteResult {
+	if !sw.Enabled {
+		return threeTierRouteResult{Reason: threeTierFallbackSwitchOff}
+	}
+	if sw.ObserveOnly {
+		return threeTierRouteResult{Reason: threeTierFallbackObserveOnly}
+	}
+	if len(sw.Whitelist) > 0 {
+		found := false
+		for _, t := range sw.Whitelist {
+			if t == tenantID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return threeTierRouteResult{Reason: threeTierFallbackNotWhitelisted}
+		}
+	}
+	return threeTierRouteResult{ThreeTier: true}
+}
+
+// threeTierCreditsRecorder 汇总「本笔实际扣了哪几层」。
+//
+// ★ 存在的理由：credits 计量必须在**事务提交之后**才上报 ——
+//
+//	Prometheus counter 不可回退，若在事务内上报、而事务随后回滚
+//	（org/user 层失败、或 Commit 失败）⇒ 指标虚高而账上没扣
+//	（2026-12-18 审计轮 P2-2）。
+type threeTierCreditsRecorder struct {
+	tenant bool
+	org    bool
+	user   bool
+}
 
 // deductThreeTier 在【调用方给定的事务】里做三级钱包扣费。
 //
@@ -306,6 +559,7 @@ func (s *Service) deductThreeTier(
 	ownerUser, requestID string,
 	credits int64,
 	detail []byte,
+	rec *threeTierCreditsRecorder,
 ) (int64, error) {
 	// ═════════════════════════════════════════════════════════════
 	// 步骤1：扣减租户钱包（现有逻辑）
@@ -321,6 +575,9 @@ func (s *Service) deductThreeTier(
 		"subscription_consumed", debit.subscription,
 		"granted_consumed", debit.granted,
 		"purchased_consumed", debit.purchased)
+	if rec != nil {
+		rec.tenant = true
+	}
 
 	// ═════════════════════════════════════════════════════════════
 	// 步骤2：扣减组织钱包（新增）
@@ -349,6 +606,9 @@ func (s *Service) deductThreeTier(
 				"org_id", orgID,
 				"credits", credits,
 				"balance_after", orgBalance)
+			if rec != nil {
+				rec.org = true
+			}
 		}
 	} else {
 		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
@@ -377,6 +637,9 @@ func (s *Service) deductThreeTier(
 				"user_id", userID,
 				"credits", credits,
 				"balance_after", userBalance)
+			if rec != nil {
+				rec.user = true
+			}
 		} else {
 			// 真正的数据库错误（非钱包不存在）
 			return 0, fmt.Errorf("deduct user wallet (user_id=%d): %w", userID, err)

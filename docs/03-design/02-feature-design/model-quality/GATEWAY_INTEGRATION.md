@@ -6,30 +6,31 @@
 
 ## 启用方式
 
-### 环境变量配置
+### 配置项设置
 
-模型质量监控通过以下环境变量控制：
+模型质量监控通过 settings_kv 配置项控制（平台级）：
 
 ```bash
 # 1. 启用模型质量监控 (必须)
-export LLM_GATEWAY_MODEL_QUALITY_ENABLED=true
+psql -d llm_gateway -c "INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at) VALUES ('model_quality.enabled', 'true', 'bool', 'platform', 'model_quality', NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, scope = EXCLUDED.scope, category = EXCLUDED.category, updated_at = NOW();"
 
 # 2. 数据存储目录 (可选，默认 ./data)
-export LLM_GATEWAY_MODEL_QUALITY_DATA_DIR=/path/to/data
+psql -d llm_gateway -c "INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at) VALUES ('model_quality.data_dir', '/path/to/data', 'string', 'platform', 'model_quality', NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, scope = EXCLUDED.scope, category = EXCLUDED.category, updated_at = NOW();"
 
 # 3. 网关基础URL (可选，默认 http://localhost:8787)
-export LLM_GATEWAY_MODEL_QUALITY_BASE_URL=http://localhost:8787
+psql -d llm_gateway -c "INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at) VALUES ('model_quality.base_url', 'http://localhost:8787', 'string', 'platform', 'model_quality', NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, scope = EXCLUDED.scope, category = EXCLUDED.category, updated_at = NOW();"
 
 # 4. 系统API Key (从系统自动获取)
 # 自动使用 selfCheckAPIKey，无需单独配置
 ```
 
+> 配置项清单与优先级见 [ENVIRONMENT_SETUP.md](ENVIRONMENT_SETUP.md)（settings_kv > 默认值）。
+
 ### 完整启动示例
 
 ```bash
-# 设置环境变量
-export LLM_GATEWAY_MODEL_QUALITY_ENABLED=true
-export LLM_GATEWAY_MODEL_QUALITY_DATA_DIR=./data/model-quality
+# 设置配置项
+psql -d llm_gateway -f scripts/setup_model_quality_local.sql
 
 # 启动gateway (worker会自动启动)
 ./gateway
@@ -41,7 +42,7 @@ export LLM_GATEWAY_MODEL_QUALITY_DATA_DIR=./data/model-quality
 
 ```
 Gateway启动
-  └─> 检查 LLM_GATEWAY_MODEL_QUALITY_ENABLED
+  └─> 读取 settings_kv 配置项 model_quality.enabled
        └─> true: 启动 ModelQualityWorker
             ├─> 创建 GatewayModelInvoker (使用系统API key)
             ├─> 初始化存储 (./data/model-quality/)
@@ -215,14 +216,14 @@ grep "model_quality_worker" /path/to/gateway.log
 ### Q2: 如何临时禁用？
 
 ```bash
-# 重启gateway时不设置环境变量
-unset LLM_GATEWAY_MODEL_QUALITY_ENABLED
+# 在 settings_kv 中把 model_quality.enabled 置为 false 后重启 gateway
+psql -d llm_gateway -c "UPDATE settings_kv SET value = 'false' WHERE key = 'model_quality.enabled';"
 ./gateway
 ```
 
 ### Q3: 如何修改测试周期？
 
-目前硬编码为24小时，未来会支持配置。
+设置 settings_kv 配置项 `model_quality.interval_hours`（默认 24，范围 1–168）。
 
 ### Q4: 测试会影响生产流量吗？
 
@@ -243,7 +244,7 @@ unset LLM_GATEWAY_MODEL_QUALITY_ENABLED
 **症状**: 日志中看不到 "model_quality_worker started"
 
 **排查**:
-1. 检查环境变量: `echo $LLM_GATEWAY_MODEL_QUALITY_ENABLED`
+1. 检查配置项: `psql -d llm_gateway -c "SELECT value FROM settings_kv WHERE key = 'model_quality.enabled';"`
 2. 检查系统API key是否可用
 3. 查看错误日志
 
@@ -275,7 +276,7 @@ unset LLM_GATEWAY_MODEL_QUALITY_ENABLED
 
 ## 相关文档
 
-- 完整文档: `docs/model-quality/README.md`
-- 快速开始: `docs/model-quality/QUICKSTART.md`
-- 特色模型指南: `docs/model-quality/FEATURED_MODELS_GUIDE.md`
+- 完整文档: [README.md](README.md)
+- 快速开始: [QUICKSTART.md](QUICKSTART.md)
+- 特色模型指南: [FEATURED_MODELS_GUIDE.md](FEATURED_MODELS_GUIDE.md)
 - 命令行工具: `cmd/quality-monitor/`

@@ -620,7 +620,8 @@ if [[ -n "$VIA" ]]; then
             LLMGatewayPIErrorAnalysisModel LLMGatewayPIErrorAnalysisTimeoutSec \
             LLM_GATEWAY_ANALYSIS_BASE_URL LLM_GATEWAY_ANALYSIS_API_KEY \
             DD_GOACOS_ADDR DD_GOACOS_IP DD_GOACOS_SERVICE DD_GOACOS_NAMESPACE \
-            DD_GOACOS_GROUP DD_GOACOS_ENV DD_REMOTE_LOCK_PATH DD_TEST_GO_BIN PROBE_TIMEOUT_SECS; do
+            DD_GOACOS_GROUP DD_GOACOS_ENV DD_REMOTE_LOCK_PATH DD_TEST_GO_BIN PROBE_TIMEOUT_SECS \
+            DD_REPLICA_COUNT LLM_GATEWAY_REPLICA_COUNT; do
     if [[ -n "${!_v+x}" ]]; then _dd_fwd+=" ${_v}='${!_v}'"; fi
   done
   _dd_fwd+="$DD_STATS_REMOTE_ENV"
@@ -2726,12 +2727,21 @@ dd_start_secondary() {
     #     ⇒ 合计不变 ⇒ 不会因为加副本而多吃 PG 槽位。
     #   ★ 第三次起副节点时，运维应把两个副节点都改成 3（或用
     #     DD_REPLICA_COUNT 覆盖）⇒ 否则分摊基数仍按 2 算 ⇒ 总量会超出。
-    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "${DD_REPLICA_COUNT:-2}"
+    local _sec_replica_count=""
+    _sec_replica_count="$(dd_read_env_file_value "$_gw_env_file" LLM_GATEWAY_REPLICA_COUNT 2>/dev/null || true)"
+    _sec_replica_count="${_sec_replica_count:-${DD_REPLICA_COUNT:-2}}"
+    if [[ ! "$_sec_replica_count" =~ ^[1-9][0-9]*$ ]]; then
+      warn "主槽 env 的 LLM_GATEWAY_REPLICA_COUNT=${_sec_replica_count:-空} 非法 ⇒ 副节点回落 ${DD_REPLICA_COUNT:-2}"
+      _sec_replica_count="${DD_REPLICA_COUNT:-2}"
+    fi
+    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "$_sec_replica_count"
     # ★ 2026-12-17：主槽若**未**声明副本数 ⇒ 主槽池上限**不按副本分摊**
     #   （db/db.go:105 只在 replicas > 1 时分摊；且显式 LLM_GATEWAY_DB_MAX_CONNS
     #    视为「每副本上限」不再分摊）⇒ 双副本总预算 = 主槽**满额** + 副节点 N，
     #    与「按副本分摊」的意图不一致（211 实测：主槽未声明 ⇒ 不分摊）。
-    #   ★ 脚本**不改**主槽 env（那是运维事实源），只在此提醒。
+    #   ★ 2026-12-18：主槽侧已接线（GATEWAY-ENV-WRITE + GW_ENV 写
+    #     LLM_GATEWAY_REPLICA_COUNT，跨部署保留；211 入口默认 DD_REPLICA_COUNT=2）
+    #     ⇒ 本提醒只兜底「主槽 env 确实未声明」的存量/他机形态。
     if ! grep -qE "^[[:space:]]*(export[[:space:]]+)?LLM_GATEWAY_REPLICA_COUNT=" "$_gw_env_file" 2>/dev/null; then
       warn "主槽 env（${_gw_env_file}）未声明 LLM_GATEWAY_REPLICA_COUNT ⇒ 主槽连接池不按副本分摊（吃满单副本上限）⇒ 双副本总预算 ≈ 主槽满额 + 副节点 ${DD_SECONDARY_DB_MAX_CONNS:-10}；建议在主槽 env 设 LLM_GATEWAY_REPLICA_COUNT=${DD_REPLICA_COUNT:-2}（并保持不设 LLM_GATEWAY_DB_MAX_CONNS，让它真的分摊）"
     fi
@@ -3186,7 +3196,17 @@ if [[ ! -f "$DD_REPO_ROOT/Dockerfile" ]]; then
   die "未找到 Dockerfile：$DD_REPO_ROOT/Dockerfile（请用 --via 同步仓库或手动放置）"
 fi
 dd_ensure_base_images
-log "构建网关镜像 ${DD_GW_IMAGE} (builder=${DD_GO_BASE_IMAGE} runtime=${DD_RUNTIME_BASE_IMAGE}) ..."
+# ── 2026-12-18 P0-2：镜像构建必须带 storage build tags ───────────────────
+#   根 Dockerfile 的 ARG BUILD_TAGS 默认 storage_s3,storage_oss（与
+#   deploy-seamless.sh / deploy-test-gate.sh 同款）；本引擎把
+#   LLM_GATEWAY_BUILD_TAGS 透传成 --build-arg。不带 tag 的镜像里 S3/OSS 是
+#   stub ⇒ 显式 LLM_GATEWAY_STORAGE_TYPE=s3|minio 时网关 fail-fast 起不来。
+#   空串是显式逃生舱（不带 -tags）；字符集守卫拒绝非法值进入 docker build。
+DD_BUILD_TAGS="${LLM_GATEWAY_BUILD_TAGS-storage_s3,storage_oss}"
+if [[ -n "$DD_BUILD_TAGS" && ! "$DD_BUILD_TAGS" =~ ^[A-Za-z0-9_,-]+$ ]]; then
+  die "LLM_GATEWAY_BUILD_TAGS 含非法字符（只允许字母数字/下划线/逗号/连字符）: ${DD_BUILD_TAGS}"
+fi
+log "构建网关镜像 ${DD_GW_IMAGE} (builder=${DD_GO_BASE_IMAGE} runtime=${DD_RUNTIME_BASE_IMAGE} tags=${DD_BUILD_TAGS:-<none>}) ..."
 build_gateway_image() {
   local net_flag="${1:-}"
   (
@@ -3196,6 +3216,7 @@ build_gateway_image() {
       --build-arg "BASE_REGISTRY=${DD_BASE_REGISTRY}" \
       --build-arg "GO_BASE_IMAGE=${DD_GO_BASE_IMAGE}" \
       --build-arg "RUNTIME_BASE_IMAGE=${DD_RUNTIME_BASE_IMAGE}" \
+      --build-arg "BUILD_TAGS=${DD_BUILD_TAGS}" \
       -t "$DD_GW_IMAGE" -f Dockerfile .
   )
 }
@@ -3653,12 +3674,85 @@ dd_identity_env() {
   fi
 }
 # ── IDENTITY-ENV-BLOCK:END ──
+# ── ATTACHMENT-STORAGE-ENV-BLOCK:BEGIN ──
+# 2026-12-18 P0-2 收口：附件共享存储（S3/MinIO/OSS）配置跨部署保留。
+#
+# 为什么单列一个块：gateway.env 每次部署都被整文件重写；只把
+# LLM_GATEWAY_STORAGE_TYPE / S3_* 写进 gateway.env 而不在这里读回，
+# 下一次部署即被抹掉 ⇒ 网关静默退回 local（多副本下附件不跨副本可见）。
+# 取值优先级同 ASM：部署机环境变量 > gateway.env 上次落下的值 > 不设（local）。
+# 只做读取与校验；凭据值不打印。
+# 校验（fail-fast，部署期就拦住）：
+#   - 类型只接受 local|filesystem|fs|oss|s3|minio（大小写归一为小写）
+#   - s3/minio 必须有 S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY / S3_BUCKET
+#     （minio 另需 S3_ENDPOINT；region 走网关默认 us-east-1、prefix 默认 attachments/）
+#   - oss 必须有 OSS_ENDPOINT / OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET / OSS_BUCKET
+# ★ 为什么部署期校验而不是交给网关：网关对「未知 type」是 warn+回落 local，
+#   拼写错误会静默退回节点私有存储 ⇒ 多副本不可见；缺键网关会 fail-fast。
+dd_attachment_storage_env() {
+  local env_file="${1:-$ENV_FILE}"
+  local _k _raw _val
+  local _as_keys=(
+    LLM_GATEWAY_STORAGE_TYPE
+    LLM_GATEWAY_S3_ENDPOINT
+    LLM_GATEWAY_S3_REGION
+    LLM_GATEWAY_S3_ACCESS_KEY_ID
+    LLM_GATEWAY_S3_SECRET_ACCESS_KEY
+    LLM_GATEWAY_S3_BUCKET
+    LLM_GATEWAY_S3_PREFIX
+    LLM_GATEWAY_S3_FORCE_PATH_STYLE
+    LLM_GATEWAY_OSS_ENDPOINT
+    LLM_GATEWAY_OSS_ACCESS_KEY_ID
+    LLM_GATEWAY_OSS_ACCESS_KEY_SECRET
+    LLM_GATEWAY_OSS_BUCKET
+    LLM_GATEWAY_OSS_PREFIX
+  )
+  for _k in "${_as_keys[@]}"; do
+    _val="${!_k:-}"
+    if [[ -z "$_val" && -f "$env_file" ]]; then
+      _raw="$(sed -nE "s/^(export )?${_k}=(.*)\$/\2/p" "$env_file" | tail -1)"
+      if [[ -n "$_raw" ]]; then
+        _val="$(_dd_unq "$_raw")"
+      fi
+    fi
+    _val="${_val%\'}"; _val="${_val#\'}"
+    _val="${_val%\"}"; _val="${_val#\"}"
+    printf -v "$_k" '%s' "$_val"
+  done
+  LLM_GATEWAY_STORAGE_TYPE="$(printf '%s' "${LLM_GATEWAY_STORAGE_TYPE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  local _req
+  case "${LLM_GATEWAY_STORAGE_TYPE:-}" in
+    ""|local|filesystem|fs) ;;
+    s3|minio)
+      for _req in LLM_GATEWAY_S3_ACCESS_KEY_ID LLM_GATEWAY_S3_SECRET_ACCESS_KEY LLM_GATEWAY_S3_BUCKET; do
+        if [[ -z "${!_req:-}" ]]; then
+          die "附件存储 LLM_GATEWAY_STORAGE_TYPE=${LLM_GATEWAY_STORAGE_TYPE} 缺少 ${_req}（写入 gateway.env 后重试）"
+        fi
+      done
+      if [[ "$LLM_GATEWAY_STORAGE_TYPE" == "minio" && -z "${LLM_GATEWAY_S3_ENDPOINT:-}" ]]; then
+        die "附件存储 LLM_GATEWAY_STORAGE_TYPE=minio 缺少 LLM_GATEWAY_S3_ENDPOINT"
+      fi
+      ;;
+    oss)
+      for _req in LLM_GATEWAY_OSS_ENDPOINT LLM_GATEWAY_OSS_ACCESS_KEY_ID LLM_GATEWAY_OSS_ACCESS_KEY_SECRET LLM_GATEWAY_OSS_BUCKET; do
+        if [[ -z "${!_req:-}" ]]; then
+          die "附件存储 LLM_GATEWAY_STORAGE_TYPE=oss 缺少 ${_req}"
+        fi
+      done
+      ;;
+    *)
+      die "附件存储 LLM_GATEWAY_STORAGE_TYPE=${LLM_GATEWAY_STORAGE_TYPE} 不支持（允许 local/filesystem/fs/s3/minio/oss）"
+      ;;
+  esac
+}
+# ── ATTACHMENT-STORAGE-ENV-BLOCK:END ──
 dd_asm_event_env "$ENV_FILE"
 dd_auto_generator_env "$ENV_FILE"
 dd_autollm_env "$ENV_FILE"
 # PI 智能体开关沿用（2026-11-18）：同 AUTOLLM 优先级——部署机 > env 文件上次值。
 dd_pi_agent_env "$ENV_FILE"
 dd_identity_env "$ENV_FILE"
+dd_attachment_storage_env "$ENV_FILE"
 # ── MAINTAIN-ENV-BLOCK:BEGIN ──
 # 2026-11-23（211 配置优化遗留 L1）：把「运维服务（maintain）」接进网关。
 #
@@ -3741,11 +3835,48 @@ DD_UPDATE_CHECK_INTERVAL="${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}"
 # ── AUTOUPDATE-ENV-BLOCK:END ──
 
 
+# ── 主槽副本数声明（2026-12-18 P1-3 收口）────────────────────────────
+# 连接池按副本分摊读 LLM_GATEWAY_REPLICA_COUNT（db/pool_config.go）。
+# 此前只有副节点 env 派生写这个键、主槽 gateway.env 整文件重写时把它丢了
+# ⇒ 主槽永远不分摊（211 实测）。这里把它接进主槽事实源与容器 env：
+#   优先级：部署机显式 LLM_GATEWAY_REPLICA_COUNT > gateway.env 既有值
+#           （运维手改可跨部署保留） > 部署机 DD_REPLICA_COUNT > 不设（不分摊）。
+# 格式体检：只接受正整数；非法值忽略并回到「不分摊」（与网关侧回落一致）。
+MAIN_REPLICA_COUNT="${LLM_GATEWAY_REPLICA_COUNT:-}"
+if [[ -z "$MAIN_REPLICA_COUNT" && -f "$ENV_FILE" ]]; then
+  MAIN_REPLICA_COUNT="$(sed -nE 's/^(export )?LLM_GATEWAY_REPLICA_COUNT=(.*)$/\2/p' "$ENV_FILE" | tail -1)"
+  MAIN_REPLICA_COUNT="$(_dd_unq "$MAIN_REPLICA_COUNT")"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT%\'}"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT#\'}"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT%\"}"
+  MAIN_REPLICA_COUNT="${MAIN_REPLICA_COUNT#\"}"
+fi
+if [[ -z "$MAIN_REPLICA_COUNT" ]]; then
+  MAIN_REPLICA_COUNT="${DD_REPLICA_COUNT:-}"
+fi
+if [[ -n "$MAIN_REPLICA_COUNT" && ! "$MAIN_REPLICA_COUNT" =~ ^[1-9][0-9]*$ ]]; then
+  log "LLM_GATEWAY_REPLICA_COUNT 含非法字符（须正整数），忽略并用默认（不分摊）: ${MAIN_REPLICA_COUNT}"
+  MAIN_REPLICA_COUNT=""
+fi
+
 # ── GATEWAY-ENV-WRITE:BEGIN ──
 {
   printf '# llm-gateway-go @ %s（由 deploy-seamless-docker.sh 生成，勿提交）\n' "${DD_HOST:-目标机}"
   printf '# shell 可 source；容器用 -e 注入，不走 docker 的 env 文件参数\n'
   printf 'export LLM_GATEWAY_STORAGE_MODE=full\n'
+  # P0-2 附件共享存储：跨部署保留（仅写非空值；未设 = 网关默认 local）。
+  if [[ -n "${LLM_GATEWAY_STORAGE_TYPE:-}" ]]; then
+    printf 'export LLM_GATEWAY_STORAGE_TYPE=%q\n' "$LLM_GATEWAY_STORAGE_TYPE"
+  fi
+  for _as_wk in LLM_GATEWAY_S3_ENDPOINT LLM_GATEWAY_S3_REGION \
+                LLM_GATEWAY_S3_ACCESS_KEY_ID LLM_GATEWAY_S3_SECRET_ACCESS_KEY \
+                LLM_GATEWAY_S3_BUCKET LLM_GATEWAY_S3_PREFIX LLM_GATEWAY_S3_FORCE_PATH_STYLE \
+                LLM_GATEWAY_OSS_ENDPOINT LLM_GATEWAY_OSS_ACCESS_KEY_ID \
+                LLM_GATEWAY_OSS_ACCESS_KEY_SECRET LLM_GATEWAY_OSS_BUCKET LLM_GATEWAY_OSS_PREFIX; do
+    if [[ -n "${!_as_wk:-}" ]]; then
+      printf 'export %s=%q\n' "$_as_wk" "${!_as_wk}"
+    fi
+  done
   printf 'export LLM_GATEWAY_DATABASE_URL=%q\n' "$DB_URL"
   # 网关 config.Redis 解析三段独立变量：ADDR/DB/PASSWORD
   printf 'export LLM_GATEWAY_REDIS_ADDR=%q\n' "$REDIS_ADDR"
@@ -3855,6 +3986,9 @@ DD_UPDATE_CHECK_INTERVAL="${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}"
   if [[ -n "${LLM_GATEWAY_SITE_DOMAIN:-}" ]]; then
     printf 'export LLM_GATEWAY_SITE_DOMAIN=%q\n' "$LLM_GATEWAY_SITE_DOMAIN"
   fi
+  if [[ -n "${MAIN_REPLICA_COUNT:-}" ]]; then
+    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "$MAIN_REPLICA_COUNT"
+  fi
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 # ── GATEWAY-ENV-WRITE:END ──
@@ -3905,6 +4039,30 @@ GW_ENV=(
   -e "CURSOR_HMAC_SECRET=${GW_CURSOR_HMAC}"
   ${DD_STATS_CONTAINER_ENV[@]+"${DD_STATS_CONTAINER_ENV[@]}"}
 )
+# ★ 2026-12-18 P1-3 收口：主槽容器也拿到 LLM_GATEWAY_REPLICA_COUNT（此前只有
+# 副节点 env 有 ⇒ 主槽连接池不分摊）。db.Open 按该值把池上限除以副本数。
+if [[ -n "${MAIN_REPLICA_COUNT:-}" ]]; then
+  GW_ENV+=( -e "LLM_GATEWAY_REPLICA_COUNT=${MAIN_REPLICA_COUNT}" )
+  log "连接池分摊 LLM_GATEWAY_REPLICA_COUNT=${MAIN_REPLICA_COUNT}（每副本池上限 = 实例自适应上限 / ${MAIN_REPLICA_COUNT}）"
+fi
+# ── ATTACHMENT-STORAGE-ENV-INJECT:BEGIN ──
+# P0-2 附件共享存储：主槽容器注入；副节点 env 从 gateway.env 全量照抄同键。
+if [[ -n "${LLM_GATEWAY_STORAGE_TYPE:-}" ]]; then
+  GW_ENV+=( -e "LLM_GATEWAY_STORAGE_TYPE=${LLM_GATEWAY_STORAGE_TYPE}" )
+  for _as_ik in LLM_GATEWAY_S3_ENDPOINT LLM_GATEWAY_S3_REGION \
+                LLM_GATEWAY_S3_ACCESS_KEY_ID LLM_GATEWAY_S3_SECRET_ACCESS_KEY \
+                LLM_GATEWAY_S3_BUCKET LLM_GATEWAY_S3_PREFIX LLM_GATEWAY_S3_FORCE_PATH_STYLE \
+                LLM_GATEWAY_OSS_ENDPOINT LLM_GATEWAY_OSS_ACCESS_KEY_ID \
+                LLM_GATEWAY_OSS_ACCESS_KEY_SECRET LLM_GATEWAY_OSS_BUCKET LLM_GATEWAY_OSS_PREFIX; do
+    if [[ -n "${!_as_ik:-}" ]]; then
+      GW_ENV+=( -e "${_as_ik}=${!_as_ik}" )
+    fi
+  done
+  log "附件存储后端已配置 LLM_GATEWAY_STORAGE_TYPE=${LLM_GATEWAY_STORAGE_TYPE} bucket=${LLM_GATEWAY_S3_BUCKET:-${LLM_GATEWAY_OSS_BUCKET:-}} endpoint=${LLM_GATEWAY_S3_ENDPOINT:-${LLM_GATEWAY_OSS_ENDPOINT:-}}（凭据已配，值不打印）"
+else
+  log "附件存储后端未配置 → 默认 local（多副本下附件不跨副本可见；P0-2 切共享存储需在 gateway.env 配 LLM_GATEWAY_STORAGE_TYPE）"
+fi
+# ── ATTACHMENT-STORAGE-ENV-INJECT:END ──
 if [[ -n "$CRED_ENC_KEY" ]]; then
   GW_ENV+=( -e "LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY=${CRED_ENC_KEY}" )
 fi

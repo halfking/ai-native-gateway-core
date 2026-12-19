@@ -96,10 +96,16 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
+	// 30s 结果缓存 + singleflight：同参数重复请求/并发请求只扫一次 usage_facts。
+	// 键含显式查询参数与身份作用域（缺省时间窗以 "default" 归一，30s 内的
+	// 「最近 7 天」复用同一结果）。
+	cacheKey := "usage-stats|" + scope + "|" + tenantID + "|" + orgIDStr + "|" + userIDStr + "|" +
+		strings.TrimSpace(q.Get("start")) + "|" + strings.TrimSpace(q.Get("end")) + "|" + requestAuthScopeKey(r)
+	stats, err := computeCached(r.Context(), h.responseReadCache(), cacheKey, 30*time.Second, func(base context.Context) (UsageStats, error) {
+		ctx, cancel := context.WithTimeout(base, 10*time.Second)
+		defer cancel()
 
-	query := `
+		query := `
 		SELECT
 			COUNT(DISTINCT NULLIF(f.raw_model_name, ''))::bigint AS model_count,
 			COUNT(*)::bigint AS total_requests,
@@ -112,28 +118,33 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 		FROM usage_facts f` + join + `
 		WHERE ` + where
 
-	var stats UsageStats
-	var modelCount, consumedCredits, successRequests int64
-	if err := h.policyDB().QueryRow(ctx, query, args...).Scan(
-		&modelCount,
-		&stats.TotalRequests,
-		&stats.TotalTokens,
-		&stats.InputTokens,
-		&stats.OutputTokens,
-		&stats.CacheTokens,
-		&consumedCredits,
-		&successRequests,
-	); err != nil {
+		var out UsageStats
+		var modelCount, consumedCredits, successRequests int64
+		if err := h.policyDB().QueryRow(ctx, query, args...).Scan(
+			&modelCount,
+			&out.TotalRequests,
+			&out.TotalTokens,
+			&out.InputTokens,
+			&out.OutputTokens,
+			&out.CacheTokens,
+			&consumedCredits,
+			&successRequests,
+		); err != nil {
+			return UsageStats{}, err
+		}
+		out.ModelCount = int(modelCount)
+		out.ConsumedCredits = float64(consumedCredits)
+		if out.TotalRequests > 0 {
+			out.SuccessRate = float64(successRequests) / float64(out.TotalRequests) * 100
+		}
+		if out.InputTokens > 0 {
+			out.CacheRate = float64(out.CacheTokens) / float64(out.InputTokens) * 100
+		}
+		return out, nil
+	})
+	if err != nil {
 		writeInternalErr(w, "query usage stats failed", err)
 		return
-	}
-	stats.ModelCount = int(modelCount)
-	stats.ConsumedCredits = float64(consumedCredits)
-	if stats.TotalRequests > 0 {
-		stats.SuccessRate = float64(successRequests) / float64(stats.TotalRequests) * 100
-	}
-	if stats.InputTokens > 0 {
-		stats.CacheRate = float64(stats.CacheTokens) / float64(stats.InputTokens) * 100
 	}
 
 	respPkg.WriteJSON(w, http.StatusOK, stats)

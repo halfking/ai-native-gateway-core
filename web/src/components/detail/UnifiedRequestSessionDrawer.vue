@@ -178,6 +178,14 @@ function mapDrawerTabToFullscreen(t: Tab): string {
   return t
 }
 
+// 子面板的「查看流程 / 查看路由与重试」在抽屉里切换对应 tab（抽屉无 waterfall tab）。
+function onDetailGoto(section: 'chat' | 'waterfall' | 'attempts' | 'flow') {
+  if (section === 'flow') tab.value = 'flow'
+  else if (section === 'attempts' || section === 'waterfall') tab.value = 'routing'
+  else if (section === 'chat') tab.value = 'chat'
+  void loadActiveTabBodies()
+}
+
 const openFullscreenTitle = computed(() =>
   activeRequestId.value ? t('requestDetail.drawer.openInNewTab', { id: activeRequestId.value }) : '',
 )
@@ -288,13 +296,14 @@ const openFullscreenTitle = computed(() =>
               :request-body="requestBody"
               :response-body="responseBody"
               :session-snap="sessionSnap"
+              @goto="onDetailGoto"
             />
             <ConversationMessagesPanel
               v-else-if="tab === 'chat'"
               :body="requestBody"
               :response-body="responseBody"
             />
-            <FlowTimingPanel v-else-if="tab === 'flow'" :request-id="activeRequestId" />
+            <FlowTimingPanel v-else-if="tab === 'flow'" :request-id="activeRequestId" :log="log" @goto="onDetailGoto" />
             <CompressionRedactionPanel
               v-else-if="tab === 'compress'"
               :session-id="sessionId"

@@ -118,7 +118,7 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `installer/` | 独立跨平台安装器 / 升级器模块 |
 | `scripts/`、`deploy/` | 构建、部署、镜像与校验工具 |
 
-规模快照（2026-12-03 代码扫描 @d1b425423f）：`cmd/` 下共 **7,814 Go files · 4,676 test files · 1,394 migration SQLs · 83 domain packages · 69 binaries**（文件数不含 `vendor/` 与 `installer/`；迁移 SQL 为 `sql/migrations/` 全量；二进制按 `go list` 的 `cmd/` 包计，其中 67 个带 `main.go`；上一版快照 `@495a1c758` 的 ~6,468 / 3,870 / 1,236 在同一判据下复算不出，故整体替换而非局部修补）。
+规模快照（2026-12-19 代码扫描 @2e6dbb126f）：`cmd/` 下共 **8,146 Go files · 4,851 test files · 1,400 migration SQLs · 83 domain packages · 73 binaries**（文件数不含 `vendor/` 与 `installer/`；迁移 SQL 为 `sql/migrations/` 全量；二进制按 `go list` 的 `cmd/` 包计，其中 71 个带 `main.go`；上一版快照 `@f8e5499f4` 的 7,879 / 4,700 / 1,398 / 83 / 71 在同一判据下复算一致，故整体替换而非局部修补——先定判据再比数字）。
 
 **延伸阅读**
 
@@ -374,7 +374,7 @@ GOOS=windows GOARCH=arm64  go build -o dist/llm-gw-installer-windows-arm64.exe .
 | 5. 目录结构 | full | full（db/data 与 redis/data 目录仍创建但不使用） |
 | 6. `compose.yml` | 3 服务 | **剥离 `kx-citus` + `kx-redis`**；gateway 移除 `depends_on` 与 PG/Redis env |
 | 7. 启动容器 | 3 容器 | **仅 `kx-llm-gateway-go`** |
-| 8. 数据库初始化 | 等待 PG ready + `InitSchema`（440 startup 迁移） | **跳过**（SQLite 自动建表） |
+| 8. 数据库初始化 | 等待 PG ready + `InitSchema`（441 startup 迁移） | **跳过**（SQLite 自动建表） |
 | 9. 健康检查 | 5 项全检 | 仅容器 + `/healthz`；PG/Redis/Schema 在报告中强制显示 ✅ |
 
 **新增 install flags**

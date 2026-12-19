@@ -42,7 +42,7 @@
 工作目录: ~/workspace/ai-native-tools/llm-gateway/llm-gateway-go
 
 # Go环境要求
-Go版本: 1.27.2+
+Go版本: 1.27.4+
 包管理: go mod
 
 # 前端环境要求
@@ -76,7 +76,7 @@ Node版本: 16+
 
 端点列表:
   - GET  /api/logs                  # 请求日志查询
-  - GET  /api/stats                 # 统计信息
+  - GET  /api/admin/stats           # 统计信息
   - GET  /api/credentials           # 凭证管理
   
 认证方式:
@@ -95,7 +95,7 @@ llm-gateway-go/
 ├── web/                      # 管理台前端（Vue/Vite）
 ├── web-mobile/               # 移动端前端
 ├── internal/                 # 内部基础能力（auth / centeragent / …）
-├── domains/                  # 领域模型（DDD 架构，69 个域包）
+├── domains/                  # 领域模型（DDD 架构，83 个域包）
 ├── domain/                   # 领域基础类型
 ├── middleware/               # HTTP 中间件（主链装配见 cmd/gateway/main.go）
 ├── mcp/                      # MCP 网关（scope / 指标 / 控制面）
@@ -178,7 +178,7 @@ go test ./...
 go build -o llm-gateway-go cmd/gateway/main.go
 
 # 数据库迁移（由 installer 按 sql/migrations/startup/ 顺序执行）
-#   见 docs/DEPLOYMENT-SECURITY-CHECKLIST.md 与 installer/ 文档
+#   见 docs/archive/process/process/2026-07/DEPLOYMENT-SECURITY-CHECKLIST.md 与 installer/ 文档
 ```
 
 ### 前端开发
@@ -197,7 +197,7 @@ npm run dev
 npm run build
 
 # 添加国际化文本（需要同时更新8种语言）
-# 文件位置: src/locales/{en,zh-CN,ja,ko,es,fr,de,ru}.ts
+# 文件位置: src/locales/{en-US,zh-CN,zh-TW,ja-JP,es-ES,fr-FR,de-DE,ar-SA}/*.ts
 ```
 
 ### 服务器部署
@@ -356,10 +356,8 @@ tcpdump -i any port 5432 -w db.pcap
 
 ### 会话开始时必做
 
-1. ✅ 读取本文件 (PROJECT_CONFIG.md)
-2. ✅ 读取 DEVELOPMENT_STANDARDS.md
-3. ✅ 读取 SESSION_RESUME.md 了解当前状态
-4. ✅ 确认任务目标和验收标准
+1. ✅ 读取本文件 (docs/project-config.md)
+2. ✅ 确认任务目标和验收标准
 
 ### 实施变更时必做
 
@@ -377,10 +375,9 @@ tcpdump -i any port 5432 -w db.pcap
 
 ### 上下文压缩后
 
-1. ✅ 立即读取 SESSION_RESUME.md
-2. ✅ 检查 docs/ 目录下的最新报告
-3. ✅ 确认当前Git状态
-4. ✅ 继续未完成的工作
+1. ✅ 检查 docs/ 目录下的最新报告
+2. ✅ 确认当前Git状态
+3. ✅ 继续未完成的工作
 
 ## 更新日志
 

@@ -3,11 +3,35 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
+
+var errTenantStatsBackfillRunning = errors.New("request metrics backfill is running")
+var errTenantStatsPayload = errors.New("tenant request metrics response failed")
+
+// tenantStatsQuerier 是租户统计 V2 读路径的窄注入面（h.db 是具体
+// *pgxpool.Pool，单测注不进 pgxmock）。
+type tenantStatsQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (h *Handler) tenantStatsQueryDB() tenantStatsQuerier {
+	if h.tenantStatsDB != nil {
+		return h.tenantStatsDB
+	}
+	if h.db == nil {
+		return nil
+	}
+	return h.db
+}
 
 type tenantStatsV2 struct {
 	accountProjectionMeta
@@ -45,14 +69,15 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	if h.db == nil {
+	db := h.tenantStatsQueryDB()
+	if db == nil {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
 	defer cancel()
 	var exists bool
-	if err := h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.tenants WHERE code=$1)`, code).Scan(&exists); err != nil {
+	if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.tenants WHERE code=$1)`, code).Scan(&exists); err != nil {
 		writeTenantStatsError(w, ctx, code, "tenant existence check", err)
 		return
 	}
@@ -60,18 +85,43 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
-	result, err := metrics.ReadProjectedTenantActivity(ctx, h.db, query.MetricsFilter, query.Timezone)
+	// 30s 结果缓存 + singleflight：同 (租户, 查询参数, 身份) 只读一次投影。
+	// 缺省时间窗与显式 days=7 等价，统一归一成 days=7 以共用缓存键。
+	norm := url.Values{}
+	for k, vs := range r.URL.Query() {
+		norm[k] = append([]string(nil), vs...)
+	}
+	norm.Del("tenant_id")
+	if !norm.Has("days") && !norm.Has("start") && !norm.Has("end") && !norm.Has("day") {
+		norm.Set("days", "7")
+	}
+	cacheKey := "tenant-stats-v2|" + code + "|" + norm.Encode() + "|" + query.Timezone + "|" + requestAuthScopeKey(r)
+	payload, err := computeCached(r.Context(), h.responseReadCache(), cacheKey, 30*time.Second, func(base context.Context) (tenantStatsV2, error) {
+		cctx, ccancel := context.WithTimeout(base, usageAggregateTimeout)
+		defer ccancel()
+		result, err := metrics.ReadProjectedTenantActivity(cctx, db, query.MetricsFilter, query.Timezone)
+		if err != nil {
+			return tenantStatsV2{}, err
+		}
+		if !result.Ready {
+			return tenantStatsV2{}, errTenantStatsBackfillRunning
+		}
+		payload, perr := projectedTenantStatsPayload(result, query)
+		if perr != nil {
+			return tenantStatsV2{}, fmt.Errorf("%w: %v", errTenantStatsPayload, perr)
+		}
+		return payload, nil
+	})
 	if err != nil {
+		if errors.Is(err, errTenantStatsBackfillRunning) {
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is running", nil)
+			return
+		}
+		if errors.Is(err, errTenantStatsPayload) {
+			writeInternalErr(w, "tenant request metrics response failed", err)
+			return
+		}
 		writeAccountUsageErrorV2(w, err)
-		return
-	}
-	if !result.Ready {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is running", nil)
-		return
-	}
-	payload, err := projectedTenantStatsPayload(result, query)
-	if err != nil {
-		writeInternalErr(w, "tenant request metrics response failed", err)
 		return
 	}
 	respPkg.WriteJSON(w, http.StatusOK, payload)
