@@ -1,0 +1,230 @@
+package streaming
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
+	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
+)
+
+const sw2Secret = "SECRET_ID_622202199001018888"
+
+func sw2Kernel(mode seckernel.Mode, tenants []string, points []seckernel.EnforcementPoint, bank bool, obs seckernel.DiffObserver) *seckernel.Kernel {
+	cfg := seckernel.DefaultConfig()
+	cfg.Enabled = mode != seckernel.ModeOff
+	cfg.Mode = mode
+	cfg.Tenants = map[string]bool{}
+	for _, t := range tenants {
+		cfg.Tenants[t] = true
+	}
+	cfg.EnabledPoints = map[seckernel.EnforcementPoint]bool{}
+	for _, p := range points {
+		cfg.EnabledPoints[p] = true
+	}
+	cfg.BankProfileEnabled = bank
+	var opts []seckernel.Option
+	if obs != nil {
+		opts = append(opts, seckernel.WithDiffObserver(obs))
+	}
+	return seckernel.New(cfg, opts...)
+}
+
+func sw2BlockPlugin(k *seckernel.Kernel, p seckernel.EnforcementPoint) {
+	_ = k.RegisterBuiltin(p, seckernel.PluginRef{
+		PluginID: "test.block." + string(p), Version: "1", SecurityClass: true,
+		DataAccess: seckernel.DataAccessMetadataOnly, TrustDomain: seckernel.TrustDomainInProcess,
+	}, func(context.Context, *seckernel.RequestSnapshot, seckernel.EvalRequest) (seckernel.Verdict, error) {
+		return seckernel.Verdict{Point: p, Action: seckernel.ActionBlock, Reason: "test_block"}, nil
+	})
+}
+
+// sw2LegacyMW mimics input redaction: replaces the secret and echoes the body.
+func sw2LegacyMW(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		out := strings.ReplaceAll(string(b), sw2Secret, "{SENSITIVE:id:1}")
+		w.Header().Set("X-Legacy", "1")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(out))
+	})
+}
+
+func sw2Run(h http.Handler) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("id="+sw2Secret))
+	req.Header.Set("X-Request-Id", "req-sw2")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestSW2InputNilAndOffMatchLegacy(t *testing.T) {
+	want := sw2Run(sw2LegacyMW(nil))
+	off := sw2Kernel(seckernel.ModeOff, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, nil)
+	for name, k := range map[string]*seckernel.Kernel{"nil": nil, "off": off} {
+		got := sw2Run(kernelSanitizeInput(k, sw2LegacyMW, nil)(nil))
+		if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("X-Legacy") != "1" {
+			t.Fatalf("%s kernel changed legacy response: %d %q", name, got.Code, got.Body.String())
+		}
+	}
+	h := &ChatHandler{}
+	if h.kernelResponseInterceptor() != nil {
+		t.Fatal("nil interceptor must stay nil")
+	}
+}
+
+func TestSW2InputShadowKeepsResponseAndNoPlaintext(t *testing.T) {
+	var mu sync.Mutex
+	var events []seckernel.ShadowDiffEvent
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, func(ev seckernel.ShadowDiffEvent) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+	})
+	sw2BlockPlugin(k, seckernel.P3InputSanitize)
+	want := sw2Run(sw2LegacyMW(nil))
+	got := sw2Run(kernelSanitizeInput(k, sw2LegacyMW, nil)(nil))
+	if got.Code != want.Code || got.Body.String() != want.Body.String() {
+		t.Fatalf("shadow changed response: %d %q vs %d %q", got.Code, got.Body.String(), want.Code, want.Body.String())
+	}
+	if k.Metrics().ShadowEvaluations != 1 {
+		t.Fatalf("expected 1 shadow evaluation, got %+v", k.Metrics())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 1 || events[0].KernelAction != seckernel.ActionBlock || events[0].LegacyAction != seckernel.ActionModify {
+		t.Fatalf("unexpected diff events: %+v", events)
+	}
+	for _, ev := range events {
+		blob := ev.RequestID + ev.TenantID + ev.KernelErrCode + ev.PolicyVersion + strings.Join(ev.RuleIDs, ",") + string(ev.LegacyAction) + string(ev.KernelAction)
+		if strings.Contains(blob, sw2Secret) || strings.Contains(blob, "622202") {
+			t.Fatalf("diff event leaked plaintext: %+v", ev)
+		}
+	}
+}
+
+func TestSW2InputActiveTenantAndBankFailClosed(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeActive, []string{"tenant-canary"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, true, nil)
+	tenant := "tenant-canary"
+	mw := kernelSanitizeInput(k, sw2LegacyMW, func(*http.Request) string { return tenant })
+	got := sw2Run(mw(nil))
+	if got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "security_policy_blocked") {
+		t.Fatalf("bank active should block canary tenant, got %d %q", got.Code, got.Body.String())
+	}
+	if strings.Contains(got.Body.String(), sw2Secret) {
+		t.Fatal("block body leaked plaintext")
+	}
+	tenant = "tenant-other"
+	got = sw2Run(mw(nil))
+	if got.Code != http.StatusOK || got.Header().Get("X-Legacy") != "1" {
+		t.Fatalf("non-canary tenant must stay on legacy path, got %d", got.Code)
+	}
+	k2 := sw2Kernel(seckernel.ModeActive, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, true, nil)
+	got = sw2Run(kernelSanitizeInput(k2, sw2LegacyMW, nil)(nil))
+	if got.Code != http.StatusOK {
+		t.Fatalf("disabled point must stay on legacy path, got %d", got.Code)
+	}
+}
+
+type sw2Chain struct {
+	block bool
+	rule  string
+}
+
+func (c *sw2Chain) InterceptNonStream(context.Context, *response.InterceptRequest) (*response.InterceptResult, error) {
+	res := &response.InterceptResult{ShouldBlock: c.block}
+	if c.rule != "" {
+		res.Metadata = map[string]interface{}{"policy_rule": c.rule}
+	}
+	return res, nil
+}
+func (c *sw2Chain) InterceptStreamChunk(context.Context, []byte, *response.StreamMeta) (*response.ChunkResult, error) {
+	return &response.ChunkResult{ShouldBlock: c.block}, nil
+}
+func (c *sw2Chain) InterceptStreamEnd(context.Context, *response.StreamMeta) (*response.EndResult, error) {
+	return &response.EndResult{Action: "legacy_end"}, nil
+}
+func (c *sw2Chain) FailClosedOnNonStreamError() bool { return true }
+
+type sw2FlushChain struct{ sw2Chain }
+
+func (c *sw2FlushChain) FlushStreamPending(context.Context, *response.StreamMeta) ([]byte, error) {
+	c.block = true
+	return []byte("pending-frame"), nil
+}
+
+func TestSW2ResponseChainNilOffAndShadow(t *testing.T) {
+	inner := &sw2Chain{}
+	h := &ChatHandler{responseInterceptor: inner}
+	if h.kernelResponseInterceptor() != inner {
+		t.Fatal("nil kernel must return stored interceptor unchanged")
+	}
+	h.securityKernel = sw2Kernel(seckernel.ModeOff, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, false, nil)
+	if h.kernelResponseInterceptor() != inner {
+		t.Fatal("off kernel must return stored interceptor unchanged")
+	}
+
+	var events []seckernel.ShadowDiffEvent
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, false, func(ev seckernel.ShadowDiffEvent) { events = append(events, ev) })
+	sw2BlockPlugin(k, seckernel.P6OutputGuard)
+	h.securityKernel = k
+	obs := h.kernelResponseInterceptor()
+	res, err := obs.InterceptNonStream(context.Background(), &response.InterceptRequest{RequestID: "r1", TenantID: "t1", ResponseBody: []byte(sw2Secret)})
+	if err != nil || res.ShouldBlock {
+		t.Fatalf("shadow must not block: %+v %v", res, err)
+	}
+	if len(events) != 1 || events[0].Point != seckernel.P6OutputGuard {
+		t.Fatalf("expected one P6 diff, got %+v", events)
+	}
+	if strings.Contains(strings.Join(events[0].RuleIDs, ",")+events[0].RequestID, sw2Secret) {
+		t.Fatal("diff leaked plaintext")
+	}
+	if !obs.(interface{ FailClosedOnNonStreamError() bool }).FailClosedOnNonStreamError() {
+		t.Fatal("fail-closed marker lost")
+	}
+	end, _ := obs.InterceptStreamEnd(context.Background(), &response.StreamMeta{})
+	if end.Action != "legacy_end" {
+		t.Fatal("stream end must delegate")
+	}
+}
+
+func TestSW2ResponseChainFlushForwarding(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, false, nil)
+	fc := &sw2FlushChain{}
+	p, err := (&kernelChainObserver{inner: fc, k: k}).FlushStreamPending(context.Background(), &response.StreamMeta{})
+	if err != nil || !fc.block || !bytes.Equal(p, []byte("pending-frame")) {
+		t.Fatalf("flush not forwarded: %q %v", p, err)
+	}
+	p, err = (&kernelChainObserver{inner: &sw2Chain{}, k: k}).FlushStreamPending(context.Background(), &response.StreamMeta{})
+	if err != nil || p != nil {
+		t.Fatalf("non-flushing inner must yield nil,nil: %q %v", p, err)
+	}
+}
+
+func TestSW2ResponseChainActiveBankBlocks(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeActive, []string{"bank-t"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard, seckernel.P5EgressGate}, true, nil)
+	o := &kernelChainObserver{inner: &sw2Chain{}, k: k}
+	res, _ := o.InterceptNonStream(context.Background(), &response.InterceptRequest{TenantID: "bank-t"})
+	if !res.ShouldBlock {
+		t.Fatal("bank active with no plugin must fail closed at P6")
+	}
+	res, _ = o.InterceptNonStream(context.Background(), &response.InterceptRequest{TenantID: "other"})
+	if res.ShouldBlock {
+		t.Fatal("tenant outside allowlist must keep legacy result")
+	}
+	ch, _ := o.InterceptStreamChunk(context.Background(), []byte("x"), &response.StreamMeta{TenantID: "bank-t"})
+	if !ch.ShouldBlock {
+		t.Fatal("bank active must block stream chunk")
+	}
+	kd := sw2Kernel(seckernel.ModeActive, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, false, nil)
+	res, _ = (&kernelChainObserver{inner: &sw2Chain{}, k: kd}).InterceptNonStream(context.Background(), &response.InterceptRequest{TenantID: "x"})
+	if res.ShouldBlock {
+		t.Fatal("default profile active with no plugin must keep legacy allow")
+	}
+}

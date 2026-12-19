@@ -431,7 +431,7 @@ func (g *Gateway) visibleTo(ctx context.Context, id *Identity, tv ToolView, meta
 		if !toolVisible(meta, id) {
 			return false
 		}
-		if !keyAllowsTool(g.keyOf(id), meta.Name) {
+		if !keyAllowsToolWithKernel(ctx, g.keyOf(id), meta.Name) {
 			return false
 		}
 	}
@@ -522,7 +522,7 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 		if k := g.keyOf(id); k != nil && len(k.AllowedTools) == 0 && len(k.DeniedTools) == 0 {
 			toolAllowNotEnforcedTotal.Inc()
 		}
-		if !keyAllowsTool(g.keyOf(id), meta.Name) {
+		if !keyAllowsToolWithKernel(ctx, g.keyOf(id), meta.Name) {
 			authzDeniedTotal.WithLabelValues("tool_allow").Inc()
 			toolAllowResultTotal.WithLabelValues("denied").Inc()
 			toolAllowDeniedTotal.Inc() // 遗留旧名计数器

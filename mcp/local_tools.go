@@ -169,7 +169,7 @@ func (g *Gateway) handleLocalToolCall(
 	if k := g.keyOf(id); k != nil && len(k.AllowedTools) == 0 && len(k.DeniedTools) == 0 {
 		toolAllowNotEnforcedTotal.Inc()
 	}
-	if !keyAllowsTool(g.keyOf(id), tool.Name) {
+	if !keyAllowsToolWithKernel(ctx, g.keyOf(id), tool.Name) {
 		authzDeniedTotal.WithLabelValues("tool_allow").Inc()
 		toolAllowResultTotal.WithLabelValues("denied").Inc()
 		toolAllowDeniedTotal.Inc()
@@ -263,7 +263,7 @@ func (g *Gateway) localToolViews(id *Identity, group string) []ToolView {
 		if !toolVisible(tool, id) {
 			continue
 		}
-		if !keyAllowsTool(g.keyOf(id), tool.Name) {
+		if !keyAllowsToolWithKernel(context.Background(), g.keyOf(id), tool.Name) {
 			continue
 		}
 		if group != "" && tool.Group != group {
