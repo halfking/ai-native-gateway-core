@@ -133,3 +133,25 @@ func TestAccountActivityReadSQL_NoAmplificationShape(t *testing.T) {
 		t.Error("accountActivityReadSQL 不得再含 CROSS JOIN LATERAL")
 	}
 }
+
+// TestAccountActivityBuckets_LegsMeasuresMatchConstant 钉住三腿 measures 与
+// accountActivityMeasures 常量的一致性（2026-12-19 修订审计轮补）。
+//
+// 三腿是 accountActivityMeasures 的**硬编码展开**（UNION ALL 各腿无法引用
+// 同一 CTE 列集，只能复制）。风险：未来常量增删列时三腿不会自动同步 ⇒
+// buckets 与 kpi/daily 口径漂移。本门要求：常量的每个非空行在 buckets 段
+// 恰好出现 **3 次**（三条腿各一次）——常量演化而腿未跟 ⇒ 红门。
+func TestAccountActivityBuckets_LegsMeasuresMatchConstant(t *testing.T) {
+	buckets := accountActivityBucketsSection(t)
+	for _, line := range strings.Split(accountActivityMeasures, "\n") {
+		measure := strings.TrimSpace(line)
+		if measure == "" {
+			continue
+		}
+		if n := strings.Count(buckets, measure); n != 3 {
+			t.Errorf("measures 行 %q 在 buckets 三腿中出现了 %d 次（应为 3 次）："+
+				"三腿 measures 是 accountActivityMeasures 的硬编码展开，"+
+				"常量演化时必须三腿同步，否则 buckets 与 kpi/daily 口径漂移", measure, n)
+		}
+	}
+}
