@@ -284,6 +284,26 @@ type AttemptCommitGate struct {
 	state     CommitState
 	committed bool
 	discarded bool
+	// wireDirty latches that this attempt has already put NON-keepalive bytes
+	// on the client connection (reasoning write-through, immediate-mode
+	// frames, a committed buffer flush, a replay suffix/passthrough, a
+	// trailing partial).
+	//
+	// ★ 2026-12-20（211 生产取证轮）：本字段修的是一个在役 P0。
+	//
+	//	生产默认（attempt_gate_wiring.go）是 Mode=buffered + HoldbackWindow=0
+	//	⇒ FrameClassReasoning 帧走「写穿但不推进 commit state」分支
+	//	⇒ 字节已到客户端，而 state 仍 < CommitStateContent、committed 仍 false
+	//	⇒ attemptHasClientSemanticOutput 判 false ⇒ outcome.Resumable=true
+	//	⇒ 执行器在同一 http.ResponseWriter 上**透明重放**下一个候选
+	//	⇒ 客户端收到多段推理拼接 + 一次错误终结（211 实测 3 次尝试、
+	//	   842 chunk / 300,507 字节，request_id 95dc457d…）。
+	//
+	// ★ 不变式：**字节一旦离开网关，该尝试即不可被透明重放**。
+	//	「可丢弃」只对尚未上线路的字节成立（缓冲期 / L1 holdback 窗口内）。
+	//	本字段与 committed 的区别：committed 是「语义提交」这一**决策**，
+	//	wireDirty 是「字节已出」这一**事实**——判据必须认事实。
+	wireDirty bool
 	// terminalRendered latches that a protocol terminal envelope has already
 	// been rendered client-side for this attempt (audit #2: e.g. the bridge
 	// wrote response.completed(incomplete) on a committed integrity breach).
@@ -467,13 +487,49 @@ func (g *AttemptCommitGate) Committed() bool {
 // able to discard that attempt and fail over without exposing the upstream
 // error. Immediate gates do not set committed because they never buffer, so
 // their semantic commit state is the authoritative signal.
+//
+// ★ 2026-12-20（211 日志取证轮）：本函数**刻意保持 r1207 语义不变**
+//
+//	（reasoning 永不算答案 ⇒ reasoning-only 尝试仍判「可恢复」，
+//	  由 R1207 / stream_reasoning_terminal_test.go 全套用例钉住）。
+//
+//	但 211 在役取证表明：生产默认（buffered + HoldbackWindow=0）下
+//	reasoning 帧**写穿后**仍判可恢复 ⇒ 执行器在同一响应上透明重放
+//	⇒ 客户端收到多段推理拼接（实测 3 次尝试 / 842 chunk / 300,507 字节）。
+//	⇒ 本轮**不改判据**（推翻它属产品裁决，需 owner 拍板），
+//	  改为**把事实打进日志**：wireDirty 为真却仍判可恢复时打 WARN，
+//	  让「字节已上线路仍被透明重放」在生产可观测、可计数、可取证。
 func attemptHasClientSemanticOutput(g *AttemptCommitGate, chunkCount int) bool {
 	if g != nil {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		return g.state >= CommitStateContent && (g.committed || g.mode == GateModeImmediate)
+		resumable := g.state >= CommitStateContent && (g.committed || g.mode == GateModeImmediate)
+		if !resumable && g.wireDirty {
+			// 判据说「客户端零感知、可透明重放」，事实是「字节已出」。
+			// 两者背离时必须留痕，否则重放造成的重复内容无法事后归因。
+			slog.Warn("attempt_replay_after_client_visible_bytes",
+				"request_id", g.requestID,
+				"protocol", g.protocol.String(),
+				"state", g.state.String(),
+				"committed", g.committed,
+				"mode", g.mode,
+			)
+		}
+		return resumable
 	}
 	return chunkCount > 0
+}
+
+// WireDirty reports whether this attempt has already written non-keepalive
+// bytes to the client connection. Once true the attempt can no longer be
+// discarded or transparently replayed.
+func (g *AttemptCommitGate) WireDirty() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.wireDirty
 }
 
 // WriteFrame classifies and records one client-facing SSE frame. In
@@ -559,6 +615,13 @@ func (g *AttemptCommitGate) WriteFrame(frame string) error {
 			}
 		}
 		// 窗口已关（或非缓冲模式）：帧照旧写出，但不推进 commit state。
+		//
+		// ★ 2026-12-20：**字节已出这一事实必须落账**（wireDirty）。
+		//	本分支刻意不推进 commit state（reasoning 不是答案），
+		//	但它**确实把字节交给了客户端** ⇒ 该尝试自此不可被透明重放。
+		//	在写之前置位（而非写成功后）：写失败时字节可能已部分落地，
+		//	宁可保守拒绝重放，也不得在客户端已见字节后再拼一段。
+		g.wireDirty = true
 		g.mu.Unlock()
 		if _, err := g.writer.Write([]byte(frame)); err != nil {
 			return err
@@ -603,6 +666,10 @@ func (g *AttemptCommitGate) WriteFrame(frame string) error {
 	}
 
 	if g.mode == GateModeImmediate || g.committed {
+		// 2026-12-20：immediate 模式下**每一帧**都上线路（含 metadata），
+		// 旧判据只认 state>=Content ⇒ metadata-only 失败仍被判可重放。
+		// 事实优先：字节已出即置 wireDirty。
+		g.wireDirty = true
 		g.mu.Unlock()
 		if _, err := g.writer.Write([]byte(frame)); err != nil {
 			return err
@@ -633,6 +700,7 @@ func (g *AttemptCommitGate) WriteFrame(frame string) error {
 		g.buffer = nil
 		g.bufferLen = 0
 		g.committed = true // Mark committed before network I/O
+		g.wireDirty = true // 2026-12-20：字节即将上线路，事实同步落账
 		g.mu.Unlock()
 		if len(buffer) > 0 {
 			if _, err := g.writer.Write(buffer); err != nil {
@@ -928,6 +996,7 @@ func (g *AttemptCommitGate) commitLocked() error {
 		g.buffer = nil
 		g.bufferLen = 0
 		g.committed = true // Mark committed to prevent retries
+		g.wireDirty = true // 2026-12-20：缓冲帧即将上线路（含 metadata-only 提交）
 		if _, err := g.writer.Write(bufCopy); err != nil {
 			return err
 		}
@@ -1034,6 +1103,7 @@ func (g *AttemptCommitGate) FinishAttempt(partial string) error {
 		}
 	}
 	if g.mode == GateModeImmediate || g.committed {
+		g.wireDirty = true // 2026-12-20：尾随 partial 即将上线路
 		if _, err := g.writer.Write([]byte(partial)); err != nil {
 			return err
 		}
@@ -1056,6 +1126,7 @@ func (g *AttemptCommitGate) FinishAttempt(partial string) error {
 	if err := g.commitLocked(); err != nil {
 		return err
 	}
+	g.wireDirty = true // 2026-12-20：终结 partial 即将上线路
 	if _, err := g.writer.Write([]byte(partial)); err != nil {
 		return err
 	}
@@ -1119,6 +1190,17 @@ func (g *AttemptCommitGate) Discard() error {
 	gateState := g.state
 	if g.committed || g.state >= CommitStateContent {
 		return ErrAttemptAlreadyCommitted
+	}
+	if g.wireDirty {
+		// 2026-12-20：r1207 裁决不动（reasoning-only 仍允许丢弃换候选），
+		// 但「丢弃时字节已上线路」这一事实必须留痕——它正是 211 上
+		// 客户端收到多段推理拼接的直接成因。
+		slog.Warn("attempt_discarded_after_client_visible_bytes",
+			"request_id", g.requestID,
+			"protocol", g.protocol.String(),
+			"state", gateState.String(),
+			"buffer_bytes", bufferBytes,
+		)
 	}
 	g.buffer = nil
 	g.bufferLen = 0
@@ -1450,6 +1532,7 @@ func (g *AttemptCommitGate) forwardReplaySuffixLocked(res PrefixAlignment) error
 	// Mark committed before the first byte reaches the wire so Discard can
 	// never win after the suppression lifts (2026-08-27 P0 fix idiom).
 	g.committed = true
+	g.wireDirty = true // 2026-12-20：重放后缀即将上线路
 	for i := range suffix {
 		cls := ClassifyClientFrame(g.protocol, suffix[i].raw)
 		if err := g.checkpointStateAdvanceUnderWriteLock(cls); err != nil {
@@ -1471,6 +1554,7 @@ func (g *AttemptCommitGate) forwardReplayPassthroughLocked(frame string, class F
 		return err
 	}
 	g.committed = true
+	g.wireDirty = true // 2026-12-20：重放直通帧即将上线路
 	if _, err := g.writer.Write([]byte(frame)); err != nil {
 		return err
 	}

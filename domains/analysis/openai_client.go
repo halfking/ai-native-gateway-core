@@ -321,18 +321,65 @@ func (c *OpenAIClient) postJSONWithKey(ctx context.Context, apiKey, url string, 
 		return nil, fmt.Errorf("read analysis response: %w", bodyErr)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, authStatusError(resp.StatusCode)
+		return nil, authStatusError(resp.StatusCode, responseBody)
 	}
 	return responseBody, nil
 }
 
+// maxAnalysisErrorBodyExcerpt bounds how much of an upstream error body is
+// carried into the error string. Error bodies are small; the cap only exists
+// so a hostile/verbose upstream cannot bloat logs.
+const maxAnalysisErrorBodyExcerpt = 512
+
 // authStatusError 把非 2xx 状态码包装成既有形态的错误串。
 // 401/403 额外带上可识别前缀供 isAuthStatus 判定（同串仍含原形态，调用方可见文本不变）。
-func authStatusError(status int) error {
+//
+// ★ 2026-12-20（211 日志取证轮）：**必须带上游响应体摘要**。
+//
+//	旧实现丢弃 responseBody ⇒ 211 在役 24h 内 151 次
+//	「analysis upstream HTTP 400」全部**不可诊断**：
+//	既看不出是参数被拒（response_format / max_tokens / 模型名），
+//	也看不出是配额还是协议问题，只能靠人去上游复现。
+//	本轮真机复现时同一 payload 有时 200、有时 400 ⇒ 恰恰说明
+//	「没有响应体」这条缺陷让间歇性参数错误无法定位。
+//
+//	摘要只进错误串（→ 日志），不进客户端响应；单行化并截断，
+//	避免上游把多行 HTML 错误页灌进日志。既有前缀保持不变，
+//	isAuthStatus 的 strings.Contains 判定不受影响。
+func authStatusError(status int, responseBody []byte) error {
+	excerpt := analysisErrorBodyExcerpt(responseBody)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return fmt.Errorf("analysis upstream HTTP %d (auth)", status)
+		if excerpt == "" {
+			return fmt.Errorf("analysis upstream HTTP %d (auth)", status)
+		}
+		return fmt.Errorf("analysis upstream HTTP %d (auth): %s", status, excerpt)
 	}
-	return fmt.Errorf("analysis upstream HTTP %d", status)
+	if excerpt == "" {
+		return fmt.Errorf("analysis upstream HTTP %d", status)
+	}
+	return fmt.Errorf("analysis upstream HTTP %d: %s", status, excerpt)
+}
+
+// analysisErrorBodyExcerpt renders a bounded single-line excerpt of an
+// upstream error body. Returns "" when the body carries nothing printable.
+func analysisErrorBodyExcerpt(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	if len(body) > maxAnalysisErrorBodyExcerpt {
+		body = body[:maxAnalysisErrorBodyExcerpt]
+	}
+	// Collapse all whitespace (incl. newlines/tabs) into single spaces so a
+	// multi-line upstream error page stays one log line.
+	fields := strings.Fields(string(body))
+	if len(fields) == 0 {
+		return ""
+	}
+	out := strings.Join(fields, " ")
+	if len(out) > maxAnalysisErrorBodyExcerpt {
+		out = out[:maxAnalysisErrorBodyExcerpt] + "…"
+	}
+	return out
 }
 
 // isAuthStatus 判定 err 是否为端点认证面失败（401/403）。
