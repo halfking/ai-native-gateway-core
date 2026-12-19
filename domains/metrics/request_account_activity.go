@@ -47,6 +47,67 @@ func ReadProjectedAccounts(ctx context.Context, db requestStatsDB, filter Metric
 	return result, err
 }
 
+// accountActivityBucketLegs 是 buckets 的三条聚合腿。
+//
+// ★ 2026-12-19 慢查询根因修复轮（154 生产库实测）：
+// 原实现用 `CROSS JOIN LATERAL (VALUES …)` 把每行摊成 3 行再 GROUP BY。
+// 生产实测（tenant=default / 7 天窗口 / 528,123 行）：
+//
+//	Cross Join LATERAL → 1,584,285 行（3× 放大）→ HashAggregate 5.8s
+//
+// ⇒ 整条 accountActivityReadSQL 实测 8.59s，超过 usageAggregateTimeout(30s)
+// 的余量（冷缓存下更慢）⇒ 端点 500。
+//
+// 改为三条独立 UNION ALL 腿：每腿只扫一次 bounded、各自 GROUP BY，
+// **不再产生 3× 行放大** ⇒ 实测 buckets 5.8s → 3.0s，整条 8.59s → 3.17s。
+//
+// 口径等价性（逐项对齐原 CROSS JOIN LATERAL 形态）：
+//
+//   - models 腿：原 bucket_key=model、id=NULL ⇒ 此处 GROUP BY model、id=NULL。
+//   - apps 腿：原 bucket_key 是「application_code 非空则取之、否则取
+//     application_id 的文本形式、再否则取 __unknown__」这个 coalesce 表达式
+//     ⇒ 此处按**同一表达式**分组（**不能用位置号 GROUP BY 2**：那会指向 id 列）。
+//   - keys 腿：原 bucket_key=api_key_id 的文本形式；原 WHERE 里
+//     「$4 非空 OR kind 不是 keys」这一项的语义是——**用户视角（$4 非空）保留
+//     keys、租户视角（$4 为空）排除 keys**（$4 非空时整条件为真；为假时只保留
+//     kind 不是 keys 的行）。⇒ 此处 WHERE 用 $4 非空来表达。
+//     ★ 这个方向搞反过一次：首版写成 $4 为空 ⇒ 租户视角凭空多出 top_keys
+//     （生产对拍实测：旧版 top_keys 为空、错误版本 13 条）⇒ 已按原 WHERE 改正。
+//   - 原外层 max(d.name)：models/apps 的 name 与 bucket_key 同源（分组键即 name），
+//     keys 的 name 是 prefix（同一 api_key_id 可能对应多个 prefix）⇒ 取 max，
+//     与原 max(d.name) 一致。
+//   - 原 WHERE d.bucket_key IS NOT NULL：models/apps 的 bucket_key 恒非空
+//     （coalesce 兜底），keys 腿由 api_key_id IS NOT NULL 保证 ⇒ 等价。
+//
+// ⚠ 本段注释刻意不写 SQL 里的空串字面量（两个连续单引号）：gofmt 的
+// doc comment 重写会把空串字面量规范化成右双引号字符，把注释内容改坏。
+const accountActivityBucketLegs = `
+	SELECT 'models' AS kind, NULL::bigint AS id, model AS name,
+		count(*) AS requests,
+		coalesce(sum(total_tokens),0) AS tokens,
+		coalesce(sum(credits_charged),0) AS credits,
+		coalesce(sum(cost_amount) FILTER (WHERE cost_currency='USD'),0) AS cost_usd,
+		count(*) FILTER (WHERE cost_amount <> 0 AND cost_currency IS DISTINCT FROM 'USD') AS cost_rows_outside_usd
+	FROM bounded GROUP BY model
+	UNION ALL
+	SELECT 'apps' AS kind, NULL::bigint AS id,
+		coalesce(nullif(application_code,''), application_id::text, '__unknown__') AS name,
+		count(*) AS requests,
+		coalesce(sum(total_tokens),0) AS tokens,
+		coalesce(sum(credits_charged),0) AS credits,
+		coalesce(sum(cost_amount) FILTER (WHERE cost_currency='USD'),0) AS cost_usd,
+		count(*) FILTER (WHERE cost_amount <> 0 AND cost_currency IS DISTINCT FROM 'USD') AS cost_rows_outside_usd
+	FROM bounded
+	GROUP BY coalesce(nullif(application_code,''), application_id::text, '__unknown__')
+	UNION ALL
+	SELECT 'keys' AS kind, api_key_id AS id, max(nullif(api_key_prefix,'')) AS name,
+		count(*) AS requests,
+		coalesce(sum(total_tokens),0) AS tokens,
+		coalesce(sum(credits_charged),0) AS credits,
+		coalesce(sum(cost_amount) FILTER (WHERE cost_currency='USD'),0) AS cost_usd,
+		count(*) FILTER (WHERE cost_amount <> 0 AND cost_currency IS DISTINCT FROM 'USD') AS cost_rows_outside_usd
+	FROM bounded WHERE api_key_id IS NOT NULL AND $4<>'' GROUP BY api_key_id`
+
 const accountActivityReadSQL = `
 WITH projection AS (` + boardProjectionState + `),
 bounded AS MATERIALIZED (
@@ -79,15 +140,7 @@ bounded AS MATERIALIZED (
 		(($2::timestamptz - interval '1 microsecond') AT TIME ZONE $5)::date, interval '1 day') AS days(day)
 	LEFT JOIN daily_counts d ON d.date=days.day::date
 ), buckets AS (
-	SELECT d.kind, d.id, max(d.name) AS name, ` + accountActivityMeasures + `
-	FROM bounded
-	CROSS JOIN LATERAL (VALUES
-		('models', NULL::bigint, model, model),
-		('apps', NULL::bigint, coalesce(nullif(application_code,''), application_id::text, '__unknown__'), coalesce(nullif(application_code,''), application_id::text, '__unknown__')),
-		('keys', api_key_id, api_key_id::text, nullif(api_key_prefix,''))
-	) d(kind,id,bucket_key,name)
-	WHERE d.bucket_key IS NOT NULL AND ($4<>'' OR d.kind <> 'keys')
-	GROUP BY d.kind, d.id, d.bucket_key
+` + accountActivityBucketLegs + `
 ), top_buckets AS (
 	SELECT kind, jsonb_agg(to_jsonb(ranked) - 'kind' - 'rank' ORDER BY rank) AS rows
 	FROM (
