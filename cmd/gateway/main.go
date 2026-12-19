@@ -6886,6 +6886,9 @@ func main() {
 		sanitizePatternDetector = installSmartSaniGuard(chatHandler, imagesGenerationsHandler, videosGenerationsHandler, nil, nil)
 	}
 
+	// S-W2: attach the dual-track kernel after SmartSaniGuard assembly (no-op when off).
+	wireSecurityKernelHandlers(securityKernel, chatHandler, imagesGenerationsHandler, videosGenerationsHandler)
+
 	// ── Sensitive Word Engine (2026-07-18) ───────────────────────────────
 	// AC automaton for multi-pattern sensitive word detection. Lifted out
 	// of buildV2DispatchPipeline so it's always available regardless of
@@ -7021,6 +7024,7 @@ func main() {
 	//   挂「抓取前刷新抓取时刻求值指标」的包装（mcp_gateway_uptime_seconds
 	//   只有抓取时刻才有意义），拿不到网关实例就没法挂。
 	mcpGateway := registerMCPGateway(mux, slog.Default(), ctxAgentLocalTools)
+	wireSecurityKernelMCP(securityKernel) // S-W2: MCP allowlist P4 (no-op when off)
 
 	// NET-008 fix: /metrics 必须 admin 鉴权（暴露所有 prometheus 注册
 	// 指标含 provider / credential 等敏感标签）。使用

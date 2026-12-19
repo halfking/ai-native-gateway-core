@@ -87,7 +87,7 @@ func (h *MessagesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.serveHTTPInner(w, r)
 			return
 		}
-		h.chatHandler.sanitizeInputMiddleware(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
+		kernelSanitizeInput(h.chatHandler.securityKernel, h.chatHandler.sanitizeInputMiddleware, chatTenantFromRequest)(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
 		return
 	}
 	h.serveHTTPInner(w, r)
@@ -1089,7 +1089,7 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 	if usedSurvival {
 		base := w
 		if observeStreamFrames {
-			nativeStreamWriter = newInterceptingStreamWriter(w, h.chatHandler.responseInterceptor, r.Context(), response.StreamMeta{
+			nativeStreamWriter = newInterceptingStreamWriter(w, h.chatHandler.kernelResponseInterceptor(), r.Context(), response.StreamMeta{
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
 				TenantID:       tenantID,
@@ -1120,7 +1120,7 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 		// whole compliance chain bypassed for ordinary streams.
 		execWriter := http.ResponseWriter(w)
 		if observeStreamFrames {
-			nativeStreamWriter = newInterceptingStreamWriter(w, h.chatHandler.responseInterceptor, r.Context(), response.StreamMeta{
+			nativeStreamWriter = newInterceptingStreamWriter(w, h.chatHandler.kernelResponseInterceptor(), r.Context(), response.StreamMeta{
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
 				TenantID:       tenantID,
@@ -1969,7 +1969,7 @@ func (h *MessagesHandler) writeNonStreamResponse(w http.ResponseWriter, body []b
 		// failure (policy DB down) must not kill all traffic. The stream
 		// path stays fail-closed because mid-stream bytes already left and
 		// cannot be recalled; the asymmetry is deliberate.
-		if modified, blocked, interceptResult, err := interceptNativeResponseBody(h.chatHandler.responseInterceptor, &opt, anthropicBody); err == nil && !blocked && modified != nil {
+		if modified, blocked, interceptResult, err := interceptNativeResponseBody(h.chatHandler.kernelResponseInterceptor(), &opt, anthropicBody); err == nil && !blocked && modified != nil {
 			anthropicBody = modified
 		} else if blocked {
 			// R25-V (2026-09-30 round 30): the blocked provider body must be

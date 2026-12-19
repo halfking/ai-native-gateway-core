@@ -69,6 +69,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/registry"
 	"github.com/kaixuan/llm-gateway-go/resolve"
 	"github.com/kaixuan/llm-gateway-go/security/armor"
+	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	upstreampkg "github.com/kaixuan/llm-gateway-go/upstream"
 	"go.opentelemetry.io/otel/attribute"
@@ -566,6 +567,8 @@ type ChatHandler struct {
 	pinRuleContext          func(context.Context) context.Context
 	historyGuardFactory     historyGuardFactory
 	sanitizeInputMiddleware func(http.Handler) http.Handler
+	// securityKernel (S-W2) optional dual-track security kernel; nil = pure v1 path.
+	securityKernel *seckernel.Kernel
 
 	// handoffHook may return an explicit resume packet before provider dispatch;
 	// it must never inject gateway control data into the provider request body.
@@ -1598,7 +1601,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.serveHTTPInner(w, r)
 			return
 		}
-		h.sanitizeInputMiddleware(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
+		kernelSanitizeInput(h.securityKernel, h.sanitizeInputMiddleware, chatTenantFromRequest)(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
 		return
 	}
 	h.serveHTTPInner(w, r)
@@ -3538,7 +3541,7 @@ func (h *ChatHandler) serveWithExecutor(
 			}
 
 			judgeStart := time.Now()
-			scoreResp, judgeErr := h.armorJudge.Score(ctx, scoreReq)
+			scoreResp, judgeErr := h.kernelArmorScore(ctx, requestID, keyInfo.TenantID, scoreReq)
 			judgeLatency := time.Since(judgeStart)
 
 			if judgeErr != nil {
@@ -5054,7 +5057,7 @@ func (h *ChatHandler) serveWithExecutor(
 		base := w
 		var survivalIntercepted *interceptingStreamWriter
 		if observeStreamFrames {
-			survivalIntercepted = newInterceptingStreamWriter(w, h.responseInterceptor, r.Context(), response.StreamMeta{
+			survivalIntercepted = newInterceptingStreamWriter(w, h.kernelResponseInterceptor(), r.Context(), response.StreamMeta{
 				ClientType:     extractClientType(r),
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -5137,7 +5140,7 @@ func (h *ChatHandler) serveWithExecutor(
 			streamWriter = retryWriter
 		}
 		if observeStreamFrames {
-			interceptedWriter = newInterceptingStreamWriter(streamWriter, h.responseInterceptor, r.Context(), response.StreamMeta{
+			interceptedWriter = newInterceptingStreamWriter(streamWriter, h.kernelResponseInterceptor(), r.Context(), response.StreamMeta{
 				ClientType:     extractClientType(r),
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -6493,7 +6496,7 @@ goalRetryLoopDone:
 				SubAgentsPending:     interceptReq.SubAgentsPending,
 			}
 
-			if endResult, err := h.responseInterceptor.InterceptStreamEnd(r.Context(), interceptMeta); err != nil {
+			if endResult, err := h.kernelResponseInterceptor().InterceptStreamEnd(r.Context(), interceptMeta); err != nil {
 				slog.Warn("response_interceptor_stream_end_failed", "error", err, "session_id", gwSessionID)
 			} else if endResult != nil {
 				if endResult.ClientSignalKind != "" && !clientSignalKindAllowed(r, endResult.ClientSignalKind) {
@@ -6523,7 +6526,7 @@ goalRetryLoopDone:
 			// commit, so a block/mandatory-error/invalid-replacement terminal
 			// never writes provider bytes to the client and never produces a
 			// success audit row.
-			interceptResult, interceptErr := h.responseInterceptor.InterceptNonStream(r.Context(), interceptReq)
+			interceptResult, interceptErr := h.kernelResponseInterceptor().InterceptNonStream(r.Context(), interceptReq)
 			if interceptErr != nil {
 				if outputGovernanceMandatory(h.responseInterceptor) {
 					// A FailClosed-marked interceptor failed (e.g. output
