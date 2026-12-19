@@ -6959,6 +6959,7 @@ func main() {
 	// 历史 /healthz?full=true 仍被 healthHandler 接住，但 server 端会因
 	// query 参数含 full=true 且 Authorization 不存在而 401（见
 	// domains/streaming/handler.go ServeHTTP 改动）。
+	mux.Handle("/livez", healthHandler)
 	mux.Handle("/healthz", healthHandler)
 	mux.Handle("/healthz/full",
 		middleware.NewAdminTokenMiddleware(cfg.AdminAPIKey).Wrap(healthHandler))

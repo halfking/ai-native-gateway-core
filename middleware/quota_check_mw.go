@@ -36,7 +36,7 @@ func NewQuotaCheckMiddleware(pool *pgxpool.Pool) *QuotaCheckMiddleware {
 			name: "quota_check",
 			bypass: BypassRule{
 				ExactPaths: []string{
-					"/healthz", "/healthz/full", "/readyz", "/version", "/metrics",
+					"/livez", "/healthz", "/healthz/full", "/readyz", "/version", "/metrics",
 					"/readyz/request-metrics",
 					"/", "/index.html", "/m", "/maintain", "/maintain-api",
 				},

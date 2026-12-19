@@ -134,7 +134,7 @@ func TestAuthMiddleware_BypassesHealthAndMetrics(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	for _, path := range []string{"/healthz", "/healthz/full", "/readyz", "/version", "/metrics", "/"} {
+	for _, path := range []string{"/livez", "/healthz", "/healthz/full", "/readyz", "/version", "/metrics", "/"} {
 		called = false
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rr := httptest.NewRecorder()

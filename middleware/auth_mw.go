@@ -89,7 +89,7 @@ func NewAuthMiddleware(apiKey string) *AuthMiddleware {
 				// 维护契约：今后往 web/public 根新增文件，必须同步登记此处，
 				// 或改放 /assets/（前缀已豁免）；**勿将任何敏感文件放进 web/public 根**。
 				ExactPaths: []string{
-					"/healthz", "/healthz/full", "/readyz", "/version", "/metrics",
+					"/livez", "/healthz", "/healthz/full", "/readyz", "/version", "/metrics",
 					// The projection readiness handler validates the ops token.
 					"/readyz/request-metrics",
 					"/", "/index.html", "/m", "/maintain", "/maintain-api",
