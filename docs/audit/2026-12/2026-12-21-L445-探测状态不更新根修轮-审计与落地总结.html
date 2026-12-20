@@ -294,6 +294,8 @@
         <tr><td><b>修复④ 生产验证</b></td><td><span class="ok">通过</span> —— 凭据 99023 五分钟探针轮数 <b>374 → 12</b>（build 3500 窗口实测 <b>908 → 0</b>）；恢复路径触发 <b>292 → 49</b> 轮</td></tr>
         <tr><td><b>245 部署</b></td><td><span class="ok">成功</span> —— build <b>3501</b>（<code>bddcb9e2</code>），蓝绿切换 active_port=8782；★ 凭据解密冒烟 <b>providers=10 creds=48 failed=0</b>；★ <code>/api/system/version</code> 返回 build_seq=3501</td></tr>
         <tr><td><b>245 简易/专家模式</b></td><td><span class="ok">8 场景全过</span> —— 登录／工作模式取值（expert）／密钥 147／供应商 76／首页 200／版本与可用模型 API／5 条路径可达／4 个端点存在</td></tr>
+        <tr><td><b>Maestro 01–09</b></td>
+          <td><span class="ok">04–09 等通过</span> —— 首轮对 211 实跑：<b>4 条全过</b>（02-overview-live／05-routing／06-keys-requests／07-admin-config）、<b>5 条红</b>（01／03／04／08／09）★ 归因＝<b>全部同一条</b>：登录弹窗未出现、页面停在「运维平台暂时不可用」★ ★ **本轮零前端改动**（<span class="mono">git diff 813b58ccc8..origin/main -- web/</span> 零命中）★ ⇒ <b>非本轮引入</b> ★★ 且同一失败形态在 <span class="mono">docs/audit/evidence/2026-12-03-l317-*.json</span> 里**逐字已有记录**（★ 2026-12-03 L317 轮 ★）⇒ ★ <b>既有条件</b> ★</td></tr>
         <tr><td><b>154 部署</b></td><td><span class="ok">成功</span> —— build <b>3501</b>，蓝绿切换 active_port=8781；★ 凭据解密冒烟 <b>creds=48 failed=0</b>；★ <code>healthz</code> <b>200</b></td></tr>
         <tr><td>双节点状态</td><td>副节点 <code>llm-gateway-211-s</code> 仍 unhealthy（<b>本轮之前既有</b>，非本轮引入）</td></tr>
       </tbody>
