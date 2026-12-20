@@ -324,6 +324,83 @@ func (r *CredentialRecovery) Stop() {
 
 const maxRecoveryProbeDispatch = 8
 
+// ★ 2026-12-21（L445 轮 · 探针自我放大根修 · 第二处）★
+//
+// ★ 缺陷：恢复路径**每个到期绑定各起一个探针** ★
+//
+// `recoverExpiredBindings` 把所有 `cmb.available=FALSE` 且恢复期已到的
+// (凭据, 模型) 对**逐个**交给探针 ⇒ ★ 一个有上千个模型对的凭据 ⇒
+// 一轮就发出**上千个**探针 ★
+//
+// ★ 而上游限额是**凭据级**的（一个 API key 覆盖它名下所有模型）★
+// ⇒ ★ 这一轮就把该凭据的限额打满 ⇒ ★ 探针自己制造 429 ★
+//
+// ★ 211 生产实测（2026-12-21 只读核对）★
+//
+//	· 凭据 99023 有 **1258 个模型对**；5 分钟内被探 **374 轮**，
+//	  其中 **292 轮**的 trigger_kind＝`credential_recovery`
+//	  （★ 泵路径只占 42 轮 ⇒ ★ 放大主源是恢复路径、不是泵 ★）
+//	· 这 292 轮是 **147 个不同模型各 1 轮** ⇒ ★ 典型的「逐对扫一遍」形态 ★
+//
+// ★ 为什么泵侧的速率闸管不住这里 ★
+//
+//	泵的闸只作用在 `pumpDueStatesSQL`（选哪些**到期对**入队）；
+//	而恢复路径**直接调 `probeSubmitter`**、**绕过泵** ⇒ ★ 两个入口、两套闸 ★
+//
+// ★ 修法：在**恢复路径**加同一把「凭据级速率闸」 ★
+//
+//	—— 同一凭据在最近窗口内已发过 N 轮 ⇒ 它的其它对**本轮不再提交** ★
+//	⇒ 恢复语义**不变**（被闸挡下的对仍在库里、下个窗口自然到期）★
+//	⇒ 只是把「一轮上千个」摊成「每窗口 N 个」★
+const recoveryCredentialRateCap = 20
+
+// recoveryCredentialRateWindow 是恢复路径速率闸的观察窗口。
+const recoveryCredentialRateWindow = 5 * time.Minute
+
+// recoveryCredentialRateSQL 返回某凭据在最近窗口内已发过的探针轮数。
+// ★ 读**执行面**（node_probe_runs：真发过几轮），不是排期面 ★
+const recoveryCredentialRateSQL = `
+	SELECT COUNT(*) FROM node_probe_runs
+	WHERE credential_id = $1
+	  AND started_at > now() - make_interval(secs => $2)`
+
+// recoveryCredentialRateOK 判断该凭据在最近窗口内是否还有配额。
+// ★ 读不到 ⇒ **放行**（不因度量失败而阻塞恢复）★
+//
+// ★ 用 Query 而非 QueryRow ★：本文件的 `credentialRecoveryDB` 接口只有
+// Exec/Query 两个方法（加 QueryRow 会牵动所有实现方与测试桩）★
+// ⇒ ★ 复用 Query 读一行 ★
+func (r *CredentialRecovery) recoveryCredentialRateOK(ctx context.Context, credID int) bool {
+	if r == nil || r.db == nil {
+		return true
+	}
+	rows, err := r.db.Query(ctx, recoveryCredentialRateSQL, credID,
+		int(recoveryCredentialRateWindow.Seconds()))
+	if err != nil {
+		slog.Warn("credential_recovery: rate gate read failed, allowing probe",
+			"credential_id", credID, "error", err)
+		return true
+	}
+	defer rows.Close()
+	used := 0
+	if rows.Next() {
+		if err := rows.Scan(&used); err != nil {
+			slog.Warn("credential_recovery: rate gate scan failed, allowing probe",
+				"credential_id", credID, "error", err)
+			return true
+		}
+	} else {
+		// ★ 一行都没有 ⇒ 读不到 ⇒ 放行 ★
+		return true
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("credential_recovery: rate gate iterate failed, allowing probe",
+			"credential_id", credID, "error", err)
+		return true
+	}
+	return used < recoveryCredentialRateCap
+}
+
 // dispatchProbe runs a recovery callback asynchronously while bounding the
 // number of callbacks in flight. Recovery callbacks may perform database I/O;
 // tracking them also lets Stop drain work before the worker exits.
@@ -1172,11 +1249,11 @@ func mnfCoolingRecoveryMirrorSQL() string {
 //     404-parked pairs, so none was needed. The old bullet claimed a
 //     predicate that does not exist.)
 //     ★ 2026-11-07（探测浪费根修轮）：那条「从不需要」的谓词现在需要了 ——
-//       unavailableBindingHorizon 已随持续失败升级（attempt ≥ 阈值 ⇒ 冷却
-//       1h），恢复族行的 recover_at 与 next_retry_at 不再同步成熟；没有本
-//       守卫时，冷却到期后本分支每 30s tick 重新 Submit 一次，全新队列任务
-//       从梯底重走，升级被整体绕过（211 实测：单对 ~480 次/天、cf≈1000）。
-//       与兄弟分支 freshDegradedCmbSQL 的同款守卫对齐（那里一直有）。
+//     unavailableBindingHorizon 已随持续失败升级（attempt ≥ 阈值 ⇒ 冷却
+//     1h），恢复族行的 recover_at 与 next_retry_at 不再同步成熟；没有本
+//     守卫时，冷却到期后本分支每 30s tick 重新 Submit 一次，全新队列任务
+//     从梯底重走，升级被整体绕过（211 实测：单对 ~480 次/天、cf≈1000）。
+//     与兄弟分支 freshDegradedCmbSQL 的同款守卫对齐（那里一直有）。
 //
 // The query is SELECT-only — the caller hands each row to
 // NodeProbeWorker.Submit, which writes cmb.available=TRUE via runOne's
@@ -1279,11 +1356,34 @@ func (r *CredentialRecovery) recoverExpiredBindings(ctx context.Context) error {
 	}
 	// 2026-09-03 P1.1 fix: async probe submission to avoid blocking
 	// the recovery tick. Each (cred, model) pair gets its own goroutine.
+	//
+	// ★ 2026-12-21（L445 轮 · 探针自我放大根修）：**凭据级速率闸** ★
+	//   逐对提交对「有上千个模型对」的凭据 ⇒ 一轮就发出上千个探针 ⇒
+	//   把该凭据的上游限额打满 ⇒ **探针自己制造 429**。
+	//   ⇒ 同一凭据在最近窗口内已发过 N 轮 ⇒ 它的其它对**本轮不再提交**。
+	//   ⇒ 被闸挡下的对**仍在库里**、下个窗口自然到期 ⇒ 恢复语义不变。
+	//
+	// ★ 211 实测（2026-12-21 只读核对）★
+	//   凭据 99023 有 **1258 个模型对**；5 分钟内被探 **374 轮**，
+	//   其中 **292 轮** trigger_kind＝`credential_recovery`
+	//   （★ 泵路径只占 42 轮 ⇒ 放大主源是**恢复路径**、不是泵 ★）
+	//   那 292 轮是 **147 个不同模型各 1 轮** ⇒ 典型的「逐对扫一遍」形态。
+	var rateLimited int
 	for _, p := range seen {
 		pair := p // capture loop variable
+		if !r.recoveryCredentialRateOK(ctx, pair.credID) {
+			rateLimited++
+			continue
+		}
 		r.dispatchProbe(func() {
 			r.probeSubmitter(pair.credID, pair.model)
 		})
+	}
+	if rateLimited > 0 {
+		slog.Info("credential_recovery: credential-level rate gate deferred probes",
+			"deferred_pairs", rateLimited,
+			"cap", recoveryCredentialRateCap,
+			"window", recoveryCredentialRateWindow)
 	}
 	slog.Info("expired-binding probe recovery queued",
 		"pairs", len(seen),

@@ -76,6 +76,50 @@ usage() {
 }
 
 # ── 远端只读探测 ────────────────────────────────────────────────
+#
+# ★ 2026-12-21（L445 轮）：本文件原先**直接**调 GNU `timeout`——
+# ★ 而 `timeout` 属 coreutils、**macOS 上不存在**（只有 `gtimeout`）★★
+# ⇒ ★ 在 macOS 上探测三端时，`timeout "$PROBE_TIMEOUT" ssh …` 整条命令
+#   **因「command not found」而失败** ⇒ ★ 三端**全部**被读成「读不到」★
+#   ⇒ ★ 触发 fail-closed 的「探测不完整 ⇒ 拒绝取新号」★
+#   ⇒ ★ **症状**：211 部署在 macOS 上**永远取不到新 build 号**，
+#   除非显式声明 fleet 最高号（运维声明语义）★★
+#
+# ★ 仓内已有同款降级范式（scripts/deploy-local-lib.sh 的 `_dl_timeout`、
+#   scripts/deploy-pre-gate.sh 的三级降级）⇒ ★ 本文件**照抄同款**★
+#   降级顺序：timeout → gtimeout（macOS coreutils）→ 纯 bash 看门狗。
+#   ★ 最后一级**不能**退化成「直接跑」：调用方要的就是别被卡死的 ssh 拖住 ★
+#
+# ★ 纯 bash 看门狗的语义与 GNU timeout 一致：只对**直接子进程**发信号；
+#   超时统一返回 124（GNU timeout 的约定）★
+_dsa_have() { command -v "$1" >/dev/null 2>&1; }
+
+_dsa_timeout() {
+  local deadline pid rc=0 dur="$1"
+  deadline=$(( $(date +%s) + dur ))
+  shift
+  if _dsa_have timeout; then
+    timeout "$dur" "$@"
+    return $?
+  fi
+  if _dsa_have gtimeout; then
+    gtimeout "$dur" "$@"
+    return $?
+  fi
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( $(date +%s) >= deadline )); then      kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$pid" 2>/dev/null
+  rc=$?
+  return $rc
+}
+
 # probe_remote_entries <ssh目标> <端口> <env名>
 #   stdout：每行 "<seq> <sha8|->"（在役/已存在的 release 与槽位版本）
 #   末行固定哨兵 __OK__ ⇒ 没看到哨兵 = 读不到（fail-closed 的判据）
@@ -107,9 +151,9 @@ echo __OK__"
   fi
 
   if [[ "$env" == "211" || "$port" == "22" ]]; then
-    out="$(timeout "$PROBE_TIMEOUT" ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote_cmd" 2>/dev/null || true)"
+    out="$(_dsa_timeout "$PROBE_TIMEOUT" ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote_cmd" 2>/dev/null || true)"
   else
-    out="$(timeout "$PROBE_TIMEOUT" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" "$host" "$remote_cmd" 2>/dev/null || true)"
+    out="$(_dsa_timeout "$PROBE_TIMEOUT" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" "$host" "$remote_cmd" 2>/dev/null || true)"
   fi
   printf '%s\n' "$out"
 }
