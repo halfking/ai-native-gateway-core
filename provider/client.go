@@ -203,7 +203,7 @@ type Candidate struct {
 	// give it one attempt, and if it succeeds, the credential will naturally
 	// exit the cooling/unavailable state via the normal recovery path.
 	// (2026-12-20: G4 半开兜底实施)
-	HalfOpen bool `json:"half_open,omitempty"`
+	HalfOpen                     bool `json:"half_open,omitempty"`
 	SupportsNativeResponsesKnown bool `json:"supports_native_responses_known,omitempty"`
 	// SupportsNativeResponsesStream is an independently verified native Responses SSE capability.
 	SupportsNativeResponsesStream bool       `json:"supports_native_responses_stream,omitempty"`
@@ -2889,6 +2889,11 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 		  AND v.is_routable = FALSE
 		  AND v.unavailable_reason IN (%s)
 		  %s
+		  -- 2026-12-20 审计补齐：视图的 CASE 先看 credentials.availability_state，
+		  -- 后看 cmb.unavailable_reason='manual' ⇒ 冷却中的凭据上被管理员手动停用的
+		  -- 绑定也会显示 availability_cooling；半开兜底不得动手动/受保护绑定。
+		  AND LEFT(COALESCE(cmb.unavailable_reason, ''), 6) <> 'manual'
+		  AND COALESCE(cmb.admin_protected, FALSE) = FALSE
 		  AND cmb.unavailable_recover_at IS NOT NULL
 		  AND cmb.unavailable_recover_at > NOW()
 		ORDER BY cmb.unavailable_recover_at ASC

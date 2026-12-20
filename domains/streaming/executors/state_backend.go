@@ -131,7 +131,9 @@ func (b *LegacyStateBackend) FilterAvailable(ctx context.Context, candidates []p
 			continue
 		}
 		// 回退到原有逻辑：StateManager 通过后还需检查 DB 字段
-		if c.IsAvailable() {
+		// (2026-12-20 G4 半开兜底修复) 半开候选由 loadHalfOpenFallback 标记，
+		// DB 字段必然不可用；与 filterAvailable 同口径豁免。
+		if c.IsAvailable() || c.HalfOpen {
 			out = append(out, c)
 		}
 	}

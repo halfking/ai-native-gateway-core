@@ -392,7 +392,9 @@ func (r *Router) planCandidates(
 			}
 			filtered := make([]provider.Candidate, 0, len(candidates))
 			for i, c := range candidates {
-				if allow[seedLookupKey(seeds[i].ProviderID, c.CredentialID, c.BindingRawModel())] ||
+				// (2026-12-20 G4 半开兜底修复) 半开候选 DB 判为不可路由 ⇒ 运行态视图必判不可用；
+				// 在 Router 层豁免它，否则到不了 executor 的 dispatchCandidateAllowed。
+				if allow[seedLookupKey(seeds[i].ProviderID, c.CredentialID, c.BindingRawModel())] || c.HalfOpen ||
 					(probePin != nil && c.CredentialID == *probePin) {
 					filtered = append(filtered, c)
 				}
@@ -768,7 +770,9 @@ func (r *Router) tryURSMOutageFallback(
 	}
 	filtered := make([]provider.Candidate, 0, len(candidates))
 	for i, c := range candidates {
-		if allow[seedLookupKey(seeds[i].ProviderID, c.CredentialID, c.BindingRawModel())] ||
+		// (2026-12-20 G4 半开兜底修复) 半开候选 DB 判为不可路由 ⇒ 运行态视图必判不可用；
+		// 在 Router 层豁免它，否则到不了 executor 的 dispatchCandidateAllowed。
+		if allow[seedLookupKey(seeds[i].ProviderID, c.CredentialID, c.BindingRawModel())] || c.HalfOpen ||
 			(probePin != nil && c.CredentialID == *probePin) {
 			filtered = append(filtered, c)
 		}
@@ -1360,7 +1364,9 @@ func greatestCommonDivisor(a, b int) int {
 func filterAvailable(cands []provider.Candidate) []provider.Candidate {
 	var out []provider.Candidate
 	for _, c := range cands {
-		if c.IsAvailable() {
+		// (2026-12-20 G4 半开兜底修复) 半开候选自带 Routable=false ⇒
+		// IsAvailable() 恒 false；它存在的意义就是绕过可用性门被尝试一次。
+		if c.IsAvailable() || c.HalfOpen {
 			out = append(out, c)
 		}
 	}
