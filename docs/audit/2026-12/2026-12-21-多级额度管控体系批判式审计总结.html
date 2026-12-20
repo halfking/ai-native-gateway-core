@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>多级额度管控体系 · 批判式审计与修正总结（2026-12-21）</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #1a2233;
+    --muted: #5c6b82;
+    --line: #e3e8f0;
+    --blue: #3b6fd4;
+    --green: #2e9e63;
+    --amber: #d98a1c;
+    --red: #d24b4b;
+    --purple: #7b5cd6;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  header.hero {
+    background: linear-gradient(135deg, #1f3b73 0%, #3b6fd4 55%, #6f8fe8 100%);
+    color: #fff;
+    border-radius: 18px;
+    padding: 30px 32px;
+    box-shadow: 0 10px 30px rgba(31, 59, 115, .22);
+  }
+  header.hero h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .5px; }
+  header.hero p { margin: 2px 0; opacity: .92; font-size: 13.5px; }
+  .badge-row { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    display: inline-block; padding: 3px 11px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; background: rgba(255,255,255,.16);
+    border: 1px solid rgba(255,255,255,.28);
+  }
+  h2 { font-size: 19px; margin: 34px 0 14px; display: flex; align-items: center; gap: 9px; }
+  h2::before { content: ""; width: 5px; height: 20px; border-radius: 3px; background: var(--blue); }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 18px; }
+  .kpi {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 14px; text-align: center; box-shadow: 0 2px 8px rgba(26,34,51,.04);
+  }
+  .kpi .num { font-size: 26px; font-weight: 800; line-height: 1.2; }
+  .kpi .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .kpi.green .num { color: var(--green); }
+  .kpi.blue .num { color: var(--blue); }
+  .kpi.amber .num { color: var(--amber); }
+  .kpi.red .num { color: var(--red); }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px 20px; box-shadow: 0 2px 10px rgba(26,34,51,.04);
+  }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .small { font-size: 12px; }
+
+  /* Bars */
+  .bar-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .bar-tag { width: 62px; font-size: 12px; font-weight: 700; }
+  .bar-track { flex: 1; height: 18px; background: #eef2f8; border-radius: 9px; overflow: hidden; display: flex; }
+  .bar-fill { height: 100%; border-radius: 9px; }
+  .bar-val { width: 34px; text-align: right; font-size: 12px; color: var(--muted); }
+  .p1 { background: var(--red); }
+  .p2 { background: var(--amber); }
+  .p3 { background: var(--blue); }
+
+  /* Donut */
+  .donut-wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+  .legend { display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: #f8fafd; }
+  .tag {
+    display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    white-space: nowrap;
+  }
+  .tag-fixed { background: #e5f5ec; color: var(--green); }
+  .tag-open { background: #fdecec; color: var(--red); }
+  .tag-warn { background: #fdf3e1; color: var(--amber); }
+  .tag-info { background: #e8eefb; color: var(--blue); }
+
+  .finding { border-left: 4px solid var(--line); padding: 10px 14px; margin: 10px 0; background: #fafbfe; border-radius: 0 8px 8px 0; }
+  .finding.p1c { border-left-color: var(--red); }
+  .finding.p2c { border-left-color: var(--amber); }
+  .finding.p3c { border-left-color: var(--blue); }
+  .finding .t { font-weight: 700; font-size: 13.5px; margin-bottom: 3px; }
+  .finding .d { font-size: 12.5px; color: var(--muted); }
+
+  pre {
+    background: #0f1b2d; color: #d6e4ff; padding: 13px 15px; border-radius: 10px;
+    overflow-x: auto; font-size: 12px; line-height: 1.55; margin: 10px 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .result-ok { color: var(--green); font-weight: 700; }
+  .result-warn { color: var(--amber); font-weight: 700; }
+  .result-fail { color: var(--red); font-weight: 700; }
+
+  .risk { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 9px 0; }
+  .risk .t { font-weight: 700; font-size: 13.5px; }
+  .risk .d { font-size: 12.5px; color: var(--muted); }
+
+  footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 12px; }
+  @media (max-width: 900px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <h1>多级额度管控体系 · 批判式审计与修正总结</h1>
+    <p>审计时间：2026-12-21 00:30 – 01:10（+08）｜基线：<code>b3cc4ecbc0</code>（origin/main）｜211 在役：<code>2.6.21-2d9a0165-20261221-3493</code></p>
+    <p>提交：<code>0ebcd72eb3</code>（批判式审计修正）＋ <code>2d9a01658b</code>（文档快照台账重钉）＋ 本轮收尾提交</p>
+    <div class="badge-row">
+      <span class="pill">P1 发现已修 3 类</span>
+      <span class="pill">P2 订正 3 类</span>
+      <span class="pill">门禁全绿</span>
+      <span class="pill">脚本实跑 PASS 15 / FAIL 0</span>
+      <span class="pill">未验证项 3 类已如实登记</span>
+    </div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi red"><div class="num">7</div><div class="lbl">审计发现类别</div></div>
+    <div class="kpi green"><div class="num">6</div><div class="lbl">已修正类别</div></div>
+    <div class="kpi blue"><div class="num">15 / 0</div><div class="lbl">验证脚本 PASS / FAIL</div></div>
+    <div class="kpi green"><div class="num">62 = 62</div><div class="lbl">文档行号真错 = 基线</div></div>
+    <div class="kpi green"><div class="num">3493</div><div class="lbl">211 部署后 build_seq</div></div>
+  </div>
+
+  <h2>一、审计发现分布（按严重度）</h2>
+  <div class="grid-2">
+    <div class="card">
+      <h3>发现类别与处置</h3>
+      <div class="bar-row"><span class="bar-tag">P1 高</span><div class="bar-track"><div class="bar-fill p1" style="width:100%"></div></div><span class="bar-val">3</span></div>
+      <div class="bar-row"><span class="bar-tag">P2 中</span><div class="bar-track"><div class="bar-fill p2" style="width:100%"></div></div><span class="bar-val">3</span></div>
+      <div class="bar-row"><span class="bar-tag">P3 低</span><div class="bar-track"><div class="bar-fill p3" style="width:100%"></div></div><span class="bar-val">1</span></div>
+      <p class="muted">已修正 6 类：F1 验证脚本不可运行；F2 报告过度声称；F3 文档台账门红；F4 修复/CI 报告事实错误；F5 211 现态漂移；F6 旧文档错误命令样例。F7（P3）为仍未验证项，如实登记（不代称通过）。</p>
+
+      <div class="finding p1c">
+        <div class="t">F1 [P1] 验证脚本不可运行、校验对象错配</div>
+        <div class="d">SSH 目标 ns.itestu.cn 不可达｜指标名漏 three_tier_ 前缀｜credit_deduction_queue 不存在｜credit_ledger_hot 空表（0 行）｜/api/admin/organizations 与 /users/{id} 非路由｜凭据加载不完整｜只打印不断言。→ 已重写并真机实跑通过。</div>
+      </div>
+      <div class="finding p1c">
+        <div class="t">F2 [P1] 报告「100% / 9/9」过度声称</div>
+        <div class="d">「401 = 端点存在」被反证（/api/admin/__nonexistent__ 同样 401）；UI 交互未执行；监控仅端点可达、重启后无样本；余额归因漏了 23:49 那笔命中 org 266642/user 819802。→ 已按证据分级重写，撤回 100%。</div>
+      </div>
+      <div class="finding p1c">
+        <div class="t">F3 [P1] 文档快照台账门红</div>
+        <div class="d">2 份新文档含裸 file:line 引用却未登记；TestDocsSnapshotLedgerMatchesReality FAIL。→ 去除裸行号引用并重钉已改文档台账，全绿。</div>
+      </div>
+      <div class="finding p2c">
+        <div class="t">F4 [P2] 修复报告与 CI 报告事实错误 / 过时</div>
+        <div class="d">修复报告引文与真实 diff 不符；CI 报告停在 ad9f0381c0（称 63 条错、建议留债、符号名写成 ExtractClientKey）。→ 按 git show 重写；中间稿移入回收站，合并为一份最终报告。</div>
+      </div>
+      <div class="finding p2c">
+        <div class="t">F5 [P2] 211 现态漂移</div>
+        <div class="d">旧报告：双节点 8781+8784 / build 3480·3490 / SPA fa323f44。实测已多次变化（单槽、build 3491→3492→本轮部署）。→ 按实测重写，并保留「部署前 = build 3492 b3cc4ecb @ b 槽 8783」记录。</div>
+      </div>
+      <div class="finding p2c">
+        <div class="t">F6 [P2] 旧历史文档含已证伪命令样例</div>
+        <div class="d">credit_deduction_queue、ssh ns.itestu.cn、/api/health 404。→ 在三份历史文档顶部加订正注记（不改写历史正文）。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>批判式复核后的证据等级（9 个层次）</h3>
+      <div class="donut-wrap">
+        <svg width="190" height="190" viewBox="0 0 190 190" role="img" aria-label="证据等级环形图">
+          <circle cx="95" cy="95" r="70" fill="none" stroke="#eef2f8" stroke-width="26"></circle>
+          <!-- verified 4/9 -->
+          <circle cx="95" cy="95" r="70" fill="none" stroke="#2e9e63" stroke-width="26"
+                  stroke-dasharray="195.5 439.82" stroke-dashoffset="0" transform="rotate(-90 95 95)"></circle>
+          <!-- history 1/9 -->
+          <circle cx="95" cy="95" r="70" fill="none" stroke="#3b6fd4" stroke-width="26"
+                  stroke-dasharray="48.87 439.82" stroke-dashoffset="-195.5" transform="rotate(-90 95 95)"></circle>
+          <!-- partial 1/9 -->
+          <circle cx="95" cy="95" r="70" fill="none" stroke="#d98a1c" stroke-width="26"
+                  stroke-dasharray="48.87 439.82" stroke-dashoffset="-244.37" transform="rotate(-90 95 95)"></circle>
+          <!-- unverified 3/9 -->
+          <circle cx="95" cy="95" r="70" fill="none" stroke="#d24b4b" stroke-width="26"
+                  stroke-dasharray="146.6 439.82" stroke-dashoffset="-293.24" transform="rotate(-90 95 95)"></circle>
+          <text x="95" y="91" text-anchor="middle" font-size="26" font-weight="800" fill="#1a2233">4/9</text>
+          <text x="95" y="111" text-anchor="middle" font-size="11" fill="#5c6b82">已验证</text>
+        </svg>
+        <div class="legend">
+          <div><span class="dot" style="background:#2e9e63"></span>已验证（真机）：配置层、钱包层、账本与队列、前端代码与数据源 — <b>4</b></div>
+          <div><span class="dot" style="background:#3b6fd4"></span>历史已实证：数据面扣减（L441 两次请求 + 12-19 两笔流水）— <b>1</b></div>
+          <div><span class="dot" style="background:#d98a1c"></span>部分验证：监控指标（端点可读，重启后无样本）— <b>1</b></div>
+          <div><span class="dot" style="background:#d24b4b"></span>未验证：在役 build 数据面复测、前端 UI 交互、CodeUp CI — <b>3</b></div>
+        </div>
+      </div>
+      <p class="muted">原报告「100% / 9/9」已撤回：证据等级必须与证据形态匹配。</p>
+    </div>
+  </div>
+
+  <h2>二、三层钱包余额与扣减流水（真机账本）</h2>
+  <div class="card">
+    <h3>租户配额钱包余额变化（granted pool，credit_ledger 真值）</h3>
+    <svg width="100%" height="210" viewBox="0 0 1000 210" preserveAspectRatio="none" role="img" aria-label="余额变化折线图">
+      <line x1="60" y1="30" x2="960" y2="30" stroke="#e3e8f0" stroke-width="1"></line>
+      <line x1="60" y1="105" x2="960" y2="105" stroke="#e3e8f0" stroke-width="1"></line>
+      <line x1="60" y1="180" x2="960" y2="180" stroke="#e3e8f0" stroke-width="1"></line>
+      <text x="6" y="34" font-size="11" fill="#5c6b82">99991</text>
+      <text x="6" y="109" font-size="11" fill="#5c6b82">99989</text>
+      <text x="6" y="184" font-size="11" fill="#5c6b82">99987</text>
+      <polyline points="120,30 340,67 560,105 780,142 900,142" fill="none" stroke="#3b6fd4" stroke-width="3" stroke-linejoin="round"></polyline>
+      <circle cx="120" cy="30" r="5" fill="#3b6fd4"></circle>
+      <circle cx="340" cy="67" r="5" fill="#3b6fd4"></circle>
+      <circle cx="560" cy="105" r="5" fill="#3b6fd4"></circle>
+      <circle cx="780" cy="142" r="5" fill="#d24b4b"></circle>
+      <circle cx="900" cy="142" r="4" fill="#9aa8bd"></circle>
+      <text x="80" y="20" font-size="11" fill="#1a2233">99991（基线）</text>
+      <text x="262" y="56" font-size="11" fill="#1a2233">99990 · 11:38</text>
+      <text x="480" y="95" font-size="11" fill="#1a2233">99989 · 11:53</text>
+      <text x="672" y="132" font-size="11" fill="#1a2233">99988 · 16:56</text>
+      <text x="852" y="132" font-size="11" fill="#1a2233">99987 · 23:49</text>
+      <text x="34" y="204" font-size="11" fill="#5c6b82">2026-12-19 时间轴（+08）｜23:49:35 之后至 2026-12-21 00:4x 无新扣减</text>
+    </svg>
+    <table>
+      <thead><tr><th>时间（+08）</th><th>ref_id</th><th>tenant(granted)</th><th>org_wallet</th><th>user_wallet</th><th>命中对象</th></tr></thead>
+      <tbody>
+        <tr><td>12-19 23:49:35</td><td><code>f9cf2d38…</code></td><td>99987</td><td>49999</td><td>19999</td><td>org 266642 / user 819802</td></tr>
+        <tr><td>12-19 16:56:59</td><td><code>809c8b50…</code></td><td>99988</td><td>49990</td><td>19990</td><td>org 113 / user 181</td></tr>
+        <tr><td>12-19 11:53:24</td><td><code>c95c0e6c…</code></td><td>99989</td><td>49991</td><td>19991</td><td>org 113 / user 181（L441 V1b）</td></tr>
+        <tr><td>12-19 11:38:36</td><td><code>c9952294…</code></td><td>99990</td><td>49992</td><td>19992</td><td>org 113 / user 181（L441 V1）</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">当前钱包：tenant <b>99987</b> ｜ org 113 <b>49990</b> ｜ user 181 <b>19990</b>（Admin API 与 DB 双口径一致；租户余额 = 最近一笔 granted 流水 balance_after）。</p>
+  </div>
+
+  <h2>三、改动文件与关键行为</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>文件</th><th>关键行为</th></tr></thead>
+      <tbody>
+        <tr><td><code>scripts/verify-three-tier-quota-system.sh</code></td><td>重写：SSH 隧道到 192.168.31.211（自动探测 nginx 主槽端口）、Admin JWT（不落盘）、真实指标名 <code>maas_three_tier_*</code>、真实表 <code>billing_retry_queue</code>/<code>credit_ledger</code>、真实钱包端点（tenants/{code}/wallet、orgs/{id}/quotas、orgs/{id} 成员 user_wallet）、PASS/FAIL/WARN 与退出码 0/1/2</td></tr>
+        <tr><td><code>docs/audit/2026-12/2026-12-20-多级额度管控体系完整验证报告.md</code></td><td>按证据分级重写；撤回「100%」；废除「401 = 端点存在」；更正余额归因与在役版本</td></tr>
+        <tr><td><code>docs/audit/2026-12/2026-12-20-211真机验证最终报告.md</code></td><td>按 2026-12-21 实测读数重写；UI 交互/指标样本/单槽状态如实降级</td></tr>
+        <tr><td><code>docs/audit/2026-12/2026-12-20-文档引用格式错误修复报告.md</code></td><td>按 <code>git show 6ec9baafdf</code> 真实 diff 重写；去掉裸行号引用；订正符号名与 CI 说法</td></tr>
+        <tr><td><code>docs/audit/2026-12/2026-12-20-CI-CD流水线状态最终报告.md</code></td><td>合并重写：本地门禁读数 + CodeUp 不可命令行验证边界；过时中间稿移入回收站</td></tr>
+        <tr><td><code>docs/audit/2026-12/2026-12-19-多级额度管控体系验证报告.md</code> / <code>验证总结.md</code> / <code>2026-12-20-前端UI代码审查验证补充.md</code></td><td>顶部加批判式审计订正注记（保留历史正文快照）</td></tr>
+        <tr><td><code>scripts/ursmcheck/docs_snapshot_ledger.tsv</code></td><td>重钉被修改文档 snapshot_sha（<code>0ebcd72eb3</code>，生成器对拍 0 差异）</td></tr>
+        <tr><td><code>docs/audit/2026-12/2026-12-21-多级额度管控体系批判式审计与修正报告.md</code></td><td>本轮批判式审计主报告（发现/订正/复验/遗留）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>四、测试命令与结果</h2>
+  <div class="grid-2">
+    <div class="card">
+      <h3>修订版验证脚本实跑</h3>
+      <pre>/bin/bash scripts/verify-three-tier-quota-system.sh
+→ PASS=15  FAIL=0  WARN=2  （退出码 0）
+  认证 200｜配置 4 项 PASS｜钱包 3 层 PASS
+  队列 pending/retrying=0｜credit_ledger 805 行 / 负余额 0
+  最近三层流水同 ref：f9cf2d38…（3 行/3 pool/1 时间戳）
+  observe_mode_hits=0｜degradation(非 observe)=0
+  版本：2.6.21-2d9a0165-20261221-3493
+
+负控：DD_WHITELIST_TENANT=__nonexistent__
+→ PASS=11 FAIL=3 WARN=2  （退出码 1）</pre>
+    </div>
+    <div class="card">
+      <h3>门禁与编译</h3>
+      <pre>go build ./...                              → PASS
+go test ./scripts/ursmcheck/ -run 'TestDocsSnapshot'
+  TestDocsSnapshotLineGate                  → PASS
+    实测 24749 处引用 / 1904 份文档 / 1025 棵快照树
+    真错 62 条 = 基线 62 行（0 新增）
+  TestDocsSnapshotLedgerMatchesReality      → PASS
+  TestDocsSnapshotLedgerIsFresh             → PASS
+  NotePreservation / Shape / NegControls    → PASS
+脚本相关门（CJK 变量 / 特殊变量 / 字符拼接 / 全角）→ PASS
+docs_snapshot_ledger_gen.py --check         → 0 差异</pre>
+    </div>
+  </div>
+
+  <h2>五、211 部署（标准脚本）</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>项</th><th>部署前</th><th>部署后</th></tr></thead>
+      <tbody>
+        <tr><td>活跃槽位 / 端口</td><td>b 槽 · 8783（upstream 8783）</td><td><b>a 槽 · 8781（upstream 8781）</b></td></tr>
+        <tr><td>版本 / build_seq / git_sha</td><td>2.6.21-b3cc4ecb-20261221-3492</td><td><b>2.6.21-2d9a0165-20261221-3493</b></td></tr>
+        <tr><td>健康状态</td><td>llm-gateway-211-b healthy</td><td><b>llm-gateway-211-a healthy（旧槽 b 已停，保留回滚）</b></td></tr>
+        <tr><td>部署方式</td><td>另一并行车道（build 3492，2026-12-21 00:52）</td><td><code>/opt/homebrew/bin/bash scripts/deploy-211.sh</code></td></tr>
+      </tbody>
+    </table>
+    <p class="muted">部署后复跑 /bin/bash scripts/verify-three-tier-quota-system.sh：PASS=15 FAIL=0 WARN=2（退出码 0）。部署脚本确认：公网入口 OK（llm.itestu.cn → 200）、登录冒烟 OK、SPA deploy-seq=2d9a0165。</p>
+  </div>
+
+  <h2>六、遗留问题与风险（未验证项不称通过）</h2>
+  <div class="risk"><span class="tag tag-open">未验证</span> <span class="t">前端 UI 真实交互</span><div class="d">仍需真浏览器或 Maestro 对 /tenants、/orgs、/orgs/:id 做「改值→保存→刷新确认持久化」；当前证据只到代码审查 + SPA HTTP 200 + Admin API 真实钱包字段。</div></div>
+  <div class="risk"><span class="tag tag-open">未验证</span> <span class="t">CodeUp CI/CD 流水线</span><div class="d">命令行无法访问 CodeUp Web/API；只能由用户在 Web 端查看最新提交流水线；禁止对外宣称「全部检查通过」。</div></div>
+  <div class="risk"><span class="tag tag-warn">待复测</span> <span class="t">在役 build 的数据面/指标样本</span><div class="d">重启后无白名单租户流量 ⇒ <code>maas_three_tier_deduction_total</code> 无样本；需一次受控 /v1/chat/completions 请求（各层 −1 credit）或等自然流量，再核对同 ref 三行账本与指标增量。</div></div>
+  <div class="risk"><span class="tag tag-warn">状态</span> <span class="t">单槽运行</span><div class="d">当前只有单槽在役（部署前 b@8783 → 部署后见上表），副节点 llm-gateway-211-s 已退出；双节点一致性未复测。</div></div>
+  <div class="risk"><span class="tag tag-info">历史债</span> <span class="t">既有登记未代改</span><div class="d">R1 真库用例 SKIP 形态、R2 历史 failed 队列行（billing_retry_queue failed=1）等旧账保持原状。</div></div>
+
+  <footer>
+    报告生成：2026-12-21（+08）｜多级额度管控体系批判式审计轮｜数据来源：211 真机实测、源码、git 历史、scripts/ursmcheck 门禁
+  </footer>
+</div>
+</body>
+</html>
