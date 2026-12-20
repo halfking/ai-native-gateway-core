@@ -60,9 +60,12 @@
   <p>审计对象：三级扣减验证脚本、上一轮审计结论、211 现态（凭据 / 账本 / 指标）</p>
   <div class="badge-row">
     <span class="pill">脚本判据修正 3 处</span>
-    <span class="pill">真机 PASS=18 FAIL=0 WARN=1</span>
+    <span class="pill">部署后 PASS=20 FAIL=0 WARN=0</span>
     <span class="pill">负控 PASS=10 FAIL=5</span>
     <span class="pill">数据面已有真机实证</span>
+    <span class="pill">build 3504 已部署（槽 b@8783）</span>
+    <span class="pill">收尾复核：在役已切 3505（另一车道）</span>
+    <span class="pill">R2 指标样本已补齐</span>
     <span class="pill">台账两阶段归档 L439／L446</span>
   </div>
 </header>
@@ -105,9 +108,9 @@
 <div class="grid g2">
   <div class="card">
     <strong>三层余额（Admin API 实测）</strong>
-    <div class="bar-row"><span class="bar-label">租户 quota-e2e-20261216</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--blue)"></div></div><span>99986</span></div>
-    <div class="bar-row"><span class="bar-label">组织 113</span><div class="bar-track"><div class="bar-fill" style="width:50%;background:var(--green)"></div></div><span>49989</span></div>
-    <div class="bar-row"><span class="bar-label">用户 181</span><div class="bar-track"><div class="bar-fill" style="width:20%;background:var(--purple)"></div></div><span>19989</span></div>
+    <div class="bar-row"><span class="bar-label">租户 quota-e2e-20261216</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--blue)"></div></div><span>99985</span></div>
+    <div class="bar-row"><span class="bar-label">组织 113</span><div class="bar-track"><div class="bar-fill" style="width:50%;background:var(--green)"></div></div><span>49988</span></div>
+    <div class="bar-row"><span class="bar-label">用户 181</span><div class="bar-track"><div class="bar-fill" style="width:20%;background:var(--purple)"></div></div><span>19988</span></div>
     <p class="muted">账本最近 balance_after 与三层钱包逐一吻合（租户层落在 granted 池）。</p>
   </div>
   <div class="card">
@@ -140,7 +143,7 @@
   <table>
     <tr><th>命令</th><th>结果</th></tr>
     <tr><td><code>bash -n scripts/verify-three-tier-quota-system.sh</code></td><td><span class="tag t-ok">OK</span></td></tr>
-    <tr><td><code>/bin/bash scripts/verify-three-tier-quota-system.sh</code></td><td><span class="tag t-ok">PASS=18 FAIL=0 WARN=1</span> 退出码 0</td></tr>
+    <tr><td><code>/bin/bash scripts/verify-three-tier-quota-system.sh</code>（部署后 build 3504）</td><td><span class="tag t-ok">PASS=20 FAIL=0 WARN=0</span> 退出码 0（部署前 build 3503 为 PASS=18 FAIL=0 WARN=1）</td></tr>
     <tr><td><code>DD_WHITELIST_TENANT=__nonexistent__ …</code>（负控）</td><td><span class="tag t-p0">PASS=10 FAIL=5 WARN=4</span> 退出码 1</td></tr>
     <tr><td><code>go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchiveDeclare|TestArchive'</code></td><td><span class="tag t-ok">ok 14.520s</span></td></tr>
     <tr><td>脚本形态门（5 项 + GuardShapeTaxonomy）</td><td><span class="tag t-ok">ok 8.387s</span></td></tr>
@@ -150,13 +153,19 @@
 <h2>六、211 部署与遗留风险</h2>
 <div class="card">
   <strong>部署</strong>
-  <p id="deploy-note">本轮使用标准脚本 <code>/opt/homebrew/bin/bash scripts/deploy-211.sh</code>；首次尝试被远端部署锁拒绝（并行车道 05:33 起持有），按纪律不硬抢，等其结束后重试。部署结果见文末补记。</p>
+  <p id="deploy-note">标准脚本 <code>/opt/homebrew/bin/bash scripts/deploy-211.sh</code>，前两次被 211 远端部署锁拒绝（并行车道持有），<strong>未硬抢</strong>，第三次成功：<code>build_seq=3504</code>、版本 <code>2.6.21-8bbc9e39-20261221-3504</code>、槽 <strong>b@8783</strong> 接管、nginx upstream 8781→8783、旧槽 a 停且保留回滚、公网身份 <code>["8bbc9e39","3504"]</code>、登录冒烟连登 6 次无 429、admin 口令同步零写。</p>
+  <p>部署后受控可逆验证：临时 key 445 → 一次非流式请求 → <strong>HTTP 200</strong> → 账本三层各 −1（99985 / 49988 / 19988）→ 指标 <code>deduction_total{result="success"}=1</code>、三层 credits 各 1 → key 已 <code>revoked</code>。验证脚本随即 <strong>PASS=20 FAIL=0 WARN=0</strong>。</p>
+</div>
+<div class="card">
+  <strong>收尾复核（06:1x，本页落盘后）</strong>
+  <p>并行车道已把 211 在役槽切到 <code>build_seq=3505</code> / <code>a959a16c</code>（槽 <strong>a@8781</strong>，healthy），本轮 build 3504（槽 b）已被替换。<code>a959a16c</code> 在 origin/main 上但不含本车道 <code>8bbc9e3992</code>；本车道改动面仅验证脚本／文档／台账（<strong>无 Go 代码、schema、迁移</strong>），故在役二进制行为不受影响，本轮<strong>未再部署</strong>。</p>
+  <p>在役 3505 下复跑验证脚本：<strong>PASS=18 FAIL=0 WARN=1</strong>（退出码 0）——唯一 WARN＝指标无样本（容器 06:06 重启、CounterVec 清零，即 F13 口径）；账本三层流水（<code>ref_id=3ecf3a29…</code>，06:02:39，三层各 −1）与三层钱包对账 99985 / 49988 / 19988 全 PASS。临时密钥复核：<code>three-tier-verify-*</code> 共 6 条全部 <code>revoked</code>、<code>enabled=f</code>，遗留 0。</p>
 </div>
 <div class="card">
   <table>
     <tr><th>编号</th><th>级别</th><th>遗留</th></tr>
     <tr><td>R1</td><td><span class="tag t-p1">P1</span></td><td>凭据漂移来源未查明；建议给 users 口令变更加审计，并把「部署凭据 ≠ 库内口令」做成部署前预检</td></tr>
-    <tr><td>R2</td><td><span class="tag t-p1">P1</span></td><td>现役容器启动后无白名单流量 ⇒ <code>maas_three_tier_deduction_total</code> 无样本；要实证「扣减时指标 +1」需一次受控请求</td></tr>
+    <tr><td>R2</td><td><span class="tag t-ok">已关闭</span></td><td>部署后受控请求实证：<code>deduction_total{result="success"}=1</code>、三层 credits 各 1、账本三层各 −1、临时 key 已吊销</td></tr>
     <tr><td>R3</td><td><span class="tag t-p1">P1</span></td><td>三级扣减设置页的「改值 → 保存 → 刷新」交互仍未验证。另一车道 2026-12-21 对 211 实跑 Maestro 01–09：4 条过、5 条红，5 条红同一根因＝访客态被 <code>App.vue</code> 的 logout 分支弹到 <code>/maintain/home</code>（2026-12-03 已有记录 ⇒ 既有条件）</td></tr>
     <tr><td>R4</td><td><span class="tag t-p2">P2</span></td><td>CodeUp 流水线状态未验证（无 OpenAPI 凭据）</td></tr>
     <tr><td>R5</td><td><span class="tag t-p2">P2</span></td><td>副节点 <code>-s</code> 仍 Exited，双节点一致性未复测</td></tr>

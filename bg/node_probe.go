@@ -1846,10 +1846,22 @@ func pumpDueStatesSQL() string {
 		  --   ⇒ 这里按「最近窗口内该凭据已发过的探针轮数」封顶。
 		  --   ★ 判据读的是 node_probe_runs（执行面），不是 node_probe_state
 		  --     （排期面）—— 后者只记「排过」，记不住「真发过几轮」。
+		  -- ★★ 2026-12-21（L445 轮 · 第二版）：**并上「已入队未执行」的量** ★★
+		  --   ★ 原形态只数 node_probe_runs ⇒ ★ 同一窗口内可以「先放 20 个、
+		  --     它们还没跑完、再放 20 个」⇒ ★ 实测出现 **30 轮/分钟**的尖峰 ★
+		  --   ⇒ ★ 闸不是硬上限 ★
+		  --   ★ 修法：把 credential_probe_queue 里 status IN ('ready','running')
+		  --     的行**一并计入** ⇒ ★ 「已发 ＋ 已排」才是真实占用 ★
+		  --   ⇒ ★ 窗口内总占用 ≤ 闸值 ⇒ ★ 真硬上限 ★
 		  AND (
 		        SELECT COUNT(*) FROM node_probe_runs npr
 		        WHERE npr.credential_id = nps.credential_id
 		          AND npr.started_at > now() - make_interval(secs => $2)
+		      )
+		      + (
+		        SELECT COUNT(*) FROM credential_probe_queue npq
+		        WHERE npq.credential_id = nps.credential_id
+		          AND npq.status IN ('ready', 'running')
 		      ) < $3
 		  AND EXISTS (
 			SELECT 1
