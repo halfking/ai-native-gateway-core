@@ -680,19 +680,20 @@ func (r *storageRuntime) disableRedisEnv() {
 //   - full 热区模式（hotZoneOnly）：NewSessionCacheV2WithMode(full, fileCache)——
 //     保留 L2 Redis 治理缓存、注入 L1.5（da6b95627 契约翻转：full+fileCache
 //     即共享 L1.5），读链 L1 → L1.5 → L2 → L3，由 H2 装配点可选注入正式落地。
-func (r *storageRuntime) newSessionCacheV2(db *pgxpool.Pool, redisAddr string, redisDB int) *v2.SessionCacheV2 {
+func (r *storageRuntime) newSessionCacheV2(db *pgxpool.Pool, redisAddr, redisPassword string, redisDB int) *v2.SessionCacheV2 {
 	var cache *v2.SessionCacheV2
 	if r == nil {
-		cache = v2.NewSessionCacheV2(db, redisAddr, redisDB)
+		cache = v2.NewSessionCacheV2(db, redisAddr, redisPassword, redisDB)
 	} else {
-		cache = v2.NewSessionCacheV2WithMode(db, redisAddr, redisDB, storage.StorageMode(r.mode), r.fileCache)
+		cache = v2.NewSessionCacheV2WithMode(db, redisAddr, redisPassword, redisDB, storage.StorageMode(r.mode), r.fileCache)
 	}
 	// F-47（2026-11-13 53 增量移交轮）：session 缓存跨实例失效桥 —— 复用
 	// candidate_cache_invalidation 同款形状（provider 桥只接了候选缓存一条链）。
 	// 无 Redis（lite / 未配 Redis）时整条桥不启动 ⇒ 行为退回进程内失效 + LRU TTL 上界。
 	// 订阅端只清本地两层（L1/L1.5），L2 是 Redis 共享源由写方刷新（见桥文件头注释）。
+	// 2026-12-20（修复 4）：补 redisPassword 参数，修前失效桥订阅者缺密码
 	if cache != nil && redisAddr != "" {
-		v2.StartSessionCacheInvalidationBridgeWithAddr(context.Background(), cache, redisAddr, redisDB)
+		v2.StartSessionCacheInvalidationBridgeWithAddr(context.Background(), cache, redisAddr, redisPassword, redisDB)
 	}
 	return cache
 }

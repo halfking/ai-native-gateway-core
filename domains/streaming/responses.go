@@ -1264,7 +1264,12 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			// KindRequestRejected = 上游 4xx 拒收请求本身 ⇒ 落库分类必须是
 			// request_rejected（不是误导性的 model_not_found）。渲染分支在下方
 			// Exhausted 块（400 + 上游 reason 透传）。
-			if ee.LastKind == errorsx.KindContentFilter {
+			if ee.AnswerlessTerminal {
+				// 2026-12-20（211 日志取证轮）：流式「有终态无答案」⇒ 落库分类是
+				// empty_response（不是 model_not_found）。渲染分支在下方（400）。
+				errCode = "empty_response"
+				errMsg = ee.AnswerlessTerminalClientError()
+			} else if ee.LastKind == errorsx.KindContentFilter {
 				errCode = "content_filter"
 				errMsg = i18n.T(r.Context(), i18n.MsgContentFilter,
 					map[string]any{"Reason": extractUpstreamReason(execErr)})
@@ -1301,6 +1306,22 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		logCtx.EmitFailure(errCode, errMsg, providerID, credentialID)
 		*attemptLogged = true
 		if usedSurvival {
+			return
+		}
+		// 2026-12-20（211 日志取证轮）：流式「有终态无答案」⇒ 400 + 不可重试。
+		// dispatch 已按 answerless_output 在首次出现时终态（成因与 211 数据见
+		// handler.go 同名分支）；已出帧的流只能带内渲染。
+		if ee, ok := execErr.(*executors.ExecuteError); ok && ee.AnswerlessTerminal {
+			w.Header().Set("X-Gateway-Last-Kind", string(ee.LastKind))
+			extras := answerlessTerminalExtras(ee)
+			// The Responses in-band frame carries code/message only; the error
+			// type rides in extras so the stream arm agrees with the JSON arm.
+			extras["type"] = "invalid_request_error"
+			if answerlessStreamInBand(preStreamPrepared, streamCapture) {
+				writeResponsesStreamError(w, errMsg, "empty_response", extras)
+			} else {
+				writeResponsesError(w, http.StatusBadRequest, errMsg, "invalid_request_error", "empty_response", extras)
+			}
 			return
 		}
 		// 2026-11-11（claude-fable-5-2 事故轮 · 第三层）：请求形态拒绝 ⇒ 4xx。

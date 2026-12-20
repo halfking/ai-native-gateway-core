@@ -39,6 +39,7 @@ type RedisGovernanceCache struct {
 //
 // Parameters:
 //   - redisAddr: Redis server address (e.g., "localhost:6379")
+//   - redisPassword: Redis password (empty string if no auth) — 2026-12-20: 修复 4
 //   - ttl: Cache TTL (0 = use default 30min)
 //   - redisDB: Redis logical database index (e.g., 2 for llmgw main).
 //     2026-08-25: 之前硬编码 0, session:v2 governance cache 污染了 PMS 共享的
@@ -46,7 +47,7 @@ type RedisGovernanceCache struct {
 //
 // Returns:
 //   - *RedisGovernanceCache: nil client = disabled cache (fail-open)
-func NewRedisGovernanceCache(redisAddr string, ttl time.Duration, redisDB int) *RedisGovernanceCache {
+func NewRedisGovernanceCache(redisAddr, redisPassword string, ttl time.Duration, redisDB int) *RedisGovernanceCache {
 	if ttl == 0 {
 		ttl = defaultGovernanceTTL
 	}
@@ -62,6 +63,7 @@ func NewRedisGovernanceCache(redisAddr string, ttl time.Duration, redisDB int) *
 
 	client := redis.NewClient(&redis.Options{
 		Addr:         redisAddr,
+		Password:     redisPassword,
 		DB:           redisDB,
 		DialTimeout:  2 * time.Second,
 		ReadTimeout:  1 * time.Second,

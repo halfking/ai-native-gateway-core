@@ -2810,7 +2810,8 @@ func main() {
 			// Task 4.2 + H2/P3: lite 走 mode-aware 装配（摘除 L2、注入 L1.5）；
 			// full 热区走 WithMode(full, fileCache)（保留 L2、注入 L1.5，读链
 			// L1→L1.5→L2→L3）；未启用双模式（runtime nil）保持历史构造不变。
-			sessionCacheV2 = storageRt.newSessionCacheV2(dbConn.Pool(), cfg.RedisAddr, cfg.RedisDB)
+			// 2026-12-20（修复 4）：补 cfg.RedisPassword 参数，修前 L2 和失效桥都缺密码
+			sessionCacheV2 = storageRt.newSessionCacheV2(dbConn.Pool(), cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB)
 			sessionCacheV2ForShutdown = sessionCacheV2
 
 			slog.Info("v2 session components initialized",
@@ -2820,7 +2821,7 @@ func main() {
 		} else if storageRt.liteMode() {
 			// Task 4.2: lite 模式且 PG 被跳过时仍装配 V2 缓存（L1 + L1.5 文件
 			// 两层，L3 无 db 时等价于永远 miss），保证压缩链路不依赖 PostgreSQL。
-			sessionCacheV2 = storageRt.newSessionCacheV2(nil, "", 0)
+			sessionCacheV2 = storageRt.newSessionCacheV2(nil, "", "", 0)
 			sessionCacheV2ForShutdown = sessionCacheV2
 			slog.Info("v2 session components initialized (lite, no PostgreSQL)",
 				"session_cache_v2", sessionCacheV2 != nil)

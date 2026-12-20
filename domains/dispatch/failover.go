@@ -167,6 +167,15 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		}
 		// Re-enqueue failed (queue full) → fall through to credential switch.
 	case NextActionFailed:
+		// The planner refused the continuation. An answerless upstream
+		// terminal is a deliberate first-attempt terminal (the policy's
+		// answerless_output), not a budget overflow: complete with the real
+		// error and kind so the journal reads failed(empty_response) and the
+		// client gets the real cause instead of an attempt-cap envelope.
+		if out.AnswerlessTerminal && d.Reason == errorsx.ReasonAnswerlessTerminal {
+			p.terminateOnAnswerlessTerminal(qr, out)
+			return
+		}
 		// R12 attempt_cap: the planner refused the continuation.
 		p.terminateOnAttemptCap(qr, out)
 		return
@@ -547,6 +556,27 @@ func (p *Pipeline) terminateOnAttemptCap(qr *QueuedRequest, out ForwardOutcome) 
 		"request_id", qr.ID, "attempts", qr.AttemptCount,
 		"tried_creds", len(qr.TriedCredentials))
 	p.complete(qr, attemptCapOutcome(qr, out))
+}
+
+// terminateOnAnswerlessTerminal completes the request on the attempt whose
+// upstream stream ended without an assistant answer. Unlike
+// terminateOnAttemptCap it is not an overflow: ErrorKind passes through, the
+// cause is wrapped in ErrAnswerlessTerminal (and in the aggregate
+// ExhaustedError like every terminal that made attempts), and no overflow
+// counter is bumped. The model-change ladder is deliberately not offered: the
+// node is available and behaved, and the client asked for this model — the
+// fix is in the request shape, which the executor's client error spells out.
+func (p *Pipeline) terminateOnAnswerlessTerminal(qr *QueuedRequest, out ForwardOutcome) {
+	metricAnswerlessTerminal.WithLabelValues(qr.resolvedModel()).Inc()
+	slog.Info("dispatch: upstream ended without an assistant answer, ending request without retry",
+		"request_id", qr.ID,
+		"model", qr.resolvedModel(),
+		"provider_id", qr.selectedCredential().ProviderID,
+		"credential_id", qr.selectedCredential().CredentialID,
+		"attempts", qr.AttemptCount)
+	terminal := out
+	terminal.Err = exhaustedTerminal(qr, fmt.Errorf("%w: %w", ErrAnswerlessTerminal, terminalErr(out.Err)))
+	p.complete(qr, terminal)
 }
 
 func (p *Pipeline) retryBudget(qr *QueuedRequest) int {

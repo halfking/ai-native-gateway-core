@@ -289,9 +289,13 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 		// the route ladder as potentially available here; PlanSwitchCred and
 		// the model ladder remain responsible for proving a concrete target.
 		HasAlternateNode: true,
-		Kind:             kind,
-		RetryAfter:       out.RetryAfter,
-		History:          decisionHistoryOf(qr),
+		// Narrow KindEmptyResponse to the answerless-terminal shape when the
+		// adapter observed it: DecideNextAction then fails terminal instead
+		// of retrying / switching (the reason is answerless_output).
+		AnswerlessTerminal: out.AnswerlessTerminal,
+		Kind:               kind,
+		RetryAfter:         out.RetryAfter,
+		History:            decisionHistoryOf(qr),
 	})
 	if action.Action == errorsx.ActionFailClosed || action.Action == errorsx.ActionClientCanceled {
 		return Decision{Action: NextActionFailed, Reason: action.ReasonCode}

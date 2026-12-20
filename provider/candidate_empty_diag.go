@@ -302,9 +302,9 @@ func (b EmptyCandidateBreakdown) gates() []emptyCandidateGate {
 		// ★ 与「凭据级不可用」那道闸严格相反：cooling / rate_limited /
 		// ★ unreachable 是**网关自己会翻回 ready** 的三种状态 ⇒ 会自行恢复 ⇒
 		// ★ 客户端该被告知「等冷却到期、重试有效」⇒ 处置是**等**，不是充值。
-		{CauseClassCredentialCooling, "凭据级瞬时冷却（cooling / rate_limited / unreachable）", "等该凭据的冷却到期自动恢复（必要时人工 force-recover）",
+		{CauseClassCredentialCooling, "凭据级瞬时不可用（cooling / rate_limited / unreachable / 周期配额耗尽）", "等该凭据的冷却或配额窗口到期自动恢复（必要时人工 force-recover）",
 			func(offers, n int) string {
-				return fmt.Sprintf("模型已登记（%d offer），但 %d 条的凭据处于**瞬时冷却态**（cooling / rate_limited / unreachable ⇒ 网关会自行翻回 ready ⇒ **重试有效**）⇒ 处置：等冷却到期重试（不必充值/改配置）", offers, n)
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条的凭据处于**瞬时不可用态**（cooling / rate_limited / unreachable，或周期配额耗尽 ⇒ 网关会自行翻回 ready ⇒ **重试有效**）⇒ 处置：等到期后重试（不必充值/改配置）", offers, n)
 			}},
 	}
 }
@@ -502,8 +502,13 @@ const (
 	// ★ 不单列 ⇒ 要么被误报成瞬时冷却（**客户端被错误引导去重试**）、
 	// ★ 要么被误报成结构性欠债（**运维查错方向**）。
 	CauseClassExpiredUnrecovered = "expired_unrecovered"
-	// CauseClassCredentialCooling：**凭据级瞬时冷却**（availability_state ∈
-	// cooling / rate_limited / unreachable）挡住了路由。
+	// CauseClassCredentialCooling：**凭据级瞬时不可用**（availability_state ∈
+	// cooling / rate_limited / unreachable，或 quota_state = periodic_exhausted）
+	// 挡住了路由。
+	//
+	// ★ 2026-12-20（211 取证轮）：周期配额耗尽并入本类 —— 同样「到点自愈」。
+	// ★ 修前它落 CauseClassCredentialAvailabilityState（suspended）⇒ 客户端被告知
+	// ★ 「重试没用」，而它带着明确的 availability_recover_at。
 	//
 	// ★ 2026-12-09（L426 轮）补：这三种状态是**网关自己会翻回 ready** 的三种
 	// ⇒ 会自行恢复 ⇒ 客户端令牌与绑定级瞬时冷却**同一个**
@@ -573,7 +578,10 @@ func (b EmptyCandidateBreakdown) CauseClass() string {
 // ★ 闸的集合逐条对齐 v_routable_credential_models.is_routable（迁移 417）：
 // ★   · credentials.status / lifecycle_status / manual_disabled
 // ★   · credentials.availability_state = 'ready'      ★★ 2026-12-09 补
-// ★   · credentials.quota_state NOT IN (permanently_exhausted, balance_exhausted)
+// ★   · credentials.quota_state NOT IN (permanently_exhausted, balance_exhausted,
+// ★     periodic_exhausted)                                  ★★ 2026-12-20 订正：视图自迁移
+// ★     460 起拦三个值；这里按**处置方向**拆成两道闸 —— 硬配额两个值进
+// ★     g_cred_quota（充值/解封），周期配额进 g_cred_cooling（到点自愈）。
 // ★   · credentials.health_status IN (healthy, unknown) ★★ 2026-12-09 补
 // ★   · providers.enabled / manual_disabled / base_url / protocol
 // ★   · provider_models.available = TRUE                ★★ 2026-12-09 补
@@ -647,13 +655,19 @@ flags AS (
            (NOT credential_missing AND c_status <> 'active')   AS g_cred_status,
            (NOT credential_missing AND c_manual_disabled)      AS g_cred_manual_disabled,
            (NOT credential_missing AND c_lifecycle <> 'active') AS g_cred_lifecycle,
+           -- ★ 硬配额（要充值 / 解封 ⇒ 重试没用）。周期配额（periodic_exhausted）
+           -- ★ 不在这里：它到点自愈 ⇒ 见 g_cred_cooling（2026-12-20）。
            (NOT credential_missing AND c_quota IN ('permanently_exhausted', 'balance_exhausted')) AS g_cred_quota,
            (NOT credential_missing AND (NOT p_enabled OR p_manual_disabled OR p_base_url = '' OR p_protocol = '')) AS g_provider_disabled,
            (NOT credential_missing AND NOT COALESCE(` + candidateDiagTenantUsableSQL + `, FALSE)) AS g_provider_tenant,
            (NOT credential_missing AND cmb_reason LIKE 'manual%%') AS g_unavailable_reason,
            (NOT credential_missing AND NOT pm_available)        AS g_model_unavailable,
+           -- ★ 2026-12-20：周期配额耗尽写的 suspended 与配额态是**同一件事** ⇒
+           -- ★ 不在这里重复计数（否则客户端同时拿到「会自愈」与「重试没用」两个
+           -- ★ 矛盾令牌）⇒ 归 g_cred_cooling。
            (NOT credential_missing AND c_avail_state <> 'ready'
-            AND c_avail_state NOT IN ('cooling', 'rate_limited', 'unreachable')) AS g_cred_avail_state,
+            AND c_avail_state NOT IN ('cooling', 'rate_limited', 'unreachable')
+            AND c_quota IS DISTINCT FROM 'periodic_exhausted') AS g_cred_avail_state,
            -- ★★★ L426 轮补：凭据级**瞬时冷却**单列一道闸 ★★★
            --
            -- ★ 为什么必须单列（**211 真机实测**）：凭据 99023 在上游限流风暴里
@@ -668,7 +682,14 @@ flags AS (
            -- ★   · bg/credential_recovery.go 的恢复 tick（到点即回 ready）
            -- ★ 而 suspended（配额永久/余额耗尽/吊销）与 auth_failed（鉴权失败）
            -- ★ 不在其中 ⇒ 它们维持「要人处理」的既有语义。
-           (NOT credential_missing AND c_avail_state IN ('cooling', 'rate_limited', 'unreachable')) AS g_cred_cooling,
+           -- ★ 2026-12-20（211 取证轮）：周期配额耗尽（quota_state='periodic_exhausted'）
+           -- ★ 归入同一族 —— 它同样带 availability_recover_at，到点由恢复 tick
+           -- ★ （bg/credential_recovery.go 的 availability_recover / quota_periodic_recover）
+           -- ★ 翻回 ⇒ 会自行恢复。修前它既不进 g_cred_quota（只认硬配额）⇒ 落
+           -- ★ g_cred_avail_state（suspended）⇒ 客户端令牌 provider_disabled
+           -- ★ 「重试没用」⇒ **事实错误**（211 实证：凭据 34 / 35 / 62 周期耗尽期间）。
+           (NOT credential_missing AND (c_avail_state IN ('cooling', 'rate_limited', 'unreachable')
+                                       OR c_quota = 'periodic_exhausted')) AS g_cred_cooling,
            -- ★ 瞬时凭据态下的 health_status='unreachable' 是**同一件事**
            -- （不是第二条独立欠债）⇒ 不重复计数 ⇒ 否则客户端会同时收到
            -- 「暂时不可用」＋「已被运维停用」两个**互相矛盾**的令牌。
@@ -734,6 +755,9 @@ flags AS (
             AND pm_available
             AND cmb_reason IS DISTINCT FROM 'manual'
             AND NOT (NOT nps_direct_ok AND nps_next_retry_at > now())
+            -- ★ 2026-12-20：「其它闸全开」必须含配额闸（视图口径的三个值）——
+            -- ★ ready + 配额耗尽的 offer 不是「本来健康」。
+            AND c_quota NOT IN ('permanently_exhausted', 'balance_exhausted', 'periodic_exhausted')
             AND NOT cmb_available
             -- ★ 可重试族 R（与 g_binding_unavailable 的 NOT IN 名单**逐字一致** ★）。
             AND (cmb_reason IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel',

@@ -78,13 +78,14 @@ func (c *SessionCacheV2) guardFor(tenantID, sessionID string) *sync.Mutex {
 // Parameters:
 //   - db: PG pool for l3 (session_turns reader)
 //   - redisAddr: Redis server address (for l2 governance cache)
+//   - redisPassword: Redis password (empty string if no auth) — 2026-12-20: 修复 4
 //   - redisDB: Redis logical database index (passed through to l2).
 //     2026-08-25: 调用方必须传入 cfg.RedisDB (== LLM_GATEWAY_REDIS_DB), 避免
 //     硬编码 0 污染 PMS 共享 db0.
-func NewSessionCacheV2(db *pgxpool.Pool, redisAddr string, redisDB int) *SessionCacheV2 {
+func NewSessionCacheV2(db *pgxpool.Pool, redisAddr, redisPassword string, redisDB int) *SessionCacheV2 {
 	return &SessionCacheV2{
-		l1: NewCompressionMetaCache(1024),                  // 1024 sessions in memory
-		l2: NewRedisGovernanceCache(redisAddr, 0, redisDB), // Use default TTL
+		l1: NewCompressionMetaCache(1024),                           // 1024 sessions in memory
+		l2: NewRedisGovernanceCache(redisAddr, redisPassword, 0, redisDB), // Use default TTL
 		l3: NewSessionTurnsReader(db),
 		db: db,
 	}
@@ -98,8 +99,8 @@ func NewSessionCacheV2(db *pgxpool.Pool, redisAddr string, redisDB int) *Session
 //     （可为 nil，此时 lite 退化为 L1 → L3）。
 //   - mode == StorageModeFull 或零值：行为与 NewSessionCacheV2 等价；fileCache
 //     可为 nil（full 模式不使用 L1.5）。
-func NewSessionCacheV2WithMode(db *pgxpool.Pool, redisAddr string, redisDB int, mode storage.StorageMode, fileCache *FileCache) *SessionCacheV2 {
-	c := NewSessionCacheV2(db, redisAddr, redisDB)
+func NewSessionCacheV2WithMode(db *pgxpool.Pool, redisAddr, redisPassword string, redisDB int, mode storage.StorageMode, fileCache *FileCache) *SessionCacheV2 {
+	c := NewSessionCacheV2(db, redisAddr, redisPassword, redisDB)
 	if c == nil {
 		return nil
 	}

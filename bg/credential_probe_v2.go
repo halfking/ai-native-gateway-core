@@ -2030,7 +2030,26 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 		        THEN NULL
 		        ELSE auto_disabled_reason
 		    END,
-		    state_reason_code = $9,
+		    -- 2026-12-20（211 取证轮）：原因两列描述同一个事件，必须同生同灭。
+		    -- 修前只写 code 不写 detail ⇒ 211 上 10 条硬配额行留下
+		    -- 「code=auth_error/network_error、detail=[quota_permanent] …」的错位
+		    -- （凭据 2/21/26/27/63/72/99034/99035），运维读到的是两个事件。
+		    -- 所有权：行上已有配额事件（quota_state 非 ok 且本次探测没有配额结论）
+		    -- 时，原因列归配额事件所有，探针不夺；探针自己带配额结论（$8 非空）
+		    -- 或行本来就是 quota ok 时，探针是作者 ⇒ 失败写 code+detail、成功两列清空
+		    -- （与 bg/node_probe_write_through.go 的 healthyCredentialSQL 同口径）。
+		    -- detail 复用已绑定的 $2（health_error，已脱敏截断），不新增参数。
+		    state_reason_code = CASE
+		        WHEN $8 IS NOT NULL OR COALESCE(quota_state, 'ok') = 'ok' THEN $9
+		        ELSE state_reason_code
+		    END,
+		    state_reason_detail = CASE
+		        WHEN NOT ($8 IS NOT NULL OR COALESCE(quota_state, 'ok') = 'ok') THEN state_reason_detail
+		        WHEN $9 IS NULL THEN NULL
+		        -- 空文本不是「没有事件」：健康探针的 health_error 为空串，
+		        -- 落库必须是 NULL 而不是 ''（运维面把 '' 读成「有事件但没内容」）。
+		        ELSE NULLIF($2, '')
+		    END,
 		    state_updated_at = NOW(),
 		    -- 2026-09-13 closeout (P2/P3): probe bookkeeping for the auth
 		    -- backoff ladder and the quota-probe due gate. Failures climb the
@@ -2067,6 +2086,12 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 		      )
 		  )
 		  AND COALESCE(manual_disabled, FALSE) = FALSE
+		  -- 2026-12-20（211 取证轮）：balance_floor 属主守卫。修前探针成功会
+		  -- 把 floor guard 摘出的行（balance_exhausted + code='balance_floor'）
+		  -- 直接写回 ok/ready 并清掉标记 ⇒ 与 guard 的下一轮 sweep 乒乓；而 guard
+		  -- 的恢复路径与 balance 探针的豁免都以该标记为键，标记一丢就再也回不来。
+		  -- 与 healthyCredentialSQL / writer 配额分支 / balance_quota_probe 同口径。
+		  AND COALESCE(state_reason_code, '') <> 'balance_floor'
 		  -- 2026-08-07 P0 死锁修复：硬配额守卫必须让"探活实测成功"通过。
 		  --
 		  -- 旧条件是无条件的 quota_state NOT IN ('permanently_exhausted',
@@ -2142,20 +2167,28 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 				    health_source = $5,
 				    availability_state = $6,
 				    availability_recover_at = $7,
-				    state_reason_code = $8,
+				    -- 2026-12-20（211 取证轮）：本语句写健康/可用性面与探针自身记账，
+				    -- **不改原因两列**。修前它还改写 state_reason_code ⇒ 硬配额行的
+				    -- 配额事件归属被探针抢走（211 实证：凭据 21/26/27/63/72 的
+				    -- quota_permanent 被写成 auth_error，detail 仍是 [quota_permanent]
+				    -- 文本）。探针自己的失败文本已经在 health_error 里，原因两列留给
+				    -- 配额事件（判据见主语句的 CASE：行上配额事件仍活跃 ⇒ 探针不是作者）。
 				    state_updated_at = NOW(),
 				    last_probe_at = NOW(),
 				    probe_consecutive_failures = COALESCE(credentials.probe_consecutive_failures, 0) + 1,
 				    last_probe_success = FALSE
-				WHERE id = $9
+				WHERE id = $8
 				  AND (
 				      lifecycle_status = 'active'
 				      OR (lifecycle_status = 'disabled' AND auto_disabled_at IS NOT NULL)
 				  )
 				  AND COALESCE(manual_disabled, FALSE) = FALSE
+				  -- 2026-12-20：同主语句的属主守卫 —— floor guard 摘出的行连探针
+				  -- 记账都不碰（它的恢复只归 guard）。
+				  AND COALESCE(state_reason_code, '') <> 'balance_floor'
 				  AND quota_state IN ('permanently_exhausted', 'balance_exhausted')
 			`, pr.HealthStatus, pr.HealthError, pr.HealthLatencyMs, pr.HealthProbeModel,
-				pr.HealthSource, pr.AvailabilityState, recoverAt, stateReason, credID); err != nil {
+				pr.HealthSource, pr.AvailabilityState, recoverAt, credID); err != nil {
 				slog.Warn("credential probe v2: hard-quota bookkeeping update failed",
 					"credential_id", credID, "health_status", pr.HealthStatus, "error", err)
 			}
