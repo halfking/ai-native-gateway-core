@@ -33,6 +33,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
+	"github.com/kaixuan/llm-gateway-go/internal/balancenorm"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -246,7 +247,11 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, provid
 		       c.plan_quota_windows,
 		       c.plan_quota_remaining_tokens,
 		       c.plan_quota_used_percent::float8,
-		       c.plan_quota_checked_at
+		       c.plan_quota_checked_at,
+		       c.balance_expiring_usd::float8,
+		       c.balance_expires_at,
+		       c.balance_period_value_usd::float8,
+		       COALESCE(c.balance_spend_mode, 'balanced')
 		FROM credentials c
 		WHERE c.provider_id = $1
 		  -- 2026-08-31: 软删除的凭据不在任何列表中返回
@@ -323,6 +328,10 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, provid
 		PlanQuotaRemainingTokens *int64          `json:"plan_quota_remaining_tokens"`
 		PlanQuotaUsedPercent     *float64        `json:"plan_quota_used_percent"`
 		PlanQuotaCheckedAt       *time.Time      `json:"plan_quota_checked_at"`
+		BalanceExpiringUSD       *float64        `json:"balance_expiring_usd"`
+		BalanceExpiresAt         *time.Time      `json:"balance_expires_at"`
+		BalancePeriodValueUSD    *float64        `json:"balance_period_value_usd"`
+		BalanceSpendMode         string          `json:"balance_spend_mode"`
 	}
 
 	var creds []cred
@@ -386,6 +395,10 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, provid
 			&c.PlanQuotaRemainingTokens,
 			&c.PlanQuotaUsedPercent,
 			&c.PlanQuotaCheckedAt,
+			&c.BalanceExpiringUSD,
+			&c.BalanceExpiresAt,
+			&c.BalancePeriodValueUSD,
+			&c.BalanceSpendMode,
 		); err != nil {
 			warnRowSkip("credentials.list", err)
 			continue
@@ -494,6 +507,15 @@ type updateCredentialRequest struct {
 	BalanceFloorUSD   *float64 `json:"balance_floor_usd"`
 	QuotaFloorTokens  *int64   `json:"quota_floor_tokens"`
 	QuotaFloorPercent *float64 `json:"quota_floor_percent"`
+	// 2026-12-21（余额归一化路由，migration 1017）：
+	//   balance_expiring_usd — 限时余额部分（包含在 balance_usd 内；0 = 清除）
+	//   balance_expires_at   — 限时部分到期时间（RFC3339；空串 = 清除）
+	//   balance_period_value_usd — 百分比计划 100% 剩余的名义 USD 价值（0 = 清除）
+	//   balance_spend_mode   — fast / balanced / deferred 消耗类型
+	BalanceExpiringUSD    *float64 `json:"balance_expiring_usd"`
+	BalanceExpiresAt      *string  `json:"balance_expires_at"`
+	BalancePeriodValueUSD *float64 `json:"balance_period_value_usd"`
+	BalanceSpendMode      *string  `json:"balance_spend_mode"`
 }
 
 func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, providerID, credID int) {
@@ -538,6 +560,37 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "quota_floor_percent must be in [0, 100]; 0 clears the floor", nil)
 		return
 	}
+	// 2026-12-21（余额归一化路由）：新字段范围与格式校验（先校验后进 DB）。
+	if req.BalanceExpiringUSD != nil && (*req.BalanceExpiringUSD < 0 || *req.BalanceExpiringUSD > 1e9) {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "balance_expiring_usd must be in [0, 1e9]; 0 clears it", nil)
+		return
+	}
+	if req.BalancePeriodValueUSD != nil && (*req.BalancePeriodValueUSD < 0 || *req.BalancePeriodValueUSD > 1e9) {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "balance_period_value_usd must be in [0, 1e9]; 0 clears it", nil)
+		return
+	}
+	if req.BalanceExpiresAt != nil {
+		trimmed := strings.TrimSpace(*req.BalanceExpiresAt)
+		if trimmed != "" {
+			parsed, pErr := time.Parse(time.RFC3339, trimmed)
+			if pErr != nil {
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "balance_expires_at must be RFC3339 (or empty to clear)", nil)
+				return
+			}
+			norm := parsed.UTC().Format(time.RFC3339)
+			req.BalanceExpiresAt = &norm
+		} else {
+			req.BalanceExpiresAt = &trimmed
+		}
+	}
+	if req.BalanceSpendMode != nil {
+		mode := strings.ToLower(strings.TrimSpace(*req.BalanceSpendMode))
+		if !balancenorm.ValidSpendMode(mode) {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid balance_spend_mode; allowed: fast, balanced, deferred", nil)
+			return
+		}
+		req.BalanceSpendMode = &mode
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -557,11 +610,17 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	var previousPlan sql.NullString
 	var currentStatus string
 	var currentRevision int64
+	var currentBalanceUSD sql.NullFloat64
+	var currentBalanceExpiring sql.NullFloat64
 	if err := tx.QueryRow(ctx, `
-		SELECT concurrency_limit, fp_slot_limit, plan_type, status, revision
+		SELECT concurrency_limit, fp_slot_limit, plan_type, status, revision,
+		       balance_usd::float8, balance_expiring_usd::float8
 		FROM credentials
 		WHERE id = $1 AND provider_id = $2
-		FOR UPDATE`, credID, providerID).Scan(&currentConcurrency, &currentFpSlot, &previousPlan, &currentStatus, &currentRevision); err != nil {
+		FOR UPDATE`, credID, providerID).Scan(
+		&currentConcurrency, &currentFpSlot, &previousPlan, &currentStatus, &currentRevision,
+		&currentBalanceUSD, &currentBalanceExpiring,
+	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		} else {
@@ -604,8 +663,33 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 			return
 		}
 	}
+	// 2026-12-21（余额归一化路由）：限时余额不得超过总额（同时给出时以
+	// 复合后状态校验；限时部分包含在 balance_usd 内）。
+	finalBalanceUSD := currentBalanceUSD
+	if req.BalanceUSD != nil {
+		finalBalanceUSD = sql.NullFloat64{Float64: *req.BalanceUSD, Valid: true}
+	}
+	finalBalanceExpiring := currentBalanceExpiring
+	if req.BalanceExpiringUSD != nil {
+		if *req.BalanceExpiringUSD <= 0 {
+			finalBalanceExpiring = sql.NullFloat64{}
+		} else {
+			finalBalanceExpiring = sql.NullFloat64{Float64: *req.BalanceExpiringUSD, Valid: true}
+		}
+	}
+	if finalBalanceExpiring.Valid && finalBalanceExpiring.Float64 > 0 {
+		if !finalBalanceUSD.Valid {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "balance_expiring_usd requires balance_usd to be set", nil)
+			return
+		}
+		if finalBalanceExpiring.Float64 > finalBalanceUSD.Float64+1e-9 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				fmt.Sprintf("balance_expiring_usd (%.6f) cannot exceed balance_usd (%.6f)", finalBalanceExpiring.Float64, finalBalanceUSD.Float64), nil)
+			return
+		}
+	}
 
-	sets := make([]string, 0, 12)
+	sets := make([]string, 0, 16)
 	args := make([]any, 0, 14)
 	arg := func(v any) string {
 		args = append(args, v)
@@ -704,6 +788,30 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		} else {
 			sets = append(sets, "quota_floor_percent = "+arg(*req.QuotaFloorPercent))
 		}
+	}
+	if req.BalanceExpiringUSD != nil {
+		if *req.BalanceExpiringUSD <= 0 {
+			sets = append(sets, "balance_expiring_usd = NULL")
+		} else {
+			sets = append(sets, "balance_expiring_usd = "+arg(*req.BalanceExpiringUSD))
+		}
+	}
+	if req.BalanceExpiresAt != nil {
+		if *req.BalanceExpiresAt == "" {
+			sets = append(sets, "balance_expires_at = NULL")
+		} else {
+			sets = append(sets, "balance_expires_at = "+arg(*req.BalanceExpiresAt)+"::timestamptz")
+		}
+	}
+	if req.BalancePeriodValueUSD != nil {
+		if *req.BalancePeriodValueUSD <= 0 {
+			sets = append(sets, "balance_period_value_usd = NULL")
+		} else {
+			sets = append(sets, "balance_period_value_usd = "+arg(*req.BalancePeriodValueUSD))
+		}
+	}
+	if req.BalanceSpendMode != nil {
+		sets = append(sets, "balance_spend_mode = "+arg(*req.BalanceSpendMode))
 	}
 	if len(sets) == 0 {
 		if err := tx.Commit(ctx); err != nil {

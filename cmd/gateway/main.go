@@ -111,6 +111,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/durable"
 	"github.com/kaixuan/llm-gateway-go/eventbus"
 	"github.com/kaixuan/llm-gateway-go/hotconfig"
+	"github.com/kaixuan/llm-gateway-go/internal/accesspackage"
 	"github.com/kaixuan/llm-gateway-go/internal/anomaly"
 	"github.com/kaixuan/llm-gateway-go/internal/attachmentmirror"
 	"github.com/kaixuan/llm-gateway-go/internal/auth"
@@ -782,6 +783,18 @@ func main() {
 		warmupCancel()
 	} else {
 		slog.Info("model_policy: disabled (no DB)")
+	}
+
+	// ── Tenant access packages (2026-12-21 migration 1017) ──────────
+	// 同一个 Checker 实例既作为 provider 候选访问门（过滤受限套餐资源 +
+	// 回写套餐价），也注入 admin Handler（写路径立即 Invalidate 60s 缓存）。
+	var accessPackageChecker *accesspackage.Checker
+	if dbConn != nil && dbConn.Enabled() {
+		accessPackageChecker = accesspackage.NewChecker(dbConn.Pool())
+		provider.SetCandidateAccessGate(accessPackageChecker.FilterCandidates)
+		slog.Info("access_package: checker wired as candidate access gate")
+	} else {
+		slog.Info("access_package: disabled (no DB)")
 	}
 
 	// ── Redis (sessions + credential fp slots + pending response cache) ─
@@ -3959,6 +3972,9 @@ func main() {
 		// per-tenant cache entry immediately (Round 48).
 		if modelPolicy != nil {
 			adminHandler.SetModelPolicy(modelPolicy)
+		}
+		if accessPackageChecker != nil {
+			adminHandler.SetAccessPackageChecker(accessPackageChecker)
 		}
 
 		// 2026-07-09: Wire Memora DLQ into admin handler

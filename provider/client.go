@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
 	"github.com/kaixuan/llm-gateway-go/domains/credential"
+	"github.com/kaixuan/llm-gateway-go/internal/balancenorm"
 	"github.com/kaixuan/llm-gateway-go/internal/dbrows"
 	"github.com/kaixuan/llm-gateway-go/internal/endpointselect"
 	redissafe "github.com/kaixuan/llm-gateway-go/internal/redis"
@@ -150,19 +151,29 @@ type Candidate struct {
 	// more remaining window quota so sunk plan cost is used up, without
 	// burning any single 5h/weekly window to exhaustion.
 	PlanQuotaUsedPercent *float64 `json:"plan_quota_used_percent,omitempty"`
-	CircuitState         string   `json:"circuit_state"`
-	AvailabilityState    string   `json:"availability_state"`
-	QuotaState           string   `json:"quota_state"`
-	LifecycleStatus      string   `json:"lifecycle_status"`
-	Routable             bool     `json:"runtime_routable"`
-	BlockReason          *string  `json:"runtime_block_reason"`
-	PriceInPer1M         *float64 `json:"unit_price_in_per_1m"`
-	PriceOutPer1M        *float64 `json:"unit_price_out_per_1m"`
-	CacheReadPricePer1M  *float64 `json:"cache_read_price_per_1m"`
-	CacheWritePricePer1M *float64 `json:"cache_write_price_per_1m"`
-	SupportsPromptCache  bool     `json:"supports_prompt_cache"`
-	CacheMode            string   `json:"cache_mode"`
-	ManualPriority       int      `json:"manual_priority"`
+	// Migration 1017 balance routing metadata (enriched in
+	// enrichCandidateBalance; nil/empty on pre-migration rows). When all of
+	// these are absent, the router keeps the legacy balance penalty formula.
+	BalanceExpiringUSD    *float64                 `json:"balance_expiring_usd,omitempty"`
+	BalanceExpiresAt      *time.Time               `json:"balance_expires_at,omitempty"`
+	BalancePeriodValueUSD *float64                 `json:"balance_period_value_usd,omitempty"`
+	BalanceSpendMode      string                   `json:"balance_spend_mode,omitempty"`
+	PlanQuotaWindows      []balancenorm.PlanWindow `json:"plan_quota_windows,omitempty"`
+	BalanceAvgRequestUSD  *float64                 `json:"balance_avg_request_usd,omitempty"`
+	BalanceDailySpendUSD  *float64                 `json:"balance_daily_spend_usd,omitempty"`
+	CircuitState          string                   `json:"circuit_state"`
+	AvailabilityState     string                   `json:"availability_state"`
+	QuotaState            string                   `json:"quota_state"`
+	LifecycleStatus       string                   `json:"lifecycle_status"`
+	Routable              bool                     `json:"runtime_routable"`
+	BlockReason           *string                  `json:"runtime_block_reason"`
+	PriceInPer1M          *float64                 `json:"unit_price_in_per_1m"`
+	PriceOutPer1M         *float64                 `json:"unit_price_out_per_1m"`
+	CacheReadPricePer1M   *float64                 `json:"cache_read_price_per_1m"`
+	CacheWritePricePer1M  *float64                 `json:"cache_write_price_per_1m"`
+	SupportsPromptCache   bool                     `json:"supports_prompt_cache"`
+	CacheMode             string                   `json:"cache_mode"`
+	ManualPriority        int                      `json:"manual_priority"`
 	// Priority is the explicit operator priority flag on a credential-model
 	// binding. It is additive to ManualPriority: routing keeps ManualPriority
 	// ordering while callers can surface this boolean in admin projections.
@@ -2819,6 +2830,14 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 		}
 	}
 
+	// 2026-12-21（余额归一化路由与访问套餐）：批量富化余额元数据与 24h 成本
+	// 估计（失败 fail-open，不改旧字段），随后执行租户访问套餐门（未打包资源
+	// 默认放行；套餐价回写候选价格字段）。
+	c.enrichCandidateBalance(ctx, out)
+	if gate := currentCandidateAccessGate(); gate != nil && len(out) > 0 {
+		out = gate(ctx, tenantID, out)
+	}
+
 	// 2026-11-28 协议自适应：候选加载是出站分发的唯一入口，在这里把 'adaptive'
 	// 选择器消解成具体协议（见 provider/adaptive_protocol.go）。必须在归一之后：
 	// NormalizeProviderProtocol 不认 'adaptive'（它不进 canonical 枚举，否则会
@@ -2926,6 +2945,8 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 		&cand.TPMLimit,
 		&cand.MaxQueueDepth,
 		&cand.MaxQueueWaitMS,
+		&cand.BalanceUSD,
+		&cand.PlanQuotaUsedPercent,
 	)
 	if err == pgx.ErrNoRows {
 		return nil, nil // 没有可用的半开候选
@@ -3043,7 +3064,12 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			COALESCE(c.concurrency_mode, 'concurrency') AS concurrency_mode,
 			c.tpm_limit,
 			c.max_queue_depth,
-			c.max_queue_wait_ms
+			c.max_queue_wait_ms,
+			-- 2026-12-21（余额归一化路由）：半开候选与正常候选同源，必须带出
+			-- 总余额与百分比用量，否则 enrichCandidateBalance 只能补到限时/计划
+			-- 字段，TotalUSD/PercentUsed 为空 ⇒ 归一化缺输入。
+			c.balance_usd::float8,
+			c.plan_quota_used_percent::float8
 		FROM v_routable_credential_models v
 		JOIN providers p ON p.id = v.provider_id
 		JOIN credentials c ON c.id = v.credential_id

@@ -3165,6 +3165,13 @@ files=(
   #   ★ 只改视图口径、**不改 is_routable 判据** ⇒ 周期配额凭据仍不可路由。
   #   ★ 幂等：CREATE OR REPLACE VIEW（重放无害）；自带 BEGIN/COMMIT。
   "$ROOT_DIR/sql/migrations/startup/1016_v_routable_credential_models_quota_reason_priority.sql"
+  # ★ 1017（2026-12-21 余额归一化路由与访问套餐轮）：credentials 余额归一化四列
+  #   （balance_expiring_usd / balance_expires_at / balance_period_value_usd /
+  #   balance_spend_mode）＋ access_packages / members / grants / prices 四表。
+  #   幂等：ADD COLUMN IF NOT EXISTS ＋ CREATE TABLE/INDEX IF NOT EXISTS ＋
+  #   约束 DO 块 ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放无害；自带 BEGIN/COMMIT
+  #   与 SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；有配套 down 件。
+  "$ROOT_DIR/sql/migrations/startup/1017_balance_routing_and_access_packages.sql"
 )
 
 
@@ -4300,6 +4307,10 @@ ledger_artifact_probe "1015_subscription_plans_commerce_columns.sql" \
 #   而不是像 2026-12-21 那次一样**静默跳过**（见审计报告 §二 A9）。
 ledger_artifact_probe "1016_v_routable_credential_models_quota_reason_priority.sql" \
   "position('quota_periodic_exhausted' in pg_get_viewdef('public.v_routable_credential_models'::regclass, true)) > 0 AND position('quota_periodic_exhausted' in pg_get_viewdef('public.v_routable_credential_models'::regclass, true)) < position('availability_suspended' in pg_get_viewdef('public.v_routable_credential_models'::regclass, true))"
+# ★ 1017（2026-12-21 余额归一化路由与访问套餐轮）：产物＝credentials 四列 ＋
+#   四张 access_package* 表 ＋ 消耗类型 CHECK 约束 ＋ schema_migrations 自登记行。
+ledger_artifact_probe "1017_balance_routing_and_access_packages.sql" \
+  "to_regclass('public.access_packages') IS NOT NULL AND to_regclass('public.access_package_members') IS NOT NULL AND to_regclass('public.access_package_grants') IS NOT NULL AND to_regclass('public.access_package_prices') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.credentials') AND attname IN ('balance_expiring_usd','balance_expires_at','balance_period_value_usd','balance_spend_mode') AND NOT attisdropped) = 4 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'credentials_balance_spend_mode_check' AND conrelid = to_regclass('public.credentials')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1017') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

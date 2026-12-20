@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/internal/balancenorm"
 	"github.com/kaixuan/llm-gateway-go/modeliqdata"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -285,6 +286,13 @@ func calculateLoadScore(c provider.Candidate, r *Router, ctx context.Context, we
 		cachePenalty*weights.CacheAffinityWeight
 
 	if rand.Float64() < 0.1 {
+		var balUsable, balUrgency float64
+		balSpendMode := "legacy"
+		if n, ok := normalizedBalanceForCandidate(c); ok {
+			balUsable = n.UsableUSD
+			balUrgency = n.Urgency
+			balSpendMode = n.SpendMode
+		}
 		slog.Info("LOAD_SCORE_V2",
 			"credential_id", c.CredentialID,
 			"concurrency_score", concurrencyScore,
@@ -301,6 +309,9 @@ func calculateLoadScore(c provider.Candidate, r *Router, ctx context.Context, we
 			"sticky_penalty", stickyPenalty,
 			"recency_penalty", recencyPenalty,
 			"balance_penalty", balancePenalty,
+			"balance_usable_usd", balUsable,
+			"balance_urgency", balUrgency,
+			"balance_spend_mode", balSpendMode,
 			"plan_quota_penalty", planQuotaPenalty,
 			"recovery_penalty", recoveryPenalty,
 			"outlier_penalty", outlierPenalty,
@@ -729,12 +740,47 @@ func recentRequestPenalty(c provider.Candidate, r *Router, stickySnapshot map[in
 	return 1.0 - float64(ageMs)/horizonMs
 }
 
-// balancePenaltyForCandidate 把按量计费凭据的美元余额归一成 0..1 惩罚
-// （2026-09-19）：低于水位线（env LLM_GATEWAY_ROUTING_BALANCE_WATERMARK，
-// 默认 $5）线性加重，≤0 → 1.0；≥水位线 → 0。
-// 订阅/免费/计划类凭据（billing round 1）余额不是约束 → 0；
-// 余额未知（nil）fail-open → 0，不惩罚。
+// normalizedBalanceForCandidate 把具有 1017 余额元数据的候选归一成可比视图。
+// ok=false 表示无新元数据（走 legacy 公式）。水位线仍尊重既有 env
+// LLM_GATEWAY_ROUTING_BALANCE_WATERMARK（默认 $5）；<=0 视为关闭余额惩罚。
+func normalizedBalanceForCandidate(c provider.Candidate) (balancenorm.Normalized, bool) {
+	if !c.HasBalanceMetadata() {
+		return balancenorm.Normalized{}, false
+	}
+	watermark := envFloat("LLM_GATEWAY_ROUTING_BALANCE_WATERMARK", 5)
+	if watermark <= 0 {
+		return balancenorm.Normalized{}, false
+	}
+	opts := balancenorm.DefaultOptions(time.Now())
+	opts.WatermarkUSD = watermark
+	return balancenorm.Normalize(c.BalanceSnapshot(), opts), true
+}
+
+// candidateBalanceExhausted 报告候选归一化后的可比余额是否耗尽。
+// 无新元数据（legacy）的候选返回 false——它们的耗尽仍由旧惩罚（0 余额=1）
+// 表达，不改变旧分层语义。
+func candidateBalanceExhausted(c provider.Candidate) bool {
+	n, ok := normalizedBalanceForCandidate(c)
+	return ok && n.Exhausted
+}
+
+// balancePenaltyForCandidate 把凭据余额归一成路由惩罚（越小越优先）。
+//
+// 2026-12-21（余额归一化路由）：
+//   - 有 1017 元数据（限时余额/到期/计划名义价值/消耗类型/fast|deferred）
+//     ⇒ 走 balancenorm.Normalize（monetary/plan 两种归一 + 紧迫度 + 消耗类型），
+//     结果域 [-0.25, 1]；
+//   - 无新元数据 ⇒ 与旧实现逐字节一致：仅 Round 2 按量计费、低于水位线
+//     线性加重（1 - bal/watermark），≤0 → 1.0；订阅/免费/计划 round 1 → 0；
+//     余额未知（nil）fail-open → 0。
 func balancePenaltyForCandidate(c provider.Candidate) float64 {
+	if c.HasBalanceMetadata() {
+		n, ok := normalizedBalanceForCandidate(c)
+		if !ok {
+			return 0
+		}
+		return n.Penalty
+	}
 	if c.BalanceUSD == nil {
 		return 0
 	}
@@ -965,6 +1011,11 @@ func firstHopLotteryWeights(cands []provider.Candidate, r *Router) []int {
 			p = weighted / sum
 			if p > 1.0 {
 				p = 1.0
+			}
+			// 2026-12-21：负惩罚（限时余额/快速消耗）下限为 balancenorm.MinPenalty
+			// ⇒ 首跳份额最高约 1.225×Weight，避免异常值无限放大。
+			if p < balancenorm.MinPenalty {
+				p = balancenorm.MinPenalty
 			}
 		}
 		// P0-A：恢复期 ramp 因子直接乘份额（不进 p 折算）——「恢复的节点

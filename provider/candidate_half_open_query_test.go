@@ -119,6 +119,8 @@ func TestHalfOpenFallbackQuery_CarriesBillingAndConcurrencyFields(t *testing.T) 
 		"c.rpm_limit",
 		"c.concurrency_mode",
 		"c.tpm_limit",
+		"c.balance_usd::float8",
+		"c.plan_quota_used_percent::float8",
 	} {
 		assert.Contains(t, query, fragment, "半开候选缺字段投影 %q", fragment)
 	}

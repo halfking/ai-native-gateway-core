@@ -1145,6 +1145,10 @@ func (r *Router) planByTier(ctx context.Context, candidates []provider.Candidate
 		lottoLen := len(sorted)
 		if r.PriorityRoutingEnabled {
 			sorted, lottoLen = partitionBySelectionLayer(sorted, r)
+		} else {
+			// 2026-12-21（余额归一化路由）：未启用两层优先级时也把归一化
+			// 耗尽的候选沉到尾部并移出首跳抽签，避免首跳撞已耗尽凭据。
+			sorted, lottoLen = sinkExhaustedCandidates(sorted, lottoLen)
 		}
 
 		// 2026-10-31 B1（magpie 四域对比刷新轮 §五 B1 满槽候选预跳）：
@@ -1855,26 +1859,70 @@ func partitionBySelectionLayer(cands []provider.Candidate, r *Router) (ordered [
 	}
 	l1 := make([]provider.Candidate, 0, len(cands))
 	l2 := make([]provider.Candidate, 0, len(cands))
+	l2Exhausted := make([]provider.Candidate, 0, len(cands))
 	l3 := make([]provider.Candidate, 0, len(cands))
 	for _, c := range cands {
+		// 2026-12-21（余额归一化路由）：归一化耗尽（usable<=0）的候选不参与
+		// 首跳——优先节点归入兜底层 L3（与满槽优先节点同层），标准节点沉到
+		// 常规层尾部；仍有非耗尽候选时 lottoLen 不覆盖它们。
+		exhausted := candidateBalanceExhausted(c)
 		switch {
-		case isPriorityLayerEligible(c, r):
+		case isPriorityLayerEligible(c, r) && !exhausted:
 			l1 = append(l1, c)
 		case isPriorityBucketEligible(c):
-			// Priority-flagged with ok quota but saturated → last resort.
+			// Priority-flagged with ok quota but saturated or balance-exhausted
+			// → last resort.
 			l3 = append(l3, c)
+		case exhausted:
+			l2Exhausted = append(l2Exhausted, c)
 		default:
 			l2 = append(l2, c)
 		}
 	}
-	ordered = append(append(append(make([]provider.Candidate, 0, len(cands)), l1...), l2...), l3...)
+	l2Combined := append(l2, l2Exhausted...)
+	ordered = make([]provider.Candidate, 0, len(cands))
+	ordered = append(ordered, l1...)
+	ordered = append(ordered, l2Combined...)
+	ordered = append(ordered, l3...)
 	switch {
 	case len(l1) > 0:
 		lottoLen = len(l1)
 	case len(l2) > 0:
 		lottoLen = len(l1) + len(l2)
+	case len(l2Exhausted) > 0:
+		// Only exhausted standard candidates remain before L3 — the lottery
+		// must still have somebody to draw from.
+		lottoLen = len(l1) + len(l2Combined)
 	default:
 		lottoLen = len(ordered)
+	}
+	return ordered, lottoLen
+}
+
+// sinkExhaustedCandidates moves normalized-exhausted candidates to the tail
+// (preserving relative order) and shrinks lottoLen so the first-hop lottery
+// cannot draw them while non-exhausted candidates exist. Used when two-layer
+// priority partitioning is disabled. Legacy candidates (no 1017 metadata) are
+// never treated as exhausted here, keeping pre-migration behavior unchanged.
+func sinkExhaustedCandidates(cands []provider.Candidate, lottoLen int) ([]provider.Candidate, int) {
+	if len(cands) <= 1 {
+		return cands, lottoLen
+	}
+	open := make([]provider.Candidate, 0, len(cands))
+	sunk := make([]provider.Candidate, 0, len(cands))
+	for _, c := range cands {
+		if candidateBalanceExhausted(c) {
+			sunk = append(sunk, c)
+		} else {
+			open = append(open, c)
+		}
+	}
+	if len(sunk) == 0 {
+		return cands, lottoLen
+	}
+	ordered := append(open, sunk...)
+	if len(open) > 0 && lottoLen > len(open) {
+		lottoLen = len(open)
 	}
 	return ordered, lottoLen
 }

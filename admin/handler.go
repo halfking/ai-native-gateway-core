@@ -38,7 +38,8 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/stats"
 	"github.com/kaixuan/llm-gateway-go/domains/stats/boardcache"
 	v2 "github.com/kaixuan/llm-gateway-go/domains/ursm/v2"
-	"github.com/kaixuan/llm-gateway-go/internal/distlock" // 2026-08-19 title-gen per-session distributed lock
+	"github.com/kaixuan/llm-gateway-go/internal/accesspackage" // 2026-12-21 访问套餐 checker（管理 API + 路由访问门）
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"      // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
@@ -409,6 +410,10 @@ type Handler struct {
 		InvalidateUser(userID int64)
 		InvalidateApplication(appID int64)
 	}
+	// accessPackages (2026-12-21 余额归一化路由与访问套餐轮) 是租户访问套餐
+	// 判定/计价 checker；管理 API 读写后调用 Invalidate 立即失效 60s 缓存。
+	// nil = 未接线（/effective 返回 503，其它管理端点仍可读写 DB）。
+	accessPackages *accesspackage.Checker
 	// keyVerifier (2026-07-17) invalidates the KeyInfo cache when admin
 	// writes (update rate limits, enable/disable, revoke, patch profile)
 	// change a key, so the next chat request reloads from DB instead of
@@ -685,6 +690,13 @@ func (h *Handler) SetModelPolicy(mp interface {
 	InvalidateApplication(appID int64)
 }) {
 	h.modelPolicy = mp
+}
+
+// SetAccessPackageChecker wires the shared access-package Checker (same instance
+// installed as provider.SetCandidateAccessGate) so admin writes invalidate the
+// 60s snapshot immediately.
+func (h *Handler) SetAccessPackageChecker(c *accesspackage.Checker) {
+	h.accessPackages = c
 }
 
 // SetKeyVerifier (2026-07-17) wires the KeyInfo cache so admin write endpoints
@@ -1299,6 +1311,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// weight / priority 四个排序相关字段；状态/熔断/可用性等硬规则必须走原有监控路径。
 	mux.HandleFunc("/api/routing/candidate-binding/", h.superAdmin(h.handleRoutingCandidateBindingUpdate))
 	mux.HandleFunc("/api/routing/candidate-bindings/reorder", h.superAdmin(h.handleRoutingCandidateBindingReorder))
+	// 2026-12-21（余额归一化路由）：可解释余额队列（只读，按优先级分组）。
+	mux.HandleFunc("/api/routing/balance-queue", admin(h.handleRoutingBalanceQueue))
+	// 2026-12-21（访问套餐与统一计价）：租户访问套餐管理 API（super_admin）。
+	mux.HandleFunc("/api/admin/access-packages", h.superAdmin(h.handleAccessPackages))
+	mux.HandleFunc("/api/admin/access-packages/", h.superAdmin(h.handleAccessPackageSubrouter))
 	// 2026-07-24: emergency repair endpoint for routing-v2 resolve page.
 	// Supports: force_enable, force_disable, clear_circuit, reset_errors.
 	// Only super_admin can access. All actions are audited.

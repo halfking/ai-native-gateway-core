@@ -2080,6 +2080,20 @@ var subscriptionPlansCommerceColumns1015Down []byte
 //go:embed embeddata/startup/1016_v_routable_credential_models_quota_reason_priority.sql
 var routableCredentialModelsQuotaReason1016 []byte
 
+// ★ 1017（2026-12-21 余额归一化路由与访问套餐轮）：
+//
+//	credentials 余额归一化四列（balance_expiring_usd / balance_expires_at /
+//	balance_period_value_usd / balance_spend_mode）＋ access_packages /
+//	access_package_members / access_package_grants / access_package_prices 四表。
+//	★ 幂等：ADD COLUMN IF NOT EXISTS ＋ CREATE TABLE/INDEX IF NOT EXISTS ＋
+//	约束 DO 块 ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放安全；有配套 down 件。
+//
+//go:embed embeddata/startup/1017_balance_routing_and_access_packages.sql
+var balanceRoutingAndAccessPackages1017 []byte
+
+//go:embed embeddata/startup/1017_balance_routing_and_access_packages.down.sql
+var balanceRoutingAndAccessPackages1017Down []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
 //
 //	★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
@@ -3113,6 +3127,9 @@ var embeddedSQLFiles = map[string][]byte{
 	// ★ 1016（L445 批判式审计轮 · G4 半开兜底 F1 根因）：视图 unavailable_reason
 	//   CASE 顺序修正（周期配额先于 suspended 判定）；无 down 件。
 	"startup/1016_v_routable_credential_models_quota_reason_priority.sql": routableCredentialModelsQuotaReason1016,
+	// ★ 1017（余额归一化路由与访问套餐轮）：credentials 四列 ＋ 访问套餐四表（有 down 件）。
+	"startup/1017_balance_routing_and_access_packages.sql":      balanceRoutingAndAccessPackages1017,
+	"startup/1017_balance_routing_and_access_packages.down.sql": balanceRoutingAndAccessPackages1017Down,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
 	"startup/1004A_default_org_support.sql":  defaultOrgSupport1004A,
 	"startup/1004B_enforce_org_not_null.sql": enforceOrgNotNull1004B,
