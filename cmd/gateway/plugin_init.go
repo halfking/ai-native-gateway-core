@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -21,6 +22,10 @@ import (
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin/native"
 	"github.com/kaixuan/llm-gateway-go/secret"
 )
+
+// decryptFailureCount tracks total decrypt failures for rate-limited logging.
+// 修复 5-①（2026-12-20）：decrypt 失败告警限频，避免密钥轮换期间日志洪泛。
+var decryptFailureCount atomic.Uint64
 
 // initializePluginRegistry sets up the plugin registry with all available providers.
 // It reads configuration from environment variables or database and registers
@@ -229,7 +234,13 @@ func loadCasdoorParamsFromDatabase(ctx context.Context, db *pgxpool.Pool) *authp
 
 	plaintext, err := decryptStoredSecret(stored.ClientSecret)
 	if err != nil {
-		slog.Warn("plugin_config.casdoor_config client_secret decrypt failed; falling back to CASDOOR_* env", "error", err)
+		// 修复 5-①（2026-12-20）：限频告警（首 5 次、之后每 100 次），
+		// 避免密钥轮换或配置错误期间日志洪泛（同 memora.sink 口径）。
+		count := decryptFailureCount.Add(1)
+		if count <= 5 || count%100 == 0 {
+			slog.Warn("plugin_config.casdoor_config client_secret decrypt failed; falling back to CASDOOR_* env",
+				"error", err, "failure_count", count)
+		}
 		return nil
 	}
 

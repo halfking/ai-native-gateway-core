@@ -187,30 +187,29 @@ func (s *DirectorySyncer) SyncOnce(ctx context.Context) (rep DirectorySyncReport
 			slog.Warn("casdoor directory sync: user list not proven complete; absence pass suppressed",
 				"org", org.Name, "users", len(users))
 		}
-		for _, u := range users {
-			rep.UsersSeen++
-			localID, created, changed, err := s.upsertUser(ctx, org.Name, u)
-			if err != nil {
-				if errors.Is(err, ErrUsernameConflict) {
-					rep.Conflicts++
-					slog.Warn("casdoor directory sync: username conflict; skipped this round",
-						"org", org.Name, "username", u.Name)
-				} else {
-					rep.Failures++
-					rep.Complete = false
-					slog.Warn("casdoor directory sync: upsert user failed",
-						"org", org.Name, "username", u.Name, "error", err)
+			for _, u := range users {
+				rep.UsersSeen++
+				localID, created, changed, err := s.upsertUser(ctx, org.Name, u)
+				if err != nil {
+					if errors.Is(err, ErrUsernameConflict) {
+						rep.Conflicts++
+						// 修复 5-②（2026-12-20）：移除逐条告警，改为轮次聚合（见函数末尾）。
+					} else {
+						rep.Failures++
+						rep.Complete = false
+						slog.Warn("casdoor directory sync: upsert user failed",
+							"org", org.Name, "username", u.Name, "error", err)
+					}
+					continue
 				}
-				continue
+				seenLocalIDs = append(seenLocalIDs, localID)
+				switch {
+				case created:
+					rep.UsersCreated++
+				case changed:
+					rep.UsersUpdated++
+				}
 			}
-			seenLocalIDs = append(seenLocalIDs, localID)
-			switch {
-			case created:
-				rep.UsersCreated++
-			case changed:
-				rep.UsersUpdated++
-			}
-		}
 	}
 
 	if rep.Complete && len(seenLocalIDs) > 0 {
@@ -223,6 +222,18 @@ func (s *DirectorySyncer) SyncOnce(ctx context.Context) (rep DirectorySyncReport
 			rep.UsersDisabled = disabled
 		}
 	}
+	
+	// 修复 5-②（2026-12-20）：Casdoor 冲突告警按轮聚合，避免每个冲突用户都产生一条日志。
+	// 轮次结束时汇总报告：conflicts > 0 时单条 Warn，提示检查本地 users 表重名行。
+	if rep.Conflicts > 0 {
+		slog.Warn("casdoor directory sync: username conflicts detected; skipped conflicting users this round",
+			"conflicts", rep.Conflicts,
+			"users_seen", rep.UsersSeen,
+			"users_created", rep.UsersCreated,
+			"users_updated", rep.UsersUpdated,
+			"organizations", rep.Organizations)
+	}
+	
 	return rep, nil
 }
 
