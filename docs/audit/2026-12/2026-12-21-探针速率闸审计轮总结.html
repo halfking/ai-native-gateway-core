@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>G4 半开与探针速率闸批判式审计轮总结 · L450／第 319 轮</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(25px,3.6vw,35px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:80ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:29px;line-height:1.15;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .n.mute{color:var(--ink2)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  h2 .tag.acc{background:var(--accent)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  td.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right;white-space:nowrap}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .mute{color:var(--muted)}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .chart{margin-top:10px}
+  .chart .row{display:grid;grid-template-columns:118px 1fr 92px;gap:10px;align-items:center;margin:5px 0}
+  .chart .lab{font-size:12.5px;color:var(--ink2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .chart .track{background:var(--line-soft);border-radius:6px;height:20px;overflow:hidden}
+  .chart .track > span{display:block;height:100%;background:var(--primary)}
+  .chart .track > span.warn{background:var(--warn)}
+  .chart .track > span.acc{background:var(--accent)}
+  .chart .val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--ink2);text-align:right}
+  .axis{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:6px;border-top:1px dashed var(--line);padding-top:4px}
+  .pill{display:inline-block;font-size:11.5px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);background:#fff;color:var(--ink2)}
+  .pill.done{background:rgba(47,111,94,.10);border-color:rgba(47,111,94,.35);color:var(--primary)}
+  .pill.open{background:rgba(176,99,103,.10);border-color:rgba(176,99,103,.35);color:var(--warn)}
+  .pill.low{background:rgba(201,123,63,.10);border-color:rgba(201,123,63,.35);color:var(--accent)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  ul{margin:8px 0 8px 20px;color:var(--ink2)}
+  li{margin:4px 0}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13.5px;color:var(--ink2)}
+  .kv b{font-weight:600;color:var(--ink)}
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+  @media (max-width:720px){ .grid2{grid-template-columns:1fr} .chart .row{grid-template-columns:96px 1fr 72px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">L450 ／ 第 319 轮 · 2026-12-21</div>
+  <h1>G4 半开与探针速率闸 —— 批判式审计、根修与生产验证</h1>
+  <p class="lede">审计对象：本会话早前交付的 6 份 G4 半开兜底／ZCode 优化文档，以及 L445 轮落地的「凭据级探针速率闸」在生产的<b>实际效果</b>。核心结论：上一轮的速率闸<b>方向对、执行点错</b> —— 闸挂在滞后的「执行面」，导致它从未在生产触发；本轮把闸落到唯一的「提交面」，并用生产日志给出直接证据。</p>
+  <div class="meta">
+    <span class="chip">仓库 HEAD · d40548e068</span>
+    <span class="chip">生产 build · 3506 / d40548e0</span>
+    <span class="chip">部署 · 211 蓝绿 ×2 ＋ 副节点恢复</span>
+    <span class="chip">生产写 · 0</span>
+    <span class="chip">schema 变更 · 0</span>
+    <span class="chip">凭据轮换 · 0</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">278 → 20</div><div class="t">单凭据探针提交（次/5min）<br>修复后<b>恰好卡在 cap=20</b></div></div>
+  <div class="kpi"><div class="n ok">0 → 89</div><div class="t">速率闸拦截行（次/9min）<br>修复前<b>从未触发</b></div></div>
+  <div class="kpi"><div class="n ok">377 → 0</div><div class="t">半开兜底次数（基线 2h → 修复后 9min）</div></div>
+  <div class="kpi"><div class="n">295 → 69</div><div class="t">99023 探针执行量（次/5min）<br>降约 4.3×（执行面口径）</div></div>
+  <div class="kpi"><div class="n mute">9/9</div><div class="t">限流指南可执行验证断言<br>（抓到 2 个真 bug）</div></div>
+  <div class="kpi"><div class="n ok">PASS=6</div><div class="t">pre-commit 门禁<br>FAIL=0</div></div>
+</div>
+
+<section>
+  <h2><span class="tag">一</span>结论与根因</h2>
+  <div class="card">
+    <h3 style="margin:0 0 6px;font-size:16px;font-weight:600">根因：闸挂在「选择面」，而闸的作用面是「提交面」</h3>
+    <p>L445 轮把凭据级速率闸写在 <code>bg/node_probe.go#pumpDueStatesSQL</code> 里，用<b>每行相关子查询</b>读取 <code>node_probe_runs</code>——那是探针的<b>执行</b>结果，属滞后面。于是：同一轮泵查询里读到的都是上一轮的执行结果，闸在同一轮内<b>永远不咬合</b>；随后这批行仍被全部提交入队。</p>
+    <div class="two">
+      <div>
+        <p class="mute" style="font-size:12.5px;margin-bottom:4px">修复前（选择面）：</p>
+        <div class="card" style="margin:0;background:#fbfaf7">
+          <div class="kv">
+            <b>①</b><span>泵查询选中行（滞后面）</span>
+            <b>②</b><span>子查询读 node_probe_runs（上一轮执行结果）</span>
+            <b>③</b><span>闸判断 —— 读到的永远是旧值 ⇒ <span class="bad">不触发</span></span>
+            <b>④</b><span>全部入队 ⇒ 提交量无上限</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="mute" style="font-size:12.5px;margin-bottom:4px">修复后（提交面）：</p>
+        <div class="card" style="margin:0;background:#fbfaf7">
+          <div class="kv">
+            <b>①</b><span>泵查询选中行</span>
+            <b>②</b><span>submitViaQueueSource（唯一入队收口）</span>
+            <b>③</b><span>进程内滑动窗口按<b>凭据</b>计数 ⇒ <span class="ok">超 cap 即拦</span></span>
+            <b>④</b><span>只推排期面 next_retry_at（+300s）⇒ 恢复语义不变</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="note">连带效应：闸失效 ⇒ 凭据 99023（1279 个模型对）持续高频探针 ⇒ 340 个绑定进入 <code>probe_http_429</code> 冷却 ⇒ 半开兜底 2h 触发 377 次（较前 6h 涨约 30×）⇒ 75% 集中在单一凭据 ⇒ 上游成功率仅 ≈9%。</p>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">其余审计结论（211 只读取证）</h3>
+      <ul>
+        <li><b>A1 (P0)</b> 速率闸未生效：提交 1h 6448 次中 99023 占 3334 次（≈278 次/5min，超闸值 14×）</li>
+        <li><b>A2 (P0)</b> 429 自我放大闭环：上游尝试 429×48／无状态×53／503×5／200×11</li>
+        <li><b>A3 (P0)</b> 交付文档口径失真：成功率 46.8% → 实为 97.6–100%；请求体最大实为 16MB（非 1.9MB）；「429 2 次/小时」实为 0 次</li>
+        <li><b>A4 (P1)</b> 归因错误：14:22–14:29 峰值并非 ZCode 驱动（去重后仅 2–6 次/分），真实驱动是凭据级冷却窗口 ＋ 半开恒取最早恢复候选</li>
+        <li><b>A5 (P1)</b> 211 单活 —— 本轮已消除</li>
+        <li><b>A6 (P2)</b> ZCode 限流指南代码从未运行过 —— 本轮补可执行验证</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">修复清单</h3>
+      <ul>
+        <li><b>F1</b> 新增 <code>bg/probe_credential_rate.go</code>：进程内滑动窗口按凭据计数，复用既有常量 <code>cap=20 / 5min</code>；只挡批量来源（periodic／credential_recovery／selfcheck），<code>request_failure</code>／<code>admin</code> 不挡；挡下只推排期面；新增指标 <code>llmgw_node_probe_credential_rate_gate_total{source,reason}</code></li>
+        <li><b>F2</b> <code>bg/probe_credential_rate_test.go</code> 9 条钉测（窗口封顶／滑出／凭据隔离／来源判定／延后只动排期面／零值 worker／提交点 cap+1 不入队且 admin 不受影响…）</li>
+        <li><b>F3</b> 文档订正 5 份：峰值报告正文重写（冷却窗口驱动）＋ 口径更正 ＋ 3 份旧报告加订正提示（含 500KB 阈值失效）</li>
+        <li><b>F4</b> 新增 <code>docs/optimization/2026-12-21-zcode-request-throttle-verify.sh</code>：从指南抽 TS → <code>tsc --noEmit</code> → 编译 → Node 行为测试</li>
+        <li><b>F5</b> 既有编译红代改 3 文件 8 处（<code>SessionCacheV2</code> 新增 <code>redisPassword</code> 参数后调用点未同步）⇒ 全仓 <code>go vet</code> 转绿</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">二</span>生产效果：速率闸是否真的咬住</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px;font-weight:600">提交面（闸的作用面，build 3506 槽 b，9 分钟窗）</h3>
+      <div class="chart">
+        <div class="row"><div class="lab">修复前</div><div class="track"><span class="warn" style="width:100%"></span></div><div class="val">278 次/5min</div></div>
+        <div class="row"><div class="lab">修复后</div><div class="track"><span style="width:7.2%"></span></div><div class="val">20 次/5min</div></div>
+        <div class="axis"><span>0</span><span>单凭据提交量（基线 cap=20）</span><span>278</span></div>
+      </div>
+      <table>
+        <tr><td>提交总量</td><td class="num">67</td><td class="mute">基线 1h 6448 次</td></tr>
+        <tr><td>单凭据上限</td><td class="num ok">20 ＝ cap</td><td class="mute">恰在阈值，不溢出</td></tr>
+        <tr><td><b>闸拦截行</b></td><td class="num ok">89</td><td class="mute">基线：0（从未触发）</td></tr>
+        <tr><td>22:25 起提交</td><td class="num">0</td><td class="mute">延后 300s，批次整体出窗</td></tr>
+        <tr><td>半开兜底</td><td class="num ok">0</td><td class="mute">基线 2h 377 次</td></tr>
+      </table>
+      <p class="note">日志直证：<code>node_probe_worker: credential-level rate gate deferred row</code>（<code>cap=20</code>、<code>defer_seconds=300</code>），其中单一凭据被拦 81 行。</p>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px;font-weight:600">执行面（真库 <code>node_probe_runs</code> 5 分钟桶，99023）</h3>
+      <div class="chart">
+        <div class="row"><div class="lab">05:55</div><div class="track"><span class="warn" style="width:53.6%"></span></div><div class="val">158</div></div>
+        <div class="row"><div class="lab">06:00 峰值</div><div class="track"><span class="warn" style="width:100%"></span></div><div class="val">295</div></div>
+        <div class="row"><div class="lab">06:05</div><div class="track"><span class="warn" style="width:48.8%"></span></div><div class="val">144</div></div>
+        <div class="row"><div class="lab">06:10</div><div class="track"><span style="width:20.7%"></span></div><div class="val">61</div></div>
+        <div class="row"><div class="lab">06:15</div><div class="track"><span style="width:22.0%"></span></div><div class="val">65</div></div>
+        <div class="row"><div class="lab">06:20</div><div class="track"><span style="width:23.4%"></span></div><div class="val">69</div></div>
+        <div class="axis"><span>部署前</span><span>06:06 build 3505 ／ 06:20 build 3506</span><span>部署后</span></div>
+      </div>
+      <p class="note"><b>诚实边界：</b>执行面仍高于 cap（69 &gt; 20）——差额来自<b>部署前已入队的积压行</b>与<b>恢复路径</b>；闸管的是提交。「提交 ≤ 20/5min/凭据」成立，「执行 ≤ 20/5min/凭据」尚不成立。</p>
+      <p class="note">各桶 <code>success=true</code> 仅 0–2 行 ⇒ 上游 429 仍在 ⇒ R2／R3 未根治；99023 冷却绑定 340 → 299（仅 −12%）。</p>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">双槽形态下的额外发现（修正了两条遗留判断）</h3>
+    <p>副节点 <code>llm-gateway-211-s</code>（8784，traffic-only）探针提交 <b>0</b> 次 —— <b>traffic-only 副节点不跑探针泵</b>（后台循环归属主槽）。因此「每进程预算 ⇒ 双槽合计 40/5min」的判断在当前形态下<b>不成立</b>，R5／R10 相应降级；副节点仅承接 nginx 轮询流量（观察窗内半开 4 次）。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">三</span>部署：三次尝试、两个卡点、两次蓝绿</h2>
+  <div class="card">
+    <table>
+      <tr><th>轮次</th><th>目标</th><th>结果</th><th>卡点与处置</th></tr>
+      <tr><td>尝试 1</td><td>build 3504／a959a16c</td><td class="bad">未部署</td><td>被「在役槽保护」误拦：<code>dd_slot_can_retire</code> 用<b>版本比对</b>证明流量已离开，而并行车道把 a/b 都部署成同版本 3503 ⇒ 版本相等 ⇒ 误拦。处置：确认 b 不在 upstream 且仅承接本地探针流量后手动停 b</td></tr>
+      <tr><td>尝试 2</td><td>同上</td><td class="bad">未部署</td><td>被<b>远端部署锁</b>挡下：<code>source_host=XUTAOdeMacBook-Pro.local</code>、pid 34530、commit 8bbc9e39。本机 hostname 不同 ⇒ 跨机锁 fail-closed（<code>lock.sh#lock_recover_remote</code> 只回收「同机且持有者已死」的锁）</td></tr>
+      <tr><td>尝试 3</td><td>同上</td><td class="ok">成功（3505）</td><td>按脚本提示设 <code>DD_FORCE_FOREIGN_LOCK=1</code>。接管前三证：211 上无 deploy/build 进程；a 槽 healthy 且 upstream 已切；锁 mtime 未变 ⇒ 判定残留锁</td></tr>
+      <tr><td>第二次部署</td><td>build 3506／d40548e0</td><td class="ok">成功</td><td>并行车道期间又推进 11 笔（<b>含 Go 代码</b>：R3 GREATEST、R1 指标、R7 自动门）⇒ FF 合并无冲突 ⇒ 一并上线</td></tr>
+    </table>
+    <p class="note">终态：<b>活跃槽 b@8783</b>（active）＋ <b>副节点 s@8784</b>（traffic-only），nginx upstream 双行轮询，旧槽 a 已停并保留 <code>--rollback a</code>，公网身份 <code>2.6.21-d40548e0-20261221-3506</code>，<code>ready=true</code>，登录冒烟连登 6 次无 429。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">四</span>改动文件与关键行为</h2>
+  <div class="card">
+    <table>
+      <tr><th>文件</th><th>关键行为</th></tr>
+      <tr><td><code>bg/probe_credential_rate.go</code>（新增）</td><td>进程内滑动窗口按凭据计数；<code>probeSourceIsBulk()</code> 判定受闸来源；<code>deferCredentialRateGatedRowSQL()</code> 只推排期面；指标 <code>llmgw_node_probe_credential_rate_gate_total{source,reason}</code></td></tr>
+      <tr><td><code>bg/node_probe.go</code></td><td><code>submitViaQueueSource</code> 挂钩：超配额 ⇒ 记指标 ＋ 延后一个窗口 ＋ 返回 <code>(false, nil)</code>（不入队）；<code>NodeProbeWorker</code> 新增 <code>credRate</code>／<code>credRateMu</code></td></tr>
+      <tr><td><code>bg/probe_credential_rate_test.go</code>（新增）</td><td>9 条钉测，把「提交 ≤ cap／admin 不挡／只动排期面」钉成可测边界</td></tr>
+      <tr><td><code>domains/hooks/compression/session_compressor_v2_test.go</code>、<code>tests/integration/benchmark_test.go</code>、<code>tests/integration/dual_mode_test.go</code></td><td>既有编译红修复（<code>SessionCacheV2</code> 的 <code>redisPassword</code> 参数补齐，共 8 处）</td></tr>
+      <tr><td><code>docs/audit/2026-12/2026-12-21-G4半开与探针速率闸批判式审计报告.md</code>（新增）</td><td>主交付档：A1–A6 缺陷、F1–F4 修复、§五 部署与效果读数、§六 R1–R11</td></tr>
+      <tr><td><code>docs/deploy/2026-12-20-14时22分流量峰值根因分析报告.md</code></td><td>正文重写：归因从「ZCode 流量驱动」改为「凭据级冷却窗口驱动」</td></tr>
+      <tr><td><code>docs/optimization/2026-12-21-数据口径更正-ZCode流量统计.md</code> 等 3 份</td><td>加订正提示（口径、500KB 阈值失效、验收口径改为峰值速率／429 次数／排队等待）</td></tr>
+      <tr><td><code>docs/optimization/2026-12-21-zcode-request-throttle-verify.sh</code>（新增）</td><td>限流指南的可执行验证：抽 TS → tsc → 编译 → Node 行为断言 9/9</td></tr>
+      <tr><td><code>AGENTS.md</code> ＋ <code>scripts/ursmcheck/agents_md_round_integrity_baseline.tsv</code></td><td>台账块 L450／第 319 轮（①–⑧）＋ 基线登记</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">五</span>测试命令与结果</h2>
+  <div class="card">
+    <table>
+      <tr><th>命令</th><th>结果</th></tr>
+      <tr><td><code>go test ./bg/ -count=1</code></td><td class="ok">绿（37.9s）</td></tr>
+      <tr><td><code>go test ./domains/hooks/compression/</code></td><td class="ok">绿（13.5s）</td></tr>
+      <tr><td><code>go vet ./...</code></td><td class="ok">绿（既有编译红修复后）</td></tr>
+      <tr><td><code>go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestDocsSnapshot' -count=1</code></td><td class="ok">绿（172.952s）</td></tr>
+      <tr><td><code>python3 scripts/tools/docs_snapshot_ledger_gen.py --check scripts/ursmcheck/docs_snapshot_ledger.tsv</code></td><td class="ok">1906/1906 零漂移</td></tr>
+      <tr><td><code>bash scripts/pre-commit-check.sh</code></td><td class="ok">PASS=6 FAIL=0</td></tr>
+      <tr><td><code>gofmt -l</code>（本轮文件）</td><td class="ok">无输出</td></tr>
+      <tr><td><code>bash docs/optimization/2026-12-21-zcode-request-throttle-verify.sh</code></td><td class="ok">tsc 通过 ＋ 9/9 断言</td></tr>
+    </table>
+    <p class="note">仓内<b>无 pre-commit hook</b> ⇒ 提交前须人工跑 <code>scripts/pre-commit-check.sh</code>（本轮已跑）。推送为 fast-forward：推前 fetch ＋ merge-base 判定，推后对拍本地／远端 HEAD。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">六</span>遗留风险 R1–R11</h2>
+  <div class="card">
+    <table>
+      <tr><th>编号</th><th>级别</th><th>风险</th><th>状态</th><th>建议</th></tr>
+      <tr><td>R1</td><td>P1</td><td>半开兜底曾是主路径（2h 377 次）</td><td><span class="pill done">已消解</span></td><td>持续盯 <code>半开兜底</code> 与 <code>llmgw_node_probe_credential_rate_gate_total</code>；<code>half_open_failed</code> 指标已由 L449 轮补上，可据样本收窄白名单</td></tr>
+      <tr><td>R2</td><td>P1</td><td>99023 的 340 个绑定处于 probe_http_429 冷却</td><td><span class="pill open">待复核</span></td><td>实测仅降至 299；需配 <code>rpm_limit</code>／<code>tpm_limit</code>（owner 决策）</td></tr>
+      <tr><td>R3</td><td>P1</td><td>99023 无 rpm/tpm 限额，网关侧对上游 429 无兜底</td><td><span class="pill open">未动</span></td><td>生产配置，需 owner 拍板</td></tr>
+      <tr><td>R4</td><td>P1</td><td>211 单活</td><td><span class="pill done">已消解</span></td><td>副节点已恢复（8783 active ＋ 8784 traffic-only）；长期形态需 owner 拍板</td></tr>
+      <tr><td>R5</td><td>P2</td><td>速率闸为每进程预算，多进程跑探针时会按进程数翻倍</td><td><span class="pill low">已降级</span></td><td>实测 traffic-only 副节点不跑探针泵；若将来副节点纳入探针轮换，需共享计数</td></tr>
+      <tr><td>R6</td><td>P2</td><td>闸依赖进程内内存，重启即清零</td><td><span class="pill open">保留</span></td><td>窗口 5min 内可接受；如需严格，改 DB 侧计数</td></tr>
+      <tr><td>R7</td><td>P2</td><td>半开候选集中于单一凭据</td><td><span class="pill open">保留</span></td><td>考虑按凭据分散选取或失败计数熔断</td></tr>
+      <tr><td>R8</td><td>P2</td><td>容器重建后历史探针读数不可复核</td><td><span class="pill done">已改口径</span></td><td>统一走 <code>node_probe_runs</code> 落库面</td></tr>
+      <tr><td>R9</td><td>P2</td><td>ZCode 客户端限流未落地（无客户端源码在本仓）</td><td><span class="pill open">保留</span></td><td>ZCode 团队接入 §F4 验证脚本后再开灰度</td></tr>
+      <tr><td>R10</td><td>P2</td><td>跨槽计数不共享</td><td><span class="pill low">已降级</span></td><td>同 R5</td></tr>
+      <tr><td><strong>R11</strong></td><td>P2</td><td><strong>提交 ≤ cap ≠ 执行 ≤ cap</strong>（执行面仍 61–69/5min，差额来自积压入队与恢复路径）</td><td><span class="pill open">本轮新识</span></td><td>下轮复核积压出清后的执行面；必要时把「已入队未执行」也纳入计数</td></tr>
+    </table>
+    <p class="note">编号说明：本表沿用本轮报告的编号体系；并行车道 L449／第 318 轮报告里的 R1／R3／R7 指另一组遗留项（半开失败可观测性、凭据级恢复时间、迁移投递面自动门），两套编号不同源。</p>
+  </div>
+</section>
+
+<footer>
+  L450／第 319 轮 · G4 半开与探针速率闸批判式审计 · 取号四查全 0（主档段头 0 ＋ 归档档段头 0 ＋ manifest 首列 0 ＋ 声明册首列 0 ＋ 他车道提交信息 0）· 落笔期间他车道两次占号（L448、L449）⇒ 后登者让号，沿 L442／L446／L449 先例。<br>
+  取证一律 211 只读（docker logs ＋ 真库 SELECT）· 零生产写 · 零 schema 变更 · 零凭据轮换 · 零凭据值打印。日志时间戳为 UTC，本地 CST＝UTC+8。<br>
+  <b style="color:#b06367">下一轮硬约束：</b>本轮未做台账归档（候选块 L445 命中 1 笔他车道提交信息 ⇒ 四查不满足）⇒ 主档落笔后 517,422B、<b>余量仅 6,866B</b> ⇒ 下一轮开工前必须先归档。
+</footer>
+
+</div>
+</body>
+</html>
