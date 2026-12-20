@@ -68,7 +68,12 @@ const (
 //	不能用「文件名出现在脚本里就算」—— 脚本里还有 `ledger_artifact_probe`
 //	与 legacy replay 的按名引用（实测数组外仍有 1 处 startup 文件引用）
 //	⇒ 宽口径会把「只有探针、没有清单条目」误判成已登记。
-var revisionSequenceEntryRe = regexp.MustCompile(`"\$ROOT_DIR/sql/migrations/startup/([0-9][0-9a-z_]*\.sql)"`)
+//
+// ★ 2026-12-21（R7 轮）：字符类补上**大写**（`[0-9A-Za-z_]`）—— 既有形态
+// `[0-9a-z_]` 会漏掉 `1004A_…` / `1004B_…` 这类大写后缀条目（它们在非纯前缀
+// 登记册里，但 R7 门复用同一形态时不能对大小写瞎；形状精度门照旧验证它
+// 只命中数组条目）。
+var revisionSequenceEntryRe = regexp.MustCompile(`"\$ROOT_DIR/sql/migrations/startup/([0-9][0-9A-Za-z_]*\.sql)"`)
 
 // revisionSequenceExemptions ＝「有意不进 211 自动序列」的 startup 迁移。
 //
