@@ -2246,8 +2246,7 @@ dd_require_211_live_primary() {
   warn "活跃槽健康检查失败，尝试自动修复..."
   
   # 检查容器状态
-  _container_status="$(ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
-    "docker inspect ${DD_CONTAINER_PREFIX}-${_slot_name} --format '{{.State.Status}}' 2>/dev/null" || echo 'not_found')"
+  _container_status="$(docker inspect ${DD_CONTAINER_PREFIX}-${_slot_name} --format '{{.State.Status}}' 2>/dev/null || echo 'not_found')"
   
   if [[ "$_container_status" == "not_found" ]]; then
     die "容器 ${DD_CONTAINER_PREFIX}-${_slot_name} 不存在，无法自动修复。建议使用 --rollback $_slot_name"
@@ -2256,8 +2255,7 @@ dd_require_211_live_primary() {
   if [[ "$_container_status" != "running" ]]; then
     # 容器停止了，尝试启动
     warn "容器状态: ${_container_status}，正在启动容器..."
-    if ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
-      "docker start ${DD_CONTAINER_PREFIX}-${_slot_name}" >/dev/null 2>&1; then
+    if docker start ${DD_CONTAINER_PREFIX}-${_slot_name} >/dev/null 2>&1; then
       log "容器已启动，等待应用就绪..."
     else
       die "无法启动容器 ${DD_CONTAINER_PREFIX}-${_slot_name}，请检查容器状态"
