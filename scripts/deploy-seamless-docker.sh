@@ -884,7 +884,13 @@ if [[ -n "$VIA" ]]; then
   #     ⇒ ⇒ `-n` 让 tar **只打清单里列出的条目** ⇒ 清单 = 真产物（逐条可控）。
   #     ⇒ 清单里已含**每个文件与每个目录**（find -print 全列）⇒ 解包后目录完整。
   _tar_create+=( -cf - -n -T "$_dd_sync_list" )
-  "${_tar_create[@]}" | ssh "$VIA" "tar --no-xattrs -C '$DD_REMOTE_ROOT' -xf - && \
+  # ★ tar 提取标志说明（2026-12-20）：
+  #   --no-xattrs: 不保留扩展属性（macOS 特有的元数据）
+  #   --no-same-owner: 不尝试保留原始 UID/GID（本地 Mac 是 501:staff，211 上不存在）
+  #   --no-same-permissions: 不尝试保留原始权限模式（避免 Cannot change mode 错误）
+  #   --overwrite: 覆盖已存在的文件（避免 Cannot open 错误）
+  #   --warning=no-timestamp: 忽略时间戳警告（Cannot utime 不应该是致命错误）
+  "${_tar_create[@]}" | ssh "$VIA" "tar --no-xattrs --no-same-owner --no-same-permissions --overwrite --warning=no-timestamp -C '$DD_REMOTE_ROOT' -xf - && \
         find '$DD_REMOTE_ROOT' -name '._*' -type f -delete && \
         find '$DD_REMOTE_ROOT' -name '.DS_Store' -type f -delete && \
         echo '[${DD_TARGET}] 同步后 ._* 残留: '\$(find '$DD_REMOTE_ROOT' -name '._*' -type f | wc -l)"
@@ -2246,8 +2252,7 @@ dd_require_211_live_primary() {
   warn "活跃槽健康检查失败，尝试自动修复..."
   
   # 检查容器状态
-  _container_status="$(ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
-    "docker inspect ${DD_CONTAINER_PREFIX}-${_slot_name} --format '{{.State.Status}}' 2>/dev/null" || echo 'not_found')"
+  _container_status="$(docker inspect ${DD_CONTAINER_PREFIX}-${_slot_name} --format '{{.State.Status}}' 2>/dev/null || echo 'not_found')"
   
   if [[ "$_container_status" == "not_found" ]]; then
     die "容器 ${DD_CONTAINER_PREFIX}-${_slot_name} 不存在，无法自动修复。建议使用 --rollback $_slot_name"
@@ -2256,8 +2261,7 @@ dd_require_211_live_primary() {
   if [[ "$_container_status" != "running" ]]; then
     # 容器停止了，尝试启动
     warn "容器状态: ${_container_status}，正在启动容器..."
-    if ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
-      "docker start ${DD_CONTAINER_PREFIX}-${_slot_name}" >/dev/null 2>&1; then
+    if docker start ${DD_CONTAINER_PREFIX}-${_slot_name} >/dev/null 2>&1; then
       log "容器已启动，等待应用就绪..."
     else
       die "无法启动容器 ${DD_CONTAINER_PREFIX}-${_slot_name}，请检查容器状态"

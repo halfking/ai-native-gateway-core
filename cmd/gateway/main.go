@@ -119,6 +119,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/handlers"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers/pluginapi"
 	"github.com/kaixuan/llm-gateway-go/internal/hostedcallback"
+	"github.com/kaixuan/llm-gateway-go/internal/infraproxy"
 	"github.com/kaixuan/llm-gateway-go/internal/instanceid"
 	"github.com/kaixuan/llm-gateway-go/internal/ir" //nolint:depguard // 诊断组件：语义分析器
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
@@ -890,6 +891,26 @@ func main() {
 	slog.Info("CHECKPOINT: sweep distlock wired",
 		"redis", fpSlotRedis != nil,
 		"pg_fallback", sweepDistLockMgr.HasPGFallback())
+
+	// ── Infrastructure Proxy (基础设施查询代理) ──
+	//
+	// 功能：将gateway API Key转换为memora JWT，代理基础设施查询请求
+	// 配置：INFRASTRUCTURE_PROXY_ENABLED=true 启用
+	//       MEMORA_URL 指定memora服务地址
+	//       IDENTITY_SHARED_SECRET 与memora共享的JWT签发密钥
+	var infraHandler *infraproxy.Handler
+	infraConfig, err := infraproxy.LoadConfig()
+	if err != nil {
+		slog.Error("load infrastructure proxy config failed", "err", err)
+	} else if infraConfig.Enabled {
+		slog.Info("infrastructure proxy enabled", "memora_url", infraConfig.MemoraURL)
+		infraHandler, err = infraproxy.Setup(infraConfig, fpSlotRedis)
+		if err != nil {
+			slog.Error("setup infrastructure proxy failed", "err", err)
+		} else {
+			slog.Info("infrastructure proxy initialized")
+		}
+	}
 
 	// RequestJourney and the executor share one hot-reload source so queue
 	// capacities and retry settings observe the same configuration snapshot.
@@ -2822,7 +2843,8 @@ func main() {
 			// Task 4.2 + H2/P3: lite 走 mode-aware 装配（摘除 L2、注入 L1.5）；
 			// full 热区走 WithMode(full, fileCache)（保留 L2、注入 L1.5，读链
 			// L1→L1.5→L2→L3）；未启用双模式（runtime nil）保持历史构造不变。
-			sessionCacheV2 = storageRt.newSessionCacheV2(dbConn.Pool(), cfg.RedisAddr, cfg.RedisDB)
+			// 2026-12-20（修复 4）：补 cfg.RedisPassword 参数，修前 L2 和失效桥都缺密码
+			sessionCacheV2 = storageRt.newSessionCacheV2(dbConn.Pool(), cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB)
 			sessionCacheV2ForShutdown = sessionCacheV2
 
 			slog.Info("v2 session components initialized",
@@ -2832,7 +2854,7 @@ func main() {
 		} else if storageRt.liteMode() {
 			// Task 4.2: lite 模式且 PG 被跳过时仍装配 V2 缓存（L1 + L1.5 文件
 			// 两层，L3 无 db 时等价于永远 miss），保证压缩链路不依赖 PostgreSQL。
-			sessionCacheV2 = storageRt.newSessionCacheV2(nil, "", 0)
+			sessionCacheV2 = storageRt.newSessionCacheV2(nil, "", "", 0)
 			sessionCacheV2ForShutdown = sessionCacheV2
 			slog.Info("v2 session components initialized (lite, no PostgreSQL)",
 				"session_cache_v2", sessionCacheV2 != nil)
@@ -7008,6 +7030,25 @@ func main() {
 	// 清单（current/partial/planned 如实标注，见 capabilities.go）。匿名
 	// 可读：不含 provider/credential 等敏感数据，供跨服务能力发现使用。
 	mux.Handle("/api/v2/capabilities", NewCapabilitiesHandler(Version(), cfg.Listen))
+
+	// Infrastructure query proxy routes (基础设施查询路由)
+	//
+	// 功能：通过memora MCP API查询基础设施信息（服务器、服务、数据库配置）
+	// 认证：复用gateway API Key，自动转换为memora JWT token
+	// 路由：
+	//   POST /api/v1/infrastructure/query          — 语义搜索
+	//   GET  /api/v1/infrastructure/server         — 服务器查询
+	//   GET  /api/v1/infrastructure/service        — 服务查询
+	//   GET  /api/v1/infrastructure/database       — 数据库查询
+	//   GET  /api/v1/infrastructure/health         — 健康检查
+	if infraHandler != nil {
+		mux.HandleFunc("/api/v1/infrastructure/query", infraHandler.ProxyQuery)
+		mux.HandleFunc("/api/v1/infrastructure/server", infraHandler.ProxyServer)
+		mux.HandleFunc("/api/v1/infrastructure/service", infraHandler.ProxyService)
+		mux.HandleFunc("/api/v1/infrastructure/database", infraHandler.ProxyDatabase)
+		mux.HandleFunc("/api/v1/infrastructure/health", infraHandler.HealthCheck)
+		slog.Info("infrastructure proxy routes registered", "enabled", true)
+	}
 
 	// 上下文智能体（网关侧上下文识别 + 记忆分层加载 + 动态压缩）。
 	//

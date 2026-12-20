@@ -235,6 +235,17 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 		return Decision{Reason: "cred_fatal"}
 	}
 
+	// (2026-12-20 G4 半开兜底调度器侧实施) Half-open fallback candidates
+	// are inherently unreliable (they were blocked by transient reasons like
+	// cooling or quota exhaustion). If a half-open attempt fails, do NOT retry
+	// on the same credential — immediately switch to an alternate candidate or
+	// return no_candidate. This prevents wasting retry budget on a credential
+	// that is known to be in a degraded state.
+	cred := qr.selectedCredential()
+	if cred.HalfOpen {
+		return Decision{Reason: "half_open_failed"}
+	}
+
 	// Hard cap on the total forward attempts: at maxAttempts the request has
 	// no budget left for any retry or switch, and the attempt-cap vocabulary
 	// (failed(attempt_cap)) must be the terminal signal. This short-circuit
@@ -272,7 +283,7 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 			kind = errorsx.ClassifyError(out.Err, nil)
 		}
 	}
-	cred := qr.selectedCredential()
+	cred = qr.selectedCredential()
 	action := errorsx.DecideNextAction(errorsx.DecisionContext{
 		RequestID:          qr.ID,
 		TenantID:           qr.TenantID,
@@ -289,9 +300,13 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 		// the route ladder as potentially available here; PlanSwitchCred and
 		// the model ladder remain responsible for proving a concrete target.
 		HasAlternateNode: true,
-		Kind:             kind,
-		RetryAfter:       out.RetryAfter,
-		History:          decisionHistoryOf(qr),
+		// Narrow KindEmptyResponse to the answerless-terminal shape when the
+		// adapter observed it: DecideNextAction then fails terminal instead
+		// of retrying / switching (the reason is answerless_output).
+		AnswerlessTerminal: out.AnswerlessTerminal,
+		Kind:               kind,
+		RetryAfter:         out.RetryAfter,
+		History:            decisionHistoryOf(qr),
 	})
 	if action.Action == errorsx.ActionFailClosed || action.Action == errorsx.ActionClientCanceled {
 		return Decision{Action: NextActionFailed, Reason: action.ReasonCode}

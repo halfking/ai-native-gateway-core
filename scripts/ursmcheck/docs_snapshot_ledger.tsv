@@ -74,6 +74,7 @@ docs/12小时内修订审计-2026-12-18-0709.md	9b604083a552e18c05f90ce04e0683ab
 docs/12小时内修订审计-2026-12-19-0651.md	72adb5d20fe7a66a1f587225174e0204dad23e6d	2026-12-19	8	6	
 docs/12小时内修订审计-2026-12-19-2310.md	d8f1eaec120e98338c7399c87510e3c3d122145c	2026-12-20	1	0	
 docs/12小时内修订审计-2026-12-20-0710.md	1c2af5df8b3865bee269abeb8b840654a6ce9e32	2026-12-20	8	0	12h 审计轮 0710 档新增登记（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
+docs/12小时内修订审计-2026-12-20-0730.md	4e0b4ea5dd78b66e2da8ebebe4b51d6331f3acbb	2026-12-20	11	0	12h 审计轮 0730 档新增登记（★ 独立复验轮：并行车道 D-1~D-6 六项缺陷修复独立复验；★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	

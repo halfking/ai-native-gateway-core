@@ -34,6 +34,14 @@ type CredentialRef struct {
 	RawModel        string
 	BindingModel    string
 	RoutingTier     int
+
+	// HalfOpen marks this credential as a half-open fallback attempt: it was
+	// retrieved from a secondary query when all normally-routable candidates
+	// were unavailable. If the half-open attempt fails, dispatch should NOT
+	// retry on the same credential (it's inherently unreliable), but instead
+	// return no_candidate immediately.
+	// (2026-12-20 G4 半开兜底调度器侧实施)
+	HalfOpen bool
 	BillingMode     string
 	RoutingWeight   int
 	DynamicPriority *float64
@@ -58,6 +66,15 @@ type ForwardOutcome struct {
 	// errorsx.IsCredentialFatal so the dispatch package stays decoupled
 	// from errorsx (see the import-cycle guard on CredentialRef).
 	FatalCredential bool
+	// AnswerlessTerminal is true when Err is an upstream stream that ended
+	// with its own terminal but produced no assistant answer (the executor
+	// adapter sets it from errorsx.IsAnswerlessStreamReason, only while no
+	// answer reached the client). The same request re-yields the same result
+	// on any node of the model, so the planner ends the request on this
+	// attempt instead of spending the retry ladder on it; the terminal
+	// outcome keeps Err and ErrorKind as they are (it is not an attempt-cap
+	// overflow).
+	AnswerlessTerminal bool
 	// ErrorKind and HTTPStatus are optional bounded diagnostics supplied by the
 	// executor adapter. Dispatch falls back to a coarse local classification.
 	ErrorKind string

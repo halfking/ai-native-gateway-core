@@ -120,9 +120,39 @@ type DecisionContext struct {
 	SemanticOutputVisible bool
 	ClientDisconnected    bool
 
+	// AnswerlessTerminal narrows KindEmptyResponse to one specific evidence
+	// shape: the upstream ended the stream with its own terminal (finish_reason
+	// / message_stop / [DONE], or a clean EOF after it) but never produced an
+	// assistant answer — the model spent the whole output budget on reasoning,
+	// or stopped without content. The evidence is about this request on this
+	// model, not about the node: on 211 (21 days) 11,496 such attempts over
+	// 5,371 requests were each followed by a same-node retry or a sibling
+	// switch and not one request was rescued, while every round cost the
+	// client another full generation. Set by the executor adapter only (see
+	// IsAnswerlessStreamReason); the streams that end WITHOUT a terminal
+	// (empty_stream_no_content / early_empty_detection) keep the retry ladder.
+	AnswerlessTerminal bool
+
 	Kind       ErrorKind
 	HTTPStatus int
 	RetryAfter time.Duration
+}
+
+// ReasonAnswerlessTerminal is the decision reason for an answerless upstream
+// terminal (DecisionContext.AnswerlessTerminal).
+const ReasonAnswerlessTerminal = "answerless_output"
+
+// IsAnswerlessStreamReason reports whether a stream-interruption reason means
+// "the upstream completed the stream but produced no assistant answer". Both
+// members are emitted only after the upstream's own terminal was observed
+// (stream.go, anthropic_bridge.go, anthropic_stream.go, responses_bridge.go).
+func IsAnswerlessStreamReason(reason string) bool {
+	switch reason {
+	case "openai_empty_response", "anthropic_empty_response":
+		return true
+	default:
+		return false
+	}
 }
 
 // ActionDecision is a pure policy result. The side-effect flags are intents for
@@ -336,6 +366,18 @@ func DecideNextAction(ctx DecisionContext) ActionDecision {
 			base.RecordProviderFailure = true
 			return base
 		}
+	}
+
+	// An answerless terminal ends the request on the first occurrence. The
+	// same request on the same model re-yields the same result, so neither the
+	// same-node retry nor the sibling switch of the retryable branch below can
+	// turn reasoning into an answer (the 211 numbers are on
+	// DecisionContext.AnswerlessTerminal). No node state is recorded: the
+	// flags stay false exactly like the terminal kinds above.
+	if ctx.AnswerlessTerminal && ctx.Kind == KindEmptyResponse {
+		base.Action = ActionFailTerminal
+		base.ReasonCode = ReasonAnswerlessTerminal
+		return base
 	}
 
 	if terminalActionKind(ctx.Kind) {
