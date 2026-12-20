@@ -157,7 +157,7 @@
     <tr><th>编号</th><th>级别</th><th>遗留</th></tr>
     <tr><td>R1</td><td><span class="tag t-p1">P1</span></td><td>凭据漂移来源未查明；建议给 users 口令变更加审计，并把「部署凭据 ≠ 库内口令」做成部署前预检</td></tr>
     <tr><td>R2</td><td><span class="tag t-p1">P1</span></td><td>现役容器启动后无白名单流量 ⇒ <code>maas_three_tier_deduction_total</code> 无样本；要实证「扣减时指标 +1」需一次受控请求</td></tr>
-    <tr><td>R3</td><td><span class="tag t-p1">P1</span></td><td>前端 UI 交互仍未验证（211 无图形界面 / 无 Maestro）</td></tr>
+    <tr><td>R3</td><td><span class="tag t-p1">P1</span></td><td>三级扣减设置页的「改值 → 保存 → 刷新」交互仍未验证。另一车道 2026-12-21 对 211 实跑 Maestro 01–09：4 条过、5 条红，5 条红同一根因＝访客态被 <code>App.vue</code> 的 logout 分支弹到 <code>/maintain/home</code>（2026-12-03 已有记录 ⇒ 既有条件）</td></tr>
     <tr><td>R4</td><td><span class="tag t-p2">P2</span></td><td>CodeUp 流水线状态未验证（无 OpenAPI 凭据）</td></tr>
     <tr><td>R5</td><td><span class="tag t-p2">P2</span></td><td>副节点 <code>-s</code> 仍 Exited，双节点一致性未复测</td></tr>
     <tr><td>R6</td><td><span class="tag t-p2">P2</span></td><td>并行车道共享 211 部署锁，两轮部署必须串行</td></tr>
