@@ -744,7 +744,10 @@ func recentRequestPenalty(c provider.Candidate, r *Router, stickySnapshot map[in
 // ok=false 表示无新元数据（走 legacy 公式）。水位线仍尊重既有 env
 // LLM_GATEWAY_ROUTING_BALANCE_WATERMARK（默认 $5）；<=0 视为关闭余额惩罚。
 func normalizedBalanceForCandidate(c provider.Candidate) (balancenorm.Normalized, bool) {
-	if !c.HasBalanceMetadata() {
+	// ★ 2026-12-21（12h 审计轮 · F9）：门控用 HasBalanceSemantics ——
+	// ★ 24h 花费统计**不**再触发新公式（否则存量凭据的「耗尽判定」与
+	// ★ 「round-1 免费豁免」两条既有契约会被改写）。
+	if !c.HasBalanceSemantics() {
 		return balancenorm.Normalized{}, false
 	}
 	watermark := envFloat("LLM_GATEWAY_ROUTING_BALANCE_WATERMARK", 5)
@@ -774,7 +777,8 @@ func candidateBalanceExhausted(c provider.Candidate) bool {
 //     线性加重（1 - bal/watermark），≤0 → 1.0；订阅/免费/计划 round 1 → 0；
 //     余额未知（nil）fail-open → 0。
 func balancePenaltyForCandidate(c provider.Candidate) float64 {
-	if c.HasBalanceMetadata() {
+	// ★ 2026-12-21（12h 审计轮 · F9）：门控用 HasBalanceSemantics（理由同上）。
+	if c.HasBalanceSemantics() {
 		n, ok := normalizedBalanceForCandidate(c)
 		if !ok {
 			return 0

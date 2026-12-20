@@ -283,7 +283,13 @@ type SynthesizeResult struct {
 func audioCandidateSelection(candidates []provider.Candidate, keepAnthropicForTranscriptions bool) []provider.Candidate {
 	usable := make([]provider.Candidate, 0, len(candidates))
 	for _, c := range candidates {
-		if !c.IsAvailable() || c.APIKey == "" {
+		// (2026-12-21 12h 审计轮 · F6) 半开候选即使不可用也必须尝试，
+		// 否则会被 IsAvailable() 过滤掉，导致半开兜底在音频路径失效。
+		// ★ 与 embeddings.go 的同族判据同口径（2026-12-20 G4 修复漏了音频面）。
+		if !c.HalfOpen && !c.IsAvailable() {
+			continue
+		}
+		if c.APIKey == "" {
 			continue
 		}
 		if c.Protocol == providercatalog.ProtocolAnthropicMessages && !keepAnthropicForTranscriptions {

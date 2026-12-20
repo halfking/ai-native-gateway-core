@@ -235,34 +235,15 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 		return Decision{Reason: "cred_fatal"}
 	}
 
-	// (2026-12-20 G4 半开兜底调度器侧实施) Half-open fallback candidates
-	// are inherently unreliable (they were blocked by transient reasons like
-	// cooling or quota exhaustion). If a half-open attempt fails, do NOT retry
-	// on the same credential — immediately switch to an alternate candidate or
-	// return no_candidate. This prevents wasting retry budget on a credential
-	// that is known to be in a degraded state.
-	cred := qr.selectedCredential()
-	if cred.HalfOpen {
-		return Decision{Reason: "half_open_failed"}
-	}
-
-	// Hard cap on the total forward attempts: at maxAttempts the request has
-	// no budget left for any retry or switch, and the attempt-cap vocabulary
-	// (failed(attempt_cap)) must be the terminal signal. This short-circuit
-	// matches the legacy ladder so the journal vocabulary stays stable.
-	if qr.AttemptCount >= maxAttempts {
-		return Decision{Action: NextActionFailed, Reason: reasonAttemptCap}
-	}
-
-	// ★ 2026-11-17：格式类守卫（redact_invalid / tool_json_invalid /
-	//   frame_encode_failed）可换兄弟节点重试是有意义的恢复动作，但
-	//   网关侧脱敏产物非法 JSON 往往会在**所有**节点上复现 ⇒ 无上限换节点
-	//   会空耗整条候选链。⇒ 格式守卫只允许「首失败 + 一次兄弟切换」
-	//   （AttemptCount>=2 时已试过两个候选），再失败即终态。
-	if errorsx.IsFormatGuardBlock(out.Err) && qr.AttemptCount >= 2 {
-		return Decision{Action: NextActionFailed, Reason: "format_guard_switch_budget"}
-	}
-
+	// ★★ 2026-12-21（12h 审计轮 · F8）：**kind 先算出来**，因为半开短路
+	//   必须让开「客户端取消」这一类 ★
+	//
+	//	★ 原形态：半开短路在 DecideNextAction **之前** ⇒ 绕过了
+	//	  ActionClientCanceled（KindCanceled 属 isCentralPolicyKind 闭集）
+	//	  ⇒ 半开候选失败时返回 {Reason:"half_open_failed"}（Action 为空）
+	//	  ⇒ failover 的 switch 两个 case 都不匹配 ⇒ 落到「换凭据」
+	//	  ⇒ **客户端已断开仍继续出站**。
+	//	★ 这一段 kind 计算与下面的中央策略**逐字同源**（只是提前）⇒ 判定不漂移。
 	kind := errorsx.ErrorKind(out.ErrorKind)
 	if kind == "deadline_exceeded" {
 		kind = errorsx.KindTimeout
@@ -283,6 +264,40 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 			kind = errorsx.ClassifyError(out.Err, nil)
 		}
 	}
+
+	// (2026-12-20 G4 半开兜底调度器侧实施) Half-open fallback candidates
+	// are inherently unreliable (they were blocked by transient reasons like
+	// cooling or quota exhaustion). If a half-open attempt fails, do NOT retry
+	// on the same credential — immediately switch to an alternate candidate or
+	// return no_candidate. This prevents wasting retry budget on a credential
+	// that is known to be in a degraded state.
+	//
+	// ★ 2026-12-21（12h 审计轮 · F8）：**客户端取消时让开这条短路** ★
+	//   ⇒ 让中央策略判终止（ActionClientCanceled）⇒ 客户端已断开就不再出站。
+	cred := qr.selectedCredential()
+	if cred.HalfOpen && kind != errorsx.KindCanceled {
+		return Decision{Reason: "half_open_failed"}
+	}
+
+	// Hard cap on the total forward attempts: at maxAttempts the request has
+	// no budget left for any retry or switch, and the attempt-cap vocabulary
+	// (failed(attempt_cap)) must be the terminal signal. This short-circuit
+	// matches the legacy ladder so the journal vocabulary stays stable.
+	if qr.AttemptCount >= maxAttempts {
+		return Decision{Action: NextActionFailed, Reason: reasonAttemptCap}
+	}
+
+	// ★ 2026-11-17：格式类守卫（redact_invalid / tool_json_invalid /
+	//   frame_encode_failed）可换兄弟节点重试是有意义的恢复动作，但
+	//   网关侧脱敏产物非法 JSON 往往会在**所有**节点上复现 ⇒ 无上限换节点
+	//   会空耗整条候选链。⇒ 格式守卫只允许「首失败 + 一次兄弟切换」
+	//   （AttemptCount>=2 时已试过两个候选），再失败即终态。
+	if errorsx.IsFormatGuardBlock(out.Err) && qr.AttemptCount >= 2 {
+		return Decision{Action: NextActionFailed, Reason: "format_guard_switch_budget"}
+	}
+
+	// ★ kind 已在本函数上半段算好（2026-12-21 12h 审计轮 · F8：为半开短路
+	//   让开「客户端取消」而提前）⇒ 这里不再重复计算。
 	cred = qr.selectedCredential()
 	action := errorsx.DecideNextAction(errorsx.DecisionContext{
 		RequestID:          qr.ID,

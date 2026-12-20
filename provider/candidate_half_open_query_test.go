@@ -23,6 +23,7 @@
 package provider
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"testing"
@@ -221,18 +222,59 @@ func TestHalfOpenFallbackQuery_CredentialRecoverTimeFallsBackToCredentialHorizon
 		"COALESCE 短路会让「非空但已过期」的首字段把未来恢复时间挡掉（211 实测丢 17 行）⇒ 门必须抓住它")
 }
 
-func TestHalfOpenFallbackQuery_ModalityFallbackCoversMissingCanonicalLink(t *testing.T) {
-	// ★ canonical 链缺失（models_canonical 关联 NULL）的绑定在首版被
-	// ★ `mc.modality = $N` 直接滤掉 ⇒ 半开池少一整类。
+// TestHalfOpenFallbackQuery_ModalityUsesAuthoritativeArms —— 半开查询的模态判据
+// 必须来自**全仓唯一权威片段**，不得再手抄第二份。
+//
+// ★ 2026-12-21（12h 审计轮 · F4）：首版手抄的是精确相等 `mc.modality = $N`
+//
+//	⇒ 语义与权威片段**相反**（文本请求正常路径接「一切非 embedding 登记模态」、
+//	半开池只接 text；媒体请求正常路径放行 multimodal 登记、半开池不可达）
+//	⇒ **半开池 ⊊ 正常池** ⇒ 兜底覆盖不到主力。
+//
+// ★ 本门改钉「唯一片段 + 占位符恒绑定 + 空模态等价不过滤」三条性质。
+func TestHalfOpenFallbackQuery_ModalityUsesAuthoritativeArms(t *testing.T) {
 	query, args := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
-	assert.Contains(t, query, "mc.modality = $")
-	assert.Contains(t, query, "pm.modality = $")
+
+	// ★ 权威片段必须**逐字**出现在半开查询里（与正常路径、零候选建议列表同源）。
+	arms := ModalityAcceptArmsSQL(fmt.Sprintf("$%d", len(args)))
+	assert.Contains(t, query, arms,
+		"★ 半开查询的模态判据必须逐字来自 ModalityAcceptArmsSQL —— "+
+			"手抄第二份 ⇒ 语义会与正常路径分叉（首版就是精确相等，方向相反）")
+
+	// ★ 旧的精确相等形态必须**不在**（否则等于同时留着两份判据）。
+	assert.NotContains(t, query, "mc.modality = $",
+		"★ 半开查询不得保留精确相等的模态判据（语义与权威片段相反）")
+
+	// ★ modality 参数恒绑定 ⇒ 占位符编号稳定；最后一个参数必须是 modality。
 	assert.Equal(t, "text", args[len(args)-1], "最后一个参数必须是 modality")
 
-	// ★ 不给 modality 时不得凭空加过滤条件（参数个数相应少 1）。
+	// ★ 空模态：权威片段首臂 `$N = ''` 恒真 ⇒ 等价于不过滤。
 	queryNoMod, argsNoMod := buildHalfOpenFallbackQuery("gpt-5", "default", "")
-	assert.NotContains(t, queryNoMod, "modality = $")
-	assert.Len(t, argsNoMod, len(args)-1)
+	assert.Equal(t, "", argsNoMod[len(argsNoMod)-1],
+		"★ 空模态也必须绑定参数（占位符编号才稳定）")
+	assert.Len(t, argsNoMod, len(args), "★ 空模态与非空模态的参数个数必须一致")
+	armsNoMod := ModalityAcceptArmsSQL(fmt.Sprintf("$%d", len(argsNoMod)))
+	assert.Contains(t, queryNoMod, armsNoMod,
+		"★ 空模态也必须渲染权威片段（首臂 `$N = ''` 恒真 ⇒ 等价于不过滤）")
+}
+
+// TestHalfOpenFallbackQuery_CanonicalResolutionMatchesMainPath —— 半开查询的
+// canonical 解析必须与正常路径**同款**，且必须有「canonical 已停用 ⇒ 不得半开」
+// 这道闸（2026-12-21 12h 审计轮 · F4/F5）。
+func TestHalfOpenFallbackQuery_CanonicalResolutionMatchesMainPath(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	// ★ 主路径的 canonical 解析是 COALESCE(mo.canonical_id, ma.canonical_id, …)
+	//   ⇒ 半开路径只写 `mc.id = pm.canonical_id` 时，靠别名或 standardized_name
+	//   建立 canonical 链的 offer 的 mc 为 NULL ⇒ 匹配臂(5) 失效。
+	assert.NotContains(t, query, "LEFT JOIN models_canonical mc ON mc.id = pm.canonical_id",
+		"★ 半开查询的 canonical 解析不得比正常路径窄（否则 alias/standardized_name 链的 offer 半开不可达）")
+	assert.Contains(t, query, "mo.canonical_id",
+		"★ 半开查询必须用 COALESCE(mo.canonical_id, …) 解析 canonical")
+
+	// ★ 停用闸：正常路径有 `COALESCE(mc.status,'active') != 'disabled'`。
+	assert.Contains(t, query, "AND COALESCE(mc.status, 'active') != 'disabled'",
+		"★ 半开查询必须补「canonical 已停用 ⇒ 不得半开」这道闸（正常路径有、半开路径原来漏了）")
 }
 
 // TestHalfOpenFallbackQuery_NegativeControl —— 负控：把词表退回首版三词，

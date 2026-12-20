@@ -122,7 +122,12 @@ func (b *LegacyStateBackend) FilterAvailable(ctx context.Context, candidates []p
 	var out []provider.Candidate
 	for _, c := range candidates {
 		available, reason := b.sm.IsAvailable(ctx, c.CredentialID, c.RawModel)
-		if !available {
+		// ★ 2026-12-21（12h 审计轮 · F7）：**状态权威门也要豁免半开候选** ★
+		//   ★ 原形态：sm.IsAvailable 不通过即 continue ⇒ 半开候选（DB 字段必然
+		//     不可用、状态镜像多半同样判不可用）在**这一关**就被丢掉 ⇒
+		//     下一行的 `c.IsAvailable() || c.HalfOpen` 豁免形同虚设。
+		//   ★ 半开候选的语义就是「**绕过可用性门**试一次」⇒ 两道门同口径。
+		if !available && !c.HalfOpen {
 			slog.Debug("router: filtered by legacy state manager",
 				"credential_id", c.CredentialID,
 				"model", c.RawModel,

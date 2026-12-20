@@ -367,6 +367,14 @@ const recoveryCredentialRateWindow = 5 * time.Minute
 //
 // ★ ⇒ 把 credential_probe_queue 里 status IN ('ready','running') 的行**一并计入**
 // ★ ⇒ ★ 「已发 ＋ 已排」才是真实占用 ⇒ 窗口内总占用 ≤ 闸值 ⇒ 真硬上限 ★
+//
+// ★★ 2026-12-21（12h 审计轮 · F2）：**队列侧加占用上界** ★★
+//
+//	★ ReviveExpiredReady（bg/probe_queue.go）会把 attempt < max_attempts 的
+//	  'ready' 行**无限复活**（只续 TTL、不置 expired）⇒ 无上界的计数会让
+//	  僵尸行把某凭据的闸**永久压成假** ⇒ 恢复路径对它的过期绑定永久 defer
+//	  ⇒ 该凭据的 cmb.available 永远回不来 ⇒ 永久不可路由。
+//	⇒ 只计**仍在占用**的行（expires_at > now()）。
 const recoveryCredentialRateSQL = `
 	SELECT
 	    (SELECT COUNT(*) FROM node_probe_runs
@@ -374,7 +382,8 @@ const recoveryCredentialRateSQL = `
 	       AND started_at > now() - make_interval(secs => $2))
 	  + (SELECT COUNT(*) FROM credential_probe_queue
 	     WHERE credential_id = $1
-	       AND status IN ('ready', 'running'))`
+	       AND status IN ('ready', 'running')
+	       AND expires_at > now())`
 
 // recoveryCredentialRateOK 判断该凭据在最近窗口内是否还有配额。
 // ★ 读不到 ⇒ **放行**（不因度量失败而阻塞恢复）★
@@ -1381,9 +1390,24 @@ func (r *CredentialRecovery) recoverExpiredBindings(ctx context.Context) error {
 	//   （★ 泵路径只占 42 轮 ⇒ 放大主源是**恢复路径**、不是泵 ★）
 	//   那 292 轮是 **147 个不同模型各 1 轮** ⇒ 典型的「逐对扫一遍」形态。
 	var rateLimited int
+	// ★★ 2026-12-21（12h 审计轮 · F2）：**每凭据查一次**（本 tick 内缓存） ★★
+	//
+	//	★ 原形态**每对查一次** ⇒ 同一凭据的 N 对反复查同一个答案（N+1）；
+	//	  而每次查询都带两个聚合子查询（队列侧还是无索引顺序扫描）⇒ 放大路径
+	//	  恰恰是「对数最多」的那个凭据。
+	//	★ 缓存**不改变判定结果**：提交是异步的（dispatchProbe → goroutine），
+	//	  本 tick 内 DB 侧读到的量始终是「进入本 tick 之前」的量 ⇒ 每对重读
+	//	  读到的都是同一个值 ⇒ 缓存只是去掉冗余查询。
+	//	★ 真正的逐笔硬闸在**提交点**（bg/probe_credential_rate.go 的进程内闸）。
+	gateCache := make(map[int]bool, len(seen))
 	for _, p := range seen {
 		pair := p // capture loop variable
-		if !r.recoveryCredentialRateOK(ctx, pair.credID) {
+		allowed, cached := gateCache[pair.credID]
+		if !cached {
+			allowed = r.recoveryCredentialRateOK(ctx, pair.credID)
+			gateCache[pair.credID] = allowed
+		}
+		if !allowed {
 			rateLimited++
 			continue
 		}

@@ -1829,10 +1829,43 @@ func (w *NodeProbeWorker) pumpDueStatesToQueue(ctx context.Context) {
 // "normal-state continuous probing" this policy removes. The first real
 // failure flips the row back into this filter via Submit's re-arm.
 func pumpDueStatesSQL() string {
+	// ★★★ 2026-12-21（12h 审计轮）：**闸改成一次性聚合 ＋ 给「已排」加占用上界** ★★★
+	//
+	// ★ 缺陷①：闸原本写成**两个逐行相关子查询** ★
+	//   ⇒ 代价是 O(候选行数 × 扫描行数) ⇒ 而泵查询只有 10s 超时、
+	//     超时即**整轮丢弃**（⇒ 与 2026-08-18「仪表盘显示 ready、实际零探测」同型）
+	//   ⇒ 且 credential_probe_queue **没有任何 credential_id 打头的索引**
+	//     （四个索引分别以 dedup_key / source_event_id / (priority,next_run_at,id) /
+	//      expires_at 打头）⇒ 子查询只能顺序扫描。
+	//
+	// ★ 缺陷②：「已入队未执行」的计数**没有上界** ★
+	//   ⇒ ReviveExpiredReady（bg/probe_queue.go）会把 attempt < max_attempts 的
+	//     'ready' 行**无限复活**（只续 TTL、不置 expired）⇒ 某凭据攒够 20 行
+	//     僵尸 'ready' 之后，该凭据的闸**恒为假** ⇒ 泵永久不再选它、
+	//     恢复路径永久 defer 它 ⇒ 凭据永久不可路由。
+	//
+	// ★ 修法 ★
+	//   ① 两个子查询合并成**两个带 GROUP BY 的 CTE**，各算一次 ⇒ 代价与候选行数无关；
+	//   ② 队列侧只计**仍在占用**的行（expires_at > now()）⇒ 僵尸行不再永久锁死凭据。
 	return `
+		WITH probe_recent AS (
+			SELECT npr.credential_id, COUNT(*) AS recent_runs
+			  FROM node_probe_runs npr
+			 WHERE npr.started_at > now() - make_interval(secs => $2)
+			 GROUP BY npr.credential_id
+		),
+		probe_busy AS (
+			SELECT npq.credential_id, COUNT(*) AS busy_rows
+			  FROM credential_probe_queue npq
+			 WHERE npq.status IN ('ready', 'running')
+			   AND npq.expires_at > now()
+			 GROUP BY npq.credential_id
+		)
 		SELECT nps.credential_id, nps.raw_model_name, COALESCE(cred.tenant_id, 'default')
 		FROM node_probe_state nps
 		JOIN credentials cred ON cred.id = nps.credential_id
+		LEFT JOIN probe_recent pr ON pr.credential_id = nps.credential_id
+		LEFT JOIN probe_busy  pb ON pb.credential_id = nps.credential_id
 		WHERE nps.paused = FALSE AND nps.next_retry_at <= now()
 		  AND ` + nodeProbeObservationCadenceSQL("nps") + `
 		  AND ` + nodeProbeErrorEvidenceSQL("nps") + `
@@ -1853,16 +1886,15 @@ func pumpDueStatesSQL() string {
 		  --   ★ 修法：把 credential_probe_queue 里 status IN ('ready','running')
 		  --     的行**一并计入** ⇒ ★ 「已发 ＋ 已排」才是真实占用 ★
 		  --   ⇒ ★ 窗口内总占用 ≤ 闸值 ⇒ ★ 真硬上限 ★
-		  AND (
-		        SELECT COUNT(*) FROM node_probe_runs npr
-		        WHERE npr.credential_id = nps.credential_id
-		          AND npr.started_at > now() - make_interval(secs => $2)
-		      )
-		      + (
-		        SELECT COUNT(*) FROM credential_probe_queue npq
-		        WHERE npq.credential_id = nps.credential_id
-		          AND npq.status IN ('ready', 'running')
-		      ) < $3
+		  -- ★★ 2026-12-21（12h 审计轮 · F1）：**两个逐行相关子查询 ⇒ 两个 CTE 聚合** ★★
+		  --   ★ 原形态是 O(候选行数 × 扫描行数) ⇒ 而 credential_probe_queue
+		  --     **没有 credential_id 打头的索引** ⇒ 只能顺序扫描；
+		  --     泵查询只有 10s 超时、超时即整轮丢弃 ⇒ 这条形态可能让泵直接停摆。
+		  --   ★ 现在：两个 CTE 各算一次（GROUP BY credential_id）⇒ LEFT JOIN 命中即用。
+		  -- ★★ 同轮 F1：队列侧加**占用上界**（expires_at > now()） ★★
+		  --   ★ ReviveExpiredReady 会无限复活 attempt < max_attempts 的 'ready' 行
+		  --     ⇒ 无上界的计数会让僵尸行把某凭据的闸**永久压成假** ⇒ 该凭据永不恢复。
+		  AND COALESCE(pr.recent_runs, 0) + COALESCE(pb.busy_rows, 0) < $3
 		  AND EXISTS (
 			SELECT 1
 			FROM credential_model_bindings cmb

@@ -450,7 +450,15 @@ type resolveResponse struct {
 	CanonicalID    *int     `json:"canonical_id"`
 	ResolutionPath string   `json:"resolution_path"`
 	RawModels      []string `json:"raw_models"`
-	PlanOrder      []struct {
+	// ★★ HasHalfOpen：这份响应里**含半开兜底候选** ★★
+	//
+	// ★ 2026-12-21（12h 审计轮 · F3）：半开候选的语义是「**给一次**自愈机会」
+	//   （见 loadCandidatesDB 的注释与 Candidate.HalfOpen 字段注释）
+	//   ⇒ 它**不该**被当成普通候选进 30s 全量候选缓存
+	//   ⇒ 否则缓存窗口内所有请求都路由到**同一个仍在 cooling/rate_limited** 的凭据
+	//   ⇒ 与本功能目的相反，且会复现「429 自我放大闭环」。
+	HasHalfOpen bool `json:"has_half_open,omitempty"`
+	PlanOrder   []struct {
 		CredentialID int    `json:"credential_id"`
 		ProviderID   int    `json:"provider_id"`
 		RawModel     string `json:"raw_model"`
@@ -1452,6 +1460,17 @@ func (c *Client) fetchCandidateGeneration(key string, queryGeneration uint64, fe
 		if !candidateResponseNonEmpty(resp) {
 			cacheTTL = candidateEmptyCacheTTL
 		}
+		// ★★ 2026-12-21（12h 审计轮 · F3）：**半开候选只吃短 TTL** ★★
+		//
+		//	★ 半开候选的契约是「给一次自愈机会」（Candidate.HalfOpen 字段注释）
+		//	  ⇒ 用 30s 全量 TTL 等于把「一次」变成「30 秒内持续轰击冷却凭据」
+		//	  ⇒ 与本功能目的相反（且会复现 429 自我放大闭环）。
+		//	★ 短 TTL（candidateEmptyCacheTTL＝5s）保留缓存的减压作用，
+		//	  同时把重复窗口从 30s 压到 5s；再叠加下面的陈旧兜底排除，
+		//	  半开候选**不会**被端给后续请求。
+		if candidateResponseHasHalfOpen(resp) {
+			cacheTTL = candidateEmptyCacheTTL
+		}
 		// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带②）：★ 新条目落库时**顺手
 		// ★ 丢掉同一 key 的兜底保留条目** ★ ⇒ ★ 新鲜数据一到、★ 那条陈旧
 		// ★ 保留条目就没有存在意义了 ★（★ 也顺带保证保留区不会无限增长 ★）。
@@ -1511,8 +1530,19 @@ func candidateResponseNonEmpty(resp *resolveResponse) bool {
 	return planCount(resp) > 0 && candidateCount(resp) > 0
 }
 
+// candidateResponseHasHalfOpen 报告这份响应里是否含半开兜底候选。
+//
+// ★ 2026-12-21（12h 审计轮 · F3）：半开候选的契约是「给一次机会自愈」
+//
+//	⇒ 它不该被普通候选缓存（30s）与陈旧兜底路径（TTL+30s grace）反复端出去。
+func candidateResponseHasHalfOpen(resp *resolveResponse) bool {
+	return resp != nil && resp.HasHalfOpen
+}
+
 func staleCandidateCacheUsable(entry cacheEntry[*resolveResponse], now time.Time) bool {
 	return candidateResponseNonEmpty(entry.value) &&
+		// ★ 半开候选不走陈旧兜底（理由同 F3）
+		!candidateResponseHasHalfOpen(entry.value) &&
 		!entry.expires.IsZero() && now.Before(entry.expires.Add(candidateCacheStaleGrace))
 }
 
@@ -1842,6 +1872,15 @@ func (c *Client) fetchCandidatesDB(ctx context.Context, model, profile, tenantID
 	}
 	res.PlanOrder = planOrder
 	res.Candidates = rawCandidates
+	// ★ 2026-12-21（12h 审计轮 · F3）：标记这份响应含半开候选
+	//   ⇒ 缓存层据此把 TTL 降到 candidateEmptyCacheTTL、且不让陈旧兜底路径
+	//     把它当「可用的新鲜候选」再端出去。
+	for _, cand := range cands {
+		if cand.HalfOpen {
+			res.HasHalfOpen = true
+			break
+		}
+	}
 	return res, nil
 }
 
@@ -3033,17 +3072,19 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 		args = append(args, halfOpenBindingTransientReasons[i])
 	}
 
-	modalityFilter := ""
-	if modality != "" {
-		args = append(args, modality)
-		// ★ 2026-12-21 审计轮：canonical 链缺失（models_canonical 关联为 NULL）的
-		// 绑定在首版实现里被 `mc.modality = $N` 直接滤掉 ⇒ 半开池里少一整类。
-		// ★ 回落口径用 provider_models.modality（词表是 text／audio 的粗粒度）
-		// ⇒ 只在 canonical 缺失时启用，不改变已有匹配面。
-		modalityFilter = fmt.Sprintf(
-			"AND (mc.modality = $%d OR (mc.id IS NULL AND pm.modality = $%d))",
-			len(args), len(args))
-	}
+	// ★★ 2026-12-21（12h 审计轮 · F4）：**模态判据改用全仓唯一权威片段** ★★
+	//
+	//	★ 原形态是**手抄**的 `mc.modality = $N`（精确相等）⇒ 语义与权威片段
+	//	  **相反**：文本请求在正常路径接「一切非 embedding 登记模态」、
+	//	  在半开池却只接 text；媒体请求正常路径放行 multimodal 登记、
+	//	  半开池不可达 ⇒ **半开池 ⊊ 正常池** ⇒ 兜底覆盖不到主力。
+	//	★ 现在改用 provider.ModalityAcceptArmsSQL（与正常路径、零候选建议
+	//	  列表同一份渲染）⇒ 「改一份忘另一份」的风险消除。
+	//	★ 模态参数**恒绑定**（不再按 modality != "" 条件追加）⇒ 占位符编号
+	//	  稳定；模态为空时片段首臂 `$N = ''` 恒真 ⇒ 等价于不过滤。
+	args = append(args, modality)
+	modalityPlaceholder := fmt.Sprintf("$%d", len(args))
+	modalityFilter := "AND (" + ModalityAcceptArmsSQL(modalityPlaceholder) + ")"
 
 	// 简化查询：从 v_routable_credential_models 取被瞬时原因排除的候选，
 	// 按 credential_model_bindings.unavailable_recover_at 升序取第一个
@@ -3094,7 +3135,19 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 		JOIN credential_model_bindings cmb ON cmb.credential_id = v.credential_id
 			AND cmb.provider_model_id = v.provider_model_id
 		JOIN provider_models pm ON pm.id = cmb.provider_model_id
-		LEFT JOIN models_canonical mc ON mc.id = pm.canonical_id
+		LEFT JOIN models_canonical mc ON mc.id = COALESCE(
+			mo.canonical_id,
+			ma.canonical_id,
+			-- ★ 2026-12-21（12h 审计轮 · F4）：与**正常路径同款**的 canonical 解析
+			--   ★ 原形态是「mc.id = pm.canonical_id」⇒ 靠别名或 standardized_name
+			--     建立 canonical 链的 offer，其 mc 为 NULL ⇒ 匹配臂(5)
+			--     「lower(mc.canonical_name) = $1」失效 ⇒ 这类 offer 半开不可达
+			--     （与 e1522daf42 声称的「与主查询同款」不符）。
+			(SELECT mc2.id FROM models_canonical mc2
+			  WHERE mc2.canonical_name = mo.standardized_name
+			    AND COALESCE(mc2.status, 'active') != 'disabled'
+			  ORDER BY mc2.id
+			  LIMIT 1))
 		-- ★ 2026-12-21（L445 轮 · G4 半开兜底可达性根修 · 模型键匹配）：
 		--   经 model_offers 的**多臂匹配**把「客户端模型键」映射到供应商面的
 		--   raw_model_name。理由与实测见下方注释块。
@@ -3123,6 +3176,11 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 		    )
 		  AND v.tenant_id = $2
 		  AND v.is_routable = FALSE
+		  -- ★ 2026-12-21（12h 审计轮 · F5）：**canonical 已停用 ⇒ 不得半开** ★
+		  --   ★ 正常路径有这一条（「AND COALESCE(mc.status,'active') != 'disabled'」）
+		  --     ⇒ 半开路径漏了它 ⇒ 被运维停用的 canonical，其冷却绑定仍会被
+		  --     半开选中 ⇒ 误伤。
+		  AND COALESCE(mc.status, 'active') != 'disabled'
 		  -- ★ 2026-12-21（R3 轮 · 周期配额半开分支不再不可达）★
 		  --   半开候选的「恢复时间」必须按**原因层级**取源：
 		  --   · 凭据级原因（视图按 credentials 判定：cooling/rate_limited/

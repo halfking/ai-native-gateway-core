@@ -151,7 +151,20 @@ func Normalize(s Snapshot, opts Options) Normalized {
 
 	if useMonetary {
 		n.Mode = "monetary"
-		total := finiteOrZero(*s.TotalUSD)
+		// ★ 2026-12-21（12h 审计轮 · F10）：**NaN 余额 ⇒「未知」，不是「耗尽」** ★
+		//
+		//	★ 原形态：finiteOrZero(NaN) = 0 ⇒ UsableUSD=0 ⇒ Exhausted=true、
+		//	  Risk=1 ⇒ 惩罚 1 ⇒ **把未知余额当成零余额**，该凭据被踢出首跳抽签。
+		//	★ 旧路径对 NaN 是**故意 fail-open** 的（router_scoring.go：
+		//	  「PG float8 允许存 NaN，NaN 与任何比较均 false 会直接穿透」⇒ 显式 return 0）。
+		//	★ 同文件的 plan 分支对 NaN 的处理也是「未知」（finite() 过滤）
+		//	  ⇒ 现在两条分支口径一致。
+		if !finite(*s.TotalUSD) {
+			n.Known = false
+			n.Penalty = 0
+			return n
+		}
+		total := *s.TotalUSD
 		if total < 0 {
 			total = 0
 		}
@@ -337,11 +350,19 @@ func remainingFraction(s Snapshot) float64 {
 }
 
 func planNotionalUSD(s Snapshot) (float64, bool) {
+	// ★ 2026-12-21（12h 审计轮 · F10）：**不得拿 TotalUSD 当计划名义值** ★
+	//
+	//	★ TotalUSD 是「账户货币余额」（credentials.balance_usd，USD 等值总额），
+	//	  PlanValueUSD 才是「一个完整（100% 剩余）计划窗口的名义美元值」
+	//	  （迁移 1017 的 balance_period_value_usd 列注释即如此定义）。
+	//	★ 原形态拿 TotalUSD 兜底 ⇒ PlanRemainingUSD = 剩余比例 × 账户余额
+	//	  ⇒ **量纲错配**（把「配额比例」乘到「账户余额」上）。
+	//	★ 而 balance_period_value_usd **至今没有自动写入方**（只能人工 PATCH）
+	//	  ⇒ 这条兜底是生产上的**唯一**生效路径 ⇒ 计划归一在生产上算的是错量。
+	//	★ 现在：拿不到名义值 ⇒ Known=false、惩罚 0（fail-open），
+	//	  与 TestPercentPlanWithoutNotionalFailsOpen 的既有语义一致。
 	if s.PlanValueUSD != nil && finite(*s.PlanValueUSD) && *s.PlanValueUSD > 0 {
 		return *s.PlanValueUSD, true
-	}
-	if s.TotalUSD != nil && finite(*s.TotalUSD) && *s.TotalUSD > 0 {
-		return *s.TotalUSD, true
 	}
 	return 0, false
 }
@@ -394,12 +415,9 @@ func finite(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
 }
 
-func finiteOrZero(v float64) float64 {
-	if !finite(v) {
-		return 0
-	}
-	return v
-}
+// ★ 2026-12-21（12h 审计轮 · F10）：finiteOrZero 已删除 ——
+// ★ 它把 NaN 静默映射成 0 ⇒「未知」被当成「耗尽」。
+// ★ NaN/Inf 现在一律走「未知 ⇒ fail-open（惩罚 0）」这条口径。
 
 func clamp01(v float64) float64 {
 	if math.IsNaN(v) {

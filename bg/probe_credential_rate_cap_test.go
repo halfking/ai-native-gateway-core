@@ -40,9 +40,23 @@ func TestPumpDueStatesSQL_HasCredentialLevelRateCap(t *testing.T) {
 			"不能读排期面 node_probe_state（只记排过）")
 	}
 
-	// ★ 断言 2：闸必须按 credential_id 分组计数。
-	if !strings.Contains(sql, "npr.credential_id = nps.credential_id") {
+	// ★ 断言 2：闸必须按 credential_id 分组计数（并按 credential_id 关联回候选行）。
+	//   ★ 2026-12-21（12h 审计轮 · F1）：形态从「逐行相关子查询」改成
+	//   「两个带 GROUP BY 的 CTE ＋ LEFT JOIN」—— 代价与候选行数解耦。
+	//   ⇒ 门继续钉住「分组 + 关联」这两个性质，但**不再钉住子查询形态**。
+	if !strings.Contains(sql, "GROUP BY npr.credential_id") {
 		t.Fatalf("★ 速率闸必须按凭据分组计数 —— 上游限额是凭据级的，对级闸管不住")
+	}
+	if !strings.Contains(sql, "pr.credential_id = nps.credential_id") {
+		t.Fatalf("★ 速率闸的聚合结果必须按 credential_id 关联回候选行")
+	}
+
+	// ★ 断言 2b：闸的计数必须是**一次性聚合**，不得退回逐行相关子查询。
+	//   逐行相关子查询的代价是 O(候选行数 × 扫描行数)，而泵查询只有 10s 超时、
+	//   超时即整轮丢弃 ⇒ 该形态可能让泵直接停摆。
+	if strings.Contains(sql, "SELECT COUNT(*) FROM node_probe_runs npr") {
+		t.Fatalf("★ 速率闸不得退回逐行相关子查询（代价随候选行数放大）—— " +
+			"必须用 CTE 聚合一并按 credential_id 关联")
 	}
 
 	// ★ 断言 3：闸必须与「窗口」和「上限」两个参数联动（不得写死）。
@@ -59,6 +73,16 @@ func TestPumpDueStatesSQL_HasCredentialLevelRateCap(t *testing.T) {
 	}
 	if nodeProbeCredentialRateWindow <= 0 {
 		t.Fatalf("★ 凭据级探针速率闸的窗口必须是正数；got %s", nodeProbeCredentialRateWindow)
+	}
+
+	// ★ 断言 4b：★ 「已入队未执行」的计数必须有**占用上界** ★
+	//   ★ 2026-12-21（12h 审计轮 · F1）：ReviveExpiredReady 会无限复活
+	//     attempt < max_attempts 的 'ready' 行（只续 TTL、不置 expired）
+	//   ⇒ 无上界的计数会让僵尸行把某凭据的闸**永久压成假**
+	//   ⇒ 该凭据的到期探测被永久跳过、恢复路径永久 defer ⇒ 凭据永久不可路由。
+	if !strings.Contains(sql, "npq.expires_at > now()") {
+		t.Fatalf("★ 「已入队未执行」的计数必须带占用上界（expires_at > now()）—— " +
+			"否则被复活的僵尸 'ready' 行会把某凭据的闸永久压成假")
 	}
 
 	// ★ 断言 5：调用点必须传参（否则 SQL 的 $2/$3 无值 ⇒ 查询直接报错）。

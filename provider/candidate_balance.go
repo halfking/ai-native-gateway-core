@@ -178,17 +178,24 @@ func parsePlanQuotaWindows(raw string) []balancenorm.PlanWindow {
 	return nil
 }
 
-// HasBalanceMetadata reports whether the candidate carries post-1017 balance
-// metadata. When false, callers must use the legacy balance formula so that
-// pre-migration behavior and existing tests stay byte-identical. A default
-// spend mode of "balanced" alone is not treated as new metadata because its
-// penalty equals the legacy PAYG formula when no expiry/urgency signal exists.
-func (c Candidate) HasBalanceMetadata() bool {
+// HasBalanceSemantics reports whether the candidate carries **post-1017 balance
+// semantics** — the signals that change what "balance" even means.
+//
+// ★ 2026-12-21（12h 审计轮 · F9）：这是**切公式 + 启用耗尽判定**的唯一闸 ★
+//
+//	★ 原形态（HasBalanceMetadata）把「24h 花费统计」（AvgRequestUSD /
+//	  DailySpendUSD）也算成新元数据 ⇒ ★ 1017 四列在存量库全为 NULL，
+//	  而这两个字段是**对任何有流量的凭据无条件回填**的
+//	  ⇒ **上线即对 100% 存量凭据生效**。
+//	★ 后果（两条既有契约被改写）：
+//	  ① 「耗尽判定」：balance_usd=0 的存量凭据被判 Exhausted ⇒ 踢出首跳抽签；
+//	  ② 「round-1 免费豁免」：计费模式为 plan/免费/订阅的凭据，
+//	     旧路径惩罚恒为 0，新路径却拿到 0.6~1.0 ⇒ 与「计划优先」的取向相反。
+//	⇒ 现在：**花费统计只是归一公式的输入，不参与门控**。
+func (c Candidate) HasBalanceSemantics() bool {
 	if c.BalanceExpiringUSD != nil ||
 		c.BalanceExpiresAt != nil ||
 		c.BalancePeriodValueUSD != nil ||
-		c.BalanceAvgRequestUSD != nil ||
-		c.BalanceDailySpendUSD != nil ||
 		len(c.PlanQuotaWindows) > 0 {
 		return true
 	}
@@ -198,6 +205,23 @@ func (c Candidate) HasBalanceMetadata() bool {
 	default:
 		return false
 	}
+}
+
+// HasBalanceMetadata reports whether the candidate carries any post-1017
+// balance-related metadata, including the 24h spend statistics.
+//
+// ★ 2026-12-21（12h 审计轮 · F9）：**它不再用于切公式** ——
+// ★ 生产路径一律用 HasBalanceSemantics（见该函数注释里的两条契约回归）。
+// ★ 保留本方法供「这候选带没带余额侧元数据」的观测/诊断使用。
+//
+// A default spend mode of "balanced" alone is not treated as new metadata
+// because its penalty equals the legacy PAYG formula when no expiry/urgency
+// signal exists.
+func (c Candidate) HasBalanceMetadata() bool {
+	if c.HasBalanceSemantics() {
+		return true
+	}
+	return c.BalanceAvgRequestUSD != nil || c.BalanceDailySpendUSD != nil
 }
 
 // BalanceSnapshot converts the candidate's balance fields into the pure
@@ -220,9 +244,13 @@ func (c Candidate) BalanceSnapshot() balancenorm.Snapshot {
 }
 
 // BalanceNormalized returns the normalized balance view when the candidate has
-// post-1017 metadata; ok=false means "no comparable balance signal".
+// post-1017 balance semantics; ok=false means "no comparable balance signal".
+//
+// ★ 2026-12-21（12h 审计轮 · F9）：门控用 HasBalanceSemantics ——
+// ★ 24h 花费统计**不**再触发新公式（否则存量凭据的耗尽判定与 round-1
+// 免费豁免两条既有契约会被改写，详见 HasBalanceSemantics 的注释）。
 func (c Candidate) BalanceNormalized(now time.Time) (balancenorm.Normalized, bool) {
-	if !c.HasBalanceMetadata() {
+	if !c.HasBalanceSemantics() {
 		return balancenorm.Normalized{}, false
 	}
 	opts := balancenorm.DefaultOptions(now)
