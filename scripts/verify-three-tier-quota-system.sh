@@ -8,7 +8,9 @@
 #      /metrics 鉴权使用容器内 LLM_GATEWAY_ADMIN_API_KEY。
 #   3. 队列/账本 SQL 对齐真实 schema：
 #      - 补扣队列表 = billing_retry_queue（旧版 credit_deduction_queue 不存在）
-#      - 负余额查 credit_ledger 父表（credit_ledger_hot 实测 0 行，不能作为判据）
+#      - 账本两表都要查：写入真源是 credit_ledger_hot（maas/service.go 直接 INSERT），
+#        由 promote_credit_ledger_hot_to_partition 以 DELETE+INSERT 迁入分区父表
+#        credit_ledger ⇒ 只查父表会漏掉最近（默认保留期内）的流水与负余额
 #      - psql 走 acc-pg17 / acc_super / llm_gateway
 #   4. 钱包查询对齐真实 Admin API：
 #      - 租户：GET /api/admin/tenants/{code}/wallet        → .wallet.balance_credits
@@ -350,6 +352,8 @@ verify_ledger_queue() {
   log_section "4. 补扣队列与账本（credit_ledger / billing_retry_queue）"
 
   local sql out
+  # 账本写入真源是 credit_ledger_hot（独立表），由 promote_credit_ledger_hot_to_partition
+  # 定期迁入分区父表 credit_ledger；两表都要查，否则最新流水与负余额会漏看。
   sql="SELECT 'retry_pending', COUNT(*) FROM billing_retry_queue WHERE status IN ('pending','retrying')
 UNION ALL SELECT 'retry_failed', COUNT(*) FROM billing_retry_queue WHERE status = 'failed'
 UNION ALL SELECT 'ledger_total', COUNT(*) FROM credit_ledger
@@ -390,50 +394,111 @@ UNION ALL SELECT 'ledger_hot_negative', COUNT(*) FROM credit_ledger_hot WHERE ba
 
   if [[ "${hot_negative}" == "0" ]]; then
     if [[ "${hot_total}" == "0" ]]; then
-      warn "credit_ledger_hot 为 0 行（热表为空）⇒ 负余额判据必须看 credit_ledger 父表，hot 表读数不具证明力"
+      pass "credit_ledger_hot 负余额行 = 0（热表当前 0 行；本次无未迁出流水）"
     else
-      pass "credit_ledger_hot 负余额行 = 0（总行数 ${hot_total}）"
+      pass "credit_ledger_hot 负余额行 = 0（热表 ${hot_total} 行未迁出，已纳入检查）"
     fi
   else
     fail "credit_ledger_hot 负余额行 = ${hot_negative}（预期 0）"
   fi
 
-  # 最近三层同事务流水（同 ref_id、3 条、3 个 pool、同一时间戳）
+  # 最近三层同事务流水：同一 ref_id、同一事务时间戳、租户/组织/用户三层齐全
+  # ★ 判据不写死「3 行 / 3 pool」：租户层可跨池拆分
+  #   （subscription_quota → granted → purchased，见 maas/deduct_credits.go）
+  #   ⇒ 合法的跨池扣减是 4 行 / 4 pool；写死 3 会把正常扣减误判成 FAIL。
+  # ★ 必须合并 hot（权威写表）+ 父表（已迁入分区），否则看不到最近流水。
   local ref_sql refs
-  ref_sql="SELECT ref_id, to_char(MIN(created_at) AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS'), COUNT(*), COUNT(DISTINCT pool), COUNT(DISTINCT created_at)
-FROM credit_ledger
-WHERE tenant_id = '${TENANT}' AND ref_id IS NOT NULL
+  ref_sql="WITH all_ledger AS (
+  SELECT ref_id, pool, amount, created_at FROM credit_ledger
+    WHERE tenant_id = '${TENANT}' AND ref_id IS NOT NULL AND entry_type = 'consume'
+  UNION ALL
+  SELECT ref_id, pool, amount, created_at FROM credit_ledger_hot
+    WHERE tenant_id = '${TENANT}' AND ref_id IS NOT NULL AND entry_type = 'consume'
+)
+SELECT ref_id,
+       to_char(MIN(created_at) AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS'),
+       COUNT(*),
+       COUNT(DISTINCT created_at),
+       SUM(CASE WHEN pool IN ('subscription_quota','granted','purchased') THEN -amount ELSE 0 END),
+       SUM(CASE WHEN pool = 'org_wallet' THEN -amount ELSE 0 END),
+       SUM(CASE WHEN pool = 'user_wallet' THEN -amount ELSE 0 END)
+FROM all_ledger
 GROUP BY ref_id
-HAVING COUNT(*) = 3 AND COUNT(DISTINCT pool) = 3
+HAVING COUNT(DISTINCT created_at) = 1
+   AND SUM(CASE WHEN pool IN ('subscription_quota','granted','purchased') THEN 1 ELSE 0 END) > 0
+   AND SUM(CASE WHEN pool = 'org_wallet' THEN 1 ELSE 0 END) > 0
+   AND SUM(CASE WHEN pool = 'user_wallet' THEN 1 ELSE 0 END) > 0
 ORDER BY MIN(created_at) DESC
 LIMIT 3;"
   refs=$(run_sql "${ref_sql}") || true
   if [[ -z "${refs}" ]]; then
-    fail "未找到租户 ${TENANT} 的三层同事务流水（同 ref_id / 3 pool / 3 行）"
+    fail "未找到租户 ${TENANT} 的三层同事务流水（同 ref_id / 同事务 / 三层齐全）"
   else
-    local first="1" rid ts cnt pools ts_cnt
-    while IFS='|' read -r rid ts cnt pools ts_cnt; do
+    local first="1" rid ts cnt ts_cnt t_amt o_amt u_amt
+    while IFS='|' read -r rid ts cnt ts_cnt t_amt o_amt u_amt; do
       if [[ "${first}" == "1" ]]; then
         first="0"
-        if [[ "${cnt}" == "3" && "${pools}" == "3" && "${ts_cnt}" == "1" ]]; then
-          pass "最近三层流水同事务：ref_id=${rid} 时间=${ts}（3 行 / 3 pool / 1 时间戳）"
+        if [[ "${ts_cnt}" != "1" ]]; then
+          fail "最近三层流水不在同一事务：ref_id=${rid} distinct_ts=${ts_cnt}"
+        elif [[ "${t_amt}" == "${o_amt}" && "${o_amt}" == "${u_amt}" ]]; then
+          pass "最近三层流水同事务且三层金额一致：ref_id=${rid} 时间=${ts}（${cnt} 行 / 1 时间戳 / 三层各扣 ${t_amt}）"
         else
-          fail "最近三层流水形态异常：ref_id=${rid} rows=${cnt} pools=${pools} distinct_ts=${ts_cnt}"
+          fail "最近三层流水金额不一致：ref_id=${rid} tenant=${t_amt} org=${o_amt} user=${u_amt}"
         fi
       else
-        log_info "  更早三层流水：${ts} ref_id=${rid} rows=${cnt} pools=${pools} distinct_ts=${ts_cnt}"
+        log_info "  更早三层流水：${ts} ref_id=${rid} rows=${cnt} tenant=${t_amt} org=${o_amt} user=${u_amt}"
       fi
     done <<< "${refs}"
   fi
 
-  # 租户钱包余额 vs 最近一笔 granted（租户层）ledger balance_after 对账
-  local last_tenant_ledger
-  last_tenant_ledger=$(run_sql "SELECT balance_after FROM credit_ledger WHERE tenant_id = '${TENANT}' AND pool = 'granted' ORDER BY id DESC LIMIT 1;") || true
-  if [[ -n "${last_tenant_ledger}" && -n "${WALLET_TENANT}" ]]; then
-    if [[ "${last_tenant_ledger}" == "${WALLET_TENANT}" ]]; then
+  # 三层钱包余额 vs 各自最近一笔流水 balance_after 对账（租户 granted / 组织 / 用户）
+  local rec_sql rec
+  rec_sql="WITH all_ledger AS (
+  SELECT pool, note, balance_after, created_at, id FROM credit_ledger WHERE tenant_id = '${TENANT}'
+  UNION ALL
+  SELECT pool, note, balance_after, created_at, id FROM credit_ledger_hot WHERE tenant_id = '${TENANT}'
+)
+SELECT pool, balance_after FROM (
+  SELECT DISTINCT ON (pool) pool, balance_after
+  FROM all_ledger
+  WHERE pool = 'granted'
+     OR (pool = 'org_wallet' AND note = 'org_id:${ORG_ID}')
+     OR (pool = 'user_wallet' AND note = 'user_id:${USER_ID}')
+  ORDER BY pool, created_at DESC, id DESC
+) t;"
+  rec=$(run_sql "${rec_sql}") || true
+  local p b ledger_granted="" ledger_org="" ledger_user=""
+  while IFS='|' read -r p b; do
+    case "${p}" in
+      granted) ledger_granted="${b}" ;;
+      org_wallet) ledger_org="${b}" ;;
+      user_wallet) ledger_user="${b}" ;;
+    esac
+  done <<< "${rec}"
+
+  if [[ -n "${ledger_granted}" && -n "${WALLET_TENANT}" ]]; then
+    if [[ "${ledger_granted}" == "${WALLET_TENANT}" ]]; then
       pass "租户钱包余额与最近一笔 granted 流水 balance_after 一致（${WALLET_TENANT}）"
     else
-      fail "租户钱包余额 ${WALLET_TENANT} ≠ 最近一笔 granted 流水 balance_after ${last_tenant_ledger}"
+      fail "租户钱包余额 ${WALLET_TENANT} ≠ 最近一笔 granted 流水 balance_after ${ledger_granted}"
+    fi
+  fi
+  if [[ -z "${ledger_org}" ]]; then
+    warn "账本里没有 org ${ORG_ID} 的 org_wallet 流水（note=org_id:${ORG_ID}）⇒ 无法对账"
+  elif [[ -n "${WALLET_ORG}" ]]; then
+    if [[ "${ledger_org}" == "${WALLET_ORG}" ]]; then
+      pass "组织 ${ORG_ID} 钱包余额与最近一笔 org_wallet 流水 balance_after 一致（${WALLET_ORG}）"
+    else
+      fail "组织 ${ORG_ID} 钱包余额 ${WALLET_ORG} ≠ 最近一笔 org_wallet 流水 balance_after ${ledger_org}"
+    fi
+  fi
+  if [[ -z "${ledger_user}" ]]; then
+    warn "账本里没有 user ${USER_ID} 的 user_wallet 流水（note=user_id:${USER_ID}）⇒ 无法对账"
+  elif [[ -n "${WALLET_USER}" ]]; then
+    if [[ "${ledger_user}" == "${WALLET_USER}" ]]; then
+      pass "用户 ${USER_ID} 钱包余额与最近一笔 user_wallet 流水 balance_after 一致（${WALLET_USER}）"
+    else
+      fail "用户 ${USER_ID} 钱包余额 ${WALLET_USER} ≠ 最近一笔 user_wallet 流水 balance_after ${ledger_user}"
     fi
   fi
 }
@@ -482,7 +547,7 @@ REMOTE
   local has_deduction
   has_deduction=$(printf '%s\n' "${lines}" | grep -c '^maas_three_tier_deduction_total{' || true)
   if [[ "${has_deduction}" == "0" ]]; then
-    warn "maas_three_tier_deduction_total 尚无样本（容器自 ${started} 启动后无白名单租户流量）⇒ 不是失败，但也不能据此声称「指标已验证采集」"
+    warn "maas_three_tier_deduction_total 尚无样本（容器自 ${started} 启动后无白名单租户流量；Counter 是进程内内存计数、容器重启即清零）⇒ 不是失败，但也不能据此声称「指标已验证采集」；扣减是否发生以账本（credit_ledger_hot + credit_ledger）为准"
   else
     local succ failc credits_t credits_o credits_u
     succ=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="success"/{s+=$NF} END{print s+0}')
