@@ -16,7 +16,7 @@ import (
 
 func TestStrictGovernanceReadBoundsValuesBeforeHGetAll(t *testing.T) {
 	server := miniredis.RunT(t)
-	cache := NewRedisGovernanceCache(server.Addr(), time.Minute, 0)
+	cache := NewRedisGovernanceCache(server.Addr(), "", time.Minute, 0)
 	t.Cleanup(func() { _ = cache.Close() })
 	require.NoError(t, cache.client.HSet(context.Background(), redisKeyV2("tenant", "session"), "injection_verdict", strings.Repeat("x", (256<<10)+1)).Err())
 	meta, err := cache.Get(boundedTurnContext(), "tenant", "session")

@@ -3,9 +3,44 @@ package streaming
 import (
 	"net/http"
 
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit"
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 )
+
+// answerlessTerminalExtras builds the top-level side keys the three protocol
+// faces attach to an answerless-terminal error (2026-12-20, 211 forensics:
+// executors.ExecuteError.AnswerlessTerminal). SDKs act on the error object's
+// own keys, so retryable / reason / hint must sit there rather than in a
+// debug sub-object.
+func answerlessTerminalExtras(ee *executors.ExecuteError) map[string]any {
+	detail := executors.AnswerlessTerminalDetailOf(ee)
+	extras := map[string]any{"retryable": false, "reason": detail.Reason, "hint": detail.Hint}
+	if detail.FinishReason != "" {
+		extras["finish_reason"] = detail.FinishReason
+	}
+	if detail.CompletionTokens > 0 {
+		extras["completion_tokens"] = detail.CompletionTokens
+	}
+	if detail.OutputBudget > 0 {
+		extras["max_tokens"] = detail.OutputBudget
+	}
+	return extras
+}
+
+// answerlessStreamInBand reports whether an answerless-terminal error must be
+// rendered in-band on a protocol face: the pre-stream keepalive committed the
+// response, or stream frames (reasoning deltas) already reached the client.
+// In both cases the status line is already 200 and a 4xx JSON body would only
+// be mixed into the SSE stream.
+func answerlessStreamInBand(preStreamPrepared bool, capture *audit.StreamCapture) bool {
+	if preStreamPrepared {
+		return true
+	}
+	// Any frame the capture accounted for (answer, reasoning-only, or a leg
+	// without semantic accounting) means the status line is already out.
+	return capture.AnswerVisibility() != audit.ClientAnswerNothingVisible
+}
 
 // requestShapeRejection decides whether an executor failure is a **request
 // shape** rejection（请求本身畸形 ⇒ 换候选/重试都不会变好），并给出该协议面

@@ -95,7 +95,7 @@ func TestInitStorageModeLiteAssembly(t *testing.T) {
 	}
 
 	// L1.5 缓存注入后可读可写（经 newSessionCacheV2 的 mode-aware 装配）
-	cache := rt.newSessionCacheV2(nil, "", 0)
+	cache := rt.newSessionCacheV2(nil, "", "", 0)
 	if cache == nil {
 		t.Fatal("newSessionCacheV2(nil, \"\", 0) = nil")
 	}
@@ -162,7 +162,7 @@ func TestStorageRuntimeNilSafe(t *testing.T) {
 		t.Error("nil runtime liteMode() = true, want false")
 	}
 	// nil runtime 走历史构造路径（full 语义），返回可用缓存
-	if c := rt.newSessionCacheV2(nil, "", 0); c == nil {
+	if c := rt.newSessionCacheV2(nil, "", "", 0); c == nil {
 		t.Error("nil runtime newSessionCacheV2 = nil, want legacy construction")
 	}
 }

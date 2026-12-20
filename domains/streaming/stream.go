@@ -469,14 +469,28 @@ func runEmptyStreamGateWithVendor(
 		// Empty stream — signal Resumable failover. The executor will
 		// continue to the next candidate. We do NOT write [DONE] to the
 		// client, so the next candidate's stream begins cleanly.
+		// 2026-12-20（211 日志取证轮）：同一个上游行为在三条路径上必须给同一个
+		// 原因。缓冲里带 finish_reason 而无输出 = 上游**已用自己的终态收尾**却
+		// 没有答案（MiniMax 短思考撞 max_tokens）—— 与上面 EOF 分支
+		// （gateBufferedFinishWithoutOutput ⇒ openai_empty_response）和主循环
+		// （finish_reason 后 [DONE] 判空）同义 ⇒ 记 openai_empty_response，让策略层
+		// 按无答案终态处理。没有 finish_reason 的才是「空流」（NIM：1~3 个空
+		// choices 后 [DONE]）—— 保持 empty_stream_no_content 与既有重试梯子。
+		reason := "empty_stream_no_content"
+		var kind errorsx.ErrorKind
+		if gateBufferedFinishWithoutOutput(buffered) {
+			reason = "openai_empty_response"
+			kind = errorsx.KindEmptyResponse
+		}
 		if capture != nil {
-			capture.MarkInterruptedWithReason("empty_stream_no_content")
+			capture.MarkInterruptedWithReason(reason)
 		}
 		*chunkCount = 0
 		_ = lastSend
 		return nil, &StreamOutcome{
 			Interrupted: true,
-			Reason:      "empty_stream_no_content",
+			Reason:      reason,
+			Kind:        kind,
 			Resumable:   true,
 			ChunkCount:  0,
 		}
@@ -2103,6 +2117,11 @@ func chatChunkErrorTerminal(w http.ResponseWriter, flusher http.Flusher, capture
 	return outcome, true
 }
 
+// answerlessCommittedTerminalHint is the action attached to the committed
+// answerless terminal (chatEmptyResponseTerminal). No model- or vendor-specific
+// text: the terminal is gateway-safe by contract.
+const answerlessCommittedTerminalHint = "Re-sending the same request reproduces this result. Raise max_tokens / max_completion_tokens (reasoning tokens count toward it), lower the reasoning effort or disable thinking, then retry."
+
 // A DONE marker ends transport, but does not turn reasoning into an answer.
 // Keep held attempts silent; once reasoning reached the client, close with one
 // error terminal and forbid transparent replay of those committed bytes.
@@ -2118,7 +2137,12 @@ func chatEmptyResponseTerminal(w http.ResponseWriter, flusher http.Flusher, capt
 	if !committed {
 		return outcome
 	}
-	terminal := "data: {\"error\":{\"type\":\"empty_response\",\"message\":\"upstream completed without an assistant answer\",\"code\":\"openai_empty_response\",\"reason\":\"empty_response\",\"retryable\":true},\"code\":\"openai_empty_response\",\"reason\":\"empty_response\",\"retryable\":true}\n\ndata: [DONE]\n\n"
+	// 2026-12-20（211 日志取证轮）：retryable 由 true 改 false，并补 hint。
+	// 211 实证（21 天）：这个已提交终态共 3,504 个请求、0 个被重试救回 ——
+	// 上游已用自己的终态收尾却没有答案，重发同一个请求只会复现；帧根写
+	// retryable=true 只会让客户端 SDK 反复重发（上游每次全额计费）。能改变
+	// 结果的是请求形态（输出预算 / 推理力度），不是重试。字段形状不变。
+	terminal := "data: {\"error\":{\"type\":\"empty_response\",\"message\":\"upstream completed without an assistant answer\",\"code\":\"openai_empty_response\",\"reason\":\"empty_response\",\"retryable\":false,\"hint\":\"" + answerlessCommittedTerminalHint + "\"},\"code\":\"openai_empty_response\",\"reason\":\"empty_response\",\"retryable\":false,\"hint\":\"" + answerlessCommittedTerminalHint + "\"}\n\ndata: [DONE]\n\n"
 	if pc != nil {
 		pc.append(terminal)
 	}

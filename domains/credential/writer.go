@@ -89,7 +89,23 @@ func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawMode
 		UPDATE credentials
 		SET availability_state      = 'ready',
 		    availability_recover_at = NULL,
-		    state_reason_code       = NULL,
+		    -- 2026-12-20（211 取证轮）：原因两列描述同一个事件，必须同生同灭。
+		    -- 修前只清 code 不清 detail ⇒ 211 上留下「code 为空、detail 仍是旧上游
+		    -- 报错」的孤儿（凭据 22 / 37 / 56）。所有权：配额事件仍活跃
+		    -- （quota_state 非 ok）时两列都归配额事件所有、这次成功不夺 —— detail
+		    -- 里有机器读的证据（'[quota_periodic]' 签名被
+		    -- misclassifiedPeriodicQuotaReclassSQL 读；周/月窗口词被
+		    -- periodic_quota_probe 的 recoverAtDeviationGuard 读），抹掉会让
+		    -- 配额行失去自愈判据。配额已 ok 时成功就是最新的证据 ⇒ 两列一起清
+		    -- （与 bg/node_probe_write_through.go 的 healthyCredentialSQL 同口径）。
+		    state_reason_code       = CASE
+		        WHEN COALESCE(quota_state, 'ok') = 'ok' THEN NULL
+		        ELSE state_reason_code
+		    END,
+		    state_reason_detail     = CASE
+		        WHEN COALESCE(quota_state, 'ok') = 'ok' THEN NULL
+		        ELSE state_reason_detail
+		    END,
 		    state_updated_at        = now()
 		WHERE id = $1
 		  AND availability_state IN ('cooling', 'rate_limited', 'unreachable')
@@ -342,6 +358,15 @@ func (w *Writer) WriteOnError(ctx context.Context, credentialID int, rawModel st
 			    state_updated_at        = now()
 			WHERE id = $3
 			  AND lifecycle_status = 'active'
+			  -- 2026-12-20（211 取证轮）：属主守卫。修前本分支会把
+			  -- balance_floor guard 摘出的行（quota=balance_exhausted +
+			  -- code='balance_floor'）改写成 auth_revoked ⇒ 属主标记丢失 ⇒
+			  -- guard 的恢复路径（按 code 匹配）与 balance 探针的豁免都失效 ⇒
+			  -- 那把凭据再也不会被 floor 逻辑放回。与本文件两个配额分支、
+			  -- 探针两条语句、healthyCredentialSQL 同口径。
+			  -- 代价：被 floor 摘出的行若真被吊销，suspended + 余额不足
+			  -- 的组合本身就是不可路由的真态，归属留给 guard 的余额复核。
+			  AND COALESCE(state_reason_code, '') <> 'balance_floor'
 		`, string(failure.Kind), detail, credentialID)
 		return err
 	case errorsx.KindAuth:

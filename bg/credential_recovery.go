@@ -662,6 +662,11 @@ func (r *CredentialRecovery) recover(ctx context.Context) {
 		      OR COALESCE(quota_state, 'ok') NOT IN ('permanently_exhausted', 'balance_exhausted')
 		  )
 		  AND lifecycle_status = 'active'
+		  -- 2026-12-20（211 取证轮）：补 manual_disabled 守卫，与
+		  -- credentialhealth.RecoverExpired 的同名语句对齐 —— 修前本 tick 会把
+		  -- 运维人工停用的凭据翻回 availability='ready'（候选 SQL 另有
+		  -- manual_disabled 闸 ⇒ 不影响路由，但状态面与人工意图不一致）。
+		  AND COALESCE(manual_disabled, FALSE) = FALSE
 		  -- 2026-06-22 defect (4): do NOT auto-restore a credential to 'ready'
 		  -- while any of its (credential, model) bindings is still
 		  -- model_probe_state='broken_confirmed'. The recovery ticker used to
@@ -1046,6 +1051,11 @@ func stalePeriodicExhaustedCleanupSQL() string {
 		SET quota_state         = 'ok',
 		    quota_recover_at    = NULL,
 		    state_reason_code   = NULL,
+		    -- 2026-12-20（211 取证轮）：detail 与 code 一起清（同一个事件的两个列）。
+		    -- 本语句把行置为 quota ok ⇒ 读 detail 的两处机器判据都不再命中
+		    -- （misclassified…ReclassSQL 只看 permanently_exhausted；
+		    -- recoverAtDeviationGuard 只看 periodic_exhausted）。
+		    state_reason_detail = NULL,
 		    availability_state      = CASE
 		        WHEN availability_state = 'suspended' THEN 'ready'
 		        ELSE availability_state

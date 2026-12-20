@@ -67,14 +67,14 @@ func TestSessionCacheV2_EffectiveMode(t *testing.T) {
 // TestSessionCacheV2WithMode_LiteDropsL2 锁定 lite 装配语义：l2 被摘除、l1_5 就位。
 func TestSessionCacheV2WithMode_LiteDropsL2(t *testing.T) {
 	fc := newIntegrationFileCache(t)
-	c := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	c := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	assert.Nil(t, c.l2, "lite 模式不得持有 L2 Redis 缓存")
 	assert.Same(t, fc, c.l1_5)
 	assert.NotNil(t, c.l1)
 	assert.NotNil(t, c.l3)
 
 	// SetFileCache 装配后注入也应生效（含摘除已有的 l2）
-	c2 := NewSessionCacheV2(nil, "", 0)
+	c2 := NewSessionCacheV2(nil, "", "", 0)
 	require.NotNil(t, c2.l2)
 	c2.SetFileCache(fc, storage.StorageModeLite)
 	assert.Nil(t, c2.l2, "SetFileCache(lite) 必须摘除 L2")
@@ -87,7 +87,7 @@ func TestSessionCacheV2WithMode_LiteDropsL2(t *testing.T) {
 // L1.5 都有数据，且 FileCache 里的内容可被直接读回（回填成功）。
 func TestSessionCacheV2Lite_SetBackfillsL15AndL1(t *testing.T) {
 	fc := newIntegrationFileCache(t)
-	c := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	c := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	ctx := context.Background()
 
 	state := newIntegrationState("tenant-lite", "sess-lite-001", 3)
@@ -113,7 +113,7 @@ func TestSessionCacheV2Lite_SetBackfillsL15AndL1(t *testing.T) {
 // 命中，并把结果回填进 L1。
 func TestSessionCacheV2Lite_GetHitsL15AfterL1Eviction(t *testing.T) {
 	fc := newIntegrationFileCache(t)
-	c := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	c := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	ctx := context.Background()
 
 	require.NoError(t, c.Set(ctx, newIntegrationState("tenant-lite", "sess-l15-hit", 7)))
@@ -137,10 +137,10 @@ func TestSessionCacheV2Lite_ColdInstanceHitsL15(t *testing.T) {
 	fc := newIntegrationFileCache(t)
 	ctx := context.Background()
 
-	hot := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	hot := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	require.NoError(t, hot.Set(ctx, newIntegrationState("tenant-lite", "sess-restart", 9)))
 
-	cold := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	cold := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	assert.Nil(t, cold.l1.Get("tenant-lite", "sess-restart"))
 
 	got, err := cold.Get(ctx, "tenant-lite", "sess-restart")
@@ -197,7 +197,7 @@ func TestSessionCacheV2Lite_L3HitBackfillsL15AndL1(t *testing.T) {
 // 三层都拿不到（新建等价实例也拿不到）。
 func TestSessionCacheV2Lite_InvalidateClearsAllTiers(t *testing.T) {
 	fc := newIntegrationFileCache(t)
-	c := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	c := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	ctx := context.Background()
 
 	require.NoError(t, c.Set(ctx, newIntegrationState("tenant-lite", "sess-del-001", 2)))
@@ -216,7 +216,7 @@ func TestSessionCacheV2Lite_InvalidateClearsAllTiers(t *testing.T) {
 	assert.True(t, errors.Is(err, errCacheMiss))
 
 	// 新建等价实例（L1 为空）：L1.5 已失效、L3 为 nil-db → 拿不到任何状态
-	fresh := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	fresh := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	got, err := fresh.Get(ctx, "tenant-lite", "sess-del-001")
 	require.NoError(t, err)
 	assert.Nil(t, got)
@@ -236,7 +236,7 @@ func TestSessionCacheV2Lite_InvalidateVsGetNoReseed(t *testing.T) {
 
 	for i := 0; i < iterations; i++ {
 		fc := newIntegrationFileCache(t)
-		c := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+		c := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 		tenant, session := "tenant-lite", "sess-race-"+strconv.Itoa(i)
 
 		// 仅种 L1.5（模拟只有文件层有旧数据的场景），L1 保持为空。
@@ -275,7 +275,7 @@ func TestSessionCacheV2Lite_InvalidateVsGetNoReseed(t *testing.T) {
 // 装配点未来启用准备的安全断言）。
 func TestSessionCacheV2Full_FileCacheSharedWithLite(t *testing.T) {
 	fc := newIntegrationFileCache(t)
-	c := NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeFull, fc)
+	c := NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeFull, fc)
 	assert.NotNil(t, c.l2, "full 模式保留 L2（此处为 disabled 实例，无需真实 Redis）")
 	ctx := context.Background()
 
@@ -304,7 +304,7 @@ func TestSessionCacheV2Full_FileCacheSharedWithLite(t *testing.T) {
 // TestSessionCacheV2ZeroValueModeEquivalence 零值 mode 与 full 等价，且
 // l1_5 为 nil 时一切路径都不出错（兼容历史 NewSessionCacheV2 行为）。
 func TestSessionCacheV2ZeroValueModeEquivalence(t *testing.T) {
-	c := NewSessionCacheV2WithMode(nil, "", 0, "", nil) // mode 为零值
+	c := NewSessionCacheV2WithMode(nil, "", "", 0, "", nil) // mode 为零值
 	assert.Equal(t, storage.StorageModeFull, c.effectiveMode())
 	assert.Nil(t, c.l1_5)
 	ctx := context.Background()
@@ -321,7 +321,7 @@ func TestSessionCacheV2ZeroValueModeEquivalence(t *testing.T) {
 	assert.Nil(t, c.l1.Get("tenant-zero", "sess-zero-001"))
 
 	// 历史 NewSessionCacheV2 构造的实例 mode 同样为零值 → full 语义
-	legacy := NewSessionCacheV2(nil, "", 0)
+	legacy := NewSessionCacheV2(nil, "", "", 0)
 	assert.Equal(t, storage.StorageModeFull, legacy.effectiveMode())
 	assert.Nil(t, legacy.l1_5)
 }
@@ -342,7 +342,7 @@ func TestSessionCacheV2Full_L3HitNoError(t *testing.T) {
 
 	c := &SessionCacheV2{
 		l1: NewCompressionMetaCache(10),
-		l2: NewRedisGovernanceCache("", 0, 0), // disabled（addr 为空，fail-open）
+		l2: NewRedisGovernanceCache("", "", 0, 0), // disabled（addr 为空，fail-open）
 		l3: newSessionTurnsReader(mock),
 		// mode 零值 → full；l1_5 为 nil
 	}
@@ -376,7 +376,7 @@ func TestSessionCacheV2Full_L3HitBackfillsL15(t *testing.T) {
 	c := &SessionCacheV2{
 		l1:   NewCompressionMetaCache(10),
 		l1_5: fc,
-		l2:   NewRedisGovernanceCache("", 0, 0), // disabled（addr 为空，fail-open）
+		l2:   NewRedisGovernanceCache("", "", 0, 0), // disabled（addr 为空，fail-open）
 		l3:   newSessionTurnsReader(mock),
 		mode: storage.StorageModeFull,
 	}

@@ -22,7 +22,7 @@ func TestStorageAuditGovernanceRealRedis(t *testing.T) {
 	require.NoError(t, err)
 	ip := net.ParseIP(host)
 	require.True(t, ip != nil && ip.IsLoopback())
-	a, b := NewRedisGovernanceCache(addr, time.Minute, 0), NewRedisGovernanceCache(addr, time.Minute, 0)
+	a, b := NewRedisGovernanceCache(addr, "", time.Minute, 0), NewRedisGovernanceCache(addr, "", time.Minute, 0)
 	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
 	require.True(t, a.enabled)
 	require.True(t, b.enabled)
@@ -66,7 +66,7 @@ func TestStorageAuditGovernanceSetGetDeleteMiss(t *testing.T) {
 	ip := net.ParseIP(host)
 	require.True(t, ip != nil && ip.IsLoopback())
 
-	cache := NewRedisGovernanceCache(addr, time.Minute, 0)
+	cache := NewRedisGovernanceCache(addr, "", time.Minute, 0)
 	t.Cleanup(func() { _ = cache.Close() })
 	require.True(t, cache.enabled)
 

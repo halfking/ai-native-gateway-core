@@ -176,6 +176,13 @@ type StreamCapture struct {
 	finalized           bool // 2026-07-28 §5.5: pinned at MarkDone / MarkInterrupted
 	checksum            [32]byte
 	finalFinish         string // Finish reason for the current attempt.
+	// upstreamFinish is the last genuine upstream finish_reason observed on the
+	// current attempt ("length" / "stop" / "max_tokens" …). finalFinish doubles
+	// as the interruption-code slot (MarkInterruptedWithReason overwrites it),
+	// so an interrupted answerless stream cannot read its own finish_reason
+	// back from there (2026-12-20: the answerless-terminal client error needs
+	// it). Cleared by Reset, never written with an interruption code.
+	upstreamFinish string
 	// supplierTimeoutReason is request-scoped evidence that survives credential
 	// retries. It remains separate because a later successful attempt may set
 	// finalFinish to a normal reason such as "stop".
@@ -551,6 +558,7 @@ func (sc *StreamCapture) Reset() {
 	sc.interrupted = false
 	sc.finalized = false
 	sc.checksum = [32]byte{}
+	sc.upstreamFinish = ""
 	// KEEP: supplierTimeoutReason must survive executor retries so
 	// buildClientDisconnectProbeEntry can classify a final cancel correctly;
 	// finalFinish is intentionally reset only by a new request, not by retry.
@@ -703,6 +711,19 @@ func (sc *StreamCapture) FinalFinishReason() string {
 	return sc.finalFinish
 }
 
+// UpstreamFinishReason returns the last genuine finish_reason the upstream
+// sent on the current attempt, or "" when none was observed. Unlike
+// FinalFinishReason it is not overwritten by interruption codes, so it stays
+// readable after an answerless terminal was marked.
+func (sc *StreamCapture) UpstreamFinishReason() string {
+	if sc == nil {
+		return ""
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	return sc.upstreamFinish
+}
+
 // TextContentSnapshot returns the assistant text reconstructed from the
 // deltas observed so far. Safe to call concurrently with the streaming
 // goroutine — the read is guarded by sc.mu. Returns "" if the capture is
@@ -841,6 +862,9 @@ func (sc *StreamCapture) ObservePayload(payload string, finishReason string, don
 	if done && payload == "[DONE]" {
 		if finishReason != "" {
 			sc.finalFinish = finishReason
+			if !isInterruptionCode(finishReason) {
+				sc.upstreamFinish = finishReason
+			}
 		}
 		sc.doneReceived = true
 		return
@@ -848,6 +872,9 @@ func (sc *StreamCapture) ObservePayload(payload string, finishReason string, don
 	if payload == "" {
 		if finishReason != "" {
 			sc.finalFinish = finishReason
+			if !isInterruptionCode(finishReason) {
+				sc.upstreamFinish = finishReason
+			}
 		}
 		if done {
 			sc.doneReceived = true
@@ -890,6 +917,9 @@ func (sc *StreamCapture) ObservePayload(payload string, finishReason string, don
 	}
 	if finishReason != "" {
 		sc.finalFinish = finishReason
+		if !isInterruptionCode(finishReason) {
+			sc.upstreamFinish = finishReason
+		}
 	}
 	if done {
 		sc.doneReceived = true

@@ -51,11 +51,11 @@ func newBridgedSessionCachePair(t *testing.T) (a, b *SessionCacheV2, mr *minired
 	mr = miniredis.RunT(t)
 	a = &SessionCacheV2{
 		l1: NewCompressionMetaCache(64),
-		l2: NewRedisGovernanceCache(mr.Addr(), 0, 0),
+		l2: NewRedisGovernanceCache(mr.Addr(), "", 0, 0),
 	}
 	b = &SessionCacheV2{
 		l1: NewCompressionMetaCache(64),
-		l2: NewRedisGovernanceCache(mr.Addr(), 0, 0),
+		l2: NewRedisGovernanceCache(mr.Addr(), "", 0, 0),
 	}
 	return a, b, mr
 }

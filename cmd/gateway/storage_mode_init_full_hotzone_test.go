@@ -108,7 +108,7 @@ func TestInitStorageModeFullHotZoneAssembly(t *testing.T) {
 	require.Equal(t, int64(1)<<30, rt.fileCache.Stats()["max_size_bytes"].(int64))
 
 	// 读链：L1 空 → L1.5 文件命中（full+fileCache 共享 L1.5 的直接证据）。
-	cache := rt.newSessionCacheV2(nil, "", 0)
+	cache := rt.newSessionCacheV2(nil, "", "", 0)
 	require.NotNil(t, cache)
 	seed := &v2.SessionStateV2{SessionID: "s-hz", TenantID: "t-hz", LastTurnNo: 9, UpdatedAt: time.Now()}
 	require.NoError(t, rt.fileCache.Set(seed))
@@ -141,7 +141,7 @@ func TestInitStorageModeFullHotZoneDisabledMatchesLegacy(t *testing.T) {
 
 	// nil runtime 的历史行为不受影响（对照 main）。
 	require.False(t, rt.liteMode())
-	require.NotNil(t, rt.newSessionCacheV2(nil, "", 0))
+	require.NotNil(t, rt.newSessionCacheV2(nil, "", "", 0))
 	rt.disableRedisEnv() // no-op
 	rt.Shutdown()        // no-op
 
