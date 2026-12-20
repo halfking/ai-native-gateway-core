@@ -911,6 +911,17 @@ dl_write_env() {
     # ★★ 2026-11-24（合并轮二十 · 代上游登记）：★ 对账「日默认」开关
     # ★ （admin/capabilities.go:61 用 os.Getenv 读）★ 同款处置。
     dl_emit_env_line LLM_GATEWAY_RECONCILIATION_DAILY_DEFAULT_ENABLED "${LLM_GATEWAY_RECONCILIATION_DAILY_DEFAULT_ENABLED:-}"
+    # ★★ 2026-12-20（12h 审计轮 · 代 wave2 登记）：★ 「OTel GenAI 语义约定指标」开关
+    # ★ （internal/observability/genai_metrics.go:26 用 os.Getenv 读）★ wave2 提交
+    # ★ 7e680ba03c 加了这个开关但**没进本白名单** ⇒ ★★ 容器形态下它【静默失效】
+    # ★ （★ 不报错、不警告、只是配置不生效）⇒ ★ 默认值必须为空（★ 未设时行为不变、
+    # ★ 显式设了才出 GenAI 指标序列）。
+    dl_emit_env_line LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED "${LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED:-}"
+    # ★★ 2026-12-20（12h 审计轮 · 代 wave2 登记）：★ 外部告警路由总开关
+    # ★ （internal/observability/alertrouter/router.go:208 用 os.Getenv 读）★
+    # ★ 同款后果：★ 没进本白名单 ⇒ ★★ 容器形态下【静默失效】⇒ ★ 默认值必须为空
+    # ★ （★ 未设时行为不变＝告警路由保持关闭、零出网）。
+    dl_emit_env_line LLM_GATEWAY_ALERT_ROUTER_ENABLED "${LLM_GATEWAY_ALERT_ROUTER_ENABLED:-}"
     dl_emit_env_line URSM_V2_MODE "${URSM_V2_MODE:-authoritative}"
     # CORS is fail-closed in the gateway (middleware.NewCORSMiddleware panics
     # on an empty list). Honor an explicit LLM_GATEWAY_CORS_ORIGINS (e.g.
@@ -1002,9 +1013,6 @@ dl_write_env() {
     dl_emit_env_line QUALITY_COLLECTOR_ENABLED "${QUALITY_COLLECTOR_ENABLED:-}"
     dl_emit_env_line QUOTA_AWARE_ROUTING_ENABLED "${QUOTA_AWARE_ROUTING_ENABLED:-}"
     dl_emit_env_line SANITIZE_SYSTEM_PROMPT_ENABLED "${SANITIZE_SYSTEM_PROMPT_ENABLED:-}"
-    # 2026-12-20：补登 OTel GenAI 语义约定指标开关（internal/observability/genai_metrics.go
-    # 读取，默认关闭）。白名单缺失 ⇒ 容器形态下静默失效。
-    dl_emit_env_line LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED "${LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED:-}"
   } > "$file"
   chmod 0600 "$file"
 }

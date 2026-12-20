@@ -131,6 +131,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/mockprobe"
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	"github.com/kaixuan/llm-gateway-go/internal/observability/alertrouter"
 	"github.com/kaixuan/llm-gateway-go/internal/outbox"
 	"github.com/kaixuan/llm-gateway-go/internal/paramledger"
 	"github.com/kaixuan/llm-gateway-go/internal/probelane"
@@ -1015,6 +1016,17 @@ func main() {
 			"reason", ursmDepsRefused,
 			"hint", "set URSM_V2_STRICT_DEPS=true to fail fast instead of serving degraded",
 		)
+		// ★★ 2026-12-20（12h 审计轮）：★ 把"降级启动"这条运维级事件投递到
+		// ★ 外部告警通道 ⇒ ★ 此前它只进日志 ⇒ ★ 值班同学看不到（★ 除非有人
+		// ★ 恰好在翻网关日志）⇒ ★ 网关带着降级状态对外服务却没人知道。
+		// ★ 默认关闭 ⇒ ★ 未配置外部通道时是零成本 no-op。
+		notifyRuntimeAlert(context.Background(), alertrouter.Alert{
+			Key:      "gateway:ursm_degraded",
+			Title:    "Gateway started in degraded routing mode",
+			Message:  "ursm.v2 dependency unavailable, degraded to ModeOff and continuing on legacy routing: " + ursmDepsRefused,
+			Severity: alertrouter.SeverityCritical,
+			Source:   "gateway.startup",
+		})
 		ursmV2Cfg.Mode = ursmv2api.ModeOff
 	}
 	// ursmV2Redis is the exact client the v2 manager was constructed on, and
@@ -5788,6 +5800,10 @@ func main() {
 		// recent failure ratio exceeds the configured threshold. Background
 		// best-effort; failures here never affect request hot path.
 		candidateFailureMonitor = bg.NewCandidateFailureMonitor(dbConn.Pool())
+		// ★★ 2026-12-20（12h 审计轮）：★ 把进程级外部告警路由交给失败监控器
+		// ★ ⇒ ★ 凭据级失败尖峰除了日志与单一 webhook，还会投递到外部通道
+		// ★ （飞书/企微/钉钉/邮件/webhook）⇒ ★ 默认关闭时行为逐字节不变、零出网。
+		candidateFailureMonitor.SetAlertRouter(getRuntimeAlertRouter())
 		candidateFailureMonitor.Start(context.Background())
 		slog.Info("candidate_failure_monitor wired into main")
 

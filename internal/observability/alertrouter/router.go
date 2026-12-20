@@ -94,7 +94,30 @@ type Config struct {
 	HTTPTimeout  time.Duration   `json:"http_timeout"`
 	Channels     []ChannelConfig `json:"channels"`
 	Silences     []SilenceRule   `json:"silences,omitempty"`
+
+	// ActiveTTL bounds how long an unresolved alert stays tracked as
+	// "active" (i.e. eligible for a recovery notification). Entries older
+	// than this are pruned, which keeps the activeAlerts map bounded in a
+	// long-running process. Zero means defaultActiveAlertTTL.
+	ActiveTTL time.Duration `json:"active_ttl,omitempty"`
+
+	// MaxActiveAlerts is a hard cap on the number of tracked active alerts.
+	// When the cap is reached, the oldest entries are pruned first. Zero
+	// means defaultMaxActiveAlerts.
+	MaxActiveAlerts int `json:"max_active_alerts,omitempty"`
 }
+
+const (
+	// defaultActiveAlertTTL is how long an unresolved alert stays tracked.
+	// Long enough to cover an overnight incident that is never explicitly
+	// resolved, short enough that a forgotten alert does not pin memory
+	// forever.
+	defaultActiveAlertTTL = 24 * time.Hour
+
+	// defaultMaxActiveAlerts bounds the activeAlerts map even when many
+	// distinct alert keys arrive within one TTL window.
+	defaultMaxActiveAlerts = 10000
+)
 
 // Alert represents a single operational alert or recovery event.
 type Alert struct {
@@ -162,6 +185,12 @@ func New(cfg Config) *Router {
 	}
 	if cfg.HTTPTimeout <= 0 {
 		cfg.HTTPTimeout = 5 * time.Second
+	}
+	if cfg.ActiveTTL <= 0 {
+		cfg.ActiveTTL = defaultActiveAlertTTL
+	}
+	if cfg.MaxActiveAlerts <= 0 {
+		cfg.MaxActiveAlerts = defaultMaxActiveAlerts
 	}
 	return &Router{
 		cfg:          cfg,
@@ -321,7 +350,9 @@ func (r *Router) Notify(ctx context.Context, alert Alert) DispatchResult {
 			alertSuppressedTotal.WithLabelValues("no_active_alert").Inc()
 			return DispatchResult{SuppressedReason: "no_active_alert"}
 		}
-		delete(r.activeAlerts, key)
+		// NOTE: the active entry is NOT deleted here. It is deleted only
+		// after a successful recovery delivery (see below), so a failed
+		// recovery can still be retried instead of being permanently lost.
 	} else {
 		for _, rule := range r.cfg.Silences {
 			if rule.Matches(alert, now) {
@@ -335,7 +366,10 @@ func (r *Router) Notify(ctx context.Context, alert Alert) DispatchResult {
 			alertSuppressedTotal.WithLabelValues("dedupe").Inc()
 			return DispatchResult{SuppressedReason: "dedupe"}
 		}
-		r.activeAlerts[key] = now
+		// NOTE: the dedupe timestamp is NOT written here. It is written only
+		// after a successful delivery (see below), so a failed delivery does
+		// not suppress the next attempt (the alert would otherwise be lost
+		// for the whole dedupe window).
 	}
 	emailSender := r.emailSender
 	client := r.client
@@ -360,9 +394,63 @@ func (r *Router) Notify(ctx context.Context, alert Alert) DispatchResult {
 		results = append(results, cr)
 	}
 
+	// State transition happens ONLY after a confirmed delivery:
+	//   - a firing alert records its dedupe timestamp (so the next Notify
+	//     inside the dedupe window is suppressed);
+	//   - a recovery alert clears the active entry (so a later Resolve for
+	//     the same key reports no_active_alert).
+	// When every channel failed, neither is written: the firing alert stays
+	// retryable and the recovery stays retryable instead of being lost.
+	if anySent {
+		r.mu.Lock()
+		if alert.Resolved {
+			delete(r.activeAlerts, key)
+		} else {
+			r.activeAlerts[key] = now
+			r.pruneActiveLocked(now)
+		}
+		r.mu.Unlock()
+	}
+
 	return DispatchResult{
 		Dispatched: anySent,
 		Results:    results,
+	}
+}
+
+// pruneActiveLocked drops stale and excess active-alert entries so the map
+// cannot grow without bound in a long-running process. The caller must hold
+// r.mu.
+func (r *Router) pruneActiveLocked(now time.Time) {
+	ttl := r.cfg.ActiveTTL
+	if ttl <= 0 {
+		ttl = defaultActiveAlertTTL
+	}
+	for k, ts := range r.activeAlerts {
+		if now.Sub(ts) >= ttl {
+			delete(r.activeAlerts, k)
+		}
+	}
+	maxEntries := r.cfg.MaxActiveAlerts
+	if maxEntries <= 0 {
+		maxEntries = defaultMaxActiveAlerts
+	}
+	// Evict the oldest entries first when the cap is exceeded. The map is
+	// small (bounded by maxEntries), so a linear scan is cheaper than
+	// maintaining a second ordered structure.
+	for len(r.activeAlerts) > maxEntries {
+		oldestKey := ""
+		var oldest time.Time
+		for k, ts := range r.activeAlerts {
+			if oldestKey == "" || ts.Before(oldest) {
+				oldestKey = k
+				oldest = ts
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(r.activeAlerts, oldestKey)
 	}
 }
 

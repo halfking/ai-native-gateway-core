@@ -149,6 +149,14 @@ func setupOpsPlatformAPI(mux *http.ServeMux, dbConn *db.DB, cfg *config.Config) 
 		// Phase 3: Fault Management (故障自愈)
 		faultStore := fault.NewPgxStore(pool)
 		faultActionExecutor := fault.NewActionExecutor()
+		// ★★ 2026-12-20（12h 审计轮）：★ 外部告警路由接线（Wave 2 P0-1 的
+		// ★ 生产调用点收口）。★ 故障自愈的 notify 动作此前只写日志、从不真正
+		// ★ 投递到外部通道（★ SetAlertRouter 无 caller ⇒ ★ 告警路由整条链
+		// ★ 在生产上是死代码）⇒ ★ 这里把进程级 router 交给 fault 执行器 ⇒ ★
+		// ★ 「notify」动作才能真正到达飞书/企微/钉钉/邮件/webhook。
+		// ★ 默认关闭（LLM_GATEWAY_ALERT_ROUTER_ENABLED=false）⇒ ★ 未配置时
+		// ★ router.Enabled() 为 false ⇒ ★ 行为与此前逐字节相同、零出网。
+		faultActionExecutor.SetAlertRouter(getRuntimeAlertRouter())
 		faultRuleEngine := fault.NewRuleEngine(faultStore, faultActionExecutor)
 		faultDetector := fault.NewDetector(faultStore, faultRuleEngine)
 		faultHandler := fault.NewAdminHandler(faultStore, faultDetector, faultRuleEngine)

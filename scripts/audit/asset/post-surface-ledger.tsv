@@ -821,7 +821,7 @@
 /keys/status/{id}	GET	mcp/control.go:139	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /keys/{id}/revoke	POST	mcp/control.go:143	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /keys/{id}/rotate	POST	mcp/control.go:144	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
-/livez	ANY	cmd/gateway/main.go:6962	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/livez	ANY	cmd/gateway/main.go:6978	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /mcp	ANY	mcp/http.go:35	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /mcp	ANY	mcp/http.go:35	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /mcp	ANY	mcp/http.go:35	unknown				not-probed-unresolved	★ 静态分级：解析不出
