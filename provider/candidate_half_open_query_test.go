@@ -186,3 +186,75 @@ func TestHalfOpenFallbackQuery_NegativeControl(t *testing.T) {
 	_, realArgs := buildHalfOpenFallbackQuery("gpt-5", "default", "")
 	assert.Contains(t, realArgs, "availability_rate_limited")
 }
+
+// ★ 2026-12-21（L445 轮 · G4 半开兜底可达性根修 · 模型键面）★
+//
+// ★ 为什么要补这道门 ★
+//
+// ★ 词表面（上一道门）与**模型键面**是**两个独立的缺口**：
+//
+//	· 词表面：半开 SQL 按「原因」过滤 —— 修好它，命中行数仍可能是 0。
+//	· 模型键面：半开 SQL 按「模型」过滤 —— 修好它，命中行数才可能非 0。
+//
+// ★ 首版（与词表修复之前）的模型键面：`WHERE v.raw_model_name = $1`
+//
+//	$1 = clientModel（**客户端面**小写规范键）
+//	v.raw_model_name = **供应商面**名字（discovery 保持原样）
+//	⇒ 34% 的带供应商前缀模型（211 实测 1156/3421）恒命中 0 行。
+//
+// ★ 本门钉住：半开查询必须走 **model_offers 的多臂匹配**
+//
+//	（与主候选查询 candidateQuerySQL 同款），不得只靠 raw_model_name。
+func TestHalfOpenFallbackQuery_MatchesClientModelKeyAcrossAllArms(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("glm-5.3-flash", "default", "text")
+
+	// ★ 断言 1：必须 JOIN model_offers（多臂匹配的载体）。
+	assert.Contains(t, query, "JOIN model_offers mo",
+		"★ 半开查询必须经 model_offers 匹配客户端模型键 —— 只用 raw_model_name 会漏掉全部带供应商前缀的模型")
+
+	// ★ 断言 2：五条匹配臂必须齐全（与主候选查询同款）。
+	for _, arm := range []string{
+		"mo.canonical_raw_name = $1",
+		"mo.standardized_name = $1",
+		"mnm.standardized_name = $1",
+		"lower(mc.canonical_name) = $1",
+		"FROM model_aliases ma2",
+	} {
+		assert.Contains(t, query, arm,
+			"★ 半开查询缺模型匹配臂 %q —— 与主候选查询的匹配面不一致 ⇒ 客户端能请求的模型半开池里可能没有", arm)
+	}
+
+	// ★ 断言 3：反向断言 —— 不得**只**按 raw_model_name 匹配。
+	//   旧形态是 `WHERE v.raw_model_name = $1`；新形态仍有 `raw_model_name` 出现在
+	//   JOIN 条件里（mo.raw_model_name = pm.raw_model_name），所以判据是
+	//   「不得出现 WHERE 行首的裸 raw_model_name 匹配」。
+	assert.NotRegexp(t, `(?m)^\s*WHERE v\.raw_model_name = \$1`, query,
+		"★ 半开查询仍按供应商面 raw_model_name 直接匹配客户端模型键 ⇒ 带前缀模型恒命中 0 行")
+
+	// ★ 断言 4：model_name 的取值必须与正常路径同源（outbound 别名）。
+	//   否则「配了 outbound 别名」的绑定会发错模型名。
+	assert.Contains(t, query, "outbound_model_name",
+		"★ 半开候选的上游模型名必须与正常路径同源（COALESCE(outbound_model_name, raw_model_name)）")
+}
+
+// TestHalfOpenFallbackQuery_ModelKeyNegativeControl —— 负控：
+// 把模型键退回「裸 raw_model_name」形态，门必须红。
+func TestHalfOpenFallbackQuery_ModelKeyNegativeControl(t *testing.T) {
+	regressed := `
+		SELECT v.credential_id
+		FROM v_routable_credential_models v
+		WHERE v.raw_model_name = $1
+		  AND v.tenant_id = $2
+	`
+	// ★ 负控：退形态的 SQL 必须被「缺 model_offers JOIN」与「裸 raw_model_name 匹配」
+	//   两条判据同时抓到。
+	assert.NotContains(t, regressed, "JOIN model_offers mo",
+		"★ 负控样本本身必须不含 model_offers JOIN，否则负控无意义")
+	assert.Regexp(t, `(?m)^\s*WHERE v\.raw_model_name = \$1`, regressed,
+		"★ 负控样本必须命中裸 raw_model_name 匹配形态")
+
+	// ★ 正对照：真实查询确实不命中那条反向断言。
+	realQuery, _ := buildHalfOpenFallbackQuery("glm-5.3-flash", "default", "text")
+	assert.NotRegexp(t, `(?m)^\s*WHERE v\.raw_model_name = \$1`, realQuery,
+		"★ 正对照失败：真实查询仍按裸 raw_model_name 匹配")
+}
