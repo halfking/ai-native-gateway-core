@@ -15,6 +15,7 @@ func TestAuthRoutes_PublicPathsAccessible(t *testing.T) {
 	publicPaths := []string{
 		"/healthz",
 		"/healthz/full",
+		"/livez",
 		"/readyz",
 		"/version",
 		"/metrics",

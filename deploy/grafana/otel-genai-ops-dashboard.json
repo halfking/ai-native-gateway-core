@@ -1,0 +1,121 @@
+{
+  "uid": "llm-gateway-otel-genai-ops",
+  "title": "LLM Gateway — OTel GenAI & Ops Monitoring (P0)",
+  "tags": [
+    "llm-gateway",
+    "otel",
+    "genai",
+    "ops"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "OTel GenAI Token Usage Rate (Input / Output)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (gen_ai_system, gen_ai_request_model, gen_ai_token_type) (rate(gen_ai_client_token_usage_sum[5m]))",
+          "legendFormat": "{{gen_ai_system}} / {{gen_ai_request_model}} ({{gen_ai_token_type}})"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "OTel GenAI Time to First Token (TTFT P50 / P95 / P99)",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, gen_ai_system) (rate(gen_ai_server_time_to_first_token_seconds_bucket[5m])))",
+          "legendFormat": "P50 {{gen_ai_system}}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_system) (rate(gen_ai_server_time_to_first_token_seconds_bucket[5m])))",
+          "legendFormat": "P95 {{gen_ai_system}}"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, gen_ai_system) (rate(gen_ai_server_time_to_first_token_seconds_bucket[5m])))",
+          "legendFormat": "P99 {{gen_ai_system}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "OTel GenAI Time Per Output Token (TPOT P50 / P95 / P99)",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, gen_ai_system) (rate(gen_ai_server_time_per_output_token_seconds_bucket[5m])))",
+          "legendFormat": "P50 {{gen_ai_system}}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_system) (rate(gen_ai_server_time_per_output_token_seconds_bucket[5m])))",
+          "legendFormat": "P95 {{gen_ai_system}}"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, gen_ai_system) (rate(gen_ai_server_time_per_output_token_seconds_bucket[5m])))",
+          "legendFormat": "P99 {{gen_ai_system}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "External Alert Router Deliveries & Suppressions",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (channel, status) (rate(llmgw_alert_router_dispatched_total[5m]))",
+          "legendFormat": "dispatch {{channel}} ({{status}})"
+        },
+        {
+          "expr": "sum by (reason) (rate(llmgw_alert_router_suppressed_total[5m]))",
+          "legendFormat": "suppressed ({{reason}})"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Gateway Health Probes (/livez & /readyz)",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "sum by (path, status_code) (rate(http_requests_total{path=~\"/livez|/readyz|/healthz\"}[5m]))",
+          "legendFormat": "{{path}} {{status_code}}"
+        }
+      ]
+    }
+  ]
+}

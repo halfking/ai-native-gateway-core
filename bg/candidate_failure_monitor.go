@@ -44,6 +44,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/internal/dbrows"
+	"github.com/kaixuan/llm-gateway-go/internal/observability/alertrouter"
 )
 
 // CandidateFailureAlert is the row shape inserted into the in-memory
@@ -79,6 +80,11 @@ type CandidateFailureMonitor struct {
 	coolMinutes        int
 	stalenessThreshold time.Duration
 	webhookURL         string
+
+	// alertRouter is the optional external alert router (default nil / OFF).
+	// When set, a fired candidate-failure alert is also delivered to the
+	// configured external channels (Feishu / WeCom / DingTalk / email / webhook).
+	alertRouter *alertrouter.Router
 
 	// alertLastFired debounces duplicate alerts. Keyed by
 	// "credential_id|raw_model_name|error_kind".
@@ -117,6 +123,15 @@ func NewCandidateFailureMonitor(db *pgxpool.Pool) *CandidateFailureMonitor {
 		"webhook_set", m.webhookURL != "",
 	)
 	return m
+}
+
+// SetAlertRouter attaches the optional external alert router (default nil /
+// OFF). When attached, every fired candidate-failure alert is additionally
+// delivered to the configured external channels.
+func (m *CandidateFailureMonitor) SetAlertRouter(r *alertrouter.Router) {
+	m.alertMu.Lock()
+	m.alertRouter = r
+	m.alertMu.Unlock()
 }
 
 func (m *CandidateFailureMonitor) Start(ctx context.Context) {
@@ -669,7 +684,27 @@ func (m *CandidateFailureMonitor) fireAlert(a CandidateFailureAlert) {
 		// Drop oldest 50 to bound memory on a sustained outage.
 		m.recentAlerts = m.recentAlerts[len(m.recentAlerts)-200:]
 	}
+	router := m.alertRouter
 	m.alertMu.Unlock()
+
+	// ── External alert router (2026-12-20 12h 审计轮) ──────────────────
+	// ★ 凭据级失败尖峰此前只进日志与单一 webhook ⇒ ★ 运维要自己去翻日志。
+	// ★ 这里把同一条告警再投递给外部通道（飞书/企微/钉钉/邮件/webhook）⇒ ★
+	// ★ 默认关闭（LLM_GATEWAY_ALERT_ROUTER_ENABLED=false）⇒ ★ router.Enabled()
+	// ★ 为 false ⇒ ★ 未配置时行为与此前逐字节相同、零出网。
+	// ★ 投递在独立 goroutine 里做 ⇒ ★ 不拖慢本 worker 的 tick。
+	if router != nil && router.Enabled() {
+		Go("candidate_failure_monitor.notifyAlertRouter", func() {
+			router.Notify(context.Background(), alertrouter.Alert{
+				Key:   alertKey(a.CredentialID, a.RawModelName, a.ErrorKind),
+				Title: "Candidate failure threshold exceeded",
+				Message: fmt.Sprintf("credential=%d provider=%d model=%s error_kind=%s count=%d window=%ds distinct_codes=%d",
+					a.CredentialID, a.ProviderID, a.RawModelName, a.ErrorKind, a.Count, a.WindowSec, a.DistinctCodes),
+				Severity: alertrouter.SeverityCritical,
+				Source:   "candidate_failure_monitor",
+			})
+		})
+	}
 
 	if m.webhookURL == "" {
 		return

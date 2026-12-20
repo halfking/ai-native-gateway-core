@@ -45,16 +45,35 @@ func sw2BlockPlugin(k *seckernel.Kernel, p seckernel.EnforcementPoint) {
 	})
 }
 
-// sw2LegacyMW mimics input redaction: replaces the secret and echoes the body.
+// sw2LegacyMW mimics input redaction: replaces the secret, restores the
+// redacted body into r.Body and forwards to next.
+//
+// ★ It must mirror the production SmartSaniGuard middleware, which restores
+// ★ the (possibly redacted) body into r.Body before calling next — the
+// ★ shadow-mode body comparison observes the body exactly at that boundary.
 func sw2LegacyMW(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		out := strings.ReplaceAll(string(b), sw2Secret, "{SENSITIVE:id:1}")
+		r.Body = io.NopCloser(strings.NewReader(out))
+		r.ContentLength = int64(len(out))
+		if next != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("X-Legacy", "1")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(out))
 	})
 }
+
+// sw2Echo is the terminal handler: echoes the (possibly redacted) body.
+var sw2Echo = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	w.Header().Set("X-Legacy", "1")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(b))
+})
 
 func sw2Run(h http.Handler) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("id="+sw2Secret))
@@ -65,10 +84,10 @@ func sw2Run(h http.Handler) *httptest.ResponseRecorder {
 }
 
 func TestSW2InputNilAndOffMatchLegacy(t *testing.T) {
-	want := sw2Run(sw2LegacyMW(nil))
+	want := sw2Run(sw2LegacyMW(sw2Echo))
 	off := sw2Kernel(seckernel.ModeOff, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, nil)
 	for name, k := range map[string]*seckernel.Kernel{"nil": nil, "off": off} {
-		got := sw2Run(kernelSanitizeInput(k, sw2LegacyMW, nil)(nil))
+		got := sw2Run(kernelSanitizeInput(k, sw2LegacyMW, nil)(sw2Echo))
 		if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("X-Legacy") != "1" {
 			t.Fatalf("%s kernel changed legacy response: %d %q", name, got.Code, got.Body.String())
 		}
@@ -88,8 +107,8 @@ func TestSW2InputShadowKeepsResponseAndNoPlaintext(t *testing.T) {
 		mu.Unlock()
 	})
 	sw2BlockPlugin(k, seckernel.P3InputSanitize)
-	want := sw2Run(sw2LegacyMW(nil))
-	got := sw2Run(kernelSanitizeInput(k, sw2LegacyMW, nil)(nil))
+	want := sw2Run(sw2LegacyMW(sw2Echo))
+	got := sw2Run(kernelSanitizeInput(k, sw2LegacyMW, nil)(sw2Echo))
 	if got.Code != want.Code || got.Body.String() != want.Body.String() {
 		t.Fatalf("shadow changed response: %d %q vs %d %q", got.Code, got.Body.String(), want.Code, want.Body.String())
 	}
@@ -113,7 +132,7 @@ func TestSW2InputActiveTenantAndBankFailClosed(t *testing.T) {
 	k := sw2Kernel(seckernel.ModeActive, []string{"tenant-canary"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, true, nil)
 	tenant := "tenant-canary"
 	mw := kernelSanitizeInput(k, sw2LegacyMW, func(*http.Request) string { return tenant })
-	got := sw2Run(mw(nil))
+	got := sw2Run(mw(sw2Echo))
 	if got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "security_policy_blocked") {
 		t.Fatalf("bank active should block canary tenant, got %d %q", got.Code, got.Body.String())
 	}
@@ -121,12 +140,12 @@ func TestSW2InputActiveTenantAndBankFailClosed(t *testing.T) {
 		t.Fatal("block body leaked plaintext")
 	}
 	tenant = "tenant-other"
-	got = sw2Run(mw(nil))
+	got = sw2Run(mw(sw2Echo))
 	if got.Code != http.StatusOK || got.Header().Get("X-Legacy") != "1" {
 		t.Fatalf("non-canary tenant must stay on legacy path, got %d", got.Code)
 	}
 	k2 := sw2Kernel(seckernel.ModeActive, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, true, nil)
-	got = sw2Run(kernelSanitizeInput(k2, sw2LegacyMW, nil)(nil))
+	got = sw2Run(kernelSanitizeInput(k2, sw2LegacyMW, nil)(sw2Echo))
 	if got.Code != http.StatusOK {
 		t.Fatalf("disabled point must stay on legacy path, got %d", got.Code)
 	}
@@ -226,5 +245,85 @@ func TestSW2ResponseChainActiveBankBlocks(t *testing.T) {
 	res, _ = (&kernelChainObserver{inner: &sw2Chain{}, k: kd}).InterceptNonStream(context.Background(), &response.InterceptRequest{TenantID: "x"})
 	if res.ShouldBlock {
 		t.Fatal("default profile active with no plugin must keep legacy allow")
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 回归测试（2026-12-20 12h 审计轮）：shadow 模式 Modify 误报
+// ─────────────────────────────────────────────────────────────────────────────
+
+// sw2PassthroughMW 不改写请求体（原样透传给下游）—— 生产 SmartSaniGuard 在
+// 没有命中任何敏感词时就是这个行为。
+func sw2PassthroughMW(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		r.ContentLength = int64(len(b))
+		next.ServeHTTP(w, r)
+	})
+}
+
+// sw2DrainDownstream 模拟生产下游：读走 body 且**不还原**
+// （domains/streaming/request_meta.go 的 readRequestBody 就是这个语义）。
+func sw2DrainDownstream(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	_, _ = w.Write([]byte("ok:" + string(b)))
+}
+
+// TestSW2InputShadowNoFalsePositiveOnUnchangedBody —— ★ shadow 不得把"下游读走
+// 了 body"误报成"legacy 改写了 body" ★
+//
+// ★ 原缺陷：改写判定用的是 legacy.ServeHTTP **返回之后**再读一次 body，而此时
+// ★ 下游已经把 body 读空（readRequestBody 不还原）⇒ ⇒ before≠after 恒成立
+// ⇒ ⇒ **每个请求**都被记成 ActionModify ⇒ ⇒ shadow diff 信号 100% 误报。
+func TestSW2InputShadowNoFalsePositiveOnUnchangedBody(t *testing.T) {
+	var mu sync.Mutex
+	var events []seckernel.ShadowDiffEvent
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, func(ev seckernel.ShadowDiffEvent) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+	})
+	h := kernelSanitizeInput(k, sw2PassthroughMW, nil)(http.HandlerFunc(sw2DrainDownstream))
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("plain-no-secret"))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	if rr.Body.String() != "ok:plain-no-secret" {
+		t.Fatalf("shadow must not alter the response, got %q", rr.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, ev := range events {
+		if ev.LegacyAction == seckernel.ActionModify {
+			t.Fatalf("shadow reported a false Modify diff for an unchanged body: %+v", ev)
+		}
+	}
+	if k.Metrics().ShadowDiffCount != 0 {
+		t.Fatalf("shadow recorded %d diffs for an unchanged body", k.Metrics().ShadowDiffCount)
+	}
+}
+
+// TestSW2InputShadowStillDetectsRealRedaction —— ★ 真改写仍必须被识别为 Modify ★
+func TestSW2InputShadowStillDetectsRealRedaction(t *testing.T) {
+	var mu sync.Mutex
+	var events []seckernel.ShadowDiffEvent
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, func(ev seckernel.ShadowDiffEvent) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+	})
+	h := kernelSanitizeInput(k, sw2LegacyMW, nil)(http.HandlerFunc(sw2DrainDownstream))
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("id="+sw2Secret))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	if !strings.Contains(rr.Body.String(), "{SENSITIVE:id:1}") {
+		t.Fatalf("expected the redacted body to reach the downstream, got %q", rr.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 1 || events[0].LegacyAction != seckernel.ActionModify || !events[0].LegacyModified {
+		t.Fatalf("a real redaction must be reported as a Modify diff, got %+v", events)
 	}
 }

@@ -120,7 +120,7 @@ func requestRouteLabel(r *http.Request) string {
 	switch {
 	case path == "":
 		return "unknown"
-	case path == "/healthz" || path == "/readyz" || path == "/metrics":
+	case path == "/livez" || path == "/healthz" || path == "/readyz" || path == "/metrics":
 		return path
 	case strings.HasPrefix(path, "/v1/"):
 		return "/v1/*"

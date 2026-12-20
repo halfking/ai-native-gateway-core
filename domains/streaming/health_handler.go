@@ -124,6 +124,9 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/version":
 		h.serveVersion(w)
 		return
+	case "/livez":
+		h.serveLivez(w)
+		return
 	case "/readyz":
 		h.serveReadyz(w, r)
 		return
@@ -215,6 +218,18 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	//nolint:errcheck // HTTP write error non-recoverable
 	json.NewEncoder(w).Encode(resp)
+}
+
+// serveLivez — /livez 端点：纯进程存活探针（K8s liveness 用），不做任何外部 DB/Redis 阻塞检查。
+func (h *HealthHandler) serveLivez(w http.ResponseWriter) {
+	v := resolveGatewayVersionInfo()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	//nolint:errcheck
+	json.NewEncoder(w).Encode(map[string]any{
+		"status":  "alive",
+		"version": v.Version,
+	})
 }
 
 // serveVersion — /version 端点：仅 build metadata，anon 可访问。

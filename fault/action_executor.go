@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"os/exec"
 	"time"
+
+	"github.com/kaixuan/llm-gateway-go/internal/observability/alertrouter"
 )
 
 type ActionExecutor struct {
-	handlers map[string]ActionHandler
+	handlers    map[string]ActionHandler
+	alertRouter *alertrouter.Router
 }
 
 type ActionHandler func(ctx context.Context, config map[string]interface{}) (string, error)
@@ -27,6 +30,11 @@ func NewActionExecutor() *ActionExecutor {
 	executor.RegisterHandler(ActionScript, executor.handleRunScript)
 
 	return executor
+}
+
+// SetAlertRouter attaches an optional external alert router (default nil / OFF).
+func (ae *ActionExecutor) SetAlertRouter(r *alertrouter.Router) {
+	ae.alertRouter = r
 }
 
 func (ae *ActionExecutor) RegisterHandler(action string, handler ActionHandler) {
@@ -59,6 +67,21 @@ func (ae *ActionExecutor) handleNotify(ctx context.Context, config map[string]in
 	channel, _ := config["channel"].(string)
 	message, _ := config["message"].(string)
 	slog.Info("executing notify action", "channel", channel, "message", message)
+	if ae.alertRouter != nil && ae.alertRouter.Enabled() {
+		key, _ := config["key"].(string)
+		title, _ := config["title"].(string)
+		if title == "" {
+			title = "Gateway Fault Notification"
+		}
+		severity, _ := config["severity"].(string)
+		ae.alertRouter.Notify(ctx, alertrouter.Alert{
+			Key:      key,
+			Title:    title,
+			Message:  message,
+			Severity: severity,
+			Source:   "fault.action_executor",
+		})
+	}
 	return "notification sent to " + channel, nil
 }
 

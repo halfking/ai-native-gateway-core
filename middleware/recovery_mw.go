@@ -83,7 +83,7 @@ func recoveryRouteLabel(r *http.Request) string {
 	switch {
 	case path == "":
 		return "unknown"
-	case path == "/healthz" || path == "/readyz" || path == "/metrics":
+	case path == "/livez" || path == "/healthz" || path == "/readyz" || path == "/metrics":
 		return path
 	case len(path) >= 4 && path[:4] == "/v1/":
 		return "/v1/*"

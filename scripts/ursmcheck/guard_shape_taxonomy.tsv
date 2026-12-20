@@ -106,6 +106,7 @@ scripts/verify-sidebar-collapse.sh	gate	true	自判成败的检查脚本：★ �
 scripts/verify-statistics-api-endpoints.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-statistics-pages.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-subscription-plans-api.sh	gate	true	自判成败的**套餐 API 验证**脚本：★ L417 轮**修掉了它原本的哑弹** —— 此前 `--connect-timeout5`／`-w "%{http_code}""$API_URL"`／`Bearer$ADMIN_TOKEN`／`"base_price_cents""is_active"` 四处缺空格 ⇒ ★ 脚本在第 0 步就退出 1／2／**永远验不到任何东西** ⇒ ★ 另有失败分支只 `echo ❌` 不改退出码 ⇒ ★ 本轮改成失败计数（`FAIL_COUNT=$((FAIL_COUNT + 1))`）＋ 末尾 `exit 1` ⇒ ★ 退出码现在真的承载判据语义
+scripts/verify-three-tier-quota-system.sh	gate	true	自判成败的**多级额度**验证脚本：★ 失败时以非零码退出（★ 本轮实测：3 处 `exit 1` ★）⇒ 退出码承载判据语义
 scripts/verify-ursm-v2-rollout.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-window-quota-metrics.sh	gate	true	自判成败的指标验证脚本：curl /metrics 探测窗口配额指标存在性，缺依赖/缺指标时显式 `exit 1` ⇒ 退出码承载判据语义（Week 1 Day 2 交付物）
 scripts/verify_partition_architecture.sh	gate	true	自判成败的分区架构验证：★ 原本就**对**（★ `check_xxx … || local_ok=false` 把失败吸收成计数、★ main 按计数 return ★）⇒ ★ 本轮只把 `exit $?` 写成**显式**形态、★ 让机械口径能认出来 ★

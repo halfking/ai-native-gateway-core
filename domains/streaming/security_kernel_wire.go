@@ -3,6 +3,7 @@ package streaming
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -137,17 +138,33 @@ func (s *statusRecorder) Flush() {
 
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-func readAndRestoreBody(r *http.Request) []byte {
+// maxKernelCompareBody bounds the request body size that the shadow-mode
+// comparison buffers in memory. Larger bodies are still passed through
+// untouched, but their contents are not compared (the comparison is then
+// reported as "not observed" rather than "not modified").
+const maxKernelCompareBody = 100_000_000
+
+// readAndRestoreBody reads the request body and restores it for the next
+// reader, so the downstream handler still sees the full body.
+//
+// The second return value is false when the body could not be compared
+// safely: it is larger than maxKernelCompareBody, or the read failed. In
+// that case the body is left intact for the downstream reader.
+func readAndRestoreBody(r *http.Request) ([]byte, bool) {
 	if r == nil || r.Body == nil {
-		return nil
+		return nil, true
+	}
+	// ContentLength is -1 for chunked requests; those are read in full.
+	if r.ContentLength > maxKernelCompareBody {
+		return nil, false
 	}
 	b, err := io.ReadAll(r.Body)
 	_ = r.Body.Close()
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	if err != nil {
-		return b
+		return b, false
 	}
-	return b
+	return b, true
 }
 
 // kernelSanitizeInput wraps the SmartSaniGuard input middleware for P3.
@@ -185,23 +202,66 @@ func kernelSanitizeInput(k *seckernel.Kernel, mw func(http.Handler) http.Handler
 			}
 
 			// Shadow: run legacy first, derive its decision without logging content.
-			before := readAndRestoreBody(r)
+			//
+			// ★★ The body comparison observes the request body at TWO points:
+			//   - "before": as it reached the kernel wrapper (pre-legacy).
+			//   - "after":  as the legacy middleware handed it DOWN to the next
+			//     handler (post-redaction, pre-drain).
+			// ★★ Observing "after" only after legacy.ServeHTTP returned would
+			// compare against a body the downstream handler had ALREADY DRAINED
+			// (readRequestBody does not restore it) ⇒ ⇒ every request would
+			// look like "modify" ⇒ ⇒ the shadow diff signal would be 100%
+			// false positives and would drown every real divergence.
+			before, beforeOK := readAndRestoreBody(r)
+			beforeSum := sha256.Sum256(before)
+			before = nil
+			capture := &shadowBodyCapture{}
+			*r = *r.WithContext(context.WithValue(r.Context(), shadowBodyCaptureCtxKey{}, capture))
 			rec := &statusRecorder{ResponseWriter: w}
 			start := time.Now()
-			legacy.ServeHTTP(rec, r)
+			mw(probeShadowBody(next)).ServeHTTP(rec, r)
 			elapsed := time.Since(start)
-			after := readAndRestoreBody(r)
 			lv := seckernel.Verdict{Point: seckernel.P3InputSanitize, Action: seckernel.ActionAllow}
 			switch {
 			case rec.status >= 400:
 				lv.Action = seckernel.ActionBlock
-			case !bytes.Equal(before, after):
+			case beforeOK && capture.ok && beforeSum != capture.sum:
 				lv.Action = seckernel.ActionModify
 				lv.Modified = true
 			}
 			_, _ = k.ObserveLegacy(r.Context(), snap, meta, seckernel.P3InputSanitize, lv, elapsed)
 		})
 	}
+}
+
+// shadowBodyCaptureCtxKey carries the per-request body capture between the
+// kernel wrapper and the probe that sits on the middleware→downstream
+// boundary.
+type shadowBodyCaptureCtxKey struct{}
+
+// shadowBodyCapture holds the request body digest observed at the
+// middleware→downstream boundary.
+type shadowBodyCapture struct {
+	sum [sha256.Size]byte
+	ok  bool
+}
+
+// probeShadowBody returns a handler that digests the request body exactly as
+// the legacy middleware hands it down, then restores it and forwards to next.
+//
+// It must sit on the middleware→downstream boundary: the downstream handler
+// drains r.Body without restoring it, so the body can only be observed here.
+func probeShadowBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capture, _ := r.Context().Value(shadowBodyCaptureCtxKey{}).(*shadowBodyCapture)
+		if capture != nil {
+			body, ok := readAndRestoreBody(r)
+			capture.sum = sha256.Sum256(body)
+			capture.ok = ok
+			body = nil
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // kernelArmorScore runs the Armor judge (observe-only in v1) and applies the

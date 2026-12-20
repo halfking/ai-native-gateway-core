@@ -2,9 +2,14 @@ package bg
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kaixuan/llm-gateway-go/internal/observability/alertrouter"
 )
 
 // TestStalenessLastRequestSurfaceIsSessionFamilyWithProbeExclusion 是
@@ -87,5 +92,54 @@ func TestFailureLogIsStale(t *testing.T) {
 				t.Fatalf("failureLogIsStale() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 回归测试（2026-12-20 12h 审计轮）：失败告警必须能到达外部告警通道
+// ─────────────────────────────────────────────────────────────────────────────
+
+// TestCandidateFailureMonitorDeliversToAlertRouter —— ★ 失败告警必须真的投出去 ★
+//
+// ★ 原缺陷（登记项 F-3）：★ 外部告警路由整条链在生产上是死代码——
+// ★ notifyRuntimeAlert 与 SetAlertRouter 均无 caller ⇒ ★ 凭据级失败尖峰
+// ★ 只进日志与单一 webhook ⇒ ★ 值班同学收不到外部通知。
+func TestCandidateFailureMonitorDeliversToAlertRouter(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	router := alertrouter.New(alertrouter.Config{
+		Enabled: true,
+		Channels: []alertrouter.ChannelConfig{
+			{Name: "wh", Type: alertrouter.ChannelWebhook, Enabled: true, WebhookURL: srv.URL},
+		},
+	})
+	m := &CandidateFailureMonitor{alertRouter: router}
+	m.fireAlert(CandidateFailureAlert{
+		CredentialID: 7, ProviderID: 3, RawModelName: "gpt-x", ErrorKind: "upstream_5xx",
+		Count: 42, DistinctCodes: 2, WindowSec: 300,
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if hits.Load() > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if hits.Load() == 0 {
+		t.Fatal("failure alert was not delivered to the external alert router")
+	}
+}
+
+// TestCandidateFailureMonitorNilRouterStaysNoOp —— ★ 未接 router 时行为不变 ★
+func TestCandidateFailureMonitorNilRouterStaysNoOp(t *testing.T) {
+	m := &CandidateFailureMonitor{}
+	m.fireAlert(CandidateFailureAlert{CredentialID: 1, RawModelName: "m", ErrorKind: "e", Count: 5})
+	if len(m.RecentAlerts()) != 1 {
+		t.Fatalf("the in-memory alert ring buffer must still be filled: %+v", m.RecentAlerts())
 	}
 }
