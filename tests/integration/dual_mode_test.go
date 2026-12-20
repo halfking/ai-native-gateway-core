@@ -210,7 +210,7 @@ func TestDualModeCacheLayerFlow(t *testing.T) {
 	)
 
 	// cache1：写入端（lite 模式，L2 已被摘除，写 L1 + L1.5）
-	cache1 := v2.NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	cache1 := v2.NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	state := dualState(sessionID, lastTurn)
 	require.NoError(t, cache1.Set(ctx, state))
 
@@ -224,7 +224,7 @@ func TestDualModeCacheLayerFlow(t *testing.T) {
 
 	// 跨实例命中：cache1.Get 命中的是自身 L1；用 cache2 的 L1 冷启动（共享 fc），
 	// 能取到状态只能来自 L1.5 文件缓存。
-	cache2 := v2.NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	cache2 := v2.NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	got, err := cache2.Get(ctx, dualTenant, sessionID)
 	require.NoError(t, err)
 	require.NotNil(t, got, "L1 冷实例应经 L1.5 文件缓存命中")
@@ -246,7 +246,7 @@ func TestDualModeCacheLayerFlow(t *testing.T) {
 	assert.Nil(t, got, "Invalidate 后 cache1 不应再取到状态")
 
 	// 全新第三实例（L1 冷 + L1.5 已删）：同样取不到
-	cache3 := v2.NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc)
+	cache3 := v2.NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc)
 	got, err = cache3.Get(ctx, dualTenant, sessionID)
 	require.NoError(t, err)
 	assert.Nil(t, got, "Invalidate 后冷实例不应再经 L1.5 取到状态")

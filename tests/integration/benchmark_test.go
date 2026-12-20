@@ -60,7 +60,7 @@ func newBenchCache(b *testing.B, baseDir string) (*v2.SessionCacheV2, *v2.FileCa
 	if err != nil {
 		b.Fatal(err)
 	}
-	return v2.NewSessionCacheV2WithMode(nil, "", 0, storage.StorageModeLite, fc), fc
+	return v2.NewSessionCacheV2WithMode(nil, "", "", 0, storage.StorageModeLite, fc), fc
 }
 
 // BenchmarkLiteCacheGetL1 度量 lite 模式 L1（进程内 LRU）命中读取。

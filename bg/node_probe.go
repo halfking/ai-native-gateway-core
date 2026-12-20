@@ -248,7 +248,12 @@ type NodeProbeWorker struct {
 	// bookkeeping writes (scope-skip defer, quota-recovery re-arm). Production
 	// leaves it nil and routes through db; tests inject a mock so the
 	// schedule SQL can be exercised without a PG container.
-	stateExecDB    nodeProbeAuditDB
+	stateExecDB nodeProbeAuditDB
+	// credRate 是「凭据级探针速率闸」的进程内滑动窗口（惰性初始化）。
+	// 详见 bg/probe_credential_rate.go：SQL 侧闸读的是滞后的执行面计数，
+	// 对上千模型对的凭据没咬住 ⇒ 本轮把闸落到提交点做实。
+	credRate       *probeCredentialRateLimiter
+	credRateMu     sync.Mutex
 	encKey         []byte
 	keyring        *secret.Keyring
 	apiKey         string
@@ -1253,6 +1258,27 @@ func (w *NodeProbeWorker) submitViaQueueSource(credID int, model, tenantID, pare
 			nodeProbeRequestFailureSkipTotal.Inc()
 			nodeProbeQueueSubmissionTotal.WithLabelValues(source, "throttled").Inc()
 			nodeProbeQueueSubmissionDuration.WithLabelValues(source, "throttled").Observe(time.Since(start).Seconds())
+			return false, nil
+		}
+	}
+
+	// ★ 2026-12-21（审计轮 · L448）：**凭据级探针速率闸在提交点做实** ★
+	// 详见 bg/probe_credential_rate.go 的文件头注释。
+	// ★ 为什么必须在这里 ★：L445 的 SQL 侧闸以「每行相关子查询」读
+	// node_probe_runs ⇒ **同一轮里正在被选中的行不计入已发轮数**
+	// ⇒ 闸在单轮内不咬合 ⇒ 211 实测凭据 99023 每 5 分钟窗口被提交 278 次
+	// （闸值 20）⇒ 探针自己把上游打成 429 ⇒ 半开兜底 2 小时触发 377 次、
+	// 75% 仍落回该凭据 ⇒ 429 自我放大闭环。
+	// ★ 只挡批量来源（periodic / selfcheck）★：request_failure（业务信号）
+	// 与 admin（人工动作）不挡 —— 详见 probeSourceIsBulk 的注释。
+	if probeSourceIsBulk(source) {
+		if !w.credentialRateLimiter().allow(credID, nodeProbeCredentialRateCap, nodeProbeCredentialRateWindow) {
+			nodeProbeCredentialRateGateTotal.WithLabelValues(source, "credential_rate_cap").Inc()
+			nodeProbeQueueSubmissionTotal.WithLabelValues(source, "rate_limited").Inc()
+			nodeProbeQueueSubmissionDuration.WithLabelValues(source, "rate_limited").Observe(time.Since(start).Seconds())
+			// ★ 排期面延后一个窗口 ★：该对仍留在库里、下个窗口自然到期；
+			// 不推它的话泵会在同一批行上空转（队头阻塞饿死其它凭据的探针）。
+			w.deferCredentialRateGatedRow(ctx, credID, model)
 			return false, nil
 		}
 	}
