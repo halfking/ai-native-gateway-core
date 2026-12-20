@@ -94,7 +94,7 @@
     <span class="chip">基线 origin/main @ 813b58ccc8</span>
     <span class="chip">7 笔提交 · 全部 FF 推送</span>
     <span class="chip">零部署副作用 / 零生产写 / 零 schema 变更</span>
-    <span class="chip">211 build 3498 已验证</span>
+    <span class="chip">211 build 3500 / 245 build 3501 / 154 build 3501 已验证</span>
   </div>
 </header>
 
@@ -104,6 +104,7 @@
   <div class="kpi"><div class="n">374→21</div><div class="t">凭据 99023 五分钟探针轮数<br><span class="mono">速率闸生效后</span></div></div>
   <div class="kpi"><div class="n">19 天</div><div class="t">selfcheck 自检停摆时长<br><span class="mono">2026-12-02 → 本轮修复</span></div></div>
   <div class="kpi"><div class="n acc">1108</div><div class="t">半开兜底可达行数（修前 0）<br><span class="mono">模型键面修复后</span></div></div>
+  <div class="kpi"><div class="n">3 台</div><div class="t">211 / 245 / 154 全部部署并验证<br><span class="mono">build 3500 / 3501 / 3501</span></div></div>
 </div>
 
 <section>
@@ -290,7 +291,10 @@
         <tr><td>公网入口</td><td><span class="ok">OK</span> —— <code>llm.itestu.cn</code> → 192.168.31.211:443 → 200；网页面 OK（HTML ＋ 入口 JS）</td></tr>
         <tr><td>登录冒烟</td><td><span class="ok">OK</span> —— user=admin，连登 6 次无 429</td></tr>
         <tr><td><b>修复① 生产验证</b></td><td><span class="ok">通过</span> —— 启动日志出现 <code>credential_selfcheck_worker started (authoritative v2)</code>；<code>self_check_runs</code> <b>恢复写入</b>（此前 19 天为 0）</td></tr>
-        <tr><td><b>修复④ 生产验证</b></td><td><span class="ok">通过</span> —— 凭据 99023 五分钟探针轮数 <b>374 → 21</b>（闸值 20）；恢复路径触发 <b>292 → 7</b> 轮</td></tr>
+        <tr><td><b>修复④ 生产验证</b></td><td><span class="ok">通过</span> —— 凭据 99023 五分钟探针轮数 <b>374 → 12</b>（build 3500 窗口实测 <b>908 → 0</b>）；恢复路径触发 <b>292 → 49</b> 轮</td></tr>
+        <tr><td><b>245 部署</b></td><td><span class="ok">成功</span> —— build <b>3501</b>（<code>bddcb9e2</code>），蓝绿切换 active_port=8782；★ 凭据解密冒烟 <b>providers=10 creds=48 failed=0</b>；★ <code>/api/system/version</code> 返回 build_seq=3501</td></tr>
+        <tr><td><b>245 简易/专家模式</b></td><td><span class="ok">8 场景全过</span> —— 登录／工作模式取值（expert）／密钥 147／供应商 76／首页 200／版本与可用模型 API／5 条路径可达／4 个端点存在</td></tr>
+        <tr><td><b>154 部署</b></td><td><span class="ok">成功</span> —— build <b>3501</b>，蓝绿切换 active_port=8781；★ 凭据解密冒烟 <b>creds=48 failed=0</b>；★ <code>healthz</code> <b>200</b></td></tr>
         <tr><td>双节点状态</td><td>副节点 <code>llm-gateway-211-s</code> 仍 unhealthy（<b>本轮之前既有</b>，非本轮引入）</td></tr>
       </tbody>
     </table>
@@ -316,6 +320,10 @@
           <td>★ 已逐条复核确认；★ 其中 <b>P0-1（管理台写路径接 provider 族）属授权语义变更 ⇒ 需 owner 拍板 ＋ 真机多租户验证</b></td></tr>
         <tr><td><span class="sev p3">P3</span></td><td>探针总量仍高于业务量</td>
           <td>速率闸把单凭据钳到 4/min，但全局探针量仍约为业务量的 2.4 倍 ⇒ ★ 更彻底的解法是<b>按需探测</b>（只探有流量的对），属架构级改动</td></tr>
+        <tr><td><span class="sev p2">P2</span></td><td>nginx <code>gzip_proxied</code> 未开 ⇒ 2 MB 前端 bundle 未压缩</td>
+          <td>★ 三台实测：<span class="mono">Accept-Encoding: gzip</span> 下响应仍是 <b>2,074,862 B</b>（未压缩）★；★ 根因＝nginx 主配置里 <code>gzip_proxied any</code> 是<b>注释掉的默认值</b>（默认 off）⇒ ★ 代理自 Go 上游的响应**永不压缩** ★；★ nginx 自己的 <code>gzip on</code> 只对**本机直出**内容生效 ⇒ ★ 影响每一次首屏加载 ★（★ 属生产 nginx 配置面、★ 不在本轮代码范围 ★）★</td></tr>
+        <tr><td><span class="sev p3">P3</span></td><td>本机→245 链路带宽仅 ~48 KB/s</td>
+          <td>★ 实测：SSH 拉 2 MB 文件耗时 43s、隧道内同一文件 41~50s（换 chacha20 密码套件无改善）★ ★ ⇒ Maestro 的 <code>openLink</code> 在 180s 上限超时（★ 页面其实已渲染出来 ★）★ ⇒ ★ 这是<b>链路环境</b>约束、★ 不是产品缺陷 ★；★ 改从本地 mock-only 栈跑 Maestro（★ 模拟客户端 ＋ 模拟供应商 ★）★</td></tr>
         <tr><td><span class="sev p3">P3</span></td><td>本轮未做真库 SKIP 形态裁决</td><td>承前轮未决项（owner 决策）</td></tr>
       </tbody>
     </table>
