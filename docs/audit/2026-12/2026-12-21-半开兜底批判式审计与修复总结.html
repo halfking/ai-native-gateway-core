@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>半开兜底（G4）批判式审计与修复总结 · 2026-12-21</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'Outfit','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+    font-size:14.5px; line-height:1.62;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background:
+      radial-gradient(680px 380px at 88% -8%, rgba(47,111,94,.07), transparent 70%),
+      radial-gradient(520px 320px at -6% 12%, rgba(201,123,63,.06), transparent 70%);
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:0 24px 72px; position:relative; z-index:1}
+  header{padding:52px 0 8px}
+  .kicker{font-size:12px; letter-spacing:.18em; text-transform:uppercase; color:var(--primary); font-weight:600}
+  h1{font-family:'DM Serif Display','Songti SC',serif; font-weight:400; font-size:clamp(28px,4.4vw,40px); line-height:1.24; margin:12px 0 10px; letter-spacing:-.01em}
+  .lede{color:var(--ink2); max-width:74ch; font-size:15px}
+  .meta{margin-top:16px; display:flex; flex-wrap:wrap; gap:8px}
+  .chip{font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--ink2); background:#fff; border:1px solid var(--line); border-radius:999px; padding:4px 11px}
+
+  .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(196px,1fr)); gap:14px; margin:30px 0 8px}
+  .kpi{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; box-shadow:var(--shadow)}
+  .kpi .n{font-family:'DM Serif Display',serif; font-size:31px; line-height:1.1; color:var(--primary)}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .t{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.45}
+
+  section{margin-top:46px}
+  h2{font-family:'DM Serif Display','Songti SC',serif; font-weight:400; font-size:25px; margin:0 0 6px; display:flex; align-items:center; gap:10px}
+  h2 svg{width:19px; height:19px; color:var(--primary); flex:none}
+  .sub{color:var(--muted); font-size:13px; margin:0 0 18px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:var(--shadow)}
+
+  .bench{display:grid; grid-template-columns:190px 1fr 58px; gap:12px; align-items:center; padding:5px 0}
+  .bench-label{font-size:13px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .bench-track{height:15px; background:var(--line-soft); border-radius:6px; overflow:hidden}
+  .bench-fill{height:100%; border-radius:6px; background:var(--primary)}
+  .bench-fill.alt{background:var(--accent)}
+  .bench-fill.bad{background:var(--warn)}
+  .bench-val{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--ink2); text-align:right}
+
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th,td{text-align:left; padding:9px 10px; border-bottom:1px solid var(--line-soft); vertical-align:top}
+  th{font-weight:600; color:var(--muted); font-size:11.5px; letter-spacing:.06em; text-transform:uppercase}
+  td.mono, .mono{font-family:'JetBrains Mono',monospace; font-size:12px}
+  tr:last-child td{border-bottom:none}
+  .sev{display:inline-block; font-family:'JetBrains Mono',monospace; font-size:11px; padding:2px 7px; border-radius:6px}
+  .sev.p0{background:rgba(176,99,103,.13); color:var(--warn)}
+  .sev.p1{background:rgba(201,123,63,.15); color:var(--accent)}
+  .sev.p2{background:rgba(47,111,94,.12); color:var(--primary)}
+  .ok{color:var(--primary)} .bad{color:var(--warn)}
+
+  .kv{display:grid; grid-template-columns:120px 1fr; row-gap:9px; column-gap:16px; margin:0}
+  .kv dt{color:var(--muted); border-bottom:1px dashed var(--line); padding-bottom:7px}
+  .kv dd{margin:0; border-bottom:1px dashed var(--line); padding-bottom:7px; color:var(--ink2)}
+
+  .timeline{list-style:none; padding:0; margin:0; position:relative}
+  .timeline::before{content:""; position:absolute; left:8px; top:6px; bottom:6px; width:2px; background:var(--primary); opacity:.32}
+  .timeline li{position:relative; padding:0 0 20px 32px}
+  .timeline li::before{content:""; position:absolute; left:2px; top:5px; width:13px; height:13px; border-radius:50%; background:#fff; border:2px solid var(--primary)}
+  .timeline strong{font-weight:600}
+  .timeline p{margin:3px 0 0; color:var(--ink2); font-size:13px}
+
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+  @media(max-width:820px){ .grid2{grid-template-columns:1fr} .bench{grid-template-columns:130px 1fr 52px} }
+
+  .ladder{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-top:6px}
+  .rung{border:1px solid var(--line); border-radius:13px; padding:13px 14px; background:#fff}
+  .rung .h{font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--primary); font-weight:500}
+  .rung .d{font-size:12.5px; color:var(--ink2); margin-top:5px}
+  .rung.pending{border-style:dashed; background:#fffdf9}
+  .rung.pending .h{color:var(--accent)}
+
+  footer{margin-top:56px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">llm-gateway-go · L445 ／ 第 314 轮 · 批判式审计</div>
+    <h1>半开兜底（G4）不是「没生效」，是<b>只对一种事故形态生效</b></h1>
+    <p class="lede">
+      上一轮证明了「通道能通」——真机请求成功、日志与 DB 全部对得上。本轮审计发现：被证明的那条通道，
+      覆盖的是生产事故分类里占比极小的一角。211 真库取证：满足半开前置条件的 600 条不可用 binding，
+      首版词表命中 <b>0 条</b>。本轮补齐词表、候选字段、视图口径与迁移投递面，并给出合并后的真机复验。
+    </p>
+    <div class="meta">
+      <span class="chip">审计对象：L444／第 313 轮（build 3492 部署 ＋ 半开真机验证）</span>
+      <span class="chip">起止：2026-12-21 01:00 → 02:0x (+08)</span>
+      <span class="chip">部署：211 标准脚本 ＋ 蓝绿单活</span>
+      <span class="chip">改动面：Go 2 处 ＋ 迁移 1 条（四腿齐）＋ 台账 3 处 ＋ 文档 2 份</span>
+    </div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><div class="n">0 → 607</div><div class="t">半开原因面命中条数<br />（211 真库只读实测）</div></div>
+    <div class="kpi"><div class="n">0 → 1108</div><div class="t">模型键面修好后逐模型可达行数<br />（并行车道口径，互补修复）</div></div>
+    <div class="kpi"><div class="n warn">3</div><div class="t">本轮门禁当场抓出的真红<br />（迁移 SHA 漏登记／投递面隐形／embed 缺件）</div></div>
+    <div class="kpi"><div class="n">10</div><div class="t">审计发现（A1–A10）<br />P0×3 · P1×4 · P2×3</div></div>
+    <div class="kpi"><div class="n ok">3497</div><div class="t">211 蓝绿部署在役 build<br />公网身份 0eb61557-20261221-3497</div></div>
+    <div class="kpi"><div class="n">25</div><div class="t">近 30 分钟生产自然流量<br />「半开兜底」命中条数（词表修复实效）</div></div>
+  </div>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>生产不可用分布 vs 半开词表覆盖</h2>
+    <p class="sub">211 真库只读统计（2026-12-21 01:0x）：视图 <span class="mono">is_routable=false</span> 且绑定有恢复时间 ⇒ 半开候选池的真实构成。</p>
+    <div class="card">
+      <div class="bench"><span class="bench-label">availability_rate_limited</span><div class="bench-track"><div class="bench-fill bad" style="width:100%"></div></div><span class="bench-val">315</span></div>
+      <div class="bench"><span class="bench-label">binding_unavailable</span><div class="bench-track"><div class="bench-fill bad" style="width:43%"></div></div><span class="bench-val">134</span></div>
+      <div class="bench"><span class="bench-label">availability_suspended</span><div class="bench-track"><div class="bench-fill alt" style="width:7%"></div></div><span class="bench-val">22</span></div>
+      <div class="bench"><span class="bench-label">availability_unreachable</span><div class="bench-track"><div class="bench-fill alt" style="width:5%"></div></div><span class="bench-val">15</span></div>
+      <div class="bench"><span class="bench-label" style="color:var(--muted)">availability_cooling（首版词表）</span><div class="bench-track"><div class="bench-fill" style="width:1%"></div></div><span class="bench-val">0</span></div>
+      <div class="bench"><span class="bench-label" style="color:var(--muted)">quota_periodic_exhausted（首版词表）</span><div class="bench-track"><div class="bench-fill" style="width:1%"></div></div><span class="bench-val">0</span></div>
+      <p style="margin:14px 0 0; color:var(--ink2); font-size:13px">
+        读法：红色＝本轮新增覆盖（限流＋绑定级瞬时），橙色＝按语义应属瞬时但需甄别（挂起类含永久配额耗尽，故只补视图口径），
+        绿色＝首版词表的两项——<b>生产上一条都没有</b>。半开兜底此前只在理论存在。
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>发现 → 证据 → 处置</h2>
+    <p class="sub">事实＝有读数支撑；推断＝由事实推出；本轮全部 10 条都有 211 真库或仓内门禁的读数。</p>
+    <div class="card">
+      <table>
+        <thead><tr><th style="width:64px">级别</th><th style="width:190px">发现</th><th>证据（摘）</th><th>处置</th></tr></thead>
+        <tbody>
+          <tr><td><span class="sev p0">P0</span></td><td>A1 词表与生产失败分类脱节</td><td>满足前置条件的 600 条 binding，首版词表命中 <b class="bad">0</b> 条</td><td>凭据级补 2 类 ＋ 绑定级瞬时白名单 14 项</td></tr>
+          <tr><td><span class="sev p0">P0</span></td><td>A9 新增迁移只落真源 ⇒ 部署静默跳过</td><td>build 3495 部署「成功」，但视图里 <span class="mono">quota_periodic_exhausted</span> 位置 = 0</td><td>补齐四条投递面 ＋ 视图定义探针</td></tr>
+          <tr><td><span class="sev p0">P0</span></td><td>A10 模型键面与主候选查询不同源</td><td><span class="mono">provider_models</span> 3421 行中 1156 行带供应商前缀 ⇒ 半开恒命中 0</td><td>并行车道修复并合并入本轮部署</td></tr>
+          <tr><td><span class="sev p1">P1</span></td><td>A2 候选字段残缺（F2）</td><td>首版只取 7 列：价格／计费模式／并发上限／流式模式全空</td><td>扩到 27 列，与正常候选同源</td></tr>
+          <tr><td><span class="sev p1">P1</span></td><td>A3 上游模型名不同源</td><td>12 个模型有 outbound 别名、其中 15 条绑定不可用 ⇒ 会发错模型</td><td>改用 <span class="mono">COALESCE(outbound_model_name, raw_model_name)</span></td></tr>
+          <tr><td><span class="sev p1">P1</span></td><td>A6 半开语义无测试钉住</td><td>词表脱节跨两轮、全部门禁全绿</td><td>抽出纯函数 ＋ 7 条钉测 ＋ 负控实测</td></tr>
+          <tr><td><span class="sev p1">P1</span></td><td>A4 视图原因优先级（F1 根因）</td><td>周期配额写入同时置 <span class="mono">suspended</span> ⇒ 视图报成「人工挂起」</td><td>migration 1016：周期配额分支前置</td></tr>
+          <tr><td><span class="sev p2">P2</span></td><td>A5 modality 滤掉 canonical 缺失的绑定</td><td><span class="mono">mc.modality = $N</span> 对 LEFT JOIN 空值一刀切</td><td>加 <span class="mono">provider_models.modality</span> 回落</td></tr>
+          <tr><td><span class="sev p2">P2</span></td><td>A7 211 单活无 HA</td><td>upstream 仅 8781；副节点 <span class="mono">-s</span> Exited</td><td>本轮不改，登记为遗留并给出恢复命令</td></tr>
+          <tr><td><span class="sev p2">P2</span></td><td>A8 台账体积只剩 4,288 B</td><td>520,000 B / 上限 524,288 B</td><td>两阶段归档 L437（sha 逐字一致）</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>迁移的「四条投递面」</h2>
+    <p class="sub">A9 的核心：仓内没有单一「新增迁移」入口，漏一条腿 ⇒ 升级库与新装库都拿不到，而部署日志不报错。</p>
+    <div class="ladder">
+      <div class="rung"><div class="h">① canonical</div><div class="d"><span class="mono">sql/migrations/startup/1016_*.sql</span><br />真源，本轮新增</div></div>
+      <div class="rung"><div class="h">② 部署通道</div><div class="d"><span class="mono">apply-db-revision-sequence.sh</span> 的 <span class="mono">files=()</span> ＋ 视图定义探针<br />本轮补</div></div>
+      <div class="rung"><div class="h">③ 安装器腿</div><div class="d">embeddata 副本 ＋ <span class="mono">go:embed</span> ＋ <span class="mono">embeddedSQLFiles</span> ＋ <span class="mono">StartupFiles</span> ＋ TSV 清单（index 441）<br />本轮补</div></div>
+      <div class="rung"><div class="h">④ 非前缀登记册</div><div class="d"><span class="mono">startup_migration_nonplain.tsv</span><br />4 位号对两道门隐形 ⇒ 登记才可见<br />本轮补</div></div>
+      <div class="rung pending"><div class="h">⑤ 自动门（缺）</div><div class="d">建议下一轮：三方交叉推出「新增迁移必须四腿齐」的自动门</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>改动文件与关键行为</h2>
+    <div class="card">
+      <table>
+        <thead><tr><th style="width:44%">文件</th><th>关键行为变化</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">provider/client.go#loadHalfOpenFallback</td><td>词表 3 → 凭据级 5 ＋ 绑定级 14；SELECT 7 → 27 列；上游模型名同源；modality 回落；modality 缺失时按 provider 面回落</td></tr>
+          <tr><td class="mono">provider/client.go#buildHalfOpenFallbackQuery</td><td><b>新增纯函数</b>：把承载生产语义的 SQL 从函数体里拿出来，使词表与字段面可被单测钉住</td></tr>
+          <tr><td class="mono">sql/migrations/startup/1016_*.sql</td><td>视图 CASE：周期配额分支前置到 <span class="mono">availability_suspended</span> 之前；<span class="mono">is_routable</span> 判据不变</td></tr>
+          <tr><td class="mono">installer/…/embeddata/startup/1016_*.sql</td><td>逐字节副本（sha256 与真源相同）</td></tr>
+          <tr><td class="mono">installer/cmd/llm-gw-installer/main.go</td><td>新增 <span class="mono">go:embed</span> 变量 ＋ <span class="mono">embeddedSQLFiles</span> 映射条目</td></tr>
+          <tr><td class="mono">installer/internal/dbinit/runner.go</td><td><span class="mono">StartupFiles</span> 追加 1016（位置在末尾，避免清单下标漂移）</td></tr>
+          <tr><td class="mono">scripts/apply-db-revision-sequence.sh</td><td>通道 <span class="mono">files=()</span> 追加 1016 ＋ <span class="mono">ledger_artifact_probe</span>（视图定义文本对账，失败即 exit 5）</td></tr>
+          <tr><td class="mono">sql/schema/installed_startup_migrations.tsv</td><td>安装器清单新增 index 441（官方生成器重生成）</td></tr>
+          <tr><td class="mono">sql/schema/startup_migration_nonplain.tsv</td><td>非前缀投递登记册新增 canonical/1016（both）＋ embeddata/1016（installer）两行</td></tr>
+          <tr><td class="mono">provider/candidate_half_open_query_test.go</td><td><b>新增 7 条</b>钉测：词表覆盖／永久原因排除／占位符同长／字段投影／模型名同源／安全护栏／modality 回落</td></tr>
+          <tr><td class="mono">sql/migrations/startup/migration_1016_test.go</td><td><b>新增 2 条</b>：迁移与对象快照的分支<b>顺序</b>一致（用下标比较，不是字符串包含）</td></tr>
+          <tr><td class="mono">AGENTS.md ／ AGENTS-archive-20261031.md ／ 台账 3 份</td><td>归档 L437（两阶段协议，sha 逐字一致）＋ 新轮块 ＋ 基线登记</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>测试与门禁读数</h2>
+    <div class="grid2">
+      <div class="card">
+        <dl class="kv">
+          <dt>包测试</dt><dd>provider 2.8s／admin 108.5s／streaming 113.1s／executors 31.2s／dispatch 34.3s／migrations 16.6s — <span class="ok">全绿</span></dd>
+          <dt>合并后复跑</dt><dd>provider 2.5s／executors 29.8s — <span class="ok">全绿</span>（并行车道同轮改动同片代码）</dd>
+          <dt>台账门</dt><dd>ursmcheck 定向门 90.2s — 首轮红 1 条（迁移 SHA 漏登记）→ 补登后 <span class="ok">绿</span></dd>
+          <dt>投递契约门</dt><dd>首轮红 2 条 + installer 红 3 条 → 四腿补齐后 <span class="ok">全绿</span></dd>
+          <dt>快照台账</dt><dd>docs 1904／1904、migration-sha 1251／1251 — <span class="ok">零差异</span></dd>
+          <dt>负控实测</dt><dd>删 <span class="mono">availability_rate_limited</span> ⇒ 词表门当场红；恢复 ⇒ 绿</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <div class="kicker" style="margin-bottom:8px">门禁当场抓出的真红</div>
+        <p style="margin:0 0 10px; color:var(--ink2)">这三条不是噪音，是「不补就会静默上线」的缺口：</p>
+        <p style="margin:0 0 8px"><span class="sev p0">红 1</span> 迁移 1016 在判据面上、但真源台账没有登记行 ⇒ 它的字节没被任何东西钉住</p>
+        <p style="margin:0 0 8px"><span class="sev p0">红 2</span> 1016 文件名解析不出三位前缀 ⇒ 对「投递路径契约门」与「installer 强制 embed 门」<b>完全隐形</b></p>
+        <p style="margin:0"><span class="sev p0">红 3</span> <span class="mono">StartupFiles</span> 条目没有对应的 embed 文件 ⇒ 安装器腿缺失</p>
+        <p style="margin:12px 0 0; color:var(--muted); font-size:12.5px">另有一条<b>既有红与本轮无关</b>：<span class="mono">internal/sqlguard</span> 的锚点陈旧（<span class="mono">admin/free_pool_extra.go</span>，最后修改 2026-12-13）—— 本轮未触碰、未代改。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="9"/></svg>211 部署与真机验证（build 3497）</h2>
+    <div class="grid2">
+      <div class="card">
+        <div class="kicker" style="margin-bottom:8px">部署终态（211 真机读数）</div>
+        <dl class="kv">
+          <dt>公网 /healthz</dt><dd><span class="mono">2.6.21-0eb61557-20261221-3497</span>、<span class="mono">ready:true</span>、<span class="mono">build_seq=3497</span></dd>
+          <dt>nginx upstream</dt><dd>8783 → <b>8781</b>（<span class="mono">least_conn</span> ＋ <span class="mono">max_fails=2 fail_timeout=10s</span>）</dd>
+          <dt>槽位状态</dt><dd><span class="mono">active-slot=a</span>／8781 healthy；旧槽 b <span class="mono">Exited(0)</span> 保留 <span class="mono">--rollback b</span>；副节点 <span class="mono">-s</span> 仍 Exited</dd>
+          <dt>其他</dt><dd>goacos → 8781；登录冒烟连登 6 次无 429；网页面 OK</dd>
+          <dt>部署路径</dt><dd>标准脚本 <span class="mono">scripts/deploy-211.sh</span> ＋ 蓝绿切换、<b>未用逃生舱</b>；中途被并行车道并发锁挡下 ⇒ 不硬抢、等其结束后重跑</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <div class="kicker" style="margin-bottom:8px">迁移 1016 是否真落库（部署通道修好的判据）</div>
+        <table>
+          <thead><tr><th>时点</th><th>quota_pos</th><th>suspended_pos</th><th>判定</th></tr></thead>
+          <tbody>
+            <tr><td>build 3496 在役</td><td class="mono">0</td><td class="mono">1945</td><td><span class="sev p0">未落库</span></td></tr>
+            <tr><td>build 3497 切流后</td><td class="mono">1947</td><td class="mono">2043</td><td><span class="sev p2">已落库且优先级正确</span></td></tr>
+          </tbody>
+        </table>
+        <p style="margin:12px 0 0; color:var(--muted); font-size:12.5px">周期配额分支必须<b>早于</b> <span class="mono">availability_suspended</span> 出现，否则视图口径永远读不到它 —— build 3495 部署「成功」却完全没落库，正是 A9 的现场。</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="kicker" style="margin-bottom:10px">新增词表真机验证 · 受控可逆写 → 真实请求 → 恢复 → 吊销</div>
+      <table>
+        <thead><tr><th style="width:110px">环节</th><th style="width:250px">动作</th><th>读数</th></tr></thead>
+        <tbody>
+          <tr><td>受控写</td><td class="mono">credential 99561 → availability_state='rate_limited' ＋ 恢复时间 NOW()+10min；binding 6547867 → available=FALSE ＋ unavailable_reason='auto_credential_rate_limit'</td><td>视图：<span class="mono">is_routable=f</span>、<span class="mono">unavailable_reason=availability_rate_limited</span>、<span class="mono">binding_reason=auto_credential_rate_limit</span>、recover_future / not_manual / not_protected 全 t</td></tr>
+          <tr><td>真实请求</td><td class="mono">POST /v1/chat/completions（model=glimmer_1_5、max_tokens=5、非流式）</td><td><b class="ok">HTTP 200</b>、<span class="mono">content=pong</span>、<span class="mono">x-request-id=2120dd47eb59a4644160e0a303d98400</span></td></tr>
+          <tr><td>日志链 ①</td><td class="mono">半开兜底：从被冷却候选中取最早恢复的一个</td><td><b class="ok">unavailable_reason=availability_rate_limited</b>（首版词表覆盖不到的新词）、version=3497</td></tr>
+          <tr><td>日志链 ②</td><td class="mono">routing_resolve</td><td>candidates_count=1、top_provider_id=114618、top_credential_id=99561</td></tr>
+          <tr><td>日志链 ③</td><td class="mono">upstream_http_attempt</td><td>attempt=0 → 200（415ms）；reasoning 耗尽预算翻倍重试 attempt=1 → 200（4405ms）</td></tr>
+          <tr><td>日志链 ④</td><td class="mono">audit: request completed</td><td>success=true、latency_ms=5079；<b>无</b>「filtered out every candidate」／「all candidates unavailable」</td></tr>
+          <tr><td>DB 侧</td><td class="mono">request_logs_with_current_month ＋ provider_call_attempts</td><td>落库 1 行（credential 99561／provider 114618／success=t／prompt 153／completion 216）＋ 上游尝试两条均 200</td></tr>
+          <tr><td>恢复与清理</td><td>恢复基线 ＋ <span class="mono">DELETE /api/keys/442</span></td><td>凭据/绑定/视图三处回基线（ready、available=TRUE、is_routable=t）；临时 key <span class="mono">status=revoked enabled=f</span></td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:14px; padding:12px 14px; border-radius:10px; background:var(--bg2); border-left:3px solid var(--primary)">
+        <b>意外的强证据：词表修复在自然流量上就生效了。</b>
+        近 30 分钟生产 <span class="mono">半开兜底</span> 日志共 <b>25 条</b> —— <span class="mono">binding_unavailable</span> <b>23 条</b>（首版词表完全覆盖不到的绑定级原因）、<span class="mono">availability_rate_limited</span> 2 条（含本轮受控写那条）。覆盖模型面含 <span class="mono">openaigpt-4o</span>／<span class="mono">openai-gpt-oss-20b</span>／<span class="mono">qwenqwen3.6-flash</span>／<span class="mono">minimaxminimax-h3-max</span> 等 ⇒ <b>模型键面修复（并行车道）与词表修复合并后联合生效</b>，R9 担心的联合复核点本轮真机<b class="ok">正面通过</b>。
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>遗留风险（下一轮接班清单）</h2>
+    <div class="card">
+      <table>
+        <thead><tr><th style="width:64px">编号</th><th style="width:210px">遗留项</th><th>说明与建议</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">R1</td><td>半开命中面扩大 ⇒ 上游试探量上升</td><td>原因面 0→607、模型键面修好后可达 1108 行；<b>本轮实测：近 30 分钟生产自然流量 <span class="mono">半开兜底</span> 已 25 条</b>（<span class="mono">binding_unavailable</span> 23 条）⇒ 建议 24h 内盯日志量与 <span class="mono">half_open_failed</span> 计数，必要时白名单收窄</td></tr>
+          <tr><td class="mono">R2</td><td>半开候选价格无 plan 兜底</td><td>正常路径有 <span class="mono">pricing_plans</span> 回落，半开只取绑定级价 ⇒ 缺价时按「无价」结算</td></tr>
+          <tr><td class="mono">R3</td><td>周期配额半开分支仍不可达</td><td>视图原因词已修好，但写入路径不写绑定级 <span class="mono">unavailable_recover_at</span> ⇒ 需设计 + 真库验证后再动写入路径</td></tr>
+          <tr><td class="mono">R4</td><td>211 单活无 HA</td><td>恢复路径：<span class="mono">scripts/deploy-211.sh --start-secondary</span>（traffic-only，8784）</td></tr>
+          <tr><td class="mono">R5</td><td>半开候选 tier/weight/success_rate 写死</td><td>未取绑定级真值；当前每次只取 1 个候选，影响有限</td></tr>
+          <tr><td class="mono">R6</td><td>两条既有红（本轮未代改）</td><td>gofmt 豁免表漏认领（6 个文件）＋ sqlguard 锚点陈旧 ⇒ 与本轮无关、未触碰。<b>另有一条既有红本轮顺手修好</b>：<span class="mono">TestSection1975CandidateListMatchesGeneratorByteForByte</span>（pipefail 候选清单字节漂移，根因是 12-20 的脚本改动未重生成清单）⇒ 按门指示重跑生成器，diff 仅 1 行、只改一个长度字面量（4879→4883），语义零变化</td></tr>
+          <tr><td class="mono">R7</td><td>「四条投递面」仍是人工纪律</td><td>建议加一道自动门：从登记册 ＋ <span class="mono">files=()</span> ＋ <span class="mono">StartupFiles</span> 三方交叉推出「新增迁移必须四腿齐」</td></tr>
+          <tr><td class="mono">R8</td><td>手工提交绕过 pre-commit 检查</td><td>仓内无 pre-commit hook，契约检查靠人工/CI 主动跑 ⇒ 本轮第一次提交前未跑 <span class="mono">scripts/pre-commit-check.sh</span>（A9 成因之一）</td></tr>
+          <tr><td class="mono">R9</td><td>并行车道同轮改同片代码 <span class="sev p2">已消解</span></td><td>本轮合并后已完成<b>联合真机复核</b>：半开候选成功到达上游、上游两次 200、日志链完整 ⇒ 两条车道的互补修复在生产同时生效</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>本轮时间线</h2>
+    <ol class="timeline">
+      <li><strong>01:00 取号与审计取样</strong><p>拉取 main（并行车道 2 笔）→ 快进合并 → 四查 L445／第 314 轮全 0 → 211 真库只读取样得到 600/0 的核心事实。</p></li>
+      <li><strong>01:05–01:20 修复 A/B/C ＋ 钉测</strong><p>词表、字段面、模型名同源、modality 回落、视图优先级（migration 1016）＋ 9 条新钉测；负控实测通过。</p></li>
+      <li><strong>01:20 台账两阶段归档 L437</strong><p>声明笔 <span class="mono">303d21ef62</span> → 归档笔 <span class="mono">f7c35aba38</span>，搬运前后 sha256 逐字一致，主档 520,000 → 511,473 B。</p></li>
+      <li><strong>01:25 首次部署（build 3495）</strong><p>标准脚本 ＋ 蓝绿（槽 b→a）。部署「成功」，但核验发现 <b class="bad">migration 1016 根本没应用</b> —— 触发 A9。</p></li>
+      <li><strong>01:28–01:45 补齐四条投递面</strong><p>通道 files=() ＋ embeddata ＋ go:embed/embeddedSQLFiles ＋ StartupFiles ＋ 清单 ＋ 非前缀登记册；被三道门当场抓红后逐条补齐直至全绿。</p></li>
+      <li><strong>01:47 合并并行车道</strong><p>对方 01:31 推了模型键面 ＋ 健康门豁免（互补）⇒ 合并无冲突 ⇒ 复跑 provider/executors 全绿。</p></li>
+      <li><strong>01:50–02:10 build 3497 蓝绿部署</strong><p>第二次被并行车道并发锁挡下 ⇒ 不硬抢、等其结束后重跑；远端 npm 层耗时约 16 分钟（进程存活非死锁）；切流 8783→8781、公网身份 <span class="mono">0eb61557-20261221-3497</span>、1016 落库（1947&lt;2043）。</p></li><li><strong>02:12 新增词表真机验证</strong><p>受控可逆写（<span class="mono">availability_rate_limited</span> ＋ <span class="mono">auto_credential_rate_limit</span>）→ HTTP 200（content=pong）→ 日志链 6 环全通 → DB 落库 1 行 → 恢复基线 → 临时 key 442 吊销；自然流量侧另观测到 25 条 <span class="mono">半开兜底</span>。</p></li><li><strong>02:00–02:30 台账腾体积 ＋ L447 落笔</strong><p>取号避让（他车道已落 L445）⇒ 终取 L447／第 316 轮；两阶段归档 L444 ＋ L441（sha256 逐字一致，主档 517,422→495,220 B）；台账块 8 节落笔 ＋ 基线登记 ＋ 台账门绿（81.2s）。</p></li>
+    </ol>
+  </section>
+
+  <footer>
+    报告与台账块随本轮提交进入 <span class="mono">origin/main</span>；本页为同源摘要（图表化），原始读数见
+    <span class="mono">docs/audit/2026-12/2026-12-21-半开兜底批判式审计与修复报告.md</span> 与 AGENTS.md 的 L445 轮块。
+    生成时间 2026-12-21（+08）。
+  </footer>
+
+</div>
+</body>
+</html>
