@@ -884,7 +884,13 @@ if [[ -n "$VIA" ]]; then
   #     ⇒ ⇒ `-n` 让 tar **只打清单里列出的条目** ⇒ 清单 = 真产物（逐条可控）。
   #     ⇒ 清单里已含**每个文件与每个目录**（find -print 全列）⇒ 解包后目录完整。
   _tar_create+=( -cf - -n -T "$_dd_sync_list" )
-  "${_tar_create[@]}" | ssh "$VIA" "tar --no-xattrs --no-same-owner -C '$DD_REMOTE_ROOT' -xf - && \
+  # ★ tar 提取标志说明（2026-12-20）：
+  #   --no-xattrs: 不保留扩展属性（macOS 特有的元数据）
+  #   --no-same-owner: 不尝试保留原始 UID/GID（本地 Mac 是 501:staff，211 上不存在）
+  #   --no-same-permissions: 不尝试保留原始权限模式（避免 Cannot change mode 错误）
+  #   --overwrite: 覆盖已存在的文件（避免 Cannot open 错误）
+  #   --warning=no-timestamp: 忽略时间戳警告（Cannot utime 不应该是致命错误）
+  "${_tar_create[@]}" | ssh "$VIA" "tar --no-xattrs --no-same-owner --no-same-permissions --overwrite --warning=no-timestamp -C '$DD_REMOTE_ROOT' -xf - && \
         find '$DD_REMOTE_ROOT' -name '._*' -type f -delete && \
         find '$DD_REMOTE_ROOT' -name '.DS_Store' -type f -delete && \
         echo '[${DD_TARGET}] 同步后 ._* 残留: '\$(find '$DD_REMOTE_ROOT' -name '._*' -type f | wc -l)"
