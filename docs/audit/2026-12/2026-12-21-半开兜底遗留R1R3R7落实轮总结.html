@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>半开兜底遗留 R1／R3／R7 落实轮总结 · 2026-12-21</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(26px,4vw,36px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:78ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:30px;line-height:1.1;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  pre{background:#1c222e;color:#e8edf6;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.55}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .bar{height:10px;border-radius:6px;background:var(--line-soft);overflow:hidden;margin-top:4px}
+  .bar > span{display:block;height:100%;background:var(--primary)}
+  .bar > span.warn{background:var(--warn)}
+  footer{margin-top:44px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">LLM Gateway · 半开兜底 G4 · 遗留落实轮</div>
+  <h1>R1 半开可观测 · R3 凭据级恢复时间兜底 · R7 非纯前缀迁移自动门</h1>
+  <p class="lede">承接 L447／第 316 轮「半开兜底批判式审计」的三条遗留：把半开失败补成可观测指标、把凭据级恢复时间从「恒不可达」修到可达（211 真库实测 GREATEST 60 vs 旧谓词 17）、把 4 位号等非三位前缀迁移纳入两道投递面自动门。</p>
+  <div class="meta">
+    <span class="chip">日期 2026-12-21</span>
+    <span class="chip">台账 L449／第 318 轮</span>
+    <span class="chip">仓库 commit a7bdbac832</span>
+    <span class="chip">不改 schema ／ 无新增迁移</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">46</div><div class="t">211 两槽日志窗口内「半开兜底」条数<br>binding_unavailable 38 · availability_unreachable 8</div></div>
+  <div class="kpi"><div class="n">60 <span style="font-size:15px;color:var(--muted);font-weight:400">vs 17</span></div><div class="t">凭据级候选可达行<br>GREATEST 60 ／ 旧谓词 17（COALESCE 草案 42 ⇒ 已否决）</div></div>
+  <div class="kpi"><div class="n">49</div><div class="t">非三位前缀 startup 迁移进入新门<br>（4 位号 1000–1017、999a–e、1004A/B、983 族…）</div></div>
+  <div class="kpi"><div class="n">10 + 2</div><div class="t">R7 合成正负控 10 条 ＋ 真实负控 2 态<br>只落 canonical ⇒ 红；补 leg=both 仍红；清理即绿</div></div>
+</div>
+
+<section>
+  <h2><span class="tag">R1</span>半开兜底量 · <code>half_open_failed</code> 可观测性</h2>
+  <div class="two">
+    <div class="card">
+      <b>211 只读日志读数（build 3503 · 两槽 · 05:39–05:47）</b>
+      <table>
+        <tr><th>原因</th><th>条数</th><th>占比</th></tr>
+        <tr><td><code>binding_unavailable</code></td><td>38</td><td>82.6%<div class="bar"><span style="width:82.6%"></span></div></td></tr>
+        <tr><td><code>availability_unreachable</code></td><td>8</td><td>17.4%<div class="bar"><span style="width:17.4%"></span></div></td></tr>
+      </table>
+      <p class="note">槽 b（旧）= 43 条，槽 a（新）= 3 条；版本均为 2.6.21-4a1bcb48-20261221-3503。词表修复在自然流量持续命中。</p>
+    </div>
+    <div class="card">
+      <b>严格对齐（同容器 ＋ 同 client_model ＋ candidates_count=1 ＋ 3s）</b>
+      <table>
+        <tr><th>归因</th><th>条数</th><th>说明</th></tr>
+        <tr><td>命中同模型单候选 <code>routing_resolve</code> → audit</td><td>3</td><td class="bad">3 条均失败（上游 429 rate_limit）</td></tr>
+        <tr><td>无同模型单候选 <code>routing_resolve</code></td><td>43</td><td>不能按日志推断成功率</td></tr>
+      </table>
+      <p class="note">结论：<b>成功率的日志口径不可靠</b>，不报「38% 成功率」式数字。<code>half_open_failed</code> 原先只存在于 planner 返回值与单测，无日志无指标 ⇒ 生产计数为 0 是「无观测」。</p>
+    </div>
+  </div>
+  <div class="card">
+    <b>修复</b>：<code>domains/dispatch/failover.go</code> 在 <code>PlanAfterFailure</code> 返回 <code>half_open_failed</code> 时补
+    <code>dispatch_failover_total{kind="half_open_failed"}</code> ＋ 一条 slog 日志（request_id／model／credential_id／provider_id／error_kind／http_status／attempts）。
+    <br><b>白名单判断</b>：<span class="ok">暂不收窄</span>（只收可自愈形态、已排除 401／403／404；每次请求最多 1 个半开候选；成功率暂无可靠证据，等指标上线后再裁）。
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">R3</span>周期配额半开分支可达性 · 凭据级恢复时间兜底</h2>
+  <div class="card">
+    <b>根因</b>：凭据级原因（cooling／rate_limited／unreachable／quota_periodic_exhausted／recent_probe_unreachable）的恢复时间写在 <code>credentials</code>（<code>availability_recover_at</code>／<code>quota_recover_at</code>），而 <code>credential_model_bindings.unavailable_recover_at</code> 在这些写入路径恒为 NULL ⇒ 旧半开谓词只认 cmb 恢复时间 ⇒ 凭据级分支大面积不可达。
+  </div>
+  <div class="two">
+    <div class="card">
+      <b>211 真库只读对照（凭据级候选）</b>
+      <table>
+        <tr><th>判据</th><th>可达行</th><th>判定</th></tr>
+        <tr><td>旧谓词 <code>cmb.unavailable_recover_at &gt; now()</code></td><td>17</td><td>基线</td></tr>
+        <tr><td><code>COALESCE(c.availability_recover_at, c.quota_recover_at, cmb…)</code></td><td>42</td><td class="bad">丢 17 条旧可达行（非空但已过期短路）</td></tr>
+        <tr><td><code>GREATEST(c.availability_recover_at, c.quota_recover_at, cmb…)</code></td><td>60</td><td class="ok">采用：不丢行 ＋ 补齐 NULL 面</td></tr>
+      </table>
+      <p class="note">PostgreSQL <code>GREATEST</code> 忽略 NULL（全 NULL 返回 NULL），取最大有效恢复时间。zhima-max（id 35）16 条绑定：availability_recover_at 已过期、cmb 恢复时间在未来 ⇒ GREATEST 命中，COALESCE 会漏。</p>
+    </div>
+    <div class="card">
+      <b>改法（查询面兜底，不改写入路径、无迁移）</b>
+<pre>凭据级分支：
+  v.unavailable_reason IN (...)
+  AND GREATEST(c.availability_recover_at,
+               c.quota_recover_at,
+               cmb.unavailable_recover_at) IS NOT NULL
+  AND GREATEST(...) &gt; NOW()
+
+绑定级分支（逐字不变）：
+  v.unavailable_reason = 'binding_unavailable'
+  AND cmb.unavailable_reason IN (...14 词...)
+  AND cmb.unavailable_recover_at IS NOT NULL
+  AND cmb.unavailable_recover_at &gt; NOW()
+
+ORDER BY CASE WHEN 原因='binding_unavailable'
+              THEN cmb.unavailable_recover_at
+              ELSE GREATEST(...) END ASC,
+         v.credential_id, v.provider_model_id</pre>
+      <p class="note">不改 <code>availability_state='suspended'</code> 语义与写入路径：影响面远大于查询面兜底。</p>
+    </div>
+  </div>
+  <div class="card">
+    <b>测试</b>：<code>TestHalfOpenFallbackQuery_CredentialRecoverTimeFallsBackToCredentialHorizon</code> 钉 GREATEST 谓词与排序键，负控 1＝旧谓词回归、负控 2＝COALESCE 短路回退，均须判红。
+    <br><b>诚实边界</b>：<code>quota_periodic_exhausted</code> 原因词在生产中仍被 <code>availability_unreachable</code>（zhima-max）／<code>lifecycle_disabled</code>（zhima-1）抢先；本轮解锁的是凭据级候选面（60 vs 17）。
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">R7</span>非三位前缀迁移「投递面齐备」自动门</h2>
+  <div class="card">
+    <b>为什么要它</b>：既有两道全量门按 <code>^[0-9]{3}_</code> 过滤 ⇒ 4 位号（1000–1017）、<code>999a–e</code>、<code>1004A/B</code>、<code>983b…</code>、日期名等 49 个文件对它们<b>完全隐形</b>；登记册只核对存在性，不核对「声明腿是否真有投递点位」⇒ A9（1016 只落 canonical，部署静默跳过）在这一片区无门。
+  </div>
+  <div class="two">
+    <div class="card">
+      <b>门的判据（internal/sqlguard/migration_nonplain_delivery_gate_test.go）</b>
+      <table>
+        <tr><th>声明 leg</th><th>要求</th></tr>
+        <tr><td><code>both</code></td><td>六点位全在：通道 files=() ／ embeddata 逐字节副本 ／ go:embed ／ embeddedSQLFiles map ／ StartupFiles ／ installed_startup_migrations.tsv</td></tr>
+        <tr><td><code>installer</code></td><td>五个安装器点位全在，且不在通道</td></tr>
+        <tr><td><code>channel</code></td><td>在通道，且无安装器点位</td></tr>
+        <tr><td><code>none</code></td><td>六点位全不在（声明与现实一致）</td></tr>
+      </table>
+      <p class="note">另含：完备性恒等式（三位前缀集合 ＋ 非纯前缀集合 == 目录总数）、登记册双向核对、通道条目正则允许大写（<code>1004A</code>），并同步补既有 <code>revisionSequenceEntryRe</code> 字符类。</p>
+    </div>
+    <div class="card">
+      <b>负控实测</b>
+      <table>
+        <tr><th>场景</th><th>结果</th></tr>
+        <tr><td>临时 <code>1018</code> 只落 canonical（未登记）</td><td class="bad">红：不在登记册</td></tr>
+        <tr><td>补登记 <code>leg=both</code>（仍只落 canonical）</td><td class="bad">红：缺 6 个点位</td></tr>
+        <tr><td>清理临时文件与登记行</td><td class="ok">绿</td></tr>
+        <tr><td>合成正负控 <code>TestNonPlainDeliveryGapPredicate</code></td><td class="ok">10/10 通过</td></tr>
+      </table>
+      <p class="note">实测当前 49 条非纯前缀迁移：both 28 条六点位齐、channel 7 条只进通道、none 5 条不投递、日期名 1 条 none ⇒ 门落即绿。</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">门禁</span>测试与提交</h2>
+  <div class="card">
+    <table>
+      <tr><th>检查</th><th>结果</th></tr>
+      <tr><td><code>go build -mod=vendor -tags "storage_s3,storage_oss" ./...</code></td><td class="ok">rc=0</td></tr>
+      <tr><td><code>go test ./provider/</code></td><td class="ok">ok（2.4s）</td></tr>
+      <tr><td><code>go test ./domains/dispatch/</code></td><td class="ok">ok（29.4s）</td></tr>
+      <tr><td><code>go test ./internal/sqlguard/ -run 'TestNonPlain|TestStartupMigrationsStayInEvery|TestRevisionSequence|TestMigrationRegistry'</code></td><td class="ok">全绿</td></tr>
+      <tr><td>sqlguard 全包既有红</td><td class="bad">2 条既有红（ApiLayerEndpointShapeParity／OperatorFacingEnvFileClaimsAreReal），基线豁免表已认领，与本轮无关</td></tr>
+      <tr><td><code>scripts/pre-commit-check.sh</code></td><td class="bad">PASS=5 FAIL=1：仅 <code>go vet ./...</code> 因并行车道一处旧签名（SessionCacheV2）报红，与本轮改动无关；改动包 vet 0 输出</td></tr>
+      <tr><td>gofmt</td><td class="ok">改动文件无输出</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">部署</span>211 蓝绿部署与真机验收</h2>
+  <div class="two">
+    <div class="card">
+      <b>两次并发锁：未硬抢</b>
+      <table>
+        <tr><th>尝试</th><th>结果</th></tr>
+        <tr><td>21:44 UTC 标准脚本调用</td><td class="bad">被远端部署锁拒绝（持锁方 commit <code>a959a16cfa</code>、外机 <code>niuerdeMacBook-Pro.local</code>）⇒ 未硬抢</td></tr>
+        <tr><td>21:54 UTC 重试</td><td class="bad">test-gate 8 包全绿后被本地锁拒绝：同机另一检出（<code>llm-gateway-minimax</code>）正在部署<b>同一 commit <code>8bbc9e3992</code></b>（<code>DD_BUILD_SEQ=3504</code>）</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <b>部署终态（实测）</b>
+      <table>
+        <tr><th>项</th><th>读数</th></tr>
+        <tr><td><code>/healthz</code></td><td class="ok">2.6.21-8bbc9e39-20261221-3504 · git_sha=8bbc9e39 · build_seq=3504 · ready=true</td></tr>
+        <tr><td>nginx upstream</td><td>127.0.0.1:8783（least_conn）⇒ 活跃槽 <b>b</b>@8783</td></tr>
+        <tr><td>容器</td><td>b Up healthy；旧槽 a Exited(0) 保留回滚；副节点 -s 仍 Exited</td></tr>
+        <tr><td>部署锁</td><td class="ok">本地与远端锁均已清理</td></tr>
+        <tr><td>新容器日志</td><td>2452 条日志全带 3504 版本；<code>半开兜底</code> 27 条（binding_unavailable 23／availability_unreachable 4）；error 级仅业务层 executor failed 7 ＋ provider profile collection failed 1</td></tr>
+      </table>
+      <p class="note">部署包含 R3 GREATEST 谓词（<code>a7bdbac832</code> 为 <code>8bbc9e3992</code> 祖先）、R1 指标与日志、R7 门与正则修复；无生产数据写／凭据轮换／schema 变更／新增迁移。</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">遗留</span>未做与下一轮</h2>
+  <div class="card">
+    <table>
+      <tr><th>项</th><th>状态与说明</th></tr>
+      <tr><td>R1 观察</td><td><code>dispatch_failover_total{kind="half_open_failed"}</code> 与日志需部署后新 build 才存在；下一轮读 24h 指标／日志再定是否收窄词表</td></tr>
+      <tr><td>R2 ／ R5</td><td>半开候选价格 plan 档位兜底、<code>Tier/Weight/SuccessRate</code> 真值取数未动</td></tr>
+      <tr><td>R3 剩余面</td><td><code>quota_periodic_exhausted</code> 仍被 <code>availability_unreachable</code>／<code>lifecycle_disabled</code> 抢先；改视图优先级或写入路径涉及挂起语义，不盲改</td></tr>
+      <tr><td>R4</td><td>211 双活属运维形态变更，需 owner 拍板；<code>--start-secondary</code> 未执行</td></tr>
+      <tr><td>R7 边界</td><td>本门只管 canonical 目录与登记册；embeddata 目录里任意名文件由既有 bash 门负责</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>
+  生成于 2026-12-21 · 依据 211 真库／容器日志只读读数与本地门禁实测 · 配套报告：docs/audit/2026-12/2026-12-21-半开兜底遗留R1R3R7落实轮报告.md
+</footer>
+</div>
+</body>
+</html>
