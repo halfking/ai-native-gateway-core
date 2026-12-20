@@ -206,7 +206,25 @@ func setupAuthAndMediaHandlers(dbConn *db.DB, cfg *config.Config, providerClient
 		chatHandler.SetStaticDataPlaneKey(cfg.SecretKey)
 		slog.Warn("API key authentication: DB verifier unavailable — static secret-key-only auth enforced for all data-plane requests (sk-* keys rejected)")
 	} else {
-		exposed := storageRt.liteMode() // lite 模式即常态开放；full 降级态为临时暴露（full 热区装配 P3 的 runtime 非 nil 但非 lite）
+		// ★ 2026-12-21（L445 轮 · 存储模式审计）：本判据改为**按能力**取，
+		// 而不再直接问「是不是 lite 模式」。
+		//
+		// ★ 语义等价性论证（必须逐条核过，否则就是行为漂移）★
+		//   · lite 模式：SharedState=false（无 Redis 共享状态、无 PG 账本）
+		//     ⇒ 走「常态开放、需显式 opt-in」分支 ★ **与原 liteMode() 分支同** ★
+		//   · full 模式（含 hotZoneOnly 热区装配）：SharedState=true
+		//     ⇒ 走「临时暴露、warn-and-continue」分支 ★ **与原 liteMode()==false 分支同** ★
+		//   · nil runtime（历史 full 装配）：capability() 返回 full 的能力
+		//     ⇒ 同一分支 ★ **与原 liteMode()==false 分支同** ★
+		//
+		// ⇒ ★ 三条路径的行为**逐字不变**，但判据从「模式名」变成「能力」★
+		// ⇒ ★ 将来新增第三种后端时，本处**不必再改**（只要它报对能力）★
+		//
+		// ★ 为什么用 SharedState 而不是别的能力位 ★
+		//   「本实例能否查数据库里的凭据/账本」＝ 能否做**有状态**的鉴权与计费 ★
+		//   ⇒ 正是 SharedState 那一维的语义 ★
+		cap := storageRt.capability()
+		exposed := !cap.SharedState // 无共享状态 ⇒ 鉴权/账本不可用 ⇒ 数据面常态开放
 		if exposed && os.Getenv("LLM_GATEWAY_LITE_ALLOW_UNAUTHENTICATED") != "1" {
 			// R28-S-3 (2026-09-30 round 31): lite is a deliberate deployment
 			// mode, not a transient degradation — shipping its data plane with

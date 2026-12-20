@@ -640,6 +640,47 @@ func (r *storageRuntime) liteMode() bool {
 	return r != nil && !r.hotZoneOnly
 }
 
+// capability 返回当前装配的能力矩阵。
+//
+// ★ 2026-12-21（L445 轮 · 存储模式审计）★
+//
+// ★ 为什么要有这个方法 ★
+//
+// `storage/backend.Capability` 是 ADR-2026-12-06 定的**策略层契约**
+// （「让上层按【能力】降级，而不是按【模式名】分支」）——
+// 但审计实测：★ 它**零生产消费者**（全仓只有自己的单测引用）★
+// ⇒ ★ ADR 承诺的「按能力降级」**只写在文档里、没有落到代码** ★
+// ⇒ ★ 上层 7+ 处仍在按 `liteMode()`／`NormalizeMode()=='full'` 分支 ★
+// ⇒ ★ 新增一种后端要改几十处（正是 ADR 要消灭的那个成本）★
+//
+// ★ 本方法做的是**第一步**：让「能力」变成**可取用的真值** ★
+//
+// ★ 为什么不是「把 7 处全改成按能力分支」★
+//
+// 那 7 处的语义**不是同一维度的能力**：跳过 PG 初始化、Redis env 收口、
+// Redis 装配门、lite telemetry sink、lite auth 门 —— ★ 它们都是
+// 「**lite 专属装配**」的判据，而不是「**能力**」的判据 ★
+// ⇒ ★ 一律改成 Capability 会得到「SharedState=false ⇒ 跳过 Redis 装配」
+// 这类**语义漂移**（full 热区模式下 SharedState 仍是 true、Redis 仍要装）★
+//
+// ⇒ ★ 所以本方法按 ADR 的原意分层 ★
+//
+//	· **能力**（Capability）＝「这个后端有没有某项能力」★
+//	  → 用于**新增**判定面（上层新增功能时先问能力，而不是问模式名）★
+//	· **装配形态**（liteMode）＝「本次启动走的是哪条装配路径」★
+//	  → 保留既有 7 处（它们判的是装配路径，不是能力）★
+//
+// ★ 并在 `CapabilityOf` 旁补一条门：★ 能力矩阵不得回退成死代码 ★
+// ★ （见 storage/backend/capability_consumer_gate_test.go）★
+func (r *storageRuntime) capability() backend.Capability {
+	if r == nil {
+		// nil runtime ＝ 历史 full 装配（main 侧注释：nil = legacy full assembly）
+		// ⇒ 能力面与 full 一致（PG + Redis + 计费）。
+		return backend.CapabilityOf(backend.ModeFull)
+	}
+	return backend.CapabilityOf(backend.Mode(r.mode))
+}
+
 // liteRedisEnvKeys 是 lite 模式按策略收口（unset）的 Redis 相关环境变量：
 // 前三项对齐主配置 config.go 的 LLM_GATEWAY_REDIS_* 装配源，后三项覆盖
 // domains 侧直读 os.Getenv 的 mode-blind 消费者（credential fp slot /
