@@ -1199,6 +1199,7 @@ docs/audit/2026-12/2026-12-19-三级扣减Phase2灰度启用-执行与真机验�
 docs/audit/2026-12/2026-12-19-三级扣减Phase3扩围方案-设计稿.md	3230f3354893935d59107dfac91c80e9a593130d	2026-12-19	13	13	
 docs/audit/2026-12/2026-12-19-三级扣减Phase3补齐组织用户维度验证.md	5433424ee95899409ee01babe81615e6881d59bc	2026-12-19	3	3	
 docs/audit/2026-12/2026-12-19-多级额度管控体系验证报告.md	0ebcd72eb3643a2ffb05c8ddea1f0099f483144d	2026-12-21	1	0	多级额度管控体系验证轮落地登记（★ 2026-12-20 12h 对齐轮随交付物一并入库 ★）
+docs/audit/2026-12/2026-12-20-rate-limit-fix-completion-audit.md	e1522daf420a480f8ae7d22b0ab9de636108b48e	2026-12-21	4	0	
 docs/audit/2026-12/2026-12-20-前端UI代码审查验证补充.md	0ebcd72eb3643a2ffb05c8ddea1f0099f483144d	2026-12-21	6	0	多级额度管控体系验证轮落地登记（★ 2026-12-20 12h 对齐轮随交付物一并入库 ★）
 docs/audit/2026-12/patches/README-L432-落地方案.md	4c68e21b5b42a19cefec77522b8c6141145aa8cd	2026-12-15	1	0	
 docs/audit/245-154-chase-blockers-2026-11-28.md	20ab493a5f71e8d76ee1772ae471ed1a75280d3a	2026-11-30	1	0	
