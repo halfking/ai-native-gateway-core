@@ -161,7 +161,7 @@
     <tr><td>R4</td><td><span class="tag t-p2">P2</span></td><td>CodeUp 流水线状态未验证（无 OpenAPI 凭据）</td></tr>
     <tr><td>R5</td><td><span class="tag t-p2">P2</span></td><td>副节点 <code>-s</code> 仍 Exited，双节点一致性未复测</td></tr>
     <tr><td>R6</td><td><span class="tag t-p2">P2</span></td><td>并行车道共享 211 部署锁，两轮部署必须串行</td></tr>
-    <tr><td>R7</td><td><span class="tag t-p3">P3</span></td><td>父表口径的其它消费方在 promote 未跑时可能读到不完整数据（本轮脚本已用两表合并兜住）</td></tr>
+    <tr><td>R7</td><td><span class="tag t-p3">P3</span></td><td>promote 调度实测在役（05:31:52 那轮 <code>credit_ledger_hot migrated=0</code>，因 02:46 的行未过保留期）⇒ 保留期内父表不完整属设计使然；但只看父表的其它消费方仍可能读到不完整数据（本轮脚本已用两表合并兜住）</td></tr>
   </table>
 </div>
 
