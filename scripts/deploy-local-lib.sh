@@ -1002,6 +1002,9 @@ dl_write_env() {
     dl_emit_env_line QUALITY_COLLECTOR_ENABLED "${QUALITY_COLLECTOR_ENABLED:-}"
     dl_emit_env_line QUOTA_AWARE_ROUTING_ENABLED "${QUOTA_AWARE_ROUTING_ENABLED:-}"
     dl_emit_env_line SANITIZE_SYSTEM_PROMPT_ENABLED "${SANITIZE_SYSTEM_PROMPT_ENABLED:-}"
+    # 2026-12-20：补登 OTel GenAI 语义约定指标开关（internal/observability/genai_metrics.go
+    # 读取，默认关闭）。白名单缺失 ⇒ 容器形态下静默失效。
+    dl_emit_env_line LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED "${LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED:-}"
   } > "$file"
   chmod 0600 "$file"
 }
