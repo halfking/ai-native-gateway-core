@@ -27,6 +27,10 @@ CREATE VIEW public.v_routable_credential_models AS
             WHEN (c.availability_state = 'rate_limited'::text) THEN 'availability_rate_limited'::text
             WHEN (c.availability_state = 'auth_failed'::text) THEN 'availability_auth_failed'::text
             WHEN (c.availability_state = 'unreachable'::text) THEN 'availability_unreachable'::text
+            -- ★ 2026-12-21（migration 1016，G4 F1 根因）：周期配额耗尽必须先于
+            -- 'suspended' 判定 ⇒ 否则对外报 'availability_suspended'，
+            -- 把「可恢复的周期配额」伪装成「人工挂起」，半开兜底词表命中不到。
+            WHEN (c.quota_state = 'periodic_exhausted'::text) THEN 'quota_periodic_exhausted'::text
             WHEN (c.availability_state = 'suspended'::text) THEN 'availability_suspended'::text
             WHEN (c.quota_state = ANY (ARRAY['permanently_exhausted'::text, 'balance_exhausted'::text, 'periodic_exhausted'::text])) THEN ('quota_'::text || c.quota_state)
             WHEN ((c.health_status = 'unreachable'::text) AND (c.health_checked_at > (now() - '01:00:00'::interval))) THEN 'recent_probe_unreachable'::text
@@ -48,5 +52,5 @@ CREATE VIEW public.v_routable_credential_models AS
 -- Name: VIEW v_routable_credential_models; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.v_routable_credential_models IS 'Routable credential-model bindings with quota/availability state gates. Sync with sql/objects/views/v_routable_credential_models.sql. Updated by migration 460 (2026-07-27) to add periodic_exhausted to quota_state check.';
+COMMENT ON VIEW public.v_routable_credential_models IS 'Routable credential-model bindings with quota/availability state gates. Sync with sql/objects/views/v_routable_credential_models.sql. Updated by migration 460 (2026-07-27) to add periodic_exhausted to quota_state check. Updated by migration 1016 (2026-12-21) to report quota_periodic_exhausted before availability_suspended.';
 

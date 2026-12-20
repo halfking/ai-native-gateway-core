@@ -2828,16 +2828,62 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 	return out, nil
 }
 
+// halfOpenCredentialTransientReasons 是「凭据级」瞬时原因词表。
+//
+// ★ 2026-12-21 审计轮（词表对齐）★
+// ★ 首版词表只有 cooling／quota_periodic_exhausted／recent_probe_unreachable 三类，
+// ★ 而 211 真库的不可用主体是「凭据级限流」与「绑定级探测失败」
+// ★ ⇒ 2026-12-21 实测：满足「有恢复时间」的 600 条不可用 binding 里，
+// ★   **命中首版词表的 0 条**（主力是 availability_rate_limited 315、
+// ★   binding_unavailable 134、availability_unreachable 15）
+// ★ ⇒ ⇒ 半开兜底在生产上近乎死代码（本表按生产真实分类补齐）。
+// ★ 仍然**排除**永久性形态：provider_disabled／credential_manual_disabled／
+// ★ availability_auth_failed／availability_suspended（永久配额耗尽）等。
+var halfOpenCredentialTransientReasons = []string{
+	"availability_cooling",      // 凭据级冷却（首版）
+	"availability_rate_limited", // 凭据级限流（211 真库主力：1269 条不可用 binding）
+	"availability_unreachable",  // 凭据级不可达（网络瞬时）
+	"quota_periodic_exhausted",  // 周期配额（视图原因优先级修复后可命中）
+	"recent_probe_unreachable",  // 探测失败但可能恢复
+}
+
+// halfOpenBindingTransientReasons 是「绑定级」瞬时原因白名单。
+//
+// ★ 为什么单列一张表 ★：绑定级失败由**模型级**写入路径落 cmb.unavailable_reason
+// （probe_timeout／probe_http_429／auto_credential_rate_limit …），
+// 视图层把它们合流成 binding_unavailable ⇒ 凭据级词表永远命中不到它们。
+// ★ 白名单只收「可自愈」形态 ★：5xx／超时／连接错误／限流 ⇒ 冷却到期后可用；
+// ★ **401／403／404（鉴权、权限、模型不存在）不入表** ⇒ 不拿它们做半开试验。
+var halfOpenBindingTransientReasons = []string{
+	"probe_http_502",
+	"probe_http_503",
+	"probe_http_504",
+	"probe_http_429",
+	"probe_timeout",
+	"probe_connection_error",
+	"auto_credential_rate_limit",
+	"auto_credential_transient",
+	"auto_credential_timeout",
+	"auto_credential_network",
+	"auto_credential_upstream_down",
+	"auto_credential_upstream_overloaded",
+	"auto_credential_stream_timeout",
+	"auto_credential_concurrent",
+}
+
 // loadHalfOpenFallback queries for a single half-open fallback candidate when
 // all normally-routable candidates are unavailable. It looks for credentials
-// that are blocked by transient reasons (cooling, periodic quota exhaustion)
-// and returns the one with the earliest recovery time.
+// that are blocked by transient reasons (cooling, rate limit, unreachable,
+// periodic quota exhaustion, binding-level probe failures) and returns the one
+// with the earliest recovery time.
 //
 // This implements G4 半开兜底 from the 2026-12-20 upstream stability audit:
 // when no_candidate would otherwise return zero upstream attempts, give the
 // "soonest-to-recover" candidate one half-open attempt to allow self-healing.
 //
-// (2026-12-20 G4 实施)
+// (2026-12-20 G4 实施；2026-12-21 审计轮：词表对齐生产失败分类 ＋ 候选字段补全 ＋
+//
+//	上游模型名与正常路径同源)
 func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID, modality string) (*Candidate, error) {
 	if c.dbPool == nil {
 		return nil, nil
@@ -2845,27 +2891,92 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 
 	tenantID = normalizeCandidateTenant(tenantID)
 
-	// 只取被瞬时原因排除的候选：cooling（冷却中）、quota_periodic_exhausted（配额周期性耗尽）
-	// 排除永久性问题：provider_disabled（人工禁用）、availability_auth_failed（认证失败）、
-	// availability_suspended（永久配额耗尽）等
-	transientReasons := []string{
-		"availability_cooling",
-		"quota_periodic_exhausted",
-		"recent_probe_unreachable", // 探测失败但可能恢复
+	query, args := buildHalfOpenFallbackQuery(clientModel, tenantID, modality)
+
+	var cand Candidate
+	var blockReason string
+	var upstreamModel string
+	var offerRawModel string
+	var streamMode string
+	err := c.dbPool.QueryRow(ctx, query, args...).Scan(
+		&cand.CredentialID,
+		&cand.ProviderID,
+		&cand.BaseURL,
+		&cand.Protocol,
+		&cand.CatalogCode,
+		&upstreamModel,
+		&offerRawModel,
+		&blockReason,
+		&cand.CanonicalID,
+		&cand.StandardizedName,
+		&cand.PriceInPer1M,
+		&cand.PriceOutPer1M,
+		&cand.CacheReadPricePer1M,
+		&cand.CacheWritePricePer1M,
+		&cand.Currency,
+		&cand.BillingMode,
+		&streamMode,
+		&cand.P95LatencyMs,
+		&cand.ActiveSessions,
+		&cand.ConsecutiveFailures,
+		&cand.ContextWindow,
+		&cand.ConcurrencyLimit,
+		&cand.RPMLimit,
+		&cand.ConcurrencyMode,
+		&cand.TPMLimit,
+		&cand.MaxQueueDepth,
+		&cand.MaxQueueWaitMS,
+	)
+	if err == pgx.ErrNoRows {
+		return nil, nil // 没有可用的半开候选
+	}
+	if err != nil {
+		return nil, fmt.Errorf("half-open fallback query failed: %w", err)
 	}
 
-	// 构造占位符 $1, $2, ...
-	placeholders := make([]string, len(transientReasons))
+	cand.RawModel = upstreamModel
+	cand.OfferRawModel = offerRawModel
+	cand.StreamMode = StreamMode(streamMode)
+	cand.BlockReason = &blockReason
+	cand.Tier = 2 // 半开候选降级到 tier 2
+	cand.Weight = 100
+	cand.SuccessRate = 0.5 // 保守估计
+	return &cand, nil
+}
+
+// buildHalfOpenFallbackQuery 构造半开兜底的候选查询与参数。
+//
+// ★ 为什么要单独抽出来 ★：这条 SQL 承载了「哪些失败形态值得做半开试验」
+// （词表）与「半开候选带哪些字段」（F2）两条生产语义，
+// 而它们此前藏在函数体里 ⇒ **没有任何测试能钉住** ⇒ 首版词表与生产失败分类
+// 脱节整整两天、没有任何门发现（本轮审计根因之一）。
+// 抽成纯函数后，词表与字段面都能被单测钉住（见 candidate_half_open_query_test.go）。
+//
+// (2026-12-21 审计轮)
+func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string, []interface{}) {
+	// 构造占位符 $1, $2, ...：先凭据级词表、再绑定级白名单、最后 modality。
 	args := []interface{}{clientModel, tenantID}
-	for i := range transientReasons {
-		placeholders[i] = fmt.Sprintf("$%d", i+3)
-		args = append(args, transientReasons[i])
+	credPlaceholders := make([]string, len(halfOpenCredentialTransientReasons))
+	for i := range halfOpenCredentialTransientReasons {
+		credPlaceholders[i] = fmt.Sprintf("$%d", len(args)+1)
+		args = append(args, halfOpenCredentialTransientReasons[i])
+	}
+	bindPlaceholders := make([]string, len(halfOpenBindingTransientReasons))
+	for i := range halfOpenBindingTransientReasons {
+		bindPlaceholders[i] = fmt.Sprintf("$%d", len(args)+1)
+		args = append(args, halfOpenBindingTransientReasons[i])
 	}
 
 	modalityFilter := ""
 	if modality != "" {
 		args = append(args, modality)
-		modalityFilter = fmt.Sprintf("AND mc.modality = $%d", len(args))
+		// ★ 2026-12-21 审计轮：canonical 链缺失（models_canonical 关联为 NULL）的
+		// 绑定在首版实现里被 `mc.modality = $N` 直接滤掉 ⇒ 半开池里少一整类。
+		// ★ 回落口径用 provider_models.modality（词表是 text／audio 的粗粒度）
+		// ⇒ 只在 canonical 缺失时启用，不改变已有匹配面。
+		modalityFilter = fmt.Sprintf(
+			"AND (mc.modality = $%d OR (mc.id IS NULL AND pm.modality = $%d))",
+			len(args), len(args))
 	}
 
 	// 简化查询：从 v_routable_credential_models 取被瞬时原因排除的候选，
@@ -2877,17 +2988,50 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 			p.base_url,
 			p.protocol,
 			COALESCE(p.catalog_code, '') AS catalog_code,
-			v.raw_model_name,
-			v.unavailable_reason
+			-- ★ 2026-12-21 审计轮：上游模型名必须与正常路径同源。
+			-- 正常路径用 COALESCE(mo.outbound_model_name, mo.raw_model_name)，
+			-- 首版直接用 raw_model_name ⇒ 对「配了 outbound 别名」的绑定会发错模型
+			-- （211 真库实测：12 个 provider_model 有别名、其中 15 条绑定当前不可用）。
+			COALESCE(pm.outbound_model_name, v.raw_model_name) AS upstream_model_name,
+			v.raw_model_name AS offer_raw_model,
+			v.unavailable_reason,
+			-- ★ F2 字段补全（2026-12-21 审计轮）：首版只取 7 列 ⇒ 价格／计费模式／
+			-- 并发上限／流式模式全空 ⇒ 半开请求的计费与并发控制会退化。
+			-- 这里与正常候选同源（model_offers 视图＝cmb ⋈ pm 的投影）。
+			v.canonical_id,
+			COALESCE(pm.standardized_name, '') AS standardized_name,
+			cmb.unit_price_in_per_1m::float8,
+			cmb.unit_price_out_per_1m::float8,
+			cmb.cache_read_price_per_1m::float8,
+			cmb.cache_write_price_per_1m::float8,
+			COALESCE(cmb.currency, 'USD') AS currency,
+			COALESCE(cmb.billing_mode, 'per_token') AS billing_mode,
+			COALESCE(cmb.stream_mode, 'both') AS stream_mode,
+			COALESCE(cmb.p95_latency_ms, 0)::int AS p95_latency_ms,
+			COALESCE(cmb.active_sessions, 0)::int AS active_sessions,
+			COALESCE(cmb.consecutive_failures, 0)::int AS consecutive_failures,
+			cmb.context_window_override,
+			c.concurrency_limit,
+			c.rpm_limit,
+			COALESCE(c.concurrency_mode, 'concurrency') AS concurrency_mode,
+			c.tpm_limit,
+			c.max_queue_depth,
+			c.max_queue_wait_ms
 		FROM v_routable_credential_models v
 		JOIN providers p ON p.id = v.provider_id
-		LEFT JOIN models_canonical mc ON mc.id = v.canonical_id
+		JOIN credentials c ON c.id = v.credential_id
 		JOIN credential_model_bindings cmb ON cmb.credential_id = v.credential_id
 			AND cmb.provider_model_id = v.provider_model_id
+		JOIN provider_models pm ON pm.id = cmb.provider_model_id
+		LEFT JOIN models_canonical mc ON mc.id = pm.canonical_id
 		WHERE v.raw_model_name = $1
 		  AND v.tenant_id = $2
 		  AND v.is_routable = FALSE
-		  AND v.unavailable_reason IN (%s)
+		  AND (
+		        v.unavailable_reason IN (%s)
+		     OR (v.unavailable_reason = 'binding_unavailable'
+		         AND cmb.unavailable_reason IN (%s))
+		  )
 		  %s
 		  -- 2026-12-20 审计补齐：视图的 CASE 先看 credentials.availability_state，
 		  -- 后看 cmb.unavailable_reason='manual' ⇒ 冷却中的凭据上被管理员手动停用的
@@ -2898,31 +3042,9 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 		  AND cmb.unavailable_recover_at > NOW()
 		ORDER BY cmb.unavailable_recover_at ASC
 		LIMIT 1
-	`, strings.Join(placeholders, ","), modalityFilter)
+	`, strings.Join(credPlaceholders, ","), strings.Join(bindPlaceholders, ","), modalityFilter)
 
-	var cand Candidate
-	var blockReason string
-	err := c.dbPool.QueryRow(ctx, query, args...).Scan(
-		&cand.CredentialID,
-		&cand.ProviderID,
-		&cand.BaseURL,
-		&cand.Protocol,
-		&cand.CatalogCode,
-		&cand.RawModel,
-		&blockReason,
-	)
-	if err == pgx.ErrNoRows {
-		return nil, nil // 没有可用的半开候选
-	}
-	if err != nil {
-		return nil, fmt.Errorf("half-open fallback query failed: %w", err)
-	}
-
-	cand.BlockReason = &blockReason
-	cand.Tier = 2 // 半开候选降级到 tier 2
-	cand.Weight = 100
-	cand.SuccessRate = 0.5 // 保守估计
-	return &cand, nil
+	return query, args
 }
 
 // defaultManualWeight is the value the SQL layer fills via COALESCE(mo.weight,

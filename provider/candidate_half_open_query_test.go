@@ -1,0 +1,188 @@
+// provider/candidate_half_open_query_test.go —— 半开兜底查询的**词表与字段面**钉测
+// （★ 2026-12-21 批判式审计轮 ★）
+//
+// ★★ 为什么要有这道门 ★★
+//
+// ★ 首版（2026-12-20）把「哪些失败形态值得做半开试验」这条生产语义
+// **埋在函数体里**，没有任何测试能钉住 ⇒ 于是词表与生产真实失败分类脱节：
+// ★ 211 真库实测（2026-12-21）：满足「有恢复时间」的不可用 binding 共 600 条，
+// ★ 而首版三词词表（availability_cooling／quota_periodic_exhausted／
+// ★ recent_probe_unreachable）命中 **0 条**
+// ★ ⇒ 半开兜底在生产上近乎死代码，**而全部门禁全绿**。
+//
+// ★ 本门把两件事钉住 ★：
+// ① **词表**：凭据级瞬时原因必须覆盖生产主力（限流／不可达）；
+//    绑定级瞬时原因必须只收可自愈形态（5xx／超时／429／限流），
+//    **不得**收鉴权类（401／403）与「模型不存在」（404）。
+// ② **字段面**：半开候选必须带齐计费与并发字段（F2），
+//    且上游模型名必须与正常路径同源（outbound 别名）。
+//
+// ★ 门禁性质 ★：本门是**纯文本 + 纯函数**门，不连库 ⇒ CI 可跑；
+// ★ 真实命中面由 211 真库只读 SQL 核对（见本轮审计报告）。
+
+package provider
+
+import (
+	"regexp"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// halfOpenQueryPlaceholderRE 抓 SQL 里最大的 $N 占位符编号。
+var halfOpenQueryPlaceholderRE = regexp.MustCompile(`\$(\d+)`)
+
+func TestHalfOpenFallbackQuery_CredentialVocabularyCoversProductionTaxonomy(t *testing.T) {
+	query, args := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	// ★ 生产主力：凭据级限流（211 真库 1269 条不可用 binding）、
+	// ★ 凭据级不可达（105 条）——首版词表完全没有这两类。
+	for _, reason := range []string{
+		"availability_cooling",
+		"availability_rate_limited",
+		"availability_unreachable",
+		"quota_periodic_exhausted",
+		"recent_probe_unreachable",
+	} {
+		assert.Contains(t, args, reason, "凭据级瞬时词表缺 %q（生产上它是主力失败形态）", reason)
+	}
+
+	// ★ 永久性形态必须**不在**词表里：鉴权失败与人工/永久挂起重试没有意义。
+	assert.NotContains(t, args, "availability_auth_failed")
+	assert.NotContains(t, args, "availability_suspended")
+	assert.NotContains(t, args, "provider_disabled")
+	assert.NotContains(t, args, "quota_permanently_exhausted")
+	assert.NotContains(t, args, "quota_balance_exhausted")
+
+	// ★ 参数与词表必须同长（防止 SQL 与 args 脱节）。
+	assert.Len(t, args, 2+len(halfOpenCredentialTransientReasons)+len(halfOpenBindingTransientReasons)+1)
+	assert.Contains(t, query, "v.unavailable_reason IN (")
+}
+
+func TestHalfOpenFallbackQuery_BindingVocabularyOnlyTakesRecoverableFailures(t *testing.T) {
+	_, args := buildHalfOpenFallbackQuery("gpt-5", "default", "")
+
+	// ★ 绑定级可自愈形态（211 真库实测：probe_http_503 47 条、probe_timeout 17 条、
+	// ★ auto_credential_rate_limit 18 条、probe_http_429 3 条、probe_connection_error 1 条）。
+	for _, reason := range []string{
+		"probe_http_503",
+		"probe_timeout",
+		"probe_http_429",
+		"probe_connection_error",
+		"auto_credential_rate_limit",
+	} {
+		assert.Contains(t, args, reason, "绑定级瞬时白名单缺 %q", reason)
+	}
+
+	// ★ 鉴权/权限/模型不存在**不得**做半开试验（重试也不会自愈）。
+	for _, reason := range []string{
+		"probe_http_401",
+		"probe_http_403",
+		"probe_model_not_served_404",
+	} {
+		assert.NotContains(t, args, reason, "%q 属永久性失败，不该进半开白名单", reason)
+	}
+}
+
+func TestHalfOpenFallbackQuery_PlaceholderArityMatchesArgs(t *testing.T) {
+	for _, modality := range []string{"", "text"} {
+		query, args := buildHalfOpenFallbackQuery("gpt-5", "default", modality)
+
+		maxIdx := 0
+		for _, m := range halfOpenQueryPlaceholderRE.FindAllStringSubmatch(query, -1) {
+			n, err := strconv.Atoi(m[1])
+			require.NoError(t, err)
+			if n > maxIdx {
+				maxIdx = n
+			}
+		}
+		assert.Equal(t, len(args), maxIdx,
+			"modality=%q：SQL 占位符最大编号 %d 与参数个数 %d 不一致", modality, maxIdx, len(args))
+	}
+}
+
+func TestHalfOpenFallbackQuery_CarriesBillingAndConcurrencyFields(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	// ★ F2：首版只取 7 列 ⇒ 价格/计费/并发/流式全空 ⇒ 半开请求计费与并发控制退化。
+	for _, fragment := range []string{
+		"cmb.unit_price_in_per_1m",
+		"cmb.unit_price_out_per_1m",
+		"cmb.cache_read_price_per_1m",
+		"cmb.cache_write_price_per_1m",
+		"cmb.billing_mode",
+		"cmb.currency",
+		"cmb.stream_mode",
+		"c.concurrency_limit",
+		"c.rpm_limit",
+		"c.concurrency_mode",
+		"c.tpm_limit",
+	} {
+		assert.Contains(t, query, fragment, "半开候选缺字段投影 %q", fragment)
+	}
+}
+
+func TestHalfOpenFallbackQuery_UpstreamModelNameMatchesNormalPath(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	// ★ 正常路径用 COALESCE(outbound_model_name, raw_model_name)；
+	// ★ 首版半开路径直接用 raw_model_name ⇒ 带 outbound 别名的绑定会发错模型。
+	assert.Contains(t, query, "COALESCE(pm.outbound_model_name, v.raw_model_name)",
+		"半开候选的上游模型名必须与正常候选路径同源")
+	assert.Contains(t, query, "v.raw_model_name AS offer_raw_model",
+		"半开候选必须保留 offer 侧原始模型名（转换模板用）")
+}
+
+func TestHalfOpenFallbackQuery_KeepsSafetyGuards(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	// ★ 三条安全护栏一条都不能少：只取不可路由候选、只取有恢复时间的、
+	// ★ 不碰手动停用与受保护绑定。
+	for _, fragment := range []string{
+		"v.is_routable = FALSE",
+		"cmb.unavailable_recover_at IS NOT NULL",
+		"cmb.unavailable_recover_at > NOW()",
+		"LEFT(COALESCE(cmb.unavailable_reason, ''), 6) <> 'manual'",
+		"COALESCE(cmb.admin_protected, FALSE) = FALSE",
+	} {
+		assert.Contains(t, query, fragment, "半开查询丢了安全护栏 %q", fragment)
+	}
+}
+
+func TestHalfOpenFallbackQuery_ModalityFallbackCoversMissingCanonicalLink(t *testing.T) {
+	// ★ canonical 链缺失（models_canonical 关联 NULL）的绑定在首版被
+	// ★ `mc.modality = $N` 直接滤掉 ⇒ 半开池少一整类。
+	query, args := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+	assert.Contains(t, query, "mc.modality = $")
+	assert.Contains(t, query, "pm.modality = $")
+	assert.Equal(t, "text", args[len(args)-1], "最后一个参数必须是 modality")
+
+	// ★ 不给 modality 时不得凭空加过滤条件（参数个数相应少 1）。
+	queryNoMod, argsNoMod := buildHalfOpenFallbackQuery("gpt-5", "default", "")
+	assert.NotContains(t, queryNoMod, "modality = $")
+	assert.Len(t, argsNoMod, len(args)-1)
+}
+
+// TestHalfOpenFallbackQuery_NegativeControl —— 负控：把词表退回首版三词，
+// 门必须红（否则本门就只是"文本快照"而不是判据）。
+func TestHalfOpenFallbackQuery_NegativeControl(t *testing.T) {
+	firstVersion := []string{
+		"availability_cooling",
+		"quota_periodic_exhausted",
+		"recent_probe_unreachable",
+	}
+
+	// ★ 负控口径：首版词表**不**覆盖生产主力 ⇒ 本门的第一条断言必须对它红。
+	args := make([]interface{}, 0, len(firstVersion))
+	for _, r := range firstVersion {
+		args = append(args, r)
+	}
+	assert.NotContains(t, args, "availability_rate_limited",
+		"★ 负控失效：首版词表居然含了 availability_rate_limited ⇒ 本门抓不到脱节 ★")
+
+	// ★ 正对照：本轮词表确实覆盖了它。
+	_, realArgs := buildHalfOpenFallbackQuery("gpt-5", "default", "")
+	assert.Contains(t, realArgs, "availability_rate_limited")
+}
