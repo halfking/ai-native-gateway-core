@@ -143,11 +143,15 @@ func StartSessionCacheInvalidationBridge(ctx context.Context, cache *SessionCach
 
 // StartSessionCacheInvalidationBridgeWithAddr 是装配侧的便捷形态：由 addr/db
 // 构造桥专用 Redis 客户端（与 L2 的连接池分开，订阅连接独立），停桥时一并关闭。
-func StartSessionCacheInvalidationBridgeWithAddr(ctx context.Context, cache *SessionCacheV2, redisAddr string, redisDB int) {
+func StartSessionCacheInvalidationBridgeWithAddr(ctx context.Context, cache *SessionCacheV2, redisAddr, redisPassword string, redisDB int) {
 	if cache == nil || redisAddr == "" {
 		return
 	}
-	rdb := redis.NewClient(&redis.Options{Addr: redisAddr, DB: redisDB})
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     redisAddr,
+		Password: redisPassword,
+		DB:       redisDB,
+	})
 	startSessionCacheInvalidationBridge(ctx, cache, rdb, true)
 }
 
@@ -255,6 +259,9 @@ func (b *sessionInvalidationBridge) runSubscriber(ctx context.Context) {
 		for {
 			msg, err := pubsub.ReceiveMessage(ctx)
 			if err != nil {
+				// 2026-12-20（修复 4）：捕获断线原因，供重连日志使用
+				slog.Warn("session cache invalidation subscriber reconnecting",
+					"channel", sessionCacheInvalidationChannel, "backoff", backoff, "error", err)
 				break
 			}
 			tenant, session, ok := decodeSessionCacheInvalidation(msg.Payload)
@@ -275,8 +282,6 @@ func (b *sessionInvalidationBridge) runSubscriber(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		slog.Warn("session cache invalidation subscriber reconnecting",
-			"channel", sessionCacheInvalidationChannel, "backoff", backoff)
 		select {
 		case <-ctx.Done():
 			return

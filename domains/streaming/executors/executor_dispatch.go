@@ -678,6 +678,11 @@ func (e *Executor) executeViaDispatch(
 		// dispatch error would fall through to the generic 502 path.
 		// Still attach T0–T9 so failure _request_logs rows keep queue latency.
 		ee := dispatchErrToExecuteError(err)
+		if ee.AnswerlessTerminal {
+			// The capture is still the one this request streamed through:
+			// read the finish reason / token counts before anything resets it.
+			ee.Answerless = buildAnswerlessTerminalDetail(params)
+		}
 		// W1-A（2026-11-18）：熔断耗尽时把「客户端该等多久」算出来带上。
 		// 数据源是熔断器自己的冷却截止（唯一权威），不是写死的常数 ——
 		// 熔断退避是指数的，写死必然与实际不符。
@@ -814,6 +819,15 @@ func dispatchErrToExecuteError(err error) *ExecuteError {
 		return &ExecuteError{LastErr: err, Exhausted: true, LastKind: errorsx.KindContextLength}
 	case errors.Is(err, errorsx.ErrOutputPolicyBlocked):
 		return &ExecuteError{LastErr: err, Exhausted: false, LastKind: errorsx.KindContentFilter}
+	case errors.Is(err, dispatch.ErrAnswerlessTerminal):
+		// 2026-12-20（211 日志取证轮）：上游有终态无答案（思考吃满输出预算 /
+		// 只输出思考后 stop）⇒ dispatch 已按策略在首次出现时终态。真实 kind 是
+		// empty_response —— 修前落 default 分支被**塌成 KindTransient** ⇒ handler
+		// 回 503 model_not_found「No available provider」＋retryable=true，且
+		// isRetriableError(transient)=true 让外层重试循环把同一个必然复现的
+		// 请求再打一遍。KindEmptyResponse 两头都关掉：handler 渲染请求形态错误
+		// 并给出处理办法，isRetriableError 对它返回 false。
+		return &ExecuteError{LastErr: err, Exhausted: true, LastKind: errorsx.KindEmptyResponse, AnswerlessTerminal: true}
 	case errors.Is(err, context.Canceled):
 		return &ExecuteError{LastErr: err, Exhausted: false, LastKind: errorsx.KindCanceled}
 	case errors.Is(err, dispatch.ErrNoRoute), errors.Is(err, dispatch.ErrOverflow):
@@ -1572,12 +1586,20 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 
 	}
 
+	// An answerless terminal is only actionable while no assistant answer
+	// reached the client (bytesSent above): once the answer is visible the
+	// forwarder completes on ADR-Disp-003 and a second terminal must not be
+	// stacked after a rendered one.
+	answerless := sie != nil && !bytesSent && !sie.terminalRendered &&
+		errorsx.IsAnswerlessStreamReason(sie.reason)
+
 	return dispatch.ForwardOutcome{
-		Err:             execErr,
-		BytesSent:       bytesSent,
-		FatalCredential: errorsx.IsCredentialFatal(kind),
-		ErrorKind:       string(kind),
-		HTTPStatus:      dispatchHTTPStatus(execErr),
+		Err:                execErr,
+		BytesSent:          bytesSent,
+		FatalCredential:    errorsx.IsCredentialFatal(kind),
+		AnswerlessTerminal: answerless,
+		ErrorKind:          string(kind),
+		HTTPStatus:         dispatchHTTPStatus(execErr),
 	}
 }
 

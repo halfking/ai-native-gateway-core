@@ -137,19 +137,44 @@ func reconcilePluginsFromYML(
 	if !there {
 		return nil
 	}
-	driver := pluginruntime.SupervisorDriver{
-		Sup:   sup,
-		Ready: waitForPluginReady,
+	// 复用同一个 Reconciler 实例：Reconciler 内部维护每个插件的运行态
+	// （LifeActive/LifeOff/...）。activate/deactivate 写盘后会再次调用本函数，
+	// 若每次新建实例，新实例认为插件从未 Active ⇒ Reconcile(on=false) 不会
+	// 调用 Driver.Dispose ⇒ 进程仍在运行但期望态已是停用（E2E 实测缺陷）。
+	// D-9：包级指针的读/写侧都纳入 pluginSettingsMu（与 settings-save handler
+	// 同锁）⇒ 消除 data race。
+	pluginSettingsMu.Lock()
+	rt := lastPluginReconciler
+	created := rt == nil
+	if created {
+		driver := pluginruntime.SupervisorDriver{
+			Sup:   sup,
+			Ready: waitForPluginReady,
+		}
+		rt = pluginruntime.NewReconciler(manifests, driver)
+		lastPluginReconciler = rt
 	}
-	rt := pluginruntime.NewReconciler(manifests, driver)
+	pluginSettingsMu.Unlock()
 	cs := pluginruntime.ComposeDesired(manifests, f)
 	on, cfg := pluginruntime.DesiredMaps(cs)
+	if created && sup != nil {
+		// First yml-driven reconcile after legacy start-all (plugins.yml absent
+		// at startup): a fresh Reconciler starts in LifeOff for every plugin, so
+		// it will not Dispose processes that are actually running. Stop the
+		// undesired ones explicitly; desired running ones are adopted by
+		// SupervisorDriver.Apply (already-running → run readiness check).
+		for _, m := range manifests {
+			if m == nil || on[m.PluginID] {
+				continue
+			}
+			if sup.SocketPathOf(m.PluginID) != "" {
+				if err := sup.Stop(m.PluginID); err != nil {
+					slog.Warn("plugin stop during first reconcile failed", "plugin", m.PluginID, "error", err)
+				}
+			}
+		}
+	}
 	rt.Reconcile(on, cfg)
-	// D-9：包级指针的写侧同样纳入 pluginSettingsMu（与 settings-save handler
-	// 的读侧同锁）⇒ 消除 data race。
-	pluginSettingsMu.Lock()
-	lastPluginReconciler = rt
-	pluginSettingsMu.Unlock()
 	for _, st := range rt.Statuses() {
 		switch st.State {
 		case pluginruntime.LifeActive:

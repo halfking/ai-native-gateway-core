@@ -5241,8 +5241,11 @@ func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request
 			// R46 F8⑥: 非 ready 态必须留 state_reason_code 归属 trail
 			//（对齐 R21/balance_floor 系列口径）；status='disabled' 对本
 			// 清扫对象（已 disabled 行）是冗余赋值，保留为幂等无害。
+			// 2026-12-20（211 取证轮）：原因两列同生同灭 —— 修前只写 code、
+			// detail 留着上一任事件的文本 ⇒ 运维读到的是两个事件。本条是全仓
+			// 最后一条单边写者（internal/sqlguard 的不变式门会持续盯）。
 			//nolint:errcheck // best-effort exec, non-critical
-			h.db.Exec(ctx, `UPDATE credentials SET status = 'disabled', availability_state = 'unreachable', state_reason_code = 'oauth_bridge_cleanup', updated_at = NOW() WHERE id = ANY($1)`, staleIDs)
+			h.db.Exec(ctx, `UPDATE credentials SET status = 'disabled', availability_state = 'unreachable', state_reason_code = 'oauth_bridge_cleanup', state_reason_detail = 'free-pool bootstrap: disabled oauth-bridge credential cleaned up', state_updated_at = NOW() WHERE id = ANY($1)`, staleIDs)
 		}
 	}
 

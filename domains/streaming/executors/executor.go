@@ -1978,6 +1978,18 @@ type ExecuteError struct {
 	// 空 = 熔断器没有可归因的失败记录。
 	CircuitOpenCause string
 
+	// AnswerlessTerminal marks the terminal of a request whose upstream stream
+	// ended with its own terminal but produced no assistant answer
+	// (dispatch.ErrAnswerlessTerminal, 2026-12-20). LastKind is KindEmptyResponse
+	// for it; the handler renders the dedicated request-shape error instead of
+	// the all-candidates-failed envelope, and isRetriableError stays false so
+	// the outer retry loop does not replay the same answerless request.
+	AnswerlessTerminal bool
+	// Answerless carries the client-facing explanation of AnswerlessTerminal
+	// (what the upstream did, what the client can change), built from the
+	// stream capture when the error leaves executeViaDispatch.
+	Answerless *AnswerlessTerminalDetail
+
 	// V3.1 dispatch queue timestamps when the failure went through Pipeline.Submit.
 	// Handler copies these onto RequestLogContext so failure rows also persist T0–T9.
 	T0ArrivedAt       *time.Time

@@ -5835,6 +5835,55 @@ goalRetryLoopDone:
 				return
 			}
 
+			// 2026-12-20（211 日志取证轮）：流式「有终态无答案」——上游用自己的
+			// 终态正常收尾，但全程没有产出助手答案（思考吃满输出预算 ⇒
+			// finish_reason=length；或只输出思考后 stop）。dispatch 已按策略
+			// answerless_output 在**首次出现时终态**（不重试、不换兄弟，依据见
+			// errorsx.DecisionContext.AnswerlessTerminal）⇒ 这里把真实原因和
+			// 可执行的处理办法交给客户端。
+			//
+			// ★ 修前形态：LastKind 被塌成 transient ⇒ 落到下方通用兜底 ⇒ 503 +
+			//   code=model_not_found + "No available provider for model 'X'.
+			//   All N candidates failed." + retryable=true ⇒ 客户端把「自己的
+			//   max_tokens 太小」读成「网关没有可用节点」并继续重试（211 实证：
+			//   21 天 5,371 个请求、单请求 74~188 秒、0 救回）。
+			// ★ 状态码取 400 而不是 5xx：同一个请求重发必然复现，主流 SDK 对
+			//   5xx 自动退避重试、对 4xx 不重试。
+			// ★ 已出帧（预热保活注释 / 思考增量）的流只能带内渲染：状态行早已
+			//   是 200，再写 4xx 头只会把 JSON 混进 SSE 流。
+			if execErrTyped.AnswerlessTerminal {
+				detail := executors.AnswerlessTerminalDetailOf(execErrTyped)
+				inBand := answerlessStreamInBand(preStreamPrepared, streamCapture)
+				clientStatus := clientStatusForPrewarmed(inBand, http.StatusBadRequest)
+				logCtx.SetOutboundModel(explicitOutbound)
+				logCtx.failAndMark("empty_response", detail.Message+" "+detail.Reason,
+					providerID, credentialID, clientStatus)
+				h.emitFailedDecisionLog(requestID, clientModel, keyInfo, clientID,
+					tried, modelResolution, txResult, "empty_response", failTrace,
+					int(time.Since(startTime).Milliseconds()))
+				markLogged()
+				w.Header().Set("X-Gateway-Last-Kind", string(execErrTyped.LastKind))
+				extras := answerlessTerminalExtras(execErrTyped)
+				debugInfo := map[string]any{
+					"stage":     "execution",
+					"kind":      string(execErrTyped.LastKind),
+					"attempts":  execErrTyped.Attempts,
+					"tried":     execErrTyped.Tried,
+					"retryable": false,
+					"reason":    detail.Reason,
+					"hint":      detail.Hint,
+				}
+				if inBand {
+					writePrewarmedStreamErrorFullWithProtocol(w, detail.Message, "invalid_request_error",
+						"empty_response", string(execErrTyped.LastKind), extras, proto)
+					return
+				}
+				writeErrorJSONWithKindProto(proto, w, http.StatusBadRequest, requestID,
+					detail.Message, "invalid_request_error", "empty_response", string(execErrTyped.LastKind),
+					debugInfo, extras)
+				return
+			}
+
 			if execErrTyped.LastKind == errorsx.KindUnsupportedFeature {
 				reason := extractUpstreamReason(execErr)
 				msg := i18n.T(r.Context(), i18n.MsgUnsupportedFeature, nil)
@@ -6002,15 +6051,28 @@ goalRetryLoopDone:
 					"has_alternatives", hasAlternatives,
 					"alternatives_count", altCount,
 					"model_change_enabled", modelChangeEnabled,
-					"dispatch_allow_model_change", dispatchAllowModelChange)
+					"dispatch_allow_model_change", dispatchAllowModelChange,
+					"is_stream", isStream,
+					"pre_stream_prepared", preStreamPrepared)
 
 				// ★ 2026-12-17: rate_limit 也应该触发 auto 模型切换
 				// 修前：rate_limit 分支直接 return → 永远无法触发模型切换
 				// 修后：满足切换条件时尝试 fallback，成功则清除 execErr 跳过错误处理
+				//
+				// ★ 2026-12-18 P0 修正：移除 !dispatchModelAlternativesConsumed 互斥条件。
+				// 该条件是为了阻止 D5 旧逻辑（L5460）与 dispatcher 层双跑而设计的互斥锁。
+				// rate_limit 在 handler 层被拦截，不会回到 dispatcher 触发 tryModelChange，
+				// 因此 handler 层和 dispatcher 层**不会双跑**，不需要互斥条件。
+				// 保留该条件会导致本块永远不执行（详见 docs/audit/2026-12-18-rate-limit-fix-bug-analysis.md）。
 				if logCtx != nil && logCtx.IsAutoRequest &&
-					len(logCtx.AutoFallbackModels) > 0 && !dispatchModelAlternativesConsumed &&
+					len(logCtx.AutoFallbackModels) > 0 &&
 					!isStream && !preStreamPrepared && modelChangeEnabled &&
 					h.autoFallbackModelAllowed(r.Context(), logCtx.AutoFallbackModels[0], keyInfo, clientProfileFromKey(keyInfo)) {
+
+					slog.Info("rate_limit: ENTERING model fallback logic",
+						"request_id", requestID,
+						"from_model", clientModel,
+						"alternatives_remaining", len(logCtx.AutoFallbackModels))
 
 					nextModel := logCtx.AutoFallbackModels[0]
 					logCtx.AutoFallbackModels = logCtx.AutoFallbackModels[1:]

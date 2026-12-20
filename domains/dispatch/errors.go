@@ -68,6 +68,16 @@ var ErrShutdown = errors.New("dispatch: pipeline shut down")
 // client-error kind (4xx), not an upstream failure.
 var ErrScheduleTooFar = errors.New("dispatch: scheduled execution time too far in the future")
 
+// ErrAnswerlessTerminal marks the terminal error of a request whose upstream
+// stream ended with its own terminal but produced no assistant answer
+// (2026-12-20, Pipeline.terminateOnAnswerlessTerminal). It wraps the concrete
+// cause — fmt.Errorf("%w: %w", ErrAnswerlessTerminal, cause) — so the executor
+// adapter classifies it with errors.Is instead of sniffing stream reasons,
+// while errors.As / errors.Is on the cause chain keep working. The executor
+// maps it to a request-shape client error (not retriable): the same request
+// re-yields the same result.
+var ErrAnswerlessTerminal = errors.New("dispatch: upstream ended without an assistant answer")
+
 // ErrGovernorUnavailable is the strict fail-closed sentinel returned by
 // GovernorBackend / Governor implementations when the backend cannot
 // honor the admission decision (Redis DOWN, lease renewal failed,

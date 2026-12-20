@@ -105,6 +105,9 @@ func (sc *StreamCapture) ObserveChunk(chunk *ir.StreamChunk) {
 		// Record finish reason if present
 		if chunk.FinishReason != "" {
 			sc.finalFinish = chunk.FinishReason
+			if !isInterruptionCode(chunk.FinishReason) {
+				sc.upstreamFinish = chunk.FinishReason
+			}
 		}
 
 	case ir.ChunkTypeUsage:
@@ -140,12 +143,18 @@ func (sc *StreamCapture) ObserveChunk(chunk *ir.StreamChunk) {
 		// Usage chunks can also carry finish_reason
 		if chunk.FinishReason != "" {
 			sc.finalFinish = chunk.FinishReason
+			if !isInterruptionCode(chunk.FinishReason) {
+				sc.upstreamFinish = chunk.FinishReason
+			}
 		}
 
 	case ir.ChunkTypeDone:
 		sc.doneReceived = true
 		if chunk.FinishReason != "" {
 			sc.finalFinish = chunk.FinishReason
+			if !isInterruptionCode(chunk.FinishReason) {
+				sc.upstreamFinish = chunk.FinishReason
+			}
 		}
 
 	case ir.ChunkTypeError:
