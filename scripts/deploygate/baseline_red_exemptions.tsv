@@ -152,3 +152,11 @@ TestW4OpRegistry_MatchesCode	L433-部署轮-基线前移待删(2026-12-15)	2026-
 #   ★   ⇒ ★ 属独立工程量、★ 不在本轮部署范围 ★）⇒ ★ ⇒ **登记为真欠账** ★
 TestLargeIngressMemoryScaling	L433-部署轮-真欠账(2026-12-15)	2026-12-22	★ **真欠账**（★ 当前树与基线树**都红**、★ 但**不是本轮引入** ★）：★ 2026-11-09 引入的 100MB 入口能力门（★ commit 61c3fd6b29 ★）★ **曾经是绿的**（★ 2026-11-14 审计文档逐字记「ok（144M 门内）」★）⇒ ★ 现状是**回归或环境漂移** ★；★ 本轮实测失败点＝**100MB 档位**：★ 1MB 档 0.8s ✔ ／ 10MB 档 5.4s ✔ ／ 100MB 档 ⇒ 503 request_processing_timeout（★ 实耗 162.03s > **120s 预算** ★）★ ⇒ ★ 失败机制＝入口预处理预算 largeIngressPrepBudget=120s（★ large_ingress.go:400 ★）★ 在基线树与当前树**逐字相同** ⇒ ★ 本轮改动**未触及**该路径 ⇒ ★ **不是本轮引入** ★；★ 本轮**只认领不代改**（★ 修法涉及 100MB 入口预处理预算与归档路径、★ 属独立工程量 ★）★ 待专轮修复 ★
 TestLargeIngressMemoryChild	L433-部署轮-真欠账(2026-12-15)	2026-12-22	★ **真欠账**（★ 与 TestLargeIngressMemoryScaling **同根因** ★）：★ 该门是上一条的**子进程腿**（★ 父门用 exec拉起本门跑 100MB 请求体 ★）★ ⇒ ★父门红必带动本门红 ★；★ 本轮实测本门 503 request_processing_timeout、★ **实耗 162.03s > 120s 预处理预算** ★；★ 该预算常量在基线树与当前树**逐字相同** ⇒ ★ **不是本轮引入** ★；★ 本轮**只认领不代改** ★ 待专轮修复 ★
+# ★ 2026-12-20（211号现场修复轮 · 门禁验证）：★ 下面 2 条【基线既有红、待裁决登记件】★
+#   ★ 成因＝前端/后端契约分叉（TestApiLayerEndpointShapeParity）与运维文档/实现不一致（TestOperatorFacingEnvFileClaimsAreReal）
+#   ★ 形态：测试输出本身已明确登记为【待裁决 92】与【待裁决 91】
+#   ★ 归属：**基线既有债**，★ **不是** 211 号现场四轮修复（ccc8bd3757）引入
+#   ★ 闸门实测：当前树与基线树**同量具对拍逐字同红** ⇒ ★ 零新增 ★
+#   ★ 处置：本轮**只认领不代改**（★ 一个需产品/前端裁决、一个需产品/运维确认 ★）
+TestApiLayerEndpointShapeParity	211号现场修复轮(2026-12-20)	2026-12-30	★ 基线既有红【待裁决 92】：★ 端点 /api/system/license/status 的 `mode` 字段在前端有两套取值域（web/src/api/customer.ts [licensed community restricted] ✅ 与后端一致 vs web/src/api/ops.ts [normal in_grace restricted] ❌ 含后端不产出的取值）⇒ 交集只有 restricted、按错误那套写的分支永不成立；★ 本轮认领以放行 211 号现场四轮修复（流式终态/配额视图/原因列/Redis 密码）；★ 该红**不是**本轮引入（★ 211 修复未触及前端 API 层 ★）★ 待产品/前端裁决修复方案
+TestOperatorFacingEnvFileClaimsAreReal	211号现场修复轮(2026-12-20)	2026-12-30	★ 基线既有红【待裁决 91】：★ 面向运维的 UI 文案（admin/free_pool_extra.go:240）让操作员把 key 写进 config/free-pool.env（给出绝对路径 /opt/llm-gateway/config/free-pool.env 与示例变量名），但全仓**没有任何非测试代码读这个文件**（★ collectEnvProviderConfigs 只用 os.Getenv，部署侧是 docker env_file: .env ★）⇒ 运维照做后「导入环境变量 Key」会返回 candidates=0、registered=0 且 UI 显示 200 成功响应；★ 本轮认领以放行 211 号现场四轮修复；★ 该红**不是**本轮引入（★ 211 修复未触及 free-pool 相关代码 ★）★ 待产品/运维确认文案修改或让 collectEnvProviderConfigs 真读该文件
