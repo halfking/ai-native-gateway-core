@@ -139,7 +139,7 @@ func (s *DirectorySyncer) SyncOnce(ctx context.Context) (DirectorySyncReport, er
 
 ### 2.3 HTTP 读面实现 ✅
 
-**安全设计** (`pkg/authplugin/casdoor/directory_sync.go:486-696`):
+**安全设计** (`pkg/authplugin/casdoor/directory_sync.go:485-695`):
 
 ```go
 type DirectoryHTTPSource struct {
