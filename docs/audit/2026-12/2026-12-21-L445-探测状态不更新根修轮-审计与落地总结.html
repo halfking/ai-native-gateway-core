@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>探测状态不更新根修轮 · 审计与落地总结 · L445／第 314 轮</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'Outfit','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+    font-size:14.5px; line-height:1.62;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background:
+      radial-gradient(680px 380px at 88% -8%, rgba(47,111,94,.07), transparent 70%),
+      radial-gradient(520px 320px at -6% 12%, rgba(201,123,63,.06), transparent 70%);
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:0 24px 72px; position:relative; z-index:1}
+  header{padding:52px 0 8px}
+  .kicker{font-size:12px; letter-spacing:.18em; text-transform:uppercase; color:var(--primary); font-weight:600}
+  h1{font-family:'DM Serif Display','Songti SC',serif; font-weight:400; font-size:clamp(28px,4.4vw,40px); line-height:1.24; margin:12px 0 10px; letter-spacing:-.01em}
+  .lede{color:var(--ink2); max-width:74ch; font-size:15px}
+  .meta{margin-top:16px; display:flex; flex-wrap:wrap; gap:8px}
+  .chip{font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--ink2); background:#fff; border:1px solid var(--line); border-radius:999px; padding:4px 11px}
+
+  .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(196px,1fr)); gap:14px; margin:30px 0 8px}
+  .kpi{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; box-shadow:var(--shadow)}
+  .kpi .n{font-family:'DM Serif Display',serif; font-size:31px; line-height:1.1; color:var(--primary)}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .n.acc{color:var(--accent)}
+  .kpi .t{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.45}
+
+  section{margin-top:46px}
+  h2{font-family:'DM Serif Display','Songti SC',serif; font-weight:400; font-size:25px; margin:0 0 6px; display:flex; align-items:center; gap:10px}
+  h2 svg{width:19px; height:19px; color:var(--primary); flex:none}
+  .sub{color:var(--muted); font-size:13px; margin:0 0 18px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:var(--shadow)}
+
+  .bench{display:grid; grid-template-columns:190px 1fr 58px; gap:12px; align-items:center; padding:5px 0}
+  .bench-label{font-size:13px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .bench-track{height:15px; background:var(--line-soft); border-radius:6px; overflow:hidden}
+  .bench-fill{height:100%; border-radius:6px; background:var(--primary)}
+  .bench-fill.alt{background:var(--accent)}
+  .bench-fill.bad{background:var(--warn)}
+  .bench-val{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--ink2); text-align:right}
+
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th,td{text-align:left; padding:9px 10px; border-bottom:1px solid var(--line-soft); vertical-align:top}
+  th{font-weight:600; color:var(--muted); font-size:11.5px; letter-spacing:.06em; text-transform:uppercase}
+  td.mono, .mono{font-family:'JetBrains Mono',monospace; font-size:12px}
+  tr:last-child td{border-bottom:none}
+  .sev{display:inline-block; font-family:'JetBrains Mono',monospace; font-size:11px; padding:2px 7px; border-radius:6px}
+  .sev.p0{background:#f6e3e3; color:#8f3f44}
+  .sev.p1{background:#f8ecdd; color:#9a6330}
+  .sev.p2{background:#eef2e6; color:#4f6b3a}
+  .sev.p3{background:#eceef3; color:#4d5875}
+  .ok{color:var(--primary); font-weight:600}
+  .no{color:var(--warn); font-weight:600}
+
+  .flow{font-family:'JetBrains Mono',monospace; font-size:12px; line-height:1.9; color:var(--ink2);
+        background:#fbfaf6; border:1px solid var(--line-soft); border-radius:12px; padding:14px 16px; overflow-x:auto}
+  .flow b{color:var(--primary)}
+  .flow em{color:var(--warn); font-style:normal}
+
+  .note{border-left:3px solid var(--accent); background:#fdf9f3; padding:12px 16px; border-radius:0 10px 10px 0; font-size:13.5px; color:var(--ink2)}
+  .note.strong{border-left-color:var(--warn); background:#fbf3f3}
+  ul{margin:8px 0 0; padding-left:20px}
+  li{margin:5px 0}
+  code{font-family:'JetBrains Mono',monospace; font-size:12px; background:#f2ede2; padding:1px 5px; border-radius:4px}
+  footer{margin-top:56px; padding-top:20px; border-top:1px solid var(--line); color:var(--muted); font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">L445 · 第 314 轮 · 2026-12-21</div>
+  <h1>探测状态不更新根修轮 —— 审计与落地总结</h1>
+  <p class="lede">
+    本轮从「<b>供应商节点与典型模型的探测不够及时、状态经常不更新</b>」这一条用户投诉出发，
+    用<b>211 生产库只读核对</b>逐层定位到四个互相独立的根因，逐个修复并部署验证。
+    全部结论附生产读数与负控证据。
+  </p>
+  <div class="meta">
+    <span class="chip">基线 origin/main @ 813b58ccc8</span>
+    <span class="chip">7 笔提交 · 全部 FF 推送</span>
+    <span class="chip">零部署副作用 / 零生产写 / 零 schema 变更</span>
+    <span class="chip">211 build 3498 已验证</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">4</div><div class="t">独立根因定位并修复<br><span class="mono">selfcheck 漏装 / 写面吞错 / 半开模型键 / 恢复路径放大</span></div></div>
+  <div class="kpi"><div class="n warn">0.46%</div><div class="t">探测成功率（修前）<br>15/3254 轮成功，direct 429 占 66%</div></div>
+  <div class="kpi"><div class="n">374→21</div><div class="t">凭据 99023 五分钟探针轮数<br><span class="mono">速率闸生效后</span></div></div>
+  <div class="kpi"><div class="n">19 天</div><div class="t">selfcheck 自检停摆时长<br><span class="mono">2026-12-02 → 本轮修复</span></div></div>
+  <div class="kpi"><div class="n acc">1108</div><div class="t">半开兜底可达行数（修前 0）<br><span class="mono">模型键面修复后</span></div></div>
+</div>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>四个根因与修复</h2>
+  <p class="sub">每一处都先给出「读到什么现象」再给「为什么」，修复后都有生产读数或负控。</p>
+  <div class="card">
+
+    <table>
+      <thead><tr><th style="width:52px">级别</th><th style="width:190px">根因</th><th>生产实证</th><th style="width:270px">修复</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="sev p0">P0</span></td>
+          <td><b>authoritative 模式漏装<br><code>credential_selfcheck_worker</code></b></td>
+          <td>
+            site 1 的 selfcheck 与 node_probe 并列装配，但 site 1 前置是 <code>stateManager != nil</code>；
+            而 authoritative 模式<b>按设计</b>没有 stateManager ⇒ 整块不进 ⇒ authoritative 分支只补了 node_probe。<br>
+            <span class="mono">self_check_runs 最后一行 <b>2026-12-02</b>（19 天前）</span>；
+            <span class="mono">而 session 族 24h 窗口里<b>确实有 13 个凭据有错误</b>（自检的硬过滤条件成立）</span>
+            ⇒ <b>不是「没活干」是「没人干」</b>。
+          </td>
+          <td>authoritative 分支<b>与 site 1 同款</b>装配（同 API key／Redis／sink／strict-canary 豁免）</td>
+        </tr>
+        <tr>
+          <td><span class="sev p1">P1</span></td>
+          <td><b>探针状态写面吞掉写错误</b><br><code>_, _ = w.db.Exec(...)</code></td>
+          <td>
+            三处（绑定可用／绑定不可用／凭据健康）把写失败<b>完全吞掉</b>：无日志、无指标、无重试
+            ⇒ 探针跑过了、结果丢了 ⇒ 凭据行保留陈旧 <code>health_status</code>。<br>
+            <span class="mono">109 凭据中 <b>43 条 last_probe_at 为 NULL</b>、24 条超 24h 未更新</span>。<br>
+            ★ 同仓已有反面先例并已修过（<code>probe_service.go</code> 写着「The pre-fix version swallowed the pgx Exec error」）⇒
+            <b>这坑被踩过一次、这条面没跟上</b>。
+          </td>
+          <td>新增 <code>writeProbeStatus</code>：写失败 WARN＋指标＋<b>返回 error</b>；并把「写成功但命中 0 行」（守卫挡下）与写失败<b>分开计量</b></td>
+        </tr>
+        <tr>
+          <td><span class="sev p1">P1</span></td>
+          <td><b>G4 半开兜底模型键面错配</b></td>
+          <td>
+            半开 SQL 用 <code>WHERE v.raw_model_name = $1</code>，$1 是<b>客户端面</b>小写规范键；
+            而 <code>v.raw_model_name</code> 是<b>供应商面</b>名字（discovery 明确保持原样）。
+            主候选查询走的是 <code>model_offers</code> 上的 <b>5 条匹配臂</b> ⇒ 半开查询只留 1 条。<br>
+            <span class="mono">provider_models 3421 行中 <b>1156 行（34%）带供应商前缀</b></span>。
+          </td>
+          <td>改走 <code>model_offers</code> 多臂匹配（与主候选查询同款）<br>
+            <span class="mono">可达行数 <b>0 → 1108</b></span></td>
+        </tr>
+        <tr>
+          <td><span class="sev p0">P0</span></td>
+          <td><b>探针自我放大闭环</b><br>对级退避管不住凭据级限额</td>
+          <td>
+            上游限额按 <b>API key</b> 计（覆盖名下所有模型），而探针退避梯子是<b>每个 (凭据,模型) 对独立</b>的
+            ⇒ 上千个模型对的凭据各自独立重试 ⇒ 聚合速率无界。<br>
+            <span class="mono">node_probe_state 平均 <b>36.9 对/凭据</b>，99023 有 <b>1258 对</b></span>；
+            <span class="mono">该凭据 2h 内被探 <b>2483 轮、2260 轮 429</b>，而<b>真实业务请求是 0</b></span>
+            ⇒ <b>探针自己是唯一流量源</b>，自己把限额打满、自己制造 429、写进绑定面污染路由。
+          </td>
+          <td>两个入口各加一把<b>凭据级速率闸</b>（泵 ＋ 恢复路径）<br>
+            <span class="mono">99023：<b>374 → 21</b> 轮/5min；恢复路径 <b>292 → 7</b></span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/></svg>关键读数对比</h2>
+  <p class="sub">全部来自 211 生产库只读核对（经容器网络连 acc-pg17，口令在远端解析、本机零落盘）。</p>
+  <div class="card">
+    <div class="bench">
+      <div class="bench-label">探针成功率（全局）</div>
+      <div class="bench-track"><div class="bench-fill bad" style="width:3%"></div></div>
+      <div class="bench-val">0.46%</div>
+    </div>
+    <div class="bench">
+      <div class="bench-label">direct 429 占比</div>
+      <div class="bench-track"><div class="bench-fill bad" style="width:66%"></div></div>
+      <div class="bench-val">66%</div>
+    </div>
+    <div class="bench">
+      <div class="bench-label">半开兜底可达行数（修前）</div>
+      <div class="bench-track"><div class="bench-fill bad" style="width:1%"></div></div>
+      <div class="bench-val">0</div>
+    </div>
+    <div class="bench">
+      <div class="bench-label">半开兜底可达行数（修后）</div>
+      <div class="bench-track"><div class="bench-fill" style="width:100%"></div></div>
+      <div class="bench-val">1108</div>
+    </div>
+    <div class="bench">
+      <div class="bench-label">凭据 99023 探针轮数/5min（修前）</div>
+      <div class="bench-track"><div class="bench-fill bad" style="width:100%"></div></div>
+      <div class="bench-val">374</div>
+    </div>
+    <div class="bench">
+      <div class="bench-label">凭据 99023 探针轮数/5min（修后）</div>
+      <div class="bench-track"><div class="bench-fill" style="width:6%"></div></div>
+      <div class="bench-val">21</div>
+    </div>
+    <div class="bench">
+      <div class="bench-label">self_check_runs 停摆时长</div>
+      <div class="bench-track"><div class="bench-fill bad" style="width:100%"></div></div>
+      <div class="bench-val">19 天</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4"/></svg>因果链</h2>
+  <p class="sub">「状态不更新」不是一个 bug，是四条链叠出来的。</p>
+  <div class="card">
+    <div class="flow">
+<b>①</b> 定时自检在 authoritative 模式下<b>从未装配</b> <em>⇒ 19 天零自检</em><br>
+<b>②</b> 唯一剩下的探针是<b>错误触发</b>的 <em>⇒ 没有业务流量的凭据永远不被探</em><br>
+<b>③</b> 对级退避 + 逐对扫恢复 <em>⇒ 探针速率无界 ⇒ 自己把自己打 429</em><br>
+<b>④</b> 写失败被吞 + 0 行不可区分 <em>⇒ 探针跑过了，状态没落库</em><br>
+<span style="color:var(--muted)">─────────────────────────────</span><br>
+<b>⇒</b> 管理台看到的：<em>「探测跑了，状态不更新」</em>
+    </div>
+  </div>
+  <div class="note" style="margin-top:14px">
+    ★ <b>为什么这四条必须一起修</b>：只修 ④ 会让「静默」变成「可见的失败」但状态仍不更新；
+    只修 ① 会让自检跑起来但<b>只写审计表、不更新状态面</b>（已登记待下一轮）；
+    只修 ③ 会让探针变慢但仍可能写不进去。★ 四者互为条件，缺一条链条都断。
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>改动文件与关键行为</h2>
+  <p class="sub">7 笔提交，全部 fast-forward 推送 origin/main（推后 <code>git ls-remote</code> 与本地 HEAD 逐字对拍一致）。</p>
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:230px">文件</th><th style="width:96px">类型</th><th>关键行为</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">cmd/gateway/main.go</td><td>改</td><td>authoritative 分支补装 <code>credential_selfcheck_worker</code>（同 API key／Redis／sink／strict-canary 豁免）</td></tr>
+        <tr><td class="mono">bg/probe_status_write.go</td><td><b>新</b></td><td><code>writeProbeStatus</code>：写失败可见（<code>node_probe_status_write_total{result=error}</code>／<code>..._error_total</code>）；0 行与失败<b>分开计量</b></td></tr>
+        <tr><td class="mono">bg/node_probe.go</td><td>改</td><td>三处状态写 + Submit 排期写全部走 <code>writeProbeStatus</code>；泵查询加<b>凭据级速率闸</b>（读执行面 <code>node_probe_runs</code>）</td></tr>
+        <tr><td class="mono">bg/credential_recovery.go</td><td>改</td><td>恢复路径加<b>同一把</b>凭据级速率闸（读不到 ⇒ fail-open 放行，不阻塞恢复）</td></tr>
+        <tr><td class="mono">provider/client.go</td><td>改</td><td>半开查询走 <code>model_offers</code> 五臂匹配；上游模型名与正常路径同源</td></tr>
+        <tr><td class="mono">domains/streaming/executors/router.go</td><td>改</td><td><code>filterHealthyNodes</code> 补<b>第四处</b>半开豁免（前三处由 <code>d463d8dab4</code> 补过，这一处漏网）</td></tr>
+        <tr><td class="mono">cmd/gateway/storage_mode_init.go<br>cmd/gateway/main_auth_media.go</td><td>改</td><td>存储模式：<code>Capability</code> 矩阵<b>首次接到真实判定面</b>（数据面鉴权门改按 <code>!cap.SharedState</code> 取，三条路径行为逐字不变）</td></tr>
+        <tr><td class="mono">scripts/deploy-seq-align.sh</td><td>改</td><td>macOS <b>无 GNU <code>timeout</code></b> ⇒ 三端全被读成「读不到」⇒ 部署永远取不到新 build 号 ⇒ 补三级降级（timeout→gtimeout→纯 bash 看门狗，超时返回 124）</td></tr>
+        <tr><td class="mono">docs/architecture/plugin-and-microfrontend-plan.md</td><td><b>新</b></td><td>插件线 A／线 B 边界 ＋ 微前端现状（<b>同源 iframe 宿主，不是 qiankun 型</b>）＋ 有序建议</td></tr>
+        <tr><td class="mono">docs/audit/2026-12/2026-12-20-rate-limit-fix-completion-audit.md</td><td><b>新</b></td><td>并入陈旧分支的唯一有用产物（sha256 逐字一致，4 处行号引用逐条核对命中）</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>测试命令与结果</h2>
+  <p class="sub">每条修复都配了负控：<b>撤掉修复当场红、恢复全绿</b>（已逐条实测）。</p>
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:330px">命令</th><th style="width:110px">结果</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">go build ./...</td><td class="ok">EXIT=0</td><td>全仓编译通过</td></tr>
+        <tr><td class="mono">go vet ./bg/ ./cmd/gateway/ ./domains/streaming/executors/</td><td class="ok">EXIT=0</td><td>三个受影响包静态检查</td></tr>
+        <tr><td class="mono">gofmt -l &lt;本轮文件&gt;</td><td class="ok">零输出</td><td>本轮文件格式干净（仓内既有 gofmt 欠账不在本轮范围）</td></tr>
+        <tr><td class="mono">go test ./bg/ -count=1</td><td class="ok">ok 35.5s</td><td>含本轮新增 2 组探针回归</td></tr>
+        <tr><td class="mono">go test ./provider/ -count=1</td><td class="ok">ok 2.1s</td><td>含半开模型键面 2 条新增断言</td></tr>
+        <tr><td class="mono">go test ./domains/streaming/executors/ -count=1</td><td class="ok">ok 29.4s</td><td>含半开健康门 2 条新增断言</td></tr>
+        <tr><td class="mono">go test ./cmd/gateway/ -count=1</td><td class="ok">ok 23.7s</td><td>含 selfcheck 接线门</td></tr>
+        <tr><td class="mono">go test ./storage/... -count=1</td><td class="ok">8 包全绿</td><td>含能力矩阵消费门</td></tr>
+        <tr><td class="mono">go test ./scripts/ursmcheck/ -run 'TestAgentsMd…'</td><td class="ok">ok</td><td>台账门（归档／指针／轮块完整性／行号复合锚／体积棘轮）</td></tr>
+        <tr><td class="mono">docs_snapshot_ledger_gen.py --check</td><td class="ok">零差异</td><td>文档快照台账（重生成只增 1 行、既有行零改动）</td></tr>
+        <tr><td class="mono">负控：撤掉 selfcheck 装配</td><td class="no">当场红</td><td>门必须红</td></tr>
+        <tr><td class="mono">负控：撤掉半开健康门豁免</td><td class="no">当场红</td><td>门必须红</td></tr>
+        <tr><td class="mono">负控：撤掉泵侧速率闸</td><td class="no">当场红</td><td>门必须红</td></tr>
+        <tr><td class="mono">负控：撤掉恢复路径速率闸</td><td class="no">当场红</td><td>门必须红</td></tr>
+        <tr><td class="mono">负控：撤掉能力矩阵接线</td><td class="no">当场红</td><td>门必须红</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>211 部署验证</h2>
+  <p class="sub">标准脚本 <code>scripts/deploy-211.sh</code>（蓝绿），未用逃生舱。</p>
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:220px">项</th><th>读数</th></tr></thead>
+      <tbody>
+        <tr><td>部署结果</td><td><span class="ok">成功</span> —— build <code>3498</code>（<code>2.6.21-9d2f8eb1-20261221-3498</code>），槽 b@8783 接管，nginx upstream 已切，旧槽 a 停并保留供 <code>--rollback a</code></td></tr>
+        <tr><td>公网入口</td><td><span class="ok">OK</span> —— <code>llm.itestu.cn</code> → 192.168.31.211:443 → 200；网页面 OK（HTML ＋ 入口 JS）</td></tr>
+        <tr><td>登录冒烟</td><td><span class="ok">OK</span> —— user=admin，连登 6 次无 429</td></tr>
+        <tr><td><b>修复① 生产验证</b></td><td><span class="ok">通过</span> —— 启动日志出现 <code>credential_selfcheck_worker started (authoritative v2)</code>；<code>self_check_runs</code> <b>恢复写入</b>（此前 19 天为 0）</td></tr>
+        <tr><td><b>修复④ 生产验证</b></td><td><span class="ok">通过</span> —— 凭据 99023 五分钟探针轮数 <b>374 → 21</b>（闸值 20）；恢复路径触发 <b>292 → 7</b> 轮</td></tr>
+        <tr><td>双节点状态</td><td>副节点 <code>llm-gateway-211-s</code> 仍 unhealthy（<b>本轮之前既有</b>，非本轮引入）</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>遗留风险与边界</h2>
+  <p class="sub">如实登记，含本轮<b>明确未做</b>的事。</p>
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:52px">级别</th><th style="width:210px">项</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><span class="sev p2">P2</span></td><td>selfcheck 单凭据吞吐</td>
+          <td><code>pickDueCredential</code> 是 <code>LIMIT 1</code> ⇒ <b>5 分钟只探 1 个凭据</b>（109 凭据覆盖一轮要 9 小时）。本轮补上了<b>装配</b>缺口，但吞吐上限仍在 ⇒ 登记待下一轮</td></tr>
+        <tr><td><span class="sev p2">P2</span></td><td>selfcheck 不更新状态面</td>
+          <td>它<b>只写</b> <code>self_check_runs</code>／<code>system_probe_runs</code>、<b>不写</b> <code>credentials</code> 状态面 ⇒ 需改为复用本轮 <code>writeProbeStatus</code> 写状态</td></tr>
+        <tr><td><span class="sev p2">P2</span></td><td>初始模型恢复未接线</td>
+          <td><code>auto_model_failover.go</code> 的 <code>EvaluateFailover</code> 与 <code>ModelFailoverState</code> <b>零生产引用</b>；且状态是调用内局部变量、跨请求不持久</td></tr>
+        <tr><td><span class="sev p2">P2</span></td><td>「下一可用节点」未模块化</td>
+          <td>散在 <code>planner.go</code>／<code>failover.go</code>／<code>router.go</code>／<code>provider/client.go</code>；★ <code>domains/nodestatecache/selector.go</code> 是<b>已设计好但零引用</b>的干净抽象，可作收敛点</td></tr>
+        <tr><td><span class="sev p2">P2</span></td><td>线 A（认证插件）8 项 P0/P1 仍开放</td>
+          <td>★ 已逐条复核确认；★ 其中 <b>P0-1（管理台写路径接 provider 族）属授权语义变更 ⇒ 需 owner 拍板 ＋ 真机多租户验证</b></td></tr>
+        <tr><td><span class="sev p3">P3</span></td><td>探针总量仍高于业务量</td>
+          <td>速率闸把单凭据钳到 4/min，但全局探针量仍约为业务量的 2.4 倍 ⇒ ★ 更彻底的解法是<b>按需探测</b>（只探有流量的对），属架构级改动</td></tr>
+        <tr><td><span class="sev p3">P3</span></td><td>本轮未做真库 SKIP 形态裁决</td><td>承前轮未决项（owner 决策）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note strong" style="margin-top:14px">
+    ★ <b>本轮边界</b>：零生产写、零 schema 变更、零凭据轮换；生产读数<b>全部为只读核对</b>；
+    ★ 未复跑 700s 级 ursmcheck 全量门 ⇒ 改以定向门覆盖本轮改动面（build／vet／gofmt／八包测试／五条负控）。
+  </div>
+</section>
+
+<section>
+  <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>本轮做对了什么</h2>
+  <p class="sub">三条可推广的纪律。</p>
+  <div class="card">
+    <ul>
+      <li><b>「探针跑了」≠「状态更新了」</b> —— ★ 探针的<b>写面**错误被吞**</b>时，探针跑得越勤、状态越是陈旧。
+      ⇒ 任何「探针在跑」的判据，都必须配一条「写成功与否**可观测**」的判据。</li>
+      <li><b>退避梯子的维度必须与限额的维度一致</b> —— ★ 上游限额按<b>凭据</b>计，而退避按<b>对</b>退 ⇒
+      ⇒ 「每个对都退避了」不等于「这个凭据退避了」。★ 这类错配在任何分层系统里都会复现。</li>
+      <li><b>「承诺 vs 现状」的账要能自动对平</b> —— ★ ADR 写的「按能力降级」若没有<b>消费门</b>，
+      它就只是一行字；★ 仓内已有多次「文档写了 ⇒ 以为做了 ⇒ 其实没做」（能力矩阵零消费者、L409 对拍档保鲜期不到一天）。</li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  L445／第 314 轮 · 2026-12-21 · 基线 <code>origin/main @ 813b58ccc8</code> · 7 笔提交 FF 推送 ·
+  生产侧零写、零 schema 变更 · 全部生产读数为 211 只读核对
+</footer>
+
+</div>
+</body>
+</html>
