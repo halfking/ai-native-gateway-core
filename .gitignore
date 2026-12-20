@@ -513,6 +513,10 @@ docs/audit/**/ctr_snapshot_*.log
 # ★ L292 轮：★ 【归档排他锁】的锁文件（★ 上游 archive_block.py 用 `fcntl.flock` 取锁 ★
 #   ⇒ ★ 锁文件落在**归档档旁边** ⇒ ★ 不忽略就会**被误提交**（★ 且提交后会让归档工具以为「有人在归档」 ★）★★
 /AGENTS-archive-20261031.md.lock
+# ★ 【归档排他锁】的通用形态：★ archive_block.py 的锁路径＝`<archive_path>.lock` ★
+#   ⇒ ★ 除上条那把具名锁外，★ 任何以 `AGENTS-archive` 开头的归档档都会派生出同形态的锁文件 ★
+#   ⇒ ★ 具名登记会随归档档改名而漏登 ⇒ ⇒ 故按**前缀**登记为 ignored（★ 锁文件本就该「不被提交」 ★）
+/AGENTS-archive*.lock
 
 # ★ R179 轮：★ cmd/tools/query_plan_form 的【构建产物】（★ go build 从仓根执行时产物落在仓根 ⇒ ⇒ 子目录里的 .gitignore 管不到）
 /query_plan_form
