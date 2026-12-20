@@ -3000,6 +3000,24 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 //	⇒ 本轮词表修复后实测可达行数 = 0（模型键未修）；
 //	  本轮模型键修复后实测可达行数 = 1993。
 //
+// ★ 2026-12-21（R3 轮）再补「**恢复时间**面」★：
+//
+//	凭据级原因（视图按 credentials 判定）的恢复时间写在 credentials 上
+//	（availability_recover_at / quota_recover_at），而 writer.go 的
+//	KindQuotaPeriodic 臂与 node_probe_write_through.go 的
+//	quotaCredentialSQL(KindQuotaPeriodic) 都只写 credentials、不写
+//	cmb.unavailable_recover_at ⇒ 旧谓词（只认 cmb 恢复时间）下
+//	quota_periodic_exhausted 分支恒命中 0 行；同一缺口还挡住
+//	availability_unreachable（105 条里 85 条 cmb 恢复时间为 NULL）。
+//	⇒ 凭据级分支改用 GREATEST(c.availability_recover_at, c.quota_recover_at,
+//	  cmb.unavailable_recover_at)（NULL 忽略、全 NULL 才返回 NULL）；绑定级分支
+//	  仍只认 cmb 自己的恢复时间。
+//	★ 为什么不是 COALESCE ★：2026-12-21 211 只读对照实测 —— COALESCE 会命中
+//	  「非空但已过期」的首个字段并提前短路（如 zhima-max 的 availability_recover_at
+//	  已过期、而其绑定 cmb 恢复时间/配额恢复时间在未来），**反而排除 17 条旧谓词
+//	  原本能命中的行**（凭据级候选 42 vs GREATEST 60）；GREATEST 取最大有效恢复
+//	  时间，既覆盖任一层兜底时间，也兼容旧行为（不丢行）。
+//
 // (2026-12-21 审计轮)
 func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string, []interface{}) {
 	// 构造占位符 $1, $2, ...：先凭据级词表、再绑定级白名单、最后 modality。
@@ -3105,10 +3123,40 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 		    )
 		  AND v.tenant_id = $2
 		  AND v.is_routable = FALSE
+		  -- ★ 2026-12-21（R3 轮 · 周期配额半开分支不再不可达）★
+		  --   半开候选的「恢复时间」必须按**原因层级**取源：
+		  --   · 凭据级原因（视图按 credentials 判定：cooling/rate_limited/
+		  --     unreachable/quota_periodic_exhausted/recent_probe_unreachable）
+		  --     的恢复时间写在 **credentials** 上（availability_recover_at ／
+		  --     quota_recover_at）—— 不是每条写入路径都同步写 cmb：
+		  --     writer.go 的 KindQuotaPeriodic 臂与 node_probe_write_through.go
+		  --     的 quotaCredentialSQL(KindQuotaPeriodic) 都只写 credentials ⇒
+		  --     cmb.unavailable_recover_at 恒为 NULL ⇒ 旧谓词
+		  --     （只认 cmb.unavailable_recover_at）下该分支**恒命中 0 行**。
+		  --     211 只读实测（2026-12-21）：quota_state='periodic_exhausted' 2 个凭据
+		  --     ／33 条绑定；availability_unreachable 105 条里 85 条 cmb 恢复时间
+		  --     为 NULL 而 c.availability_recover_at 在未来。
+		  --   · 绑定级原因（binding_unavailable ＋ cmb 瞬时白名单）仍**只认
+		  --     cmb 自己的恢复时间**（凭据级恢复时间与这条绑定的冷却无关）。
+		  --   ⇒ 凭据级分支加凭据级兜底：GREATEST(c.availability_recover_at,
+		  --     c.quota_recover_at, cmb.unavailable_recover_at)；
+		  --   绑定级分支逐字保持原判据。
+		  --   ★ 不用 COALESCE：2026-12-21 211 只读对照实测，COALESCE 会被
+		  --   「非空但已过期」的字段提前短路，反而排除 17 条旧谓词能命中的行
+		  --   （凭据级候选 42 vs GREATEST 60）；GREATEST 忽略 NULL、取最大
+		  --   有效恢复时间 ⇒ 任一层有未来恢复时间即可命中，且不丢旧行为。
 		  AND (
-		        v.unavailable_reason IN (%s)
-		     OR (v.unavailable_reason = 'binding_unavailable'
-		         AND cmb.unavailable_reason IN (%s))
+		        (
+		          v.unavailable_reason IN (%s)
+		          AND GREATEST(c.availability_recover_at, c.quota_recover_at, cmb.unavailable_recover_at) IS NOT NULL
+		          AND GREATEST(c.availability_recover_at, c.quota_recover_at, cmb.unavailable_recover_at) > NOW()
+		        )
+		     OR (
+		          v.unavailable_reason = 'binding_unavailable'
+		          AND cmb.unavailable_reason IN (%s)
+		          AND cmb.unavailable_recover_at IS NOT NULL
+		          AND cmb.unavailable_recover_at > NOW()
+		        )
 		  )
 		  %s
 		  -- 2026-12-20 审计补齐：视图的 CASE 先看 credentials.availability_state，
@@ -3116,9 +3164,13 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 		  -- 绑定也会显示 availability_cooling；半开兜底不得动手动/受保护绑定。
 		  AND LEFT(COALESCE(cmb.unavailable_reason, ''), 6) <> 'manual'
 		  AND COALESCE(cmb.admin_protected, FALSE) = FALSE
-		  AND cmb.unavailable_recover_at IS NOT NULL
-		  AND cmb.unavailable_recover_at > NOW()
-		ORDER BY cmb.unavailable_recover_at ASC
+		ORDER BY
+		  CASE
+		    WHEN v.unavailable_reason = 'binding_unavailable' THEN cmb.unavailable_recover_at
+		    ELSE GREATEST(c.availability_recover_at, c.quota_recover_at, cmb.unavailable_recover_at)
+		  END ASC,
+		  v.credential_id ASC,
+		  v.provider_model_id ASC
 		LIMIT 1
 	`, strings.Join(credPlaceholders, ","), strings.Join(bindPlaceholders, ","), modalityFilter)
 

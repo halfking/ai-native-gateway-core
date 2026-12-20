@@ -122,6 +122,22 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	// sibling; mirrors the legacy executor loop's errorsx.IsCredentialFatal
 	// → continue path, executor.go:3510).
 	d := PlanAfterFailure(qr, out, p.config())
+	// ★ 2026-12-21（R1 观测补点）：半开候选失败时 planner 返回
+	// Reason="half_open_failed" 且 Action=""（不再同凭据重试、落到换凭据）。
+	// 此前这个原因只存在于单测里 —— **没有日志、没有计数** ⇒ 「盯
+	// half_open_failed 计数」在生产上恒为 0（不可观测）⇒ 半开的失败面
+	// 无法做 24h 观察。这里补一条指标 + 一条日志（与 175 行那条同样只读决策）。
+	if d.Reason == "half_open_failed" {
+		metricFailover.WithLabelValues("half_open_failed").Inc()
+		slog.Info("dispatch: half-open attempt failed, switching without same-credential retry",
+			"request_id", qr.ID,
+			"model", model,
+			"credential_id", cred.CredentialID,
+			"provider_id", cred.ProviderID,
+			"error_kind", out.ErrorKind,
+			"http_status", out.HTTPStatus,
+			"attempts", qr.AttemptCount)
+	}
 	// ★ 2026-11-29（节点无感切换轮）：容量类信号（上游 429/503「并发 / TPM
 	//   超限」）在规划层落在「同节点重试」族 ⇒ 梯子先在**同一个满载节点**上
 	//   再等两轮（5s、10s 档）才切走。211 实证（9.5h）：同节点重试 20 次里

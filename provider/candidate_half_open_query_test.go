@@ -142,6 +142,8 @@ func TestHalfOpenFallbackQuery_KeepsSafetyGuards(t *testing.T) {
 
 	// ★ 三条安全护栏一条都不能少：只取不可路由候选、只取有恢复时间的、
 	// ★ 不碰手动停用与受保护绑定。
+	// （2026-12-21 R3 轮：凭据级分支的「有恢复时间」改为凭据级兜底，见下一条测试；
+	//   绑定级分支仍逐字要求 cmb 自己的恢复时间。）
 	for _, fragment := range []string{
 		"v.is_routable = FALSE",
 		"cmb.unavailable_recover_at IS NOT NULL",
@@ -151,6 +153,72 @@ func TestHalfOpenFallbackQuery_KeepsSafetyGuards(t *testing.T) {
 	} {
 		assert.Contains(t, query, fragment, "半开查询丢了安全护栏 %q", fragment)
 	}
+}
+
+// TestHalfOpenFallbackQuery_CredentialRecoverTimeFallsBackToCredentialHorizon ——
+// ★ 2026-12-21（R3 轮 · 周期配额半开分支可达性）★
+//
+// ★ 根因（211 真库只读实测）★：
+//
+//	· `writer.go` 的 KindQuotaPeriodic 臂与 `node_probe_write_through.go` 的
+//	  quotaCredentialSQL(KindQuotaPeriodic) **只写 credentials**（quota_state /
+//	  quota_recover_at / availability_recover_at / availability_state）⇒
+//	  `cmb.unavailable_recover_at` 保持 NULL；
+//	· 而旧半开谓词只看 `cmb.unavailable_recover_at` ⇒
+//	  `quota_periodic_exhausted` 分支**恒命中 0 行**（不可达）；
+//	· 同一缺口也命中凭据级其它原因：211 实测 availability_unreachable 105 条里
+//	  85 条 cmb 恢复时间为 NULL、而 c.availability_recover_at 在未来。
+//
+// ★ 本门钉住 ★：凭据级原因分支必须用 **GREATEST 兜底**（任一恢复时间在未来
+// 即可命中、忽略 NULL），而绑定级分支仍只认 cmb 自己的恢复时间（不得被凭据
+// 级时间误放行）。
+//
+// ★ 为什么是 GREATEST 不是 COALESCE（211 实测，2026-12-21）★：
+//
+//	COALESCE 会在「非空但已过期」的首个字段短路（如 availability_recover_at
+//	已过期、cmb/配额恢复时间仍在未来）⇒ 反而排除 17 条旧谓词原本能命中的行
+//	（凭据级候选 42 vs GREATEST 60）。⇒ 负控样本就用 COALESCE 版本：它必须
+//	被本门判红，证明门能抓住这个更隐蔽的回退。
+func TestHalfOpenFallbackQuery_CredentialRecoverTimeFallsBackToCredentialHorizon(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	const horizon = "GREATEST(c.availability_recover_at, c.quota_recover_at, cmb.unavailable_recover_at)"
+	assert.Contains(t, query, horizon+" IS NOT NULL",
+		"凭据级分支必须用 GREATEST 兜底（否则 quota_periodic_exhausted 恒命中 0 行）")
+	assert.Contains(t, query, horizon+" > NOW()",
+		"凭据级分支的未来时间判据必须用同一兜底表达式")
+	assert.Contains(t, query, "WHEN v.unavailable_reason = 'binding_unavailable' THEN cmb.unavailable_recover_at",
+		"绑定级分支的排序仍只认 cmb 自己的恢复时间")
+	assert.Contains(t, query, "ELSE "+horizon,
+		"凭据级分支的排序键必须与谓词用同一 GREATEST 表达式")
+
+	// ★ 结构断言：凭据原因 IN (...) 那一支后面必须紧跟 GREATEST 兜底，
+	//   而不是走回「只认 cmb」的旧谓词。
+	assert.Regexp(t, `v\.unavailable_reason IN \([^)]*\)\s+AND GREATEST\(c\.availability_recover_at, c\.quota_recover_at, cmb\.unavailable_recover_at\) IS NOT NULL`, query,
+		"凭据级原因分支缺凭据级恢复时间兜底 ⇒ 周期配额半开分支又变回不可达")
+
+	// ★ 负控 1（旧谓词回归）：只有 cmb 一行时间判据、没有凭据级兜底。
+	regressed := `
+		AND v.unavailable_reason IN ($3,$4)
+		AND cmb.unavailable_recover_at IS NOT NULL
+		AND cmb.unavailable_recover_at > NOW()
+	`
+	assert.NotContains(t, regressed, horizon,
+		"负控样本本身不得含 GREATEST 兜底表达式，否则负控无意义")
+	assert.NotRegexp(t, `v\.unavailable_reason IN \([^)]*\)\s+AND GREATEST\(c\.availability_recover_at`, regressed,
+		"负控必须命中「缺凭据级兜底」这条判据 ⇒ 本门能抓住回退")
+
+	// ★ 负控 2（COALESCE 短路回退，211 实测会让 17 条旧可达行消失）：
+	//   含凭据级字段但用 COALESCE ⇒ 必须同样被判红。
+	coalesced := `
+		AND v.unavailable_reason IN ($3,$4)
+		AND COALESCE(c.availability_recover_at, c.quota_recover_at, cmb.unavailable_recover_at) IS NOT NULL
+		AND COALESCE(c.availability_recover_at, c.quota_recover_at, cmb.unavailable_recover_at) > NOW()
+	`
+	assert.NotContains(t, coalesced, horizon,
+		"负控 2 样本不得含 GREATEST 表达式")
+	assert.NotRegexp(t, `v\.unavailable_reason IN \([^)]*\)\s+AND GREATEST\(c\.availability_recover_at`, coalesced,
+		"COALESCE 短路会让「非空但已过期」的首字段把未来恢复时间挡掉（211 实测丢 17 行）⇒ 门必须抓住它")
 }
 
 func TestHalfOpenFallbackQuery_ModalityFallbackCoversMissingCanonicalLink(t *testing.T) {
