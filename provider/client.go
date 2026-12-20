@@ -196,6 +196,14 @@ type Candidate struct {
 	// It exists for the degraded read path: when the Redis verdict store
 	// cannot be read, the durable conclusion to fall back to is the SQL one,
 	// and "no row" is a different answer from "row says false".
+
+	// HalfOpen marks this candidate as a half-open fallback attempt: it was
+	// retrieved from a secondary query when all normally-routable candidates
+	// were unavailable (e.g. cooling, quota exhausted). The dispatcher should
+	// give it one attempt, and if it succeeds, the credential will naturally
+	// exit the cooling/unavailable state via the normal recovery path.
+	// (2026-12-20: G4 半开兜底实施)
+	HalfOpen bool `json:"half_open,omitempty"`
 	SupportsNativeResponsesKnown bool `json:"supports_native_responses_known,omitempty"`
 	// SupportsNativeResponsesStream is an independently verified native Responses SSE capability.
 	SupportsNativeResponsesStream bool       `json:"supports_native_responses_stream,omitempty"`
@@ -2791,6 +2799,26 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
+	// (2026-12-20 G4 半开兜底实施) 当正常候选为空时，尝试找到"最早恢复的被瞬时冷却候选"
+	// 作为半开尝试，给它一次机会自愈。这解决了 211 实测的 390 次 no_candidate 零上游尝试问题。
+	if len(out) == 0 {
+		halfOpenCand, err := c.loadHalfOpenFallback(ctx, clientModel, tenantID, modality)
+		if err != nil {
+			slog.Warn("半开兜底查询失败，降级为空候选",
+				"model", clientModel,
+				"tenant", tenantID,
+				"error", err.Error())
+		} else if halfOpenCand != nil {
+			halfOpenCand.HalfOpen = true
+			out = []Candidate{*halfOpenCand}
+			slog.Info("半开兜底：从被冷却候选中取最早恢复的一个",
+				"model", clientModel,
+				"credential_id", halfOpenCand.CredentialID,
+				"unavailable_reason", halfOpenCand.BlockReason)
+		}
+	}
+
 	// 2026-11-28 协议自适应：候选加载是出站分发的唯一入口，在这里把 'adaptive'
 	// 选择器消解成具体协议（见 provider/adaptive_protocol.go）。必须在归一之后：
 	// NormalizeProviderProtocol 不认 'adaptive'（它不进 canonical 枚举，否则会
@@ -2798,6 +2826,98 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 	// 这里被消解。
 	c.resolveAdaptiveCandidates(ctx, out)
 	return out, nil
+}
+
+// loadHalfOpenFallback queries for a single half-open fallback candidate when
+// all normally-routable candidates are unavailable. It looks for credentials
+// that are blocked by transient reasons (cooling, periodic quota exhaustion)
+// and returns the one with the earliest recovery time.
+//
+// This implements G4 半开兜底 from the 2026-12-20 upstream stability audit:
+// when no_candidate would otherwise return zero upstream attempts, give the
+// "soonest-to-recover" candidate one half-open attempt to allow self-healing.
+//
+// (2026-12-20 G4 实施)
+func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID, modality string) (*Candidate, error) {
+	if c.dbPool == nil {
+		return nil, nil
+	}
+
+	tenantID = normalizeCandidateTenant(tenantID)
+
+	// 只取被瞬时原因排除的候选：cooling（冷却中）、quota_periodic_exhausted（配额周期性耗尽）
+	// 排除永久性问题：provider_disabled（人工禁用）、availability_auth_failed（认证失败）、
+	// availability_suspended（永久配额耗尽）等
+	transientReasons := []string{
+		"availability_cooling",
+		"quota_periodic_exhausted",
+		"recent_probe_unreachable", // 探测失败但可能恢复
+	}
+
+	// 构造占位符 $1, $2, ...
+	placeholders := make([]string, len(transientReasons))
+	args := []interface{}{clientModel, tenantID}
+	for i := range transientReasons {
+		placeholders[i] = fmt.Sprintf("$%d", i+3)
+		args = append(args, transientReasons[i])
+	}
+
+	modalityFilter := ""
+	if modality != "" {
+		args = append(args, modality)
+		modalityFilter = fmt.Sprintf("AND mc.modality = $%d", len(args))
+	}
+
+	// 简化查询：从 v_routable_credential_models 取被瞬时原因排除的候选，
+	// 按 credential_model_bindings.unavailable_recover_at 升序取第一个
+	query := fmt.Sprintf(`
+		SELECT
+			v.credential_id,
+			v.provider_id,
+			p.base_url,
+			p.protocol,
+			COALESCE(p.catalog_code, '') AS catalog_code,
+			v.raw_model_name,
+			v.unavailable_reason
+		FROM v_routable_credential_models v
+		JOIN providers p ON p.id = v.provider_id
+		LEFT JOIN models_canonical mc ON mc.id = v.canonical_id
+		JOIN credential_model_bindings cmb ON cmb.credential_id = v.credential_id
+			AND cmb.provider_model_id = v.provider_model_id
+		WHERE v.raw_model_name = $1
+		  AND v.tenant_id = $2
+		  AND v.is_routable = FALSE
+		  AND v.unavailable_reason IN (%s)
+		  %s
+		  AND cmb.unavailable_recover_at IS NOT NULL
+		  AND cmb.unavailable_recover_at > NOW()
+		ORDER BY cmb.unavailable_recover_at ASC
+		LIMIT 1
+	`, strings.Join(placeholders, ","), modalityFilter)
+
+	var cand Candidate
+	var blockReason string
+	err := c.dbPool.QueryRow(ctx, query, args...).Scan(
+		&cand.CredentialID,
+		&cand.ProviderID,
+		&cand.BaseURL,
+		&cand.Protocol,
+		&cand.CatalogCode,
+		&cand.RawModel,
+		&blockReason,
+	)
+	if err == pgx.ErrNoRows {
+		return nil, nil // 没有可用的半开候选
+	}
+	if err != nil {
+		return nil, fmt.Errorf("half-open fallback query failed: %w", err)
+	}
+
+	cand.BlockReason = &blockReason
+	cand.Tier = 2 // 半开候选降级到 tier 2
+	cand.Weight = 100
+	cand.SuccessRate = 0.5 // 保守估计
+	return &cand, nil
 }
 
 // defaultManualWeight is the value the SQL layer fills via COALESCE(mo.weight,

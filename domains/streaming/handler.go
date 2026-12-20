@@ -7252,6 +7252,19 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 		if v, ok := m["stream_first_chunk_ms"].(int); ok {
 			reqLog.StreamFirstChunkMs = &v
 		}
+		// ── OTel GenAI 语义约定指标接线（2026-12-20 12h 审计轮）──────────
+		// ★ 这一段放在 reqLog 装配之后：★ 此时 token 与首字延迟都已是最终值。
+		// ★ 默认关闭（LLM_GATEWAY_OTEL_GENAI_METRICS_ENABLED=false）⇒ ★ 关闭时
+		// ★ RecordGenAIRequestMetrics 只做一次 atomic 读 ⇒ ★ 零序列、零出网。
+		observability.RecordGenAIRequestMetrics(
+			genAIOperationName(requestMode),
+			genAISystemName(result),
+			canonicalOrClient(evt.CanonicalName, evt.ClientModel),
+			reqLogTokenValue(reqLog.PromptTokens),
+			reqLogTokenValue(reqLog.CompletionTokens),
+			time.Duration(reqLogTokenValue(reqLog.StreamFirstChunkMs))*time.Millisecond,
+			time.Duration(result.LatencyMs)*time.Millisecond,
+		)
 		if v, ok := m["stream_chunk_count"].(int); ok {
 			reqLog.StreamChunkCount = &v
 		}
@@ -9576,6 +9589,45 @@ func canonicalOrClient(canonical, client string) string {
 		return canonical
 	}
 	return client
+}
+
+// ── OTel GenAI 语义约定指标的标签取值（2026-12-20 12h 审计轮）──────────────
+//
+// ★ gen_ai_operation_name：★ 按请求模式（chat/messages/responses/…）取值。
+func genAIOperationName(requestMode string) string {
+	switch strings.ToLower(strings.TrimSpace(requestMode)) {
+	case "":
+		return "chat"
+	default:
+		return strings.ToLower(strings.TrimSpace(requestMode))
+	}
+}
+
+// genAISystemName resolves the OTel gen_ai_system label (the provider /
+// system that served the request). Provider display names live in the DB and
+// would need a lookup on the hot path, so the label uses the provider's
+// catalog code when available and falls back to the provider id. The value
+// stays low-cardinality by construction (one entry per provider).
+func genAISystemName(result *executors.ExecuteResult) string {
+	if result == nil {
+		return "unknown"
+	}
+	if code := strings.TrimSpace(result.Candidate.CatalogCode); code != "" {
+		return code
+	}
+	if id := result.Candidate.ProviderID; id > 0 {
+		return "provider_" + strconv.Itoa(id)
+	}
+	return "unknown"
+}
+
+// reqLogTokenValue dereferences an optional int field, treating nil and
+// negative values as zero (the GenAI recorders ignore non-positive counts).
+func reqLogTokenValue(v *int) int64 {
+	if v == nil || *v <= 0 {
+		return 0
+	}
+	return int64(*v)
 }
 
 // generateRequestID returns a stable per-request UUID used both as the

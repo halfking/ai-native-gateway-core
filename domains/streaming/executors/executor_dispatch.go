@@ -550,6 +550,7 @@ func candidateToRef(c provider.Candidate) dispatch.CredentialRef {
 		BillingMode:     c.BillingMode,
 		RoutingWeight:   c.Weight,
 		DynamicPriority: c.DynamicPriority,
+		HalfOpen:        c.HalfOpen, // (2026-12-20 G4) 传递半开标记到调度层
 	}
 	mode := c.ConcurrencyMode
 	if mode == "" {

@@ -439,8 +439,9 @@ func sanitizeModelForID(s string) string {
 		switch {
 		case c >= 'a' && c <= 'z',
 			c >= 'A' && c <= 'Z',
-			c >= '0' && c <= '9',
-			c == '-', c == '_', c == '.':
+			c >= '0' && c <= '9':
+			b.WriteRune(c)
+		case c == '-', c == '_', c == '.':
 			b.WriteRune(c)
 		default:
 			b.WriteRune('_')
@@ -450,7 +451,48 @@ func sanitizeModelForID(s string) string {
 	if len(out) > 40 {
 		out = out[:40]
 	}
+	// ★ 2026-12-20（211 日志取证轮）：本段必须产出**能被
+	// requestdetail.ValidateRequestID 接受**的 token，否则探针的
+	// 请求详情抓取整条失败。
+	//
+	//	211 在役 24h 内 28 次
+	//	「requestdetail: capture failed / requestdetail: invalid request_id」。
+	//	安全模式 `safeRequestIDPattern` 要求**每个分隔符后必须跟一个
+	//	字母数字**（禁止连续分隔符），而本函数会产出两类违规：
+	//	  ① 分隔符连排：模型名含 `//`、`/-/` 等 ⇒ `a__b`；
+	//	  ② 截断留下的尾分隔符：out[:40] 切在 `-`/`_`/`.` 上，
+	//	     再拼 `-a{attempt}` ⇒ 出现 `--`。
+	//	⇒ 收口：分隔符连排压成单个 `-`，并剥掉首尾分隔符。
+	out = collapseIDSeparators(out)
+	if out == "" {
+		return "unknown"
+	}
 	return out
+}
+
+// collapseIDSeparators rewrites a sanitized model token so that no two
+// separators are adjacent and no separator sits at either end — the exact
+// shape requestdetail.safeRequestIDPattern accepts. The FIRST separator of a
+// run is preserved verbatim so existing ids keep their shape wherever they
+// were already valid.
+func collapseIDSeparators(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	prevSep := true // 首字符若是分隔符则直接丢弃
+	for _, c := range s {
+		isSep := c == '-' || c == '_' || c == '.'
+		if isSep {
+			if prevSep {
+				continue
+			}
+			prevSep = true
+			b.WriteRune(c)
+			continue
+		}
+		prevSep = false
+		b.WriteRune(c)
+	}
+	return strings.TrimRight(b.String(), "-_.")
 }
 
 // strPtrTelemetry / boolPtrTelemetry — local helpers to avoid importing

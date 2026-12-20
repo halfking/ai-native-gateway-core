@@ -34,6 +34,14 @@ type CredentialRef struct {
 	RawModel        string
 	BindingModel    string
 	RoutingTier     int
+
+	// HalfOpen marks this credential as a half-open fallback attempt: it was
+	// retrieved from a secondary query when all normally-routable candidates
+	// were unavailable. If the half-open attempt fails, dispatch should NOT
+	// retry on the same credential (it's inherently unreliable), but instead
+	// return no_candidate immediately.
+	// (2026-12-20 G4 半开兜底调度器侧实施)
+	HalfOpen bool
 	BillingMode     string
 	RoutingWeight   int
 	DynamicPriority *float64

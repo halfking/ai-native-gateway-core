@@ -119,6 +119,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/handlers"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers/pluginapi"
 	"github.com/kaixuan/llm-gateway-go/internal/hostedcallback"
+	"github.com/kaixuan/llm-gateway-go/internal/infraproxy"
 	"github.com/kaixuan/llm-gateway-go/internal/instanceid"
 	"github.com/kaixuan/llm-gateway-go/internal/ir" //nolint:depguard // 诊断组件：语义分析器
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
@@ -131,6 +132,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/mockprobe"
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	"github.com/kaixuan/llm-gateway-go/internal/observability/alertrouter"
 	"github.com/kaixuan/llm-gateway-go/internal/outbox"
 	"github.com/kaixuan/llm-gateway-go/internal/paramledger"
 	"github.com/kaixuan/llm-gateway-go/internal/probelane"
@@ -890,6 +892,26 @@ func main() {
 		"redis", fpSlotRedis != nil,
 		"pg_fallback", sweepDistLockMgr.HasPGFallback())
 
+	// ── Infrastructure Proxy (基础设施查询代理) ──
+	//
+	// 功能：将gateway API Key转换为memora JWT，代理基础设施查询请求
+	// 配置：INFRASTRUCTURE_PROXY_ENABLED=true 启用
+	//       MEMORA_URL 指定memora服务地址
+	//       IDENTITY_SHARED_SECRET 与memora共享的JWT签发密钥
+	var infraHandler *infraproxy.Handler
+	infraConfig, err := infraproxy.LoadConfig()
+	if err != nil {
+		slog.Error("load infrastructure proxy config failed", "err", err)
+	} else if infraConfig.Enabled {
+		slog.Info("infrastructure proxy enabled", "memora_url", infraConfig.MemoraURL)
+		infraHandler, err = infraproxy.Setup(infraConfig, fpSlotRedis)
+		if err != nil {
+			slog.Error("setup infrastructure proxy failed", "err", err)
+		} else {
+			slog.Info("infrastructure proxy initialized")
+		}
+	}
+
 	// RequestJourney and the executor share one hot-reload source so queue
 	// capacities and retry settings observe the same configuration snapshot.
 	var executorHotConfig *hotconfig.Config
@@ -1015,6 +1037,17 @@ func main() {
 			"reason", ursmDepsRefused,
 			"hint", "set URSM_V2_STRICT_DEPS=true to fail fast instead of serving degraded",
 		)
+		// ★★ 2026-12-20（12h 审计轮）：★ 把"降级启动"这条运维级事件投递到
+		// ★ 外部告警通道 ⇒ ★ 此前它只进日志 ⇒ ★ 值班同学看不到（★ 除非有人
+		// ★ 恰好在翻网关日志）⇒ ★ 网关带着降级状态对外服务却没人知道。
+		// ★ 默认关闭 ⇒ ★ 未配置外部通道时是零成本 no-op。
+		notifyRuntimeAlert(context.Background(), alertrouter.Alert{
+			Key:      "gateway:ursm_degraded",
+			Title:    "Gateway started in degraded routing mode",
+			Message:  "ursm.v2 dependency unavailable, degraded to ModeOff and continuing on legacy routing: " + ursmDepsRefused,
+			Severity: alertrouter.SeverityCritical,
+			Source:   "gateway.startup",
+		})
 		ursmV2Cfg.Mode = ursmv2api.ModeOff
 	}
 	// ursmV2Redis is the exact client the v2 manager was constructed on, and
@@ -5789,6 +5822,10 @@ func main() {
 		// recent failure ratio exceeds the configured threshold. Background
 		// best-effort; failures here never affect request hot path.
 		candidateFailureMonitor = bg.NewCandidateFailureMonitor(dbConn.Pool())
+		// ★★ 2026-12-20（12h 审计轮）：★ 把进程级外部告警路由交给失败监控器
+		// ★ ⇒ ★ 凭据级失败尖峰除了日志与单一 webhook，还会投递到外部通道
+		// ★ （飞书/企微/钉钉/邮件/webhook）⇒ ★ 默认关闭时行为逐字节不变、零出网。
+		candidateFailureMonitor.SetAlertRouter(getRuntimeAlertRouter())
 		candidateFailureMonitor.Start(context.Background())
 		slog.Info("candidate_failure_monitor wired into main")
 
@@ -6993,6 +7030,25 @@ func main() {
 	// 清单（current/partial/planned 如实标注，见 capabilities.go）。匿名
 	// 可读：不含 provider/credential 等敏感数据，供跨服务能力发现使用。
 	mux.Handle("/api/v2/capabilities", NewCapabilitiesHandler(Version(), cfg.Listen))
+
+	// Infrastructure query proxy routes (基础设施查询路由)
+	//
+	// 功能：通过memora MCP API查询基础设施信息（服务器、服务、数据库配置）
+	// 认证：复用gateway API Key，自动转换为memora JWT token
+	// 路由：
+	//   POST /api/v1/infrastructure/query          — 语义搜索
+	//   GET  /api/v1/infrastructure/server         — 服务器查询
+	//   GET  /api/v1/infrastructure/service        — 服务查询
+	//   GET  /api/v1/infrastructure/database       — 数据库查询
+	//   GET  /api/v1/infrastructure/health         — 健康检查
+	if infraHandler != nil {
+		mux.HandleFunc("/api/v1/infrastructure/query", infraHandler.ProxyQuery)
+		mux.HandleFunc("/api/v1/infrastructure/server", infraHandler.ProxyServer)
+		mux.HandleFunc("/api/v1/infrastructure/service", infraHandler.ProxyService)
+		mux.HandleFunc("/api/v1/infrastructure/database", infraHandler.ProxyDatabase)
+		mux.HandleFunc("/api/v1/infrastructure/health", infraHandler.HealthCheck)
+		slog.Info("infrastructure proxy routes registered", "enabled", true)
+	}
 
 	// 上下文智能体（网关侧上下文识别 + 记忆分层加载 + 动态压缩）。
 	//
