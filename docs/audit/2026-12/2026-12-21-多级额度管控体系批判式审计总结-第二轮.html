@@ -64,6 +64,7 @@
     <span class="pill">负控 PASS=10 FAIL=5</span>
     <span class="pill">数据面已有真机实证</span>
     <span class="pill">build 3504 已部署（槽 b@8783）</span>
+    <span class="pill">收尾复核：在役已切 3505（另一车道）</span>
     <span class="pill">R2 指标样本已补齐</span>
     <span class="pill">台账两阶段归档 L439／L446</span>
   </div>
@@ -154,6 +155,11 @@
   <strong>部署</strong>
   <p id="deploy-note">标准脚本 <code>/opt/homebrew/bin/bash scripts/deploy-211.sh</code>，前两次被 211 远端部署锁拒绝（并行车道持有），<strong>未硬抢</strong>，第三次成功：<code>build_seq=3504</code>、版本 <code>2.6.21-8bbc9e39-20261221-3504</code>、槽 <strong>b@8783</strong> 接管、nginx upstream 8781→8783、旧槽 a 停且保留回滚、公网身份 <code>["8bbc9e39","3504"]</code>、登录冒烟连登 6 次无 429、admin 口令同步零写。</p>
   <p>部署后受控可逆验证：临时 key 445 → 一次非流式请求 → <strong>HTTP 200</strong> → 账本三层各 −1（99985 / 49988 / 19988）→ 指标 <code>deduction_total{result="success"}=1</code>、三层 credits 各 1 → key 已 <code>revoked</code>。验证脚本随即 <strong>PASS=20 FAIL=0 WARN=0</strong>。</p>
+</div>
+<div class="card">
+  <strong>收尾复核（06:1x，本页落盘后）</strong>
+  <p>并行车道已把 211 在役槽切到 <code>build_seq=3505</code> / <code>a959a16c</code>（槽 <strong>a@8781</strong>，healthy），本轮 build 3504（槽 b）已被替换。<code>a959a16c</code> 在 origin/main 上但不含本车道 <code>8bbc9e3992</code>；本车道改动面仅验证脚本／文档／台账（<strong>无 Go 代码、schema、迁移</strong>），故在役二进制行为不受影响，本轮<strong>未再部署</strong>。</p>
+  <p>在役 3505 下复跑验证脚本：<strong>PASS=18 FAIL=0 WARN=1</strong>（退出码 0）——唯一 WARN＝指标无样本（容器 06:06 重启、CounterVec 清零，即 F13 口径）；账本三层流水（<code>ref_id=3ecf3a29…</code>，06:02:39，三层各 −1）与三层钱包对账 99985 / 49988 / 19988 全 PASS。临时密钥复核：<code>three-tier-verify-*</code> 共 6 条全部 <code>revoked</code>、<code>enabled=f</code>，遗留 0。</p>
 </div>
 <div class="card">
   <table>
