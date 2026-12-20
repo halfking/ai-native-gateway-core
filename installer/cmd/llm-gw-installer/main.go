@@ -1981,11 +1981,13 @@ var tenantOpsScope999d []byte
 var tenantOpsScope999dDown []byte
 
 // ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
+//
 //	—— admin/reseller_handler.go 的 CRUD 读端/写端引用它，而 999e 那份件
 //	只躺在 sql/migrations/startup/ ⇒ 不在任何投递通道 ⇒ 升级库与新装库
 //	**都建不出这张表** ⇒ 每个渠道商接口 42P01 / 42703。
 //	★ 五点同步的第 ② 点（embeddata 副本 up+down 两件）＋ 第 ③ 点
 //	（go:embed 变量 ＋ 下面 embeddedSQLFiles 的两条 map 条目）。
+//
 //go:embed embeddata/startup/999e_resellers_table.sql
 var resellersTable999e []byte
 
@@ -1993,8 +1995,10 @@ var resellersTable999e []byte
 var resellersTable999eDown []byte
 
 // ★ 633（2026-11-27 一周审计轮投递收口的安装器五点补全）：tenant_attachment_quotas。
-//   ★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 重放无害；633 从未在任何
-//   ★ 环境应用过（schema_migrations 无 '633' 行）⇒ 零已应用字节变更。
+//
+//	★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 重放无害；633 从未在任何
+//	★ 环境应用过（schema_migrations 无 '633' 行）⇒ 零已应用字节变更。
+//
 //go:embed embeddata/startup/633_tenant_attachment_quotas.sql
 var tenantAttachmentQuotas633 []byte
 
@@ -2002,18 +2006,22 @@ var tenantAttachmentQuotas633 []byte
 var tenantAttachmentQuotas633Down []byte
 
 // ★ 1012（2026-12-03 L309 轮改号 · 组织层级支持预留件）：organizations.parent_org_id。
-//   ★ 原 1005_org_hierarchy_support.sql 与上游 1005_user_roles_array 撞号 ⇒
-//   顺延 1012（沿 1c787817a 先例）；零环境应用过 ⇒ 改号零重放风险。
-//   预留设计件（文件头自述⏳待业务确认）；ADD COLUMN IF NOT EXISTS 幂等；
-//   自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫。无 down 件（沿 canonical 现状）。
+//
+//	★ 原 1005_org_hierarchy_support.sql 与上游 1005_user_roles_array 撞号 ⇒
+//	顺延 1012（沿 1c787817a 先例）；零环境应用过 ⇒ 改号零重放风险。
+//	预留设计件（文件头自述⏳待业务确认）；ADD COLUMN IF NOT EXISTS 幂等；
+//	自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫。无 down 件（沿 canonical 现状）。
+//
 //go:embed embeddata/startup/1012_org_hierarchy_support.sql
 var orgHierarchySupport1012 []byte
 
 // ★ 1011（2026-12-02 Casdoor 组织映射轮 · L309 轮补安装器腿）：casdoor_org_mapping。
-//   ★ 1c787817a 改号笔只登记了 tsv 清单与 apply 通道 ⇒ 安装器腿（embeddata 副本
-//   ＋ go:embed 变量 ＋ map 条目 ＋ runner.go StartupFiles）四点全缺 ⇒ 新装库
-//   建不出 casdoor_org_mapping ⇒ OrgMapper 查询 42P01。幂等 DDL ＋ 自带
-//   BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫 ⇒ 重放无害。
+//
+//	★ 1c787817a 改号笔只登记了 tsv 清单与 apply 通道 ⇒ 安装器腿（embeddata 副本
+//	＋ go:embed 变量 ＋ map 条目 ＋ runner.go StartupFiles）四点全缺 ⇒ 新装库
+//	建不出 casdoor_org_mapping ⇒ OrgMapper 查询 42P01。幂等 DDL ＋ 自带
+//	BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫 ⇒ 重放无害。
+//
 //go:embed embeddata/startup/1011_casdoor_org_mapping.sql
 var casdoorOrgMapping1011 []byte
 
@@ -2021,9 +2029,11 @@ var casdoorOrgMapping1011 []byte
 var casdoorOrgMapping1011Down []byte
 
 // ★ 1013（2026-12-03 会话标题生成投递轮引入 · 本轮代上游补安装器腿）：
-//   上游 ed9285b639 只同步了 embeddata 副本，go:embed 变量与 map 条目缺失 ⇒
-//   setupSQLDir 物化不出 1013 ⇒ 新装库缺 sessions 标题列（TestStartupFilesAreAllEmbedded 红）。
-//   不碰 canonical SQL 字节（零已应用字节变更）。
+//
+//	上游 ed9285b639 只同步了 embeddata 副本，go:embed 变量与 map 条目缺失 ⇒
+//	setupSQLDir 物化不出 1013 ⇒ 新装库缺 sessions 标题列（TestStartupFilesAreAllEmbedded 红）。
+//	不碰 canonical SQL 字节（零已应用字节变更）。
+//
 //go:embed embeddata/startup/1013_session_title_fields.sql
 var sessionTitleFields1013 []byte
 
@@ -2031,9 +2041,11 @@ var sessionTitleFields1013 []byte
 var sessionTitleFields1013Down []byte
 
 // ★ 1014（2026-12-03 Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB。
-//   管理面可持久化 Casdoor 连接参数（client_secret 为 AES-256-GCM 密文信封）。
-//   幂等 ALTER TABLE ADD COLUMN IF NOT EXISTS ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL
-//   锁守卫 ＋ 自登记 schema_migrations。有配套 down 件。
+//
+//	管理面可持久化 Casdoor 连接参数（client_secret 为 AES-256-GCM 密文信封）。
+//	幂等 ALTER TABLE ADD COLUMN IF NOT EXISTS ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL
+//	锁守卫 ＋ 自登记 schema_migrations。有配套 down 件。
+//
 //go:embed embeddata/startup/1014_plugin_config_casdoor_params.sql
 var pluginConfigCasdoorParams1014 []byte
 
@@ -2041,26 +2053,42 @@ var pluginConfigCasdoorParams1014 []byte
 var pluginConfigCasdoorParams1014Down []byte
 
 // ★ 1015（2026-12-15 L432 轮 · 366 投递缺口族出路 A）：subscription_plans 的
-//   **admin 写模型** 14 列 ＋ billing_configs 的 3 列。
-//   ★ ★★ 关键：**对在役表做 ALTER**（★ 而不是搬运冻结通道的 366 ★★）
-//   ★ ★★ ⇒ 正典通道已存在同名同表（007 ＋ 934）⇒ ★★ 裸 CREATE TABLE 建不出来
-//   ★ ★★ ⇒ 搬运会**制造假绿**（★ 门转绿、★ 运行时仍 42703 ★★）。
-//   ★ 幂等：★ 全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子
-//   ★   ON CONFLICT DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放安全。
-//   有配套 down 件。
+//
+//	**admin 写模型** 14 列 ＋ billing_configs 的 3 列。
+//	★ ★★ 关键：**对在役表做 ALTER**（★ 而不是搬运冻结通道的 366 ★★）
+//	★ ★★ ⇒ 正典通道已存在同名同表（007 ＋ 934）⇒ ★★ 裸 CREATE TABLE 建不出来
+//	★ ★★ ⇒ 搬运会**制造假绿**（★ 门转绿、★ 运行时仍 42703 ★★）。
+//	★ 幂等：★ 全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子
+//	★   ON CONFLICT DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放安全。
+//	有配套 down 件。
+//
 //go:embed embeddata/startup/1015_subscription_plans_commerce_columns.sql
 var subscriptionPlansCommerceColumns1015 []byte
 
 //go:embed embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
 var subscriptionPlansCommerceColumns1015Down []byte
 
+// ★ 1016（2026-12-21 L445 批判式审计轮 · G4 半开兜底 F1 根因）：
+//
+//	视图 v_routable_credential_models 的 unavailable_reason CASE 顺序修正 ——
+//	周期配额耗尽（quota_state='periodic_exhausted'）必须先于 'suspended' 判定，
+//	否则对外报 'availability_suspended' ⇒ 半开词表里的 'quota_periodic_exhausted'
+//	分支永远命中不到（211 真库实测该原因词计数为 0）。
+//	★ 只改视图口径、不改 is_routable 判据 ⇒ 周期配额凭据仍不可路由。
+//	★ 幂等：CREATE OR REPLACE VIEW（重放无害）；自带 BEGIN/COMMIT；无 down 件。
+//
+//go:embed embeddata/startup/1016_v_routable_credential_models_quota_reason_priority.sql
+var routableCredentialModelsQuotaReason1016 []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
-//   ★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
-//   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go:49 的
-//   `default_org.is_default = true` JOIN 直接 42P01。幂等 DDL ＋ 自带
-//   BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ⇒ 重放无害。无 down 件（沿 canonical 现状）。
-//   1004B（org_id NOT NULL）沿文件头自述为「P1 可选」——登记投递腿 ≠ 立即执行，
-//   apply 时序仍受部署窗口控制。
+//
+//	★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
+//	都建不出 is_default 列 ⇒ maas/deduct_three_tier.go:49 的
+//	`default_org.is_default = true` JOIN 直接 42P01。幂等 DDL ＋ 自带
+//	BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ⇒ 重放无害。无 down 件（沿 canonical 现状）。
+//	1004B（org_id NOT NULL）沿文件头自述为「P1 可选」——登记投递腿 ≠ 立即执行，
+//	apply 时序仍受部署窗口控制。
+//
 //go:embed embeddata/startup/1004A_default_org_support.sql
 var defaultOrgSupport1004A []byte
 
@@ -2068,9 +2096,11 @@ var defaultOrgSupport1004A []byte
 var enforceOrgNotNull1004B []byte
 
 // ★ 1000-1002（2026-11-26 上游计费 P0 轮）：计费状态追踪/账单付款追踪/重试队列。
-//   ★ 上游已把三条登记进安装器 TSV 清单（manifest 411 → 412）⇒ 五点同步补全：
-//   embeddata 副本 ＋ go:embed ＋ embeddedSQLFiles ＋ StartupFiles ＋ parity 豁免。
-//   ★ 三条自带 BEGIN/COMMIT 事务包裹 ＋ 5s lock_timeout 守卫（999a/999d 口径）。
+//
+//	★ 上游已把三条登记进安装器 TSV 清单（manifest 411 → 412）⇒ 五点同步补全：
+//	embeddata 副本 ＋ go:embed ＋ embeddedSQLFiles ＋ StartupFiles ＋ parity 豁免。
+//	★ 三条自带 BEGIN/COMMIT 事务包裹 ＋ 5s lock_timeout 守卫（999a/999d 口径）。
+//
 //go:embed embeddata/startup/1000_billing_status_and_credit_limit.sql
 var billingStatusCreditLimit1000 []byte
 
@@ -2096,8 +2126,10 @@ var channelsCustomers492 []byte
 var channelsCustomers492Down []byte
 
 // 1003（2026-11-27 三级配额制轮）：组织层级 + 组织/用户积分钱包。
+//
 //	租户→组织→用户三级额度链的数据面：organizations ＋ users.org_id
 //	＋ org_credit_wallets ＋ user_credit_wallets（范式 = 007 钱包 + 1000 信用额度/策略）。
+//
 //go:embed embeddata/startup/1003_org_hierarchy_and_wallets.sql
 var orgHierarchyWallets1003 []byte
 
@@ -2105,9 +2137,11 @@ var orgHierarchyWallets1003 []byte
 var orgHierarchyWallets1003Down []byte
 
 // 1004（2026-11-27 三级配额制轮）：三级模型过滤。
+//
 //	tenant_model_policies.mode（allow/deny 双模，缺省 deny=既有语义）＋
 //	org_model_policies / user_model_policies（组织/用户级策略表，
 //	范式 = 024 tenant_model_policies：软删 + active 视图 + 审计触发器）。
+//
 //go:embed embeddata/startup/1004_three_tier_model_policies.sql
 var threeTierModelPolicies1004 []byte
 
@@ -2115,7 +2149,9 @@ var threeTierModelPolicies1004 []byte
 var threeTierModelPolicies1004Down []byte
 
 // 1005（2026-11-27 三级配额制 P1-b）：users.roles 多角色数组。
+//
 //	role 保留为主角色（存量兼容）；roles 空 = 有效集回落 [role]。
+//
 //go:embed embeddata/startup/1005_user_roles_array.sql
 var userRolesArray1005 []byte
 
@@ -2153,11 +2189,13 @@ var vapeurGeminiProtocol1010 []byte
 var vapeurGeminiProtocol1010Down []byte
 
 // ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
-//   ★ 去重说明（2026-12-03 L309 轮）：本套 go:embed 声明与 272107da5 引入的
-//   1990 行处那套【完全重复】（同变量名 + 同 map 条目 ⇒ redeclared 编译错、
-//   duplicate map key）⇒ 按先来后到保留 1990 行处那套（嵌在 999d 与 633 之间、
-//   按迁移号排序），本处只留这行注释防再犯——两笔引入提交（eaf7bab31 08:45 /
-//   272107da5 11:09）各自补接线时没有先 grep 变量名。
+//
+//	★ 去重说明（2026-12-03 L309 轮）：本套 go:embed 声明与 272107da5 引入的
+//	1990 行处那套【完全重复】（同变量名 + 同 map 条目 ⇒ redeclared 编译错、
+//	duplicate map key）⇒ 按先来后到保留 1990 行处那套（嵌在 999d 与 633 之间、
+//	按迁移号排序），本处只留这行注释防再犯——两笔引入提交（eaf7bab31 08:45 /
+//	272107da5 11:09）各自补接线时没有先 grep 变量名。
+//
 //go:embed embeddata/startup/983_request_metrics.sql
 var requestMetrics983 []byte
 
@@ -3019,8 +3057,8 @@ var embeddedSQLFiles = map[string][]byte{
 	// ★ 999b/999c/999d（2026-11-26 存量缺口收口轮 · 第 31 轮）：★ 三条都是
 	// 「让生产 SQL 已经引用的列真的有投递来源」—— 来源是第 30 轮新立的
 	// 「生产 SQL 引用的表与列必须有投递来源创建」门第一次校准时抓出的存量缺口。
-	"startup/999b_system_probe_run_tokens.sql":      systemProbeRunTokens999b,
-	"startup/999b_system_probe_run_tokens.down.sql": systemProbeRunTokens999bDown,
+	"startup/999b_system_probe_run_tokens.sql":       systemProbeRunTokens999b,
+	"startup/999b_system_probe_run_tokens.down.sql":  systemProbeRunTokens999bDown,
 	"startup/999c_tool_usage_stats_columns.sql":      toolUsageStatsColumns999c,
 	"startup/999c_tool_usage_stats_columns.down.sql": toolUsageStatsColumns999cDown,
 	"startup/999d_tenant_ops_scope.sql":              tenantOpsScope999d,
@@ -3028,24 +3066,24 @@ var embeddedSQLFiles = map[string][]byte{
 	// ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
 	//   —— admin/reseller_handler.go 的 CRUD 引用它；五点同步的第 ③ 点
 	//   （go:embed 变量 ＋ 本 map 的两条条目）。
-	"startup/999e_resellers_table.sql":      resellersTable999e,
-	"startup/999e_resellers_table.down.sql": resellersTable999eDown,
-	"startup/633_tenant_attachment_quotas.sql":       tenantAttachmentQuotas633,
-	"startup/633_tenant_attachment_quotas.down.sql":  tenantAttachmentQuotas633Down,
-	"startup/1000_billing_status_and_credit_limit.sql":      billingStatusCreditLimit1000,
-	"startup/1000_billing_status_and_credit_limit.down.sql": billingStatusCreditLimit1000Down,
-	"startup/1001_bill_payment_tracking.sql":                billPaymentTracking1001,
-	"startup/1001_bill_payment_tracking.down.sql":           billPaymentTracking1001Down,
-	"startup/1002_billing_retry_queue.sql":                  billingRetryQueue1002,
-	"startup/1002_billing_retry_queue.down.sql":             billingRetryQueue1002Down,
-	"startup/1003_org_hierarchy_and_wallets.sql":            orgHierarchyWallets1003,
-	"startup/1003_org_hierarchy_and_wallets.down.sql":       orgHierarchyWallets1003Down,
-	"startup/1004_three_tier_model_policies.sql":            threeTierModelPolicies1004,
-	"startup/1004_three_tier_model_policies.down.sql":       threeTierModelPolicies1004Down,
-	"startup/1005_user_roles_array.sql":                     userRolesArray1005,
-	"startup/1005_user_roles_array.down.sql":                userRolesArray1005Down,
-	"startup/1006_drop_orphan_v1_promote_function.sql":      dropOrphanV1PromoteFunction1006,
-	"startup/1006_drop_orphan_v1_promote_function.down.sql": dropOrphanV1PromoteFunction1006Down,
+	"startup/999e_resellers_table.sql":                            resellersTable999e,
+	"startup/999e_resellers_table.down.sql":                       resellersTable999eDown,
+	"startup/633_tenant_attachment_quotas.sql":                    tenantAttachmentQuotas633,
+	"startup/633_tenant_attachment_quotas.down.sql":               tenantAttachmentQuotas633Down,
+	"startup/1000_billing_status_and_credit_limit.sql":            billingStatusCreditLimit1000,
+	"startup/1000_billing_status_and_credit_limit.down.sql":       billingStatusCreditLimit1000Down,
+	"startup/1001_bill_payment_tracking.sql":                      billPaymentTracking1001,
+	"startup/1001_bill_payment_tracking.down.sql":                 billPaymentTracking1001Down,
+	"startup/1002_billing_retry_queue.sql":                        billingRetryQueue1002,
+	"startup/1002_billing_retry_queue.down.sql":                   billingRetryQueue1002Down,
+	"startup/1003_org_hierarchy_and_wallets.sql":                  orgHierarchyWallets1003,
+	"startup/1003_org_hierarchy_and_wallets.down.sql":             orgHierarchyWallets1003Down,
+	"startup/1004_three_tier_model_policies.sql":                  threeTierModelPolicies1004,
+	"startup/1004_three_tier_model_policies.down.sql":             threeTierModelPolicies1004Down,
+	"startup/1005_user_roles_array.sql":                           userRolesArray1005,
+	"startup/1005_user_roles_array.down.sql":                      userRolesArray1005Down,
+	"startup/1006_drop_orphan_v1_promote_function.sql":            dropOrphanV1PromoteFunction1006,
+	"startup/1006_drop_orphan_v1_promote_function.down.sql":       dropOrphanV1PromoteFunction1006Down,
 	"startup/1007_credential_capabilities_multiprotocol.sql":      credentialCapabilitiesMultiprotocol1007,
 	"startup/1007_credential_capabilities_multiprotocol.down.sql": credentialCapabilitiesMultiprotocol1007Down,
 	"startup/1008_billing_system_tables.sql":                      billingSystemTables1008,
@@ -3068,23 +3106,26 @@ var embeddedSQLFiles = map[string][]byte{
 	"startup/1013_session_title_fields.sql":      sessionTitleFields1013,
 	"startup/1013_session_title_fields.down.sql": sessionTitleFields1013Down,
 	// ★ 1014（Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB（有 down 件）。
-	"startup/1014_plugin_config_casdoor_params.sql":      pluginConfigCasdoorParams1014,
-	"startup/1014_plugin_config_casdoor_params.down.sql": pluginConfigCasdoorParams1014Down,
+	"startup/1014_plugin_config_casdoor_params.sql":             pluginConfigCasdoorParams1014,
+	"startup/1014_plugin_config_casdoor_params.down.sql":        pluginConfigCasdoorParams1014Down,
 	"startup/1015_subscription_plans_commerce_columns.sql":      subscriptionPlansCommerceColumns1015,
 	"startup/1015_subscription_plans_commerce_columns.down.sql": subscriptionPlansCommerceColumns1015Down,
+	// ★ 1016（L445 批判式审计轮 · G4 半开兜底 F1 根因）：视图 unavailable_reason
+	//   CASE 顺序修正（周期配额先于 suspended 判定）；无 down 件。
+	"startup/1016_v_routable_credential_models_quota_reason_priority.sql": routableCredentialModelsQuotaReason1016,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
-	"startup/1004A_default_org_support.sql":   defaultOrgSupport1004A,
-	"startup/1004B_enforce_org_not_null.sql":  enforceOrgNotNull1004B,
+	"startup/1004A_default_org_support.sql":  defaultOrgSupport1004A,
+	"startup/1004B_enforce_org_not_null.sql": enforceOrgNotNull1004B,
 	// ★ 999e 的两条 map 条目在 2973 行区（999d 之后、按迁移号排序）——
 	//   此处那两条重复条目已删（duplicate key 编译错，L309 轮去重）。
 	// ★ 2026-11-28 42P01 根残留清理轮代上游收口：1357e62917（W4.3 渠道商车道轮）
 	//   为 492 加了 go:embed 变量与 StartupFiles 条目，但漏了本 map 条目
 	//   （五点同步的第 2 点半缺）⇒ setupSQLDir 物化不出 492 ⇒
 	//   TestStartupFilesAreAllEmbedded 红（974/975/976 同型先例）。
-	"startup/492_channels_customers.sql":                     channelsCustomers492,
-	"startup/492_channels_customers.down.sql":                channelsCustomers492Down,
-	"startup/983_request_metrics.sql":                 requestMetrics983,
-	"startup/983_request_metrics.down.sql":            requestMetrics983Down,
+	"startup/492_channels_customers.sql":      channelsCustomers492,
+	"startup/492_channels_customers.down.sql": channelsCustomers492Down,
+	"startup/983_request_metrics.sql":         requestMetrics983,
+	"startup/983_request_metrics.down.sql":    requestMetrics983Down,
 	// ★ 983b（2026-11-24 12h 修订审计轮）：request_metrics 补记原始模型名列。
 	//   ★ 983 的补列件（主号+字母后缀）⇒ 必须排在 983 建表件之后。
 	"startup/983b_add_raw_model_name.sql":      addRawModelName983b,

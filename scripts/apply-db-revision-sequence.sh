@@ -3156,6 +3156,15 @@ files=(
   #   幂等：全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子 ON CONFLICT
   #   DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放无害。
   "$ROOT_DIR/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql"
+  # ★ 1016（2026-12-21 L445 批判式审计轮 · G4 半开兜底 F1 根因）：视图
+  #   v_routable_credential_models 的 unavailable_reason CASE 顺序修正 ——
+  #   周期配额耗尽（quota_state='periodic_exhausted'）必须**先于** 'suspended'
+  #   判定 ⇒ 否则对外报 'availability_suspended'，把「可恢复的周期配额」
+  #   伪装成「人工挂起」，半开兜底词表里的 'quota_periodic_exhausted' 分支
+  #   永远命中不到（211 真库实测：quota_periodic_exhausted 计数为 0）。
+  #   ★ 只改视图口径、**不改 is_routable 判据** ⇒ 周期配额凭据仍不可路由。
+  #   ★ 幂等：CREATE OR REPLACE VIEW（重放无害）；自带 BEGIN/COMMIT。
+  "$ROOT_DIR/sql/migrations/startup/1016_v_routable_credential_models_quota_reason_priority.sql"
 )
 
 
@@ -4285,6 +4294,12 @@ ledger_artifact_probe "058_team_budgets.sql" \
 #   ★     **计划期**求值 ⇒ 表不存在时**直接 ERROR**、★ AND 短路救不了 ★）★★
 ledger_artifact_probe "1015_subscription_plans_commerce_columns.sql" \
   "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_subscription_plans_plan_code') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('public.subscription_plans') AND attname IN ('plan_code','plan_type','display_name','description','features','billing_mode','base_price_cents','currency','monthly_quota','overage_rate_cents','window_quotas','is_active','is_featured','display_order') AND NOT attisdropped) = 14 AND (to_regclass('public.billing_configs') IS NULL OR (to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('public.billing_configs') AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3)) AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1015') = 1"
+# ★ 1016（2026-12-21 L445 批判式审计轮）：本迁移的产物是**视图定义文本**，不是表/索引。
+#   判据＝「视图里存在 quota_periodic_exhausted 分支，且它的位置**早于** availability_suspended」
+#   ⇒ 任何一次「迁移被跳过 / 视图被旧版覆盖 / 分支顺序被改回去」的部署都会当场 exit 5，
+#   而不是像 2026-12-21 那次一样**静默跳过**（见审计报告 §二 A9）。
+ledger_artifact_probe "1016_v_routable_credential_models_quota_reason_priority.sql" \
+  "position('quota_periodic_exhausted' in pg_get_viewdef('public.v_routable_credential_models'::regclass, true)) > 0 AND position('quota_periodic_exhausted' in pg_get_viewdef('public.v_routable_credential_models'::regclass, true)) < position('availability_suspended' in pg_get_viewdef('public.v_routable_credential_models'::regclass, true))"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

@@ -2299,6 +2299,15 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   自登记 schema_migrations（ON CONFLICT DO UPDATE）。有配套 down 件。
 			"1014_plugin_config_casdoor_params.sql",
 			"1015_subscription_plans_commerce_columns.sql",
+			// ★ 1016（2026-12-21 L445 批判式审计轮 · G4 半开兜底 F1 根因）：
+			//   视图 v_routable_credential_models 的 unavailable_reason CASE 顺序修正 ——
+			//   周期配额耗尽（quota_state='periodic_exhausted'）必须先于 'suspended' 判定，
+			//   否则对外报 'availability_suspended' ⇒ 半开词表里 'quota_periodic_exhausted'
+			//   分支永远命中不到（211 真库实测该原因词计数为 0）。
+			//   ★ 只改视图口径、不改 is_routable 判据 ⇒ 周期配额凭据仍不可路由。
+			//   ★ 幂等：CREATE OR REPLACE VIEW（重放无害）；自带 BEGIN/COMMIT。
+			//   ★ 位置放末尾：清单首列是下标，插中间会把后续条目序号整体后移。
+			"1016_v_routable_credential_models_quota_reason_priority.sql",
 		},
 	}
 }

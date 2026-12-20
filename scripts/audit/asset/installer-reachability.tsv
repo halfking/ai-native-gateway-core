@@ -6,10 +6,10 @@
 # ★ ★ baseline-dependent = ★ 创建迁移【不在安装器清单】⇒ 新装能拥有它只因为基线是 dump
 # ★ ★ new-install-gap    = ★ 创建迁移不可达 ⇒ ★★ 任何新装环境【必然缺】
 # ★ ★ installer-bug      = ★ 创建迁移【可达】、新装却没有 ⇒ ★★ 安装器自己有 bug
-# ★ generated_at=2026-12-03T19:56:39+00:00
-# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=441 package_up=441 rows=1044
+# ★ generated_at=2026-12-20T17:34:52+00:00
+# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=442 package_up=442 rows=1044
 # ★ ★★ census_bundled_at=2026-12-03T19:56:38+00:00 census_env_sha256=local:cc511d308d278a9e0478278edf6c801b5ac869bdb4ba3538498a8e655cc2d43f,fresh:e5ed64efd77f98f6f0b4ef492ccba2a74a77f24a105d5a6d5d9c6405062f3bae,252:425b5c8b5879d3eb08dd5af03ccb3416f83ca2d3c94367fe45212ad8aceec84e,211:d2e53a2de2226bce386709b0534eda63a34fc3ed33a9c04b6d7a53eb1b4fcae1
-# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 75, "reachable-and-present": 575, "unreachable-and-missing": 49, "reachable-but-missing-in-fresh": 3}
+# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 75, "reachable-and-present": 575, "reachable-but-missing-in-fresh": 3, "unreachable-and-missing": 49}
 idx_licenses_tenant_created	licenses	999d	999d_tenant_ops_scope.sql	yes	local,fresh,252,211		reachable-and-present	none	
 idx_orgs_is_default	organizations	1004A	1004A_default_org_support.sql	yes	fresh		reachable-and-present	none	
 idx_orgs_tenant_default_unique	organizations	1004A	1004A_default_org_support.sql	yes	fresh	local,252,211	reachable-and-present	none	

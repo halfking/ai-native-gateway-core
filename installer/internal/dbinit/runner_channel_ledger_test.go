@@ -358,7 +358,18 @@ func TestChannelFileSetBaseline(t *testing.T) {
 		//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
 		//   「新落两通道的文件」⇒ 钉住的不变量依然成立；1015 是**新增迁移**
 		//   （★ 对在役表做 ALTER ★）⇒ 从未在任何环境应用过 ⇒ 零已应用字节变更。
-		wantBoth          = 378
+		// ★ 2026-12-21（L445 批判式审计轮 · 1016 视图原因优先级投递）：
+	//   **基线 378/25/63 → 379/25/63**
+	//   起因：1016_v_routable_credential_models_quota_reason_priority（★ 视图
+	//   unavailable_reason CASE 顺序修正 ★）**双腿齐**（部署通道 files=() ＋
+	//   安装器 StartupFiles／embeddata／go:embed／embeddedSQLFiles）。
+	//   ⇒ ★ 交集 378 → 379 = **+1**（1016 双腿齐）
+	//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
+	//   「新落两通道的文件」⇒ 钉住的不变量依然成立。
+	//   ★ 本条的由来是本轮实测缺口：★ 1016 首版只落 canonical 一面 ⇒
+	//   211 部署 build 3495 **静默跳过**（部署日志无报错、视图未改）⇒
+	//   ⇒ 补齐双腿 ＋ 非前缀投递登记册后重部署才真正生效（★ 审计报告 A9 ★）。
+	wantBoth          = 379
 		wantOnlyDeploy    = 25
 		wantOnlyInstaller = 63
 	)
