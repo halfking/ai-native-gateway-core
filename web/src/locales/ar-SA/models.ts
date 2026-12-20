@@ -72,4 +72,12 @@ export default {
   unreachable: 'غير قابل للوصول',
   warning: 'تحذير',
   nameMappingDeleteConfirm: 'هل تريد حذف هذا الربط؟',
+  listScope: {
+    hidden: 'تم إخفاء {n} من النماذج الأقل استخدامًا',
+    expandAll: 'عرض الكل ({n})',
+    onlyCommon: 'الشائعة فقط ({n})',
+    commonCount: '{n} نماذج شائعة',
+    allShown: 'تم عرض جميع النماذج ({n})',
+    noMatch: 'لا توجد نماذج مطابقة للمرشحات الحالية',
+  },
 }

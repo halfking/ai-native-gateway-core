@@ -61,6 +61,8 @@ const clearing = ref(false)
 const refreshRun = ref<ProviderRefreshRun | null>(null)
 const refreshError = ref('')
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollStartedAt = 0
+const REFRESH_POLL_TIMEOUT_MS = 3 * 60 * 1000
 
 const routable = ref<{
   total_bindings: number
@@ -178,7 +180,16 @@ async function pollRefreshStatus() {
   try {
     const resp = await getProviderRefreshStatus(props.providerId)
     const run = resp.running ?? resp.latest
-    if (!run) return
+    if (!run) {
+      // 状态接口暂时取不到本次运行（例如滚动升级期间旧实例无状态）时不能
+      // 永远挂在「正在从供应商读取数据…」；超过上限按失败收口。
+      if (pollStartedAt > 0 && Date.now() - pollStartedAt > REFRESH_POLL_TIMEOUT_MS) {
+        stopPolling()
+        refreshing.value = false
+        refreshError.value = pm('refreshFailed')
+      }
+      return
+    }
     refreshRun.value = run
     if (run.status !== 'running') {
       stopPolling()
@@ -236,6 +247,7 @@ async function refreshFromProvider() {
     const start = await refreshProviderModels(props.providerId)
     refreshRun.value = start.run
     if (start.run.status === 'running') {
+      pollStartedAt = Date.now()
       // Poll every 1.5s while the backend run is in flight; the
       // "正在从供应商读取数据…" hint is bound to the `refreshing`
       // ref and will clear once status flips to succeeded/failed.

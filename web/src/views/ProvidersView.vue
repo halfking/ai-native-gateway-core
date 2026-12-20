@@ -226,7 +226,13 @@ const credentialStatuses = computed<Array<{ value: CredentialStatus; label: stri
   { value: 'disabled',      label: pm('credential.status.disabled') },
 ])
 
-function providerChannelLabel(category: string | null | undefined): { label: string; cls: string } {
+function providerChannelLabel(category: string | null | undefined, kind?: string | null): { label: string; cls: string } {
+  // 本地模型渠道：providers.kind='local'（本地托管入口）或
+  // category='self_host'（自托管推理节点，如 M4 Max / M1 Max Strata）。
+  // 之前只看 category==='official'，其它一律落到「中转」⇒ 本地供应商被误标。
+  if (kind === 'local' || category === 'self_host') {
+    return { label: pm('list.channel.local'), cls: 'badge-green' }
+  }
   if (category === 'official') return { label: pm('list.channel.official'), cls: 'badge-blue' }
   if (!category)               return { label: pm('list.channel.unknown'), cls: 'badge-gray' }
   return { label: pm('list.channel.relay'), cls: 'badge-orange' }
@@ -1058,8 +1064,8 @@ onUnmounted(() => {
               </div>
             </td>
             <td>
-              <span class="badge" :class="providerChannelLabel(p.category).cls">
-                {{ providerChannelLabel(p.category).label }}
+              <span class="badge" :class="providerChannelLabel(p.category, p.kind).cls">
+                {{ providerChannelLabel(p.category, p.kind).label }}
               </span>
             </td>
             <td><code style="font-size:12px">{{ p.catalog_code }}</code></td>

@@ -72,4 +72,12 @@ export default {
   unreachable: 'Injoignable',
   warning: 'Avertissement',
   nameMappingDeleteConfirm: 'Vraiment supprimer ce mappage ?',
+  listScope: {
+    hidden: '{n} modèles peu utilisés masqués',
+    expandAll: 'Tout afficher ({n})',
+    onlyCommon: 'Fréquents uniquement ({n})',
+    commonCount: '{n} modèles fréquents',
+    allShown: 'Tous les {n} modèles sont affichés',
+    noMatch: 'Aucun modèle ne correspond aux filtres actuels',
+  },
 }

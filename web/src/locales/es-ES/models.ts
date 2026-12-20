@@ -70,4 +70,12 @@ export default {
   unreachable: 'Inaccesible',
   warning: 'Advertencia',
   nameMappingDeleteConfirm: '¿Seguro que desea eliminar esta asignación?',
+  listScope: {
+    hidden: 'Se han ocultado {n} modelos poco usados',
+    expandAll: 'Mostrar todos ({n})',
+    onlyCommon: 'Solo frecuentes ({n})',
+    commonCount: '{n} modelos frecuentes',
+    allShown: 'Se muestran los {n} modelos',
+    noMatch: 'Ningún modelo coincide con los filtros actuales',
+  },
 }

@@ -161,4 +161,19 @@ describe('ProvidersView —— 列表形态契约（备注不显示 ＋ 显示�
     const src = await readProvidersViewSource()
     expect(src).toMatch(/editNotes\.value\s*=\s*p\.notes\s*\?\?\s*''/)
   })
+
+  it('⑤ 供应商渠道徽标：本地模型（kind=local / category=self_host）显示「本地」而非「中转」', async () => {
+    vi.mocked(getProviders).mockResolvedValue([
+      { ...ROW, id: 12, code: 'llamacpp', display_name: 'llama.cpp Server', kind: 'local', category: 'self_host' },
+      { ...ROW, id: 114319, code: 'strata', display_name: 'M4 Max (Strata)', kind: 'cloud', category: 'self_host' },
+      { ...ROW, id: 21, code: 'openrouter', display_name: 'OpenRouter', kind: 'cloud', category: 'third_party_relay' },
+      { ...ROW, id: 20, code: 'openai', display_name: 'OpenAI', kind: 'cloud', category: 'official' },
+      { ...ROW, id: 999, code: 'unknown-cat', display_name: 'Unknown Category', kind: 'cloud', category: null },
+    ] as never)
+    const w = await mountView()
+    const rows = w.findAll('tbody tr')
+    expect(rows).toHaveLength(5)
+    const channelTexts = rows.map((row) => row.findAll('td')[1].text().trim())
+    expect(channelTexts).toEqual(['本地', '本地', '中转', '原厂', '未知'])
+  })
 })

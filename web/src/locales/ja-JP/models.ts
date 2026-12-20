@@ -72,4 +72,12 @@ export default {
   unreachable: "到達不能",
   warning: "警告",
   nameMappingDeleteConfirm: 'このマッピングを削除してもよろしいですか？',
+  listScope: {
+    hidden: '使用頻度の低いモデルを {n} 件非表示にしています',
+    expandAll: 'すべて表示（{n}）',
+    onlyCommon: 'よく使うモデルのみ（{n}）',
+    commonCount: 'よく使うモデル {n} 件',
+    allShown: '全 {n} 件のモデルを表示中',
+    noMatch: '現在の条件に一致するモデルはありません',
+  },
 }

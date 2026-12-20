@@ -163,7 +163,26 @@ func TestHealthyBindingExecBindsEvidenceTimestampNotNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	npBody := string(npSrc)
-	if !strings.Contains(npBody, "w.db.Exec(ctx, healthyBindingSQL(evidenceAt), credID, model, evidenceAt)") {
+	// ★ 2026-12-21（L445 轮 · 探测状态不更新根修）：调用形态从
+	// `w.db.Exec(ctx, healthyBindingSQL(...), …)` 改成了
+	// `writeProbeStatus(ctx, w.db, "binding_available", healthyBindingSQL(...), …)`
+	// —— 后者**不吞错误**（修前 `_, _ = w.db.Exec(...)` 把写失败静默丢掉，
+	// 是「探测执行了但状态不更新」的最直接机制之一）。
+	// ★ 本判据的**意图**（实参端必须是 evidenceAt、不能是 now()）**完全不变**，
+	//   只是调用形态换了 ⇒ 判据放宽为「两种形态任一命中即可」；
+	//   下方的反向断言（不得出现 healthyBindingSQL(now())）**原样保留**、
+	//   仍然覆盖 node_probe.go ⇒ 护栏没有被削弱。
+	nodeProbeShapeOK := false
+	for _, shape := range []string{
+		"w.db.Exec(ctx, healthyBindingSQL(evidenceAt), credID, model, evidenceAt)",
+		`writeProbeStatus(ctx, w.db, "binding_available", healthyBindingSQL(evidenceAt), credID, model, evidenceAt)`,
+	} {
+		if strings.Contains(npBody, shape) {
+			nodeProbeShapeOK = true
+			break
+		}
+	}
+	if !nodeProbeShapeOK {
 		t.Fatal("node_probe.go must execute healthyBindingSQL with the evidence timestamp as the $3 argument (★ now() here re-opens the W7 write-through race)")
 	}
 	// ② write-through 侧：syncHealthyNodeSurfacesAt。

@@ -1418,7 +1418,24 @@ func (r *Router) filterHealthyNodes(candidates []provider.Candidate) []provider.
 		if state != nil {
 			cand.RoutedNodeState = state
 		}
-		if state == nil || state.IsUsable(now) {
+		if state == nil || state.IsUsable(now) || cand.HalfOpen {
+			// ★ 2026-12-21（L445 轮 · G4 半开兜底补齐）：半开候选豁免健康门。
+			//
+			// 为什么：G4 半开兜底的语义是「候选池为空时，取最早恢复的瞬时被冷却
+			// 候选，标 HalfOpen，**被尝试一次**」（provider/client.go#loadHalfOpenFallback）。
+			// 但半开候选自带 Routable=false ⇒ 其 Redis NodeState 通常也带
+			// DisabledUntil（它正是因为被冷却才进半开池的）⇒ state.IsUsable(now)
+			// 恒 false ⇒ 这里会把它整条丢掉。
+			//
+			// 为什么此前没被抓住：本函数**只在 FpSlots 启用时**才过滤
+			// （:1377 `if r.FpSlots == nil || !r.FpSlots.Enabled() { return candidates }`），
+			// 且「全部候选被过滤」时会 fail-open（:1434）⇒ 半开候选独苗时仍能出去。
+			// ⇒ **只有当同时存在一个健康的兄弟候选时**，半开候选才被静默丢掉 ——
+			// 这恰恰是「单节点故障时应该尝试半开兜底」最需要它的场景。
+			//
+			// 与另外三处豁免同口径：d463d8dab4 给了 filteredByViews 两处
+			// （authoritative 主路径 + outage 回退）、filterAvailable、LegacyStateBackend.FilterAvailable；
+			// 本处是第四处漏网的过滤门。
 			healthy = append(healthy, cand)
 			continue
 		}

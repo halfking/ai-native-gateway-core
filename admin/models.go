@@ -227,7 +227,16 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 		       mc.standard_iq::float8,
 		       COALESCE(mc.modality_source, '')
 		FROM models_canonical mc
-		LEFT JOIN model_families mf ON mf.id = mc.family AND COALESCE(mf.status, 'active') = 'active'
+		-- model_families.id 无唯一约束（历史数据存在同 id 多行）⇒ 直接 LEFT JOIN
+		-- 会把每个 canonical 模型按重复行数放大（211 实测 2211 行被放大成 4611 行，
+		-- 前端 v-for :key=m.id 出现重复键）。这里只取同一 family 最新一条 active 行。
+		LEFT JOIN LATERAL (
+			SELECT mf.vendor
+			FROM model_families mf
+			WHERE mf.id = mc.family AND COALESCE(mf.status, 'active') = 'active'
+			ORDER BY mf.updated_at DESC
+			LIMIT 1
+		) mf ON TRUE
 		LEFT JOIN LATERAL (
 			SELECT COUNT(*)::int AS cnt
 			FROM model_aliases ma
@@ -813,7 +822,7 @@ func (h *Handler) listModelFamilies(w http.ResponseWriter, r *http.Request) {
 		SELECT mf.id, mf.display_name, COALESCE(mf.vendor,''),
 		       COALESCE(mf.status,'active'), COALESCE(mf.source,'registered'),
 		       mf.notes,
-		       COUNT(mc.id) AS model_count
+		       COUNT(DISTINCT mc.id) AS model_count
 		FROM model_families mf
 		LEFT JOIN models_canonical mc ON mc.family = mf.id
 		GROUP BY mf.id, mf.display_name, mf.vendor, mf.status, mf.source, mf.notes

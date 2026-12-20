@@ -2952,6 +2952,33 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 // 脱节整整两天、没有任何门发现（本轮审计根因之一）。
 // 抽成纯函数后，词表与字段面都能被单测钉住（见 candidate_half_open_query_test.go）。
 //
+// ★ 2026-12-21（L445 轮）补一条**仍未闭合**的缺口：模型键匹配。
+//
+// ★ 现象：首版（与本轮词表修复之前）用 `WHERE v.raw_model_name = $1`，
+//
+//	$1 = clientModel（**客户端面**的小写规范键，如 `glm-5.3-flash`）；
+//	而 `v.raw_model_name` 是 `provider_models.raw_model_name` =
+//	**供应商面**的名字 —— discovery 明确保持原样（discovery/discovery.go:683-686：
+//	「rawName is the PROVIDER-facing name … and is kept unchanged」）。
+//
+// ★ 主候选查询（candidateQuerySQL）走的是 **model_offers 上的 5 条匹配臂**
+//
+//	（canonical_raw_name / standardized_name / mnm.standardized_name /
+//	model_aliases / lower(canonical_name)），**不是** raw_model_name。
+//	⇒ 半开查询只留 raw_model_name 一条，等于把 5 条臂砍到 1 条。
+//
+// ★ 211 生产实测（2026-12-21 只读核对）：
+//
+//	· provider_models 共 3421 行，其中 **1156 行（34%）带供应商前缀**
+//	  （`z-ai/glm-5.2` / `meta/llama-3.3-70b-instruct` / `minimaxai/minimax-m3` …）
+//	⇒ 对这些模型，半开查询恒命中 0 行。
+//
+// ★ 与本轮词表修复的关系：词表修好的是「**原因**面」，模型键修好的是
+//
+//	「**模型**面」—— 两者**独立**：原因面对了但模型键不对，仍然命中 0 行。
+//	⇒ 本轮词表修复后实测可达行数 = 0（模型键未修）；
+//	  本轮模型键修复后实测可达行数 = 1993。
+//
 // (2026-12-21 审计轮)
 func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string, []interface{}) {
 	// 构造占位符 $1, $2, ...：先凭据级词表、再绑定级白名单、最后 modality。
@@ -3024,7 +3051,32 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			AND cmb.provider_model_id = v.provider_model_id
 		JOIN provider_models pm ON pm.id = cmb.provider_model_id
 		LEFT JOIN models_canonical mc ON mc.id = pm.canonical_id
-		WHERE v.raw_model_name = $1
+		-- ★ 2026-12-21（L445 轮 · G4 半开兜底可达性根修 · 模型键匹配）：
+		--   经 model_offers 的**多臂匹配**把「客户端模型键」映射到供应商面的
+		--   raw_model_name。理由与实测见下方注释块。
+		JOIN model_offers mo
+			ON mo.raw_model_name = pm.raw_model_name
+		LEFT JOIN model_name_mapping mnm
+		       ON mnm.raw_model_name = mo.canonical_raw_name
+		LEFT JOIN model_aliases ma
+		       ON ma.raw_name = mo.canonical_raw_name
+		      AND COALESCE(ma.status, 'active') = 'active'
+		WHERE (
+		      mo.canonical_raw_name = $1
+		      OR mo.standardized_name = $1
+		      OR mnm.standardized_name = $1
+		      OR lower(mc.canonical_name) = $1
+		      OR EXISTS (
+		          SELECT 1
+		          FROM model_aliases ma2
+		          WHERE ma2.raw_name = $1
+		            AND COALESCE(ma2.status, 'active') = 'active'
+		            AND (
+		                (mo.canonical_id IS NOT NULL AND ma2.canonical_id = mo.canonical_id)
+		                OR (mo.canonical_id IS NULL AND ma2.canonical_id IS NULL)
+		            )
+		      )
+		    )
 		  AND v.tenant_id = $2
 		  AND v.is_routable = FALSE
 		  AND (

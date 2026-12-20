@@ -71,4 +71,12 @@ export default {
   unreachable: 'Unreachable',
   warning: 'Warning',
   nameMappingDeleteConfirm: 'Delete this mapping?',
+  listScope: {
+    hidden: '{n} less-used models hidden',
+    expandAll: 'Show all ({n})',
+    onlyCommon: 'Common only ({n})',
+    commonCount: '{n} common models',
+    allShown: 'Showing all {n} models',
+    noMatch: 'No models match the current filters',
+  },
 }
