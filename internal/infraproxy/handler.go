@@ -74,7 +74,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	// 1. 提取API Key (复用existing auth middleware)
-	apiKey, source := auth.ExtractClientKey(r)
+	apiKey, _ := auth.ExtractClientKey(r)
 	if apiKey == "" {
 		http.Error(w, "missing API key", http.StatusUnauthorized)
 		return
