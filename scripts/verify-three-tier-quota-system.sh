@@ -451,36 +451,46 @@ LIMIT 3;"
     done <<< "${refs}"
   fi
 
-  # 三层钱包余额 vs 各自最近一笔流水 balance_after 对账（租户 granted / 组织 / 用户）
+  # 三层钱包余额 vs 各自最近一笔流水 balance_after 对账（租户 / 组织 / 用户）
+  # ★ 租户层取「三池中最近一笔」而不是固定 granted：
+  #   账本 balance_after = granted_balance + purchased_balance（= API 的 balance_credits），
+  #   额度耗尽后最近一笔会落在 purchased / subscription_quota ⇒ 只看 granted 会拿陈旧行假失败。
   local rec_sql rec
   rec_sql="WITH all_ledger AS (
   SELECT pool, note, balance_after, created_at, id FROM credit_ledger WHERE tenant_id = '${TENANT}'
   UNION ALL
   SELECT pool, note, balance_after, created_at, id FROM credit_ledger_hot WHERE tenant_id = '${TENANT}'
-)
-SELECT pool, balance_after FROM (
-  SELECT DISTINCT ON (pool) pool, balance_after
+), tiered AS (
+  SELECT CASE WHEN pool IN ('subscription_quota','granted','purchased') THEN 'tenant'
+              WHEN pool = 'org_wallet' THEN 'org'
+              WHEN pool = 'user_wallet' THEN 'user' END AS tier,
+         pool, balance_after, created_at, id
   FROM all_ledger
-  WHERE pool = 'granted'
+  WHERE pool IN ('subscription_quota','granted','purchased')
      OR (pool = 'org_wallet' AND note = 'org_id:${ORG_ID}')
      OR (pool = 'user_wallet' AND note = 'user_id:${USER_ID}')
-  ORDER BY pool, created_at DESC, id DESC
+)
+SELECT tier, pool, balance_after FROM (
+  SELECT DISTINCT ON (tier) tier, pool, balance_after
+  FROM tiered ORDER BY tier, created_at DESC, id DESC
 ) t;"
   rec=$(run_sql "${rec_sql}") || true
-  local p b ledger_granted="" ledger_org="" ledger_user=""
-  while IFS='|' read -r p b; do
-    case "${p}" in
-      granted) ledger_granted="${b}" ;;
-      org_wallet) ledger_org="${b}" ;;
-      user_wallet) ledger_user="${b}" ;;
+  local tier pool_name b ledger_tenant="" ledger_org="" ledger_user="" pool_tenant="" pool_org="" pool_user=""
+  while IFS='|' read -r tier pool_name b; do
+    case "${tier}" in
+      tenant) ledger_tenant="${b}"; pool_tenant="${pool_name}" ;;
+      org) ledger_org="${b}"; pool_org="${pool_name}" ;;
+      user) ledger_user="${b}"; pool_user="${pool_name}" ;;
     esac
   done <<< "${rec}"
 
-  if [[ -n "${ledger_granted}" && -n "${WALLET_TENANT}" ]]; then
-    if [[ "${ledger_granted}" == "${WALLET_TENANT}" ]]; then
-      pass "租户钱包余额与最近一笔 granted 流水 balance_after 一致（${WALLET_TENANT}）"
+  if [[ -z "${ledger_tenant}" ]]; then
+    warn "账本里没有租户层流水（subscription_quota/granted/purchased）⇒ 无法对账"
+  elif [[ -n "${WALLET_TENANT}" ]]; then
+    if [[ "${ledger_tenant}" == "${WALLET_TENANT}" ]]; then
+      pass "租户钱包余额与最近一笔租户层流水 balance_after 一致（${WALLET_TENANT}，该笔落在 ${pool_tenant} 池）"
     else
-      fail "租户钱包余额 ${WALLET_TENANT} ≠ 最近一笔 granted 流水 balance_after ${ledger_granted}"
+      fail "租户钱包余额 ${WALLET_TENANT} ≠ 最近一笔租户层流水 balance_after ${ledger_tenant}（${pool_tenant} 池）"
     fi
   fi
   if [[ -z "${ledger_org}" ]]; then
