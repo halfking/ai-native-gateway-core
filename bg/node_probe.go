@@ -111,6 +111,41 @@ const (
 	// nodeProbeQueuePumpHoldoff advances a pumped row's next_retry_at so the
 	// same row is not re-enqueued on every tick while the queue drains it.
 	nodeProbeQueuePumpHoldoff = 45 * time.Second
+	// ★ 2026-12-21（L445 轮 · 探针自我放大根修）：**凭据级**探针速率上限。
+	//
+	// ★ 为什么要「凭据级」而不是现有的「对级（pair）级」退避 ★
+	//
+	// 现有的退避梯子是**每个 (凭据, 模型) 对**独立的：某个对 429 了 ⇒
+	// 只有**它自己**排到 1 小时后。但上游的限额是**按凭据**计的
+	// （一个 API key 的 RPM/TPM 覆盖它名下**所有**模型）。
+	//
+	// ★ 211 生产实测（2026-12-21 只读核对）：
+	//   · node_probe_state 共 2582 行 / 70 个凭据 ⇒ **平均 36.9 对/凭据**，
+	//     极端者凭据 99023 有 **1258 对**；
+	//   · 该凭据 2 小时内被探 **2483 轮**、其中 **2260 轮 429**，
+	//     而它的**真实业务请求是 0** ⇒ 探针自己是唯一的流量源；
+	//   · 每分钟 22~38 轮 ⇒ 单凭据的探针速率**本身**就超过共享免费档的限额
+	//     ⇒ 探针把自己的限额打满 ⇒ 探针自己制造 429 ⇒ 429 又把更多对排到 1 小时后
+	//     ⇒ 但**其余上千对各自独立重试** ⇒ 速率不降 ⇒ **自我放大闭环**。
+	//
+	// ★ 后果（这正是 owner 投诉的「探测不够及时、状态经常不更新」）★
+	//   探针成功率 = **15/3254 = 0.46%**；direct 429 占 **66%**。
+	//   ⇒ 探针不但没测出状态，反而把凭据的 429 状态**自己制造出来**并写进
+	//     绑定面 ⇒ 候选被误判为不可用 ⇒ **路由面被污染**。
+	//
+	// ★ 修法（最小、只降速不改语义）★
+	//   在泵查询里加一道**凭据级并发闸**：同一凭据在**最近 N 分钟**内已经发过
+	//   M 轮探针 ⇒ 它的其它对本轮不再入队。
+	//   ⇒ 凭据的探针总速率被钳到 M/窗口，与它有多少个模型对**无关**。
+	//
+	// ★ 为什么放在泵（入队侧）而不是执行侧 ★
+	//   · 泵是唯一的「批量挑选到期对」入口 ⇒ 一道闸就够；
+	//   · 放执行侧会打断「直连轮 + 网关轮」的两轮语义；
+	//   · 放泵侧还能让**被闸挡下的对留在库里**（不被误判成已探测）⇒
+	//     下个窗口它们自然到期，状态面不会丢。
+	nodeProbeCredentialRateCap = 20
+	// nodeProbeCredentialRateWindow 是速率闸的观察窗口。
+	nodeProbeCredentialRateWindow = 5 * time.Minute
 	// nodeProbeScopeSkipRecheck paces the re-evaluation of a row whose probe
 	// submission was rejected by the model-scope gate (featured ∪ recent
 	// usage). The gate skip returns (false, nil), which the pump cannot
@@ -1656,7 +1691,8 @@ func (w *NodeProbeWorker) pumpDueStatesToQueue(ctx context.Context) {
 	clampCtx, clampCancel := context.WithTimeout(ctx, nodeProbeClampTimeout)
 	w.clampRecoverableProbeSchedules(clampCtx)
 	clampCancel()
-	rows, err := w.db.Query(qCtx, pumpDueStatesSQL(), nodeProbeQueuePumpBatch)
+	rows, err := w.db.Query(qCtx, pumpDueStatesSQL(), nodeProbeQueuePumpBatch,
+		int(nodeProbeCredentialRateWindow.Seconds()), nodeProbeCredentialRateCap)
 	if err != nil {
 		slog.Warn("node_probe_worker: pump due states query failed", "error", err)
 		return
@@ -1775,6 +1811,20 @@ func pumpDueStatesSQL() string {
 		  AND ` + nodeProbeObservationCadenceSQL("nps") + `
 		  AND ` + nodeProbeErrorEvidenceSQL("nps") + `
 		  AND ` + automaticProbeEligibilityExistsSQL("nps.credential_id") + `
+		  -- ★ 2026-12-21（L445 轮 · 探针自我放大根修）：**凭据级**速率闸。
+		  --   对级退避**管不住**凭据级限额（上游限额按 API key 计，覆盖它名下
+		  --   所有模型）⇒ 一个有上千个模型对的凭据，每个对各自独立重试 ⇒
+		  --   聚合速率无界 ⇒ 探针把自己打 429。
+		  --   211 实测：凭据 99023 有 1258 对，2h 内 2483 轮里 2260 轮 429，
+		  --   而它的真实业务请求是 0；全局探针成功率 0.46%。
+		  --   ⇒ 这里按「最近窗口内该凭据已发过的探针轮数」封顶。
+		  --   ★ 判据读的是 node_probe_runs（执行面），不是 node_probe_state
+		  --     （排期面）—— 后者只记「排过」，记不住「真发过几轮」。
+		  AND (
+		        SELECT COUNT(*) FROM node_probe_runs npr
+		        WHERE npr.credential_id = nps.credential_id
+		          AND npr.started_at > now() - make_interval(secs => $2)
+		      ) < $3
 		  AND EXISTS (
 			SELECT 1
 			FROM credential_model_bindings cmb
