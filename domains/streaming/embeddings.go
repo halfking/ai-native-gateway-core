@@ -247,7 +247,12 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var lastErr string
 	attempt := 0
 	for _, candidate := range candidates {
-		if !candidate.IsAvailable() || candidate.APIKey == "" || candidate.Protocol == providercatalog.ProtocolAnthropicMessages {
+		// (2026-12-20 G4 半开兜底修复) 半开候选即使不可用也必须尝试，
+		// 否则会被 IsAvailable() 过滤掉，导致半开兜底失效。
+		if !candidate.HalfOpen && !candidate.IsAvailable() {
+			continue
+		}
+		if candidate.APIKey == "" || candidate.Protocol == providercatalog.ProtocolAnthropicMessages {
 			continue
 		}
 		attemptStart := time.Now()
