@@ -6051,15 +6051,28 @@ goalRetryLoopDone:
 					"has_alternatives", hasAlternatives,
 					"alternatives_count", altCount,
 					"model_change_enabled", modelChangeEnabled,
-					"dispatch_allow_model_change", dispatchAllowModelChange)
+					"dispatch_allow_model_change", dispatchAllowModelChange,
+					"is_stream", isStream,
+					"pre_stream_prepared", preStreamPrepared)
 
 				// ★ 2026-12-17: rate_limit 也应该触发 auto 模型切换
 				// 修前：rate_limit 分支直接 return → 永远无法触发模型切换
 				// 修后：满足切换条件时尝试 fallback，成功则清除 execErr 跳过错误处理
+				//
+				// ★ 2026-12-18 P0 修正：移除 !dispatchModelAlternativesConsumed 互斥条件。
+				// 该条件是为了阻止 D5 旧逻辑（L5460）与 dispatcher 层双跑而设计的互斥锁。
+				// rate_limit 在 handler 层被拦截，不会回到 dispatcher 触发 tryModelChange，
+				// 因此 handler 层和 dispatcher 层**不会双跑**，不需要互斥条件。
+				// 保留该条件会导致本块永远不执行（详见 docs/audit/2026-12-18-rate-limit-fix-bug-analysis.md）。
 				if logCtx != nil && logCtx.IsAutoRequest &&
-					len(logCtx.AutoFallbackModels) > 0 && !dispatchModelAlternativesConsumed &&
+					len(logCtx.AutoFallbackModels) > 0 &&
 					!isStream && !preStreamPrepared && modelChangeEnabled &&
 					h.autoFallbackModelAllowed(r.Context(), logCtx.AutoFallbackModels[0], keyInfo, clientProfileFromKey(keyInfo)) {
+
+					slog.Info("rate_limit: ENTERING model fallback logic",
+						"request_id", requestID,
+						"from_model", clientModel,
+						"alternatives_remaining", len(logCtx.AutoFallbackModels))
 
 					nextModel := logCtx.AutoFallbackModels[0]
 					logCtx.AutoFallbackModels = logCtx.AutoFallbackModels[1:]

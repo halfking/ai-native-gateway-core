@@ -310,8 +310,9 @@ func (e *Executor) dispatchRouteSoftRank(refs []dispatch.CredentialRef) []dispat
 // dispatchCandidateAllowed preserves a trusted probe pin that the router has
 // already rescued from runtime availability filtering; ordinary traffic still
 // requires the candidate's normal availability gate.
+// (2026-12-20 G4 半开兜底修复) 半开候选即使不可用也必须尝试。
 func dispatchCandidateAllowed(candidate provider.Candidate, pinCredentialID *int) bool {
-	return pinCredentialID != nil || candidate.IsAvailable()
+	return pinCredentialID != nil || candidate.HalfOpen || candidate.IsAvailable()
 }
 
 // dispatchResolveModel returns the requested concrete model plus request-scoped
