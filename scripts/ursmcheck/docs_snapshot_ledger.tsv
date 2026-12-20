@@ -74,7 +74,7 @@ docs/12小时内修订审计-2026-12-18-0709.md	9b604083a552e18c05f90ce04e0683ab
 docs/12小时内修订审计-2026-12-19-0651.md	72adb5d20fe7a66a1f587225174e0204dad23e6d	2026-12-19	8	6	
 docs/12小时内修订审计-2026-12-19-2310.md	d8f1eaec120e98338c7399c87510e3c3d122145c	2026-12-20	1	0	
 docs/12小时内修订审计-2026-12-20-0710.md	1c2af5df8b3865bee269abeb8b840654a6ce9e32	2026-12-20	8	0	12h 审计轮 0710 档新增登记（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
-docs/12小时内修订审计-2026-12-20-0730.md	4e0b4ea5dd78b66e2da8ebebe4b51d6331f3acbb	2026-12-20	11	0	12h 审计轮 0730 档新增登记（★ 独立复验轮：并行车道 D-1~D-6 六项缺陷修复独立复验；★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
+docs/12小时内修订审计-2026-12-20-0730.md	6ec9baafdf4b478d6f9cf133fabb27b9f0486396	2026-12-20	10	0	12h 审计轮 0730 档新增登记（★ 独立复验轮：并行车道 D-1~D-6 六项缺陷修复独立复验；★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
@@ -1167,6 +1167,8 @@ docs/audit/2026-12-17-auto-model-fallback-rate-limit-analysis.md	2e74972825a949c
 docs/audit/2026-12-17-auto-model-rate-limit-analysis.md	2e74972825a949c09b22c1562d67744cae94c17b	2026-12-18	4	0	
 docs/audit/2026-12-17-auto-model-rate-limit-complete-fix-plan.md	2e74972825a949c09b22c1562d67744cae94c17b	2026-12-18	5	0	
 docs/audit/2026-12-17-auto-model-rate-limit-fix-summary.md	2e74972825a949c09b22c1562d67744cae94c17b	2026-12-18	5	0	
+docs/audit/2026-12-18-rate-limit-fix-bug-analysis.md	32abdcb09dde70598384e8968a8e170c24830758	2026-12-20	12	0	
+docs/audit/2026-12-18-rate-limit-fix-summary.md	5f51dcb69be53123faeb26b1b7ad3ce9367aec90	2026-12-20	2	0	
 docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	42de9d54fdbffef0ef14b0835e56dc3f99eab711	2026-12-04	1	0	
 docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	1066c8c84f19d345d98fbb9d2c209f4e27097473	2026-12-05	3	3	
 docs/audit/2026-12/2026-12-05-简易与专家模式切换审计.md	97c4920a09104e74eb65f4fc68d9a4b2c1b856bf	2026-12-05	26	0	
@@ -1210,6 +1212,7 @@ docs/audit/agent-3-storage-final-audit-20260831.md	fa65046260920a3d3766bb3658644
 docs/audit/agent-4-error-handling-final-audit-20260831.md	fa65046260920a3d3766bb36586442cfd99197f8	2026-08-31	16	0	
 docs/audit/agent-4-error-handling-observability-audit.md	fa65046260920a3d3766bb36586442cfd99197f8	2026-08-31	10	0	
 docs/audit/agent-6-code-debt-audit.md	fa65046260920a3d3766bb36586442cfd99197f8	2026-08-31	22	0	
+docs/audit/casdoor-integration-audit-2026-12-20.md	202ae9837926df4531e519842b38a292c2e9ffd4	2026-12-20	15	1	
 docs/audit/deploy-local-cgo-arm64-image-resolution-2026-09-10.md	c8a4c09dfb5d1337aeca30f0cd8b41027f54de15	2026-09-10	17	0	
 docs/audit/evidence/2026-11-09-48h-commit-file-inventory.md	8063c5d6897c48224b14dcafb20d4eac9825456b	2026-11-09	1	0	
 docs/audit/evidence/2026-11-24-统计口径一致性核实-证据.md	357141da8a721a79e93a11bb6466ca6ff6631d9a	2026-11-26	29	0	
@@ -1420,6 +1423,7 @@ docs/data-consistency-analysis.md	5344f8bc6b2ceedd144499d8f442fd1b7cfe6c2c	2026-
 docs/database/2026-09-17-db-audit/README.md	efc0a758b39091617388ae11b574af6cb06d1f72	2026-09-18	101	0	
 docs/database/2026-10-02-db-audit-34pg17-and-optimization.md	5c1f92dcf47bbe752d190849464c6ab08322fac4	2026-10-03	5	0	
 docs/db-changelog.md	797da43ab7dd467ef07109042fc30a783ff5bc6a	2026-12-01	133	0	
+docs/deploy/2026-12-20-部署故障复盘与下一步方案.md	87d72a9dc650334eb9a138ead054fb1839b94a21	2026-12-20	1	0	
 docs/deploy/lock-recovery.md	3e42cf3d9c10f324c97552767bc50fe1f4666cf2	2026-09-01	1	0	
 docs/deployment/credential-monitor-heatmap-deployment-guide.md	dc8f170b832730647d605b6c16088329bc9cbaec	2026-10-20	6	0	
 docs/design/2026-08-19-stream-state-machine.md	ff328662012aab26a66fc98395b620b52329dbdd	2026-08-28	44	0	
