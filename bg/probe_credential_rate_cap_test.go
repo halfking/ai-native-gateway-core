@@ -89,3 +89,32 @@ func TestPumpDueStatesSQL_RateCapNegativeControl(t *testing.T) {
 		t.Fatalf("★ 正对照失败：真实查询已丢失速率闸")
 	}
 }
+
+// TestProbeRateGatesCountQueuedNotYetRun 守住「闸是硬上限」这条性质。
+//
+// ★ 2026-12-21（L445 轮 · 第二版）★
+//
+// ★ 为什么补这条门 ★
+// 第一版闸只数 node_probe_runs（**已发**的轮数）⇒ ★ 同一窗口内可以
+// 「先放 20 个、它们还没跑完、再放 20 个」⇒ ★ 实测出现 **30 轮/分钟**的尖峰
+// ⇒ ★ 闸不是硬上限 ★
+//
+// ★ 修法：把 credential_probe_queue 里 status IN ('ready','running') 的行
+// **一并计入** ⇒ 「已发 ＋ 已排」才是真实占用 ⇒ 窗口内总占用 ≤ 闸值。
+func TestProbeRateGatesCountQueuedNotYetRun(t *testing.T) {
+	for _, rel := range []string{"node_probe.go", "credential_recovery.go"} {
+		src, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("读 %s 失败: %v", rel, err)
+		}
+		body := string(src)
+		if !strings.Contains(body, "credential_probe_queue") {
+			t.Fatalf("★ %s 的速率闸必须把 credential_probe_queue 里 "+
+				"status IN ('ready','running') 的行一并计入 —— 只数 node_probe_runs "+
+				"会让同一窗口内「放满又放满」、闸形同虚设", rel)
+		}
+		if !strings.Contains(body, "'ready', 'running'") {
+			t.Fatalf("★ %s 的速率闸必须同时计入 ready 与 running 两种在途状态", rel)
+		}
+	}
+}

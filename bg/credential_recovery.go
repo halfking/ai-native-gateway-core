@@ -359,10 +359,22 @@ const recoveryCredentialRateWindow = 5 * time.Minute
 
 // recoveryCredentialRateSQL 返回某凭据在最近窗口内已发过的探针轮数。
 // ★ 读**执行面**（node_probe_runs：真发过几轮），不是排期面 ★
+//
+// ★★ 2026-12-21（L445 轮 · 第二版）：**并上「已入队未执行」的量** ★★
+// ★ 只数 node_probe_runs ⇒ ★ 同一窗口内可以「先放 20 个、它们还没跑完、
+//
+//	再放 20 个」⇒ ★ 实测出现 **30 轮/分钟**的尖峰 ⇒ ★ 闸不是硬上限 ★
+//
+// ★ ⇒ 把 credential_probe_queue 里 status IN ('ready','running') 的行**一并计入**
+// ★ ⇒ ★ 「已发 ＋ 已排」才是真实占用 ⇒ 窗口内总占用 ≤ 闸值 ⇒ 真硬上限 ★
 const recoveryCredentialRateSQL = `
-	SELECT COUNT(*) FROM node_probe_runs
-	WHERE credential_id = $1
-	  AND started_at > now() - make_interval(secs => $2)`
+	SELECT
+	    (SELECT COUNT(*) FROM node_probe_runs
+	     WHERE credential_id = $1
+	       AND started_at > now() - make_interval(secs => $2))
+	  + (SELECT COUNT(*) FROM credential_probe_queue
+	     WHERE credential_id = $1
+	       AND status IN ('ready', 'running'))`
 
 // recoveryCredentialRateOK 判断该凭据在最近窗口内是否还有配额。
 // ★ 读不到 ⇒ **放行**（不因度量失败而阻塞恢复）★
