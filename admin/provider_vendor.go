@@ -201,7 +201,7 @@ func (h *Handler) VerifyAllCredentialModelFetches(ctx context.Context, providerI
 			c.id, COALESCE(c.label,''),
 			COALESCE(p.base_url,''), COALESCE(p.protocol,''),
 			COALESCE(p.catalog_code, ''),
-			c.secret_ciphertext,
+			c.secret_ciphertext, COALESCE(p.kind, ''),
 			COALESCE(pc.models_endpoint_template, ''),
 			COALESCE(pc.discovery_strategy, 'auto'),
 			pc.models_manifest_json
@@ -231,13 +231,13 @@ func (h *Handler) VerifyAllCredentialModelFetches(ctx context.Context, providerI
 		var (
 			providerID, credID                                   int
 			providerCode, providerName, label, baseURL, protocol string
-			catalogCode, template, strategy                      string
+			catalogCode, template, strategy, providerKind        string
 			secretCipher                                         []byte
 			manifestJSON                                         *string
 		)
 		if err := rows.Scan(&providerID, &providerCode, &providerName,
 			&credID, &label, &baseURL, &protocol, &catalogCode, &secretCipher,
-			&template, &strategy, &manifestJSON); err != nil {
+			&providerKind, &template, &strategy, &manifestJSON); err != nil {
 			continue
 		}
 
@@ -263,7 +263,7 @@ func (h *Handler) VerifyAllCredentialModelFetches(ctx context.Context, providerI
 			res.ResolvedURL = strings.Join(u, " | ")
 		}
 
-		apiKey, decErr := h.decryptCredStr(string(secretCipher))
+		apiKey, decErr := h.decryptCredStrForProviderKind(string(secretCipher), providerKind)
 		if decErr != nil {
 			res.Error = "decrypt: " + decErr.Error()
 			out = append(out, res)
@@ -274,7 +274,7 @@ func (h *Handler) VerifyAllCredentialModelFetches(ctx context.Context, providerI
 			id: credID, label: label, providerID: providerID, providerName: providerName,
 			baseURL: baseURL, protocol: protocol, catalogCode: catalogCode,
 			secretCipher: secretCipher, discoveryStrategy: strategy,
-			modelsManifestJSON: manifestJSON,
+			modelsManifestJSON: manifestJSON, providerKind: providerKind,
 		}
 		if tplPtr != nil {
 			cred.modelsEndpointTpl = tplPtr
@@ -385,7 +385,7 @@ func familyForProviderRefresh(stdName string) string {
 // hits the live /models endpoint. Duplicate upserts preserve manual
 // disable state via modelcatalog.UpsertCredentialModel.
 func (h *Handler) discoverAndUpsertForCredential(ctx context.Context, cred credentialRowLite) (upserted int, failed int, err error) {
-	apiKey, decErr := h.decryptCredStr(string(cred.secretCipher))
+	apiKey, decErr := h.decryptCredStrForProviderKind(string(cred.secretCipher), cred.providerKind)
 	if decErr != nil {
 		return 0, 0, fmt.Errorf("decrypt credential: %w", decErr)
 	}
@@ -594,7 +594,7 @@ func (h *Handler) DebugFetchVendorModelsRaw(ctx context.Context, credID int, url
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("load credential: %w", err)
 	}
-	apiKey, decErr := h.decryptCredStr(string(cred.secretCipher))
+	apiKey, decErr := h.decryptCredStrForProviderKind(string(cred.secretCipher), cred.providerKind)
 	if decErr != nil {
 		return 0, nil, nil, fmt.Errorf("decrypt credential: %w", decErr)
 	}
@@ -628,7 +628,7 @@ func (h *Handler) DebugChatProbe(ctx context.Context, credID int, model string) 
 	if err != nil {
 		return 0, nil, fmt.Errorf("load credential: %w", err)
 	}
-	apiKey, decErr := h.decryptCredStr(string(cred.secretCipher))
+	apiKey, decErr := h.decryptCredStrForProviderKind(string(cred.secretCipher), cred.providerKind)
 	if decErr != nil {
 		return 0, nil, fmt.Errorf("decrypt credential: %w", decErr)
 	}

@@ -200,7 +200,7 @@ func (h *Handler) doHealthCheck(ctx context.Context, providerID, credID int, mod
 		return nil, fmt.Errorf("query credential: %w", err)
 	}
 
-	apiKey, decErr := h.decryptCredStr(string(cred.secretCipher))
+	apiKey, decErr := h.decryptCredStrForProviderKind(string(cred.secretCipher), cred.providerKind)
 	probeOk := false
 	modelsOk := false
 	var healthStatus, healthError string

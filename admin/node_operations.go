@@ -173,22 +173,22 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 	defer cancel()
 
 	var providerID int
-	var baseURL, protocol, catalogCode string
+	var baseURL, protocol, catalogCode, providerKind string
 	var ciphertext []byte
 	err := h.db.QueryRow(ctx, `
-		SELECT p.id, p.base_url, COALESCE(p.protocol, ''), COALESCE(p.catalog_code, ''), c.secret_ciphertext
+		SELECT p.id, p.base_url, COALESCE(p.protocol, ''), COALESCE(p.catalog_code, ''), COALESCE(p.kind, ''), c.secret_ciphertext
 		FROM credentials c
 		JOIN providers p ON p.id = c.provider_id
 		JOIN credential_model_bindings cmb ON cmb.credential_id = c.id
 		JOIN provider_models pm ON pm.id = cmb.provider_model_id
 		WHERE c.id = $1 AND pm.raw_model_name = $2 AND p.enabled = TRUE
 		LIMIT 1
-	`, credentialID, req.Model).Scan(&providerID, &baseURL, &protocol, &catalogCode, &ciphertext)
+	`, credentialID, req.Model).Scan(&providerID, &baseURL, &protocol, &catalogCode, &providerKind, &ciphertext)
 	if err != nil {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "credential-model binding not found", nil)
 		return
 	}
-	apiKey, err := h.decryptCredStr(string(ciphertext))
+	apiKey, err := h.decryptCredStrForProviderKind(string(ciphertext), providerKind)
 	if err != nil {
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "decrypt credential failed", nil)
 		return
@@ -360,17 +360,17 @@ func isChatPingResponse(body []byte) bool {
 }
 
 func (h *Handler) nodeProbeTargets(ctx context.Context, providerID int) ([]string, string, error) {
-	var baseURL, protocol string
+	var baseURL, protocol, providerKind string
 	var ciphertext []byte
 	err := h.db.QueryRow(ctx, `
-		SELECT p.base_url, COALESCE(p.protocol, ''), COALESCE((
+		SELECT p.base_url, COALESCE(p.protocol, ''), COALESCE(p.kind, ''), COALESCE((
 		  SELECT c.secret_ciphertext FROM credentials c
 		  WHERE c.provider_id = p.id AND c.status = 'active'
 		    AND COALESCE(c.manual_disabled, false) = false
 		  ORDER BY c.id LIMIT 1
 		), '')
 		FROM providers p WHERE p.id = $1 AND p.enabled = TRUE`, providerID).
-		Scan(&baseURL, &protocol, &ciphertext)
+		Scan(&baseURL, &protocol, &providerKind, &ciphertext)
 	if err != nil {
 		return nil, "", err
 	}
@@ -378,8 +378,9 @@ func (h *Handler) nodeProbeTargets(ctx context.Context, providerID int) ([]strin
 		return nil, "", fmt.Errorf("provider %d has no base_url", providerID)
 	}
 	apiKey := ""
-	if len(ciphertext) > 0 {
-		decrypted, decErr := h.decryptCredStr(string(ciphertext))
+	ct := normalizeLocalProviderCiphertext(string(ciphertext), providerKind)
+	if len(ct) > 0 {
+		decrypted, decErr := h.decryptCredStr(ct)
 		if decErr != nil {
 			return nil, "", fmt.Errorf("decrypt credential failed: %w", decErr)
 		}

@@ -49,20 +49,21 @@ func (h *Handler) refreshCredentialBalance(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 
 	var (
-		ciphertext []byte
-		baseURL    string
-		protocol   string
-		catalog    string
+		ciphertext   []byte
+		baseURL      string
+		protocol     string
+		catalog      string
+		providerKind string
 	)
 	err := h.db.QueryRow(ctx, `
 		SELECT c.secret_ciphertext,
 		       COALESCE(p.base_url, ''), COALESCE(p.protocol, 'openai-completions'),
-		       COALESCE(p.catalog_code, '')
+		       COALESCE(p.catalog_code, ''), COALESCE(p.kind, '')
 		FROM credentials c
 		JOIN providers p ON p.id = c.provider_id
 		WHERE c.id = $1 AND c.provider_id = $2
 		  AND c.status <> 'deleted'
-	`, credID, providerID).Scan(&ciphertext, &baseURL, &protocol, &catalog)
+	`, credID, providerID).Scan(&ciphertext, &baseURL, &protocol, &catalog, &providerKind)
 	if err != nil {
 		// R42: only a missing row is 404 — pool exhaustion / timeout / other
 		// infrastructure failures are 500 so they are not misread as "the
@@ -90,7 +91,7 @@ func (h *Handler) refreshCredentialBalance(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	apiKey, err := h.decryptCredStr(string(ciphertext))
+	apiKey, err := h.decryptCredStrForProviderKind(string(ciphertext), providerKind)
 	if err != nil || strings.TrimSpace(apiKey) == "" {
 		slog.Warn("refresh-balance: decrypt failed",
 			"provider_id", providerID, "credential_id", credID, "error", err)

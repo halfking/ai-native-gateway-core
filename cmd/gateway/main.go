@@ -4008,6 +4008,14 @@ func main() {
 			} else if created > 0 {
 				slog.Info("seeded providers from catalog", "created", created)
 			}
+			// 2026-12-21：带外写入的本地供应商空密文凭据自愈 —— 回填加密
+			// 占位密钥，否则管理面会话 Ping / 健康检查报 decrypt credential
+			// failed（数据面却容忍空密文，glimmer 现场实测）。
+			if repaired, err := admin.RepairLocalProviderEmptyCredentials(seedCtx, dbConn.Pool(), adminHandler.EncryptCredentialBytes); err != nil {
+				slog.Warn("repair local provider empty credentials failed", "error", err)
+			} else if repaired > 0 {
+				slog.Info("repaired local provider empty credentials", "repaired", repaired)
+			}
 		}()
 	}
 

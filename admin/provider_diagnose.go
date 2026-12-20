@@ -81,8 +81,9 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 		SELECT c.id, COALESCE(c.label,''), COALESCE(c.status,'active'),
 		       COALESCE(c.circuit_state,'closed'), COALESCE(c.availability_state,'ready'),
 		       COALESCE(c.health_status,'unknown'), COALESCE(c.consecutive_failures,0),
-		       c.secret_ciphertext
+		       c.secret_ciphertext, COALESCE(p.kind, '')
 		FROM credentials c
+		JOIN providers p ON p.id = c.provider_id
 		WHERE c.provider_id = $1 AND c.status = 'active'
 		ORDER BY c.id
 	`, providerID)
@@ -104,14 +105,15 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 		// only credential has a non-null secret. Scan into []byte (the same
 		// shape streaming.go uses) and convert to string for decryption.
 		var ciphertext []byte
+		var providerKind string
 		if err := rows.Scan(&cd.CredentialID, &cd.Label, &cd.Status,
 			&cd.CircuitState, &cd.AvailabilityState, &cd.HealthStatus,
-			&cd.ConsecutiveFailures, &ciphertext); err != nil {
+			&cd.ConsecutiveFailures, &ciphertext, &providerKind); err != nil {
 			warnRowSkip("providers.diagnose.credentials", err)
 			continue
 		}
 
-		apiKey, decErr := h.decryptCredStr(string(ciphertext))
+		apiKey, decErr := h.decryptCredStrForProviderKind(string(ciphertext), providerKind)
 		if decErr != nil {
 			cd.ModelsProbe = modelsProbe{Error: "decrypt failed"}
 			cd.ChatProbe = chatProbe{Error: "decrypt failed"}
@@ -414,7 +416,7 @@ func (h *Handler) doDiagnose(ctx context.Context, providerID int) map[string]any
 		SELECT c.id, COALESCE(c.label,''), COALESCE(c.status,'active'),
 		       COALESCE(c.circuit_state,'closed'), COALESCE(c.availability_state,'ready'),
 		       COALESCE(c.health_status,'unknown'), COALESCE(c.consecutive_failures,0),
-		       c.secret_ciphertext
+		       c.secret_ciphertext, COALESCE(p.kind, '')
 		FROM credentials c JOIN providers p ON p.id = c.provider_id WHERE c.provider_id = $1 AND p.deleted_at IS NULL AND c.status = 'active' ORDER BY c.id
 	`, providerID)
 
@@ -429,13 +431,14 @@ func (h *Handler) doDiagnose(ctx context.Context, providerID int) map[string]any
 			// secret_ciphertext is bytea — must scan into []byte, not string
 			// (see the matching note in diagnoseProvider above).
 			var ciphertext []byte
+			var providerKind string
 			if err := rows.Scan(&cd.CredentialID, &cd.Label, &cd.Status, &cd.CircuitState,
-				&cd.AvailabilityState, &cd.HealthStatus, &cd.ConsecutiveFailures, &ciphertext); err != nil {
+				&cd.AvailabilityState, &cd.HealthStatus, &cd.ConsecutiveFailures, &ciphertext, &providerKind); err != nil {
 				warnRowSkip("providers.diagnoseBg.credentials", err)
 				continue
 			}
 
-			apiKey, decErr := h.decryptCredStr(string(ciphertext))
+			apiKey, decErr := h.decryptCredStrForProviderKind(string(ciphertext), providerKind)
 			if decErr != nil {
 				cd.ModelsProbe = modelsProbe{Error: "decrypt failed"}
 				cd.ChatProbe = chatProbe{Error: "decrypt failed"}

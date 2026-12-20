@@ -367,7 +367,9 @@ func (h *Handler) fetchActiveCredentialsForProvider(ctx context.Context, provide
 	//
 	// Excluded:
 	//   - manual_disabled=TRUE (operator-disabled via PATCH /api/admin/providers/{id}/enable)
-	//   - secret_ciphertext IS NULL (no API key)
+	//   - secret_ciphertext IS NULL for non-local providers (no API key);
+	//     kind='local' providers are keyless by design, so NULL/empty
+	//     ciphertext stays eligible (2026-12-21 glimmer local-provider fix)
 	//   - tenant_id != 'default' (tenant-scoped providers not yet supported)
 	//   - provider.enabled=FALSE (operator-disabled provider)
 	//
@@ -408,7 +410,7 @@ func (h *Handler) fetchActiveCredentialsForProvider(ctx context.Context, provide
 		WHERE c.provider_id = $1
 		  AND c.tenant_id = 'default'
 		  AND p.tenant_id = 'default'
-		  AND c.secret_ciphertext IS NOT NULL
+		  AND (c.secret_ciphertext IS NOT NULL OR COALESCE(p.kind, '') = 'local')
 		  AND COALESCE(c.manual_disabled, FALSE) = FALSE
 		  AND p.enabled = TRUE
 		  AND (

@@ -3,12 +3,14 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
@@ -41,6 +43,75 @@ const localNoKeyPlaceholder = providercatalog.LocalNoKeyPlaceholder
 
 // LocalProviderKind 是 providers.kind / provider_catalog.kind 的本地值。
 const LocalProviderKind = "local"
+
+// normalizeLocalProviderCiphertext 把「本地供应商 + 空密文」归一化为项目
+// 约定的占位密钥明文。
+//
+// 背景（2026-12-21 glimmer 现场）：数据面 provider/client.go 的解密缝把
+// 空/NULL secret_ciphertext 视为「无 key」并返回 "" 成功（本地推理服务不
+// 校验 Authorization），discovery / credential_cycler / credential_probe_v2
+// 同样对 len==0 返回空串成功；唯独管理面 decryptCred 交给 secret.DecryptAny
+// 后对空串返回 ErrUnknownFormat，导致会话 Ping / 健康检查对本地无 key 凭据
+// 报 "decrypt credential failed"，而实际请求 200。
+//
+// 只在 kind='local' 时归一化：云端供应商凭据缺密文仍按解密失败 fail-closed，
+// 不掩盖密钥丢失。非空密文（含损坏密文）一律原样透传，由解密链路如实报错。
+func normalizeLocalProviderCiphertext(ciphertext, providerKind string) string {
+	if isLocalKind(providerKind) && len(ciphertext) == 0 {
+		return localNoKeyPlaceholder
+	}
+	return ciphertext
+}
+
+// decryptCredStrForProviderKind 是带供应商 kind 语义的解密入口：本地供应商
+// 的空密文按占位密钥处理，其余完全走既有 decryptCredStr。
+func (h *Handler) decryptCredStrForProviderKind(ciphertext, providerKind string) (string, error) {
+	return h.decryptCredStr(normalizeLocalProviderCiphertext(ciphertext, providerKind))
+}
+
+// localCredentialRepairDB 是启动期本地凭据修复用的最小 DB 面（便于 pgxmock 钉测）。
+type localCredentialRepairDB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// RepairLocalProviderEmptyCredentials 把 kind='local' 供应商下 secret_ciphertext
+// 为 NULL/空的凭据回填为规范加密占位密钥（localNoKeyPlaceholder）。
+//
+// 为什么需要：网关自己的建凭据路径（addCredential / ensureLocalCredential /
+// catalog 播种）都会把占位密钥加密后落库，但带外写入（运维脚本/批量注册直接
+// 写 SQL）可能留下空密文。空密文在数据面可用，却会让管理面会话 Ping、健康检查
+// 以及 modality_verification/capability_backfill（要求 v1 信封）持续失败。
+// 启动期幂等修复，把它们规范化到同一形态。
+//
+// 只动空/NULL 密文；非空但损坏的密文（例如字面 [REDACTED:secret]）不在这里
+// 覆盖——那是真值丢失，应由运营重新录入，自动覆盖会销毁排障线索。
+// 返回实际修复的行数；encryptCred 为 nil 时不做任何事。
+func RepairLocalProviderEmptyCredentials(ctx context.Context, db localCredentialRepairDB, encryptCred func([]byte) (string, error)) (int64, error) {
+	if db == nil || encryptCred == nil {
+		return 0, nil
+	}
+	encrypted, err := encryptCred([]byte(localNoKeyPlaceholder))
+	if err != nil {
+		return 0, fmt.Errorf("repair local provider credentials: encrypt placeholder: %w", err)
+	}
+	tag, err := db.Exec(ctx, `
+		UPDATE credentials c
+		SET secret_ciphertext = $1, updated_at = NOW()
+		FROM providers p
+		WHERE p.id = c.provider_id
+		  AND p.kind = 'local'
+		  AND c.status <> 'deleted'
+		  AND (c.secret_ciphertext IS NULL OR octet_length(c.secret_ciphertext) = 0)
+	`, []byte(encrypted))
+	if err != nil {
+		return 0, fmt.Errorf("repair local provider credentials: %w", err)
+	}
+	if rows := tag.RowsAffected(); rows > 0 {
+		provider.InvalidateAllCandidateCache()
+		return rows, nil
+	}
+	return 0, nil
+}
 
 // isLocalKind reports whether a providers.kind / catalog.kind value means a
 // locally hosted inference service.
@@ -250,7 +321,8 @@ func (h *Handler) providerWriteFace() providerWriteDB {
 // syncLocalProviderEndpoint 把本地供应商的**端点行副本**对齐到它的 base_url。
 //
 // ★ 判据在 provider.SyncLocalEndpointBaseURL 的 SQL 里（kind='local'）⇒
-//   这里不必自己判 kind；非本地供应商调用它是无操作。
+//
+//	这里不必自己判 kind；非本地供应商调用它是无操作。
 //
 // ★ ★★ 2026-12-02 12h 修订审计轮 P1-4：★ **不再读 protocol、也不再传它** ★★
 //
@@ -280,8 +352,10 @@ func (h *Handler) syncLocalProviderEndpoint(ctx context.Context, providerID int,
 // capabilities.default_port 一致）。
 //
 // ★ 主机**不再写死回环**：★ 走「本部署的首选本地主机」（★ `localservice.PrimaryHost` ★
-//   —— ★ 容器内是 host.docker.internal、★ 原生是 127.0.0.1 ★）⇒ ★ 容器化部署下
-//   写出的地址**指向宿主上的服务**、★ 而不是**容器自己** ★
+//
+//	—— ★ 容器内是 host.docker.internal、★ 原生是 127.0.0.1 ★）⇒ ★ 容器化部署下
+//	写出的地址**指向宿主上的服务**、★ 而不是**容器自己** ★
+//
 // code 形态在仓库里有两种来源：migration 671 用短 code（ollama/mlx/...），
 // scripts/local-models/register-local-provider.sh 用 local- 前缀 catalog code
 // （local-ollama / local-mlx-lm / local-mlx-dspark / ...）。这里两种都接受：
@@ -294,8 +368,9 @@ func defaultLocalBaseURLForCode(catalogCode string) string {
 // defaultLocalBaseURLForHost 是上面那个函数的**可测内核**（★ 主机作为参数 ★）。
 //
 // ★ 为什么把主机做成参数：★ 「容器内是 host.docker.internal、★ 原生是 127.0.0.1」
-//   这件事**由部署形态决定**、★ 不是函数的常量 ⇒ ★ 单测要能钉住**两种**形态 ⇒
-//   ★ 于是把主机提成参数、★ 由 `defaultLocalBaseURLForCode` 注入真实口径 ★
+//
+//	这件事**由部署形态决定**、★ 不是函数的常量 ⇒ ★ 单测要能钉住**两种**形态 ⇒
+//	★ 于是把主机提成参数、★ 由 `defaultLocalBaseURLForCode` 注入真实口径 ★
 func defaultLocalBaseURLForHost(catalogCode, host string) string {
 	code := strings.ToLower(strings.TrimSpace(catalogCode))
 	code = strings.TrimPrefix(code, "local-")
