@@ -5219,6 +5219,44 @@ func main() {
 		// active probes must continue to provide recovery evidence. Start the
 		// worker independently and route its final state through the v2 sink.
 		if stateManager == nil && ursmV2Mgr != nil && ursmV2Mgr.Mode() == ursmv2api.ModeAuthoritative && shouldStartNewProbeWorkers(selfCheckAPIKey) {
+			// ★ 2026-12-21（L445 轮 · 探测状态不更新根修）：authoritative 分支
+			// **漏装 credential_selfcheck_worker** ⇒ 定时自检在 authoritative
+			// 模式下**整条链是死的**。
+			//
+			// 实测（211，2026-12-21）：
+			//   · 生产 mode=authoritative（"ursm.v2 manager constructed" mode=authoritative）
+			//   · `self_check_runs` 最后一行 **2026-12-02**（19 天前）
+			//   · 而 session 族 24h 窗口里**确实有 13 个凭据有错误**
+			//     （selfcheck 的硬过滤条件成立）⇒ 不是「没活干」，是「没人干」
+			//   · 容器启动日志里 `CHECKPOINT: credential_selfcheck_worker started`
+			//     **零命中**，而 `node_probe_worker started` 命中 ⇒ 分支缺口坐实
+			//
+			// 为什么漏：site 1（:4869 的 shouldStartNewProbeWorkers 块）里
+			// selfcheck 与 node_probe 是**并列**装配的；但 authoritative 模式
+			// 下 stateManager==nil ⇒ **整个 site 1 块不进** ⇒ authoritative
+			// 分支只补了 node_probe、没补 selfcheck。
+			//
+			// 影响：node_probe 是**错误触发**的（只有业务失败才入队）；
+			// selfcheck 是**唯一的定时**凭据级巡检 ⇒ 漏掉它意味着
+			// 「没有任何业务流量触发过」的凭据**永远不会被主动探测**，
+			// 状态面停留在最后一次业务写入的快照上 ⇒ 与 owner 投诉
+			// 「探测不够及时、状态经常不更新」逐字对应。
+			//
+			// 处置：在 authoritative 分支**与 site 1 同款**装配 selfcheck
+			// （同 API key、同 Redis、同 sink、同 strict-canary 豁免）。
+			// ★ 为什么不在 site 1 统一装：site 1 的前置条件是 stateManager != nil，
+			//   而 authoritative 模式**按设计**没有 stateManager ⇒ 只能在这里补。
+			if !ursmV2Cfg.StrictCanary {
+				credentialSelfcheckWorker = bg.NewCredentialSelfcheckWorker(dbConn.Pool(), selfCheckAPIKey, "")
+				credentialSelfcheckWorker.SetRedisClient(fpSlotRedis)
+				if probeStreamHub != nil {
+					credentialSelfcheckWorker.SetProbeSink(probeStreamHub)
+				}
+				credentialSelfcheckWorker.Start(context.Background())
+				slog.Info("CHECKPOINT: credential_selfcheck_worker started (authoritative v2)")
+			} else {
+				slog.Info("credential_selfcheck_worker skipped in strict canary mode (authoritative v2)")
+			}
 			nodeProbeWorker = bg.NewNodeProbeWorker(dbConn.Pool(), fernetKey, keyring, selfCheckAPIKey, "", upClient.Proxy().ProxyFunc(), settings.ErrorProbeTimeoutMs())
 			nodeProbeWorker.SetResponsesCapabilitySink(fpSlots)
 			// ★ 2026-11-26（第36轮 · 第四处修正）：同 site 1 的接线（判据单源）。

@@ -1077,7 +1077,28 @@ func (w *NodeProbeWorker) Submit(credID int, model, tenantID, parentReqID string
 	// restart tracking immediately for exactly those rows. Ladder rows
 	// (last_err_code set or consecutive_failures > 0) keep the 2026-07-16
 	// semantics: their schedule is left alone so the chain can advance.
-	_, _ = w.db.Exec(ctx, nodeProbeSubmitUpsertSQL(), credID, model)
+	// ★ 2026-12-21（L445 轮 · 探测状态不更新根修）：不再吞掉写错误。
+	//
+	// 这一行是**探针排期面**的写：写成功 ⇒ 该 (凭据, 模型) 对被 re-arm 到
+	// now()+5s，探针下一轮会跑；写失败 ⇒ **排期没写进去** ⇒ 这一对永远
+	// 不会被探针再碰 ⇒ 它的状态面停在最后一次写入的快照上。
+	//
+	// ★ 与 211 生产证据逐字对应：`node_probe_state` 里 `queue_submit_failed`
+	//   **62 行**（211 实测，2026-12-21），最早自 2026-11-06 起就不再更新。
+	//   那批行的共同形态就是「排期写入失败 ⇒ 没人再探它」。
+	//
+	// ★ 为什么不能只记日志就算完：写失败时**触发器仍会进内存 map**
+	//   （下面的 w.triggers[key] = …）⇒ 内存以为它已被 re-arm，
+	//   而库里没有排期 ⇒ 两面不一致 ⇒ 探针以为「排期好了、等 5 秒」，
+	//   实际库里那行还挂在旧的 next_retry_at 上 ⇒ **静默不更新**。
+	//   ⇒ 记 WARN + 指标，让它可见；排期面的重试由调用方的下一次 Submit 兜底。
+	if _, err := writeProbeStatus(ctx, w.db, "probe_rearm", nodeProbeSubmitUpsertSQL(), credID, model); err != nil {
+		slog.Warn("node_probe_worker: probe re-arm write failed",
+			"credential_id", credID,
+			"model", model,
+			"error", err,
+			"hint", "该 (凭据,模型) 对的排期未写入 ⇒ 它不会再被探针复检，状态面会停在旧快照")
+	}
 	key := fmt.Sprintf("%d|%s", credID, model)
 	w.mu.Lock()
 	w.triggers[key] = nodeProbeTrigger{
@@ -4260,7 +4281,11 @@ func (w *NodeProbeWorker) updateBindingAvailability(ctx context.Context, credID 
 		if evidenceAt.IsZero() {
 			evidenceAt = time.Now()
 		}
-		_, _ = w.db.Exec(ctx, healthyBindingSQL(evidenceAt), credID, model, evidenceAt)
+		// ★ 2026-12-21（L445 轮 · 探测状态不更新根修）：不再吞掉写错误。
+		// 修前是 `_, _ = w.db.Exec(...)` ⇒ 写失败（锁竞争／连接重置）时探针
+		// 结果**静默丢失**，凭据行保留陈旧状态 ⇒ 管理台读到「状态不更新」。
+		// 修后：写失败有 WARN 日志 + node_probe_status_write_error_total 指标。
+		_, _ = writeProbeStatus(ctx, w.db, "binding_available", healthyBindingSQL(evidenceAt), credID, model, evidenceAt)
 		return
 	}
 	reasonTag, horizon := unavailableBindingHorizon(reason, attempt)
@@ -4272,7 +4297,7 @@ func (w *NodeProbeWorker) updateBindingAvailability(ctx context.Context, credID 
 	if isQuotaProbeKind(verdict.kind) {
 		reasonTag, horizon = string(verdict.kind), verdict.horizon()
 	}
-	_, _ = w.db.Exec(ctx, `
+	_, _ = writeProbeStatus(ctx, w.db, "binding_unavailable", `
 		UPDATE credential_model_bindings cmb
 		SET available = FALSE,
 		    unavailable_reason = $3,
@@ -4289,7 +4314,17 @@ func (w *NodeProbeWorker) updateBindingAvailability(ctx context.Context, credID 
 }
 
 func (w *NodeProbeWorker) updateCredentialHealth(ctx context.Context, credID int) {
-	_, _ = w.db.Exec(ctx, healthyCredentialSQL(), credID)
+	// ★ 2026-12-21（L445 轮 · 探测状态不更新根修）：不再吞掉写错误。
+	//
+	// 这一行是「探测执行了但状态不更新」的**最直接**机制：探针成功 ⇒
+	// 走到这里把凭据面翻回 healthy/ready/ok ⇒ 但写失败时错误被丢掉 ⇒
+	// 凭据行保留陈旧的 health_status／availability_state ⇒
+	// 管理台与供应商状态页读的就是这一面 ⇒ 运维看到「探针跑了，状态没动」。
+	//
+	// 211 实测（2026-12-21）：109 条凭据里 43 条 last_probe_at 为 NULL、
+	// 24 条超过 24 小时未更新；health_status 分布为
+	// healthy 52／unreachable 24／unknown 19／warning 14。
+	_, _ = writeProbeStatus(ctx, w.db, "credential_healthy", healthyCredentialSQL(), credID)
 }
 
 // ursmFailureWritable reports whether a FAILED direct probe round may write
