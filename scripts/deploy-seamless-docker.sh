@@ -884,7 +884,7 @@ if [[ -n "$VIA" ]]; then
   #     ⇒ ⇒ `-n` 让 tar **只打清单里列出的条目** ⇒ 清单 = 真产物（逐条可控）。
   #     ⇒ 清单里已含**每个文件与每个目录**（find -print 全列）⇒ 解包后目录完整。
   _tar_create+=( -cf - -n -T "$_dd_sync_list" )
-  "${_tar_create[@]}" | ssh "$VIA" "tar --no-xattrs -C '$DD_REMOTE_ROOT' -xf - && \
+  "${_tar_create[@]}" | ssh "$VIA" "tar --no-xattrs --no-same-owner -C '$DD_REMOTE_ROOT' -xf - && \
         find '$DD_REMOTE_ROOT' -name '._*' -type f -delete && \
         find '$DD_REMOTE_ROOT' -name '.DS_Store' -type f -delete && \
         echo '[${DD_TARGET}] 同步后 ._* 残留: '\$(find '$DD_REMOTE_ROOT' -name '._*' -type f | wc -l)"
