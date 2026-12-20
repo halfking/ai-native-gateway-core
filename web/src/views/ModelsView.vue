@@ -9,7 +9,7 @@ import {
   listModels, listTags, patchModelTags,
   listModelFamilies, createModel, getModel, updateModel,
   createModelAlias, createModelAliasesBulk, updateModelAlias, discoverModels, getModelDiscoveryStatus,
-  getProviders, getFeatured, patchFeatured, getFeaturedModelsDynamic,
+  getProviders, getFeatured, patchFeatured, getFeaturedModelsDynamic, getAvailableModels,
   type ModelCanonical, type ModelDetail, type ModelFamily, type TagNamespaceGroup,
   type DiscoverModelsResult, type ModelDiscoveryRun, type Provider,
   type FeaturedModel,
@@ -29,6 +29,7 @@ import { useDynamicNamespaceFilters } from '../composables/useDynamicNamespaceFi
 import { isSuperAdmin, isPlatformOpsView } from '../store'
 import { normalizeTags, resolveVendor, matchesModelCatalogSearch } from '../utils/modelCatalog'
 import { confirmDialog } from '../composables/useConfirmDialog'
+import { buildCommonModelNameSet, splitModelsByCommonScope } from '../utils/modelListScope'
 
 const { t } = useI18n()
 
@@ -149,6 +150,12 @@ const nameMappingMessage = ref('')
 const selectedVendor = ref('')
 const selectedCanonical = ref('')
 
+// 模型清单默认只显示「常用模型」（featured_models ∪ 最近使用/近7天用量 Top-N，
+// 即 /api/routing/available-models 的 popular 口径），其余不常用模型默认隐藏，
+// 可通过按钮手工展开。加载失败或常用集合为空时退化为全量显示，不隐藏任何模型。
+const commonModelNames = ref<string[]>([])
+const showAllModels = ref(false)
+
 const statuses: ModelStatus[] = ['active', 'disabled', 'deprecated', 'hidden']
 const modalities = ['text', 'vision', 'audio', 'multimodal', 'embedding']
 const singleSelectNamespaces = computed(() => new Set([t('models.colFamily'), 'generation', t('models.colModality'), 'series', 'variant', 'version']))
@@ -202,6 +209,14 @@ const {
   matchesVendor,
   singleSelectNamespaces: singleSelectNamespaces.value,
 })
+
+const modelScope = computed(() =>
+  splitModelsByCommonScope(filtered.value, commonModelNames.value, showAllModels.value),
+)
+const commonScopeActive = computed(() => modelScope.value.scopeActive)
+const visibleModels = computed(() => modelScope.value.visible)
+const commonFilteredCount = computed(() => modelScope.value.commonCount)
+const hiddenModelCount = computed(() => modelScope.value.hiddenCount)
 
 // 计算厂商列表
 const vendors = computed(() => {
@@ -306,6 +321,16 @@ async function loadModels() {
   }
 }
 
+async function loadCommonModelScope() {
+  try {
+    const r = await getAvailableModels()
+    commonModelNames.value = buildCommonModelNameSet(r.popular)
+  } catch {
+    // 常用范围取不到 ≠ 没有常用模型 ⇒ 不隐藏任何模型，保持全量可用。
+    commonModelNames.value = []
+  }
+}
+
 // ── Model Name Mapping ─────────────────────────────────────────────────
 
 async function loadNameMappings() {
@@ -404,7 +429,7 @@ async function reloadAll() {
     loading.value = false
     return
   }
-  await Promise.all([loadTags(), loadFamilies(), loadModels(), loadProviders()])
+  await Promise.all([loadTags(), loadFamilies(), loadModels(), loadProviders(), loadCommonModelScope()])
 }
 
 function toggleTag(t: string) {
@@ -850,7 +875,7 @@ watch(activeTab, async (tab) => {
     <PageHeader :title="t('models.page.title')">
       <template #actions>
       <div v-if="activeTab === 'canonical'" style="display:flex;gap:8px;align-items:center">
-        <span class="badge badge-gray">{{ filtered.length }} 个模型</span>
+        <span class="badge badge-gray">{{ visibleModels.length }} / {{ filtered.length }} 个模型</span>
         <button v-if="!readOnly" class="btn btn-ghost btn-sm" @click="openFeaturedDrawer">
           ★ 特色模型
         </button>
@@ -1080,8 +1105,23 @@ watch(activeTab, async (tab) => {
 
     <!-- 模型列表 -->
     <div class="card" style="margin-top:12px">
-      <div class="card-header">
+      <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <h3>模型清单</h3>
+        <div v-if="commonScopeActive" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="badge badge-gray">
+            <template v-if="showAllModels">{{ t('models.listScope.allShown', { n: filtered.length }) }}</template>
+            <template v-else-if="hiddenModelCount > 0">{{ t('models.listScope.hidden', { n: hiddenModelCount }) }}</template>
+            <template v-else>{{ t('models.listScope.commonCount', { n: visibleModels.length }) }}</template>
+          </span>
+          <button
+            v-if="hiddenModelCount > 0 || showAllModels"
+            type="button"
+            class="btn btn-ghost btn-sm"
+            @click="showAllModels = !showAllModels"
+          >
+            {{ showAllModels ? t('models.listScope.onlyCommon', { n: commonFilteredCount }) : t('models.listScope.expandAll', { n: filtered.length }) }}
+          </button>
+        </div>
       </div>
       <div class="card-body">
         <div v-if="error" class="alert alert-error">{{ error }}</div>
@@ -1112,7 +1152,12 @@ watch(activeTab, async (tab) => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="m in filtered" :key="m.id" :class="{ mutedRow: m.status !== 'active' }">
+            <tr v-if="visibleModels.length === 0">
+              <td colspan="10" style="text-align:center;color:var(--muted);padding:24px">
+                {{ t('models.listScope.noMatch') }}
+              </td>
+            </tr>
+            <tr v-for="m in visibleModels" :key="m.id" :class="{ mutedRow: m.status !== 'active' }">
               <td>
                 <code>{{ m.canonical_name }}</code>
               </td>

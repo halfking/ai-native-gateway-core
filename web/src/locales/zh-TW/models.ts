@@ -72,4 +72,12 @@ export default {
   unreachable: '無法連線',
   warning: '警示',
   nameMappingDeleteConfirm: '確定要刪除這條對映嗎？',
+  listScope: {
+    hidden: '已隱藏 {n} 個不常用模型',
+    expandAll: '展開全部（{n}）',
+    onlyCommon: '僅顯示常用（{n}）',
+    commonCount: '常用模型 {n} 個',
+    allShown: '已展開全部 {n} 個模型',
+    noMatch: '目前條件下沒有符合的模型',
+  },
 }

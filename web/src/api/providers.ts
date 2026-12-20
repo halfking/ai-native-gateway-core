@@ -45,6 +45,10 @@ export interface Provider {
   // view falls back to N/A when these are missing.
   protocol?: string | null
   category?: string | null
+  // providers.kind — 'cloud' | 'local'. Backend /api/providers list already
+  // returns it; the channel badge must distinguish local-model providers
+  // (kind=local / category=self_host) from cloud relays.
+  kind?: string | null
   vendor_name?: string | null
   // 2026-07-03 v738: routability is the orthogonal dimension to
   // health_status. A provider can have healthy credentials but still

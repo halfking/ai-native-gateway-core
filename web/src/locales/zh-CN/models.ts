@@ -70,4 +70,12 @@ export default {
   unreachable: '不可达',
   warning: '警示',
   nameMappingDeleteConfirm: '确定要删除这条映射吗？',
+  listScope: {
+    hidden: '已隐藏 {n} 个不常用模型',
+    expandAll: '展开全部（{n}）',
+    onlyCommon: '仅显示常用（{n}）',
+    commonCount: '常用模型 {n} 个',
+    allShown: '已展开全部 {n} 个模型',
+    noMatch: '当前条件下没有匹配的模型',
+  },
 }

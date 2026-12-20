@@ -595,3 +595,53 @@ func TestResolveModelsForCredential_ManifestStrategyScheduledUsesManifestOnly(t 
 		t.Fatalf("ids = %v", ids)
 	}
 }
+
+// ── providerRefreshRunFromTask — DB task row → API run snapshot ────────────
+// DB-backed refresh state must tolerate an empty/partial result_json and let
+// the background_tasks status/error be authoritative over stale JSON.
+func TestProviderRefreshRunFromTask_RestoresSnapshotAndOverridesStatus(t *testing.T) {
+	started := time.Now().Add(-2 * time.Minute).UTC()
+	finished := time.Now().UTC()
+	raw := `{"run_id":"provider-refresh-7-42","provider_id":7,"status":"running","started_at":"2026-12-21T00:00:00Z","credentials_scanned":2,"models_upserted":5,"credentials_failed":1,"message":"from-json"}`
+	run := providerRefreshRunFromTask(42, 7, "succeeded", started, &finished, raw, "")
+	if run.RunID != "provider-refresh-7-42" || run.ProviderID != 7 {
+		t.Fatalf("identity not restored: %+v", run)
+	}
+	if run.Status != providerRefreshSucceed {
+		t.Fatalf("status = %q, want succeeded (db authoritative)", run.Status)
+	}
+	if run.CredentialsScanned != 2 || run.ModelsUpserted != 5 || run.CredentialsFailed != 1 {
+		t.Fatalf("counters lost: %+v", run)
+	}
+	if run.FinishedAt == nil || !run.FinishedAt.Equal(finished) {
+		t.Fatalf("finished_at not restored from task row: %+v", run.FinishedAt)
+	}
+}
+
+func TestProviderRefreshRunFromTask_EmptyJSONAndErrorBecomesFailed(t *testing.T) {
+	started := time.Now().Add(-time.Minute).UTC()
+	run := providerRefreshRunFromTask(9, 11, "failed", started, nil, "", "boom")
+	if run.RunID != "provider-refresh-11-9" {
+		t.Fatalf("RunID = %q", run.RunID)
+	}
+	if run.Status != providerRefreshFailed {
+		t.Fatalf("status = %q, want failed", run.Status)
+	}
+	if run.Message == "" || len(run.Errors) == 0 || run.Errors[0] != "boom" {
+		t.Fatalf("error text not surfaced: %+v", run)
+	}
+	if !run.StartedAt.Equal(started) {
+		t.Fatalf("started_at = %v, want %v", run.StartedAt, started)
+	}
+}
+
+func TestProviderRefreshRunFromTask_InvalidJSONStillFallsBack(t *testing.T) {
+	started := time.Now().UTC()
+	run := providerRefreshRunFromTask(3, 4, "running", started, nil, "{not-json", "")
+	if run.Status != providerRefreshRunning {
+		t.Fatalf("status = %q, want running", run.Status)
+	}
+	if run.RunID == "" || run.StartedAt.IsZero() {
+		t.Fatalf("fallback fields missing: %+v", run)
+	}
+}

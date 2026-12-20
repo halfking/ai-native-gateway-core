@@ -25,6 +25,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/internal/modelresponse"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
@@ -182,6 +184,115 @@ func (h *Handler) getProviderRefresh(providerID int) *providerRefreshRun {
 	return cloneProviderRefreshRun(st.latest[providerID])
 }
 
+const (
+	// providerRefreshTaskType is the background_tasks.task_type used to persist
+	// a provider model-list refresh run. Persisting (instead of only keeping
+	// state in Handler.refreshState) makes progress visible from every replica
+	// behind nginx least_conn and across blue/green restarts.
+	providerRefreshTaskType = "provider_refresh"
+	// providerRefreshStaleAfter must stay comfortably above the background
+	// run's own 2-minute timeout so a still-live run is never declared stale.
+	providerRefreshStaleAfter = 5 * time.Minute
+)
+
+func strValue(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+// providerRefreshRunFromTask rebuilds the API-facing run snapshot from a
+// background_tasks row. The task row is authoritative for status/times/error;
+// result_json carries the rich counters written by the refresh goroutine.
+func providerRefreshRunFromTask(taskID int64, providerID int, dbStatus string,
+	startedAt time.Time, finishedAt *time.Time, resultJSON, errText string) *providerRefreshRun {
+	var run providerRefreshRun
+	if strings.TrimSpace(resultJSON) != "" {
+		_ = json.Unmarshal([]byte(resultJSON), &run)
+	}
+	if run.RunID == "" {
+		run.RunID = fmt.Sprintf("provider-refresh-%d-%d", providerID, taskID)
+	}
+	run.ProviderID = providerID
+	if run.StartedAt.IsZero() {
+		run.StartedAt = startedAt
+	}
+	if finishedAt != nil {
+		run.FinishedAt = finishedAt
+	}
+	switch dbStatus {
+	case "running":
+		run.Status = providerRefreshRunning
+	case "succeeded":
+		run.Status = providerRefreshSucceed
+	default:
+		run.Status = providerRefreshFailed
+	}
+	if errText != "" {
+		if run.Message == "" {
+			run.Message = "刷新失败：" + errText
+		}
+		found := false
+		for _, e := range run.Errors {
+			if e == errText {
+				found = true
+				break
+			}
+		}
+		if !found {
+			run.Errors = append(run.Errors, errText)
+		}
+	}
+	return &run
+}
+
+// persistProviderRefreshRun writes the latest snapshot to background_tasks.
+// Non-final snapshots keep status='running'; final ones flip status/error/
+// finished_at together with the final result_json.
+func (h *Handler) persistProviderRefreshRun(taskID int64, run *providerRefreshRun, final bool) {
+	if h.db == nil || taskID <= 0 || run == nil {
+		return
+	}
+	payload, err := json.Marshal(cloneProviderRefreshRun(run))
+	if err != nil {
+		slog.Warn("provider refresh: marshal snapshot failed", "task_id", taskID, "error", err)
+		return
+	}
+	// Use a fresh short-lived context: the background run's own context may
+	// already be canceled/timed out when we write the terminal failure state.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if final {
+		dbStatus := "failed"
+		if run.Status == providerRefreshSucceed {
+			dbStatus = "succeeded"
+		}
+		errMsg := ""
+		if run.Status == providerRefreshFailed {
+			errMsg = run.Message
+			if errMsg == "" {
+				errMsg = strings.Join(run.Errors, "; ")
+			}
+		}
+		_, err = h.db.Exec(ctx, `
+			UPDATE background_tasks
+			SET status = $1, result_json = $2::jsonb, error = NULLIF($3, ''), finished_at = NOW()
+			WHERE id = $4
+		`, dbStatus, string(payload), errMsg, taskID)
+	} else {
+		_, err = h.db.Exec(ctx, `
+			UPDATE background_tasks
+			SET result_json = $1::jsonb
+			WHERE id = $2 AND status = 'running'
+		`, string(payload), taskID)
+	}
+	if err != nil {
+		slog.Warn("provider refresh: persist task snapshot failed",
+			"task_id", taskID, "final", final, "error", err)
+	}
+}
+
 func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Request, providerID int) {
 	if h.db == nil {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
@@ -209,7 +320,89 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	runID := fmt.Sprintf("provider-refresh-%d-%d", providerID, time.Now().UnixNano())
+	// Deduplicate concurrent starts across replicas: take a transaction-scoped
+	// advisory lock keyed by provider, fail stale rows left by a crashed
+	// process, then return the existing run if one is still in flight.
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
+		fmt.Sprintf("provider_refresh:%d", providerID)); err != nil {
+		slog.Error("provider refresh: advisory lock failed", "provider_id", providerID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
+	if _, err = tx.Exec(ctx, `
+		UPDATE background_tasks
+		SET status = 'failed',
+		    error = 'stale: provider refresh did not finish in time',
+		    finished_at = NOW()
+		WHERE task_type = $1 AND provider_id = $2 AND status = 'running'
+		  AND started_at < NOW() - ($3::int * INTERVAL '1 second')
+	`, providerRefreshTaskType, providerID, int(providerRefreshStaleAfter.Seconds())); err != nil {
+		slog.Error("provider refresh: stale cleanup failed", "provider_id", providerID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
+
+	var (
+		existingID       int64
+		existingStatus   string
+		existingStarted  time.Time
+		existingFinished *time.Time
+		existingResult   *string
+		existingErr      *string
+	)
+	err = tx.QueryRow(ctx, `
+		SELECT id, status, started_at, finished_at, result_json::text, error
+		FROM background_tasks
+		WHERE task_type = $1 AND provider_id = $2 AND status = 'running'
+		ORDER BY id DESC LIMIT 1
+	`, providerRefreshTaskType, providerID).Scan(
+		&existingID, &existingStatus, &existingStarted, &existingFinished,
+		&existingResult, &existingErr,
+	)
+	if err == nil {
+		run := providerRefreshRunFromTask(existingID, providerID, existingStatus,
+			existingStarted, existingFinished, strValue(existingResult), strValue(existingErr))
+		if cErr := tx.Commit(ctx); cErr != nil {
+			slog.Warn("provider refresh: commit existing-run tx failed", "provider_id", providerID, "error", cErr)
+		}
+		h.recordProviderRefresh(providerID, run)
+		respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{
+			"accepted": true,
+			"reason":   "already_running",
+			"run":      cloneProviderRefreshRun(run),
+		})
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		slog.Error("provider refresh: query running task failed", "provider_id", providerID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
+
+	reqPayload, _ := json.Marshal(map[string]any{
+		"provider_id":   providerID,
+		"provider_code": providerCode,
+		"provider_name": providerName,
+	})
+	var taskID int64
+	if err = tx.QueryRow(ctx, `
+		INSERT INTO background_tasks (task_type, provider_id, status, request_json)
+		VALUES ($1, $2, 'running', $3::jsonb)
+		RETURNING id
+	`, providerRefreshTaskType, providerID, string(reqPayload)).Scan(&taskID); err != nil {
+		slog.Error("provider refresh: insert task failed", "provider_id", providerID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
+
+	runID := fmt.Sprintf("provider-refresh-%d-%d", providerID, taskID)
 	now := time.Now()
 	run := &providerRefreshRun{
 		RunID:       runID,
@@ -219,46 +412,90 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 		HeartbeatAt: &now,
 		Message:     "从供应商接口读取模型列表",
 	}
+	runPayload, _ := json.Marshal(run)
+	if _, err = tx.Exec(ctx, `UPDATE background_tasks SET result_json = $1::jsonb WHERE id = $2`,
+		string(runPayload), taskID); err != nil {
+		slog.Error("provider refresh: seed task snapshot failed", "task_id", taskID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		slog.Error("provider refresh: commit start tx failed", "provider_id", providerID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "start refresh failed", nil)
+		return
+	}
 	h.recordProviderRefresh(providerID, run)
 
 	slog.Info("provider refresh started",
 		"run_id", runID,
+		"task_id", taskID,
 		"provider_id", providerID,
 		"provider_code", providerCode,
 		"provider_name", providerName,
 	)
 
+	startedAt := run.StartedAt
 	// Run in background so the POST returns 202 immediately.  We use a
 	// detached context so a client disconnect does not abort the
 	// upstream calls mid-flight.
 	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				finished := time.Now()
+				errText := fmt.Sprintf("刷新失败：内部错误：%v", rec)
+				failed := &providerRefreshRun{
+					RunID:      runID,
+					ProviderID: providerID,
+					Status:     providerRefreshFailed,
+					StartedAt:  startedAt,
+					FinishedAt: &finished,
+					Message:    errText,
+					Errors:     []string{errText},
+				}
+				h.recordProviderRefresh(providerID, failed)
+				h.persistProviderRefreshRun(taskID, failed, true)
+				slog.Error("provider refresh panicked", "run_id", runID, "task_id", taskID, "panic", rec)
+			}
+		}()
+
 		bgCtx, bgCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer bgCancel()
 
-		// R67-A 修正：`creds, _ :=` 丢弃错误会让「凭据一行都没读到」变成
-		// 「刷新成功但什么都没刷」。fetchActiveCredentialsForProvider 在迭代
-		// 中断/扫描失败时返回 (nil, err)，于是下面的 for 循环不执行、
-		// totalFailed 保持 0，而 `totalFailed > 0 && totalUpserted == 0`
-		// 这条失败判据不成立 —— 运行被记成 providerRefreshSucceed，文案是
-		// 「新增/更新 0 个模型（凭据 0 个，失败 0 个）」。运维看到的是一次
-		// 绿色刷新，既没有错误可追，也没有任何迹象表明它其实没做功。
-		//
-		// 失败必须被记账，而不是被吞掉。凭据的终态判定沿用
-		// fetchActiveCredentialsForProvider 自己的错误通道。
+		// R67-A 修正：读取凭据列表出错必须被记账，不能变成「刷新成功但没做功」。
 		creds, credErr := h.fetchActiveCredentialsForProvider(bgCtx, providerID)
 		if credErr != nil {
 			finished := time.Now()
-			h.recordProviderRefresh(providerID, &providerRefreshRun{
+			failed := &providerRefreshRun{
 				RunID:      runID,
 				ProviderID: providerID,
-				StartedAt:  finished,
+				StartedAt:  startedAt,
 				FinishedAt: &finished,
 				Status:     providerRefreshFailed,
 				Message:    "刷新失败：读取凭据列表出错：" + credErr.Error(),
 				Errors:     []string{credErr.Error()},
-			})
+			}
+			h.recordProviderRefresh(providerID, failed)
+			h.persistProviderRefreshRun(taskID, failed, true)
 			slog.Error("provider refresh failed to load credentials",
-				"run_id", runID, "provider_id", providerID, "error", credErr)
+				"run_id", runID, "task_id", taskID, "provider_id", providerID, "error", credErr)
+			return
+		}
+		if len(creds) == 0 {
+			finished := time.Now()
+			msg := "刷新失败：没有可用于刷新的凭据（凭据 0 个）"
+			failed := &providerRefreshRun{
+				RunID:      runID,
+				ProviderID: providerID,
+				StartedAt:  startedAt,
+				FinishedAt: &finished,
+				Status:     providerRefreshFailed,
+				Message:    msg,
+				Errors:     []string{msg},
+			}
+			h.recordProviderRefresh(providerID, failed)
+			h.persistProviderRefreshRun(taskID, failed, true)
+			slog.Warn("provider refresh had no eligible credentials",
+				"run_id", runID, "task_id", taskID, "provider_id", providerID)
 			return
 		}
 
@@ -266,13 +503,16 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 			totalUpserted int
 			totalFailed   int
 			errs          []string
+			processed     int
 		)
 		for _, cred := range creds {
-			heartbeat := time.Now()
-			run.HeartbeatAt = &heartbeat
-			h.recordProviderRefresh(providerID, run)
-
+			if bgCtx.Err() != nil {
+				totalFailed++
+				errs = append(errs, "刷新超时或已取消")
+				break
+			}
 			upserted, failed, err := h.discoverAndUpsertForCredential(bgCtx, cred)
+			processed++
 			if err != nil {
 				totalFailed++
 				errs = append(errs, fmt.Sprintf("credential #%d %s: %s", cred.id, cred.label, summarizeProviderRefreshError(err)))
@@ -283,27 +523,49 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 					"credential_id", cred.id,
 					"error", err,
 				)
-				continue
+			} else {
+				totalUpserted += upserted
+				totalFailed += failed
 			}
-			totalUpserted += upserted
-			totalFailed += failed
+
+			heartbeat := time.Now()
+			progress := &providerRefreshRun{
+				RunID:              runID,
+				ProviderID:         providerID,
+				Status:             providerRefreshRunning,
+				StartedAt:          startedAt,
+				HeartbeatAt:        &heartbeat,
+				CredentialsScanned: processed,
+				ModelsUpserted:     totalUpserted,
+				CredentialsFailed:  totalFailed,
+				Errors:             append([]string(nil), errs...),
+				Message:            "从供应商接口读取模型列表",
+			}
+			h.recordProviderRefresh(providerID, progress)
+			h.persistProviderRefreshRun(taskID, progress, false)
 		}
 
 		finishedAt := time.Now()
-		run.FinishedAt = &finishedAt
-		run.CredentialsScanned = len(creds)
-		run.ModelsUpserted = totalUpserted
-		run.CredentialsFailed = totalFailed
-		run.Errors = errs
+		final := &providerRefreshRun{
+			RunID:              runID,
+			ProviderID:         providerID,
+			Status:             providerRefreshSucceed,
+			StartedAt:          startedAt,
+			FinishedAt:         &finishedAt,
+			CredentialsScanned: len(creds),
+			ModelsUpserted:     totalUpserted,
+			CredentialsFailed:  totalFailed,
+			Errors:             errs,
+		}
 		if totalFailed > 0 && totalUpserted == 0 {
-			run.Status = providerRefreshFailed
-			run.Message = "刷新失败：所有凭据都返回错误"
+			final.Status = providerRefreshFailed
+			final.Message = "刷新失败：所有凭据都返回错误"
 		} else {
-			run.Status = providerRefreshSucceed
-			run.Message = fmt.Sprintf("新增/更新 %d 个模型（凭据 %d 个，失败 %d 个）",
+			final.Message = fmt.Sprintf("新增/更新 %d 个模型（凭据 %d 个，失败 %d 个）",
 				totalUpserted, len(creds), totalFailed)
 		}
-		h.recordProviderRefresh(providerID, run)
+		h.recordProviderRefresh(providerID, final)
+		h.persistProviderRefreshRun(taskID, final, true)
 
 		// 2026-06-19 audit: provider refresh re-writes the rows
 		// /api/routing/available-models aggregates.  Invalidate the
@@ -313,6 +575,7 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 
 		slog.Info("provider refresh finished",
 			"run_id", runID,
+			"task_id", taskID,
 			"provider_id", providerID,
 			"credentials", len(creds),
 			"upserted", totalUpserted,
@@ -328,17 +591,75 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) getRefreshProviderModelsStatus(w http.ResponseWriter, r *http.Request, providerID int) {
-	run := h.getProviderRefresh(providerID)
+	if h.db == nil {
+		run := h.getProviderRefresh(providerID)
+		resp := map[string]any{"running": nil, "latest": nil}
+		if run != nil {
+			if run.Status == providerRefreshRunning {
+				resp["running"] = run
+			} else {
+				resp["latest"] = run
+			}
+		}
+		respPkg.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	var (
+		taskID     int64
+		dbStatus   string
+		startedAt  time.Time
+		finishedAt *time.Time
+		resultJSON *string
+		errText    *string
+	)
+	err := h.db.QueryRow(ctx, `
+		SELECT id, status, started_at, finished_at, result_json::text, error
+		FROM background_tasks
+		WHERE task_type = $1 AND provider_id = $2
+		ORDER BY id DESC LIMIT 1
+	`, providerRefreshTaskType, providerID).Scan(
+		&taskID, &dbStatus, &startedAt, &finishedAt, &resultJSON, &errText,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"running": nil, "latest": nil})
+		return
+	}
+	if err != nil {
+		slog.Error("provider refresh status query failed", "provider_id", providerID, "error", err)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query refresh status failed", nil)
+		return
+	}
+
+	if dbStatus == "running" && time.Since(startedAt) > providerRefreshStaleAfter {
+		msg := "stale: provider refresh did not finish in time"
+		if _, uerr := h.db.Exec(ctx, `
+			UPDATE background_tasks SET status = 'failed', error = $1, finished_at = NOW()
+			WHERE id = $2 AND status = 'running'
+		`, msg, taskID); uerr != nil {
+			slog.Warn("provider refresh: mark stale task failed failed", "task_id", taskID, "error", uerr)
+		} else {
+			dbStatus = "failed"
+			errText = &msg
+			now := time.Now()
+			finishedAt = &now
+		}
+	}
+
+	run := providerRefreshRunFromTask(taskID, providerID, dbStatus, startedAt, finishedAt,
+		strValue(resultJSON), strValue(errText))
+	h.recordProviderRefresh(providerID, run)
 	resp := map[string]any{
 		"running": nil,
 		"latest":  nil,
 	}
-	if run != nil {
-		if run.Status == providerRefreshRunning {
-			resp["running"] = run
-		} else {
-			resp["latest"] = run
-		}
+	if run.Status == providerRefreshRunning {
+		resp["running"] = run
+	} else {
+		resp["latest"] = run
 	}
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

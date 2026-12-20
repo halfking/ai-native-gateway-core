@@ -72,4 +72,12 @@ export default {
   unreachable: 'unerreichbar',
   warning: 'Warnung',
   nameMappingDeleteConfirm: 'Diese Zuordnung wirklich löschen?',
+  listScope: {
+    hidden: '{n} selten verwendete Modelle ausgeblendet',
+    expandAll: 'Alle anzeigen ({n})',
+    onlyCommon: 'Nur häufige ({n})',
+    commonCount: '{n} häufige Modelle',
+    allShown: 'Alle {n} Modelle werden angezeigt',
+    noMatch: 'Keine Modelle entsprechen den aktuellen Filtern',
+  },
 }
