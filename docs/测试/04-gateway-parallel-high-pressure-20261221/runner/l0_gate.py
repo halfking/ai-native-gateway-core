@@ -16,10 +16,28 @@ def add_check(results: list[dict[str, object]], name: str, ok: bool, detail: str
 
 
 def endpoint_state(inventory: dict, section: str, endpoint: str) -> bool | None:
-    value = inventory.get(section, {}).get(endpoint)
+    return endpoint_value(inventory.get(section, {}), endpoint)
+
+
+def endpoint_value(section: object, endpoint: str) -> bool | None:
+    if not isinstance(section, dict):
+        return None
+    value = section.get(endpoint)
     if not isinstance(value, dict) or "ok" not in value:
         return None
+    if value.get("probe_ok") is False:
+        return None
     return bool(value["ok"])
+
+
+def remote_endpoint_states(inventory: dict, group: str, endpoints: list[str]) -> list[bool | None]:
+    section = inventory.get("remote_tcp", {}).get(group)
+    if not isinstance(section, dict):
+        return [None for _ in endpoints]
+    probe = section.get("_probe")
+    if not isinstance(probe, dict) or probe.get("ok") is not True:
+        return [None for _ in endpoints]
+    return [endpoint_value(section, endpoint) for endpoint in endpoints]
 
 
 def main() -> int:
@@ -45,7 +63,10 @@ def main() -> int:
         *(f"192.168.31.211:{port}" for port in (18881, 18883, 15434, 16384)),
         *(f"192.168.31.30:{port}" for port in range(19080, 19092)),
     ]
-    closed_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in required_closed]
+    campaign_ports = [f"192.168.31.211:{port}" for port in (18881, 18883, 15434, 16384)]
+    campaign_listener_states = [endpoint_state(inventory, "campaign_listener_state", endpoint) for endpoint in campaign_ports]
+    mock_closed_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in required_closed[len(campaign_ports) :]]
+    closed_states = campaign_listener_states + mock_closed_states
     closed_ok = all(state is False for state in closed_states)
     add_check(
         checks,
@@ -58,10 +79,16 @@ def main() -> int:
     # Client-side probes only prove the network path. Once the deny rules are
     # active, they would incorrectly report a live server listener as closed.
     listener_states = inventory.get("gateway_listener_state", {})
-    if isinstance(listener_states, dict) and all(endpoint in listener_states for endpoint in forbidden):
+    listener_probe = listener_states.get("_probe") if isinstance(listener_states, dict) else None
+    if (
+        isinstance(listener_states, dict)
+        and isinstance(listener_probe, dict)
+        and listener_probe.get("ok") is True
+        and all(endpoint in listener_states for endpoint in forbidden)
+    ):
         forbidden_states = [endpoint_state(inventory, "gateway_listener_state", endpoint) for endpoint in forbidden]
     else:
-        forbidden_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in forbidden]
+        forbidden_states = [None for _ in forbidden]
     active_forbidden = [endpoint for endpoint, state in zip(forbidden, forbidden_states) if state is True]
     closed_forbidden = [endpoint for endpoint, state in zip(forbidden, forbidden_states) if state is False]
     add_check(
@@ -71,11 +98,7 @@ def main() -> int:
         f"gateway-host listener states are known; active={','.join(active_forbidden) or 'none'}; closed={','.join(closed_forbidden) or 'none'}",
     )
 
-    client_to_gateway = inventory.get("remote_tcp", {}).get("client_to_gateway", {})
-    client_forbidden_states = [
-        client_to_gateway.get(endpoint, {}).get("ok") if isinstance(client_to_gateway, dict) else None
-        for endpoint in forbidden
-    ]
+    client_forbidden_states = remote_endpoint_states(inventory, "client_to_gateway", forbidden)
     add_check(
         checks,
         "L0-ISO-05",
@@ -83,13 +106,8 @@ def main() -> int:
         "192.168.31.32 must not reach any existing 211 model endpoint",
     )
 
-    client_to_mock = inventory.get("remote_tcp", {}).get("client_to_mock", {})
-    remote_mock = inventory.get("remote_tcp", {}).get("gateway_to_mock", {})
     mock_test_endpoints = [f"192.168.31.30:{port}" for port in range(19080, 19092)]
-    client_mock_states = [
-        client_to_mock.get(endpoint, {}).get("ok") if isinstance(client_to_mock, dict) else None
-        for endpoint in mock_test_endpoints
-    ]
+    client_mock_states = remote_endpoint_states(inventory, "client_to_mock", mock_test_endpoints)
     add_check(
         checks,
         "L0-ISO-06",
@@ -98,10 +116,7 @@ def main() -> int:
     )
 
     legacy_mock_endpoints = [f"192.168.31.30:{port}" for port in (8086, 8090, 8899)]
-    client_legacy_states = [
-        client_to_mock.get(endpoint, {}).get("ok") if isinstance(client_to_mock, dict) else None
-        for endpoint in legacy_mock_endpoints
-    ]
+    client_legacy_states = remote_endpoint_states(inventory, "client_to_mock", legacy_mock_endpoints)
     add_check(
         checks,
         "L0-ISO-06-LEGACY",
@@ -109,16 +124,10 @@ def main() -> int:
         "192.168.31.32 must not reach known legacy mock/provider ports directly",
     )
 
-    gateway_mock_states = [
-        remote_mock.get(endpoint, {}).get("ok") if isinstance(remote_mock, dict) else None
-        for endpoint in mock_test_endpoints
-    ]
+    gateway_mock_states = remote_endpoint_states(inventory, "gateway_to_mock", mock_test_endpoints)
     add_check(checks, "L0-ISO-07", all(state is False for state in gateway_mock_states), "211 host must reach mock ports only through the egress proxy network")
 
-    gateway_legacy_states = [
-        remote_mock.get(endpoint, {}).get("ok") if isinstance(remote_mock, dict) else None
-        for endpoint in legacy_mock_endpoints
-    ]
+    gateway_legacy_states = remote_endpoint_states(inventory, "gateway_to_mock", legacy_mock_endpoints)
     add_check(
         checks,
         "L0-ISO-04",

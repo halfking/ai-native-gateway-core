@@ -35,9 +35,9 @@ def ping(host: str) -> dict[str, object]:
 
 def tcp(host: str, port: int) -> dict[str, object]:
     if not shutil.which("nc"):
-        return {"ok": False, "returncode": 127, "reason": "nc_missing"}
+        return {"ok": False, "probe_ok": False, "returncode": 127, "reason": "nc_missing"}
     rc, _ = run(["nc", "-z", "-w", "2", host, str(port)], timeout=5)
-    return {"ok": rc == 0, "returncode": rc}
+    return {"ok": rc == 0, "probe_ok": rc != 124, "returncode": rc}
 
 
 def ssh_inventory(host: str) -> dict[str, object]:
@@ -57,7 +57,7 @@ if command -v ps >/dev/null 2>&1; then printf 'load_processes=%s\n' "$(ps -eo co
 
 
 def remote_tcp(source: str, targets: list[tuple[str, int]]) -> dict[str, object]:
-    checks: dict[str, object] = {f"{host}:{port}": {"ok": False, "returncode": 124} for host, port in targets}
+    checks: dict[str, object] = {f"{host}:{port}": {"ok": False, "probe_ok": False, "returncode": 124} for host, port in targets}
     probes = " ".join(f"{host}:{port}" for host, port in targets)
     command = (
         "for target in " + probes + "; do host=${target%:*}; port=${target##*:}; "
@@ -66,6 +66,7 @@ def remote_tcp(source: str, targets: list[tuple[str, int]]) -> dict[str, object]
         "else printf '%s ok=0 rc=%s\\n' \"$target\" \"$?\"; fi; done"
     )
     rc, output = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", source, command], timeout=45)
+    seen: set[str] = set()
     for line in output.splitlines():
         parts = line.split()
         if len(parts) != 3 or "=" not in parts[1] or "=" not in parts[2]:
@@ -76,7 +77,18 @@ def remote_tcp(source: str, targets: list[tuple[str, int]]) -> dict[str, object]
             probe_rc = int(values.get("rc", str(rc)))
         except ValueError:
             probe_rc = rc
-        checks[endpoint] = {"ok": values.get("ok") == "1", "returncode": probe_rc}
+        checks[endpoint] = {
+            "ok": values.get("ok") == "1",
+            "probe_ok": rc == 0 and probe_rc != 124,
+            "returncode": probe_rc,
+        }
+        seen.add(endpoint)
+    expected = {f"{host}:{port}" for host, port in targets}
+    checks["_probe"] = {
+        "ok": rc == 0 and seen == expected,
+        "returncode": rc,
+        "reason": "ok" if rc == 0 and seen == expected else "ssh_or_endpoint_probe_incomplete",
+    }
     return checks
 
 
@@ -99,10 +111,18 @@ def remote_listener_state(host: str, ports: list[int]) -> dict[str, object]:
         port = parts[0].split("=", 1)[1]
         checks[f"{host}:{port}"] = {
             "ok": parts[1].split("=", 1)[1] == "1",
+            "probe_ok": rc == 0,
             "returncode": 0 if parts[1].endswith("=1") else 1,
         }
     if not checks:
-        return {"ok": False, "returncode": rc, "reason": "listener_state_unavailable"}
+        return {"_probe": {"ok": False, "returncode": rc, "reason": "listener_state_unavailable"}}
+    expected = {f"{host}:{port}" for port in ports}
+    observed = set(checks)
+    checks["_probe"] = {
+        "ok": rc == 0 and observed == expected,
+        "returncode": rc,
+        "reason": "ok" if rc == 0 and observed == expected else "ssh_or_listener_probe_incomplete",
+    }
     return checks
 
 
@@ -136,6 +156,7 @@ def main() -> int:
         "hosts": {},
         "local_tcp": {},
         "remote_tcp": {},
+        "campaign_listener_state": {},
         "gateway_listener_state": {},
         "gateway_firewall_state": {},
         "notes": [
@@ -144,12 +165,14 @@ def main() -> int:
             "all campaign ports, mock ports and known legacy mock ports are checked without starting listeners",
             "model requests were not sent during L0",
             "gateway listener state is read on 211 itself so firewall blocks are not mistaken for closed listeners",
+            "campaign listener state is read on 211 itself so a filtered 18881 probe is not mistaken for an open port",
             "client-to-mock legacy ports are checked because the client must not bypass 211",
         ],
     }
     for role, host in HOSTS.items():
         result["hosts"][role] = {"ip": host, "ping": ping(host), "ssh": ssh_inventory(host)}
 
+    result["campaign_listener_state"] = remote_listener_state("192.168.31.211", [18881, 18883, 15434, 16384])
     result["gateway_listener_state"] = remote_listener_state("192.168.31.211", [443, 8781, 8783, 8784])
     result["gateway_firewall_state"] = remote_firewall_state("192.168.31.211")
 
