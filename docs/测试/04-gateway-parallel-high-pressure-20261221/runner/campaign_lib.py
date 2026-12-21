@@ -173,6 +173,8 @@ def scenario_runtime(scenario: str) -> dict[str, Any]:
             "rotation": None,
             "reconcile": False,
         }
+    if scenario == "fault_500_recovery":
+        scenario = "single_provider_500"
     spec = SCENARIO_INJECTIONS.get(scenario, {})
     return {
         "inject": spec.get("inject"),

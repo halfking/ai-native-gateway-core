@@ -97,5 +97,9 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   bytecode writes on that path. Approved `ci` propagates run/report exit codes including 3.
 - Expanded offline suite to 35 tests (all pass); refreshed `preflight.json` (8 local checks)
   and `plan-smoke.json` (steps carry inject/allow_error_classes/rotation/reconcile).
+- Seed hardening integrated on top: existing provider/credential metadata and credential
+  secret are validated before reuse, recovered/new API keys are normalized to
+  `rpm=600 / concurrent=100 / tpm=0`, and the keys file stores `api_key_id` with 0600 /
+  non-symlink checks; smoke `fault_500_recovery` also maps to the single_provider_500 runtime.
 - Environment layer (env-up/seed/run/reconcile against real 211/30/32) remains unexecuted:
   requires explicit owner approval and the 0600 protected env file.

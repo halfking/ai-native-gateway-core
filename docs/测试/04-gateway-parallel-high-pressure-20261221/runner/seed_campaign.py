@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
 import urllib.error
 import urllib.parse
@@ -30,6 +31,11 @@ CAMPAIGN_DIR = Path(__file__).resolve().parent.parent
 IDENTITY_MATRIX = CAMPAIGN_DIR / "02-test-data" / "seeds" / "identity-matrix.json"
 USERS_PER_ORG = 5
 KEYS_PER_USER = 2
+CAMPAIGN_KEY_RPM = 600
+CAMPAIGN_KEY_CONCURRENT = 100
+CAMPAIGN_KEY_TPM = 0
+CAMPAIGN_CREDENTIAL_CONCURRENCY = 200
+CAMPAIGN_CREDENTIAL_FP_SLOTS = 200
 
 
 def load_identity_matrix(path: Path = IDENTITY_MATRIX) -> dict[str, Any]:
@@ -173,12 +179,72 @@ def http_json(method: str, url: str, token: str, body: dict[str, Any] | None = N
             return exc.code, {"raw": raw[:200]}
 
 
+def expected_provider(port: int) -> dict[str, str]:
+    lib.validate_mock_port(port)
+    return {
+        "base_url": f"http://gw-loadtest-egress-proxy:{port}",
+        "protocol": "openai-completions",
+    }
+
+
+def validate_existing_provider(provider: dict[str, Any], port: int) -> None:
+    expected = expected_provider(port)
+    actual_base = str(provider.get("base_url") or "").rstrip("/")
+    actual_protocol = str(provider.get("protocol") or "").strip().lower()
+    if actual_base != expected["base_url"] or actual_protocol != expected["protocol"]:
+        raise lib.CampaignGuardError(
+            f"existing provider {provider.get('code', '')!r} does not match campaign endpoint"
+        )
+
+
+def validate_existing_credential(
+    credential: dict[str, Any], provider_id: int, port: int,
+) -> None:
+    label = f"gwload-cred-{port}"
+    if int(credential.get("provider_id") or 0) != provider_id:
+        raise lib.CampaignGuardError(f"credential {label} belongs to another provider")
+    if str(credential.get("status") or "").lower() != "active":
+        raise lib.CampaignGuardError(f"existing credential {label} is not active")
+    concurrency = credential.get("concurrency_limit")
+    fp_slots = credential.get("fp_slot_limit")
+    if int(concurrency or 0) != CAMPAIGN_CREDENTIAL_CONCURRENCY or int(fp_slots or 0) != CAMPAIGN_CREDENTIAL_FP_SLOTS:
+        raise lib.CampaignGuardError(f"existing credential {label} has unexpected capacity limits")
+
+
+def ensure_key_limits(
+    base: str,
+    token: str,
+    key_id: int,
+    http: Callable[..., tuple[int, Any]] = http_json,
+) -> dict[str, Any]:
+    """Verify and, when needed, normalize limits on a campaign-owned key."""
+    status, detail = http("GET", f"{base}/api/keys/detail/{key_id}", token)
+    if status != 200 or not isinstance(detail, dict):
+        raise RuntimeError(f"load key {key_id} detail failed status={status}")
+    if str(detail.get("tenant_id") or "") and not str(detail.get("tenant_id")).startswith("gwload-"):
+        raise lib.CampaignGuardError(f"key {key_id} is outside the campaign tenant namespace")
+    if str(detail.get("status") or "active") in ("revoked", "disabled") or detail.get("enabled") is False:
+        raise lib.CampaignGuardError(f"key {key_id} is disabled or revoked")
+    desired = {
+        "rate_limit_rpm": CAMPAIGN_KEY_RPM,
+        "rate_limit_concurrent": CAMPAIGN_KEY_CONCURRENT,
+        "rate_limit_tpm": CAMPAIGN_KEY_TPM,
+    }
+    current = {name: detail.get(name) for name in desired}
+    if current != desired:
+        status, body = http("PATCH", f"{base}/api/keys/{key_id}/limits", token, desired)
+        if status != 200:
+            raise RuntimeError(f"normalize key {key_id} limits failed status={status}")
+        detail.update(desired)
+    return detail
+
+
 def recover_existing_key(
     base: str,
     token: str,
     item: dict[str, str],
     http: Callable[..., tuple[int, Any]] = http_json,
-) -> str:
+) -> tuple[str, int]:
     """Recover the raw key for an already-existing active key (409 on create).
 
     The isolated DB volume persists across env-down/up while the local keys
@@ -195,26 +261,66 @@ def recover_existing_key(
         if isinstance(k, dict)
         and str(k.get("key_alias") or "") == item["alias"]
         and str(k.get("tenant_id") or "") == item["tenant"]
+        and str(k.get("owner_user") or "") == item["user"]
         and str(k.get("status") or "active") != "revoked"
     ]
     if not matched:
-        # Fallback without owner filter in case the key was created without owner.
-        status, listed = http("GET", f"{base}/api/keys?{urllib.parse.urlencode({'tenant': item['tenant']})}", token)
-        if status == 200 and isinstance(listed, list):
-            matched = [
-                k for k in listed
-                if isinstance(k, dict)
-                and str(k.get("key_alias") or "") == item["alias"]
-                and str(k.get("tenant_id") or "") == item["tenant"]
-                and str(k.get("status") or "active") != "revoked"
-            ]
-    if not matched:
         raise RuntimeError(f"existing key {item['alias']} not found in key list")
     key_id = int(matched[0]["id"])
-    status, revealed = http("GET", f"{base}/api/keys/{key_id}/reveal", token)
+    matched_item = matched[0]
+    if matched_item.get("enabled") is False or str(matched_item.get("status") or "active") in ("revoked", "disabled"):
+        raise lib.CampaignGuardError(f"existing key {item['alias']} is disabled or revoked")
+    ensure_key_limits(base, token, key_id, http)
+    status, revealed = http("POST", f"{base}/api/keys/{key_id}/reveal", token)
     if status != 200 or not isinstance(revealed, dict) or not revealed.get("api_key"):
         raise RuntimeError(f"reveal existing key {item['alias']} failed status={status}")
-    return str(revealed["api_key"])
+    return str(revealed["api_key"]), key_id
+
+
+def _read_reusable_keys(path: Path, identities: list[dict[str, str]]) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    if path.is_symlink() or not path.is_file():
+        raise lib.CampaignGuardError(f"keys file must be a regular non-symlink file: {path}")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise lib.CampaignGuardError(f"keys file permissions too broad: {oct(mode)} (want 0600)")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise lib.CampaignGuardError(f"keys file invalid: {exc}") from exc
+    if not isinstance(data, list) or len(data) != len(identities):
+        return []
+    by_alias = {str(item.get("alias") or ""): item for item in data if isinstance(item, dict)}
+    if len(by_alias) != len(identities):
+        return []
+    for expected in identities:
+        item = by_alias.get(expected["alias"])
+        if not item or any(str(item.get(field) or "") != expected[field] for field in ("tenant", "org", "user", "alias")):
+            return []
+        if not str(item.get("key") or "").strip() or int(item.get("api_key_id") or 0) <= 0:
+            return []
+    return [by_alias[item["alias"]] for item in identities]
+
+
+def _write_keys_file(path: Path, keys: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise lib.CampaignGuardError(f"keys file must be a regular non-symlink file: {path}")
+    if path.exists() and stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise lib.CampaignGuardError(f"keys file permissions too broad: {oct(stat.S_IMODE(path.stat().st_mode))} (want 0600)")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        fd = os.open(str(path), flags, 0o600)
+    except OSError as exc:
+        raise lib.CampaignGuardError(f"cannot securely open keys file: {exc}") from exc
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, json.dumps(keys, ensure_ascii=False).encode("utf-8"))
+    finally:
+        os.close(fd)
 
 
 def admin_seed(
@@ -230,14 +336,17 @@ def admin_seed(
     status, providers_body = http("GET", f"{base}/api/providers", token)
     if status != 200 or not isinstance(providers_body, list):
         raise RuntimeError(f"list providers failed status={status}")
-    provider_ids = {str(p.get("code")): int(p["id"]) for p in providers_body if p.get("code")}
+    provider_rows = {
+        str(p.get("code")): p for p in providers_body
+        if isinstance(p, dict) and p.get("code") and p.get("id")
+    }
 
     provider_count = 0
     credential_count = 0
     model_offer_count = 0
     for index, port in enumerate(lib.MOCK_PORTS):
         code = f"gwload-mock-{index:02d}"
-        if code not in provider_ids:
+        if code not in provider_rows:
             status, body = http(
                 "POST",
                 f"{base}/api/providers",
@@ -250,19 +359,34 @@ def admin_seed(
                 },
             )
             if status in (200, 201) and isinstance(body, dict) and body.get("id"):
-                provider_ids[code] = int(body["id"])
+                provider_rows[code] = {
+                    "id": int(body["id"]),
+                    "code": code,
+                    "base_url": expected_provider(port)["base_url"],
+                    "protocol": expected_provider(port)["protocol"],
+                }
             else:
                 raise RuntimeError(f"create provider {code} failed status={status}")
-        provider_id = provider_ids[code]
+        validate_existing_provider(provider_rows[code], port)
+        provider_id = int(provider_rows[code]["id"])
         provider_count += 1
 
         label = f"gwload-cred-{port}"
         status, creds = http("GET", f"{base}/api/providers/{provider_id}/credentials", token)
         if status != 200 or not isinstance(creds, list):
             raise RuntimeError(f"list credentials failed status={status}")
-        existing = {str(c.get("label")): int(c["id"]) for c in creds if c.get("label") and c.get("id")}
-        if label in existing:
-            credential_id = existing[label]
+        existing_rows = {
+            str(c.get("label")): c for c in creds
+            if isinstance(c, dict) and c.get("label") and c.get("id")
+        }
+        if label in existing_rows:
+            validate_existing_credential(existing_rows[label], provider_id, port)
+            credential_id = int(existing_rows[label]["id"])
+            status, revealed = http(
+                "POST", f"{base}/api/providers/{provider_id}/credentials/{credential_id}/reveal", token
+            )
+            if status != 200 or not isinstance(revealed, dict) or revealed.get("api_key") != lib.MOCK_TOKENS[port]:
+                raise lib.CampaignGuardError(f"existing credential {label} key does not match campaign mock")
         else:
             status, body = http(
                 "POST",
@@ -271,8 +395,8 @@ def admin_seed(
                 {
                     "label": label,
                     "api_key": lib.MOCK_TOKENS[port],
-                    "concurrency_limit": 200,
-                    "fp_slot_limit": 200,
+                    "concurrency_limit": CAMPAIGN_CREDENTIAL_CONCURRENCY,
+                    "fp_slot_limit": CAMPAIGN_CREDENTIAL_FP_SLOTS,
                 },
             )
             if status in (200, 201) and isinstance(body, dict) and body.get("id"):
@@ -301,11 +425,19 @@ def admin_seed(
                 raise RuntimeError(f"create model offer {model} failed status={status}")
 
     identities = expand_identities(matrix)
-    keys: list[dict[str, str]] = []
+    keys: list[dict[str, Any]] = []
     reused = 0
-    if keys_out and reuse_existing_keys and keys_out.exists():
-        existing = json.loads(keys_out.read_text(encoding="utf-8"))
-        if isinstance(existing, list) and len(existing) >= len(identities):
+    if keys_out and reuse_existing_keys:
+        existing = _read_reusable_keys(keys_out, identities)
+        if existing:
+            for item in existing:
+                key_id = int(item["api_key_id"])
+                detail = ensure_key_limits(base, token, key_id, http)
+                if str(detail.get("key_alias") or "") != item["alias"] or str(detail.get("tenant_id") or "") != item["tenant"]:
+                    raise lib.CampaignGuardError(f"reused key {item['alias']} metadata mismatch")
+                status, revealed = http("POST", f"{base}/api/keys/{key_id}/reveal", token)
+                if status != 200 or not isinstance(revealed, dict) or str(revealed.get("api_key") or "") != item["key"]:
+                    raise lib.CampaignGuardError(f"reused key {item['alias']} secret mismatch")
             keys = existing
             reused = len(existing)
     recovered = 0
@@ -320,18 +452,22 @@ def admin_seed(
                     "owner_user": item["user"],
                     "key_alias": item["alias"],
                     "remark": "gwload campaign key",
+                    "rate_limit_rpm": CAMPAIGN_KEY_RPM,
                 },
             )
-            if status in (200, 201) and isinstance(body, dict) and body.get("api_key"):
+            key_id = 0
+            if status in (200, 201) and isinstance(body, dict) and body.get("api_key") and body.get("id"):
                 raw_key = str(body["api_key"])
+                key_id = int(body["id"])
             elif status == 409:
-                raw_key = recover_existing_key(base, token, item, http)
+                raw_key, key_id = recover_existing_key(base, token, item, http)
                 recovered += 1
             else:
                 raise RuntimeError(f"create key {item['alias']} failed status={status}")
             keys.append(
                 {
                     "key": raw_key,
+                    "api_key_id": key_id,
                     "tenant": item["tenant"],
                     "org": item["org"],
                     "user": item["user"],
@@ -339,14 +475,10 @@ def admin_seed(
                     "device_seed": item["device_seed"],
                 }
             )
+            ensure_key_limits(base, token, key_id, http)
     lib.validate_identities(keys)
     if keys_out:
-        keys_out.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(keys_out), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, json.dumps(keys, ensure_ascii=False).encode("utf-8"))
-        finally:
-            os.close(fd)
+        _write_keys_file(keys_out, keys)
     return {
         "status": "seeded",
         "providers": provider_count,

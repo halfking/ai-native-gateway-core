@@ -119,10 +119,12 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 `seed` 分两段：
 1. 在 211 的隔离 PG 内执行由身份矩阵生成的幂等 SQL（3 租户 / 6 组织 / 30 用户 / 三类钱包）。
-2. 在 `.32` 上调用 admin API 创建 12 个 mock provider、12 条 credential、72 条模型 offer
+2. 在 `.32` 上调用 admin API 创建/校验 12 个 mock provider、12 条 credential、72 条模型 offer
    （`POST /api/providers/{provider_id}/credentials/{credential_id}/models`，12 × 6）和
-   60 把测试 API key；已存在的 key（POST 409）通过 key 列表 + reveal 找回明文。
-   原始 key 只写入 `.32` 的 `/tmp/gwload-runner-20261221/api_keys.json`（0600），`env-down` 时删除。
+   60 把测试 API key；复用已有 provider/credential 时校验 base_url/协议/容量/凭据 key 一致，
+   已存在 key（POST 409）通过 key 列表 + detail + reveal 找回并校验明文，统一把 key 限额
+   归一到 `rpm=600 / concurrent=100 / tpm=0`。原始 key（带 `api_key_id`）只写入 `.32` 的
+   `/tmp/gwload-runner-20261221/api_keys.json`（0600，拒绝符号链接与过宽权限），`env-down` 时删除。
 
 ## 当前未验证（诚实边界）
 

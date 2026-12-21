@@ -228,10 +228,12 @@ class SeedTests(unittest.TestCase):
 
     def test_admin_seed_uses_credential_model_route_and_recovers_keys(self) -> None:
         calls: list[tuple[str, str, dict | None]] = []
-        pending_alias: dict[tuple[str, str], str] = {}
+        key_rows: dict[int, dict] = {}
+        next_key_id = [100]
 
         def fake_http(method: str, url: str, token: str, body: dict | None = None):
             calls.append((method, url, body))
+            parsed = urllib.parse.urlparse(url)
             if method == "GET" and url.endswith("/api/providers"):
                 return 200, []
             if method == "POST" and url.endswith("/api/providers"):
@@ -243,16 +245,39 @@ class SeedTests(unittest.TestCase):
             if method == "POST" and "/credentials/" in url and url.endswith("/models"):
                 return 201, {"id": 1}
             if method == "POST" and url.endswith("/api/keys"):
-                pending_alias[(body["tenant_id"], body["owner_user"])] = body["key_alias"]
+                key_id = next_key_id[0]
+                next_key_id[0] += 1
+                key_rows[key_id] = {
+                    "id": key_id,
+                    "tenant_id": body["tenant_id"],
+                    "owner_user": body["owner_user"],
+                    "key_alias": body["key_alias"],
+                    "status": "active",
+                    "enabled": True,
+                    "rate_limit_rpm": None,
+                    "rate_limit_concurrent": None,
+                    "rate_limit_tpm": None,
+                }
                 return 409, {"error": "exists"}
-            if method == "GET" and "/api/keys?" in url:
-                query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            if method == "GET" and parsed.path == "/api/keys":
+                query = urllib.parse.parse_qs(parsed.query)
                 tenant = query["tenant"][0]
                 owner = query.get("owner", [""])[0]
-                alias = pending_alias.get((tenant, owner), "")
-                return 200, [{"id": 100, "key_alias": alias, "tenant_id": tenant, "status": "active"}]
-            if method == "GET" and "/api/keys/" in url and url.endswith("/reveal"):
-                return 200, {"api_key": "sk-recovered-100"}
+                rows = [
+                    row for row in key_rows.values()
+                    if row["tenant_id"] == tenant and (not owner or row["owner_user"] == owner)
+                ]
+                return 200, rows
+            if method == "GET" and "/api/keys/detail/" in parsed.path:
+                key_id = int(parsed.path.rsplit("/", 1)[-1])
+                return 200, key_rows.get(key_id, {})
+            if method == "PATCH" and parsed.path.endswith("/limits"):
+                key_id = int(parsed.path.split("/")[-2])
+                key_rows[key_id].update(body or {})
+                return 200, {"status": "ok", "id": key_id}
+            if method == "POST" and parsed.path.endswith("/reveal"):
+                key_id = int(parsed.path.split("/")[-2])
+                return 200, {"key_id": key_id, "api_key": f"sk-recovered-{key_id}"}
             raise AssertionError(f"unexpected http call {method} {url}")
 
         with tempfile.TemporaryDirectory(prefix="gwload-seed-test-") as tmp:
@@ -266,6 +291,9 @@ class SeedTests(unittest.TestCase):
             self.assertEqual(result["api_keys"], 60)
             self.assertEqual(result["keys_recovered"], 60)
             self.assertEqual(stat.S_IMODE(keys_out.stat().st_mode), 0o600)
+            stored = json.loads(keys_out.read_text(encoding="utf-8"))
+            self.assertEqual(len(stored), 60)
+            self.assertTrue(all(int(item.get("api_key_id", 0)) >= 100 for item in stored))
         model_calls = [c for c in calls if c[0] == "POST" and c[1].endswith("/models")]
         self.assertEqual(len(model_calls), 72)
         for method, url, body in model_calls:
@@ -273,6 +301,7 @@ class SeedTests(unittest.TestCase):
             self.assertNotIn("/models/", url)
             self.assertEqual(set(body), {"raw_model_name", "outbound_model_name", "available"})
             self.assertTrue(body["available"])
+        self.assertEqual(len([c for c in calls if c[0] == "PATCH" and c[1].endswith("/limits")]), 60)
 
 
 class MockControlTests(unittest.TestCase):
