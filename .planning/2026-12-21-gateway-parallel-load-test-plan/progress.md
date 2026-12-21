@@ -71,3 +71,31 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   is 3 steps / 120s; `seed_campaign.py plan` is 3 tenants / 6 orgs / 30 users / 60 keys / 72 offers.
 - No service was started, no SSH/docker action, no model request and no production write.
   Environment-layer execution still requires owner approval (`GWLOAD_ENV_APPROVED=1`).
+
+### Phase 7 follow-up: verifier gaps closed (offline)
+
+- Gap 1 fixed: `seed_campaign.py` now creates model offers via
+  `POST /api/providers/{provider_id}/credentials/{credential_id}/models` (previous
+  `/api/providers/{id}/models/` hit the offer force-recover route and returned 400).
+  Existing keys (POST 409) are recovered via `GET /api/keys?tenant=&owner=` + `/reveal`;
+  fake-http unit test covers 72 offers and 60 recovered keys.
+- Gap 2 fixed: full L5 steps now carry explicit `inject` profiles (7 scenarios, including
+  `all_bad` = all 12 mock ports `connection_refused`); `action_run` resets all mock roles per
+  step, applies injections, and runs L6 soak with a 1800s profile rotation
+  (healthy → 500 → 429 → broken_stream → recovery, 12 cycles) without `/admin/reset` so
+  counters accumulate; rotation thread errors fail the step.
+- Gap 3 fixed: added `runner/reconcile.py` with 11 assertions (request log/session/ledger/
+  ghost bill/retry queue/wallet delta/mock aggregate) evaluating PASS/FAIL/UNKNOWN; full
+  L7 waits 60s then runs read-only queries through the 211 isolated compose PG, writing
+  `reconciliation-input.json` and `reconciliation.json`; `report` renders the assertion table
+  and limitations, and UNKNOWN is not collapsed into PASS/FAIL (exit 3).
+- Gap 4 fixed: `preflight --live` performs read-only SSH checks for 211 image/compose and
+  30/32 python3/curl; `env-up` re-checks L0 and runs the same prerequisite gate before
+  starting the mock pool.
+- Gap 5 fixed: unapproved `ci` performs preflight/plan only in memory, returns 10 and writes
+  no files (verified by a unit test snapshotting `05-reports/`); local modules disable
+  bytecode writes on that path. Approved `ci` propagates run/report exit codes including 3.
+- Expanded offline suite to 35 tests (all pass); refreshed `preflight.json` (8 local checks)
+  and `plan-smoke.json` (steps carry inject/allow_error_classes/rotation/reconcile).
+- Environment layer (env-up/seed/run/reconcile against real 211/30/32) remains unexecuted:
+  requires explicit owner approval and the 0600 protected env file.

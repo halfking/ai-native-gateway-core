@@ -43,8 +43,15 @@
         "medium",
         "long"
       ],
-      "inject": null,
-      "allow_error_classes": []
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
     },
     {
       "phase": "L1",
@@ -56,16 +63,20 @@
         "medium",
         "long"
       ],
-      "inject": {
-        "role": "flaky",
-        "profile": {
-          "mode": "server_error"
+      "inject": [
+        {
+          "role": "flaky",
+          "profile": {
+            "mode": "server_error"
+          }
         }
-      },
+      ],
       "allow_error_classes": [
         "gateway_5xx",
         "upstream_blocked"
-      ]
+      ],
+      "rotation": null,
+      "reconcile": false
     },
     {
       "phase": "L1",
@@ -77,11 +88,15 @@
         "medium",
         "long"
       ],
-      "inject": {
-        "role": "reset_all",
-        "profile": {}
-      },
-      "allow_error_classes": []
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
     }
   ],
   "estimated_total_seconds": 120,

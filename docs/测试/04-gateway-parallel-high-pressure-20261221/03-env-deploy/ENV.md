@@ -37,5 +37,8 @@ The gateway container starts with a conservative limit and is raised only after 
   `/tmp/gwload-config-20261221/isolated-stack.env`（0600）。
 - 默认 `up -d --no-build` 使用 211 上已加载的 `gw-loadtest-gateway:20261221` 镜像；
   `GWLOAD_SYNC_SOURCE=1` 时先将当前源码同步到 `/tmp/gwload-src-20261221` 再 `up -d --build`。
-- 任何启动/停止/调 profile/种子/压测动作都要求 `GWLOAD_ENV_APPROVED=1`；未批准时
-  `campaign.sh verify` 以退出码 10 停在 preflight 之后。
+- `campaign_ctl.py preflight --live` 可只读检查 211 镜像/Compose、30 python3、32 python3/curl；
+  `env-up` 在启动 mock 前还会刷新 L0 gate 并重跑同一组前置检查，缺镜像时提示
+  `GWLOAD_SYNC_SOURCE=1` 或预加载镜像。
+- 任何启动/停止/调 profile/种子/压测/对账动作都要求 `GWLOAD_ENV_APPROVED=1`；未批准时
+  `campaign.sh verify` 以退出码 10 结束且不写任何文件（preflight/plan 仅在内存中执行）。

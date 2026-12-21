@@ -6,6 +6,7 @@ without aiohttp or network access.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -61,6 +62,125 @@ ENDPOINTS = {
     "responses": "/v1/responses",
 }
 TIER_ENDPOINT_CYCLE = ["chat", "chat_stream", "messages", "responses"]
+
+MOCK_ROLES = ("healthy", "slow", "rate", "quota", "flaky", "constrained")
+MOCK_MODES = (
+    "healthy", "slow", "rate_limited", "quota_exceeded", "auth_error",
+    "server_error", "timeout", "connection_refused", "broken_stream",
+    "flaky", "tool_error", "data_format_error", "context_length_exceeded",
+    "invalid_request", "rate_limit_burst",
+)
+
+# Each fault scenario first resets every mock role to healthy and then applies
+# its profile.  allowed_error_classes only document the injected failure
+# classes; they are fed to load_runner --allow-error-class so injected faults
+# are not counted as unexplained gateway failures.
+SCENARIO_INJECTIONS: dict[str, dict[str, Any]] = {
+    "single_provider_500": {
+        "inject": [{"role": "flaky", "profile": {"mode": "server_error"}}],
+        "allow_error_classes": ["gateway_5xx", "upstream_blocked"],
+    },
+    "single_provider_slow": {
+        "inject": [{"role": "slow", "profile": {"mode": "slow"}}],
+        "allow_error_classes": ["timeout", "gateway_5xx", "upstream_blocked"],
+    },
+    "rate_429": {
+        "inject": [{"role": "rate", "profile": {"mode": "rate_limited"}}],
+        "allow_error_classes": ["rate_limited_upstream", "upstream_blocked", "gateway_5xx"],
+    },
+    "quota_exhausted": {
+        "inject": [{"role": "quota", "profile": {"mode": "quota_exceeded"}}],
+        "allow_error_classes": ["quota_exhausted", "rate_limited_upstream", "upstream_blocked"],
+    },
+    "all_bad": {
+        "inject": [{"role": "all", "profile": {"mode": "connection_refused"}}],
+        "allow_error_classes": ["upstream_blocked", "gateway_5xx"],
+    },
+    "broken_stream": {
+        "inject": [{"role": "flaky", "profile": {"mode": "broken_stream"}}],
+        "allow_error_classes": ["gateway_5xx", "stream_truncated", "upstream_blocked"],
+    },
+    "recovery": {
+        "inject": [{"role": "reset_all", "profile": {}}],
+        "allow_error_classes": [],
+    },
+}
+
+# L6 soak rotates healthy and fault profiles on a fixed cycle.  The durations
+# sum to 1800s so the 21600s soak runs 12 full cycles.  Profiles are switched
+# without /admin/reset so mock counters accumulate across the soak.
+SOAK_ROTATION: list[dict[str, Any]] = [
+    {
+        "slot": "healthy",
+        "duration_seconds": 600,
+        "inject": [],
+        "allow_error_classes": [],
+    },
+    {
+        "slot": "single_provider_500",
+        "duration_seconds": 300,
+        "inject": SCENARIO_INJECTIONS["single_provider_500"]["inject"],
+        "allow_error_classes": SCENARIO_INJECTIONS["single_provider_500"]["allow_error_classes"],
+    },
+    {
+        "slot": "rate_429",
+        "duration_seconds": 300,
+        "inject": SCENARIO_INJECTIONS["rate_429"]["inject"],
+        "allow_error_classes": SCENARIO_INJECTIONS["rate_429"]["allow_error_classes"],
+    },
+    {
+        "slot": "broken_stream",
+        "duration_seconds": 300,
+        "inject": SCENARIO_INJECTIONS["broken_stream"]["inject"],
+        "allow_error_classes": SCENARIO_INJECTIONS["broken_stream"]["allow_error_classes"],
+    },
+    {
+        "slot": "recovery",
+        "duration_seconds": 300,
+        "inject": [],
+        "allow_error_classes": [],
+    },
+]
+
+
+def _soak_allowed_errors() -> list[str]:
+    allowed: set[str] = set()
+    for slot in SOAK_ROTATION:
+        allowed.update(slot.get("allow_error_classes", []))
+    return sorted(allowed)
+
+
+def scenario_runtime(scenario: str) -> dict[str, Any]:
+    """Return inject/allow_error_classes/rotation/reconcile for a scenario."""
+    if scenario == "soak_mixed":
+        return {
+            "inject": None,
+            "allow_error_classes": _soak_allowed_errors(),
+            "rotation": SOAK_ROTATION,
+            "reconcile": False,
+        }
+    if scenario == "converge":
+        return {
+            "inject": [{"role": "reset_all", "profile": {}}],
+            "allow_error_classes": [],
+            "rotation": None,
+            "reconcile": True,
+        }
+    if scenario in ("healthy", "recovery_healthy"):
+        return {
+            "inject": [{"role": "reset_all", "profile": {}}],
+            "allow_error_classes": [],
+            "rotation": None,
+            "reconcile": False,
+        }
+    spec = SCENARIO_INJECTIONS.get(scenario, {})
+    return {
+        "inject": spec.get("inject"),
+        "allow_error_classes": list(spec.get("allow_error_classes", [])),
+        "rotation": None,
+        "reconcile": False,
+    }
+
 
 # Phase matrix from plan section F2.  Durations are seconds.
 PHASES: dict[str, dict[str, Any]] = {
@@ -136,15 +256,17 @@ MODE_PHASES: dict[str, dict[str, Any]] = {
         "steps": [
             {"phase": "L1", "scenario": "healthy", "clients": 20,
              "duration_seconds": 60, "tiers": ["short", "medium", "long"],
-             "inject": None, "allow_error_classes": []},
+             "inject": [{"role": "reset_all", "profile": {}}],
+             "allow_error_classes": [], "rotation": None, "reconcile": False},
             {"phase": "L1", "scenario": "fault_500_recovery", "clients": 20,
              "duration_seconds": 30, "tiers": ["short", "medium", "long"],
-             "inject": {"role": "flaky", "profile": {"mode": "server_error"}},
-             "allow_error_classes": ["gateway_5xx", "upstream_blocked"]},
+             "inject": [{"role": "flaky", "profile": {"mode": "server_error"}}],
+             "allow_error_classes": ["gateway_5xx", "upstream_blocked"],
+             "rotation": None, "reconcile": False},
             {"phase": "L1", "scenario": "recovery_healthy", "clients": 20,
              "duration_seconds": 30, "tiers": ["short", "medium", "long"],
-             "inject": {"role": "reset_all", "profile": {}},
-             "allow_error_classes": []},
+             "inject": [{"role": "reset_all", "profile": {}}],
+             "allow_error_classes": [], "rotation": None, "reconcile": False},
         ],
     },
     "ci": {
@@ -152,7 +274,8 @@ MODE_PHASES: dict[str, dict[str, Any]] = {
         "steps": "smoke",
     },
     "full": {
-        "description": "Plan phases L1-L7 with plan-default durations; L7 is reconcile only",
+        "description": "Plan phases L1-L7: L5 fault matrix injects mock faults, "
+                       "L6 soak rotates profiles, L7 waits then reconciles",
         "steps": "full",
     },
 }
@@ -551,6 +674,7 @@ def load_phase_plan(mode: str) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for phase_name, phase in PHASES.items():
             for step in phase["steps"]:
+                runtime = scenario_runtime(step["scenario"])
                 out.append(
                     {
                         "phase": phase_name,
@@ -559,9 +683,11 @@ def load_phase_plan(mode: str) -> list[dict[str, Any]]:
                         "clients": step["clients"],
                         "duration_seconds": step["duration_seconds"],
                         "tiers": step["tiers"],
-                        "inject": None,
-                        "allow_error_classes": [],
+                        "inject": copy.deepcopy(runtime.get("inject")),
+                        "allow_error_classes": list(runtime.get("allow_error_classes", [])),
+                        "rotation": copy.deepcopy(runtime.get("rotation")),
+                        "reconcile": bool(runtime.get("reconcile", False)),
                     }
                 )
         return out
-    return [dict(step) for step in steps]
+    return [copy.deepcopy(step) for step in steps]

@@ -51,8 +51,12 @@ Phase 6
 - [x] Add campaign library, load runner, mock pool controller, seed helper and orchestrator
 - [x] Add offline unit tests and preflight/plan evidence
 - [x] Document SMOKE/CI/FULL modes and approval gates
+- [x] Fix seed model-offer route and add 409 key recovery
+- [x] Wire L5 fault injections, L6 soak rotation and L7 read-only reconciliation
+- [x] Add live preflight prerequisites and env-up prechecks
+- [x] Make unapproved `ci` return 10 without writing any files
 - [ ] Execute environment layer (requires owner approval)
-- **Status:** harness complete offline; execution approval-gated
+- **Status:** harness complete offline (35 tests); execution approval-gated
 
 ## Decisions Made
 | Decision | Rationale |

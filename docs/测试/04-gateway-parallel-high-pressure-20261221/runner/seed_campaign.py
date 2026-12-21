@@ -18,9 +18,10 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import campaign_lib as lib  # noqa: E402
@@ -172,16 +173,61 @@ def http_json(method: str, url: str, token: str, body: dict[str, Any] | None = N
             return exc.code, {"raw": raw[:200]}
 
 
+def recover_existing_key(
+    base: str,
+    token: str,
+    item: dict[str, str],
+    http: Callable[..., tuple[int, Any]] = http_json,
+) -> str:
+    """Recover the raw key for an already-existing active key (409 on create).
+
+    The isolated DB volume persists across env-down/up while the local keys
+    file is removed by env-down; on the next seed the alias already exists, so
+    the listed metadata is matched and the admin reveal endpoint returns the
+    plaintext (kept only in memory / 0600 keys file, never printed).
+    """
+    query = urllib.parse.urlencode({"tenant": item["tenant"], "owner": item["user"]})
+    status, listed = http("GET", f"{base}/api/keys?{query}", token)
+    if status != 200 or not isinstance(listed, list):
+        raise RuntimeError(f"list keys for recovery failed status={status}")
+    matched = [
+        k for k in listed
+        if isinstance(k, dict)
+        and str(k.get("key_alias") or "") == item["alias"]
+        and str(k.get("tenant_id") or "") == item["tenant"]
+        and str(k.get("status") or "active") != "revoked"
+    ]
+    if not matched:
+        # Fallback without owner filter in case the key was created without owner.
+        status, listed = http("GET", f"{base}/api/keys?{urllib.parse.urlencode({'tenant': item['tenant']})}", token)
+        if status == 200 and isinstance(listed, list):
+            matched = [
+                k for k in listed
+                if isinstance(k, dict)
+                and str(k.get("key_alias") or "") == item["alias"]
+                and str(k.get("tenant_id") or "") == item["tenant"]
+                and str(k.get("status") or "active") != "revoked"
+            ]
+    if not matched:
+        raise RuntimeError(f"existing key {item['alias']} not found in key list")
+    key_id = int(matched[0]["id"])
+    status, revealed = http("GET", f"{base}/api/keys/{key_id}/reveal", token)
+    if status != 200 or not isinstance(revealed, dict) or not revealed.get("api_key"):
+        raise RuntimeError(f"reveal existing key {item['alias']} failed status={status}")
+    return str(revealed["api_key"])
+
+
 def admin_seed(
     gateway_url: str,
     token: str,
     matrix_path: Path,
     keys_out: Path | None,
     reuse_existing_keys: bool,
+    http: Callable[..., tuple[int, Any]] = http_json,
 ) -> dict[str, Any]:
     base = lib.validate_gateway_url(gateway_url)
     matrix = load_identity_matrix(matrix_path)
-    status, providers_body = http_json("GET", f"{base}/api/providers", token)
+    status, providers_body = http("GET", f"{base}/api/providers", token)
     if status != 200 or not isinstance(providers_body, list):
         raise RuntimeError(f"list providers failed status={status}")
     provider_ids = {str(p.get("code")): int(p["id"]) for p in providers_body if p.get("code")}
@@ -192,7 +238,7 @@ def admin_seed(
     for index, port in enumerate(lib.MOCK_PORTS):
         code = f"gwload-mock-{index:02d}"
         if code not in provider_ids:
-            status, body = http_json(
+            status, body = http(
                 "POST",
                 f"{base}/api/providers",
                 token,
@@ -203,7 +249,7 @@ def admin_seed(
                     "protocol": "openai-completions",
                 },
             )
-            if status == 200 and isinstance(body, dict) and body.get("id"):
+            if status in (200, 201) and isinstance(body, dict) and body.get("id"):
                 provider_ids[code] = int(body["id"])
             else:
                 raise RuntimeError(f"create provider {code} failed status={status}")
@@ -211,14 +257,14 @@ def admin_seed(
         provider_count += 1
 
         label = f"gwload-cred-{port}"
-        status, creds = http_json("GET", f"{base}/api/providers/{provider_id}/credentials", token)
+        status, creds = http("GET", f"{base}/api/providers/{provider_id}/credentials", token)
         if status != 200 or not isinstance(creds, list):
             raise RuntimeError(f"list credentials failed status={status}")
         existing = {str(c.get("label")): int(c["id"]) for c in creds if c.get("label") and c.get("id")}
         if label in existing:
             credential_id = existing[label]
         else:
-            status, body = http_json(
+            status, body = http(
                 "POST",
                 f"{base}/api/providers/{provider_id}/credentials",
                 token,
@@ -229,26 +275,27 @@ def admin_seed(
                     "fp_slot_limit": 200,
                 },
             )
-            if status != 200 or not isinstance(body, dict) or not body.get("id"):
+            if status in (200, 201) and isinstance(body, dict) and body.get("id"):
+                credential_id = int(body["id"])
+            else:
                 raise RuntimeError(f"create credential {label} failed status={status}")
-            credential_id = int(body["id"])
         credential_count += 1
 
+        # Credential-scoped model offer route.  POST /api/providers/{id}/models/
+        # is NOT a create endpoint: the dispatcher routes it to the offer
+        # force-recover handler with an empty offer_id and it returns 400.
         for model in lib.ALL_MODEL_IDS:
-            status, _body = http_json(
+            status, _body = http(
                 "POST",
-                f"{base}/api/providers/{provider_id}/models/",
+                f"{base}/api/providers/{provider_id}/credentials/{credential_id}/models",
                 token,
                 {
-                    "credential_id": credential_id,
                     "raw_model_name": model,
                     "outbound_model_name": model,
                     "available": True,
                 },
             )
-            if status in (200, 201):
-                model_offer_count += 1
-            elif status == 409:
+            if status in (200, 201, 409):
                 model_offer_count += 1
             else:
                 raise RuntimeError(f"create model offer {model} failed status={status}")
@@ -261,9 +308,10 @@ def admin_seed(
         if isinstance(existing, list) and len(existing) >= len(identities):
             keys = existing
             reused = len(existing)
+    recovered = 0
     if not keys:
         for item in identities:
-            status, body = http_json(
+            status, body = http(
                 "POST",
                 f"{base}/api/keys",
                 token,
@@ -274,11 +322,16 @@ def admin_seed(
                     "remark": "gwload campaign key",
                 },
             )
-            if status != 200 or not isinstance(body, dict) or not body.get("api_key"):
+            if status in (200, 201) and isinstance(body, dict) and body.get("api_key"):
+                raw_key = str(body["api_key"])
+            elif status == 409:
+                raw_key = recover_existing_key(base, token, item, http)
+                recovered += 1
+            else:
                 raise RuntimeError(f"create key {item['alias']} failed status={status}")
             keys.append(
                 {
-                    "key": str(body["api_key"]),
+                    "key": raw_key,
                     "tenant": item["tenant"],
                     "org": item["org"],
                     "user": item["user"],
@@ -301,6 +354,7 @@ def admin_seed(
         "model_offers": model_offer_count,
         "api_keys": len(keys),
         "keys_reused": reused,
+        "keys_recovered": recovered,
         "keys_file": str(keys_out) if keys_out else "",
     }
 

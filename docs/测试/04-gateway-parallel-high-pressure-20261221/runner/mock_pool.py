@@ -28,6 +28,9 @@ ROLE_PORTS: dict[str, list[int]] = {
     "flaky": [19088, 19089],
     "constrained": [19090, 19091],
 }
+# Synthetic alias covering all 12 campaign ports; kept after the concrete roles
+# so mock_role(port) still reports the per-port role.
+ROLE_PORTS["all"] = list(lib.MOCK_PORTS)
 ROLE_PROFILES: dict[str, dict[str, Any]] = {
     "healthy": {
         "mode": "healthy",
@@ -173,6 +176,7 @@ def action_down() -> dict[str, Any]:
     stopped: list[int] = []
     for port in lib.MOCK_PORTS:
         remote = (
+            f"cd {shlex.quote(REMOTE_DIR)} && "
             f"if [ -f pid-{port} ]; then "
             f"pid=$(cat pid-{port}); "
             "cmd=$(ps -p \"$pid\" -o command= 2>/dev/null || true); "
@@ -192,11 +196,14 @@ def _post_profile(ports: list[int], profile: dict[str, Any]) -> dict[str, Any]:
     for port in ports:
         lib.validate_mock_port(port)
         remote = (
-            "curl -sS --max-time 5 -X POST -H 'Content-Type: application/json' "
+            "curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' "
             f"--data {shlex.quote(body)} http://127.0.0.1:{port}/admin/profile"
         )
         rc, out = ssh(lib.HOST_MOCK, remote)
         results[str(port)] = {"rc": rc, "response": out[:400]}
+    failed = [port for port, item in results.items() if item["rc"] != 0]
+    if failed:
+        raise RuntimeError(f"mock profile update failed on ports {failed}")
     return results
 
 
@@ -205,9 +212,13 @@ def action_profile(role: str, profile_json: str) -> dict[str, Any]:
         return action_reset()
     if role not in ROLE_PORTS:
         raise lib.CampaignGuardError(f"unknown mock role: {role}")
-    if role not in ROLE_PROFILES:
+    if role == "all":
+        base: dict[str, Any] = {}
+    elif role in ROLE_PROFILES:
+        base = dict(ROLE_PROFILES[role])
+    else:
         raise lib.CampaignGuardError(f"role has no ports: {role}")
-    profile = dict(ROLE_PROFILES[role])
+    profile = base
     if profile_json:
         override = json.loads(profile_json)
         if not isinstance(override, dict):
@@ -219,10 +230,21 @@ def action_profile(role: str, profile_json: str) -> dict[str, Any]:
 def action_reset() -> dict[str, Any]:
     results: dict[str, Any] = {}
     for port in lib.MOCK_PORTS:
-        remote = f"curl -sS --max-time 5 -X POST http://127.0.0.1:{port}/admin/reset"
+        remote = f"curl -fsS --max-time 5 -X POST http://127.0.0.1:{port}/admin/reset"
         rc, out = ssh(lib.HOST_MOCK, remote)
         results[str(port)] = {"rc": rc, "response": out[:200]}
+    failed = [port for port, item in results.items() if item["rc"] != 0]
+    if failed:
+        raise RuntimeError(f"mock reset failed on ports {failed}")
     return {"status": "reset", "results": results}
+
+
+def _scrub_token(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _scrub_token(v) for k, v in value.items() if k != "token"}
+    if isinstance(value, list):
+        return [_scrub_token(v) for v in value]
+    return value
 
 
 def action_snapshot(out_path: str) -> dict[str, Any]:
@@ -236,7 +258,7 @@ def action_snapshot(out_path: str) -> dict[str, Any]:
         ):
             rc, out = ssh(lib.HOST_MOCK, f"curl -sS --max-time 5 http://127.0.0.1:{port}{path}")
             try:
-                entry[name] = json.loads(out) if rc == 0 else {"rc": rc, "error": out[:200]}
+                entry[name] = _scrub_token(json.loads(out)) if rc == 0 else {"rc": rc, "error": out[:200]}
             except json.JSONDecodeError:
                 entry[name] = {"rc": rc, "raw": out[:200]}
         snapshot["ports"][str(port)] = entry
