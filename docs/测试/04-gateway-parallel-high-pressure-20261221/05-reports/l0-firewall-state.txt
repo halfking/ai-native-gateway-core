@@ -25,3 +25,41 @@ uid=0(root) gid=0(root) groups=0(root)
 -A DOCKER ! -i br-d82c04a8976b -p tcp -m tcp --dport 8090 -j DNAT --to-destination 172.20.0.2:8088
 -A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8783 -j DNAT --to-destination 172.21.0.5:8781
 -A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8784 -j DNAT --to-destination 172.21.0.12:8781
+
+L0 current firewall refresh UTC 2026-12-21T08:59:18Z
+Commands are read-only. Credentials and payloads are excluded.
+
+### host=192.168.31.32 ###
+uid=501(xutaohuang) gid=20(staff) groups=20(staff),12(everyone),61(localaccounts),79(_appserverusr),80(admin),81(_appserveradm),703(com.apple.sharepoint.group.3),702(com.apple.sharepoint.group.2),33(_appstore),98(_lpadmin),100(_lpoperator),204(_developer),250(_analyticsusers),395(com.apple.access_ftp),398(com.apple.access_screensharing),399(com.apple.access_ssh),400(com.apple.access_remote_ae),701(com.apple.sharepoint.group.1)
+/sbin/pfctl
+pfctl: /dev/pf: Permission denied
+
+### host=192.168.31.30 ###
+uid=501(niuer) gid=20(staff) groups=20(staff),12(everyone),61(localaccounts),79(_appserverusr),80(admin),81(_appserveradm),701(com.apple.sharepoint.group.1),33(_appstore),98(_lpadmin),100(_lpoperator),204(_developer),250(_analyticsusers),395(com.apple.access_ftp),398(com.apple.access_screensharing),399(com.apple.access_ssh),400(com.apple.access_remote_ae)
+/sbin/pfctl
+pfctl: /dev/pf: Permission denied
+
+### host=192.168.31.211 ###
+### INPUT ###
+-P INPUT ACCEPT
+-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+-A INPUT -i wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A INPUT -i wt0 -j NETBIRD-ACL-INPUT
+-A INPUT -i wt0 -j DROP
+### OUTPUT ###
+-P OUTPUT ACCEPT
+-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### DOCKER-USER ###
+-N DOCKER-USER
+-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### GWLOAD_L0_20261221 ###
+-N GWLOAD_L0_20261221
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -j RETURN

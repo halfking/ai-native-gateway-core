@@ -599,3 +599,13 @@ L0 gate correction verification UTC 2026-12-21T08:46:45Z
 [synthetic_gate_pass] exit=0 after only hypothetical client legacy probes were set false
 [current_gate] exit=2; blocker=L0-ISO-06-LEGACY
 [evidence_policy] pressure_requests=0 real_provider_calls=0 production_writes=0
+
+L0 evidence refresh UTC 2026-12-21T08:59:18Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+[l0_inventory] exit=0; checked_at_utc=2026-12-21T08:59:18.635941+00:00
+[l0_gate] exit=2; status=ISOLATION_REMEDIATION_REQUIRED; blockers=L0-ISO-06-LEGACY
+[model_guard_positive] exit=0; prefix=__gwload_20261221__; model_count=6
+[model_guard_negative] exit=1; normal_model_rejected=true
+[compose_config] exit=0; no container created or started
+[py_compile] exit=0
+[safety] pressure_requests=0 real_provider_calls=0 production_writes=0
