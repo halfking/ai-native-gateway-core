@@ -5305,6 +5305,85 @@ func main() {
 					modelCredibilityWorker.NotifyProbeSuccess(int64(credID), rawModel, "node_probe_success")
 				}
 			})
+			// ★ 2026-12-21（L451 轮 · 探针自我放大根修）：**authoritative 分支漏装 durable probe queue** ★
+			//
+			// 实测（211，2026-12-21 11:0x–11:4x CST，只读核对）：
+			//   · 211 跑在 **mode=authoritative**（启动日志「credentialstate.Manager
+			//     disabled in URSM v2 authoritative mode」命中）⇒ stateManager==nil
+			//     ⇒ 装 probeQueue 的那整块（:4784 的 `if stateManager != nil`）
+			//     **整块不进** ⇒ probeQueue == nil、probeQueueWorker == nil；
+			//   · 而下面这段 mirror 装配的守卫是
+			//     `if probeQueueWorker != nil && probeQueue != nil` ⇒ **整块被跳过**
+			//     ⇒ authoritative 的那个 nodeProbeWorker（:5280 新建的）**拿不到队列**
+			//     ⇒ w.probeQueue == nil ⇒ UseProbeQueue() == false
+			//     ⇒ bg/node_probe.go#loopOnce 走 **legacy picker 分支**
+			//       （drainDue → cycle → pickDueAtomically）；
+			//   · ★ 而 legacy picker **完全没有凭据级速率闸**：
+			//     L445 的 SQL 侧闸在 pumpDueStatesSQL（队列路径）里，
+			//     L448 的提交点闸在 submitViaQueueSource（队列路径）里
+			//     ⇒ **两条闸都管不到 legacy picker**；
+			//   · ★ 且 legacy 的 cycle() 调 `w.runOne(ctx, credID, model, "", trigger)`
+			//     —— triggerKind 传**空串** ⇒ runOne 内默认成 `request_failure`
+			//     ⇒ ★ 审计行被**误标成业务信号**，而 request_failure 在
+			//     probeSourceIsBulk 里**被豁免**于凭据级闸。
+			//
+			// 生产读数（凭据 99023，10 分钟窗口）：
+			//   · node_probe_runs 共 **299 轮**（逐分钟 8~67 轮），
+			//     闸值是 20 轮/5min ⇒ **超闸值约 7.4 倍**；
+			//   · 其中 trigger_kind=request_failure **160 轮**、
+			//     credential_recovery 81 轮、periodic 0 轮；
+			//   · ★ 而**业务侧对该凭据的真实请求是 0**：
+			//     同窗口 request_logs_with_current_month 共 120 行、
+			//     credential_id=99023 的 **0 行**
+			//     ⇒ 「request_failure」这个名字与事实不符 ⇒ 坐实误标；
+			//   · ★ 时间相关 join 佐证：这 160 轮**没有对应的队列行**
+			//     （credential_probe_queue 里 source=request_failure 的行
+			//     最后一条停在 2026-11-07，而这 160 轮发生在今天）
+			//     ⇒ ⇒ 它们**不是队列路径产出的** ⇒ **legacy picker 产出**。
+			//
+			// 处置：在 authoritative 分支**补装 durable probe queue**
+			// （与 site 1 同款：ProbeQueue + ProbeQueueWorker + ProbeService +
+			// 提交点速率闸 + 泵 SQL 侧速率闸）⇒ 让 legacy picker **不再被走到**。
+			// ★ 为什么不能只靠「把 legacy picker 补上速率闸」：那只是把
+			//   症状按住，而 legacy picker **本来就不该是权威执行面**
+			//   （它与队列路径并行取件、且审计归因失真）
+			//   ⇒ 正解是把它接回队列，让 L445/L448 两条闸**真的生效**。
+			//
+			// ★ 为什么这不能靠「把 site 1 的块整体搬过来」：site 1 的前置是
+			//   stateManager != nil，而 authoritative 模式按设计没有 stateManager
+			//   ⇒ 只能在这里补（同 L445 轮补 selfcheck 的形状）。
+			if probeQueue == nil && !envBoolOff("LLM_GATEWAY_PROBE_QUEUE_ENABLED") {
+				// 2026-08-13（需求 6 完全统一）：durable probe queue 默认 ON。
+				// 这里补装的是 authoritative 模式**缺的那一份**：
+				// site 1 的整块（:4784 的 `if stateManager != nil`）在
+				// authoritative 模式下一行都不执行 ⇒ 队列从未被构造。
+				queueExecutor = bg.NewActiveProbeExecutor(dbConn.Pool(), keyring, fernetKey, settings.ErrorProbeTimeoutMs())
+				queueExecutor.SetResponsesCapabilitySink(fpSlots)
+				probeQueue = bg.NewProbeQueue(dbConn.Pool())
+				if ursmV2Mgr != nil && ursmV2Mgr.StrictCanary() {
+					probeQueue.SetScope(ursmV2Mgr)
+				}
+				if probeStreamHub != nil {
+					probeQueue.SetProbeSink(probeStreamHub)
+					// OBS-BE5（2026-08-15）：与 site 1 同款 —— enriched transitions
+					// 优先于 legacy sink，保证每次 enqueue/claim/re-arm 只到 SSE 一次。
+					probeQueue.SetProbeTaskDetailSink(probeStreamHub)
+				}
+				probeQueueWorker = bg.NewProbeQueueWorker(bg.ProbeQueueWorkerConfig{
+					Queue:      probeQueue,
+					Executor:   queueExecutor,
+					Scope:      ursmV2Mgr,
+					Emitter:    newProbeEmitter(),
+					ResultSink: bg.NewPostgresIntegrityProbeResultSink(dbConn.Pool()),
+					BatchSize:  settings.ErrorProbeWorkers(),
+					Workers:    settings.ErrorProbeWorkers(),
+					Lease:      bg.ProbeQueueLeaseDefault,
+
+					PollInterval: 250 * time.Millisecond,
+				})
+				slog.Info("CHECKPOINT: durable probe queue constructed (authoritative v2)",
+					"workers", settings.ErrorProbeWorkers())
+			}
 			// 2026-08-13: mirror the unified-queue wiring for the authoritative
 			// URSM v2 fallback path (no credentialstate.Manager).
 			if probeQueueWorker != nil && probeQueue != nil {
@@ -5329,6 +5408,15 @@ func main() {
 				}
 				probeQueueWorker.SetProbeService(ps)
 				nodeProbeWorker.SetProbeQueue(probeQueue)
+				// ★ 2026-12-21（L451 轮）：queue worker 必须**在这里起**。
+				//   site 1 的 probeQueueWorker.Start 在 site 1 块里
+				//   （stateManager != nil）⇒ authoritative 模式下**没起**
+				//   ⇒ 队列建了也没人消费 ⇒ 探针队列会积压。
+				probeQueueWorker.Start(context.Background())
+				slog.Info("CHECKPOINT: probe_queue_worker started (authoritative v2)")
+				if adminHandler != nil {
+					adminHandler.SetProbeQueue(probeQueue)
+				}
 			}
 			// 2026-08-18: the legacy block above wires SyncNoCandidateProbe /
 			// ProbeSync / NodeProbeHealthy on the executor, but only when the

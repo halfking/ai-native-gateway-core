@@ -74,6 +74,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/credentialstate"
@@ -225,6 +226,14 @@ type nodeProbeAuditDB interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }
 
+// nodeProbeQueryDB is the schedule-side Query seam (2026-12-21, L451 round).
+// It is deliberately narrow: the credential-level rate gate needs exactly one
+// row with one integer column. *pgxpool.Pool satisfies it in production;
+// tests inject a pgxmock pool.
+type nodeProbeQueryDB interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 // NodeProbeWorker polls node_probe_state and executes the two-round
 // (direct + gateway) probe for each (credential, model) whose
 // next_retry_at has elapsed.
@@ -249,6 +258,16 @@ type NodeProbeWorker struct {
 	// leaves it nil and routes through db; tests inject a mock so the
 	// schedule SQL can be exercised without a PG container.
 	stateExecDB nodeProbeAuditDB
+	// stateQueryDB is the schedule-side **Query** seam for the credential-level
+	// rate gate (2026-12-21, L451 round). It mirrors stateExecDB: production
+	// leaves it nil and routes through db; tests inject a mock so the gate's
+	// counting semantics can be exercised without a PG container.
+	//
+	// ★ Why a separate seam rather than reusing stateExecDB: the gate needs
+	//   Query (to read the two aggregate counts), while stateExecDB only
+	//   exposes Exec. Widening nodeProbeAuditDB would ripple into every
+	//   implementation of that interface.
+	stateQueryDB nodeProbeQueryDB
 	// credRate 是「凭据级探针速率闸」的进程内滑动窗口（惰性初始化）。
 	// 详见 bg/probe_credential_rate.go：SQL 侧闸读的是滞后的执行面计数，
 	// 对上千模型对的凭据没咬住 ⇒ 本轮把闸落到提交点做实。
@@ -2800,7 +2819,7 @@ func (w *NodeProbeWorker) drainDue(ctx context.Context) {
 	// decrypt credential secrets there is no point picking work — every direct
 	// round would fail endpoint_build and (before the shared-state guard) pollute
 	// the shared availability tables. Paused here; the circuit half-opens after
-	// decryptTripCooldown so a fixed key recovers automatically.
+	// decryptTripCooldown so a working key recovers automatically.
 	if w.decryptCircuitTripped() {
 		return
 	}
@@ -2810,6 +2829,101 @@ func (w *NodeProbeWorker) drainDue(ctx context.Context) {
 		}
 	}
 }
+
+// legacyPickerCredentialRateOK 判断该凭据在最近窗口内是否还有探针配额。
+//
+// ★ 2026-12-21（L451 轮 · 探针自我放大根修）：**legacy picker 的凭据级速率闸** ★
+//
+//	★ 缺陷形状：★ legacy picker（drainDue → cycle → pickDueAtomically）与
+//	  队列路径是**两条并行的取件面**，但**两条闸**（L445 的 SQL 侧闸在
+//	  pumpDueStatesSQL、L448 的提交点闸在 submitViaQueueSource）**都长在队列
+//	  路径上** ⇒ ★ legacy picker **完全不受凭据级速率闸约束**
+//	  ⇒ 上游限额（按 API key 计，覆盖它名下所有模型）对它**无效**。
+//	★ 211 生产实测（2026-12-21 11:0x–11:4x CST，只读核对）：
+//	  · 凭据 99023：node_probe_state 1256 行、其中 651 行已到期；
+//	    10 分钟内被探 **299 轮**（闸值 20 轮/5min ⇒ 超约 7.4 倍），
+//	    逐分钟 8~67 轮；
+//	  · ★ 而同窗口业务侧对该凭据的真实请求是 **0**（request_logs 120 行里
+//	    credential_id=99023 的 0 行）⇒ 探针自己是唯一的流量源。
+//
+//	★ 为什么本函数读的是**执行面**（node_probe_runs）而不是排期面：
+//	  排期面只记「排过」，记不住「真发过几轮」⇒ 用排期面会把「排了但没发」
+//	  也算进去 ⇒ 闸会误判（与 L445 轮同一条纪律）。
+//	★ 为什么读不到时**放行**（fail-open）：度量失败不该阻塞恢复
+//	  （与 L445 轮 SQL 侧闸、credential_recovery 的闸同一口径）。
+//
+//	★ 注意：本函数与提交点闸（bg/probe_credential_rate.go）**读的不是同一个面**
+//	  —— 提交点闸读**进程内滑动窗口**（同一轮内也咬合），本函数读 **DB 执行面**
+//	  （跨实例也成立）⇒ ★ 两者互补：进程内窗口管「单轮内」，DB 计数管「跨实例」。
+func (w *NodeProbeWorker) legacyPickerCredentialRateOK(ctx context.Context, credID int) bool {
+	if w == nil {
+		return true
+	}
+	query := w.scheduleQuery()
+	if query == nil {
+		return true
+	}
+	var used int
+	rows, err := query.Query(ctx, legacyPickerCredentialRateSQL, credID,
+		int(nodeProbeCredentialRateWindow.Seconds()))
+	if err != nil {
+		slog.Warn("node_probe_worker: legacy picker rate gate read failed, allowing probe",
+			"credential_id", credID, "error", err)
+		return true
+	}
+	defer rows.Close()
+	if rows.Next() {
+		if err := rows.Scan(&used); err != nil {
+			slog.Warn("node_probe_worker: legacy picker rate gate scan failed, allowing probe",
+				"credential_id", credID, "error", err)
+			return true
+		}
+	} else {
+		// ★ 一行都没有 ⇒ 读不到 ⇒ 放行 ★
+		return true
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("node_probe_worker: legacy picker rate gate iterate failed, allowing probe",
+			"credential_id", credID, "error", err)
+		return true
+	}
+	return used < nodeProbeCredentialRateCap
+}
+
+// scheduleQuery returns the Query surface for the credential-level rate gate.
+// Production leaves stateQueryDB nil and routes through db; tests inject a
+// mock so the gate's counting semantics can be exercised without a PG container.
+func (w *NodeProbeWorker) scheduleQuery() nodeProbeQueryDB {
+	if w == nil {
+		return nil
+	}
+	if w.stateQueryDB != nil {
+		return w.stateQueryDB
+	}
+	if w.db == nil {
+		return nil
+	}
+	return w.db
+}
+
+// legacyPickerCredentialRateSQL 返回某凭据在最近窗口内已发过的探针轮数。
+//
+// ★ 读**执行面**（node_probe_runs：真发过几轮），不是排期面（node_probe_state：
+//
+//	只记「排过」）★ —— 与 L445 轮的 SQL 侧闸同一纪律。
+//
+// ★ 并上「已入队未执行」的量（credential_probe_queue 的 ready/running 行）：
+//
+//	「已发 ＋ 已排」才是真实占用 ⇒ 窗口内总占用 ≤ 闸值 ⇒ 真硬上限。
+const legacyPickerCredentialRateSQL = `
+	SELECT
+	    (SELECT COUNT(*) FROM node_probe_runs
+	     WHERE credential_id = $1
+	       AND started_at > now() - make_interval(secs => $2))
+	  + (SELECT COUNT(*) FROM credential_probe_queue
+	     WHERE credential_id = $1
+	       AND status IN ('ready', 'running')
+	       AND expires_at > now())`
 
 // worker is in a low-traffic hot path and we want predictable DB pressure.
 //
@@ -2849,7 +2963,42 @@ func (w *NodeProbeWorker) cycle(ctx context.Context) bool {
 	// deferred call runs.
 	defer w.finishProbe(key)
 
-	if err := w.runOne(ctx, credID, model, "", trigger); err != nil {
+	// ★ 2026-12-21（L451 轮 · 探针自我放大根修）：**凭据级速率闸（legacy picker 面）** ★
+	//
+	//	★ 为什么这里必须再有一道闸（明明队列路径已有两道）：★
+	//	  legacy picker 与队列路径是**两条并行的取件面** ⇒ ★ 队列侧的两道闸
+	//	  （L445 的 SQL 侧闸在 pumpDueStatesSQL、L448 的提交点闸在
+	//	  submitViaQueueSource）**都长在队列路径上** ⇒ ★ 管不到本路径。
+	//	  ⇒ ★ 一旦某次部署/配置让本路径被走到（authoritative 模式漏装队列
+	//	  就是这个形态，L451 轮已在 cmd/gateway/main.go 修掉），
+	//	  ★ 凭据级速率闸就**形同虚设** ⇒ 本闸是**兼底**。
+	//	★ 闸的判据读**执行面**（node_probe_runs）+「已入队未执行」的量
+	//	  ⇒ 窗口内总占用 ≤ 闸值（20 轮/5min）⇒ 真硬上限。
+	//	★ 读不到时**放行**（fail-open）⇒ 度量失败不阻塞恢复。
+	if !w.legacyPickerCredentialRateOK(ctx, credID) {
+		nodeProbeCredentialRateGateTotal.WithLabelValues("legacy_picker", "credential_rate_cap").Inc()
+		slog.Info("node_probe_worker: legacy picker credential-level rate gate deferred probe",
+			"credential_id", credID, "model", model,
+			"cap", nodeProbeCredentialRateCap,
+			"window", int(nodeProbeCredentialRateWindow.Seconds()))
+		// ★ 排期面延后一个窗口 ★：该对仍留在库里、下个窗口自然到期；
+		//   不推它的话 picker 会在同一批行上空转（队头阻塞饿死其它凭据的探针）。
+		w.deferCredentialRateGatedRow(ctx, credID, model)
+		return false
+	}
+
+	// ★ 2026-12-21（L451 轮）：**trigger_kind 归因订正** ★
+	//
+	//	★ 缺陷形状：★ 本路径是**排期复检**（到期的 node_probe_state 行），
+	//	  不是业务失败触发 ⇒ ★ 审计行应记 `periodic`（与队列路径的泵同一口径）
+	//	  ⇒ ★ 但此前传的是**空串** ⇒ runOne 内默认成 `request_failure`
+	//	  ⇒ ★ 看板/审计上「业务失败触发的探针」这一栏里**混着纯排期扫出来的探针**
+	//	  ⇒ ★ 归因失真 ⇒ ★ 也让「request_failure 不挡（它是业务信号）」这条
+	//	  豁免看起来像是被绕过（其实绕开的是**更底层**的一条面）。
+	//	★ 为什么记 periodic 而不是新增枚举：node_probe_runs 的 trigger_kind
+	//	  CHECK 约束（迁移 536）不允许新增值，而 periodic 已在枚举内
+	//	  ⇒ 复用它零迁移、零审计断档。
+	if err := w.runOne(ctx, credID, model, "periodic", trigger); err != nil {
 		slog.Warn("node_probe_worker: runOne failed",
 			"credential_id", credID, "model", model, "error", err)
 	}
