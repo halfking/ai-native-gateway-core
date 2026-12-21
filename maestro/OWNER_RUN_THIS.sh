@@ -70,8 +70,26 @@ echo "  Executing Maestro Test (Flow 11)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo
 
+# ★ 2026-12-21（L451 轮 · 访客跳运维台红单根修）：★ BASE_URL 走 **nginx 边缘** ★
+#
+#	★ 缺陷形状：★ 原形态直连**网关容器端口**（8781）★ ⇒ ★ 绕过了 nginx ★
+#	  ⇒ ★ 而 maintain 的**页面面**只由 nginx 提供
+#	    （nginx: location ^~ /maintain/ ⇒ alias /opt/kaixuan/ai-native-maintain/web/maintain/）
+#	    而**容器内**没有 MAINTAIN_WEB_DIST
+#	    ⇒ ⇒ 直连 8781 时 /maintain/* 恒 **503**
+#	    （cmd/gateway/maintain_proxy.go#serveMaintainUnavailablePage）
+#	  ⇒ ★ 访客被弹到 /maintain/home 时看到的是 503 ⇒ 访客**看不到登录弹窗**
+#	    ⇒ ⇒ 01-public-guest 的 **/** 断言红（而 /maintain 两条断言因
+#	    「503 兜底页也算命中」而侥幸是绿的 ⇒ ⇒ 红点被掩盖在别处）。
+#	★ 为什么改成 nginx：★ Maestro 模拟的是**真实用户**走的那条路 ★
+#	  ⇒ ★ 公网边缘才是真值 ★；直连容器端口是**运维调试**路径，不是用户路径 ★。
+#	★ 为什么保留可覆盖：★ 容器直连在「验网关自身（不经 nginx）」时仍有意义
+#	  ⇒ ★ 留 BASE_URL 环境变量覆盖 ★（默认走公网边缘）。
+MAESTRO_BASE_URL="${BASE_URL:-https://llm.itestu.cn}"
+echo "  BASE_URL: ${MAESTRO_BASE_URL}"
+
 maestro test "$FLOW_FILE" \
-  --env BASE_URL=http://192.168.31.211:8781 \
+  --env BASE_URL="${MAESTRO_BASE_URL}" \
   --env ADMIN_USER=admin \
   --env ADMIN_PASSWORD="$ADMIN_PASSWORD" \
   --env ADMIN_DISPLAY_NAME="Admin" \
@@ -110,7 +128,7 @@ else
   echo "Troubleshooting steps:"
   echo " 1. Check maestro/CASDOOR_FLOWS_README.mdfor execution guide"
   echo "  2. Check maestro/EXECUTION_BLOCKER.md for known issues"
-  echo "  3. Verify 211 environment is accessible: curl http://192.168.31.211:8781/health"
+  echo "  3. Verify 211 environment is accessible: curl ${MAESTRO_BASE_URL}/healthz"
   echo " 4. Verify ADMIN_PASSWORD iscorrect"
   echo
   echo "Current status: Still 5/6 requirements complete (83%)"

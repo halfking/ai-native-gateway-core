@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElAlert } from 'element-plus'
 import { store } from '../store'
-import { probeMaintainAvailable } from '../config/edition'
+import { probeMaintainAvailable, probeMaintainPageReachable } from '../config/edition'
 import SimpleOverviewView from './SimpleOverviewView.vue'
 import { waitForAuthHydration } from '../router/authHydration'
 import { decideGuestRedirectAction, MAINTAIN_HOME_PATH } from './homeView.guestRedirect'
@@ -52,8 +52,24 @@ onMounted(async () => {
   const pre = decideGuestRedirectAction({ ...base, maintainAvailable: false })
   if (pre === 'wait' || pre === 'stay') return
   // ② 确实是访客 ⇒ 探测运维台可用性，再决定跳哪儿。
+  //
+  // ★ 2026-12-21（L451 轮 · 访客跳运维台红单根修）：★ **两个面都要探** ★
+  //
+  //	★ 原形态只探 **API 面**（probeMaintainAvailable ⇒ /maintain-api/healthz）
+  //	  ⇒ ★ 答「可用」就跳 /maintain/home ⇒ ★ 但那是**页面面**
+  //	  ⇒ ★ 两个面**可以一个通一个不通** ⇒ ★ 访客被弹到一个必然 503 的页面
+  //	  ⇒ ★ 永远看不到登录弹窗 ⇒ ★ Maestro 01-public-guest 的 / 断言红。
+  //	★ 211 生产实证（只读核对）：API 面 200；**直连容器端口**的页面面 503
+  //	  （容器内没有 MAINTAIN_WEB_DIST ⇒ maintain_proxy.go 的 503 兜底页）；
+  //	  经 nginx 的页面面 200 ⇒ ★ 边界在 nginx，而 Maestro 的 BASE_URL
+  //	  正是 http://192.168.31.211:8781（**绕过 nginx**）★ ⇒ ★ 页面必须单独探。
   const available = await probeMaintainAvailable()
-  const action = decideGuestRedirectAction({ ...base, maintainAvailable: available })
+  const pageReachable = await probeMaintainPageReachable()
+  const action = decideGuestRedirectAction({
+    ...base,
+    maintainAvailable: available,
+    maintainPageReachable: pageReachable,
+  })
   if (action === 'maintain') {
     if (typeof window !== 'undefined') {
       window.location.replace(MAINTAIN_HOME_PATH)

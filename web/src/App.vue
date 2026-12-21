@@ -37,7 +37,7 @@ import { navDrawerOpen } from './composables/useAppNav'
 import { currentTheme, detectTheme, logoSrc } from './theme'
 import { SITE_LOGO_SIZE, SITE_TITLE_LINE_ONE } from './config/brand'
 import { useLoginModal } from './composables/useLoginModal'
-import { onMaintainAvailabilityChange, probeMaintainAvailable } from './config/edition'
+import { onMaintainAvailabilityChange, probeMaintainAvailable, probeMaintainPageReachable } from './config/edition'
 import { loadCredentialLabels, clearCredentialLabels } from './composables/useCredentialLabels'
 
 const { t } = useI18n()
@@ -280,16 +280,30 @@ watch(
 )
 
 async function logout() {
-  try { 
-    await apiLogout() 
-  } catch { 
-    /* ignore */ 
+  try {
+    await apiLogout()
+  } catch {
+    /* ignore */
   }
   clearAll()
   markAuthHydrated() // 2026-07-09: 登出后保持 hydrated=true，下一次 mount 才会重新探测
   // Maintain 未部署时留在 Gateway 登录页，不能停留在已清空认证态的受保护页面。
+  //
+  // ★ 2026-12-21（L451 轮 · 访客跳运维台红单根修）：★ **两个面都要探** ★
+  //
+  //	★ 原形态只探 **API 面**（probeMaintainAvailable）⇒ ★ 答「可用」就跳
+  //	  /maintain/home ⇒ ★ 但那是**页面面** ⇒ ★ 两个面**可以一个通一个不通**
+  //	  ⇒ ★ 登出后被弹到一个必然 503 的页面（「运维平台暂时不可用」）
+  //	  ⇒ ★ 登出者看不到登录弹窗 ⇒ ★ 无法重新登录。
+  //	★ 211 生产实证（只读核对）：API 面 200；直连容器端口的页面面 503
+  //	  （容器内没有 MAINTAIN_WEB_DIST）；经 nginx 的页面面 200。
+  //	★ 口径与 HomeView 的访客跳转**同源**：页面面必须**显式**可达才跳。
   if (typeof window !== 'undefined') {
-    if (await probeMaintainAvailable()) {
+    const [apiOk, pageOk] = await Promise.all([
+      probeMaintainAvailable(),
+      probeMaintainPageReachable(),
+    ])
+    if (apiOk && pageOk) {
       window.location.replace('/maintain/home')
     } else {
       await router.replace({ path: '/', query: { login: '1' } })

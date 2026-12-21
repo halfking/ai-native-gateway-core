@@ -35,15 +35,32 @@ export interface GuestRedirectInput {
   isLoggedIn: boolean
   /** 是否处于「内嵌登录弹窗」态（route.query.login=1）。 */
   showLoginOverlay: boolean
-  /** 运维台是否可用（probeMaintainAvailable 的结果）。 */
+  /**
+   * 运维台 **API 面**是否可用（probeMaintainAvailable 的结果）。
+   *
+   * ★ 2026-12-21（L451 轮）：★ 这一项**单独**不再足以放行跳转 ★
+   *   —— 跳转的落点是**页面面**，而两个面**可以一个通一个不通**
+   *   （211 实测：API 200 / 直连容器页面 503）★
+   *   ⇒ ★ 必须同时看 maintainPageReachable ★。
+   */
   maintainAvailable: boolean
+  /**
+   * 运维台 **页面面**是否可达（probeMaintainPageReachable 的结果）。
+   *
+   * ★ 2026-12-21（L451 轮）：★ 跳转的**落点**是页面面 ⇒ ★ 页面面不通就不该跳 ★
+   *   ⇒ 否则访客被弹到一个必然 503 的页面 ⇒ 永远看不到登录弹窗。
+   *
+   * ★ 语义：**undefined ＝ 未知**（还没探测）★ ⇒ 当作「不可达」处理
+   *   （fail-closed：宁可留在网关登录页，也不要弹到 503 页）。
+   */
+  maintainPageReachable?: boolean
 }
 
 /**
  * 访客跳转的**动作**：
  *  · `wait`            —— 认证探测尚未 settle ⇒ **本轮不做任何判断**（不许跳）
  *  · `stay`            —— 已登录，或正处于登录弹窗态 ⇒ 原地不动
- *  · `maintain`        —— 确实是访客且运维台可用 ⇒ 整页跳运维台
+ *  · `maintain`        —— 确实是访客且运维台**两个面都可用** ⇒ 整页跳运维台
  *  · `keep-login-page` —— 确实是访客但运维台不可用 ⇒ 留在网关登录页（弹提示）
  */
 export type GuestRedirectAction = 'wait' | 'stay' | 'maintain' | 'keep-login-page'
@@ -57,10 +74,24 @@ export type GuestRedirectAction = 'wait' | 'stay' | 'maintain' | 'keep-login-pag
  *   ② 再看 showLoginOverlay —— 登录弹窗开着时不能把用户踢走；
  *   ③ 再看 isLoggedIn —— 已登录 ⇒ 原地不动；
  *   ④ 最后才看运维台可用性 —— 决定跳运维台还是留在网关登录页。
+ *
+ * ★ 2026-12-21（L451 轮）：★ ④ 的判据从「一个面」改成「**两个面**」★
+ *
+ *	★ 原形态只看 `maintainAvailable`（API 面）⇒ ★ 答「可用」就跳。
+ *	★ 但落点是**页面面** ⇒ ★ 页面面 503 时访客被弹到「运维平台暂时不可用」
+ *	  ⇒ ★ 永远看不到登录弹窗 ⇒ ★ Maestro 01-public-guest 的 / 断言红。
+ *	★ 现在：**两个面都通**才跳 ⇒ 任一面不通 ⇒ 留在网关登录页。
+ *	★ 向后兼容：`maintainPageReachable` 缺省（undefined）时按**不可达**处理
+ *	  —— ★ 这是刻意的 fail-closed：新调用方不传就等于「不跳」★
+ *	  ⇒ ⇒ 老调用方（只传 maintainAvailable）的行为从「跳」变成「不跳」★
+ *	  ⇒ ★ 刻意的行为收紧：宁可少跳，不要弹到 503 页 ★。
  */
 export function decideGuestRedirectAction(input: GuestRedirectInput): GuestRedirectAction {
   if (!input.authHydrated) return 'wait'
   if (input.showLoginOverlay) return 'stay'
   if (input.isLoggedIn) return 'stay'
-  return input.maintainAvailable ? 'maintain' : 'keep-login-page'
+  if (!input.maintainAvailable) return 'keep-login-page'
+  // ★ 页面面必须**显式**可达 ⇒ undefined（未探测）＝ 不可达（fail-closed）。
+  if (input.maintainPageReachable !== true) return 'keep-login-page'
+  return 'maintain'
 }
