@@ -255,6 +255,7 @@ export default {
     empty: '視窗內暫無請求',
     page: '第 {page}/{pages} 頁',
     total: '共 {n} 筆',
+    liveDetail: '即時明細 {n} 筆',
     autoChip: '客戶端請求 auto，最終模型由閘道按任務選出',
     idleLane: '空閒',
     idleLaneHint: '此泳道近期無業務流量，這是空閒心跳，不是失敗請求',

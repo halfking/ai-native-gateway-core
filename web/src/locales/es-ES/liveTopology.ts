@@ -255,6 +255,7 @@ export default {
     empty: 'Sin solicitudes en la ventana',
     page: 'Página {page}/{pages}',
     total: '{n} en total',
+    liveDetail: 'Detalle en vivo {n}',
     autoChip: 'El cliente pidió auto; la pasarela eligió el modelo final según la tarea',
     idleLane: 'Inactivo',
     idleLaneHint: 'Sin tráfico de negocio reciente en este carril: latido de inactividad, no un fallo',

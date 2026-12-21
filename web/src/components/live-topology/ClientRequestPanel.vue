@@ -22,6 +22,10 @@ import { CaretLeft, CaretRight, TopRight, ArrowRight } from '@element-plus/icons
 const props = defineProps<{
   requests: PanelEntry[]
   activeRequestId?: string
+  /** 统计区间口径总数（与统计面板同源）；缺省回退到当前实时明细条数。 */
+  totalText?: string
+  /** 区间口径标签（如 当天 / 5分钟 / 1小时），与总数一起标明时间范围。 */
+  scopeLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -137,8 +141,11 @@ const { fresh: freshIds } = useNewArrivals(() => realRequests.value.map((r) => r
 <template>
   <aside class="cp" aria-label="client requests">
     <header class="cp__head">
-      <span class="cp__title">{{ t('liveTopology.panel.clients') }}</span>
-      <span class="cp__count" data-testid="client-request-count">{{ headerCount }}</span>
+      <span class="cp__heading">
+        <span class="cp__title">{{ t('liveTopology.panel.clients') }}</span>
+        <span v-if="scopeLabel" class="cp__scope" data-testid="client-request-scope">{{ scopeLabel }}</span>
+      </span>
+      <span class="cp__count" data-testid="client-request-count">{{ totalText ?? headerCount }}</span>
     </header>
 
     <!-- 泳道空闲指示条（非交互）：心跳不是请求，不进行列表 —— 语义见
@@ -210,7 +217,7 @@ const { fresh: freshIds } = useNewArrivals(() => realRequests.value.map((r) => r
         data-testid="client-page-prev"
         @click="prevPage"
       ><CaretLeft /></button>
-      <span class="cp__page-info">{{ t('liveTopology.panel.page', { page, pages: pageCount }) }} · {{ t('liveTopology.panel.total', { n: realRequests.length }) }}</span>
+      <span class="cp__page-info">{{ t('liveTopology.panel.page', { page, pages: pageCount }) }} · {{ totalText != null ? t('liveTopology.panel.liveDetail', { n: realRequests.length }) : t('liveTopology.panel.total', { n: realRequests.length }) }}</span>
       <button
         type="button"
         class="cp__page-btn"
@@ -243,9 +250,22 @@ const { fresh: freshIds } = useNewArrivals(() => realRequests.value.map((r) => r
   border-bottom: 1px solid var(--kx-border);
 }
 
+.cp__heading {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
 .cp__title {
   font-size: var(--kx-font-sm, 12px);
   color: var(--kx-text);
+}
+
+.cp__scope {
+  font-size: var(--kx-text-2xs);
+  color: var(--kx-muted);
+  white-space: nowrap;
 }
 
 .cp__count {

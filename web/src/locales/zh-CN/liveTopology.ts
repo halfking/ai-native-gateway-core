@@ -259,6 +259,7 @@ export default {
     empty: '窗口内暂无请求',
     page: '第 {page}/{pages} 页',
     total: '共 {n} 条',
+    liveDetail: '实时明细 {n} 条',
     autoChip: '客户端请求 auto，最终模型由网关按任务选出',
     idleLane: '空闲',
     idleLaneHint: '该泳道近期无业务流量，这是空闲心跳，不是失败请求',

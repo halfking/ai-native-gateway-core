@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowDown, Connection, Guide, Monitor } from '@element-plus/icons-vue'
 import type { ActionEvent } from '../../composables/liveStreamStore'
 import type { PanelEntry } from '../../composables/useLiveTopology'
+import type { DockSummary } from '../../composables/useLiveStats'
 import { admissionReason } from '../../lib/gatewayTrace'
 import { isIdleMarker } from '../../lib/liveStreamIdle'
 import RoutingDecisionTimeline from './RoutingDecisionTimeline.vue'
@@ -12,6 +13,9 @@ type Side = 'left' | 'right'
 type Drawer = Side | 'routing'
 const props = withDefaults(defineProps<{
   clients: PanelEntry[]; providers: PanelEntry[]; decisions?: ActionEvent[]; width: number
+  /** 统计区间口径摘要（5m/1h/day）：提供时替代由 SSE 明细现算的总数/状态。 */
+  clientSummary?: DockSummary
+  providerSummary?: DockSummary
 }>(), { decisions: () => [] })
 const emit = defineEmits<{ collapse: [side: Side] }>()
 const { t } = useI18n()
@@ -65,16 +69,31 @@ function summary(side: Side, entries: PanelEntry[]) {
   const status = client && counts.inProgress ? 'inProgress' : counts.blockedHere ? 'blockedHere'
     : counts.failure ? 'failure' : counts.rateLimited ? 'rateLimited' : client ? 'inProgress' : 'success'
   const detail = [title, t('liveTopology.panel.total', { n: total }), ...metrics.map(m => m.text)].join(' · ')
-  return { side, title, total, detail, icon: client ? Monitor : Connection, status, metrics: metrics.filter(m => m.n), hint: metrics.find(m => m.key === status)!.text }
+  return { side, title, total: String(total), detail, icon: client ? Monitor : Connection, status, metrics: metrics.filter(m => m.n), hint: metrics.find(m => m.key === status)!.text }
 }
+
+/** 统计区间摘要 → 卡片形状。总数、状态与分段都来自 useLiveStats（与统计面板同源）。 */
+function fromSummary(side: Side, value: DockSummary, client: boolean) {
+  return {
+    side,
+    title: value.title || (client ? t('liveTopology.panel.clients') : t('liveTopology.panel.providers')),
+    total: value.totalText,
+    detail: value.detail,
+    icon: client ? Monitor : Connection,
+    status: value.status,
+    metrics: value.metrics,
+    hint: value.hint,
+  }
+}
+
 const cards = computed(() => {
   const title = t('liveTopology.decision.title')
   const total = props.decisions.length
   const detail = [title, t('liveTopology.panel.total', { n: total })].join(' · ')
   return [
-    summary('left', props.clients),
-    { side: 'routing' as const, title, total, detail, icon: Guide },
-    summary('right', props.providers),
+    props.clientSummary ? fromSummary('left', props.clientSummary, true) : summary('left', props.clients),
+    { side: 'routing' as const, title, total: String(total), detail, icon: Guide, status: '', metrics: [], hint: '' },
+    props.providerSummary ? fromSummary('right', props.providerSummary, false) : summary('right', props.providers),
   ]
 })
 </script>
@@ -160,6 +179,8 @@ const cards = computed(() => {
 .inProgress { color: var(--kx-flow-outbound); }
 .failure, .blockedHere { color: var(--kx-flow-danger); }
 .rateLimited { color: var(--kx-flow-warning); }
+.unavailable { color: var(--kx-flow-warning); }
+.loading { color: var(--kx-flow-muted); }
 .drawer {
   position: absolute;
   top: var(--drawer-top);

@@ -113,6 +113,17 @@ describe('ClientRequestPanel', () => {
     expect(wrapper.get('[data-testid="client-request-count"]').text().trim()).toBe('7')
   })
 
+  it('★ 传入统计区间总数时表头显示区间总数与口径标签，页脚改为实时明细', () => {
+    const wrapper = mount(ClientRequestPanel, {
+      props: { requests: [entry(), entry({ requestId: 'r-2' })], totalText: '30', scopeLabel: '当天' },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.get('[data-testid="client-request-count"]').text().trim()).toBe('30')
+    expect(wrapper.get('[data-testid="client-request-scope"]').text()).toBe('当天')
+    expect(wrapper.get('[data-testid="client-request-pager"]').text()).toContain('实时明细 2 条')
+    expect(wrapper.get('[data-testid="client-request-pager"]').text()).not.toContain('共 2 条')
+  })
+
   it('★ renders auto requests as auto → final model (2026-10-28 选路层轮)', () => {
     // 「客户端点名的是 auto，最终模型由网关按任务选出」这一步要在行内表达：
     // auto chip + 箭头 + 最终模型名。普通请求不出现该表达。
@@ -183,6 +194,26 @@ describe('ProviderResponsePanel', () => {
       global: { plugins: [i18n] },
     })
     expect(wrapper.get('.pp__tokens').text()).toBe('900 tok')
+  })
+
+  it('★ 传入统计区间总数时表头显示区间总数与口径标签，页脚改为实时明细', () => {
+    const wrapper = mount(ProviderResponsePanel, {
+      props: { responses: [entry(), entry({ requestId: 'r-2' })], totalText: '30', scopeLabel: '5分钟' },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.get('[data-testid="provider-response-count"]').text().trim()).toBe('30')
+    expect(wrapper.get('[data-testid="provider-response-scope"]').text()).toBe('5分钟')
+    expect(wrapper.get('[data-testid="provider-response-pager"]').text()).toContain('实时明细 2 条')
+    expect(wrapper.get('[data-testid="provider-response-pager"]').text()).not.toContain('共 2 条')
+  })
+
+  it('未传区间总数时不渲染区间计数标签（保留原实时口径）', () => {
+    const wrapper = mount(ProviderResponsePanel, {
+      props: { responses: [entry()] },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('[data-testid="provider-response-count"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="provider-response-scope"]').exists()).toBe(false)
   })
 })
 

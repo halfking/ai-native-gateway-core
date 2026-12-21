@@ -255,6 +255,7 @@ export default {
     empty: 'Aucune requête dans la fenêtre',
     page: 'Page {page}/{pages}',
     total: '{n} au total',
+    liveDetail: 'Détail en direct {n}',
     autoChip: 'Le client a demandé auto ; la passerelle a choisi le modèle final selon la tâche',
     idleLane: 'Inactif',
     idleLaneHint: 'Pas de trafic métier récent sur cette voie; battement d’inactivité, pas un échec',

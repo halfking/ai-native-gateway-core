@@ -189,7 +189,7 @@ function onShowInvalid(v: boolean) {
 .live-topology__filters {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   /* 独占一行（width:100%）、永不换行；极窄兜底横向滚动（丢滚动好过丢控件）。
      owner 2026-10-18：筛选条件一行放下，字号更小且各控件大小一致。 */
   width: 100%;
@@ -200,14 +200,20 @@ function onShowInvalid(v: boolean) {
 }
 
 .live-topology__select {
-  width: 132px;
+  width: var(--live-filter-select-w, 132px);
   /* el-select 内部字号统一为 11px，与旁边的原生 select/按钮一致。 */
   --el-font-size-base: 11px;
   flex: none;
 }
 
+/* 工具栏（/live）可收紧选择器内边距，让 96px 宽仍完整显示「全部客户端」等占位。 */
+.live-topology__select :deep(.el-select__wrapper) {
+  padding-inline: var(--live-filter-select-pad, 12px);
+  gap: var(--live-filter-select-gap, 6px);
+}
+
 .live-topology__filters select {
-  max-width: 120px;
+  max-width: var(--live-filter-native-max, 120px);
   padding: 0 4px;
   height: 24px;
   border: 1px solid var(--kx-border);
@@ -222,9 +228,9 @@ function onShowInvalid(v: boolean) {
 .live-topology__toggle {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   height: 24px;
-  padding: 0 4px;
+  padding: 0 2px;
   border: 1px solid var(--kx-border);
   border-radius: 6px;
   background: var(--kx-surface);

@@ -84,6 +84,7 @@ vi.mock('../composables/useLiveStream', async () => {
 })
 
 vi.mock('../api/topology', () => ({
+  getClientsToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', items: [] }),
   getProvidersToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', totals: {}, items: [] }),
   getTopologyModelsToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', items: [] }),
   getTopologyProviderKinds: vi.fn().mockResolvedValue({ items: [] }),
@@ -93,16 +94,37 @@ vi.mock('../api/topology', () => ({
   }),
 }))
 
-// 头部统计面板在这个判据里只验「是否收到同一个过滤值」，统计口径由
-// StatsPanel.test.ts 单独钉，避免两头都浅。
-vi.mock('../components/live-topology/StatsPanel.vue', () => ({
-  default: {
-    name: 'StatsPanelStub',
-    props: ['activeClient', 'activeProvider', 'activeModel', 'inFlight', 'queueDepth'],
-    emits: ['select-provider', 'select-model'],
-    template: '<div class="rail-stub" :data-provider="activeProvider" :data-model="activeModel"></div>',
-  },
-}))
+// 统计明细卡片在这个判据里只验「是否收到同一个过滤值」，统计口径由
+// StatsPanel.test.ts 与 LiveTopologyView.layout.test.ts 单独钉，避免两头都浅。
+vi.mock('../components/live-topology/LiveStatsGroupCard.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'LiveStatsGroupCardStub',
+      props: {
+        stats: { type: Object, required: true },
+        group: { type: String, required: true },
+      },
+      emits: ['select-client', 'select-provider', 'select-model'],
+      setup(props) {
+        return () => {
+          const stats = props.stats as unknown as {
+            activeClient: { value: string }
+            activeProvider: { value: string }
+            activeModel: { value: string }
+          }
+          return h('div', {
+            class: 'rail-stub',
+            'data-group': props.group,
+            'data-client': stats.activeClient.value,
+            'data-provider': stats.activeProvider.value,
+            'data-model': stats.activeModel.value,
+          })
+        }
+      },
+    }),
+  }
+})
 
 import * as store from '../composables/liveStreamStore'
 

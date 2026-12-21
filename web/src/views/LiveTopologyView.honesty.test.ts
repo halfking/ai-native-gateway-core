@@ -70,20 +70,11 @@ vi.mock('../composables/useLiveStream', async () => {
 })
 
 vi.mock('../api/topology', () => ({
+  getClientsToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', items: [] }),
   getProvidersToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', totals: {}, items: [] }),
   getTopologyModelsToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', items: [] }),
   getTopologyProviderKinds: vi.fn().mockResolvedValue({ items: [] }),
   getTopologyPlugins: vi.fn().mockResolvedValue({ builtin: [], external: [] }),
-}))
-
-// 统计面板的统计口径由 StatsPanel.test.ts 单独钉，这里只验它收到的过滤值。
-vi.mock('../components/live-topology/StatsPanel.vue', () => ({
-  default: {
-    name: 'StatsPanelStub',
-    props: ['activeClient', 'activeProvider', 'activeModel', 'inFlight', 'queueDepth'],
-    emits: ['select-provider', 'select-model'],
-    template: '<div class="rail-stub" :data-provider="activeProvider" :data-model="activeModel"></div>',
-  },
 }))
 
 import * as store from '../composables/liveStreamStore'
@@ -239,7 +230,7 @@ describe('LiveTopologyView 展示诚实性（本轮审计修复）', () => {
 
   it('floats the two summaries over the same plot, with both lists initially collapsed', async () => {
     const { wrapper } = await mountView()
-    const plot = wrapper.get('.live-topology__body > .flow-stage .plot')
+    const plot = wrapper.get('.live-topology__body .flow-stage .plot')
     for (const side of ['left', 'right']) {
       const toggle = plot.get(`[data-testid="flow-dock-${side}"]`)
       expect(toggle.attributes('aria-expanded')).toBe('false')
@@ -247,15 +238,23 @@ describe('LiveTopologyView 展示诚实性（本轮审计修复）', () => {
     }
   })
 
-  it('keeps both lists and zoom details out of the stage layout at all breakpoints', () => {
+  it('keeps both lists, stat docks and zoom details out of the stage layout at all breakpoints', () => {
     const view = readSrc('src/views/LiveTopologyView.vue')
     const dock = readSrc('src/components/live-topology/FlowDock.vue')
-    // The stage owns its minimum height. A second fixed grid track would clip the plot on short screens.
-    expect(view).not.toMatch(/grid-template-(columns|rows):/)
-    expect(view).toMatch(/\.live-topology__body\s*\{[^}]*flex-direction:\s*column/)
+    const statsDock = readSrc('src/components/live-topology/FlowStatsDock.vue')
+    // 2026-12-21 图内两侧轮：主区不再有图外 rail 三栏 —— body/stage 是单列
+    // flex，中央图占满整行；请求/响应卡（FlowDock）、统计分类卡
+    // （FlowStatsDock）和摘要浮层都是 plot 内的绝对定位浮层，不参与图的行高。
+    expect(view).toMatch(/\.live-topology__body\s*\{[^}]*display:\s*flex/)
+    expect(view).toMatch(/\.live-topology__stage\s*\{[^}]*display:\s*flex/)
+    expect(view).not.toMatch(/\.live-topology__rail/)
+    expect(view).not.toMatch(/grid-template-areas:\s*'clients stage outputs'/)
     expect(dock).toMatch(/\.docks\s*\{[^}]*position:\s*absolute/)
     expect(dock).toMatch(/\.drawer\s*\{[^}]*position:\s*absolute/)
     expect(dock).toMatch(/\.drawer\s*\{[^}]*height:\s*min\([^}]*100%/)
+    expect(statsDock).toMatch(/\.stats-docks\s*\{[^}]*position:\s*absolute/)
+    expect(statsDock).toMatch(/\.drawer\s*\{[^}]*position:\s*absolute/)
+    expect(statsDock).toMatch(/height:\s*min\([^}]*100%/)
     expect(readSrc('src/components/live-topology/RequestZoomPanel.vue')).toMatch(/\.zoom\s*\{[^}]*position:\s*absolute/)
   })
 

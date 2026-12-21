@@ -18,6 +18,10 @@ import { CaretLeft, CaretRight, FullScreen, TopRight, ArrowRight } from '@elemen
 const props = defineProps<{
   responses: PanelEntry[]
   activeRequestId?: string
+  /** 统计区间口径总数（与统计面板同源）；缺省回退到当前实时明细条数。 */
+  totalText?: string
+  /** 区间口径标签（如 当天 / 5分钟 / 1小时），与总数一起标明时间范围。 */
+  scopeLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -126,8 +130,12 @@ const { fresh: freshIds } = useNewArrivals(() => realResponses.value.map((r) => 
 <template>
   <aside class="pp" aria-label="provider responses">
     <header class="pp__head">
-      <span class="pp__title">{{ t('liveTopology.panel.providers') }}</span>
+      <span class="pp__heading">
+        <span class="pp__title">{{ t('liveTopology.panel.providers') }}</span>
+        <span v-if="scopeLabel" class="pp__scope" data-testid="provider-response-scope">{{ scopeLabel }}</span>
+      </span>
       <span class="pp__hint">{{ t('liveTopology.panel.zoomHint') }}</span>
+      <span v-if="totalText != null" class="pp__count" data-testid="provider-response-count">{{ totalText }}</span>
     </header>
     <!-- 泳道空闲指示条（非交互）：语义见 script 侧 realResponses 注释。 -->
     <div
@@ -201,7 +209,7 @@ const { fresh: freshIds } = useNewArrivals(() => realResponses.value.map((r) => 
         data-testid="provider-page-prev"
         @click="prevPage"
       ><CaretLeft /></button>
-      <span class="pp__page-info">{{ t('liveTopology.panel.page', { page, pages: pageCount }) }} · {{ t('liveTopology.panel.total', { n: realResponses.length }) }}</span>
+      <span class="pp__page-info">{{ t('liveTopology.panel.page', { page, pages: pageCount }) }} · {{ totalText != null ? t('liveTopology.panel.liveDetail', { n: realResponses.length }) : t('liveTopology.panel.total', { n: realResponses.length }) }}</span>
       <button
         type="button"
         class="pp__page-btn"
@@ -235,14 +243,41 @@ const { fresh: freshIds } = useNewArrivals(() => realResponses.value.map((r) => 
   border-bottom: 1px solid var(--kx-border);
 }
 
+.pp__heading {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  flex: none;
+}
+
 .pp__title {
   font-size: var(--kx-font-sm, 12px);
   color: var(--kx-text);
 }
 
-.pp__hint {
-  font-size: 11px;
+.pp__scope {
+  font-size: var(--kx-text-2xs);
   color: var(--kx-muted);
+  white-space: nowrap;
+}
+
+.pp__hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+  font-size: var(--kx-text-2xs);
+  color: var(--kx-muted);
+}
+
+.pp__count {
+  flex: none;
+  font-size: var(--kx-text-2xs);
+  color: var(--kx-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 泳道空闲指示条：非交互灰态（虚线描边 = 「不是请求行」的家族语义）。 */

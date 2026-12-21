@@ -255,6 +255,7 @@ export default {
     empty: 'ウィンドウ内にリクエストはありません',
     page: '{page}/{pages} ページ',
     total: '全 {n} 件',
+    liveDetail: 'リアルタイム明細 {n} 件',
     autoChip: 'クライアントは auto を指定：最終モデルはゲートウェイがタスクに応じて選択',
     idleLane: 'アイドル',
     idleLaneHint: 'このレーンに最近の業務トラフィックはありません。失敗ではなくアイドル心拍です',

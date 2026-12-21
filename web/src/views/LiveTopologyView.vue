@@ -4,20 +4,28 @@
 // 与旧首页并存：`/` 与 `/dashboard` 一行未改，本页是新增的 `/live`。
 // 分工：泳道页（/dashboard?tab=stream）看**逐条精确**，本页看**当下态势**。
 //
-// 版面（维护者 2026-10-17 拍板；2026-10-28 头部统计轮更新）：
-//   顶部  客户端 / 供应商 / 模型 / 节点 四维**多选**过滤（同维 OR、跨维 AND）
-//   头部  区间统计面板（客户端+供应商+模型三组 + 请求数/token/成功率总量行，
-//         5分钟/1小时/当天，可折叠；2026-10-29 owner 口径：全页只有这一份统计，
-//         SSE 三块汇总退役；在途/排队等流程状态并入总量行）
-//   主区  全宽实时拓扑：客户端 → 网关核心 → 模型 → 供应端节点
-//   浮层  左上为客户端请求，右上为供应商响应。展开列表后点行查看摘要。
+// 版面（维护者 2026-10-17 拍板；2026-10-28 头部统计轮；2026-12-21 统计分栏轮；
+//      2026-12-21 图内两侧轮）：
+//   标题行  实时拓扑 + 连接态 + 统计口径行（UTC 日桶 / 水位 / 直查窗口）
+//   下一行  客户端 / 供应商 / 模型 / 节点 四维多选过滤（同维 OR、跨维 AND）
+//           + 统计条件（5分钟/1小时/当天 + 明细折叠）+ 总计（靠右，常驻可见）
+//   主区    中央网关工厂图占满整行（客户端 → 网关核心 → 模型 → 供应端节点）
+//   图内浮层 左上为客户端请求、右上为供应商响应（FlowDock）；左列「统计·客户端」、
+//           右列「统计·模型 / 统计·供应商」（FlowStatsDock）与请求卡同族。
+//           所有浮层绝对定位在 plot 内，不参与图的行高；<1024px 统计浮层默认收起。
+//   数据口径 请求/响应卡与三张统计卡的总数、状态都取统计区间（5m/1h/day），
+//           不再从 SSE 实时缓冲现算；「客户端请求 / 供应商响应」抽屉里的逐条明细
+//           仍是实时列表（页脚标「实时明细 N 条」），与区间总数区分开。
+//
+// 统计口径与取数统一由 useLiveStats 提供（与 /live2 的 StatsPanel 同一份实现），
+// 明细三组与图、顶部过滤、左右请求面板收敛到同一过滤子集。
 //
 // 点选联动（owner 2026-10-29）：3D 详情中选择筛选或在 2D 直接点节点 ⇒ 左右
 // 两栏自动收敛到该节点（写入同一份 filters，与 URL 双向同步）；再点同一个
 // 节点 = 取消该维过滤；点画布空白区 = 三个维度全部失效，恢复完整数据。
 // 网关大方块的模块点选仍是纯视觉聚焦，不参与过滤。
 //
-// **关键约束**：图、头部统计面板、左右两栏必须收敛到同一个
+// **关键约束**：图、统计明细、左右两栏必须收敛到同一个
 // 过滤子集，否则用户会看到「图里没有、右栏却有」的矛盾画面。
 
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, type ComponentPublicInstance, type ComputedRef } from 'vue'
@@ -32,10 +40,13 @@ import { externalEdges } from '../lib/flowFlight'
 import { openRequestDetailPage } from '../utils/openRequestDetailPage'
 import { isIdleMarker } from '../lib/liveStreamIdle'
 import FlowDock from '../components/live-topology/FlowDock.vue'
+import FlowStatsDock from '../components/live-topology/FlowStatsDock.vue'
 import FlowStage from '../components/live-topology/FlowStage.vue'
 import ClientRequestPanel from '../components/live-topology/ClientRequestPanel.vue'
 import ProviderResponsePanel from '../components/live-topology/ProviderResponsePanel.vue'
-import StatsPanel from '../components/live-topology/StatsPanel.vue'
+import LiveStatsControls from '../components/live-topology/LiveStatsControls.vue'
+import LiveStatsTotals from '../components/live-topology/LiveStatsTotals.vue'
+import { useLiveStats } from '../composables/useLiveStats'
 import LiveTopologyFilterBar from '../components/live-topology/LiveTopologyFilterBar.vue'
 import RequestZoomPanel from '../components/live-topology/RequestZoomPanel.vue'
 import type { GatewayModuleKey, TopoNode } from '../types/liveTopology'
@@ -52,6 +63,28 @@ const { connection, initialDataReceived } = import.meta.env.DEV && props.preview
   ? { connection: connectionRef, initialDataReceived: initialDataReceivedRef }
   : useLiveStream()
 const topo = useLiveTopology()
+
+/** 统计跟随客户端/供应商/模型过滤（多选时取第一项，其余靠过滤后收敛）。
+ *  2026-12-21 /live 版面轮：统计改成「条件并入标题下一行、总计放该行右侧、
+ *  明细三组分列中央网关工厂图两侧」的版面，数据与口径由 useLiveStats 统一
+ *  提供（与 /live2 的 StatsPanel 同一份实现）。窄屏（<1024）明细默认收起，
+ *  避免堆叠的明细把中央图挤出首屏；桌面默认展开。 */
+const activeClient = computed(() => topo.filters.value.clients[0] ?? '')
+const activeProvider = computed(() => topo.filters.value.providers[0] ?? '')
+const activeModel = computed(() => topo.filters.value.models[0] ?? '')
+const stats = useLiveStats({
+  activeClient,
+  activeProvider,
+  activeModel,
+  dataRevision: liveDataRevision,
+  defaultCollapsed: () => typeof window !== 'undefined' && window.innerWidth < 1024,
+})
+const statsCollapsed = stats.collapsed
+const statsNote = stats.noteText
+const statsIntervalLabel = stats.intervalLabel
+const statsClientDock = stats.clientDockSummary
+const statsProviderDock = stats.providerDockSummary
+const statsDockSummaries = stats.statsDockSummaries
 
 // 2026-11-25（owner 指令）：阶段树菜单暂时隐藏 ⇒ /live 顶栏的页内入口与菜单
 // 同口径一并撤下（直达 /live2 路由保留）。复用 navHidden 路径清单作为唯一判据：
@@ -322,11 +355,6 @@ const decisions = computed(() => {
 /** 摘要浮层里的路由决策时间线（与左侧 timeline 同一份数据源）。 */
 const zoomDecisions = computed(() => (zoomEntry.value ? topo.decisionsFor(zoomEntry.value.requestId) : []))
 
-/** 头部统计面板跟随客户端/供应商/模型过滤（多选时取第一项，其余靠过滤后收敛）。 */
-const activeClient = computed(() => topo.filters.value.clients[0] ?? '')
-const activeProvider = computed(() => topo.filters.value.providers[0] ?? '')
-const activeModel = computed(() => topo.filters.value.models[0] ?? '')
-
 function onSelectClient(key: string) {
   const list = topo.filters.value.clients
   const next = list.includes(key) ? list.filter((c) => c !== key) : [...list, key]
@@ -347,7 +375,7 @@ function onSelectModel(model: string) {
 </script>
 
 <template>
-  <div class="live-topology">
+  <div class="live-topology" :class="{ 'is-stats-collapsed': statsCollapsed }">
     <header class="live-topology__bar">
       <h2 class="live-topology__title">{{ t('liveTopology.title') }}</h2>
       <span class="live-topology__conn" :class="connectionTone">
@@ -370,6 +398,15 @@ function onSelectModel(model: string) {
         {{ t('liveStageTree.title') }}
       </router-link>
 
+      <!-- 口径行（统计口径说明：UTC 日桶 / 水位 / 直查窗口）：放在标题行右侧，
+           不占下一行工具栏的宽度，也不隐藏口径。 -->
+      <span v-if="statsNote" class="live-topology__note" data-testid="stats-note">{{ statsNote }}</span>
+    </header>
+
+    <!-- 标题下一行（2026-12-21 /live 版面轮）：
+         过滤条件 + 统计条件（区间 / 明细折叠）合并同一行，总计信息放该行右侧。
+         owner 口径：统计相关的条件收进这一行，不再让统计面板独占一行。 -->
+    <div class="live-topology__toolbar">
       <!-- 过滤栏（2026-11-16 抽出为共享组件：/live 与 /live2 阶段树共用同一份实现，
            避免两页过滤口径漂移；data-testid 沿用原值，既有钉测不受影响）。 -->
       <LiveTopologyFilterBar
@@ -379,23 +416,14 @@ function onSelectModel(model: string) {
         @patch="onFilterPatch"
         @clear="clearFilters"
       />
-    </header>
-
-    <!-- 头部区间统计面板（2026-10-28 owner 口径：所有统计放页面上部）：
-         区间 5分钟/1小时/当天 + 总量行常驻 + 供应商/模型明细可折叠，
-         点行联动图过滤（与图、两栏同一过滤子集）。 -->
-    <StatsPanel
-      class="live-topology__statspanel"
-      :active-client="activeClient"
-      :active-provider="activeProvider"
-      :active-model="activeModel"
-      :in-flight="topo.coreMetric.value?.inFlight ?? null"
-      :queue-depth="queueDepth"
-      :data-revision="liveDataRevision"
-      @select-client="onSelectClient"
-      @select-provider="onSelectProvider"
-      @select-model="onSelectModel"
-    />
+      <LiveStatsControls :stats="stats" />
+      <LiveStatsTotals
+        class="live-topology__totals"
+        :stats="stats"
+        :in-flight="topo.coreMetric.value?.inFlight ?? null"
+        :queue-depth="queueDepth"
+      />
+    </div>
 
     <p v-if="connection !== 'open'" class="live-topology__banner">
       {{ t('liveTopology.banner.connecting') }}
@@ -424,6 +452,7 @@ function onSelectModel(model: string) {
     </p>
 
     <div class="live-topology__body">
+      <div class="live-topology__stage">
       <FlowStage
         :show-probe="topo.filters.value.showProbe"
         @toggle-probe="onFilterPatch({ showProbe: !topo.filters.value.showProbe })"
@@ -449,11 +478,22 @@ function onSelectModel(model: string) {
         @select-module="onSelectModule"
       >
         <template #docks="{ width }">
-          <FlowDock :width="width" :decisions="decisions" :clients="topo.clientRequests.value" :providers="topo.providerResponses.value" @collapse="onCollapse">
+          <!-- 请求 / 响应浮层：总数与状态取统计区间（5m/1h/day），与统计卡同源。 -->
+          <FlowDock
+            :width="width"
+            :decisions="decisions"
+            :clients="topo.clientRequests.value"
+            :providers="topo.providerResponses.value"
+            :client-summary="statsClientDock"
+            :provider-summary="statsProviderDock"
+            @collapse="onCollapse"
+          >
             <template #left>
               <ClientRequestPanel
                 :requests="topo.clientRequests.value"
                 :active-request-id="selectedRequestId ?? undefined"
+                :total-text="statsClientDock.totalText"
+                :scope-label="statsIntervalLabel"
                 @zoom="(entry) => onZoomRequest(entry, 'left')"
                 @open-page="onOpenPage"
               />
@@ -471,6 +511,8 @@ function onSelectModel(model: string) {
               <ProviderResponsePanel
                 :responses="topo.providerResponses.value"
                 :active-request-id="selectedRequestId ?? undefined"
+                :total-text="statsProviderDock.totalText"
+                :scope-label="statsIntervalLabel"
                 @zoom="(entry) => onZoomRequest(entry, 'right')"
                 @open-page="onOpenPage"
               />
@@ -485,8 +527,19 @@ function onSelectModel(model: string) {
               />
             </template>
           </FlowDock>
+          <!-- 统计分类浮层（图内两侧）：左客户端、右模型 + 供应商；点卡展开明细。 -->
+          <FlowStatsDock
+            v-if="!statsCollapsed"
+            :width="width"
+            :stats="stats"
+            :summaries="statsDockSummaries"
+            @select-client="onSelectClient"
+            @select-provider="onSelectProvider"
+            @select-model="onSelectModel"
+          />
         </template>
       </FlowStage>
+      </div>
     </div>
   </div>
 </template>
@@ -508,10 +561,47 @@ function onSelectModel(model: string) {
   display: flex;
   align-items: center;
   gap: 8px;
-  /* 标题/连接态一行，过滤栏独占第二行且自身永不换行 —— owner 要求
-     「筛选条件放在一行内」。浏览器实测 1600 宽下过滤控件需 ~1110px，
-     挤在标题同一行只剩 ~1010px，右端必被裁。 */
+  min-width: 0;
   flex-wrap: wrap;
+}
+
+/* 统计口径行（UTC 日桶 / 水位 / 直查窗口）：靠标题行右侧，不隐藏口径。 */
+.live-topology__note {
+  margin-left: auto;
+  min-width: 0;
+  font-size: var(--kx-text-2xs);
+  color: var(--kx-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 标题下一行：过滤条件 + 统计条件（区间 / 明细折叠）合并同一行，
+   总计信息靠右。放不下时整组自然换行（工具栏从不藏控件）。 */
+.live-topology__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  /* 工具栏是单行密度：过滤控件比 /live2 的默认宽收窄，让「过滤 + 统计条件 +
+     总计」在 1440 宽桌面能同处一行（过滤栏自身支持横向滚动兜底）。 */
+  --live-filter-select-w: 96px;
+  --live-filter-select-pad: 4px;
+  --live-filter-select-gap: 2px;
+  --live-filter-native-max: 82px;
+}
+
+/* 过滤栏在工具栏里参与伸缩：空间不足时自身横向滚动，不把统计控件/总计挤出。 */
+.live-topology__toolbar > :deep(.live-topology__filters) {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.live-topology__totals {
+  margin-left: auto;
+  flex: 0 1 auto;
 }
 
 .live-topology__title {
@@ -602,11 +692,6 @@ function onSelectModel(model: string) {
   border-color: var(--kx-primary);
 }
 
-/* 头部区间统计面板：不参与伸缩（高度=内容），把剩余高度全部留给 body。 */
-.live-topology__statspanel {
-  flex: none;
-}
-
 .live-topology__banner {
   margin: 0;
   padding: 4px 8px;
@@ -630,30 +715,46 @@ function onSelectModel(model: string) {
   flex-direction: column;
 }
 
-/* Expanded statistics and the 2D fallback can grow beyond the first screen. */
+/* 主体：中央网关工厂图占满整行；统计分类卡片与请求/响应卡都是 plot 内的
+   绝对定位浮层（不参与图的行高计算，图不会被统计明细撑高或压扁）。 */
 .live-topology__body {
   display: flex;
-  flex-direction: column;
   flex: 1 0 auto;
-  gap: 8px;
   min-width: 0;
+  min-height: 0;
 }
 
+.live-topology__stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (min-width: 1024px) {
+  /* 展开态下中央图的下限随视口高度收敛（默认 clamp(600px,70dvh,…) 在
+     1440×900 会把图底顶出首屏）。图仍保底可读，大屏照常伸展。 */
+  .live-topology:not(.is-stats-collapsed) {
+    --plot-min: clamp(420px, calc(100dvh - 380px), 1140px);
+    --scene-min: clamp(480px, calc(100dvh - 280px), 600px);
+  }
+}
 
 /* Let flexbox subtract the actual navigation, filters, stats and live banners.
    A percentage of the viewport alone also counts the space used by the top bar. */
 @media (min-width: 1024px) {
   :global(.guest-layout:has(.live-topology)) { height: 100dvh; }
-  :global(.main-body:has(> .live-topology .stats.is-collapsed)) { padding-block: 8px; }
-  .live-topology:has(.stats.is-collapsed) {
+  :global(.main-body:has(> .live-topology.is-stats-collapsed)) { padding-block: 8px; }
+  .live-topology.is-stats-collapsed {
     height: 100%;
     box-sizing: border-box;
     padding-block: 4px;
-    gap: 5px;
+    gap: 4px;
     --scene-min: 296px;
     --plot-min: 260px;
   }
-  .live-topology:has(.stats.is-collapsed) .live-topology__body {
+  .live-topology.is-stats-collapsed .live-topology__body {
     flex: 1 0 0;
     min-height: min-content;
   }

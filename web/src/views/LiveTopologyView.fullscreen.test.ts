@@ -48,18 +48,11 @@ vi.mock('../composables/useLiveStream', async () => {
 })
 
 vi.mock('../api/topology', () => ({
+  getClientsToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', items: [] }),
   getProvidersToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', totals: {}, items: [] }),
   getTopologyModelsToday: vi.fn().mockResolvedValue({ day_utc: '2026-10-17', items: [] }),
   getTopologyProviderKinds: vi.fn().mockResolvedValue({ items: [] }),
   getTopologyPlugins: vi.fn().mockResolvedValue({ builtin: [], external: [] }),
-}))
-
-vi.mock('../components/live-topology/StatsPanel.vue', () => ({
-  default: {
-  name: 'StatsPanelStub',
-  props: ['activeClient', 'activeProvider', 'activeModel', 'inFlight', 'queueDepth'],
-  template: '<div class="rail-stub"></div>',
-},
 }))
 
 const i18n = createI18n({

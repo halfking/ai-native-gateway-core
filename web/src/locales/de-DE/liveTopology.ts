@@ -255,6 +255,7 @@ export default {
     empty: 'Keine Anfragen im Zeitfenster',
     page: 'Seite {page}/{pages}',
     total: '{n} gesamt',
+    liveDetail: 'Live-Detail {n}',
     autoChip: 'Client forderte auto; das Gateway wählte das endgültige Modell nach Aufgabe',
     idleLane: 'Leerlauf',
     idleLaneHint: 'Keine kürzlichen Geschäftsanfragen auf dieser Spur; Leerlauf-Heartbeat, kein Fehler',

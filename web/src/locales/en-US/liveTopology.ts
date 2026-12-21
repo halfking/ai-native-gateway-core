@@ -255,6 +255,7 @@ export default {
     empty: 'No requests in the window',
     page: 'Page {page}/{pages}',
     total: '{n} total',
+    liveDetail: 'Live detail {n}',
     autoChip: 'Client asked for auto; the gateway picked the final model by task',
     idleLane: 'Idle',
     idleLaneHint: 'No recent business traffic on this lane; idle heartbeat, not a failed request',

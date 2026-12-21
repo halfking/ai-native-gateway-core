@@ -182,12 +182,195 @@ function buildActions(): Map<string, ActionEvent[]> {
 
 let restore: (() => void) | null = null
 
-/** DEV 夹具页没有后端可查 provider kinds（kind='local' 判定直连分桶）。
- *  只拦这一个端点、回夹具 JSON；卸载时还原 —— 不在生产代码加 dev 分支。
+/** DEV 夹具页没有后端可查 provider kinds（kind='local' 判定直连分桶）与统计
+ *  端点（/live 的统计条件与两侧明细卡片）。只拦这几个端点、回夹具 JSON；
+ *  卸载时还原 —— 不在生产代码加 dev 分支。
  *  ★ 在 **setup 顶层**装（不是 onMounted）：LiveTopologyView 是子组件，
- *    它的 onMounted（loadLocalProviders 发 fetch）先于本页 onMounted 执行，
- *    装晚了拦截就是死的（请求已飞）。 */
+ *    它的 onMounted（loadLocalProviders / useLiveStats 发 fetch）先于本页
+ *    onMounted 执行，装晚了拦截就是死的（请求已飞）。 */
 const unpatchKinds = patchProviderKindsFetch()
+
+type PreviewRow = {
+  code: string
+  name: string
+  providerId: number
+  requests: number
+  success: number
+  failure: number
+  rate_limited: number
+  prompt_tokens: number
+  completion_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+}
+
+const PREVIEW_PROVIDERS: PreviewRow[] = [
+  { code: 'deepseek', name: 'DeepSeek', providerId: 12, requests: 642, success: 620, failure: 18, rate_limited: 4, prompt_tokens: 420_000, completion_tokens: 128_000, cache_read_tokens: 82_000, cache_write_tokens: 6_000 },
+  { code: 'moonshot', name: 'Moonshot', providerId: 13, requests: 468, success: 452, failure: 12, rate_limited: 4, prompt_tokens: 310_000, completion_tokens: 96_000, cache_read_tokens: 58_000, cache_write_tokens: 4_000 },
+  { code: 'qianwen', name: 'Qianwen', providerId: 14, requests: 364, success: 348, failure: 12, rate_limited: 4, prompt_tokens: 240_000, completion_tokens: 74_000, cache_read_tokens: 44_000, cache_write_tokens: 2_000 },
+  { code: 'zhipu', name: 'Zhipu', providerId: 15, requests: 188, success: 172, failure: 12, rate_limited: 4, prompt_tokens: 130_000, completion_tokens: 38_000, cache_read_tokens: 20_000, cache_write_tokens: 1_000 },
+  { code: 'local-ollama', name: 'Local Ollama', providerId: 21, requests: 142, success: 140, failure: 2, rate_limited: 0, prompt_tokens: 70_000, completion_tokens: 22_000, cache_read_tokens: 12_000, cache_write_tokens: 1_000 },
+]
+
+const PREVIEW_MODELS: PreviewRow[] = [
+  { code: 'deepseek-chat', name: 'deepseek-chat', providerId: 0, requests: 546, success: 530, failure: 12, rate_limited: 4, prompt_tokens: 360_000, completion_tokens: 110_000, cache_read_tokens: 72_000, cache_write_tokens: 5_000 },
+  { code: 'moonshot-v1-128k', name: 'moonshot-v1-128k', providerId: 0, requests: 392, success: 380, failure: 8, rate_limited: 4, prompt_tokens: 270_000, completion_tokens: 84_000, cache_read_tokens: 50_000, cache_write_tokens: 3_000 },
+  { code: 'qwen-max', name: 'qwen-max', providerId: 0, requests: 318, success: 304, failure: 10, rate_limited: 4, prompt_tokens: 210_000, completion_tokens: 66_000, cache_read_tokens: 38_000, cache_write_tokens: 2_000 },
+  { code: 'glm-4.5', name: 'glm-4.5', providerId: 0, requests: 264, success: 246, failure: 14, rate_limited: 4, prompt_tokens: 180_000, completion_tokens: 54_000, cache_read_tokens: 32_000, cache_write_tokens: 2_000 },
+  { code: 'qwen3:30b-a3b', name: 'qwen3:30b-a3b', providerId: 0, requests: 146, success: 144, failure: 2, rate_limited: 0, prompt_tokens: 72_000, completion_tokens: 22_000, cache_read_tokens: 12_000, cache_write_tokens: 1_000 },
+  { code: 'qwen3.8:27b-mlx', name: 'qwen3.8:27b-mlx', providerId: 0, requests: 138, success: 136, failure: 2, rate_limited: 0, prompt_tokens: 68_000, completion_tokens: 22_000, cache_read_tokens: 12_000, cache_write_tokens: 1_000 },
+]
+
+const PREVIEW_CLIENTS: PreviewRow[] = [
+  { code: 'claude-code', name: 'claude-code', providerId: 0, requests: 802, success: 776, failure: 20, rate_limited: 6, prompt_tokens: 470_000, completion_tokens: 140_000, cache_read_tokens: 96_000, cache_write_tokens: 7_000 },
+  { code: 'codex', name: 'codex', providerId: 0, requests: 512, success: 494, failure: 14, rate_limited: 4, prompt_tokens: 340_000, completion_tokens: 104_000, cache_read_tokens: 68_000, cache_write_tokens: 4_000 },
+  { code: 'zcode', name: 'zcode', providerId: 0, requests: 286, success: 276, failure: 6, rate_limited: 4, prompt_tokens: 190_000, completion_tokens: 58_000, cache_read_tokens: 38_000, cache_write_tokens: 2_000 },
+  { code: 'curl', name: 'curl', providerId: 0, requests: 204, success: 196, failure: 6, rate_limited: 2, prompt_tokens: 120_000, completion_tokens: 34_000, cache_read_tokens: 10_000, cache_write_tokens: 1_000 },
+]
+
+function scaleRow(row: PreviewRow, factor: number): PreviewRow {
+  const n = (v: number) => (factor === 1 ? v : Math.max(row.requests > 0 ? 0 : 0, Math.round(v * factor)))
+  return {
+    ...row,
+    requests: n(row.requests),
+    success: n(row.success),
+    failure: n(row.failure),
+    rate_limited: n(row.rate_limited),
+    prompt_tokens: n(row.prompt_tokens),
+    completion_tokens: n(row.completion_tokens),
+    cache_read_tokens: n(row.cache_read_tokens),
+    cache_write_tokens: n(row.cache_write_tokens),
+  }
+}
+
+function previewStatsBody(path: string, search: URLSearchParams): unknown | null {
+  const win = search.get('window')
+  const factor = win === '5m' ? 0.03 : win === '1h' ? 0.18 : 1
+  const scaled = (rows: PreviewRow[]) => rows.map((row) => scaleRow(row, factor))
+  const envelope = win ? { window: win } : { day_utc: '2026-12-21', source_high_watermark: '2026-12-21T05:00:00Z' }
+
+  if (path.endsWith('/api/admin/topology/providers-today')) {
+    const rows = scaled(PREVIEW_PROVIDERS)
+    const total = rows.reduce((acc, r) => ({
+      requests: acc.requests + r.requests,
+      success: acc.success + r.success,
+      failure: acc.failure + r.failure,
+      rate_limited: acc.rate_limited + r.rate_limited,
+      prompt_tokens: acc.prompt_tokens + r.prompt_tokens,
+      completion_tokens: acc.completion_tokens + r.completion_tokens,
+      cache_read_tokens: acc.cache_read_tokens + r.cache_read_tokens,
+      cache_write_tokens: acc.cache_write_tokens + r.cache_write_tokens,
+      total_tokens: acc.total_tokens + r.prompt_tokens + r.completion_tokens,
+      credits_charged: acc.credits_charged + r.requests,
+      cost_usd: acc.cost_usd + r.requests * 0.007,
+    }), { requests: 0, success: 0, failure: 0, rate_limited: 0, prompt_tokens: 0, completion_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, total_tokens: 0, credits_charged: 0, cost_usd: 0 })
+    const items = rows.map((r) => ({
+      provider_id: r.providerId,
+      catalog_code: r.code,
+      display_name: r.name,
+      enabled: true,
+      known: true,
+      requests: r.requests,
+      success: r.success,
+      failure: r.failure,
+      rate_limited: r.rate_limited,
+      prompt_tokens: r.prompt_tokens,
+      completion_tokens: r.completion_tokens,
+      cache_read_tokens: r.cache_read_tokens,
+      cache_write_tokens: r.cache_write_tokens,
+      total_tokens: r.prompt_tokens + r.completion_tokens,
+      credits_charged: r.requests,
+      cost_usd: Math.round(r.requests * 0.007 * 1000) / 1000,
+      share: total.requests ? r.requests / total.requests : 0,
+    }))
+    return { ...envelope, totals: total, items }
+  }
+
+  if (path.endsWith('/api/admin/topology/clients-today')) {
+    const rows = scaled(PREVIEW_CLIENTS)
+    const totalRequests = rows.reduce((sum, r) => sum + r.requests, 0)
+    return {
+      ...envelope,
+      total_requests: totalRequests,
+      items: rows.map((r) => ({
+        client_key: r.code,
+        requests: r.requests,
+        success: r.success,
+        failure: r.failure,
+        rate_limited: r.rate_limited,
+        prompt_tokens: r.prompt_tokens,
+        completion_tokens: r.completion_tokens,
+        cache_read_tokens: r.cache_read_tokens,
+        cache_write_tokens: r.cache_write_tokens,
+        total_tokens: r.prompt_tokens + r.completion_tokens,
+        credits_charged: r.requests,
+        cost_usd: Math.round(r.requests * 0.007 * 1000) / 1000,
+        share: totalRequests ? r.requests / totalRequests : 0,
+      })),
+    }
+  }
+
+  if (path.endsWith('/api/admin/topology/models-today')) {
+    const rows = scaled(PREVIEW_MODELS)
+    const totalRequests = rows.reduce((sum, r) => sum + r.requests, 0)
+    const byProvider = search.get('by') === 'provider'
+    const modelProviders: Record<string, PreviewRow[]> = {
+      'deepseek-chat': PREVIEW_PROVIDERS.filter((p) => p.code === 'deepseek' || p.code === 'local-ollama'),
+      'moonshot-v1-128k': PREVIEW_PROVIDERS.filter((p) => p.code === 'moonshot'),
+      'qwen-max': PREVIEW_PROVIDERS.filter((p) => p.code === 'qianwen' || p.code === 'zhipu'),
+      'glm-4.5': PREVIEW_PROVIDERS.filter((p) => p.code === 'zhipu' || p.code === 'qianwen'),
+      'qwen3:30b-a3b': PREVIEW_PROVIDERS.filter((p) => p.code === 'local-ollama'),
+      'qwen3.8:27b-mlx': PREVIEW_PROVIDERS.filter((p) => p.code === 'local-ollama'),
+    }
+    return {
+      ...envelope,
+      total_requests: totalRequests,
+      items: rows.map((r, index) => {
+        const subs = byProvider ? (modelProviders[r.code] ?? []) : []
+        const subTotal = subs.reduce((sum, s) => sum + s.requests, 0) || 1
+        return {
+          canonical_id: index + 1,
+          canonical_name: r.code,
+          raw_model_name: r.code,
+          requests: r.requests,
+          success: r.success,
+          failure: r.failure,
+          rate_limited: r.rate_limited,
+          prompt_tokens: r.prompt_tokens,
+          completion_tokens: r.completion_tokens,
+          cache_read_tokens: r.cache_read_tokens,
+          cache_write_tokens: r.cache_write_tokens,
+          total_tokens: r.prompt_tokens + r.completion_tokens,
+          credits_charged: r.requests,
+          cost_usd: Math.round(r.requests * 0.007 * 1000) / 1000,
+          share: totalRequests ? r.requests / totalRequests : 0,
+          ...(byProvider ? {
+            providers: subs.map((s) => ({
+              provider_id: s.providerId,
+              catalog_code: s.code,
+              display_name: s.name,
+              known: true,
+              requests: s.requests,
+              success: s.success,
+              failure: s.failure,
+              rate_limited: s.rate_limited,
+              prompt_tokens: s.prompt_tokens,
+              completion_tokens: s.completion_tokens,
+              cache_read_tokens: s.cache_read_tokens,
+              cache_write_tokens: s.cache_write_tokens,
+              total_tokens: s.prompt_tokens + s.completion_tokens,
+              credits_charged: s.requests,
+              cost_usd: Math.round(s.requests * 0.007 * 1000) / 1000,
+              share: s.requests / subTotal,
+            })),
+          } : {}),
+        }
+      }),
+    }
+  }
+
+  return null
+}
 
 function patchProviderKindsFetch(): () => void {
   const raw = window.fetch.bind(window)
@@ -200,6 +383,15 @@ function patchProviderKindsFetch(): () => void {
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
       )
+    }
+    if (url.includes('/api/admin/topology/')) {
+      const parsed = new URL(url, window.location.origin)
+      const body = previewStatsBody(parsed.pathname, parsed.searchParams)
+      if (body) {
+        return Promise.resolve(
+          new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
+        )
+      }
     }
     return raw(input, init)
   }) as typeof window.fetch
