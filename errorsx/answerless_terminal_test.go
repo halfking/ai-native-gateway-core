@@ -2,10 +2,13 @@ package errorsx
 
 import "testing"
 
-// answerless_terminal_test.go — 2026-12-20（211 日志取证轮）：流式「有终态
-// 无答案」在策略层必须直接终态（不重试、不换兄弟），并且只收窄
-// KindEmptyResponse 这一个 kind；其余 kind 与非终态空流的既有梯子不变。
-func TestDecideNextActionAnswerlessTerminalFailsTerminal(t *testing.T) {
+// answerless_terminal_test.go — 2026-12-22（answerless 无感切换轮）。
+//
+// 2026-12-20 旧契约「有终态无答案（answerless）首次出现即终态」被推翻：
+// answerless 是可恢复证据，走 KindEmptyResponse 的同一条重试梯子（同节点
+// 重试 → 兄弟候选切换 → 全部耗尽才落 answerless_output 专属终态），并在
+// reason 上保留专属标识（answerless_output_retry / _switch / answerless_output）。
+func TestDecideNextActionAnswerlessTerminalFollowsRetryLadder(t *testing.T) {
 	base := func(mutate func(*DecisionContext)) DecisionContext {
 		ctx := DecisionContext{
 			RequestID:          "req-1",
@@ -25,33 +28,79 @@ func TestDecideNextActionAnswerlessTerminalFailsTerminal(t *testing.T) {
 		return ctx
 	}
 
+	// Budget left: same-node retry with the answerless reason, preserving the
+	// retryable contract (client connection kept, uncommitted-output required).
 	d := DecideNextAction(base(func(c *DecisionContext) { c.AnswerlessTerminal = true }))
-	if d.Action != ActionFailTerminal {
-		t.Fatalf("action = %v, want %v: an answerless terminal must not spend the retry ladder", d.Action, ActionFailTerminal)
+	if d.Action != ActionRetrySameNode {
+		t.Fatalf("action = %v, want %v: an answerless terminal must use the retry ladder", d.Action, ActionRetrySameNode)
 	}
-	if d.ReasonCode != ReasonAnswerlessTerminal {
-		t.Errorf("reason = %q, want %q", d.ReasonCode, ReasonAnswerlessTerminal)
+	if d.ReasonCode != ReasonAnswerlessRetry {
+		t.Errorf("reason = %q, want %q", d.ReasonCode, ReasonAnswerlessRetry)
 	}
-	// No node state may be written: the evidence is about the request shape.
-	if d.RecordProviderFailure || d.RecordCredentialFailure || d.RecordCredentialState {
-		t.Errorf("record flags = provider:%v credential_failure:%v credential_state:%v, want all false",
-			d.RecordProviderFailure, d.RecordCredentialFailure, d.RecordCredentialState)
-	}
-	if d.RetryAfter != 0 || d.PreserveClientConnection {
-		t.Errorf("retry hints leaked on a terminal decision: retry_after=%v preserve=%v", d.RetryAfter, d.PreserveClientConnection)
+	if !d.PreserveClientConnection || !d.RequiresUncommittedOutput || !d.RecordProviderFailure {
+		t.Errorf("retry flags = preserve:%v uncommitted:%v provider_failure:%v, want all true",
+			d.PreserveClientConnection, d.RequiresUncommittedOutput, d.RecordProviderFailure)
 	}
 
-	// Negative control: the same kind without the flag keeps the retry ladder.
+	// Negative control: the same kind without the flag keeps the ordinary
+	// empty-response retry reason.
 	d = DecideNextAction(base(nil))
 	if d.Action != ActionRetrySameNode {
-		t.Fatalf("action without the flag = %v, want %v (pre-existing empty-response ladder unchanged)", d.Action, ActionRetrySameNode)
+		t.Fatalf("action without the flag = %v, want %v", d.Action, ActionRetrySameNode)
+	}
+	if d.ReasonCode != "precommit_transient_retry" {
+		t.Errorf("reason without the flag = %q, want %q", d.ReasonCode, "precommit_transient_retry")
 	}
 
-	// The flag narrows KindEmptyResponse only: it must not make other kinds terminal.
+	// Same-node budget exhausted with a sibling available: switch node.
+	d = DecideNextAction(base(func(c *DecisionContext) {
+		c.AnswerlessTerminal = true
+		c.SameNodeRetryCount = 2
+	}))
+	if d.Action != ActionSwitchNode {
+		t.Fatalf("exhausted budget: action = %v, want %v", d.Action, ActionSwitchNode)
+	}
+	if d.ReasonCode != ReasonAnswerlessSwitch {
+		t.Errorf("exhausted budget reason = %q, want %q", d.ReasonCode, ReasonAnswerlessSwitch)
+	}
+	// Negative control without the flag keeps the ordinary switch reason.
+	d = DecideNextAction(base(func(c *DecisionContext) { c.SameNodeRetryCount = 2 }))
+	if d.Action != ActionSwitchNode || d.ReasonCode != "node_retry_budget_exhausted" {
+		t.Errorf("switch without the flag = %v/%q, want %v/%q", d.Action, d.ReasonCode, ActionSwitchNode, "node_retry_budget_exhausted")
+	}
+
+	// Budget exhausted and no alternate node: terminal with the dedicated
+	// answerless reason only after the ladder is exhausted.
+	d = DecideNextAction(base(func(c *DecisionContext) {
+		c.AnswerlessTerminal = true
+		c.SameNodeRetryCount = 2
+		c.HasAlternateNode = false
+	}))
+	if d.Action != ActionFailTerminal {
+		t.Fatalf("no sibling: action = %v, want %v", d.Action, ActionFailTerminal)
+	}
+	if d.ReasonCode != ReasonAnswerlessTerminal {
+		t.Errorf("no sibling reason = %q, want %q", d.ReasonCode, ReasonAnswerlessTerminal)
+	}
+
+	// No attempt budget left: terminal with the dedicated reason as well.
+	d = DecideNextAction(base(func(c *DecisionContext) {
+		c.AnswerlessTerminal = true
+		c.RemainingAttempts = 0
+	}))
+	if d.Action != ActionFailTerminal {
+		t.Fatalf("no budget: action = %v, want %v", d.Action, ActionFailTerminal)
+	}
+	if d.ReasonCode != ReasonAnswerlessTerminal {
+		t.Errorf("no budget reason = %q, want %q", d.ReasonCode, ReasonAnswerlessTerminal)
+	}
+
+	// The flag narrows KindEmptyResponse only: it must not change other kinds.
 	for _, kind := range []ErrorKind{KindTransient, KindTimeout, KindNetwork, KindUpstreamOverloaded} {
-		d := DecideNextAction(base(func(c *DecisionContext) { c.AnswerlessTerminal = true; c.Kind = kind }))
-		if d.Action != ActionRetrySameNode {
-			t.Errorf("kind %q with the flag: action = %v, want %v", kind, d.Action, ActionRetrySameNode)
+		withFlag := DecideNextAction(base(func(c *DecisionContext) { c.AnswerlessTerminal = true; c.Kind = kind }))
+		without := DecideNextAction(base(func(c *DecisionContext) { c.Kind = kind }))
+		if withFlag != without {
+			t.Errorf("kind %q: flag changed the decision: %+v vs %+v", kind, withFlag, without)
 		}
 	}
 

@@ -124,13 +124,16 @@ type DecisionContext struct {
 	// shape: the upstream ended the stream with its own terminal (finish_reason
 	// / message_stop / [DONE], or a clean EOF after it) but never produced an
 	// assistant answer — the model spent the whole output budget on reasoning,
-	// or stopped without content. The evidence is about this request on this
-	// model, not about the node: on 211 (21 days) 11,496 such attempts over
-	// 5,371 requests were each followed by a same-node retry or a sibling
-	// switch and not one request was rescued, while every round cost the
-	// client another full generation. Set by the executor adapter only (see
+	// or stopped without content. Set by the executor adapter only (see
 	// IsAnswerlessStreamReason); the streams that end WITHOUT a terminal
 	// (empty_stream_no_content / early_empty_detection) keep the retry ladder.
+	//
+	// 2026-12-22（answerless 无感切换轮）口径订正：answerless 不再「首次出现
+	// 即终态」。它与 KindEmptyResponse 同族 —— 先在重试预算内同节点重试，
+	// 有可用兄弟候选时由 dispatch 优先切换过去；只有重试/候选全部耗尽后才
+	// 落入 ReasonAnswerlessTerminal 专属终态。修前首现即终态导致生产上
+	// minimax-m3.1-flash 无答案终态直接把请求终结给客户端、一次换节点都不
+	// 尝试（211 实测）。
 	AnswerlessTerminal bool
 
 	Kind       ErrorKind
@@ -138,9 +141,19 @@ type DecisionContext struct {
 	RetryAfter time.Duration
 }
 
-// ReasonAnswerlessTerminal is the decision reason for an answerless upstream
-// terminal (DecisionContext.AnswerlessTerminal).
+// ReasonAnswerlessTerminal is the decision reason for the terminal decision
+// once an answerless upstream terminal has exhausted retries/candidates
+// (DecisionContext.AnswerlessTerminal).
 const ReasonAnswerlessTerminal = "answerless_output"
+
+// ReasonAnswerlessRetry is the reason code for a same-node retry driven by an
+// answerless upstream terminal while the node-local retry budget remains.
+const ReasonAnswerlessRetry = "answerless_output_retry"
+
+// ReasonAnswerlessSwitch is the reason code for switching to an alternate
+// candidate after an answerless upstream terminal when the same-node retry
+// budget is exhausted.
+const ReasonAnswerlessSwitch = "answerless_output_switch"
 
 // IsAnswerlessStreamReason reports whether a stream-interruption reason means
 // "the upstream completed the stream but produced no assistant answer". Both
@@ -368,18 +381,6 @@ func DecideNextAction(ctx DecisionContext) ActionDecision {
 		}
 	}
 
-	// An answerless terminal ends the request on the first occurrence. The
-	// same request on the same model re-yields the same result, so neither the
-	// same-node retry nor the sibling switch of the retryable branch below can
-	// turn reasoning into an answer (the 211 numbers are on
-	// DecisionContext.AnswerlessTerminal). No node state is recorded: the
-	// flags stay false exactly like the terminal kinds above.
-	if ctx.AnswerlessTerminal && ctx.Kind == KindEmptyResponse {
-		base.Action = ActionFailTerminal
-		base.ReasonCode = ReasonAnswerlessTerminal
-		return base
-	}
-
 	if terminalActionKind(ctx.Kind) {
 		base.Action = ActionFailTerminal
 		base.ReasonCode = string(ctx.Kind)
@@ -387,12 +388,19 @@ func DecideNextAction(ctx DecisionContext) ActionDecision {
 	}
 
 	if retryableActionKind(ctx.Kind) {
+		// 2026-12-22（answerless 无感切换轮）：answerless 终态走与
+		// KindEmptyResponse 同一条可恢复梯子（同节点重试 → 兄弟切换 →
+		// 耗尽终态），只在 reason 上保留专属标识；不再「首次出现即终态」。
+		answerless := ctx.AnswerlessTerminal && ctx.Kind == KindEmptyResponse
 		base.PreserveClientConnection = true
 		base.RequiresUncommittedOutput = true
 		base.RecordProviderFailure = true
 		if !base.LoopDetected && effectiveRetryCount < ctx.MaxSameNodeRetries && ctx.RemainingAttempts > 0 {
 			base.Action = ActionRetrySameNode
 			base.ReasonCode = "precommit_transient_retry"
+			if answerless {
+				base.ReasonCode = ReasonAnswerlessRetry
+			}
 			if ctx.RetryAfter > 0 {
 				base.RetryAfter = ctx.RetryAfter
 			}
@@ -401,10 +409,16 @@ func DecideNextAction(ctx DecisionContext) ActionDecision {
 		if ctx.HasAlternateNode && ctx.RemainingAttempts > 0 {
 			base.Action = ActionSwitchNode
 			base.ReasonCode = "node_retry_budget_exhausted"
+			if answerless {
+				base.ReasonCode = ReasonAnswerlessSwitch
+			}
 			return base
 		}
 		base.Action = ActionFailTerminal
 		base.ReasonCode = "recovery_exhausted"
+		if answerless {
+			base.ReasonCode = ReasonAnswerlessTerminal
+		}
 		return base
 	}
 

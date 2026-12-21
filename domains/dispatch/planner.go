@@ -316,8 +316,10 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 		// the model ladder remain responsible for proving a concrete target.
 		HasAlternateNode: true,
 		// Narrow KindEmptyResponse to the answerless-terminal shape when the
-		// adapter observed it: DecideNextAction then fails terminal instead
-		// of retrying / switching (the reason is answerless_output).
+		// adapter observed it. 2026-12-22: it now follows the same retryable
+		// ladder (answerless_output_retry / _switch, terminal answerless_output
+		// only after retries/candidates are exhausted) instead of failing on
+		// the first occurrence.
 		AnswerlessTerminal: out.AnswerlessTerminal,
 		Kind:               kind,
 		RetryAfter:         out.RetryAfter,
@@ -365,7 +367,10 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 // candidate is consumed → the model-change ladder.
 func PlanSwitchCred(qr *QueuedRequest, refs []CredentialRef) (next *CredentialRef, scoped []int) {
 	for i := range refs {
-		if qr.hasTriedCredential(refs[i].CredentialID) {
+		// 2026-12-22（answerless 无感切换轮）：候选级已试判断 —— 同一凭据下
+		// 不同 raw model 的候选（如 minimax-m3.1-flash 的 Flash / Preview）
+		// 可以互相切换；凭据整体被排除时 HasTriedCandidate 仍返回 true。
+		if qr.hasTriedCandidate(refs[i]) {
 			continue
 		}
 		if !providerSwitchAllowed(qr, refs[i].ProviderID) {

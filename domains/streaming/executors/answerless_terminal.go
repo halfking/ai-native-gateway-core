@@ -13,6 +13,9 @@ import (
 // what the client can change. The protocol faces render it as a 4xx with
 // retryable=false — the same request re-yields the same result, so neither a
 // gateway retry nor an SDK backoff can turn reasoning into an answer.
+//
+// 2026-12-22（answerless 无感切换轮）：这个终态只在同节点重试与候选切换
+// 全部耗尽之后才出现（此前是首次出现即终态，一次 failover 都不做）。
 type AnswerlessTerminalDetail struct {
 	// Message is the headline sentence.
 	Message string `json:"message"`
@@ -164,7 +167,7 @@ func AnswerlessTerminalDetailOf(ee *ExecuteError) *AnswerlessTerminalDetail {
 	if ee == nil || ee.Answerless == nil {
 		return &AnswerlessTerminalDetail{
 			Message: defaultAnswerlessTerminalMessage(),
-			Reason:  "the gateway did not retry: the same request reproduces this result on every node of the model",
+			Reason:  "the gateway retried and switched across the available candidates, but every attempt reproduced this result on this model",
 			Hint:    answerlessTerminalHintReasoning,
 		}
 	}

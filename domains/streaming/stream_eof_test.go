@@ -929,16 +929,19 @@ func TestStreamChatWithPendingCapture_BenignEOFAfterFinishReason_MiniMaxProducti
 // Fixture shape (usage-diluted): the empty-stream gate's early-empty counter
 // resets on every choices:[] usage frame, and the buffer cap
 // (emptyGateMaxChunks=8) flushes the zero-content frames write-through once
-// eight accumulate — so the frames DO reach the client (chunkCount > 0) and
-// the EOF branch sees finalFinishReason="stop". Pre-r0924b this pinned the
-// pseudo-success: benign completion, audit success=true. Post-r0924b the
-// benign branch additionally requires sawSemanticOutput, so this stream
-// falls through to the existing §11.6 committed-truncation structured-error
-// path (usage frames commit the attempt gate via their Terminal frame
-// class): Interrupted=true, Reason="eof_without_done", wire carries the
-// upstream_incomplete envelope + synthesized [DONE], Resumable=false
-// (nothing semantic to duplicate, but the committed transport bytes stay
-// owned by this attempt).
+// eight accumulate — so the EOF branch sees finalFinishReason="stop".
+// Pre-r0924b this pinned the pseudo-success: benign completion, audit
+// success=true. Post-r0924b the benign branch additionally requires
+// sawSemanticOutput, so this stream falls through to the structured-error
+// path.
+//
+// 2026-12-22（answerless 无感切换轮）：usage-only / finish_reason 帧归
+// FrameClassTerminal，在 buffered 未提交且未见答案时不再 commit / 写线路
+// （同轮 gate 修复）；于是上游用自己的终态（finish_reason + EOF）收尾却
+// 零语义内容时，走 answerless 可恢复路径：Interrupted=true,
+// Reason="openai_empty_response", Kind=empty_response, Resumable=true,
+// ChunkCount=0, wire 空（无错误帧 / 无 synthesized [DONE] 泄漏 —— 整次尝试
+// 可被丢弃并透明重试/切换候选）。
 func TestStreamChatWithPendingCapture_BenignEOFZeroSemanticContentIsStructuredError(t *testing.T) {
 	counter := &countingRecorder{delegate: metrics.NewNoopRecorder()}
 	prev := metrics.Global()
@@ -980,23 +983,19 @@ func TestStreamChatWithPendingCapture_BenignEOFZeroSemanticContentIsStructuredEr
 
 	assert.True(t, outcome.Interrupted,
 		"zero-semantic stream + finish_reason + EOF must NOT be a benign completion (usage-only = EMPTY per emptyoutcome, finish_reason or not)")
-	assert.Equal(t, "eof_without_done", outcome.Reason,
-		"falls through to the existing eof_without_done structured-error path")
-	assert.Equal(t, errorsx.KindUpstreamDown, outcome.Kind)
-	assert.False(t, outcome.Resumable)
-	assert.Greater(t, outcome.ChunkCount, 0,
-		"the diluted frames DID reach the wire (buffer-cap flush + write-through) — that is exactly why the pre-fix branch misfired")
+	assert.Equal(t, "openai_empty_response", outcome.Reason,
+		"an upstream terminal with zero semantic content is the recoverable answerless shape")
+	assert.Equal(t, errorsx.KindEmptyResponse, outcome.Kind)
+	assert.True(t, outcome.Resumable,
+		"nothing was committed: the attempt must stay transparently retryable/switchable")
+	assert.Equal(t, 0, outcome.ChunkCount,
+		"no uncommitted terminal/metadata frame may reach the wire")
 
 	wire := writer.Body.String()
-	assert.Contains(t, wire, `"type":"upstream_incomplete"`,
-		"structured SSE error envelope must reach the client — no pseudo-success on a zero-semantic stream")
-	assert.True(t, strings.HasSuffix(wire, "data: [DONE]\n\n"),
-		"synthesized [DONE] finalizes the client's stream parser")
-	assert.NotContains(t, wire, `"content":"`,
-		"sanity: the fixture carries no semantic content, so none may appear on the wire")
-
-	assert.Equal(t, 1, counter.synth,
-		"RecordStreamSynthesizedDone still fires — the terminator IS synthesized on the wire")
+	assert.Empty(t, wire,
+		"buffered gate must hold the zero-semantic attempt: no error frame, no synthesized [DONE] on the wire")
+	assert.Equal(t, 0, counter.synth,
+		"no synthesized [DONE]: the error envelope must not render on an uncommitted attempt")
 
 	summary := capture.SummaryAsMap()
 	assert.True(t, summary["stream_interrupted"].(bool),

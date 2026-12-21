@@ -143,7 +143,7 @@ func (p *Pipeline) selectAndEnqueue(qr *QueuedRequest) ([]CredentialRef, bool) {
 		return refs, false
 	}
 	for _, ref := range refs {
-		if qr.hasTriedCredential(ref.CredentialID) {
+		if qr.hasTriedCandidate(ref) {
 			continue
 		}
 		if !providerSwitchAllowed(qr, ref.ProviderID) {
@@ -196,7 +196,22 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 	// UT-FO-05): combination exhaustion fires here — BEFORE the attempt
 	// budget can matter — with the tried model/node/reason summary attached.
 	completeCause := func() {
-		outcome.Err = exhaustedTerminal(qr, terminalErr(cause))
+		causeErr := terminalErr(cause)
+		if outcome.AnswerlessTerminal {
+			// 2026-12-22（answerless 无感切换轮）：answerless 只在重试/候选
+			// 全部耗尽时走到这里（如所有候选都无答案、无兄弟可切、模型切换
+			// 关闭）⇒ 用 ErrAnswerlessTerminal 专属终态收官并计数，保留真实
+			// ErrorKind（empty_response）。
+			metricAnswerlessTerminal.WithLabelValues(qr.resolvedModel()).Inc()
+			slog.Info("dispatch: upstream ended without an assistant answer, ending request after retry/failover exhausted",
+				"request_id", qr.ID,
+				"model", qr.resolvedModel(),
+				"provider_id", qr.selectedCredential().ProviderID,
+				"credential_id", qr.selectedCredential().CredentialID,
+				"attempts", qr.AttemptCount)
+			causeErr = fmt.Errorf("%w: %w", ErrAnswerlessTerminal, causeErr)
+		}
+		outcome.Err = exhaustedTerminal(qr, causeErr)
 		p.complete(qr, outcome)
 	}
 	if d := PlanNoRoute(qr, p.modelChangeEnabled()); d.Action == NextActionFailed {
@@ -267,6 +282,7 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 	})
 	qr.setResolvedModel(chosen)
 	qr.TriedCredentials = make(map[int]struct{})
+	qr.TriedCandidates = make(map[string]struct{})
 	qr.CredRetryCount = 0
 	qr.InitialProviderID = 0
 	metricFailover.WithLabelValues("model_change").Inc()

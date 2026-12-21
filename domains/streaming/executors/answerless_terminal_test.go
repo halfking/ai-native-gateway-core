@@ -116,8 +116,11 @@ func TestAnswerlessTerminalDetailOfFallback(t *testing.T) {
 	if d == nil || d.Message == "" || d.Hint == "" {
 		t.Fatalf("fallback detail = %+v, want non-empty message and hint", d)
 	}
-	if got := (&ExecuteError{AnswerlessTerminal: true}).AnswerlessTerminalClientError(); !strings.Contains(got, "did not retry") {
-		t.Errorf("fallback client error = %q, want it to state that the gateway did not retry", got)
+	// 2026-12-22（answerless 无感切换轮）：fallback 文案改为「已重试并切换
+	// 全部候选后仍复现」——旧文案「did not retry」与新终态语义相反。
+	if got := (&ExecuteError{AnswerlessTerminal: true}).AnswerlessTerminalClientError(); !strings.Contains(got, "retried") ||
+		!strings.Contains(got, "switched") || strings.Contains(got, "did not retry") {
+		t.Errorf("fallback client error = %q, want it to state that the gateway retried and switched candidates", got)
 	}
 	if d := AnswerlessTerminalDetailOf(nil); d == nil {
 		t.Fatal("nil-safe: want a non-nil fallback detail")

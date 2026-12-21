@@ -77,13 +77,14 @@ var (
 	}, []string{"reason"})
 
 	// metricAnswerlessTerminal counts requests ended on the upstream stream
-	// that completed without an assistant answer (2026-12-20): the policy's
-	// answerless_output terminal, taken on the first attempt instead of the
-	// retry ladder. model = resolved model, so the per-model rate is visible
-	// (211 forensics: one model accounted for the whole population).
+	// that completed without an assistant answer AFTER same-node retries and
+	// candidate failover were exhausted (2026-12-22; previously counted
+	// first-occurrence terminals). model = resolved model, so the per-model
+	// rate is visible (211 forensics: one model accounted for the whole
+	// population).
 	metricAnswerlessTerminal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "dispatch_answerless_terminal_total",
-		Help: "Requests ended on an upstream stream that completed without an assistant answer (no same-node retry, no sibling switch).",
+		Help: "Requests ended on an upstream stream that completed without an assistant answer after retry and candidate failover were exhausted.",
 	}, []string{"model"})
 
 	// ===== V6-W1.7: dual-backend queue admission (集群准入/容量, 10 号文档) =====

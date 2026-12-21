@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -572,7 +573,17 @@ func (cf *credForwarder) attempt(qr *QueuedRequest, gov Governor) {
 	}
 	defer releaseResources()
 
-	out := cf.pipe.forwardFunc(fwdCtx, qr, cf.cred)
+	// cf.cred is the forwarder's creation-time CredentialRef snapshot. The
+	// per-request SelectedCred is refreshed on every routing/switch decision and
+	// is the only place that knows the current candidate's RawModel/BindingModel
+	// (model change, or one credential serving several raw models of the same
+	// client model — 2026-12-22 answerless failover round).
+	fwdRef := cf.cred
+	if sel := qr.SelectedCredentialSnapshot(); sel.CredentialID == cf.cred.CredentialID &&
+		(strings.TrimSpace(sel.RawModel) != "" || strings.TrimSpace(sel.BindingModel) != "") {
+		fwdRef = sel
+	}
+	out := cf.pipe.forwardFunc(fwdCtx, qr, fwdRef)
 
 	// P1 fix: Release capacity based on first-byte boundary
 	// - Pre-first-byte failure → release immediately (allow fast retry)

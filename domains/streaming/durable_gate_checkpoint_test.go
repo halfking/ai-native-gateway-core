@@ -153,18 +153,25 @@ func TestAttemptCommitGateCheckpointCoversTerminalPartial(t *testing.T) {
 			return nil
 		},
 	})
+	// 2026-12-22：buffered 未提交且尚未见到答案时，终态 partial 只进缓冲（见
+	// TestAttemptCommitGateAnswerlessTerminalStaysDiscardable）。这里先写一个
+	// 答案帧提交，再验证已提交尝试的尾随终态仍会 checkpoint 并写线路。
+	content := "event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}\n\n"
+	if err := gate.WriteFrame(content); err != nil {
+		t.Fatalf("write content: %v", err)
+	}
 	partial := "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 	if err := gate.FinishAttempt(partial); err != nil {
 		t.Fatalf("terminal partial = %v", err)
 	}
-	if len(calls) != 1 || calls[0] != CommitStateTerminal {
-		t.Fatalf("checkpoint calls = %v, want [terminal]", calls)
+	if len(calls) != 2 || calls[0] != CommitStateContent || calls[1] != CommitStateTerminal {
+		t.Fatalf("checkpoint calls = %v, want [content terminal]", calls)
 	}
 	if gate.State() != CommitStateTerminal || !gate.Committed() {
 		t.Fatalf("gate state=%v committed=%v, want terminal+committed", gate.State(), gate.Committed())
 	}
-	if got := f.buf.String(); got != partial {
-		t.Fatalf("wire = %q, want %q", got, partial)
+	if got, want := f.buf.String(), content+partial; got != want {
+		t.Fatalf("wire = %q, want %q", got, want)
 	}
 }
 
@@ -173,8 +180,21 @@ func TestAttemptCommitGateCheckpointFailureBlocksTerminalPartial(t *testing.T) {
 	boom := errors.New("terminal checkpoint down")
 	gate := NewAttemptCommitGate(context.Background(), ProtocolAnthropic, NewSerializedStreamWriter(f), GateOptions{
 		Mode:                 GateModeBuffered,
+		HoldbackWindow:       time.Second,
+		HoldbackMaxChunks:    10,
 		BeforeSemanticCommit: func(context.Context, CommitState) error { return boom },
 	})
+	// 2026-12-22：终态 partial 只有在已有答案（answerReached）时才会推进
+	// commit/checkpoint。用 L1 holdback 把答案帧留在缓冲里（answerReached=true
+	// 但尚未提交），再让终态 partial 撞上 checkpoint 失败。
+	content := "event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n"
+	if err := gate.WriteFrame(content); err != nil {
+		t.Fatalf("write content to holdback: %v", err)
+	}
+	if gate.HoldbackHeldChunks() != 1 || gate.Committed() || f.buf.Len() != 0 {
+		t.Fatalf("precondition: held=%d committed=%v wire=%d, want held=1 uncommitted empty",
+			gate.HoldbackHeldChunks(), gate.Committed(), f.buf.Len())
+	}
 	partial := "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 	if err := gate.FinishAttempt(partial); !errors.Is(err, boom) {
 		t.Fatalf("terminal partial = %v, want checkpoint error", err)
@@ -184,6 +204,9 @@ func TestAttemptCommitGateCheckpointFailureBlocksTerminalPartial(t *testing.T) {
 	}
 	if f.buf.Len() != 0 {
 		t.Fatalf("terminal partial reached wire: %q", f.buf.String())
+	}
+	if err := gate.Discard(); !errors.Is(err, ErrAttemptAlreadyCommitted) {
+		t.Fatalf("Discard after terminal checkpoint failure = %v, want ErrAttemptAlreadyCommitted (fail-closed)", err)
 	}
 	if err := gate.FinishAttempt(partial); !errors.Is(err, boom) {
 		t.Fatalf("repeated terminal partial = %v, want sticky checkpoint error", err)
@@ -337,10 +360,14 @@ func TestAttemptCommitGateTerminalPartialThreeModes(t *testing.T) {
 			},
 		},
 		{
-			name:     "buffered uncommitted OpenAI Responses response.completed",
+			name:     "buffered committed OpenAI Responses response.completed",
 			mode:     GateModeBuffered,
 			protocol: ProtocolOpenAIResponses,
 			partial:  "event: response.completed\ndata: {}\n\n",
+			setup: func(g *AttemptCommitGate) error {
+				content := "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"x\"}\n\n"
+				return g.WriteFrame(content)
+			},
 		},
 	}
 

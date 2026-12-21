@@ -95,9 +95,23 @@ func TestPendingCapturer_OverflowFailsReplay(t *testing.T) {
 	assert.LessOrEqual(t, len(body), 8)
 }
 func TestStreamAnthropicPassthroughContinuesAfterClientDisconnect(t *testing.T) {
+	// 2026-12-22（answerless 无感切换轮）：本测试守的是「客户端断开后继续读完
+	// 上游并给 pending capturer 留下可重放完整正文」。此前夹具只有
+	// message_start + message_stop（零语义内容）——在新判据下那是一条
+	// answerless 流（应当中断重试，而不是 completed 重放），所以补上真实的
+	// text 内容块，让夹具表达「已完成的有答案流」。
 	body := strings.Join([]string{
 		"event: message_start\n",
-		"data: {\"type\":\"message_start\"}\n",
+		"data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-test\",\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n",
+		"\n",
+		"event: content_block_start\n",
+		"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+		"\n",
+		"event: content_block_delta\n",
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n",
+		"\n",
+		"event: content_block_stop\n",
+		"data: {\"type\":\"content_block_stop\",\"index\":0}\n",
 		"\n",
 		"event: message_stop\n",
 		"data: {\"type\":\"message_stop\"}\n",

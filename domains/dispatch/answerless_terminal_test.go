@@ -1,16 +1,18 @@
 package dispatch
 
-// answerless_terminal_test.go — 2026-12-20（211 日志取证轮）。
+// answerless_terminal_test.go — 2026-12-22（answerless 无感切换轮）。
 //
-// 流式「有终态无答案」（上游用自己的终态收尾却没有助手答案）在 211 的 21 天
-// 实证：openai_empty_response 11,553 次尝试 / anthropic_empty_response 362 次，
-// 同节点重试与兄弟切换**一次都没有**救回请求。规划层必须把它落成请求终态，
-// 搬运层必须用专用终态（不是 attempt_cap 溢出信封），兄弟候选一次都不碰。
+// 2026-12-20 旧契约（answerless 首现即终态）被推翻：有终态无答案是可恢复
+// 证据，按 KindEmptyResponse 的梯子走 —— 有兄弟候选时优先切换（无感），
+// 无兄弟时同节点重试到预算耗尽，全部耗尽后才以 ErrAnswerlessTerminal 专属
+// 终态结束（不是 attempt_cap 溢出）。
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 )
@@ -23,30 +25,62 @@ func answerlessOutcome() ForwardOutcome {
 	}
 }
 
-// TestPlanAfterFailure_AnswerlessTerminalEndsRequest 规划层（纯函数）。
-func TestPlanAfterFailure_AnswerlessTerminalEndsRequest(t *testing.T) {
-	cfg := Config{RetryPerCredential: 2} // 给足同节点重试预算，证明它不会被用掉
+// TestPlanAfterFailure_AnswerlessTerminalFollowsRetryLadder 规划层（纯函数）。
+func TestPlanAfterFailure_AnswerlessTerminalFollowsRetryLadder(t *testing.T) {
+	cfg := Config{RetryPerCredential: 2}
 
-	d := PlanAfterFailure(planQR("answerless-terminal"), answerlessOutcome(), cfg)
-	if d.Action != NextActionFailed || d.Reason != errorsx.ReasonAnswerlessTerminal {
-		t.Fatalf("answerless terminal = %+v, want failed(%s)", d, errorsx.ReasonAnswerlessTerminal)
+	// Budget left: same-node retry with the answerless-specific reason.
+	qr := planQR("answerless-retry")
+	d := PlanAfterFailure(qr, answerlessOutcome(), cfg)
+	if d.Action != NextActionRetrySameCred || d.Reason != errorsx.ReasonAnswerlessRetry {
+		t.Fatalf("answerless terminal with budget = %+v, want %v(%s)", d, NextActionRetrySameCred, errorsx.ReasonAnswerlessRetry)
 	}
 
-	// Negative control: the same kind without the flag keeps the retry ladder.
+	// Budget exhausted: falls through to the sibling switch with the
+	// answerless-specific switch reason.
+	qr.CredRetryCount = 2
+	d = PlanAfterFailure(qr, answerlessOutcome(), cfg)
+	if d.Action != "" || d.Reason != errorsx.ReasonAnswerlessSwitch {
+		t.Fatalf("answerless terminal with budget exhausted = %+v, want fall-through(%s)", d, errorsx.ReasonAnswerlessSwitch)
+	}
+
+	// Negative control: the same kind without the flag keeps the ordinary
+	// empty-response reasons.
 	d = PlanAfterFailure(planQR("empty-ladder"), ForwardOutcome{
 		Err:       errors.New("stream_interrupted: empty_stream_no_content"),
 		ErrorKind: string(errorsx.KindEmptyResponse),
 	}, cfg)
-	if d.Action != NextActionRetrySameCred {
-		t.Fatalf("empty_response without the flag = %+v, want %v (ladder unchanged)", d, NextActionRetrySameCred)
+	if d.Action != NextActionRetrySameCred || d.Reason != "precommit_transient_retry" {
+		t.Fatalf("empty_response without the flag = %+v, want %v(precommit_transient_retry)", d, NextActionRetrySameCred)
 	}
 }
 
-// TestPipeline_AnswerlessTerminalEndsOnFirstAttempt 管道层（端到端）：第一个
-// 候选回无答案终态 ⇒ 请求当场结束；兄弟候选一次都不碰（哪怕它能成功）；
-// 终态错误带 ErrAnswerlessTerminal、尝试摘要恰一条且原因是 empty_response
-// （不是 attempt_cap）。
-func TestPipeline_AnswerlessTerminalEndsOnFirstAttempt(t *testing.T) {
+// TestPlanSwitchCredCandidateLevel pins the candidate-level exclusion: two raw
+// models served by the same credential (211 minimax-m3.1-flash: credential 42
+// serves Flash and Flash-Preview) are distinct failover candidates.
+func TestPlanSwitchCredCandidateLevel(t *testing.T) {
+	flash := CredentialRef{ProviderID: 14, CredentialID: 42, Vendor: "minimax",
+		RawModel: "MiniMax-M3.1-Flash", BindingModel: "MiniMax-M3.1-Flash", ConcurrencyMode: ModeConcurrency, ConcurrencyLimit: 5}
+	preview := CredentialRef{ProviderID: 14, CredentialID: 42, Vendor: "minimax",
+		RawModel: "MiniMax-M3.1-Flash-Preview", BindingModel: "MiniMax-M3.1-Flash-Preview", ConcurrencyMode: ModeConcurrency, ConcurrencyLimit: 5}
+
+	qr := planQR("cand-switch")
+	qr.AllowProviderChange = true
+	qr.markTriedCandidate(flash)
+	next, _ := PlanSwitchCred(qr, []CredentialRef{flash, preview})
+	if next == nil || next.RawModel != preview.RawModel {
+		t.Fatalf("next = %+v, want the same-credential sibling raw model %q", next, preview.RawModel)
+	}
+	// A whole-credential exclusion still wins over candidate-level marks.
+	qr.markTriedCredential(42)
+	if next, _ := PlanSwitchCred(qr, []CredentialRef{flash, preview}); next != nil {
+		t.Fatalf("next = %+v, want nil once the credential is excluded wholesale", next)
+	}
+}
+
+// TestPipeline_AnswerlessTerminalSwitchesToSibling 管道层：首个候选无答案 ⇒
+// 无感切到兄弟候选并成功（不空耗同节点重试）；thinking 通道收到切换通知。
+func TestPipeline_AnswerlessTerminalSwitchesToSibling(t *testing.T) {
 	f := &fakeDeps{
 		refsByModel: map[string][]CredentialRef{"m": {
 			cred(1, ModeConcurrency, 5),
@@ -58,19 +92,65 @@ func TestPipeline_AnswerlessTerminalEndsOnFirstAttempt(t *testing.T) {
 		if c.CredentialID == 1 {
 			return answerlessOutcome()
 		}
-		// The sibling would have served the request — it must never be asked.
 		return ForwardOutcome{}
 	}
 	p := f.pipeline()
 	p.Start()
 	defer p.Stop()
 
-	qr := NewQueuedRequest("answerless-first-attempt", "t", "m", context.Background(), nil)
+	qr := NewQueuedRequest("answerless-switch", "t", "m", context.Background(), nil)
+	qr.RetryPerCredential = 2
+	qr.AllowProviderChange = true
+	notices := collectNotices(qr)
+
+	res, err := p.Submit(context.Background(), qr)
+	if err != nil || res == nil {
+		t.Fatalf("answerless on cred1 must switch to the sibling cred2, got res=%v err=%v", res, err)
+	}
+	if got := f.forwardCalls[1]; got != 1 {
+		t.Fatalf("cred1 calls = %d, want 1 (prefer sibling over same-node retry)", got)
+	}
+	if got := f.forwardCalls[2]; got != 1 {
+		t.Fatalf("sibling cred2 calls = %d, want 1", got)
+	}
+	n := readNotice(t, notices, 2*time.Second)
+	if n.Kind != NoticeKindNodeSwitch {
+		t.Fatalf("notice kind = %q, want %q (thinking channel switch notice)", n.Kind, NoticeKindNodeSwitch)
+	}
+	if n.FromCredentialID != 1 || n.ToCredentialID != 2 {
+		t.Fatalf("notice cred transition = %d->%d, want 1->2", n.FromCredentialID, n.ToCredentialID)
+	}
+	if n.ErrorKind != string(errorsx.KindEmptyResponse) {
+		t.Errorf("notice error_kind = %q, want %q", n.ErrorKind, errorsx.KindEmptyResponse)
+	}
+	if !strings.Contains(n.Message, "empty_response") || !strings.Contains(n.Message, "切换") {
+		t.Errorf("notice message = %q, want it to mention empty_response and the switch", n.Message)
+	}
+}
+
+// TestPipeline_AnswerlessTerminalRetriesThenEndsWhenNoSibling 管道层：没有兄弟
+// 候选时，先在原节点重试到预算耗尽，全部耗尽后才以 ErrAnswerlessTerminal
+// 专属终态结束；尝试摘要全为 empty_response，journal tail 为 failed(empty_response)。
+func TestPipeline_AnswerlessTerminalRetriesThenEndsWhenNoSibling(t *testing.T) {
+	f := &fakeDeps{
+		refsByModel: map[string][]CredentialRef{"m": {
+			cred(1, ModeConcurrency, 5),
+		}},
+		forwardCalls: map[int]int{},
+	}
+	f.forwardFn = func(_ context.Context, _ *QueuedRequest, _ CredentialRef) ForwardOutcome {
+		return answerlessOutcome()
+	}
+	p := f.pipeline()
+	p.Start()
+	defer p.Stop()
+
+	qr := NewQueuedRequest("answerless-exhaust", "t", "m", context.Background(), nil)
 	qr.RetryPerCredential = 2
 	qr.AllowProviderChange = true
 	res, err := p.Submit(context.Background(), qr)
 	if err == nil || res != nil {
-		t.Fatalf("answerless terminal must end the request on the first attempt, got res=%v err=%v", res, err)
+		t.Fatalf("answerless must end after retries are exhausted, got res=%v err=%v", res, err)
 	}
 	if !errors.Is(err, ErrAnswerlessTerminal) {
 		t.Fatalf("terminal error does not carry ErrAnswerlessTerminal: %v", err)
@@ -82,14 +162,16 @@ func TestPipeline_AnswerlessTerminalEndsOnFirstAttempt(t *testing.T) {
 	if !ok {
 		t.Fatalf("terminal error should be the aggregate ExhaustedError, got %T: %v", err, err)
 	}
-	if len(ex.Attempts) != 1 || ex.Attempts[0].Reason != string(errorsx.KindEmptyResponse) {
-		t.Fatalf("attempt summary = %+v, want exactly one empty_response attempt", ex.Attempts)
+	if len(ex.Attempts) != 3 {
+		t.Fatalf("attempt summary = %+v, want 3 attempts (initial + 2 same-node retries)", ex.Attempts)
 	}
-	if got := f.forwardCalls[1]; got != 1 {
-		t.Fatalf("cred1 calls = %d, want 1 (no same-node retry)", got)
+	for i, a := range ex.Attempts {
+		if a.Reason != string(errorsx.KindEmptyResponse) {
+			t.Errorf("attempt[%d].Reason = %q, want %q", i, a.Reason, errorsx.KindEmptyResponse)
+		}
 	}
-	if got := f.forwardCalls[2]; got != 0 {
-		t.Fatalf("sibling cred2 calls = %d, want 0 (no sibling switch for an answerless terminal)", got)
+	if got := f.forwardCalls[1]; got != 3 {
+		t.Fatalf("cred1 calls = %d, want 3 (initial + MaxSameNodeRetries=2)", got)
 	}
 	entries := qr.JournalSnapshot()
 	if len(entries) == 0 {
@@ -98,5 +180,62 @@ func TestPipeline_AnswerlessTerminalEndsOnFirstAttempt(t *testing.T) {
 	tail := entries[len(entries)-1]
 	if tail.Action != NextActionFailed || tail.ErrorKind != string(errorsx.KindEmptyResponse) {
 		t.Fatalf("journal tail = %+v, want failed(empty_response) — not the attempt_cap vocabulary", tail)
+	}
+}
+
+// TestPipeline_AnswerlessTerminalSwitchesRawModelSameCredential covers the 211
+// minimax-m3.1-flash shape: one credential serves two raw models of the same
+// client model; an answerless outcome on the first raw model must switch to the
+// sibling raw model on the same credential instead of ending.
+func TestPipeline_AnswerlessTerminalSwitchesRawModelSameCredential(t *testing.T) {
+	flash := CredentialRef{ProviderID: 14, CredentialID: 42, Vendor: "minimax",
+		RawModel: "MiniMax-M3.1-Flash", BindingModel: "MiniMax-M3.1-Flash", ConcurrencyMode: ModeConcurrency, ConcurrencyLimit: 5}
+	preview := CredentialRef{ProviderID: 14, CredentialID: 42, Vendor: "minimax",
+		RawModel: "MiniMax-M3.1-Flash-Preview", BindingModel: "MiniMax-M3.1-Flash-Preview", ConcurrencyMode: ModeConcurrency, ConcurrencyLimit: 5}
+
+	calls := map[string]int{}
+	p := NewPipeline(Deps{
+		RouteFunc: func(_ context.Context, qr *QueuedRequest) ([]CredentialRef, error) {
+			out := make([]CredentialRef, 0, 2)
+			for _, r := range []CredentialRef{flash, preview} {
+				if !qr.HasTriedCandidate(r) {
+					out = append(out, r)
+				}
+			}
+			return out, nil
+		},
+		ModelResolveFunc: func(_ context.Context, requested string, _ []string) (string, []string, error) {
+			return requested, nil, nil
+		},
+		ForwardFunc: func(_ context.Context, qr *QueuedRequest, ref CredentialRef) ForwardOutcome {
+			calls[ref.RawModel]++
+			if ref.RawModel == flash.RawModel {
+				return answerlessOutcome()
+			}
+			return ForwardOutcome{Result: "ok:" + ref.RawModel}
+		},
+		AllowModelChange: false,
+	})
+	p.Start()
+	defer p.Stop()
+
+	qr := NewQueuedRequest("answerless-rawmodel-switch", "t", "MiniMax-M3.1-Flash", context.Background(), nil)
+	qr.ResolvedModel = "MiniMax-M3.1-Flash"
+	qr.RetryPerCredential = 2
+	qr.AllowProviderChange = true
+	notices := collectNotices(qr)
+
+	res, err := p.Submit(context.Background(), qr)
+	if err != nil || res == nil {
+		t.Fatalf("answerless Flash must switch to Flash-Preview on the same credential, got res=%v err=%v", res, err)
+	}
+	if calls[flash.RawModel] != 1 || calls[preview.RawModel] != 1 {
+		t.Fatalf("calls = %v, want Flash=1 Preview=1", calls)
+	}
+	// The switch notice rides the thinking channel even when the credential ID
+	// does not change; the message still names the empty_response cause.
+	n := readNotice(t, notices, 2*time.Second)
+	if n.Kind != NoticeKindNodeSwitch || !strings.Contains(n.Message, "empty_response") {
+		t.Fatalf("notice = %+v, want node_switch mentioning empty_response", n)
 	}
 }

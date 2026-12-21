@@ -284,6 +284,17 @@ type AttemptCommitGate struct {
 	state     CommitState
 	committed bool
 	discarded bool
+	// answerReached latches that a non-terminal semantic frame (content,
+	// tool call, or an unknown fail-closed frame) has been seen on this
+	// attempt. Reasoning frames do NOT set it (r1207/r1029: reasoning is not
+	// an assistant answer). A terminal frame (usage-only chunk, [DONE],
+	// response.completed, message_stop) arriving while this is false must not
+	// commit or reach the wire in buffered mode: committing on a usage-only
+	// frame without any answer made the empty-response attempt look
+	// committed, which rendered a retryable=false error frame on the client
+	// and disabled transparent retry/failover (211 production logs:
+	// "committing on first semantic frame frame_class=7 buffer_len=211").
+	answerReached bool
 	// wireDirty latches that this attempt has already put NON-keepalive bytes
 	// on the client connection (reasoning write-through, immediate-mode
 	// frames, a committed buffer flush, a replay suffix/passthrough, a
@@ -642,6 +653,25 @@ func (g *AttemptCommitGate) WriteFrame(frame string) error {
 		return err
 	}
 
+	// 2026-12-22（answerless 无感切换轮）：记录「已有非终态语义帧」这一
+	// 事实（answerReached 只由答案类帧置位，reasoning 不算答案）。
+	if isAnswerClass(class) {
+		g.answerReached = true
+	}
+
+	// 无答案终态帧（usage-only `choices:[] + usage`、协议终态）在 buffered
+	// 且尚未提交、尚未见到任何答案时，只按 metadata 缓冲：不推进 commit
+	// state、不 checkpoint、不写线路。此前 usage-only 帧被归
+	// FrameClassTerminal（isSemanticClass=true）⇒ 在第一个终态帧就 commit，
+	// 上游随后结束却没有答案时 chatEmptyResponseTerminal 判「已提交」⇒
+	// 渲染 retryable=false 错误帧并禁止透明重试（211 实测 frame_class=7）。
+	// 未提交 ⇒ 整次尝试保持可丢弃、可静默重试/切换候选。
+	if g.mode == GateModeBuffered && !g.committed && !g.answerReached && class == FrameClassTerminal {
+		err := g.appendBufferedLocked(frame)
+		g.mu.Unlock()
+		return err
+	}
+
 	// FR-12 L1 holdback (HoldbackWindow > 0): while the window is open,
 	// semantic frames buffer WITHOUT advancing commit state — Discard stays
 	// legal and an in-window interruption replays invisibly. The first
@@ -960,6 +990,18 @@ func isSemanticClass(class FrameClass) bool {
 	}
 }
 
+// isAnswerClass reports whether a frame class carries an assistant answer
+// (content / tool call / fail-closed unknown). Reasoning and metadata are not
+// answers; a terminal frame is only a stream envelope, never an answer.
+func isAnswerClass(class FrameClass) bool {
+	switch class {
+	case FrameClassContent, FrameClassToolCall, FrameClassUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 func (g *AttemptCommitGate) markFirstSemanticByteLocked(class FrameClass) {
 	if g.firstSemanticSeen || g.firstSemanticByte == nil {
 		return
@@ -1097,6 +1139,12 @@ func (g *AttemptCommitGate) FinishAttempt(partial string) error {
 	}
 	class := ClassifyClientFrame(g.protocol, partial)
 	terminal := isPartialTerminalFrame(g.protocol, partial)
+	// 2026-12-22（answerless 无感切换轮）：与 WriteFrame 同款 —— buffered 未提交
+	// 且尚未见到答案时，尾随终态 partial 只进缓冲，不 checkpoint / 不 commit /
+	// 不写线路，整次尝试保持可丢弃。
+	if terminal && g.mode == GateModeBuffered && !g.committed && !g.answerReached {
+		return g.appendBufferedLocked(partial)
+	}
 	if terminal {
 		if err := g.checkpointStateAdvanceUnderWriteLock(class); err != nil {
 			return err

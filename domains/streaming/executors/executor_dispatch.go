@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -125,7 +126,7 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 	// Once the sticky cred is tried-and-failed it is in qr.TriedCredentials
 	// and naturally excluded here, so failover is unaffected.
 	var sticky *int
-	if len(qr.TriedCredentials) == 0 {
+	if !qr.HasTriedCandidates() {
 		sticky = dctx.stickyCredID
 	}
 	model := qr.ResolvedModelSnapshot()
@@ -156,7 +157,7 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 	// 容量、或 primary 在 Router 可用性门下一个不剩（此时不放尾档就是零尝试
 	// 直接「无路由」）。其余首试路径与修前逐字一致；primary 全败即可接着切，
 	// 而不是直接终态「All providers unavailable」。
-	if len(refs) == 0 || len(qr.TriedCredentials) > 0 || qr.CapacityRetryCount > 0 {
+	if len(refs) == 0 || qr.HasTriedCandidates() || qr.CapacityRetryCount > 0 {
 		refs = append(refs, e.fpTailRefs(ctx, dctx, qr, model, refs)...)
 	}
 	// V3.3-OBS OBS-B1 (2026-08-15): dispatch_v2 路径的 credential_selected
@@ -212,10 +213,11 @@ func traceCandidateForRef(ref dispatch.CredentialRef) TraceCandidate {
 func dispatchRefsFor(qr *dispatch.QueuedRequest, planned []provider.Candidate, pin *int) []dispatch.CredentialRef {
 	refs := make([]dispatch.CredentialRef, 0, len(planned))
 	for _, c := range planned {
-		if !dispatchCandidateAllowed(c, pin) || qr.HasTriedCredential(c.CredentialID) {
+		ref := candidateToRef(c)
+		if !dispatchCandidateAllowed(c, pin) || qr.HasTriedCandidate(ref) {
 			continue
 		}
-		refs = append(refs, candidateToRef(c))
+		refs = append(refs, ref)
 	}
 	return refs
 }
@@ -246,13 +248,14 @@ func (e *Executor) fpTailRefs(ctx context.Context, dctx *dispatchCtx, qr *dispat
 	refs := make([]dispatch.CredentialRef, 0, len(planned))
 	slotless := make([]dispatch.CredentialRef, 0, len(planned))
 	for _, c := range planned {
-		if refHasCredential(primary, c.CredentialID) || qr.HasTriedCredential(c.CredentialID) || !dispatchCandidateAllowed(c, nil) {
+		ref := candidateToRef(c)
+		if refHasCandidate(primary, c) || qr.HasTriedCandidate(ref) || !dispatchCandidateAllowed(c, nil) {
 			continue
 		}
 		if dctx.fpTailTier[c.CredentialID] == "preemptable" {
-			refs = append(refs, candidateToRef(c))
+			refs = append(refs, ref)
 		} else {
-			slotless = append(slotless, candidateToRef(c))
+			slotless = append(slotless, ref)
 		}
 	}
 	if len(refs)+len(slotless) == 0 {
@@ -274,6 +277,71 @@ func refHasCredential(refs []dispatch.CredentialRef, credentialID int) bool {
 		}
 	}
 	return false
+}
+
+// refHasCandidate reports whether refs already contains this exact
+// credential+raw-model candidate. Different raw models served by the same
+// credential are distinct failover candidates (2026-12-22).
+func refHasCandidate(refs []dispatch.CredentialRef, c provider.Candidate) bool {
+	candRef := candidateToRef(c)
+	for _, r := range refs {
+		if !candidateRefKeyEqual(r, candRef) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func candidateRefKeyEqual(a, b dispatch.CredentialRef) bool {
+	if a.CredentialID != b.CredentialID {
+		return false
+	}
+	rawA, rawB := strings.TrimSpace(a.RawModel), strings.TrimSpace(b.RawModel)
+	bindA, bindB := strings.TrimSpace(a.BindingModel), strings.TrimSpace(b.BindingModel)
+	if rawA == "" && rawB == "" && bindA == "" && bindB == "" {
+		// Legacy callers/tests without raw-model metadata: credential identity
+		// is all the candidate key has.
+		return true
+	}
+	return strings.EqualFold(rawA, rawB) && strings.EqualFold(bindA, bindB)
+}
+
+// matchCandidateForRef picks the routed candidate for a dispatch ref. An exact
+// candidate+raw-model match wins; a ref without raw-model metadata (legacy
+// callers/tests) degrades to the first candidate on that credential.
+func matchCandidateForRef(cands []provider.Candidate, ref dispatch.CredentialRef) provider.Candidate {
+	for _, c := range cands {
+		if candidateMatchesRef(c, ref) {
+			return c
+		}
+	}
+	if strings.TrimSpace(ref.RawModel) == "" {
+		for _, c := range cands {
+			if c.CredentialID == ref.CredentialID {
+				return c
+			}
+		}
+	}
+	return provider.Candidate{}
+}
+
+// candidateMatchesRef selects the exact routed candidate for a dispatch ref.
+// A ref without RawModel (legacy callers/tests) degrades to credential match.
+func candidateMatchesRef(c provider.Candidate, ref dispatch.CredentialRef) bool {
+	if c.CredentialID != ref.CredentialID {
+		return false
+	}
+	wantRaw := strings.TrimSpace(ref.RawModel)
+	if wantRaw != "" && !strings.EqualFold(strings.TrimSpace(c.RawModel), wantRaw) {
+		return false
+	}
+	wantBind := strings.TrimSpace(ref.BindingModel)
+	if wantBind != "" && strings.TrimSpace(c.BindingRawModel()) != "" &&
+		!strings.EqualFold(strings.TrimSpace(c.BindingRawModel()), wantBind) {
+		return false
+	}
+	return true
 }
 
 // fpTailForModel returns the demoted candidates for a model. Only the
@@ -364,21 +432,21 @@ func (e *Executor) dispatchForward(ctx context.Context, qr *dispatch.QueuedReque
 	if !ok || dctx == nil {
 		return dispatch.ForwardOutcome{Err: errDispatchBadPayload}
 	}
-	var cand provider.Candidate
-	for _, c := range e.dispatchCandidatesForModel(ctx, dctx, qr.ResolvedModelSnapshot()) {
-		if c.CredentialID == ref.CredentialID {
-			cand = c
-			break
+	// ForwardFunc 收到的是凭据级 forwarder 创建时缓存的 cf.cred 快照：同一
+	// 凭据被重路由到别的 raw model（换模型），或同一凭据服务同一 client
+	// model 下多个 raw model（如 211 minimax-m3.1-flash 的 Flash/Preview）时，
+	// cf.cred 的 RawModel 会过期。每请求的 SelectedCred 才是本次选中的候选。
+	target := ref
+	if sel := qr.SelectedCredentialSnapshot(); sel.CredentialID == ref.CredentialID {
+		if strings.TrimSpace(sel.RawModel) != "" || strings.TrimSpace(sel.BindingModel) != "" {
+			target = sel
 		}
 	}
+	cands := e.dispatchCandidatesForModel(ctx, dctx, qr.ResolvedModelSnapshot())
+	cand := matchCandidateForRef(cands, target)
 	if cand.CredentialID == 0 {
 		// The ref may point at a demoted (fingerprint-slot tail) candidate.
-		for _, c := range dctx.fpTailForModel(qr.ResolvedModelSnapshot()) {
-			if c.CredentialID == ref.CredentialID {
-				cand = c
-				break
-			}
-		}
+		cand = matchCandidateForRef(dctx.fpTailForModel(qr.ResolvedModelSnapshot()), target)
 	}
 	if cand.CredentialID == 0 {
 		return dispatch.ForwardOutcome{Err: errDispatchNoCandidate}

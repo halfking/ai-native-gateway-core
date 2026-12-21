@@ -184,10 +184,11 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		// Re-enqueue failed (queue full) → fall through to credential switch.
 	case NextActionFailed:
 		// The planner refused the continuation. An answerless upstream
-		// terminal is a deliberate first-attempt terminal (the policy's
-		// answerless_output), not a budget overflow: complete with the real
-		// error and kind so the journal reads failed(empty_response) and the
-		// client gets the real cause instead of an attempt-cap envelope.
+		// terminal that reached this branch has exhausted its retry and
+		// candidate ladder (2026-12-22: it is no longer first-occurrence
+		// terminal): complete with the real error and kind so the journal
+		// reads failed(empty_response) and the client gets the real cause
+		// instead of an attempt-cap envelope.
 		if out.AnswerlessTerminal && d.Reason == errorsx.ReasonAnswerlessTerminal {
 			p.terminateOnAnswerlessTerminal(qr, out)
 			return
@@ -202,7 +203,11 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	fromProviderID := cred.ProviderID
 	refs := peekedRefs
 	if !capacityFirst {
-		qr.markTriedCredential(fromCredID)
+		// 2026-12-22（answerless 无感切换轮）：先只标记「失败的候选」
+		// （凭据 + raw model 对）。同一凭据可能还有别的 raw model 候选
+		// （211 minimax-m3.1-flash：同一凭据 42 下的 Flash 与 Flash-Preview）
+		// ——整体标记凭据会把它们一并排除，切换就永远不会发生。
+		qr.markTriedCandidate(cred)
 	}
 	p.invalidateSessionAffinity(qr, fromCredID)
 	qr.CredRetryCount = 0
@@ -222,6 +227,12 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	next, scoped := PlanSwitchCred(qr, refs)
 	for _, id := range scoped {
 		qr.markTriedCredential(id)
+	}
+	// 只有在真正离开这把凭据（切到另一个凭据）或本模型已无候选时，才把旧
+	// 凭据整体标记为已试；同凭据换 raw model 不标记（保留同凭据兄弟候选的
+	// 可路由性），跨凭据切换则保持旧语义（后续重路由不得再选旧凭据）。
+	if next == nil || next.CredentialID != fromCredID {
+		qr.markTriedCredential(fromCredID)
 	}
 
 	// v6 G-Ⅴ + W1.6 R9: the credential-exhaustion round is journaled before
@@ -316,7 +327,7 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 			qr.deliverNotice(switchNotice)
 			return
 		}
-		qr.markTriedCredential(ref.CredentialID)
+		qr.markTriedCandidate(ref)
 	}
 
 	// (4) All credentials under this model exhausted → model-change.
@@ -340,6 +351,15 @@ func capacitySignalKind(kind errorsx.ErrorKind) bool {
 	}
 }
 
+// answerlessSwitchSignal reports whether the failure is an answerless upstream
+// terminal (the stream reached its own terminal without an assistant answer).
+// 2026-12-22（answerless 无感切换轮）：与容量信号同款优先切兄弟 —— 同一请求
+// 在另一个候选上可能给出答案（如另一 raw model / 另一凭据），先在原节点上
+// 重试只会再烧一轮生成。
+func answerlessSwitchSignal(out ForwardOutcome) bool {
+	return out.AnswerlessTerminal && errorsx.ErrorKind(out.ErrorKind) == errorsx.KindEmptyResponse
+}
+
 // peekCapacitySwitch reports whether a capacity-signal failure should skip the
 // planner's same-node retry because a sibling can take over right now, and
 // returns the routed refs for the switch stage to reuse.
@@ -359,18 +379,26 @@ func capacitySignalKind(kind errorsx.ErrorKind) bool {
 // 返回 true 且 refs 非空时调用方必须直接进入切换阶段；期间若请求已终态
 // （取消赢了竞争），同样返回 true 让调用方的 recheck 立即退出。
 func (p *Pipeline) peekCapacitySwitch(qr *QueuedRequest, out ForwardOutcome, d Decision) (bool, []CredentialRef) {
-	if qr == nil || d.Action != NextActionRetrySameCred || !capacitySignalKind(errorsx.ErrorKind(out.ErrorKind)) {
+	if qr == nil || d.Action != NextActionRetrySameCred {
+		return false, nil
+	}
+	if !capacitySignalKind(errorsx.ErrorKind(out.ErrorKind)) && !answerlessSwitchSignal(out) {
 		return false, nil
 	}
 	cred := qr.selectedCredential()
-	wasTried := qr.HasTriedCredential(cred.CredentialID)
-	qr.markTriedCredential(cred.CredentialID)
+	_, hadCandidate := qr.TriedCandidates[candidateKeyOf(cred)]
+	qr.markTriedCandidate(cred)
 	refs, _ := p.routeFunc(ctxOf(qr), qr)
 	if qr.completed.Load() || qr.abandoned.Load() {
 		return true, refs
 	}
+	ready := make([]CredentialRef, 0, len(refs))
 	for i := range refs {
-		// 与 PlanSwitchCred 同一判据：未试过（RouteFunc 已过滤）+ 供应商域允许。
+		// 与 PlanSwitchCred 同一判据：未试过 + 供应商域允许。候选级比较让
+		// 同凭据下的其它 raw model 候选仍可接手（RouteFunc 可能未按候选过滤）。
+		if qr.hasTriedCandidate(refs[i]) {
+			continue
+		}
 		if !providerSwitchAllowed(qr, refs[i].ProviderID) {
 			continue
 		}
@@ -380,18 +408,32 @@ func (p *Pipeline) peekCapacitySwitch(qr *QueuedRequest, out ForwardOutcome, d D
 		if f := p.getForwarderIfExists(refs[i].CredentialID); f != nil && !f.HasCapacity() {
 			continue
 		}
-		return true, refs
+		ready = append(ready, refs[i])
 	}
-	if !wasTried { // 只撤回自己刚打的那一刀（同节点重试后该凭据本就不在已试集合里）
-		qr.unmarkTriedCredential(cred.CredentialID)
+	if len(ready) == 0 {
+		if !hadCandidate { // 只撤回自己刚打的那一刀（同节点重试后该候选仍可路由）
+			qr.unmarkTriedCandidate(cred)
+		}
+		return false, nil
 	}
-	return false, nil
+	// 真正要离开这把凭据时才整体标记旧凭据（跨凭据切换保持旧语义）；同凭据
+	// 换 raw model 时只保留候选级标记，不排除同凭据兄弟候选。
+	if ready[0].CredentialID != cred.CredentialID {
+		qr.markTriedCredential(cred.CredentialID)
+	}
+	return true, ready
 }
 
 func failoverSummary(errorKind string, status int, action string) string {
 	kind := firstNonEmpty(errorKind, "upstream_error")
 	if action == "switch" && isQuotaErrorKind(kind) {
 		return "upstream node quota exhausted; switching to the next available node"
+	}
+	if kind == "empty_response" {
+		if action == "switch" {
+			return "上游未返回答案（empty_response），正在切换到下一个可用节点..."
+		}
+		return "上游未返回答案（empty_response），正在重试..."
 	}
 	statusText := ""
 	if status > 0 {
@@ -574,8 +616,9 @@ func (p *Pipeline) terminateOnAttemptCap(qr *QueuedRequest, out ForwardOutcome) 
 	p.complete(qr, attemptCapOutcome(qr, out))
 }
 
-// terminateOnAnswerlessTerminal completes the request on the attempt whose
-// upstream stream ended without an assistant answer. Unlike
+// terminateOnAnswerlessTerminal completes the request once an answerless
+// upstream terminal has exhausted same-node retries and candidate failover
+// (2026-12-22; previously it ended on the first attempt). Unlike
 // terminateOnAttemptCap it is not an overflow: ErrorKind passes through, the
 // cause is wrapped in ErrAnswerlessTerminal (and in the aggregate
 // ExhaustedError like every terminal that made attempts), and no overflow
@@ -584,7 +627,7 @@ func (p *Pipeline) terminateOnAttemptCap(qr *QueuedRequest, out ForwardOutcome) 
 // fix is in the request shape, which the executor's client error spells out.
 func (p *Pipeline) terminateOnAnswerlessTerminal(qr *QueuedRequest, out ForwardOutcome) {
 	metricAnswerlessTerminal.WithLabelValues(qr.resolvedModel()).Inc()
-	slog.Info("dispatch: upstream ended without an assistant answer, ending request without retry",
+	slog.Info("dispatch: upstream ended without an assistant answer, ending request after retry/failover exhausted",
 		"request_id", qr.ID,
 		"model", qr.resolvedModel(),
 		"provider_id", qr.selectedCredential().ProviderID,

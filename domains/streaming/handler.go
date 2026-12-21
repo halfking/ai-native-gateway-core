@@ -5837,10 +5837,11 @@ goalRetryLoopDone:
 
 			// 2026-12-20（211 日志取证轮）：流式「有终态无答案」——上游用自己的
 			// 终态正常收尾，但全程没有产出助手答案（思考吃满输出预算 ⇒
-			// finish_reason=length；或只输出思考后 stop）。dispatch 已按策略
-			// answerless_output 在**首次出现时终态**（不重试、不换兄弟，依据见
-			// errorsx.DecisionContext.AnswerlessTerminal）⇒ 这里把真实原因和
-			// 可执行的处理办法交给客户端。
+			// finish_reason=length；或只输出思考后 stop）。2026-12-22 起
+			// dispatch 先在同节点重试并优先切换可用兄弟候选，**只有重试与候选
+			// 全部耗尽**才落到这里（answerless_output 终态，依据见
+			// errorsx.DecisionContext.AnswerlessTerminal）⇒ 把真实原因和可执行
+			// 的处理办法交给客户端。
 			//
 			// ★ 修前形态：LastKind 被塌成 transient ⇒ 落到下方通用兜底 ⇒ 503 +
 			//   code=model_not_found + "No available provider for model 'X'.

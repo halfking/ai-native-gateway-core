@@ -26,10 +26,13 @@ import (
 // openai_empty_response 11,496 次尝试 / 5,371 个请求 / 0 救回 —— 同节点重试
 // 与兄弟切换一次都没有把思考变成答案，每个请求却多花 74~188 秒。
 //
-// 本文件钉住修后的契约：**首次出现即终态**（上游只被调用一次、兄弟凭据
-// 不被触碰）、错误带 dispatch.ErrAnswerlessTerminal 与真实 kind
-// empty_response、客户端文案带可执行的处理办法；同时用阴性对照保护回归面
-// （没有终态的空流 empty_stream_no_content 仍走重试梯子）。
+// 本文件钉住修后的契约（2026-12-22 answerless 无感切换轮订正）：
+// answerless 不再首现即终态 —— 首个候选无答案先无感切到兄弟候选，兄弟也
+// 无答案且同节点重试预算耗尽后才落终态；错误带 dispatch.ErrAnswerlessTerminal
+// 与真实 kind empty_response、客户端文案带可执行的处理办法。每个候选尝试
+// 都不向客户端泄漏未提交的 terminal 帧（见 durable_gate_checkpoint_test /
+// stream_eof_test 的 gate 钉测）。同时用阴性对照保护回归面（没有终态的空流
+// empty_stream_no_content 仍走重试梯子）。
 
 // answerlessChatStream is the MiniMax-M3.1-Flash shape observed on 211:
 // reasoning deltas only, finish_reason=length at the requested ceiling, [DONE].
@@ -56,7 +59,7 @@ func newAnswerlessChatExecutor(t *testing.T) *executors.Executor {
 	return exec
 }
 
-func TestExecuteChat_AnswerlessTerminalEndsRequestOnFirstAttempt(t *testing.T) {
+func TestExecuteChat_AnswerlessTerminalRetriesAndSwitchesThenEnds(t *testing.T) {
 	var mu sync.Mutex
 	var auth []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,12 +122,89 @@ func TestExecuteChat_AnswerlessTerminalEndsRequestOnFirstAttempt(t *testing.T) {
 		t.Errorf("detail.Hint = %q, want it to name the output budget", ee.Answerless.Hint)
 	}
 
-	// The core of the fix: one upstream call, the sibling credential untouched.
+	// 2026-12-22 新契约：首个候选 a 无答案 ⇒ 先无感切到兄弟 b（不空耗 a 的
+	// 同节点重试）；b 也无答案 ⇒ 同节点重试到 MaxNodeFailures 预算耗尽后才
+	// 以 answerless 专属终态结束。a 只打一次、b 打初始 + 2 次重试 = 3 次。
 	mu.Lock()
 	got := append([]string(nil), auth...)
 	mu.Unlock()
-	if len(got) != 1 || got[0] != "Bearer answerless-a" {
-		t.Fatalf("upstream Authorization sequence = %v, want exactly [Bearer answerless-a] (no same-node retry, no sibling switch)", got)
+	want := []string{"Bearer answerless-a", "Bearer answerless-b", "Bearer answerless-b", "Bearer answerless-b"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("upstream Authorization sequence = %v, want %v (sibling switch first, then same-node retries to exhaustion)", got, want)
+	}
+	var ex *dispatch.ExhaustedError
+	if !errors.As(err, &ex) || len(ex.Attempts) != len(want) {
+		t.Fatalf("ExhaustedError attempts = %+v, want %d empty_response attempts", ex, len(want))
+	}
+	for i, a := range ex.Attempts {
+		if a.Reason != string(errorsx.KindEmptyResponse) {
+			t.Errorf("attempt[%d].Reason = %q, want %q", i, a.Reason, errorsx.KindEmptyResponse)
+		}
+	}
+	if wire := rec.Body.String(); wire != "" {
+		t.Fatalf("wire must carry no uncommitted answerless terminal frames, got %q", wire)
+	}
+}
+
+// TestExecuteChat_AnswerlessTerminalSwitchesToSiblingWithAnswer is the core
+// no-pain failover test: the first credential reproduces the answerless stream,
+// the sibling answers normally — the same request succeeds on the same
+// connection and the client only ever sees the sibling's answer.
+func TestExecuteChat_AnswerlessTerminalSwitchesToSiblingWithAnswer(t *testing.T) {
+	var mu sync.Mutex
+	var auth []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth = append(auth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		if r.Header.Get("Authorization") == "Bearer answerless-a" {
+			_, _ = fmt.Fprint(w, answerlessChatStream)
+			return
+		}
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"the answer\"}}]}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	exec := newAnswerlessChatExecutor(t)
+	rec := httptest.NewRecorder()
+	result, err := exec.Execute(&executors.ExecParams{
+		W:              rec,
+		R:              httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`)),
+		BodyBytes:      []byte(`{"model":"MiniMax-M3.1-Flash","messages":[],"stream":true,"max_tokens":8192}`),
+		Model:          "MiniMax-M3.1-Flash",
+		ClientModel:    "MiniMax-M3.1-Flash",
+		ClientProtocol: "openai-completions",
+		IsStream:       true,
+		ClientID:       identity.ClientIdentity{IdentityHash: "answerless-switch-answer"},
+		Candidates: []provider.Candidate{
+			protocolCandidate(server.URL, "openai-completions", "openai", "MiniMax-M3.1-Flash", "answerless-a", 541, 5401),
+			protocolCandidate(server.URL, "openai-completions", "openai", "MiniMax-M3.1-Flash", "answerless-b", 602, 6002),
+		},
+		Policy:                      &provider.Policy{TierFallbackMax: 4, RetryPerCredential: 0},
+		DispatchAllowProviderChange: true,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v (the sibling answer must save the request)", err)
+	}
+	if result == nil || result.Candidate.CredentialID != 6002 {
+		t.Fatalf("result candidate = %+v, want the sibling credential 6002", result)
+	}
+	mu.Lock()
+	got := append([]string(nil), auth...)
+	mu.Unlock()
+	if len(got) != 2 || got[0] != "Bearer answerless-a" || got[1] != "Bearer answerless-b" {
+		t.Fatalf("upstream Authorization sequence = %v, want [Bearer answerless-a Bearer answerless-b]", got)
+	}
+	wire := rec.Body.String()
+	if !strings.Contains(wire, "the answer") {
+		t.Fatalf("wire = %q, want the sibling's assistant answer", wire)
+	}
+	if strings.Contains(wire, "reasoning_content") || strings.Contains(wire, "upstream_incomplete") ||
+		strings.Contains(wire, "empty_response") {
+		t.Fatalf("wire leaked the answerless first attempt: %q", wire)
 	}
 }
 

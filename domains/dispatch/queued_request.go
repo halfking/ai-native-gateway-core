@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,11 +71,12 @@ type ForwardOutcome struct {
 	// AnswerlessTerminal is true when Err is an upstream stream that ended
 	// with its own terminal but produced no assistant answer (the executor
 	// adapter sets it from errorsx.IsAnswerlessStreamReason, only while no
-	// answer reached the client). The same request re-yields the same result
-	// on any node of the model, so the planner ends the request on this
-	// attempt instead of spending the retry ladder on it; the terminal
-	// outcome keeps Err and ErrorKind as they are (it is not an attempt-cap
-	// overflow).
+	// answer reached the client).
+	//
+	// 2026-12-22（answerless 无感切换轮）：它是可恢复证据而非首现终态 ——
+	// 规划层按 KindEmptyResponse 的可重试梯子处理（同节点重试 → 优先切可用
+	// 兄弟候选），只有重试/候选全部耗尽后才以 ErrAnswerlessTerminal 专属
+	// 终态结束；终态 outcome 保留 Err 与 ErrorKind（不是 attempt_cap 溢出）。
 	AnswerlessTerminal bool
 	// ErrorKind and HTTPStatus are optional bounded diagnostics supplied by the
 	// executor adapter. Dispatch falls back to a coarse local classification.
@@ -202,7 +205,14 @@ type QueuedRequest struct {
 
 	// Failover tracking — single-owner mutation.
 	TriedCredentials map[int]struct{}
-	TriedModels      map[string]struct{}
+	// TriedCandidates tracks individual routed candidates (credential + raw
+	// model pair) that already failed under the current model. One credential
+	// may serve several raw models of the same client model (e.g. 211
+	// minimax-m3.1-flash: MiniMax-M3.1-Flash and MiniMax-M3.1-Flash-Preview
+	// on credential 42); credential-level exclusion alone cannot switch
+	// between them.
+	TriedCandidates map[string]struct{}
+	TriedModels     map[string]struct{}
 	// CredRetryCount is the same-credential error retry count (upstream 5xx/timeout).
 	// Used for exponential backoff on actual failures.
 	CredRetryCount int
@@ -285,6 +295,7 @@ func NewQueuedRequest(id, tenantID, model string, ctx context.Context, payload a
 		Payload:            payload,
 		ResultCh:           make(chan ForwardOutcome, 1),
 		TriedCredentials:   make(map[int]struct{}),
+		TriedCandidates:    make(map[string]struct{}),
 		TriedModels:        make(map[string]struct{}),
 		RetryPerCredential: -1,
 
@@ -327,6 +338,16 @@ func (qr *QueuedRequest) setSelectedCredential(ref CredentialRef) {
 	qr.selectedCredMu.Lock()
 	qr.SelectedCred = ref
 	qr.selectedCredMu.Unlock()
+}
+
+// SelectedCredentialSnapshot is the cross-package read path for the
+// currently-selected candidate ref. ForwardFunc receives the credential
+// forwarder's creation-time CredentialRef snapshot (cf.cred), which can go
+// stale when the same credential is re-routed to a different raw model (model
+// change) or when one credential serves several raw models of the same client
+// model; the per-request SelectedCred is updated on every routing decision.
+func (qr *QueuedRequest) SelectedCredentialSnapshot() CredentialRef {
+	return qr.selectedCredential()
 }
 
 func (qr *QueuedRequest) selectedVendor() string {
@@ -372,6 +393,51 @@ func (qr *QueuedRequest) HasTriedCredential(id int) bool {
 
 // hasTriedCredential is the internal alias.
 func (qr *QueuedRequest) hasTriedCredential(id int) bool { return qr.HasTriedCredential(id) }
+
+// candidateKeyOf identifies one routed candidate: the credential plus the raw
+// model it forwards to. RawModel/BindingModel are matched case-insensitively
+// and trimmed; candidates without a raw model (legacy callers/tests) still get
+// a stable key per credential.
+func candidateKeyOf(ref CredentialRef) string {
+	return strconv.Itoa(ref.ProviderID) + ":" + strconv.Itoa(ref.CredentialID) + ":" +
+		strings.ToLower(strings.TrimSpace(ref.RawModel)) + ":" +
+		strings.ToLower(strings.TrimSpace(ref.BindingModel))
+}
+
+// markTriedCandidate records that this exact candidate failed for the current
+// model. It does NOT exclude sibling raw models under the same credential.
+func (qr *QueuedRequest) markTriedCandidate(ref CredentialRef) {
+	if qr.TriedCandidates == nil {
+		qr.TriedCandidates = make(map[string]struct{})
+	}
+	qr.TriedCandidates[candidateKeyOf(ref)] = struct{}{}
+}
+
+// unmarkTriedCandidate rolls back a candidate mark made in the same
+// synchronous section (peek before falling back to a same-node retry).
+func (qr *QueuedRequest) unmarkTriedCandidate(ref CredentialRef) {
+	delete(qr.TriedCandidates, candidateKeyOf(ref))
+}
+
+// HasTriedCandidate reports whether the candidate is already exhausted under
+// the current model: either its credential was excluded wholesale or this
+// exact credential+raw-model pair failed. Exported for the executor RouteFunc.
+func (qr *QueuedRequest) HasTriedCandidate(ref CredentialRef) bool {
+	if qr.hasTriedCredential(ref.CredentialID) {
+		return true
+	}
+	_, ok := qr.TriedCandidates[candidateKeyOf(ref)]
+	return ok
+}
+
+// hasTriedCandidate is the internal alias.
+func (qr *QueuedRequest) hasTriedCandidate(ref CredentialRef) bool { return qr.HasTriedCandidate(ref) }
+
+// HasTriedCandidates reports whether any credential/candidate has been marked
+// tried under the current model (used by route stickiness and retry gating).
+func (qr *QueuedRequest) HasTriedCandidates() bool {
+	return len(qr.TriedCredentials) > 0 || len(qr.TriedCandidates) > 0
+}
 
 // ===== V3.1: 10-Stage Timestamp Slots =====
 
