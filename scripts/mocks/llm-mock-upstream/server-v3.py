@@ -15,6 +15,8 @@ Run: python3 server-v3.py
 Env: MOCK_PORT=18080 MOCK_TOKEN=mock-A MOCK_PROFILE_JSON='{...}' python3 server-v3.py
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import math
