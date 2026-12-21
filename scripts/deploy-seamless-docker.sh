@@ -1062,7 +1062,9 @@ if [[ -n "$VIA" ]]; then
     _dd_prebuilt_dir="$DD_REPO_ROOT/.build-local/prebuilt-image"
     mkdir -p "$_dd_prebuilt_dir"
     # 只保留本次构建的镜像归档（每次约 95MB，旧 sha 的归档不再需要）
-    find "$_dd_prebuilt_dir" -maxdepth 1 -type f -name 'llm-gateway-*.tar.gz' -delete 2>/dev/null || true
+    # ★ -H：`.build-local` 是符号链接时（干净工作树部署），不加 -H 的 find 不会进入
+    #   链接指向的目录 ⇒ 旧归档清不掉。-H 只跟随**命令行参数**上的符号链接。
+    find -H "$_dd_prebuilt_dir" -maxdepth 1 -type f -name 'llm-gateway-*.tar.gz' -delete 2>/dev/null || true
     _dd_prebuilt_tar="${_dd_prebuilt_dir}/llm-gateway-${DD_BUILD_SHA}.tar.gz"
     dd_local_build_prebuilt_image "$DD_REPO_ROOT" "$_dd_prebuilt_ref" "$_dd_prebuilt_tar"
 

@@ -279,6 +279,83 @@ else
   bad "架构不对时未 fail-closed（rc=${rc_arch}）"
 fi
 
+echo "== D2. 仓库根 .build-local 是符号链接（干净工作树部署） =="
+# 背景：干净工作树把 .build-local 符号链接到主仓缓存目录。整树 bind mount 进容器后，
+#   容器里的 /src/.build-local 是**悬空**链接 ⇒ 旧实现 `-o /src/.build-local/...` 会以
+#   `mkdir /src/.build-local: file exists` 失败（报错指不到真因）。
+# 期望：宿主侧解析**真实路径**挂载，容器内输出走独立挂载 /out。
+LINK_REPO="$TMP/link-repo"
+SHARED_BL="$TMP/shared-build-local"
+rm -rf "$LINK_REPO" "$SHARED_BL"
+mkdir -p "$LINK_REPO/web/dist" "$SHARED_BL"
+printf 'x\n' > "$LINK_REPO/Dockerfile.prebuilt"
+printf 'x\n' > "$LINK_REPO/config.example.yaml"
+printf '<html>\n' > "$LINK_REPO/web/dist/index.html"
+ln -s "$SHARED_BL" "$LINK_REPO/.build-local"
+SHARED_BL_REAL="$(cd "$SHARED_BL" && pwd -P)"
+
+run_local_build_in() { # run_local_build_in <repo> <ref> <out>
+  local repo="$1" ref="$2" out="$3"
+  (
+    set -euo pipefail
+    export PATH="$FAKE_BIN:$PATH"
+    export DD_TARGET=local-test
+    export FAKE_DOCKER_LOG="$TMP/docker.log"
+    export FAKE_REPO="$repo"
+    export FAKE_REF="$ref"
+    export DD_REPO_ROOT="$repo"
+    log()  { :; }
+    warn() { :; }
+    die()  { printf 'DIED:%s\n' "$*" >&2; exit 9; }
+    # shellcheck source=../scripts/lib/deploy-local-image.sh
+    source "$LIB"
+    DD_BUILD_TAGS="${FAKE_BUILD_TAGS-storage_s3,storage_oss}"
+    dd_local_build_prebuilt_image "$repo" "$ref" "$out"
+    printf '%s|%s|%s\n' "$DD_LOCAL_IMAGE_ID" "$DD_LOCAL_IMAGE_PLATFORM" "$DD_LOCAL_IMAGE_SHA256"
+  )
+}
+
+: > "$TMP/docker.log"
+rc_link=0
+out_link="$(run_local_build_in "$LINK_REPO" 'llm-gateway-local:linksha' "$TMP/link.tar.gz")" || rc_link=$?
+if [[ "$rc_link" == "0" && "$out_link" == sha256:1111111111111111111111111111111111111111111111111111111111111111\|linux/amd64\|* ]]; then
+  ok "符号链接 .build-local ⇒ 本地构建仍成功（ID / platform / sha256 正常）"
+else
+  bad "符号链接 .build-local 构建失败（rc=${rc_link}，out=${out_link:-<空>}）"
+fi
+if grep -qF -- "-v ${SHARED_BL_REAL}/.gocache-linux-amd64:/tmp/go-build-cache" "$TMP/docker.log" \
+   && grep -qF -- "-v ${SHARED_BL_REAL}/prebuilt-image:/out" "$TMP/docker.log"; then
+  ok "符号链接场景：GOCACHE 与产物目录按**真实路径**挂载（不穿过悬空链接）"
+else
+  bad "符号链接场景挂载源不是真实路径（log=$(tr '\n' ' ' < "$TMP/docker.log")）"
+fi
+if grep -qF -- '-o /out/llm-gateway' "$TMP/docker.log" && ! grep -qF -- '/src/.build-local' "$TMP/docker.log"; then
+  ok "符号链接场景：容器内输出走 /out，不再写 /src/.build-local"
+else
+  bad "容器内仍写 /src/.build-local 或未走 /out（log=$(tr '\n' ' ' < "$TMP/docker.log")）"
+fi
+if [[ -L "$LINK_REPO/.build-local" ]]; then
+  ok "符号链接本身未被脚本改写（仍是链接）"
+else
+  bad "脚本改写了 .build-local（不再是符号链接）"
+fi
+# 负控：悬空符号链接（目标不存在）⇒ 必须 fail-closed，且不得调用 docker run
+DANGLING_REPO="$TMP/dangling-repo"
+rm -rf "$DANGLING_REPO"
+mkdir -p "$DANGLING_REPO/web/dist"
+printf 'x\n' > "$DANGLING_REPO/Dockerfile.prebuilt"
+printf 'x\n' > "$DANGLING_REPO/config.example.yaml"
+printf '<html>\n' > "$DANGLING_REPO/web/dist/index.html"
+ln -s "$TMP/no-such-build-local" "$DANGLING_REPO/.build-local"
+: > "$TMP/docker.log"
+rc_dangling=0
+run_local_build_in "$DANGLING_REPO" 'llm-gateway-local:dangsha' "$TMP/dang.tar.gz" >/dev/null 2>&1 || rc_dangling=$?
+if [[ "$rc_dangling" == "9" ]] && ! grep -q -- '^run ' "$TMP/docker.log"; then
+  ok "悬空符号链接 .build-local ⇒ fail-closed（未起构建容器）"
+else
+  bad "悬空符号链接未 fail-closed（rc=${rc_dangling}）"
+fi
+
 echo "== D. 目标机侧 dd_load_prebuilt_image（假 docker） =="
 sed -n '/^dd_load_prebuilt_image() {/,/^}/p' "$ENGINE" > "$TMP/load-fn.sh"
 if [[ ! -s "$TMP/load-fn.sh" ]]; then

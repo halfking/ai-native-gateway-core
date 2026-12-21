@@ -126,9 +126,31 @@ dd_local_build_prebuilt_image() {
   [[ -f "$repo_root/config.example.yaml" ]] || die "缺少 $repo_root/config.example.yaml"
   [[ -f "$repo_root/web/dist/index.html" ]] || die "缺少 $repo_root/web/dist/index.html（前端未构建？先跑 dd_build_web_dist）"
 
-  local gocache="$repo_root/.build-local/.gocache-linux-amd64"
-  local artifact_dir="$repo_root/.build-local/prebuilt-image"
-  mkdir -p "$gocache" "$artifact_dir"
+  # ★ 2026-12-22（干净工作树部署轮）：`.build-local` 可能是**符号链接**（把干净工作树
+  #   指向主仓的 GOCACHE / 产物目录，复用编译缓存）。整树 bind mount 进容器后，
+  #   容器里的 `/src/.build-local` 是**悬空**链接（它的目标路径在容器内不存在）⇒
+  #   原先 `-o /src/.build-local/prebuilt-image/llm-gateway` 会以
+  #   `mkdir /src/.build-local: file exists` 失败，而这个报错完全指不到真因。
+  #   修法两条（一起用）：
+  #     ① 宿主侧在 `.build-local` 是符号链接时改用**真实路径**（docker -v 的源不再
+  #        穿过悬空链接）；真实目录时**逐字保持原路径**（既有契约测试断言不变）。
+  #     ② 容器内输出改走**独立挂载 `/out`**，不再写 `/src` 内的 `.build-local`
+  #        ⇒ 与「/src 内该路径是否可写」彻底解耦。
+  # ★ 注意：`_bl` 与 `build_local` 必须**分两条 local 声明**——同一条 `local a=… b=$a`
+  #   里，bash 会先完成整行词展开再赋值 ⇒ `$a` 展开为空（2026-12-22 首次实现踩过）。
+  local _bl="$repo_root/.build-local" _bl_real=""
+  local build_local="$_bl"
+  if [[ -L "$_bl" ]]; then
+    _bl_real="$(cd "$_bl" 2>/dev/null && pwd -P || true)"
+    [[ -n "$_bl_real" && -d "$_bl_real" ]] \
+      || die "仓库根的 .build-local 是符号链接但解析不出真实目录：${_bl}（目标不存在或不可进入）。请改成真实目录，或删掉该链接让脚本自建。"
+    build_local="$_bl_real"
+    log "仓库根 .build-local 是符号链接 ⇒ 改用真实目录 ${build_local}（容器内输出走独立挂载 /out）"
+  fi
+
+  local gocache="$build_local/.gocache-linux-amd64"
+  local artifact_dir="$build_local/prebuilt-image"
+  mkdir -p "$gocache" "$artifact_dir" || die "无法创建本地构建目录：$gocache / $artifact_dir"
   rm -f "$artifact_dir/llm-gateway"
 
   log "本地编译 Go 二进制（linux/amd64, CGO=1, tags=${build_tags:-<none>}, GOCACHE=${gocache}）…"
@@ -140,6 +162,7 @@ dd_local_build_prebuilt_image() {
   docker run --rm --platform linux/amd64 \
     -v "$repo_root:/src" -w /src \
     -v "$gocache:/tmp/go-build-cache" \
+    -v "$artifact_dir:/out" \
     -e CGO_ENABLED=1 -e GOOS=linux -e GOARCH=amd64 \
     -e GOCACHE=/tmp/go-build-cache -e GOTOOLCHAIN=local -e GOPROXY=off \
     "$go_base" sh -c '
@@ -149,11 +172,11 @@ dd_local_build_prebuilt_image() {
         apk add --no-cache gcc musl-dev
       fi
       if [ -n "${1:-}" ]; then
-        go build -mod=vendor -tags "$1" -trimpath -buildvcs=false -ldflags="-s -w" -o /src/.build-local/prebuilt-image/llm-gateway ./cmd/gateway
+        go build -mod=vendor -tags "$1" -trimpath -buildvcs=false -ldflags="-s -w" -o /out/llm-gateway ./cmd/gateway
       else
-        go build -mod=vendor -trimpath -buildvcs=false -ldflags="-s -w" -o /src/.build-local/prebuilt-image/llm-gateway ./cmd/gateway
+        go build -mod=vendor -trimpath -buildvcs=false -ldflags="-s -w" -o /out/llm-gateway ./cmd/gateway
       fi
-    ' _ "$build_tags" || die "本地 Go 构建失败（容器 ${go_base} --platform linux/amd64）"
+    ' _ "$build_tags" || die "本地 Go 构建失败（容器 ${go_base} --platform linux/amd64）。★ 若报错形如 mkdir /src/.build-local: file exists ⇒ 仓库根 .build-local 是符号链接且在容器内悬空；本版本已改走独立挂载 /out，出现该报错说明本文件被回退。"
   t1="$(date +%s)"
   [[ -s "$artifact_dir/llm-gateway" ]] || die "本地 Go 构建未产出二进制：$artifact_dir/llm-gateway"
   log "本地 Go 二进制就绪（$((t1 - t0))s，$(du -h "$artifact_dir/llm-gateway" | awk '{print $1}')）"
