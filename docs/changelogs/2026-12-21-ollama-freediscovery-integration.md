@@ -33,6 +33,8 @@ FreeDiscovery 集成路径。
   自定义本地端点必须显式配置 `LLM_GATEWAY_FD_PRIVATE_ALLOWLIST`，并继续经过
   现有 SSRF 防护。
 - 增加 preset 元数据、keyless 请求校验、scanner wiring、模型池和配额行为测试。
+- Linux Docker 需要额外提供 `host.docker.internal:host-gateway` 映射，Docker Desktop
+  通常已默认提供。
 
 ## 运行方式
 
@@ -47,3 +49,10 @@ Ollama 服务端资料：
 - <https://github.com/ollama/ollama>
 - <https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx>
 - <https://github.com/ollama/ollama/blob/main/LICENSE>
+
+## 边界
+
+这次改动负责发现和导入目录项，不会自动创建本地 provider credential 或
+`model_offers`。要让 `auto/*` 路由实际调用 Ollama，仍需使用现有本地 provider
+注册流程，并确保 Ollama 已安装目标模型。旧种子文件中还有一处历史 Ollama
+文档链接待后续统一更新，本轮没有扩大到迁移和安装器副本。

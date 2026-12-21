@@ -566,6 +566,8 @@ func (vf *VirtualFactory) preflightQuota(
 //   - 1000 RPD 是大多数免费层提供商的保守默认 (OpenRouter :free boost 后
 //     ≈1000, Groq dev tier ≈1000); 真实值由 CorrectFromHeaders 从 429
 //     响应头 (X-RateLimit-Limit) 校准后覆盖 corrected_limit.
+//   - Ollama 的已知本地端点返回 0，表示不凭空套用云端 RPD；显式
+//     corrected_limit / is_exhausted 仍由 Preflight 负责执行.
 
 func freeTierDefaultLimit(c provider.Candidate) int64 {
 	// Ollama is a local host, so there is no cloud RPD fallback to invent. A

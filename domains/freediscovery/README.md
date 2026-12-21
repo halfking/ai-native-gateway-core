@@ -84,9 +84,14 @@ Ollama 服务端代码采用 MIT 许可证，官方提供 OpenAI 兼容 API 的�
 export LLM_GATEWAY_FD_PRIVATE_ALLOWLIST=host.docker.internal
 ```
 
+Linux Docker 还需要把 `host.docker.internal` 映射到宿主机，例如使用
+`--add-host=host.docker.internal:host-gateway`。Docker Desktop 通常已经提供该映射。
+
 然后用 `ollama` 预设创建模板并运行 discovery。FreeDiscovery 会请求
 `GET http://host.docker.internal:11434/v1/models`，成功结果先写入
 `discovery_results`，再由已接线的 scheduler 自动导入 `free_resource_catalog`。
+目录导入不会自动创建 credential 或 `model_offers`，实际 `auto/*` 路由仍需沿用
+现有本地 provider 注册流程，并确保 Ollama 已安装目标模型。
 同机直跑网关时可把模板的 `base_url` 改为
 `http://localhost:11434/v1`，并把 `localhost` 加入允许名单。
 
