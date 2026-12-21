@@ -9,6 +9,7 @@ package bg
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/kaixuan/llm-gateway-go/internal/providercap"
 	"log/slog"
@@ -34,6 +35,49 @@ import (
 
 const credentialSelfcheckCycleInterval = 5 * time.Minute
 const credentialSelfcheckWindow = 15 * time.Minute
+
+// credentialSelfcheckBatchSize bounds the number of credentials sampled per
+// cycle. A single credential per five-minute tick made a 109-credential
+// fleet take roughly nine hours to rotate through. Sixteen keeps the normal
+// healthy-path cycle bounded. Slow upstream timeouts can extend a cycle, so
+// this is a throughput budget rather than a hard fleet-rotation SLA.
+const credentialSelfcheckBatchSize = 16
+
+// credentialSelfcheckCandidateScanFactor lets a worker look past credentials
+// currently claimed by another instance. The advisory lock in runCredential
+// remains the authoritative claim. Over-fetching only supplies enough ordered
+// candidates for this cycle's batch after lock contention and stale rows are
+// skipped.
+const credentialSelfcheckCandidateScanFactor = 4
+
+// credentialSelfcheckBatchAbortError marks failures that happened before an
+// HTTP round could begin. These are usually shared DB/routing infrastructure
+// failures, so cycleOnce must stop rather than multiplying the outage across
+// the over-fetched batch. A successful no-routable placeholder remains a
+// credential-local result and is intentionally left unmarked.
+type credentialSelfcheckBatchAbortError struct{ err error }
+
+func (e *credentialSelfcheckBatchAbortError) Error() string { return e.err.Error() }
+func (e *credentialSelfcheckBatchAbortError) Unwrap() error { return e.err }
+
+func markCredentialSelfcheckBatchAbort(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &credentialSelfcheckBatchAbortError{err: err}
+}
+
+func isCredentialSelfcheckBatchAbort(err error) bool {
+	var target *credentialSelfcheckBatchAbortError
+	return errors.As(err, &target)
+}
+
+func credentialSelfcheckCandidateScanLimit(batchSize int) int {
+	if batchSize <= 0 {
+		return 0
+	}
+	return batchSize * credentialSelfcheckCandidateScanFactor
+}
 
 type credentialSelfcheckDB interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
@@ -90,12 +134,20 @@ type CredentialSelfcheckWorker struct {
 	wg          sync.WaitGroup
 	probeSink   ProbeEventSink
 	redis       *redis.Client
+	// invalidateCandidateCache flushes this credential's local and Redis-backed
+	// candidate snapshots after a health transition changes routability.
+	invalidateCandidateCache func(credentialID int)
+	// invalidateCandidateCacheDemoting marks a credential that the selfcheck
+	// just proved unreachable. The demoting path also excludes stale reserve
+	// plans until a later recovery invalidation.
+	invalidateCandidateCacheDemoting func(credentialID int)
 
 	// P0-3 (probe-cost-optimization §5) rate-limit circuit breaker state.
 	// These fields are touched only by the worker loop goroutine. Provider
 	// rate limits stop fallbacks for the current credential; only a response
 	// marked by this gateway can seed the one-cycle shared-key cooldown.
 	gatewayRateLimitedInRun     bool
+	gatewayOnlyFailureInRun     bool
 	lastCycleGatewayRateLimited bool
 }
 
@@ -109,6 +161,22 @@ func (w *CredentialSelfcheckWorker) SetProbeSink(sink ProbeEventSink) {
 func (w *CredentialSelfcheckWorker) SetRedisClient(client *redis.Client) {
 	if w != nil {
 		w.redis = client
+	}
+}
+
+// SetInvalidateCandidateCache wires the candidate-cache invalidator used when
+// selfcheck changes a credential health state that the routable view consumes.
+func (w *CredentialSelfcheckWorker) SetInvalidateCandidateCache(fn func(credentialID int)) {
+	if w != nil {
+		w.invalidateCandidateCache = fn
+	}
+}
+
+// SetInvalidateCandidateCacheDemoting wires the demotion-aware invalidator for
+// credential-scoped auth and network failures.
+func (w *CredentialSelfcheckWorker) SetInvalidateCandidateCacheDemoting(fn func(credentialID int)) {
+	if w != nil {
+		w.invalidateCandidateCacheDemoting = fn
 	}
 }
 
@@ -214,19 +282,62 @@ func (w *CredentialSelfcheckWorker) cycleOnceRecovered(ctx context.Context) {
 }
 
 func (w *CredentialSelfcheckWorker) cycleOnce(ctx context.Context) {
-	credID, ok, err := w.pickDueCredential(ctx)
+	if w == nil || w.db == nil || w.connPool == nil {
+		return
+	}
+	credIDs, err := w.pickDueCredentials(ctx, credentialSelfcheckCandidateScanLimit(credentialSelfcheckBatchSize))
 	if err != nil {
 		slog.Warn("credential_selfcheck_worker: pick due credential failed", "error", err)
 		return
 	}
-	if !ok || w.connPool == nil {
+	if len(credIDs) == 0 || w.connPool == nil {
 		return
 	}
+	ranCount := 0
+	for i, credID := range credIDs {
+		ran, err := w.runCredential(ctx, credID)
+		if err != nil {
+			slog.Warn("credential_selfcheck_worker: runOne failed", "credential_id", credID, "error", err)
+			// A false `ran` means the worker could not acquire the claim, could
+			// not re-check its due watermark, or failed before an HTTP round.
+			// Retrying the rest of an over-fetched batch would multiply a shared
+			// pool/DB outage by up to 64 three-second attempts. Errors after an
+			// HTTP round remain credential-local and may continue to the next
+			// candidate.
+			if !ran {
+				return
+			}
+		}
+		if ran {
+			ranCount++
+		}
+		if ran && (w.gatewayOnlyFailureInRun ||
+			(w.gatewayRateLimitedInRun && settings.GetPlatformBool("probe.selfcheck.ratelimit_abort", true))) {
+			slog.Warn("credential_selfcheck_worker: gateway admission failure, stopping batch",
+				"credential_id", credID,
+				"credentials_remaining", len(credIDs)-i-1,
+			)
+			break
+		}
+		if ranCount >= credentialSelfcheckBatchSize {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.stopCh:
+			return
+		default:
+		}
+	}
+}
+
+func (w *CredentialSelfcheckWorker) runCredential(ctx context.Context, credID int) (bool, error) {
 	lockCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	conn, err := w.connPool.Acquire(lockCtx)
 	cancel()
 	if err != nil {
-		return
+		return false, err
 	}
 	discardConn := false
 	defer func() { conn.Release(discardConn) }()
@@ -234,8 +345,11 @@ func (w *CredentialSelfcheckWorker) cycleOnce(ctx context.Context) {
 	var locked bool
 	err = conn.QueryRow(lockCtx, `SELECT pg_try_advisory_lock($1)`, credID).Scan(&locked)
 	cancel()
-	if err != nil || !locked {
-		return
+	if err != nil {
+		return false, err
+	}
+	if !locked {
+		return false, nil
 	}
 	defer func() {
 		unlockCtx, unlockCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -245,16 +359,65 @@ func (w *CredentialSelfcheckWorker) cycleOnce(ctx context.Context) {
 			discardConn = true
 		}
 	}()
-	if err := w.runOne(ctx, credID); err != nil {
-		slog.Warn("credential_selfcheck_worker: runOne failed", "credential_id", credID, "error", err)
+	due, err := w.credentialStillDue(ctx, credID)
+	if err != nil {
+		return false, err
 	}
+	if !due {
+		return false, nil
+	}
+	err = w.runOne(ctx, credID)
+	if err != nil && isCredentialSelfcheckBatchAbort(err) {
+		return false, err
+	}
+	return true, err
+}
+
+const credentialSelfcheckDueSQL = `
+	SELECT EXISTS (
+		SELECT 1
+		FROM credentials c
+		LEFT JOIN LATERAL (
+			SELECT MAX(completed_at) AS last_at
+			FROM self_check_runs scr
+			WHERE scr.model_name = 'cred-' || c.id::text
+		) l ON TRUE
+		WHERE c.id = $2
+		  AND c.status = 'active'
+		  AND c.lifecycle_status = 'active'
+		  AND COALESCE(c.manual_disabled, FALSE) = FALSE
+		  AND COALESCE(l.last_at, '1970-01-01'::timestamptz) < now() - $1::interval
+	)`
+
+func (w *CredentialSelfcheckWorker) credentialStillDue(ctx context.Context, credentialID int) (bool, error) {
+	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var due bool
+	if err := w.db.QueryRow(queryCtx, credentialSelfcheckDueSQL,
+		fmt.Sprintf("%d seconds", int(credentialSelfcheckWindow.Seconds())), credentialID).Scan(&due); err != nil {
+		return false, err
+	}
+	return due, nil
 }
 
 func (w *CredentialSelfcheckWorker) pickDueCredential(ctx context.Context) (int, bool, error) {
+	ids, err := w.pickDueCredentials(ctx, 1)
+	if err != nil {
+		return 0, false, err
+	}
+	if len(ids) == 0 {
+		return 0, false, nil
+	}
+	return ids[0], true, nil
+}
+
+func (w *CredentialSelfcheckWorker) pickDueCredentials(ctx context.Context, limit int) ([]int, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var id int
-	err := w.db.QueryRow(queryCtx, `
+	rows, err := w.db.Query(queryCtx, `
 		SELECT c.id
 		FROM credentials c
 		-- ★ 2026-10-20（迁移 890，v1 族退役）：原先的 **v1 臂**
@@ -328,47 +491,69 @@ func (w *CredentialSelfcheckWorker) pickDueCredential(ctx context.Context) (int,
 		  AND c.lifecycle_status = 'active'
 		  AND COALESCE(c.manual_disabled, FALSE) = FALSE
 		  AND COALESCE(l.last_at, '1970-01-01'::timestamptz) < now() - $1::interval
-		-- 2026-09-08: least-recently-checked first. With a 15m window and one
-		-- pick per 5m tick, newest-error-first let 3 noisy credentials starve
-		-- everything else; rotating on l.last_at guarantees every erroring
-		-- credential gets its turn.
+		-- 2026-09-08: least-recently-checked first. With a 15m window and a
+		-- bounded batch per 5m tick, newest-error-first let noisy credentials
+		-- starve everything else; rotating on l.last_at guarantees every
+		-- erroring credential gets its turn.
 		-- 排序键：COALESCE(e.last_error_at, se.last_error_at) → se.last_error_at。
 		-- 原先是 COALESCE(...) 是因为 v1 臂在停写后恒为 NULL，而 PostgreSQL 的
 		-- DESC 默认 NULLS FIRST，会把 NULL 群体全部挤到最前、丢掉「最近报错优先」
 		-- 的排序语义。v1 臂删除后只剩一个非空来源，COALESCE 随之消失。
 		ORDER BY COALESCE(l.last_at, '1970-01-01'::timestamptz) ASC,
 		         se.last_error_at DESC, c.id
-		LIMIT 1`, fmt.Sprintf("%d seconds", int(credentialSelfcheckWindow.Seconds()))).Scan(&id)
+		LIMIT $2`, fmt.Sprintf("%d seconds", int(credentialSelfcheckWindow.Seconds())), limit)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return 0, false, nil
+			return nil, nil
 		}
-		return 0, false, err
+		return nil, err
 	}
-	return id, true, nil
+	defer rows.Close()
+	ids := make([]int, 0, limit)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 func (w *CredentialSelfcheckWorker) runOne(ctx context.Context, credentialID int) error {
+	previousGatewayRateLimited := w.lastCycleGatewayRateLimited
+	w.gatewayOnlyFailureInRun = false
+	w.gatewayRateLimitedInRun = false
 	pick, err := w.pickModels(ctx, credentialID)
 	if err != nil {
-		return fmt.Errorf("pick models: %w", err)
+		return fmt.Errorf("pick models: %w", markCredentialSelfcheckBatchAbort(err))
 	}
 	if len(pick.models) == 0 {
+		// No HTTP round ran, so this cycle has no new gateway admission evidence.
+		// Preserve the previous-cycle cooldown until a later run completes an
+		// HTTP round without a shared-key 429.
+		w.gatewayRateLimitedInRun = false
 		startedAt := time.Now()
 		runID, ierr := w.insertRun(ctx, credentialID, startedAt, 0)
 		if ierr != nil {
-			return fmt.Errorf("insert no-routable placeholder run: %w", ierr)
+			return fmt.Errorf("insert no-routable placeholder run: %w", markCredentialSelfcheckBatchAbort(ierr))
 		}
 		if ferr := w.finalizeRun(ctx, runID, startedAt, "failed", "no_eligible_model", 0, 0, false, 0, 0, "none", fmt.Sprintf("no_eligible_models: credential %d has no ranked or due failed binding", credentialID), []string{}); ferr != nil {
-			return fmt.Errorf("finalize no-routable placeholder run: %w", ferr)
+			return fmt.Errorf("finalize no-routable placeholder run: %w", markCredentialSelfcheckBatchAbort(ferr))
 		}
+		// No HTTP request ran. Keep credential health/probe evidence untouched
+		// rather than recording a synthetic failed probe for a catalog/routing
+		// gap that says nothing about the upstream credential.
 		w.publishSelfcheck(credentialID, runID, "fail")
 		return fmt.Errorf("credential %d has no routable models", credentialID)
 	}
 	startedAt := time.Now()
 	runID, err := w.insertRun(ctx, credentialID, startedAt, len(pick.models))
 	if err != nil {
-		return fmt.Errorf("insert run: %w", err)
+		return fmt.Errorf("insert run: %w", markCredentialSelfcheckBatchAbort(err))
 	}
 	w.publishSelfcheck(credentialID, runID, "in-flight")
 
@@ -377,15 +562,14 @@ func (w *CredentialSelfcheckWorker) runOne(ctx context.Context, credentialID int
 	// cycle that finishes without a 429.
 	models := pick.models
 	ratelimitAbort := settings.GetPlatformBool("probe.selfcheck.ratelimit_abort", true)
-	if ratelimitAbort && w.lastCycleGatewayRateLimited && len(models) > 1 {
+	if ratelimitAbort && previousGatewayRateLimited && len(models) > 1 {
 		slog.Warn("credential_selfcheck_worker: previous cycle hit gateway shared-key limit, primary-only this cycle",
 			"credential_id", credentialID, "candidates_suppressed", len(models)-1)
 		models = models[:1]
 	}
-	w.gatewayRateLimitedInRun = false
-
 	var attempted []string
 	lastErrType, lastErrDetail := "none", ""
+	lastFailureGatewayRateLimited := false
 	hadToolCall, success := false, false
 	totalRounds, successRounds, totalTokens, totalLatency := 0, 0, 0, 0
 	for i, model := range models {
@@ -401,11 +585,21 @@ func (w *CredentialSelfcheckWorker) runOne(ctx context.Context, credentialID int
 		hadToolCall = hadToolCall || r.HadToolCall
 		if r.Success {
 			success, successRounds, lastErrType, lastErrDetail = true, successRounds+1, "none", ""
+			lastFailureGatewayRateLimited = false
 			slog.Info("credential_selfcheck_worker: model ok", "credential_id", credentialID, "model", model, "strategy", strategy, "latency_ms", r.LatencyMs)
 			break
 		}
 		lastErrType, lastErrDetail = r.ErrType, r.ErrDetail
+		lastFailureGatewayRateLimited = r.GatewayRateLimited
 		slog.Warn("credential_selfcheck_worker: model failed", "credential_id", credentialID, "model", model, "strategy", strategy, "err_type", r.ErrType)
+		// A local gateway transport/admission failure means the request did not
+		// provide evidence about this credential. Every fallback round would
+		// repeat the same local failure, so stop the run immediately.
+		if isSelfcheckGatewayOnlyError(r.ErrType) {
+			slog.Warn("credential_selfcheck_worker: gateway-only failure, aborting remaining candidates this cycle",
+				"credential_id", credentialID, "candidates_suppressed", len(models)-i-1)
+			break
+		}
 		// P0-3 abort: a rate-limit rejection means this credential (or the
 		// self-check key itself) is throttled for the whole cycle — walking
 		// the remaining candidates only amplifies the load and feeds the
@@ -427,8 +621,23 @@ func (w *CredentialSelfcheckWorker) runOne(ctx context.Context, credentialID int
 	if totalRounds > 0 {
 		avgLatency = totalLatency / totalRounds
 	}
-	if err := w.finalizeRun(ctx, runID, startedAt, status, pick.strategy, totalRounds, successRounds, hadToolCall, totalTokens, avgLatency, lastErrType, lastErrDetail, attempted); err != nil {
+	if err := w.finalizeRun(ctx, runID, startedAt, status, pick.strategy, totalRounds, successRounds, hadToolCall, totalTokens, avgLatency, selfcheckPersistedErrorType(lastErrType), lastErrDetail, attempted); err != nil {
 		return fmt.Errorf("finalize run: %w", err)
+	}
+	lastModel := ""
+	if len(attempted) > 0 {
+		lastModel = attempted[len(attempted)-1]
+	}
+	var statusWriteErr error
+	// The shared-key bit is scoped to the final failed round. A preceding
+	// gateway 429 must not hide later credential evidence when the legacy
+	// fallback walk is enabled.
+	if err := w.updateCredentialSelfcheckStatus(ctx, credentialID, success, avgLatency, lastModel, lastErrType, lastErrDetail, startedAt, lastFailureGatewayRateLimited); err != nil {
+		statusWriteErr = fmt.Errorf("update credential status: %w", err)
+		slog.Warn("credential_selfcheck: credential status write failed", "credential_id", credentialID, "error", err)
+		if rerr := w.requeueSelfcheckRun(ctx, runID); rerr != nil {
+			slog.Warn("credential_selfcheck: failed to requeue after status write failure", "credential_id", credentialID, "run_id", runID, "error", rerr)
+		}
 	}
 	if err := w.auditToSystemProbeRuns(ctx, runID, credentialID, pick.models, startedAt, status); err != nil {
 		slog.Warn("credential_selfcheck: audit write failed", "credential_id", credentialID, "error", err)
@@ -438,7 +647,199 @@ func (w *CredentialSelfcheckWorker) runOne(ctx context.Context, credentialID int
 	} else {
 		w.publishSelfcheck(credentialID, runID, "ok")
 	}
+	if statusWriteErr != nil {
+		return statusWriteErr
+	}
 	return nil
+}
+
+func (w *CredentialSelfcheckWorker) requeueSelfcheckRun(ctx context.Context, runID int64) error {
+	// The status write may have failed because the worker context expired. Keep
+	// the retry marker independent of that request context so a finalized run
+	// does not silently become a 15-minute hole in the credential rotation.
+	queryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_, err := w.db.Exec(queryCtx, `
+		UPDATE self_check_runs
+		SET completed_at = NULL, status = 'retrying'
+		WHERE id = $1 AND completed_at IS NOT NULL`, runID)
+	return err
+}
+
+// selfcheckCredentialStatusSQL mirrors the credential health/probe bookkeeping
+// used by the other probe workers, while deliberately leaving availability,
+// quota, reason, and shared state-transition ownership to their existing
+// writers. The candidate CTE captures whether health evidence was older than
+// the selfcheck before the UPDATE. Health fields change only for that stale
+// health row when the round produced a positive health verdict, while probe
+// cadence fields still record every executed selfcheck. Inconclusive rounds
+// therefore remain observation-only and cannot refresh the health timestamp
+// used by recovery. This avoids suppressing selfcheck bookkeeping after
+// MarkNodeProbeHealthy's own write-through while preserving a newer external
+// health verdict. state_updated_at is deliberately not used as a freshness
+// guard because the selfcheck's own routing write-through advances it before
+// this bookkeeping statement runs.
+const selfcheckCredentialStatusSQL = `
+	WITH candidate AS (
+		SELECT id,
+		       COALESCE(health_checked_at, to_timestamp(0)) < $7::timestamptz AS health_is_stale,
+		       NULLIF($2::text, '') IS NOT NULL AS has_health_evidence
+		FROM credentials
+		WHERE id = $1
+		  AND COALESCE(manual_disabled, FALSE) = FALSE
+		  AND (lifecycle_status = 'active' OR
+		       (lifecycle_status = 'disabled' AND auto_disabled_at IS NOT NULL))
+		  AND COALESCE(state_reason_code, '') <> 'balance_floor'
+		FOR UPDATE
+	), updated AS (
+		UPDATE credentials c
+		SET health_status = CASE
+			WHEN candidate.health_is_stale AND candidate.has_health_evidence THEN $2
+		        ELSE c.health_status
+		    END,
+		    health_error = CASE
+		        WHEN candidate.health_is_stale AND candidate.has_health_evidence THEN NULLIF($3::text, '')
+		        ELSE c.health_error
+		    END,
+		    health_checked_at = CASE
+		        WHEN candidate.health_is_stale AND candidate.has_health_evidence THEN NOW()
+		        ELSE c.health_checked_at
+		    END,
+		    health_source = CASE
+		        WHEN candidate.health_is_stale AND candidate.has_health_evidence THEN 'probe'
+		        ELSE c.health_source
+		    END,
+		    health_latency_ms = CASE
+		        WHEN candidate.health_is_stale AND candidate.has_health_evidence THEN $4
+		        ELSE c.health_latency_ms
+		    END,
+		    health_probe_model = CASE
+		        WHEN candidate.health_is_stale AND candidate.has_health_evidence THEN NULLIF($5::text, '')
+		        ELSE c.health_probe_model
+		    END,
+		    last_probe_at = NOW(),
+		    last_probe_success = $6,
+		    probe_consecutive_failures = CASE
+		        WHEN $6 THEN 0
+		        ELSE COALESCE(c.probe_consecutive_failures, 0) + 1
+		    END
+		FROM candidate
+		WHERE c.id = candidate.id
+		RETURNING candidate.health_is_stale AND candidate.has_health_evidence AS health_is_stale
+	)
+	SELECT COALESCE(bool_or(health_is_stale), FALSE), COUNT(*) > 0
+	FROM updated`
+
+func selfcheckHealthStatus(success bool, errType string) string {
+	if success {
+		return "healthy"
+	}
+	if isSelfcheckGatewayOnlyError(errType) {
+		// The selfcheck talks to the local gateway. A transport timeout,
+		// listener failure, or rejected selfcheck API key is gateway evidence,
+		// not evidence about the pinned upstream credential. Demoting every
+		// credential on those failures would turn one gateway outage into a
+		// fleet-wide routing outage.
+		return ""
+	}
+	switch errType {
+	case string(errorsx.KindNetwork), string(errorsx.KindAuth), string(errorsx.KindAuthRevoked):
+		return "unreachable"
+	default:
+		// A rate limit, quota, model, or malformed-response failure is only
+		// observation evidence. Return an empty status so the SQL records probe
+		// cadence while preserving the existing credential health surface.
+		return ""
+	}
+}
+
+func isSelfcheckGatewayOnlyError(errType string) bool {
+	switch errType {
+	case "timeout", "http_000", credentialSelfcheckGatewayAuthError, credentialSelfcheckGatewayInternalError:
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *CredentialSelfcheckWorker) updateCredentialSelfcheckStatus(
+	ctx context.Context,
+	credentialID int,
+	success bool,
+	latencyMs int,
+	model string,
+	errType string,
+	errDetail string,
+	evidenceAt time.Time,
+	gatewayOnly bool,
+) error {
+	if !success && (gatewayOnly || isSelfcheckGatewayOnlyError(errType)) {
+		// No upstream request reached the pinned credential. Do not advance
+		// health_checked_at or the quota-probe backoff fields, because those
+		// timestamps are evidence gates used by credential recovery. The
+		// self_check_runs row still records the gateway failure for diagnosis.
+		slog.Warn("credential_selfcheck_worker: skipping credential status for gateway-only failure",
+			"credential_id", credentialID, "err_type", errType)
+		return nil
+	}
+	healthStatus := selfcheckHealthStatus(success, errType)
+	if success {
+		errDetail = ""
+	}
+	statusCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, healthUpdated, err := writeCredentialSelfcheckStatus(statusCtx, w.db, selfcheckCredentialStatusSQL,
+		credentialID, healthStatus, errDetail, latencyMs, model, success, evidenceAt)
+	if err != nil {
+		return err
+	}
+	if result.ZeroRows {
+		slog.Warn("credential_selfcheck_worker: credential status write skipped",
+			"credential_id", credentialID, "reason", "newer state or protected credential")
+	}
+	if result.Rows > 0 && healthUpdated && healthStatus != "" {
+		if healthStatus == "unreachable" && w.invalidateCandidateCacheDemoting != nil {
+			w.invalidateCandidateCacheDemoting(credentialID)
+		} else if w.invalidateCandidateCache != nil {
+			w.invalidateCandidateCache(credentialID)
+		}
+	}
+	return nil
+}
+
+// writeCredentialSelfcheckStatus keeps the selfcheck-specific CTE result
+// visible to the caller. The first returned column says whether health fields
+// were updated, and the second says whether probe bookkeeping matched a row.
+// Both signals are needed to avoid marking stale reserve plans when a newer
+// health verdict won the optimistic race.
+func writeCredentialSelfcheckStatus(
+	ctx context.Context,
+	db credentialSelfcheckDB,
+	sql string,
+	args ...any,
+) (probeStatusWriteResult, bool, error) {
+	result := probeStatusWriteResult{}
+	if db == nil {
+		err := fmt.Errorf("credential selfcheck status write: nil db pool")
+		nodeProbeStatusWriteTotal.WithLabelValues("credential_selfcheck", "error").Inc()
+		nodeProbeStatusWriteErrorTotal.WithLabelValues("credential_selfcheck").Inc()
+		return result, false, err
+	}
+	var healthUpdated, wrote bool
+	if err := db.QueryRow(ctx, sql, args...).Scan(&healthUpdated, &wrote); err != nil {
+		nodeProbeStatusWriteTotal.WithLabelValues("credential_selfcheck", "error").Inc()
+		nodeProbeStatusWriteErrorTotal.WithLabelValues("credential_selfcheck").Inc()
+		slog.Warn("credential_selfcheck_worker: credential status write failed", "error", err)
+		return result, false, err
+	}
+	if !wrote {
+		result.ZeroRows = true
+		nodeProbeStatusWriteTotal.WithLabelValues("credential_selfcheck", "zero_rows").Inc()
+		return result, false, nil
+	}
+	result.Rows = 1
+	nodeProbeStatusWriteTotal.WithLabelValues("credential_selfcheck", "ok").Inc()
+	return result, healthUpdated, nil
 }
 
 type pickModelsResult struct {
@@ -767,6 +1168,73 @@ type credentialSelfcheckRound struct {
 	GatewayRateLimited bool
 }
 
+const (
+	credentialSelfcheckGatewayAuthError     = "gateway_auth"
+	credentialSelfcheckGatewayInternalError = "gateway_internal"
+)
+
+// selfcheckPersistedErrorType keeps worker-internal gateway classifications
+// inside the canonical self_check_runs.error_type CHECK constraint. The
+// in-memory gateway-only values remain available to protect credential health
+// state, while the durable run uses the existing worker-only internal bucket.
+func selfcheckPersistedErrorType(errType string) string {
+	if isSelfcheckGatewayOnlyError(errType) {
+		return "internal"
+	}
+	return errType
+}
+
+func isSelfcheckGatewayAuthResponse(status int, body []byte) bool {
+	if status != http.StatusUnauthorized {
+		return false
+	}
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return false
+	}
+	code := envelope.Error.Code
+	if code == "" {
+		code = envelope.Code
+	}
+	return code == "invalid_key" || code == "missing_key"
+}
+
+func isSelfcheckGatewayOnlyResponse(status int, body []byte) bool {
+	if status < http.StatusInternalServerError {
+		return false
+	}
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return false
+	}
+	code := strings.ToLower(strings.TrimSpace(envelope.Error.Code))
+	if code == "" {
+		code = strings.ToLower(strings.TrimSpace(envelope.Code))
+	}
+	if code == "" {
+		return false
+	}
+	switch code {
+	case "internal_panic", "routing_database_error", "routing_schema_error", "executor_unavailable":
+		return true
+	default:
+		return strings.HasPrefix(code, "gw_") ||
+			strings.HasPrefix(code, "gateway_") ||
+			strings.HasPrefix(code, "routing_") ||
+			strings.HasPrefix(code, "executor_")
+	}
+}
+
 // isSelfcheckRateLimit reports whether the round's failure is a rate-limit
 // rejection — the P0-3 abort trigger. HTTP 429 covers both the gateway's own
 // limiter (gw_rpm_exceeded / gw_key_throttled early-exits surface as 429 with
@@ -806,7 +1274,8 @@ func (w *CredentialSelfcheckWorker) doHTTP(ctx context.Context, credentialID int
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.baseURL+"/chat/completions", strings.NewReader(body))
 	if err != nil {
-		r.ErrType, r.ErrDetail = "internal", err.Error()
+		r.ErrType, r.ErrDetail = credentialSelfcheckGatewayInternalError, err.Error()
+		w.gatewayOnlyFailureInRun = true
 		return r
 	}
 	req.Header.Set("Authorization", "Bearer "+w.apiKey)
@@ -829,6 +1298,7 @@ func (w *CredentialSelfcheckWorker) doHTTP(ctx context.Context, credentialID int
 		} else {
 			r.ErrType, r.ErrDetail = "http_000", err.Error()
 		}
+		w.gatewayOnlyFailureInRun = true
 		return r
 	}
 	defer resp.Body.Close()
@@ -837,8 +1307,18 @@ func (w *CredentialSelfcheckWorker) doHTTP(ctx context.Context, credentialID int
 	buf := make([]byte, 8192)
 	n, _ := resp.Body.Read(buf)
 	if resp.StatusCode != http.StatusOK {
-		r.ErrType = string(errorsx.ClassifyErrorWithBody(resp.StatusCode, buf[:n]))
-		r.ErrDetail = truncateStrSC(string(buf[:n]), 200)
+		body := buf[:n]
+		r.ErrType = string(errorsx.ClassifyErrorWithBody(resp.StatusCode, body))
+		r.ErrDetail = truncateStrSC(string(body), 200)
+		if isSelfcheckGatewayAuthResponse(resp.StatusCode, body) {
+			r.ErrType = credentialSelfcheckGatewayAuthError
+		}
+		if isSelfcheckGatewayOnlyResponse(resp.StatusCode, body) {
+			r.ErrType = credentialSelfcheckGatewayInternalError
+		}
+		if isSelfcheckGatewayOnlyError(r.ErrType) {
+			w.gatewayOnlyFailureInRun = true
+		}
 		if isSelfcheckRateLimit(resp.StatusCode, r.ErrType, r.ErrDetail) {
 			r.RateLimited = true
 			w.gatewayRateLimitedInRun = w.gatewayRateLimitedInRun || r.GatewayRateLimited

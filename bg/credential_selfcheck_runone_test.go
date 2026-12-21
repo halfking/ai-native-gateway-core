@@ -26,6 +26,7 @@ import (
 func TestRunOne_NoRoutableModels_InsertsFailedPlaceholder(t *testing.T) {
 	w, mock := newSelfcheckMock(t)
 	defer mock.Close()
+	w.lastCycleGatewayRateLimited = true // no HTTP round must preserve prior cooldown
 
 	const credID = 2 // the credential that triggered the bug on prod 154
 
@@ -71,7 +72,6 @@ func TestRunOne_NoRoutableModels_InsertsFailedPlaceholder(t *testing.T) {
 			pgxmock.AnyArg(),    // attempted_models jsonb
 		).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-
 	err := w.runOne(context.Background(), credID)
 	if err == nil {
 		t.Fatalf("runOne: expected error (credential %d has no routable models) but got nil", credID)
@@ -80,6 +80,9 @@ func TestRunOne_NoRoutableModels_InsertsFailedPlaceholder(t *testing.T) {
 	if err.Error() != fmt.Sprintf("credential %d has no routable models", credID) {
 		t.Errorf("runOne error: got %q want %q", err.Error(),
 			fmt.Sprintf("credential %d has no routable models", credID))
+	}
+	if !w.lastCycleGatewayRateLimited {
+		t.Error("lastCycleGatewayRateLimited cleared without an HTTP round")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unmet expectations: %v", err)
@@ -121,6 +124,7 @@ func TestAuditToSystemProbeRunsUsesCompatibleSchema(t *testing.T) {
 func TestRunOne_PickModelsError_DoesNotInsertPlaceholder(t *testing.T) {
 	w, mock := newSelfcheckMock(t)
 	defer mock.Close()
+	w.lastCycleGatewayRateLimited = true // DB failure also runs no HTTP round
 
 	const credID = 3
 	const dbErr = "simulated pg boom"
@@ -136,6 +140,9 @@ func TestRunOne_PickModelsError_DoesNotInsertPlaceholder(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unmet expectations: %v", err)
 	}
+	if !w.lastCycleGatewayRateLimited {
+		t.Error("lastCycleGatewayRateLimited cleared after pickModels failed")
+	}
 }
 
 // TestPickDueCredential_PerCredentialLastAt is the regression guard for
@@ -150,9 +157,9 @@ func TestPickDueCredential_PerCredentialLastAt(t *testing.T) {
 	// The query now references model_name='cred-' || c.id::text.  We don't
 	// care which credential is returned (pgxmock matches on SQL substring),
 	// only that the query doesn't reference tenant_id anymore — that's the
-	// regression we are guarding.  Args: ($1 = "%d seconds" interval).
+	// regression we are guarding.  Args: ($1 = "%d seconds" interval, $2 = batch limit).
 	mock.ExpectQuery("model_name = 'cred-'").
-		WithArgs(pgxmock.AnyArg()).
+		WithArgs(pgxmock.AnyArg(), 1).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(11))
 
 	got, ok, err := w.pickDueCredential(context.Background())
@@ -179,7 +186,7 @@ func TestPickDueCredential_NoDueCredentials(t *testing.T) {
 	defer mock.Close()
 
 	mock.ExpectQuery("model_name = 'cred-'").
-		WithArgs(pgxmock.AnyArg()).
+		WithArgs(pgxmock.AnyArg(), 1).
 		WillReturnError(scErrNoRows)
 
 	id, ok, err := w.pickDueCredential(context.Background())

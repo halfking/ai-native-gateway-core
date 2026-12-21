@@ -1,7 +1,9 @@
 package bg
 
 import (
+	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -85,8 +87,58 @@ func TestPickDueCredentialFiltersByCredentialRun(t *testing.T) {
 	}
 }
 
-// With a 15m window and LIMIT 1 per 5m tick, ordering by the newest error
-// first lets 3 noisy credentials starve everyone else. Least-recently
+func TestPickDueCredentialsReturnsBatchInFairOrder(t *testing.T) {
+	w, mock := newSelfcheckMock(t)
+	defer mock.Close()
+
+	mock.ExpectQuery("model_name = 'cred-'[\\s\\S]*LIMIT \\$2").
+		WithArgs(pgxmock.AnyArg(), 3).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(11).AddRow(7).AddRow(42))
+
+	got, err := w.pickDueCredentials(context.Background(), 3)
+	if err != nil {
+		t.Fatalf("pickDueCredentials: %v", err)
+	}
+	want := []int{11, 7, 42}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("pickDueCredentials = %v, want %v", got, want)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestCredentialSelfcheckCandidateScanLimitOverfetchesLockedRows(t *testing.T) {
+	if got, want := credentialSelfcheckCandidateScanLimit(credentialSelfcheckBatchSize), credentialSelfcheckBatchSize*credentialSelfcheckCandidateScanFactor; got != want {
+		t.Fatalf("candidate scan limit = %d, want %d", got, want)
+	}
+	if got := credentialSelfcheckCandidateScanLimit(0); got != 0 {
+		t.Fatalf("zero batch candidate scan limit = %d, want 0", got)
+	}
+}
+
+func TestCredentialStillDueRechecksWatermarkAfterAdvisoryLock(t *testing.T) {
+	w, mock := newSelfcheckMock(t)
+	defer mock.Close()
+
+	mock.ExpectQuery("SELECT EXISTS[\\s\\S]*self_check_runs[\\s\\S]*c.id = \\$2").
+		WithArgs(pgxmock.AnyArg(), 11).
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
+
+	due, err := w.credentialStillDue(context.Background(), 11)
+	if err != nil {
+		t.Fatalf("credentialStillDue: %v", err)
+	}
+	if due {
+		t.Fatal("credentialStillDue = true, want false after another worker completed it")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+// With a 15m window and a bounded batch per 5m tick, ordering by the newest
+// error first lets noisy credentials starve everyone else. Least-recently
 // checked must win so every erroring credential rotates through.
 //
 // 2026-10-02（§9.26）：这条断言原来钉的是 **ORDER BY 那一行的完整字面量**
@@ -119,9 +171,9 @@ func TestPickDueCredentialRotatesLeastRecentlyChecked(t *testing.T) {
 	}
 }
 
-// ---- 以下为 pickDueCredential SQL 的提取辅助（§9.26 建）----
+// ---- 以下为 pickDueCredentials SQL 的提取辅助（§9.26 建）----
 //
-// 放在这个文件而不是 S4 门文件里：pickDueCredential 的**行为**由本文件守，
+// 放在这个文件而不是 S4 门文件里：pickDueCredentials 的**行为**由本文件守，
 // S4 门只是其中一组退化形状的专项守卫。共用一份提取逻辑，避免两处各写一遍
 // 而漂移。
 
@@ -134,15 +186,15 @@ func mustReadSourceBg(t *testing.T, name string) string {
 	return string(raw)
 }
 
-// selfcheckPickSQL returns the SQL literal passed to QueryRow inside
-// pickDueCredential, with SQL line comments stripped.
+// selfcheckPickSQL returns the SQL literal passed to Query inside
+// pickDueCredentials, with SQL line comments stripped.
 func selfcheckPickSQL(t *testing.T) string {
 	t.Helper()
 	full := mustReadSourceBg(t, "credential_selfcheck.go")
-	const start = "func (w *CredentialSelfcheckWorker) pickDueCredential("
+	const start = "func (w *CredentialSelfcheckWorker) pickDueCredentials("
 	i := strings.Index(full, start)
 	if i < 0 {
-		t.Fatal("pickDueCredential not found in credential_selfcheck.go")
+		t.Fatal("pickDueCredentials not found in credential_selfcheck.go")
 	}
 	rest := full[i+len(start):]
 	if j := strings.Index(rest, "\nfunc "); j >= 0 {
@@ -150,7 +202,7 @@ func selfcheckPickSQL(t *testing.T) string {
 	}
 	open := strings.Index(rest, "`")
 	if open < 0 {
-		t.Fatal("pickDueCredential 里没有找到 SQL 字面量（反引号）")
+		t.Fatal("pickDueCredentials 里没有找到 SQL 字面量（反引号）")
 	}
 	closeIdx := strings.Index(rest[open+1:], "`")
 	if closeIdx < 0 {

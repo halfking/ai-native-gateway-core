@@ -4888,6 +4888,8 @@ func main() {
 				if !ursmV2Cfg.StrictCanary {
 					credentialSelfcheckWorker = bg.NewCredentialSelfcheckWorker(dbConn.Pool(), selfCheckAPIKey, "")
 					credentialSelfcheckWorker.SetRedisClient(fpSlotRedis)
+					credentialSelfcheckWorker.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
+					credentialSelfcheckWorker.SetInvalidateCandidateCacheDemoting(provider.InvalidateCandidateCacheForCredentialDemoting)
 					if probeStreamHub != nil {
 						credentialSelfcheckWorker.SetProbeSink(probeStreamHub)
 					}
@@ -5265,6 +5267,8 @@ func main() {
 			if !ursmV2Cfg.StrictCanary {
 				credentialSelfcheckWorker = bg.NewCredentialSelfcheckWorker(dbConn.Pool(), selfCheckAPIKey, "")
 				credentialSelfcheckWorker.SetRedisClient(fpSlotRedis)
+				credentialSelfcheckWorker.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
+				credentialSelfcheckWorker.SetInvalidateCandidateCacheDemoting(provider.InvalidateCandidateCacheForCredentialDemoting)
 				if probeStreamHub != nil {
 					credentialSelfcheckWorker.SetProbeSink(probeStreamHub)
 				}

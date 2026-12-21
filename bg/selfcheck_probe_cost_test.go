@@ -7,11 +7,13 @@ package bg
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -181,7 +183,7 @@ func expectPickModelsThree(mock pgxmock.PgxPoolIface, credID int) {
 	// recentInUsageWindow short-circuits on the empty recent set.
 }
 
-func expectRunBookkeeping(mock pgxmock.PgxPoolIface, credID int, wantStatus string) {
+func expectRunBookkeeping(mock pgxmock.PgxPoolIface, credID int, wantStatus string, expectStatus ...bool) {
 	mock.ExpectQuery("INSERT INTO self_check_runs").
 		WithArgs("cred-7", pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int64(42)))
@@ -202,6 +204,14 @@ func expectRunBookkeeping(mock pgxmock.PgxPoolIface, credID int, wantStatus stri
 			pgxmock.AnyArg(), // attempted_models
 		).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	if len(expectStatus) == 0 || expectStatus[0] {
+		success := wantStatus == "success"
+		mock.ExpectQuery("WITH candidate AS[\\s\\S]*last_probe_success = \\$6[\\s\\S]*SELECT COALESCE\\(bool_or\\(health_is_stale\\), FALSE\\)").
+			WithArgs(
+				credID, pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), success, pgxmock.AnyArg(),
+			).
+			WillReturnRows(pgxmock.NewRows([]string{"health_updated", "wrote"}).AddRow(true, true))
+	}
 	mock.ExpectExec("INSERT INTO system_probe_runs").
 		WithArgs(
 			int64(42), "chat_tool", "automatic", credID, "model-a",
@@ -230,7 +240,7 @@ func TestSelfcheckRateLimitAbort(t *testing.T) {
 		}
 		defer mock.Close()
 		expectPickModelsThree(mock, credID)
-		expectRunBookkeeping(mock, credID, "failed")
+		expectRunBookkeeping(mock, credID, "failed", false)
 
 		w := &CredentialSelfcheckWorker{db: mock, baseURL: srv.URL, client: srv.Client()}
 		if err := w.runOne(context.Background(), credID); err != nil {
@@ -292,7 +302,7 @@ func TestSelfcheckRateLimitAbort(t *testing.T) {
 		}
 		defer mock.Close()
 		expectPickModelsThree(mock, credID)
-		expectRunBookkeeping(mock, credID, "failed")
+		expectRunBookkeeping(mock, credID, "failed", false)
 
 		w := &CredentialSelfcheckWorker{db: mock, baseURL: srv.URL, client: srv.Client()}
 		if err := w.runOne(context.Background(), credID); err != nil {
@@ -310,6 +320,214 @@ func TestSelfcheckRateLimitAbort(t *testing.T) {
 			t.Errorf("unmet expectations: %v", err)
 		}
 	})
+
+	t.Run("switch_off_does_not_hide_later_credential_evidence", func(t *testing.T) {
+		withProbeCostSettings(t, false)
+
+		var hits int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hit := atomic.AddInt64(&hits, 1)
+			w.Header().Set("Content-Type", "application/json")
+			if hit == 1 {
+				w.Header().Set("X-LLM-Gateway-RateLimit-Scope", "shared_key")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded"}}`))
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"type":"authentication_error","code":"invalid_api_key"}}`))
+		}))
+		defer srv.Close()
+
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatalf("pgxmock.NewPool: %v", err)
+		}
+		defer mock.Close()
+		expectPickModelsThree(mock, credID)
+		expectRunBookkeeping(mock, credID, "failed")
+
+		w := &CredentialSelfcheckWorker{db: mock, baseURL: srv.URL, client: srv.Client()}
+		if err := w.runOne(context.Background(), credID); err != nil {
+			t.Fatalf("runOne: %v", err)
+		}
+		if got := atomic.LoadInt64(&hits); got != 3 {
+			t.Fatalf("gateway saw %d requests, want 3 with abort disabled", got)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet expectations: %v", err)
+		}
+	})
+
+	t.Run("gateway_timeout_aborts_fallback", func(t *testing.T) {
+		var hits int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt64(&hits, 1)
+			select {
+			case <-r.Context().Done():
+			case <-time.After(time.Second):
+			}
+		}))
+		defer srv.Close()
+
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatalf("pgxmock.NewPool: %v", err)
+		}
+		defer mock.Close()
+		expectPickModelsThree(mock, credID)
+		expectRunBookkeeping(mock, credID, "failed", false)
+
+		w := &CredentialSelfcheckWorker{
+			db:      mock,
+			baseURL: srv.URL,
+			client:  &http.Client{Timeout: 20 * time.Millisecond},
+		}
+		if err := w.runOne(context.Background(), credID); err != nil {
+			t.Fatalf("runOne: %v", err)
+		}
+		if got := atomic.LoadInt64(&hits); got != 1 {
+			t.Errorf("gateway saw %d requests, want 1 after a local timeout", got)
+		}
+		if !w.gatewayOnlyFailureInRun {
+			t.Error("gateway timeout did not mark the current run as gateway-only")
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet expectations: %v", err)
+		}
+	})
+}
+
+func TestSelfcheckStatusWriteFailureStillAuditsAndPublishes(t *testing.T) {
+	const credID = 7
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"t1"}]}}],"usage":{"total_tokens":7}}`))
+	}))
+	defer srv.Close()
+
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+	expectPickModelsThree(mock, credID)
+	mock.ExpectQuery("INSERT INTO self_check_runs").
+		WithArgs("cred-7", pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int64(42)))
+	mock.ExpectExec("UPDATE self_check_runs SET[\\s\\S]*attempted_models = \\$13::text::jsonb").
+		WithArgs(
+			int64(42), pgxmock.AnyArg(), pgxmock.AnyArg(), "success",
+			pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
+			pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
+		).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectQuery("WITH candidate AS[\\s\\S]*SELECT COALESCE\\(bool_or\\(health_is_stale\\), FALSE\\)").
+		WithArgs(credID, pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), true, pgxmock.AnyArg()).
+		WillReturnError(fmt.Errorf("status write unavailable"))
+	mock.ExpectExec("UPDATE self_check_runs SET completed_at = NULL, status = 'retrying' WHERE id = \\$1").
+		WithArgs(int64(42)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectExec("INSERT INTO system_probe_runs").
+		WithArgs(
+			int64(42), "chat_tool", "automatic", credID, "model-a",
+			"legacy_selfcheck", "credential-selfcheck-worker", "success",
+			pgxmock.AnyArg(), pgxmock.AnyArg(),
+		).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+
+	sink := &captureSink{}
+	w := &CredentialSelfcheckWorker{db: mock, baseURL: srv.URL, client: srv.Client(), probeSink: sink}
+	if err := w.runOne(context.Background(), credID); err == nil {
+		t.Fatal("runOne must surface the status write failure")
+	}
+	if sink.count() != 2 || sink.last().Status != "ok" {
+		t.Fatalf("status write failure must not suppress audit/SSE completion, events=%d last=%+v", sink.count(), sink.last())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSelfcheckGatewayAuthIsNotCredentialEvidence(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"type":"authentication_error","code":"invalid_key","message":"Invalid or expired API key"}}`))
+	}))
+	defer srv.Close()
+
+	w := &CredentialSelfcheckWorker{baseURL: srv.URL, client: srv.Client()}
+	r := w.doHTTP(context.Background(), 7, "model-a", `{}`, false)
+	if r.ErrType != "gateway_auth" {
+		t.Fatalf("gateway auth ErrType = %q, want gateway_auth", r.ErrType)
+	}
+	if got := selfcheckHealthStatus(false, r.ErrType); got != "" {
+		t.Fatalf("gateway auth health status = %q, want empty to preserve credential state", got)
+	}
+}
+
+func TestSelfcheckGatewayInternalIsNotCredentialEvidence(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":"routing_database_error","message":"database unavailable"}}`))
+	}))
+	defer srv.Close()
+
+	w := &CredentialSelfcheckWorker{baseURL: srv.URL, client: srv.Client()}
+	r := w.doHTTP(context.Background(), 7, "model-a", `{}`, false)
+	if r.ErrType != credentialSelfcheckGatewayInternalError {
+		t.Fatalf("gateway internal ErrType = %q, want %q", r.ErrType, credentialSelfcheckGatewayInternalError)
+	}
+	if got := selfcheckHealthStatus(false, r.ErrType); got != "" {
+		t.Fatalf("gateway internal health status = %q, want empty to preserve credential state", got)
+	}
+	if !w.gatewayOnlyFailureInRun {
+		t.Fatal("gateway internal response did not mark the current run as gateway-only")
+	}
+}
+
+func TestSelfcheckGatewayAuthPersistsCanonicalErrorType(t *testing.T) {
+	const credID = 7
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"type":"authentication_error","code":"invalid_key","message":"Invalid or expired API key"}}`))
+	}))
+	defer srv.Close()
+
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+	expectPickModelsThree(mock, credID)
+	mock.ExpectQuery("INSERT INTO self_check_runs").
+		WithArgs("cred-7", pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int64(42)))
+	mock.ExpectExec("UPDATE self_check_runs SET[\\s\\S]*attempted_models = \\$13::text::jsonb").
+		WithArgs(
+			int64(42), pgxmock.AnyArg(), pgxmock.AnyArg(), "failed",
+			pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
+			pgxmock.AnyArg(), "internal", pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
+		).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectExec("INSERT INTO system_probe_runs").
+		WithArgs(
+			int64(42), "chat_tool", "automatic", credID, "model-a",
+			"legacy_selfcheck", "credential-selfcheck-worker", "failed",
+			pgxmock.AnyArg(), pgxmock.AnyArg(),
+		).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+
+	w := &CredentialSelfcheckWorker{db: mock, baseURL: srv.URL, client: srv.Client()}
+	if err := w.runOne(context.Background(), credID); err != nil {
+		t.Fatalf("runOne: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
 }
 
 func TestSelfcheckProvider429DoesNotSeedGatewayCooldown(t *testing.T) {
