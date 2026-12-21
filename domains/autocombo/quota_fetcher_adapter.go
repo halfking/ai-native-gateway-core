@@ -12,9 +12,10 @@ import (
 // type is autocombo.fetchedQuota directly — avoiding a cross-package named-type
 // mismatch. quotafetcher does not import autocombo, so there is no cycle.
 //
-// The projection drops fields preflightQuota doesn't consume (PercentUsed,
-// Windows, Extra). LimitReached is the authoritative short-circuit; Total
-// becomes corrected_limit so the existing DB Preflight reads the real cap.
+// The projection keeps the primary fields used by preflightQuota and retains
+// provider-specific Windows/Extra evidence for diagnostics and future
+// multi-window preflight. LimitReached is the authoritative short-circuit;
+// Total becomes corrected_limit so the existing DB Preflight reads the real cap.
 // A Total of 0 (unknown, e.g. balance-only fetch) leaves corrected_limit
 // untouched (ApplyFetchedQuota writes NULL).
 func NewQuotaFetcherFromManager(mgr *quotafetcher.Manager) QuotaFetcher {
@@ -51,6 +52,19 @@ func (a quotaFetcherAdapter) FetchQuota(
 		LimitReached: qi.LimitReached,
 		ResetAt:      qi.ResetAt,
 		PercentUsed:  qi.PercentUsed,
+		Extra:        qi.Extra,
+	}
+	if len(qi.Windows) > 0 {
+		out.Windows = make(map[string]fetchedQuotaWindow, len(qi.Windows))
+		for name, window := range qi.Windows {
+			out.Windows[name] = fetchedQuotaWindow{
+				Used:         window.Used,
+				Total:        window.Total,
+				PercentUsed:  window.PercentUsed,
+				LimitReached: window.LimitReached,
+				ResetAt:      window.ResetAt,
+			}
+		}
 	}
 	if qi.Total > 0 {
 		out.Total = int64(qi.Total)

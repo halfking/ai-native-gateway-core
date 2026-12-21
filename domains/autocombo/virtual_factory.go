@@ -67,6 +67,19 @@ type fetchedQuota struct {
 	// influences ordering — previously the term was dead (engine.go had no
 	// quota term in the formula).
 	PercentUsed float64
+	// Windows and Extra preserve provider-specific evidence for diagnostics and
+	// future multi-window preflight. The primary fields above remain the only
+	// values written to the legacy day-1 tracker row.
+	Windows map[string]fetchedQuotaWindow
+	Extra   map[string]any
+}
+
+type fetchedQuotaWindow struct {
+	Used         float64
+	Total        float64
+	PercentUsed  float64
+	LimitReached bool
+	ResetAt      *time.Time
 }
 
 // CatalogEntry is a denormalised view of a free_resource_catalog row

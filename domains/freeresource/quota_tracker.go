@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"net/http"
 	"net/textproto"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -184,13 +186,17 @@ func (qt *QuotaTracker) CorrectFromHeaders(ctx context.Context, req CorrectionRe
 	// body 关键词甄别: 当 header 没有给出 reset 时间时, 从 body 推断.
 	classification := errorsx.ClassifyQuota429Body(req.Body)
 	if !headerHadReset && len(req.Body) > 0 {
-		switch classification {
-		case errorsx.KindQuotaPeriodic:
-			resetAt = errorsx.NextQuotaReset(string(req.Body), now)
-		case errorsx.KindQuotaPermanent:
-			// Permanent exhaustion has no known auto-recovery time; keep it
-			// exhausted until an explicit operator/provider state change.
-			resetAt = time.Time{}
+		if googleReset, ok := googleQuotaResetFromBody(req.Body, now); ok {
+			resetAt = googleReset
+		} else {
+			switch classification {
+			case errorsx.KindQuotaPeriodic:
+				resetAt = errorsx.NextQuotaReset(string(req.Body), now)
+			case errorsx.KindQuotaPermanent:
+				// Permanent exhaustion has no known auto-recovery time; keep it
+				// exhausted until an explicit operator/provider state change.
+				resetAt = time.Time{}
+			}
 		}
 	}
 
@@ -292,6 +298,9 @@ func parseRetryAfter(now time.Time, headers map[string]string) (int, time.Time) 
 	if reset, ok := lookupHeader(headers, "X-RateLimit-Reset"); ok && reset != "" {
 		if ts, err := strconv.ParseInt(reset, 10, 64); err == nil {
 			resetAt := time.Unix(ts, 0).UTC()
+			if ts > 1_000_000_000_000 {
+				resetAt = time.UnixMilli(ts).UTC()
+			}
 			retry := int(resetAt.Sub(now).Seconds())
 			// Some providers emit a zero/stale reset timestamp while still returning
 			// 429. Treat it like Retry-After: 0 and apply a short default backoff;
@@ -302,6 +311,12 @@ func parseRetryAfter(now time.Time, headers map[string]string) (int, time.Time) 
 				resetAt = now.Add(60 * time.Second)
 			}
 			return retry, resetAt
+		}
+		if duration, ok := parseRetryAfterRelativeDuration(reset); ok {
+			if duration <= 0 {
+				duration = 60 * time.Second
+			}
+			return int(duration / time.Second), now.Add(duration)
 		}
 	}
 	if ra, ok := lookupHeader(headers, "Retry-After"); ok && ra != "" {
@@ -322,15 +337,12 @@ func parseRetryAfter(now time.Time, headers map[string]string) (int, time.Time) 
 		// RFC 7231 Retry-After 只定义了 delta-seconds 或 HTTP-date, 但 Groq
 		// 等厂商在 Retry-After 里返回相对单位. 不解析会导致 fallback 到
 		// HTTP-date (失败) → (0, now) → 配额耗尽 key 被立即重试.
-		if sec, ok := parseRetryAfterRelative(ra); ok {
-			if sec < 0 {
-				sec = 0
-			}
+		if duration, ok := parseRetryAfterRelativeDuration(ra); ok {
 			// P1 修复: 相对单位也应用零值保护
-			if sec == 0 {
-				sec = 60
+			if duration <= 0 {
+				duration = 60 * time.Second
 			}
-			return sec, now.Add(time.Duration(sec) * time.Second)
+			return int(duration / time.Second), now.Add(duration)
 		}
 		if t, err := http.ParseTime(ra); err == nil {
 			resetAt := t.UTC()
@@ -376,32 +388,56 @@ func parseRetryAfterSeconds(s string) (int, bool) {
 // Mirrors OmniRoute classify429.ts parseRetryAfter relative-unit handling.
 // Supported units: s (seconds), m (minutes), h (hours), d (days).
 func parseRetryAfterRelative(s string) (int, bool) {
+	duration, ok := parseRetryAfterRelativeDuration(s)
+	if !ok {
+		return 0, false
+	}
+	return int(duration / time.Second), true
+}
+
+var relativeDurationPartRe = regexp.MustCompile(`(?i)([0-9]+(?:\.[0-9]+)?)(ms|s|m|h|d)`)
+
+// parseRetryAfterRelativeDuration accepts provider duration strings such as
+// "6s", "2m59.56s", and "7.66s". Groq uses the composite decimal form in
+// x-ratelimit-reset-* headers, so parsing only a single integer unit silently
+// converted a real reset into an immediate retry.
+func parseRetryAfterRelativeDuration(s string) (time.Duration, bool) {
 	s = strings.TrimSpace(s)
-	if len(s) < 2 { // need at least "Ns"
+	if s == "" {
 		return 0, false
 	}
-	unit := s[len(s)-1]
-	// unit must be a letter; the rest must be all digits.
-	if !((unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z')) {
+	matches := relativeDurationPartRe.FindAllStringSubmatch(s, -1)
+	if len(matches) == 0 {
 		return 0, false
 	}
-	numPart := s[:len(s)-1]
-	n, err := strconv.Atoi(numPart)
-	if err != nil || n < 0 {
+	joined := strings.Builder{}
+	var nanos float64
+	for _, match := range matches {
+		joined.WriteString(match[0])
+		n, err := strconv.ParseFloat(match[1], 64)
+		if err != nil || n < 0 {
+			return 0, false
+		}
+		multiplier := float64(time.Second)
+		switch strings.ToLower(match[2]) {
+		case "ms":
+			multiplier = float64(time.Millisecond)
+		case "s":
+		case "m":
+			multiplier *= 60
+		case "h":
+			multiplier *= 3600
+		case "d":
+			multiplier *= 86400
+		default:
+			return 0, false
+		}
+		nanos += n * multiplier
+	}
+	if joined.String() != s || nanos > float64(math.MaxInt64) {
 		return 0, false
 	}
-	switch strings.ToLower(string(unit)) {
-	case "s":
-		return n, true
-	case "m":
-		return n * 60, true
-	case "h":
-		return n * 3600, true
-	case "d":
-		return n * 86400, true
-	default:
-		return 0, false
-	}
+	return time.Duration(math.Round(nanos)), true
 }
 
 // Preflight 配额预检 - 返回是否可用

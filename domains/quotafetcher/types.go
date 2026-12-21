@@ -42,8 +42,11 @@ type QuotaInfo struct {
 
 // Window is a single quota window's usage (multi-window fetchers only).
 type Window struct {
-	PercentUsed float64    `json:"percent_used"` // 0..1
-	ResetAt     *time.Time `json:"reset_at,omitempty"`
+	Used         float64    `json:"used"`
+	Total        float64    `json:"total"`
+	PercentUsed  float64    `json:"percent_used"` // 0..1
+	LimitReached bool       `json:"limit_reached"`
+	ResetAt      *time.Time `json:"reset_at,omitempty"`
 }
 
 // FetchRequest carries everything a fetcher needs to hit the upstream usage API.

@@ -24,6 +24,8 @@ type Manager struct {
 	registry    *registry
 	throttle    *MinIntervalThrottle
 	openrouter  *openrouterFetcher
+	groq        *groqFetcher
+	google      googleAIStudioFetcher
 	balance     *balanceFetcher
 	keyRevealer KeyRevealer
 }
@@ -36,6 +38,7 @@ func NewManager(keyRevealer KeyRevealer) *Manager {
 		registry:    newRegistry(),
 		throttle:    throttle,
 		openrouter:  newOpenrouterFetcher(newQuotaCache(), throttle),
+		groq:        newGroqFetcher(newQuotaCache(), throttle),
 		balance:     newBalanceFetcher(newQuotaCache(), throttle),
 		keyRevealer: keyRevealer,
 	}
@@ -43,6 +46,8 @@ func NewManager(keyRevealer KeyRevealer) *Manager {
 
 // RegisterBuiltins registers the built-in fetchers:
 //   - openrouter: dedicated /api/v1/key + /api/v1/credits fetcher
+//   - groq: authenticated /openai/v1/models header observer
+//   - google-ai-studio: fail-open body-evidence boundary (no quota endpoint)
 //   - deepseek, siliconflow, openai: config-driven balance fetcher
 //     (reads endpoint/path from providercap.Resolve)
 //
@@ -50,6 +55,8 @@ func NewManager(keyRevealer KeyRevealer) *Manager {
 // together (prevents token revocation from bursty concurrent fetches).
 func (m *Manager) RegisterBuiltins() {
 	m.registry.Register("openrouter", m.openrouter)
+	m.registry.Register("groq", m.groq)
+	m.registry.Register("google-ai-studio", m.google)
 	// Balance-driven vendors share one balanceFetcher instance; it resolves
 	// the endpoint per-call via providercap, so one adapter covers all three.
 	for _, code := range []string{"deepseek", "siliconflow", "openai"} {
