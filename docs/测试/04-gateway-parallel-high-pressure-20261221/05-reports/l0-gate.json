@@ -1,0 +1,65 @@
+{
+  "status": "ISOLATION_REMEDIATION_REQUIRED",
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "model_prefix": "__gwload_20261221__",
+  "pressure_requests": 0,
+  "real_provider_calls": 0,
+  "production_writes": 0,
+  "checks": [
+    {
+      "id": "L0-NET-01-02",
+      "status": "PASS",
+      "detail": "client/mock/gateway ping and SSH fingerprints are present"
+    },
+    {
+      "id": "L0-ISO-02-03",
+      "status": "PASS",
+      "detail": "16/16 campaign listeners are closed"
+    },
+    {
+      "id": "L0-ISO-01",
+      "status": "PASS",
+      "detail": "443, 8783 and 8784 are active forbidden targets; 8781 remains reserved even when closed"
+    },
+    {
+      "id": "L0-ISO-05",
+      "status": "BLOCKED",
+      "detail": "192.168.31.32 must not reach any existing 211 model endpoint"
+    },
+    {
+      "id": "L0-ISO-06",
+      "status": "PASS",
+      "detail": "192.168.31.32 must not bypass the 211 gateway to reach mock ports"
+    },
+    {
+      "id": "L0-ISO-07",
+      "status": "PASS",
+      "detail": "211 host must reach mock ports only through the egress proxy network"
+    },
+    {
+      "id": "L0-ISO-04",
+      "status": "BLOCKED",
+      "detail": "211 must not reach the existing mock/provider port 8086"
+    },
+    {
+      "id": "L0-RUNTIME-01",
+      "status": "PASS",
+      "detail": "campaign containers and networks are absent"
+    },
+    {
+      "id": "L0-DATA-01",
+      "status": "PASS",
+      "detail": "6 unique models use the exact campaign prefix"
+    },
+    {
+      "id": "L0-SAFETY-01",
+      "status": "PASS",
+      "detail": "inventory records zero pressure, real-provider calls and production writes"
+    }
+  ],
+  "blocker_count": 2,
+  "blocked_checks": [
+    "L0-ISO-05",
+    "L0-ISO-04"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "status": "BLOCKED_UNTIL_READONLY_ROLE_VERIFIED",
+  "source": "211 existing stack",
+  "target_count": 80,
+  "turn_range": [
+    1,
+    20
+  ],
+  "sample_policy": "read-only transaction, actor filter outside sampler, second redaction pass, hash manifest",
+  "raw_body_storage": "forbidden"
+}

@@ -1,0 +1,2 @@
+MODEL_GUARD_FAIL invalid_model_input
+normal-model-negative-exit=1

@@ -1,0 +1,63 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "source": "synthetic_shapes_until_211_readonly_sample_is_verified",
+  "tiers": {
+    "short": {
+      "turns": [
+        1,
+        2,
+        3
+      ],
+      "token_budget": [
+        500,
+        1000
+      ],
+      "shapes": [
+        "plain",
+        "mixed-language",
+        "json-tool"
+      ]
+    },
+    "medium": {
+      "turns": [
+        4,
+        6,
+        8,
+        10
+      ],
+      "token_budget": [
+        500,
+        4000
+      ],
+      "shapes": [
+        "plain",
+        "code",
+        "long-context",
+        "json-tool",
+        "streaming",
+        "mixed-language"
+      ]
+    },
+    "long": {
+      "turns": [
+        11,
+        14,
+        17,
+        20
+      ],
+      "token_budget": [
+        4000,
+        16000
+      ],
+      "shapes": [
+        "plain",
+        "code",
+        "long-context",
+        "json-tool",
+        "streaming",
+        "mixed-language"
+      ]
+    }
+  },
+  "privacy": "synthetic placeholders only; do not store production text"
+}

@@ -1,0 +1,38 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "model_prefix": "__gwload_20261221__",
+  "models": [
+    {
+      "id": "__gwload_20261221__mini-alpha",
+      "tier": "short",
+      "shape": "plain"
+    },
+    {
+      "id": "__gwload_20261221__standard-beta",
+      "tier": "medium",
+      "shape": "mixed-language"
+    },
+    {
+      "id": "__gwload_20261221__pro-gamma",
+      "tier": "medium",
+      "shape": "code"
+    },
+    {
+      "id": "__gwload_20261221__ultra-alpha",
+      "tier": "long",
+      "shape": "long-context"
+    },
+    {
+      "id": "__gwload_20261221__vision-beta",
+      "tier": "long",
+      "shape": "json-tool"
+    },
+    {
+      "id": "__gwload_20261221__tool-gamma",
+      "tier": "long",
+      "shape": "streaming"
+    }
+  ],
+  "normal_model_policy": "reject and stop before send",
+  "generated_at": "2026-12-21T06:00:00Z"
+}

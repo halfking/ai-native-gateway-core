@@ -1,0 +1,9 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "provider_host": "192.168.31.30",
+  "gateway_route_host": "gw-loadtest-egress-proxy",
+  "allowed_ports": [19080, 19081, 19082, 19083, 19084, 19085, 19086, 19087, 19088, 19089, 19090, 19091],
+  "forbidden_ports": [8086, 8090, 8899],
+  "real_provider_calls": false,
+  "normal_211_stack": "forbidden"
+}

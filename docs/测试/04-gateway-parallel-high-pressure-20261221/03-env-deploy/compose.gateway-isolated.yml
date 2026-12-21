@@ -1,0 +1,98 @@
+services:
+  gw-loadtest-pg:
+    image: postgres:17-alpine
+    container_name: gw-loadtest-pg-20261221
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${GW_LOAD_PG_PORT:?}:5432"
+    volumes:
+      - gw-loadtest-pg-data-20261221:/var/lib/postgresql/data
+    networks: [gw-loadtest-core-20261221]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gw-loadtest-redis:
+    image: redis:7-alpine
+    container_name: gw-loadtest-redis-20261221
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${GW_LOAD_REDIS_PORT:?}:6379"
+    volumes:
+      - gw-loadtest-redis-data-20261221:/data
+    networks: [gw-loadtest-core-20261221]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gw-loadtest-egress-proxy:
+    image: nginx:1.27-alpine
+    container_name: gw-loadtest-egress-proxy-20261221
+    volumes:
+      - ./nginx.stream.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      gw-loadtest-core-20261221: {}
+      gw-loadtest-egress-20261221: {}
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gw-loadtest-gateway:
+    build:
+      context: ../../../..
+      dockerfile: Dockerfile
+    image: gw-loadtest-gateway:20261221
+    container_name: gw-loadtest-gateway-20261221
+    depends_on:
+      gw-loadtest-pg: {condition: service_healthy}
+      gw-loadtest-redis: {condition: service_healthy}
+      gw-loadtest-egress-proxy: {condition: service_healthy}
+    ports:
+      - "192.168.31.211:${GW_LOAD_GATEWAY_PORT:?}:8781"
+    environment:
+      CAMPAIGN_ID: ${CAMPAIGN_ID:?}
+      LLM_GATEWAY_ENV: test
+      LLM_GATEWAY_LISTEN: ":8781"
+      LLM_GATEWAY_DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@gw-loadtest-pg:5432/${POSTGRES_DB}?sslmode=disable"
+      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@gw-loadtest-pg:5432/${POSTGRES_DB}?sslmode=disable"
+      LLM_GATEWAY_SECRET_KEY: ${LLM_GATEWAY_SECRET_KEY:?}
+      LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY: ${LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY:?}
+      LLM_GATEWAY_JWT_SECRET: ${LLM_GATEWAY_JWT_SECRET:?}
+      LLM_GATEWAY_ADMIN_API_KEY: ${LLM_GATEWAY_ADMIN_API_KEY:?}
+      LLM_GATEWAY_SEED_ADMIN_PASSWORD: ${LLM_GATEWAY_SEED_ADMIN_PASSWORD:?}
+      LLM_GATEWAY_REDIS_ADDR: gw-loadtest-redis:6379
+      LLM_GATEWAY_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      LLM_GATEWAY_REDIS_DB: "0"
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      OPS_NODE_REGION: gw-loadtest-211
+      GW_LOAD_MODEL_PREFIX: ${GW_LOAD_MODEL_PREFIX:?}
+      GW_LOAD_MOCK_BASE: ${GW_LOAD_MOCK_BASE:?}
+    networks: [gw-loadtest-core-20261221]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8781/healthz | grep -q ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  gw-loadtest-pg-data-20261221:
+  gw-loadtest-redis-data-20261221:
+
+networks:
+  gw-loadtest-core-20261221:
+    name: gw-loadtest-core-20261221
+    internal: true
+  gw-loadtest-egress-20261221:
+    name: gw-loadtest-egress-20261221

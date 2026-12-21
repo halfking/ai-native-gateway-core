@@ -1,0 +1,342 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "model_prefix": "__gwload_20261221__",
+  "checked_at_utc": "2026-12-21T07:39:38.627231+00:00",
+  "pressure_started": false,
+  "real_provider_calls": false,
+  "production_write": false,
+  "local": {
+    "hostname": "XUTAOdeMacBook-Pro.local",
+    "os": "macOS-26.6.2-arm64-arm-64bit",
+    "repo_head": "7eb765129b18be24ee075b42f45e38868ec4393d",
+    "docker_cli": true
+  },
+  "hosts": {
+    "client": {
+      "ip": "192.168.31.32",
+      "ping": {
+        "ok": true,
+        "returncode": 0,
+        "first_line": "PING 192.168.31.32 (192.168.31.32): 56 data bytes"
+      },
+      "ssh": {
+        "ok": true,
+        "returncode": 0,
+        "hostname": "XUTAOdeMacBook-Pro.local",
+        "os": "Darwin 25.6.0 arm64",
+        "cpu": "16",
+        "memory_bytes": "137438953472",
+        "docker": "available",
+        "container_count": "20",
+        "gateway_names": "",
+        "campaign_containers": "",
+        "campaign_networks": "",
+        "python3": "Python 3.9.6",
+        "aiohttp": "available",
+        "load_processes": ""
+      }
+    },
+    "mock": {
+      "ip": "192.168.31.30",
+      "ping": {
+        "ok": true,
+        "returncode": 0,
+        "first_line": "PING 192.168.31.30 (192.168.31.30): 56 data bytes"
+      },
+      "ssh": {
+        "ok": true,
+        "returncode": 0,
+        "hostname": "niuerdeMacBook-Pro.local",
+        "os": "Darwin 25.2.0 arm64",
+        "cpu": "10",
+        "memory_bytes": "68719476736",
+        "docker": "unavailable",
+        "container_count": "unknown",
+        "gateway_names": "unknown",
+        "campaign_containers": "unknown",
+        "campaign_networks": "unknown",
+        "python3": "Python 3.9.6",
+        "aiohttp": "available",
+        "load_processes": ""
+      }
+    },
+    "gateway": {
+      "ip": "192.168.31.211",
+      "ping": {
+        "ok": true,
+        "returncode": 0,
+        "first_line": "PING 192.168.31.211 (192.168.31.211): 56 data bytes"
+      },
+      "ssh": {
+        "ok": true,
+        "returncode": 0,
+        "hostname": "docker",
+        "os": "Linux 7.0.2-6-pve x86_64",
+        "cpu": "unknown",
+        "memory_bytes": "unknown",
+        "docker": "available",
+        "container_count": "67",
+        "gateway_names": "llm-gateway-211-s,llm-gateway-211-b,",
+        "campaign_containers": "",
+        "campaign_networks": "",
+        "python3": "Python 3.13.5",
+        "aiohttp": "unavailable",
+        "load_processes": ""
+      }
+    }
+  },
+  "local_tcp": {
+    "192.168.31.211:443": {
+      "ok": true,
+      "returncode": 0
+    },
+    "192.168.31.211:8781": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.211:8783": {
+      "ok": true,
+      "returncode": 0
+    },
+    "192.168.31.211:8784": {
+      "ok": true,
+      "returncode": 0
+    },
+    "192.168.31.211:18881": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.211:18883": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.211:15434": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.211:16384": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19080": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19081": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19082": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19083": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19084": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19085": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19086": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19087": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19088": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19089": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19090": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.30:19091": {
+      "ok": false,
+      "returncode": 1
+    }
+  },
+  "remote_tcp": {
+    "client_to_gateway": {
+      "192.168.31.211:18881": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.211:18883": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.211:443": {
+        "ok": true,
+        "returncode": 0
+      },
+      "192.168.31.211:8781": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.211:8783": {
+        "ok": true,
+        "returncode": 0
+      },
+      "192.168.31.211:8784": {
+        "ok": true,
+        "returncode": 0
+      }
+    },
+    "client_to_mock": {
+      "192.168.31.30:19080": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19081": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19082": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19083": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19084": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19085": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19086": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19087": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19088": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19089": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19090": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19091": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:8086": {
+        "ok": true,
+        "returncode": 0
+      }
+    },
+    "gateway_to_mock": {
+      "192.168.31.30:19080": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19081": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19082": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19083": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19084": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19085": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19086": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19087": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19088": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19089": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19090": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:19091": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:8086": {
+        "ok": true,
+        "returncode": 0
+      }
+    }
+  },
+  "notes": [
+    "211 existing 443, 8781, 8783 and 8784 are forbidden traffic targets",
+    "192.168.31.30 mock uses host Python because Docker is unavailable to SSH user",
+    "all campaign ports and all mock ports are checked without starting listeners",
+    "model requests were not sent during L0"
+  ],
+  "expected_state": {
+    "forbidden_gateway_ports": [
+      "192.168.31.211:443",
+      "192.168.31.211:8781",
+      "192.168.31.211:8783",
+      "192.168.31.211:8784"
+    ],
+    "campaign_ports_must_be_closed": [
+      "192.168.31.211:18881",
+      "192.168.31.211:18883",
+      "192.168.31.211:15434",
+      "192.168.31.211:16384"
+    ],
+    "mock_ports_must_be_closed": [
+      "192.168.31.30:19080",
+      "192.168.31.30:19081",
+      "192.168.31.30:19082",
+      "192.168.31.30:19083",
+      "192.168.31.30:19084",
+      "192.168.31.30:19085",
+      "192.168.31.30:19086",
+      "192.168.31.30:19087",
+      "192.168.31.30:19088",
+      "192.168.31.30:19089",
+      "192.168.31.30:19090",
+      "192.168.31.30:19091"
+    ],
+    "model_prefix": "__gwload_20261221__",
+    "pressure_started": false
+  }
+}

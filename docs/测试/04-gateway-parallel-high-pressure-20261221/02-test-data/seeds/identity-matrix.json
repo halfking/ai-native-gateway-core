@@ -1,0 +1,30 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "raw_credentials": "environment_only_not_in_this_file",
+  "tenants": [
+    {
+      "code": "gwload-tenant-01",
+      "organizations": [
+        "gwload-org-01-a",
+        "gwload-org-01-b"
+      ]
+    },
+    {
+      "code": "gwload-tenant-02",
+      "organizations": [
+        "gwload-org-02-a",
+        "gwload-org-02-b"
+      ]
+    },
+    {
+      "code": "gwload-tenant-03",
+      "organizations": [
+        "gwload-org-03-a",
+        "gwload-org-03-b"
+      ]
+    }
+  ],
+  "users_per_org": 5,
+  "keys_per_user": 2,
+  "wallet_policy": "synthetic fixtures only, no 211 production rows"
+}

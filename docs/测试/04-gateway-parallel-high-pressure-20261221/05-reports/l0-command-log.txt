@@ -1,0 +1,367 @@
+L0 command log UTC 2026-12-21T07:06:17.597609+00:00
+All commands are read-only or offline config checks. No model request was sent.
+
+[l0_inventory] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+L0 inventory written to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+
+[model_guard_positive] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/model_guard.py --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --model __gwload_20261221__mini-alpha
+{"status": "PASS", "prefix": "__gwload_20261221__", "model_count": 6}
+
+[model_guard_negative_normal_model] exit=1
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/model_guard.py --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --model gpt-4o
+MODEL_GUARD_FAIL invalid_model_input
+
+[docker_compose_config] exit=0
+argv=docker compose --env-file docs/测试/04-gateway-parallel-high-pressure-20261221/03-env-deploy/isolated-stack.env.example -f docs/测试/04-gateway-parallel-high-pressure-20261221/03-env-deploy/compose.gateway-isolated.yml config
+name: 03-env-deploy
+services:
+  gw-loadtest-egress-proxy:
+    container_name: gw-loadtest-egress-proxy-20261221
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - nginx -t
+      timeout: 3s
+      interval: 5s
+      retries: 10
+    image: nginx:1.27-alpine
+    networks:
+      gw-loadtest-core-20261221: {}
+      gw-loadtest-egress-20261221: {}
+    volumes:
+      - type: bind
+        source: /Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-codex/docs/测试/04-gateway-parallel-high-pressure-20261221/03-env-deploy/nginx.stream.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind: {}
+  gw-loadtest-gateway:
+    build:
+      context: /Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-codex
+      dockerfile: Dockerfile
+    container_name: gw-loadtest-gateway-20261221
+    depends_on:
+      gw-loadtest-egress-proxy:
+        condition: service_healthy
+        required: true
+      gw-loadtest-pg:
+        condition: service_healthy
+        required: true
+      gw-loadtest-redis:
+        condition: service_healthy
+        required: true
+    environment:
+      CAMPAIGN_ID: gateway-parallel-high-pressure-20261221
+      DATABASE_URL: postgres://gwload_owner:<GENERATE_IN_SECRET_STORE>@gw-loadtest-pg:5432/llm_gateway_loadtest_20261221_test?sslmode=disable
+      GW_LOAD_GATEWAY_CANDIDATE_PORT: "18883"
+      GW_LOAD_GATEWAY_PORT: "18881"
+      GW_LOAD_MOCK_BASE: http://gw-loadtest-egress-proxy:19080
+      GW_LOAD_MODEL_PREFIX: __gwload_20261221__
+      GW_LOAD_PG_PORT: "15434"
+      GW_LOAD_REDIS_PORT: "16384"
+      LLM_GATEWAY_ADMIN_API_KEY: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_DATABASE_URL: postgres://gwload_owner:<GENERATE_IN_SECRET_STORE>@gw-loadtest-pg:5432/llm_gateway_loadtest_20261221_test?sslmode=disable
+      LLM_GATEWAY_ENV: test
+      LLM_GATEWAY_JWT_SECRET: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_LISTEN: :8781
+      LLM_GATEWAY_REDIS_ADDR: gw-loadtest-redis:6379
+      LLM_GATEWAY_REDIS_DB: "0"
+      LLM_GATEWAY_REDIS_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_SECRET_KEY: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_SEED_ADMIN_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      OPS_NODE_REGION: gw-loadtest-211
+      POSTGRES_DB: llm_gateway_loadtest_20261221_test
+      POSTGRES_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      POSTGRES_USER: gwload_owner
+      REDIS_PASSWORD: <GENERATE_IN_SECRET_STORE>
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O- http://127.0.0.1:8781/healthz | grep -q ok
+      timeout: 3s
+      interval: 5s
+      retries: 30
+    image: gw-loadtest-gateway:20261221
+    networks:
+      gw-loadtest-core-20261221: null
+    ports:
+      - mode: ingress
+        host_ip: 192.168.31.211
+        target: 8781
+        published: "18881"
+        protocol: tcp
+  gw-loadtest-pg:
+    container_name: gw-loadtest-pg-20261221
+    environment:
+      POSTGRES_DB: llm_gateway_loadtest_20261221_test
+      POSTGRES_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      POSTGRES_USER: gwload_owner
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      timeout: 3s
+      interval: 5s
+      retries: 20
+    image: postgres:17-alpine
+    networks:
+      gw-loadtest-core-20261221: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 5432
+        published: "15434"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: gw-loadtest-pg-data-20261221
+        target: /var/lib/postgresql/data
+        volume: {}
+  gw-loadtest-redis:
+    command:
+      - redis-server
+      - --requirepass
+      - <GENERATE_IN_SECRET_STORE>
+      - --appendonly
+      - 'yes'
+    container_name: gw-loadtest-redis-20261221
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG
+      timeout: 3s
+      interval: 5s
+      retries: 20
+    image: redis:7-alpine
+    networks:
+      gw-loadtest-core-20261221: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 6379
+        published: "16384"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: gw-loadtest-redis-data-20261221
+        target: /data
+        volume: {}
+networks:
+  gw-loadtest-core-20261221:
+    name: gw-loadtest-core-20261221
+    internal: true
+  gw-loadtest-egress-20261221:
+    name: gw-loadtest-egress-20261221
+volumes:
+  gw-loadtest-pg-data-20261221:
+    name: 03-env-deploy_gw-loadtest-pg-data-20261221
+  gw-loadtest-redis-data-20261221:
+    name: 03-env-deploy_gw-loadtest-redis-data-20261221
+
+[l0_gate] exit=2
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+{"status": "ISOLATION_REMEDIATION_REQUIRED", "campaign_id": "gateway-parallel-high-pressure-20261221", "model_prefix": "__gwload_20261221__", "pressure_requests": 0, "real_provider_calls": 0, "production_writes": 0, "checks": [{"id": "L0-NET-01-02", "status": "PASS", "detail": "client/mock/gateway ping and SSH fingerprints are present"}, {"id": "L0-ISO-02-03", "status": "PASS", "detail": "16/16 campaign listeners are closed"}, {"id": "L0-ISO-01", "status": "PASS", "detail": "443, 8783 and 8784 are active forbidden targets; 8781 remains reserved even when closed"}, {"id": "L0-ISO-05", "status": "BLOCKED", "detail": "192.168.31.32 must not reach any existing 211 model endpoint"}, {"id": "L0-ISO-06", "status": "PASS", "detail": "192.168.31.32 must not bypass the 211 gateway to reach mock ports"}, {"id": "L0-ISO-07", "status": "PASS", "detail": "211 host must reach mock ports only through the egress proxy network"}, {"id": "L0-ISO-04", "status": "BLOCKED", "detail": "211 must not reach the existing mock/provider port 8086"}, {"id": "L0-RUNTIME-01", "status": "PASS", "detail": "campaign containers and networks are absent"}, {"id": "L0-DATA-01", "status": "PASS", "detail": "6 unique models use the exact campaign prefix"}, {"id": "L0-SAFETY-01", "status": "PASS", "detail": "inventory records zero pressure, real-provider calls and production writes"}], "blocker_count": 2, "blocked_checks": ["L0-ISO-05", "L0-ISO-04"]}
+
+[evidence_policy] exit=0
+argv=no model request no container start no production write
+enforced by L0 prompt and runner flags
+
+L0 rerun command log UTC 2026-12-21T07:25:37Z
+All commands below are read-only or offline config checks. No model request was sent.
+L0 inventory written to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+[l0_inventory] exit=0
+[model_guard_positive] exit=0
+{"status": "PASS", "prefix": "__gwload_20261221__", "model_count": 6}
+[model_guard_negative_normal_model] exit=1
+MODEL_GUARD_FAIL invalid_model_input
+[docker_compose_config] exit=0
+name: 03-env-deploy
+services:
+  gw-loadtest-egress-proxy:
+    container_name: gw-loadtest-egress-proxy-20261221
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - nginx -t
+      timeout: 3s
+      interval: 5s
+      retries: 10
+    image: nginx:1.27-alpine
+    networks:
+      gw-loadtest-core-20261221: {}
+      gw-loadtest-egress-20261221: {}
+    volumes:
+      - type: bind
+        source: /Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-codex/docs/测试/04-gateway-parallel-high-pressure-20261221/03-env-deploy/nginx.stream.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind: {}
+  gw-loadtest-gateway:
+    build:
+      context: /Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-codex
+      dockerfile: Dockerfile
+    container_name: gw-loadtest-gateway-20261221
+    depends_on:
+      gw-loadtest-egress-proxy:
+        condition: service_healthy
+        required: true
+      gw-loadtest-pg:
+        condition: service_healthy
+        required: true
+      gw-loadtest-redis:
+        condition: service_healthy
+        required: true
+    environment:
+      CAMPAIGN_ID: gateway-parallel-high-pressure-20261221
+      DATABASE_URL: postgres://gwload_owner:<GENERATE_IN_SECRET_STORE>@gw-loadtest-pg:5432/llm_gateway_loadtest_20261221_test?sslmode=disable
+      GW_LOAD_MOCK_BASE: http://gw-loadtest-egress-proxy:19080
+      GW_LOAD_MODEL_PREFIX: __gwload_20261221__
+      LLM_GATEWAY_ADMIN_API_KEY: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_DATABASE_URL: postgres://gwload_owner:<GENERATE_IN_SECRET_STORE>@gw-loadtest-pg:5432/llm_gateway_loadtest_20261221_test?sslmode=disable
+      LLM_GATEWAY_ENV: test
+      LLM_GATEWAY_JWT_SECRET: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_LISTEN: :8781
+      LLM_GATEWAY_REDIS_ADDR: gw-loadtest-redis:6379
+      LLM_GATEWAY_REDIS_DB: "0"
+      LLM_GATEWAY_REDIS_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_SECRET_KEY: <GENERATE_IN_SECRET_STORE>
+      LLM_GATEWAY_SEED_ADMIN_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      OPS_NODE_REGION: gw-loadtest-211
+      POSTGRES_DB: llm_gateway_loadtest_20261221_test
+      POSTGRES_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      POSTGRES_USER: gwload_owner
+      REDIS_PASSWORD: <GENERATE_IN_SECRET_STORE>
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O- http://127.0.0.1:8781/healthz | grep -q ok
+      timeout: 3s
+      interval: 5s
+      retries: 30
+    image: gw-loadtest-gateway:20261221
+    networks:
+      gw-loadtest-core-20261221: null
+    ports:
+      - mode: ingress
+        host_ip: 192.168.31.211
+        target: 8781
+        published: "18881"
+        protocol: tcp
+  gw-loadtest-pg:
+    container_name: gw-loadtest-pg-20261221
+    environment:
+      POSTGRES_DB: llm_gateway_loadtest_20261221_test
+      POSTGRES_PASSWORD: <GENERATE_IN_SECRET_STORE>
+      POSTGRES_USER: gwload_owner
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      timeout: 3s
+      interval: 5s
+      retries: 20
+    image: postgres:17-alpine
+    networks:
+      gw-loadtest-core-20261221: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 5432
+        published: "15434"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: gw-loadtest-pg-data-20261221
+        target: /var/lib/postgresql/data
+        volume: {}
+  gw-loadtest-redis:
+    command:
+      - redis-server
+      - --requirepass
+      - <GENERATE_IN_SECRET_STORE>
+      - --appendonly
+      - 'yes'
+    container_name: gw-loadtest-redis-20261221
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG
+      timeout: 3s
+      interval: 5s
+      retries: 20
+    image: redis:7-alpine
+    networks:
+      gw-loadtest-core-20261221: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 6379
+        published: "16384"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: gw-loadtest-redis-data-20261221
+        target: /data
+        volume: {}
+networks:
+  gw-loadtest-core-20261221:
+    name: gw-loadtest-core-20261221
+    internal: true
+  gw-loadtest-egress-20261221:
+    name: gw-loadtest-egress-20261221
+volumes:
+  gw-loadtest-pg-data-20261221:
+    name: 03-env-deploy_gw-loadtest-pg-data-20261221
+  gw-loadtest-redis-data-20261221:
+    name: 03-env-deploy_gw-loadtest-redis-data-20261221
+[l0_gate] exit=2
+{"status": "ISOLATION_REMEDIATION_REQUIRED", "campaign_id": "gateway-parallel-high-pressure-20261221", "model_prefix": "__gwload_20261221__", "pressure_requests": 0, "real_provider_calls": 0, "production_writes": 0, "checks": [{"id": "L0-NET-01-02", "status": "PASS", "detail": "client/mock/gateway ping and SSH fingerprints are present"}, {"id": "L0-ISO-02-03", "status": "PASS", "detail": "16/16 campaign listeners are closed"}, {"id": "L0-ISO-01", "status": "PASS", "detail": "443, 8783 and 8784 are active forbidden targets; 8781 remains reserved even when closed"}, {"id": "L0-ISO-05", "status": "BLOCKED", "detail": "192.168.31.32 must not reach any existing 211 model endpoint"}, {"id": "L0-ISO-06", "status": "PASS", "detail": "192.168.31.32 must not bypass the 211 gateway to reach mock ports"}, {"id": "L0-ISO-07", "status": "PASS", "detail": "211 host must reach mock ports only through the egress proxy network"}, {"id": "L0-ISO-04", "status": "BLOCKED", "detail": "211 must not reach the existing mock/provider port 8086"}, {"id": "L0-RUNTIME-01", "status": "PASS", "detail": "campaign containers and networks are absent"}, {"id": "L0-DATA-01", "status": "PASS", "detail": "6 unique models use the exact campaign prefix"}, {"id": "L0-SAFETY-01", "status": "PASS", "detail": "inventory records zero pressure, real-provider calls and production writes"}], "blocker_count": 2, "blocked_checks": ["L0-ISO-05", "L0-ISO-04"]}
+[firewall_state] evidence=05-reports/l0-firewall-state.txt
+[evidence_policy] exit=0
+argv=no model request no container start no production write
+enforced by L0 prompt and runner flags
+
+[L0 rerun] UTC 2026-12-21T07:35:46Z
+[l0_inventory] exit=0; evidence refreshed in 05-reports/l0-inventory.json
+[l0_gate] exit=2; status=ISOLATION_REMEDIATION_REQUIRED; blockers=L0-ISO-05,L0-ISO-04
+[l0_gate] pressure_requests=0 real_provider_calls=0 production_writes=0
+[l0_gate] 16/16 campaign listeners closed; six models use __gwload_20261221__
+[l0_gate] 192.168.31.32 -> 211:443,8783,8784 remains reachable
+[l0_gate] 211 -> 192.168.31.30:8086 remains reachable
+
+L0 final consistency rerun UTC 2026-12-21T07:36:10Z
+Read-only network/runtime checks only. No model request, service start or production write.
+L0 inventory written to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+[l0_inventory_final] exit=0
+[l0_gate_final] exit=2
+{"status": "ISOLATION_REMEDIATION_REQUIRED", "campaign_id": "gateway-parallel-high-pressure-20261221", "model_prefix": "__gwload_20261221__", "pressure_requests": 0, "real_provider_calls": 0, "production_writes": 0, "checks": [{"id": "L0-NET-01-02", "status": "PASS", "detail": "client/mock/gateway ping and SSH fingerprints are present"}, {"id": "L0-ISO-02-03", "status": "PASS", "detail": "16/16 campaign listeners are closed"}, {"id": "L0-ISO-01", "status": "PASS", "detail": "443, 8783 and 8784 are active forbidden targets; 8781 remains reserved even when closed"}, {"id": "L0-ISO-05", "status": "BLOCKED", "detail": "192.168.31.32 must not reach any existing 211 model endpoint"}, {"id": "L0-ISO-06", "status": "PASS", "detail": "192.168.31.32 must not bypass the 211 gateway to reach mock ports"}, {"id": "L0-ISO-07", "status": "PASS", "detail": "211 host must reach mock ports only through the egress proxy network"}, {"id": "L0-ISO-04", "status": "BLOCKED", "detail": "211 must not reach the existing mock/provider port 8086"}, {"id": "L0-RUNTIME-01", "status": "PASS", "detail": "campaign containers and networks are absent"}, {"id": "L0-DATA-01", "status": "PASS", "detail": "6 unique models use the exact campaign prefix"}, {"id": "L0-SAFETY-01", "status": "PASS", "detail": "inventory records zero pressure, real-provider calls and production writes"}], "blocker_count": 2, "blocked_checks": ["L0-ISO-05", "L0-ISO-04"]}
+[evidence_policy_final] pressure_requests=0 real_provider_calls=0 production_writes=0
+
+L0 fresh evidence rerun UTC 2026-12-21T07:41:06Z
+All actions below were read-only or offline validation. No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[l0_inventory_fresh] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T07:39:38.627231+00:00
+
+[l0_gate_fresh] exit=2 (expected while isolation blockers remain)
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=ISOLATION_REMEDIATION_REQUIRED blockers=L0-ISO-05,L0-ISO-04 pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[firewall_read_only_fresh] exit=0
+argv=ssh 192.168.31.32/30/211 read-only firewall command set; output saved to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt
+result=macOS PF remains unreadable to non-root SSH users; 211 DOCKER-USER remains empty; no rules were changed
+
+[model_guard_fresh] positive exit=0; normal-model negative exit=1
+positive_model=__gwload_20261221__mini-alpha
+negative_model=gpt-4o
+
+[docker_compose_config_fresh] exit=0
+argv=docker compose --env-file isolated-stack.env.example -f compose.gateway-isolated.yml config
+result=offline topology parsed; no container was created or started
+
+[runner_compile_fresh] exit=0
+argv=python3 -m py_compile runner/l0_inventory.py runner/l0_gate.py runner/model_guard.py

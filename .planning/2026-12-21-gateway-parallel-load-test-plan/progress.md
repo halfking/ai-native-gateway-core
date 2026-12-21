@@ -1,0 +1,60 @@
+# Progress Log
+
+## Session: 2026-12-21
+
+### Current Status
+- **Phase:** 6 - L0 Execution and Topology Correction
+- **Started:** 2026-12-21
+
+### Actions Taken
+- Preserved the unrelated in-progress Ollama plan in `tasks/plan.md`.
+- Created isolated planning directory `.planning/2026-12-21-gateway-parallel-load-test-plan/`.
+- Read planning, performance, test-campaign, HTML, and verification skill instructions.
+- Inspected existing mock upstreams, stress scripts, k6 scripts, `tests/stress`, session tooling, API-key auth, and three-tier billing code.
+- Confirmed the 211 deployment is Docker blue-green and commonly reuses PostgreSQL/Redis, which requires an isolation gate before high-pressure execution.
+
+### Phase 2: Planning & Structure
+- **Status:** complete
+- Required sections identified: topology, isolation, sanitized session sampling, mock behavior, load profile, billing reconciliation, observability, stop criteria, rollback, evidence, and approval decisions.
+- The plan will use 211 only for read-only, sanitized session templates. It will use a separately provisioned test database, Redis namespace, gateway instance, and mock upstreams for execution.
+
+### Phase 3: Implementation
+- **Status:** complete for plan artifacts, campaign execution intentionally blocked until approval.
+- Companion Markdown and HTML are the only deliverables in this phase.
+
+### Phase 4: Testing & Verification
+- **Status:** complete
+- `am render --no-open` produced a 13-panel HTML page with STE 0 warnings and no diagram warnings after the flow was changed to top-to-bottom.
+- Artifact existence and content checks passed. `git diff --check` passed. No load generation, deployment, browser action, or production write ran.
+
+### Phase 5: Delivery
+- **Status:** complete
+- Markdown plan: `gateway-parallel-high-pressure-approval-plan.md`.
+- HTML approval page: `gateway-parallel-high-pressure-approval.html`.
+- Task-stop audit: `bash scripts/task-stop-audit.sh verify .acc-task-stop-summary.md` passed.
+
+### Test Results
+| Test | Expected | Actual | Status |
+|------|----------|--------|--------|
+
+## Next Step
+
+Apply and re-verify the two allowlist remediations recorded in `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-report.md`. Keep all service startup and pressure traffic blocked until `l0-gate.json` reports `PASS`.
+
+### Phase 6: L0 Execution and Topology Correction
+- **Status:** blocked on isolation remediation
+- Corrected PG/Redis network references and repository build context in `03-env-deploy/compose.gateway-isolated.yml`.
+- Changed the campaign-only model namespace to `__gwload_20261221__` in the manifest, runner guard, HTML plan and environment example.
+- Changed gateway mock base URL to `http://gw-loadtest-egress-proxy:19080` and documented proxy-only egress.
+- Extended `runner/l0_inventory.py` to all mock ports, active 8783 production-slot detection, campaign runtime checks and batched remote probes.
+- Added `runner/l0_gate.py` and L0 cases for client and gateway bypass paths.
+- Ran read-only evidence at `2026-12-21T07:36:10Z` and saved host firewall state at `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt`.
+- `docker compose config` exit 0. Model guard positive exit 0 and normal-model negative exit 1.
+- `l0_gate.py` exit 2 with `ISOLATION_REMEDIATION_REQUIRED`. Blockers are client access to 211:443/8783/8784 and 211 access to 30:8086.
+- Saved `l0-inventory.json`, `l0-gate.json`, `l0-command-log.txt`, `l0-compose-config.txt`, model guard outputs and refreshed `l0-report.md`.
+- Removed the missing `isolated-stack.env` runtime-file dependency from compose and bound required gateway environment variables explicitly through the protected `--env-file` input. Offline compose validation remains green.
+- Read-only firewall inspection found an empty 211 `DOCKER-USER` chain and no relevant target-port deny rules. macOS PF rules on 32/30 require a privileged session and were not changed.
+
+### Errors
+| Error | Resolution |
+|-------|------------|
