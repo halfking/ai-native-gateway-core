@@ -378,6 +378,29 @@ func (w *ProbeQueueWorker) completeNodeProbe(ctx context.Context, task ProbeQueu
 		w.complete(ctx, task, result)
 		return
 	}
+	// ★★ 2026-12-21（L455／第 324 轮 · 探针速率闸续轮）：**执行面速率闸的挡下**
+	// ★★ 必须**原样结算**，不得走下面的「失败重排」分支 ★★
+	//
+	//	★ 为什么 ★
+	//
+	//	  下面的分支会在 `task.ExpiresAt` 已过期时把结果翻成 **ProbeQueueFailed**
+	//	  （终态）⇒ 而执行面速率闸的语义是「这一轮不探、下个窗口再来」
+	//	  ⇒ 被翻成 failed = 该对**永久失去**重入机会
+	//	  ⇒ ⇒ 该凭据的绑定永远回不来（永久不可路由）
+	//	  ⇒ ⇒ 这正是本层闸最想避免的副作用。
+	//
+	//	★ 而且 ProbeService 已经**直接把行推后了**（DeferByID：next_run_at/expires_at
+	//	  推到未来、status='ready'、lease_token 保留）⇒ ⇒ 这里只需要把
+	//	  「结果按 ready 结算」这件事再落一次（幂等）即可
+	//	  ⇒ ⇒ **不必**再让它进失败重排分支。
+	//
+	//	★ 判据用 ReasonCode（稳定串）而不是 Status ★
+	//	  —— Status=ProbeQueueReady 也可能是别的分支产生的 ⇒ 用专用的 ReasonCode
+	//	  判定更精确。
+	if result.ReasonCode == executionRateGateReasonCode {
+		w.complete(ctx, task, result)
+		return
+	}
 	if task.Attempt < task.MaxAttempts && task.ExpiresAt.After(time.Now()) && result.NextRunAt != nil {
 		result.Status = ProbeQueueReady // re-arm in-place along the 7-step chain
 	} else {

@@ -2909,6 +2909,30 @@ func (w *NodeProbeWorker) legacyPickerCredentialRateOK(ctx context.Context, cred
 	return used < nodeProbeCredentialRateCap
 }
 
+// executionRateQuery returns the Query surface for the **execution-side**
+// credential-level rate gate (2026-12-21, L455 round).
+//
+// ★ Production leaves stateQueryDB nil and routes through db; tests inject a
+//
+//	mock so the gate's counting semantics can be exercised without a PG
+//	container.
+//
+// ★ Same shape as scheduleQuery on purpose: the two gates read the same
+//
+//	shared occupancy surface, so they should also share the same seam.
+func (w *NodeProbeWorker) executionRateQuery() nodeProbeQueryDB {
+	if w == nil {
+		return nil
+	}
+	if w.stateQueryDB != nil {
+		return w.stateQueryDB
+	}
+	if w.db == nil {
+		return nil
+	}
+	return w.db
+}
+
 // scheduleQuery returns the Query surface for the credential-level rate gate.
 // Production leaves stateQueryDB nil and routes through db; tests inject a
 // mock so the gate's counting semantics can be exercised without a PG container.

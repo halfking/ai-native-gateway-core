@@ -215,6 +215,12 @@ type ProbeService struct {
 	// leaseCheckFn defaults to ProbeQueue.OwnsLease but can be overridden in
 	// tests so the audit-insert path is reachable without a live queue DB.
 	leaseCheckFn func(context.Context, ProbeQueueTask) (bool, error)
+	// executionRateQueryFn (2026-12-21, L455 round) is the read seam for the
+	// execution-side credential rate gate. Production leaves it nil and falls
+	// through to the shared pool (cross-replica by construction); tests inject
+	// a pgxmock pool so the gate's counting semantics can be exercised without
+	// a PG container.
+	executionRateQueryFn nodeProbeQueryDB
 }
 
 // NewProbeService wires the service. worker supplies probeDirect + side-effect
@@ -389,6 +395,51 @@ func (s *ProbeService) Run(ctx context.Context, task ProbeQueueTask) (ProbeQueue
 				ReasonCode:   reasonCode,
 				ReasonDetail: detail,
 			}, fmt.Errorf("%w: %s (queue_id=%d cred=%d model=%s)", ErrProbeNotNecessary, reasonCode, task.ID, credID, model)
+		}
+	}
+
+	// ★★ 2026-12-21（L455／第 324 轮 · 探针速率闸续轮）：**执行面**的
+	// ★★ 凭据级速率闸 ★★
+	//
+	//	★ 为什么闸必须落在**这里**（在真正发探针之前）：★
+	//	  L445 / L448 / L451 三轮的闸**全部在入队面**
+	//	  ⇒ 而 211 实测（2026-12-21 13:5x–14:4x CST，只读）：
+	//	    · 凭据 99023 30 分钟**只入队 32 次**、却**执行了 389 轮**；
+	//	    · 6 小时窗口 attempt 分布 1→9 / 2→15 / 3→9 / 4→4 / **5→7186**
+	//	      ⇒ 99.5% 的执行是同一条链的**最后一级在重放**；
+	//	    · 触发词表判定 395/397 轮是 `credential_recovery`
+	//	      ⇒ 该词只可能来自队列路径 ⇒ **队列消费面在高速空转**。
+	//	  ⇒ ⇒ 真因：**闸只长在入队面，而 94% 的执行来自消费面的重试链自续**
+	//	  ⇒ ⇒ 一条**已经入队、可以无限重试**的链，每重试一次就真打一次上游
+	//	  ⇒ ⇒ 入队面的闸再严也管不住它。
+	//
+	//	★ 落点选在**执行面**的另一个好处：★ 判据读共享 DB ⇒ **天然跨副本**
+	//	  ⇒ ⇒ 前轮登记的 R3／R5／R10（「双副本下上限 2× 闸值」）**顺带解决**
+	//	  —— 不需要再单独造一套跨副本计数机制。
+	//	  ★ 实测总量是闸值的 20~50 倍 ⇒ 差的是**两个数量级**而不是 2 倍
+	//	  ⇒ 跨副本是**对的方向、错的层**。
+	//
+	//	★ 挡下时**推后**而不是置 failed ★
+	//	  —— 置 failed = 该对永久失去重入机会 ⇒ 绑定永远回不来（永久不可路由）；
+	//	  —— 推后 = 「这一轮不探、下个窗口再来」⇒ **恢复语义不变**。
+	//	★ 且被推后的行 **attempt 不变** ⇒ 它不会因为「没探成」而往 attempt=5 走
+	//	  ⇒ ⇒ **直接掐断本轮定位到的那条 attempt=5 自续链**。
+	//
+	//	★ 只挡批量来源（periodic / credential_recovery / selfcheck）★
+	//	  —— request_failure（业务信号）与 admin（人工动作）不挡。
+	if task.Automatic && probeExecutionRateGateSourceBlocked(task.Source) {
+		gateCtx, gateCancel := context.WithTimeout(ctx, probeExecutionRateGateTimeout)
+		allowed := s.probeExecutionRateOK(gateCtx, credID)
+		gateCancel()
+		if !allowed {
+			probeExecutionRateGateTotal.WithLabelValues(task.Source).Inc()
+			slog.Info("probe_service: execution-side credential rate gate deferred task",
+				"queue_id", task.ID, "credential_id", credID, "model", model,
+				"source", task.Source,
+				"cap", probeExecutionRateCap,
+				"window", int(probeExecutionRateWindow.Seconds()))
+			s.deferExecutionRateGatedTask(ctx, task)
+			return executionRateGateDeferredResult(time.Now()), nil
 		}
 	}
 

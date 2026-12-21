@@ -265,6 +265,44 @@ test-short: ## 短模式，跳过 -short=false 的测试（scripts/ursmcheck 静
 #   ★ 成本：★ 实测 **0.9–5.1s**（★ 扫 649 个测试文件 + 读清单 + 比对 ★）⇒ 远在快门预算内 ★
 #   ★ 无副作用：★ 判据只读扫描；★ 只有 `-vitest-fast-gate-update` 才写清单 ★
 #
+# ★★ 2026-12-21 L455／第 324 轮：★ 补登记 `./domains/nodestatecache` ★★
+#
+#   ★ 为什么补登记（R4 遗留的由来）★
+#   —— 该包有 **1629 行测试**（14 个测试文件），其中含两个**性能门**：
+#      · TestSelectP99Under1ms（UT-NS-12）：4096 次采样、p99 < 1ms
+#      · TestSelectAllocationsBounded（UT-NS-12b）：≤ 6 allocs/op
+#   —— 而它此前**不在任何一栏** ⇒ ⇒ `make guards` / `make guards-fast`
+#      **从不执行它** ⇒ ⇒ 「1629 行测试在 CI 里从不跑」
+#      ⇒ ★ 这是「门写了却没人跑」的老形态（与 internal/* 的登记门同源）。
+#
+#   ★ 为什么它**不进快门**而是进**慢门**（GUARD_PACKAGES_SLOW）★
+#   —— ★ **P99 性能门对宿主负载敏感** ⇒ ★ 进快门就等于把「宿主当时忙不忙」
+#      变成 CI 的**随机失败源** ⇒ ★ 那不是门，是定时炸弹。
+#   —— 实测证据（LESSONS.md:3187 / :18469）：★ 同一份代码上 p99 读数漂移
+#      **3.97ms → 34.79ms**（8.8 倍），而 p50 恒为 ~60–66µs
+#      ⇒ 归因是**宿主调度延迟**（慢样本 CPU 仅占墙钟 1%），不是计算变慢。
+#   —— ⇒ **口径定为**：★ 性能门**只在慢门跑**（3600s 预算、专机/低负载时段）★
+#      ⇒ ⇒ 它的红是「真性能退化」，不是「当时机器忙」。
+#   —— ★ 而它的**功能门**（bitmap / registry / selector / reconcile / stats …）
+#      全部是纯内存、毫秒级 ⇒ ★ 与宿主负载无关 ⇒ ★ 本就该随时跑。
+#      ⇒ ★ **拆开**：功能门进快门（新增一个包别名），性能门留在慢门。
+#
+#   ★ 拆分的做法 ★
+#   —— `go test` 支持 `-run` 正则 ⇒ ★ 用 `-run` 把性能门**排除**在快门外 ★
+#   —— ⇒ 快门跑 `./domains/nodestatecache -run '^Test'`？★ 不行：
+#      那会把性能门也跑上（它也叫 Test*）⇒ ★ 必须**按名字精确排除**。
+#   —— ⇒ 本仓已有的做法是**用 build tag / 环境变量**跳过性能门 ⇒
+#      ★ 而该包的性能门**已经**有 skip 条件：
+#      `if testing.Short() || raceEnabled { t.Skip(...) }` ★
+#      ⇒ ⇒ ★ **快门用 `-short`** ⇒ 性能门自动 skip ⇒ 功能门照跑 ★
+#      ⇒ ⇒ ★ 慢门**不带** `-short` ⇒ 性能门照跑 ★
+#
+#   ★ 结论 ★
+#   —— `./domains/nodestatecache` 进 **GUARD_PACKAGES_SLOW**（3600s 预算）
+#   —— 快门**暂不**纳入（性能门与快门的宿主负载口径冲突）
+#   —— ★ 但功能门要随时跑 ⇒ ★ 单独给一条**只跑功能门**的快门腿 ★
+#     （见下方 `nodestatecache-fast` target：`-short` ⇒ 性能门自动 skip）
+#
 GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./internal/frontendcontractguard ./internal/frontendrequestguard ./internal/frontendinflightguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware ./cmd/tools/anchor-backfill ./internal/vitestfastguard ./internal/navcountguard ./internal/stdlibguard
 
 # ★★★ 2026-10-22 12h 审计轮：./scripts/ursmcheck 此前**不在任何强制执行路径**上。
@@ -311,7 +349,7 @@ GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./int
 #
 #   ⚠ 实测：4 核 Linux 容器内 `go test ./admin` ≈ 66s（本地 macOS 64.6s）
 #   ⇒ ⇒ 它**不能**进快门（120s/包上限，余量太悬）⇒ 进慢门是对的。
-GUARD_PACKAGES_SLOW := ./scripts/ursmcheck ./admin
+GUARD_PACKAGES_SLOW := ./scripts/ursmcheck ./admin ./domains/nodestatecache
 
 .PHONY: guards
 guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-maestro-flow-asset guards-sa-front-end-contracts ## 运行全部审计守卫（快速、无外部依赖；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
@@ -916,8 +954,38 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard nodestatecache-fast ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）** + **nodestatecache 功能门（★ L455 轮接进快门 ⇒ 该包 1629 行测试此前在 CI 从不跑 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
+
+# nodestatecache-fast —— domains/nodestatecache 的**功能门**快门腿
+# （★ 2026-12-21 L455／第 324 轮 · R4 ★）。
+#
+# ★★ 为什么单独一条腿（★ 而不是直接把它塞进 GUARD_PACKAGES）★★
+#
+#	★ 该包有 1629 行测试，分两类：
+#	  · **功能门**（bitmap / registry / selector / reconcile / stats / record …）
+#	    ⇒ 纯内存、毫秒级 ⇒ 与宿主负载**无关** ⇒ ★ 该随时跑
+#	  · **性能门**（TestSelectP99Under1ms / TestSelectAllocationsBounded）
+#	    ⇒ 墙钟口径 ⇒ ★ 对宿主负载**敏感**
+#
+#	★ 为什么性能门不能进快门 ★
+#
+#	—— 实测（LESSONS.md:3187 / :18469）：★ 同一份代码上 p99 读数漂移
+#	  **3.97ms → 34.79ms**（8.8 倍），而 p50 恒为 ~60–66µs
+#	  ⇒ 归因是**宿主调度延迟**（慢样本 CPU 仅占墙钟 1%），不是计算变慢。
+#	—— ⇒ 进快门 ⇒ 「宿主当时忙不忙」变成 CI 的**随机失败源**
+#	—— ⇒ ★ 那不是门，是定时炸弹 ⇒ ★ 性能门留在**慢门**（3600s 预算、专机/低负载）
+#	—— ⇒ ★ 慢门的红才是「真性能退化」，而不是「当时机器忙」
+#
+#	★ 怎么只跑功能门 ★
+#
+#	—— 该包的性能门**自带 skip 条件**：
+#	  `if testing.Short() || raceEnabled { t.Skip(...) }`
+#	—— ⇒ ★ 快门用 `-short` ⇒ ★ 性能门自动 skip、功能门照跑
+#	—— ⇒ ★ **零代码改动**就完成了拆分（不新增 build tag、不改门文件）
+#	—— ⇒ ★ 慢门**不带** `-short` ⇒ 性能门照跑 ⇒ 性能门仍有牙齿
+nodestatecache-fast: ## domains/nodestatecache 的功能门（-short ⇒ 性能门自动 skip）
+	$(GO) test ./domains/nodestatecache -short -count=1 -timeout=120s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
 # ★ 2026-12-05 L357 轮接线进快门 ★）。

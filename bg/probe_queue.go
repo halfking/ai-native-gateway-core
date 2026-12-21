@@ -501,6 +501,76 @@ func (q *ProbeQueue) Enqueue(ctx context.Context, task ProbeQueueTask) (int64, b
 	return id, true, nil
 }
 
+// deferProbeTaskByIDSQL 把一条**因速率闸被挡下**的队列行推后一个窗口。
+//
+// ★★ 2026-12-21（L455／第 324 轮 · 探针速率闸续轮）★★
+//
+//	★ 为什么是「推后」而不是「置 failed」★
+//
+//	  置 failed = 判这个对「探过了、没成功」⇒ 它会**永久失去**
+//	  credential_recovery 的重入机会 ⇒ 该凭据的绑定永远回不来
+//	  （永久不可路由）。
+//	  推后 = 「这一轮不探、下个窗口再来」⇒ **恢复语义不变**。
+//
+//	★ 为什么**不改 attempt** ★
+//
+//	  attempt 不变 ⇒ 该行不会因为「没探成」而往 attempt=5 走
+//	  ⇒ ⇒ **直接掐断「attempt=5 无限自续」那条链**
+//	  （211 实测：6h 窗口 attempt=5 占 99.5%）。
+//	  ★ 若在这里把 attempt+1 ⇒ 挡一次就消耗一次预算
+//	  ⇒ 反而把「被闸挡下」变成「更快地走到终态」⇒ 与本意相反。
+//
+//	★ 只动 running 行且带 lease_token 校验 ★
+//
+//	  —— 被闸挡下时该行是 **running**（已被 claim、持有 lease）
+//	  —— 这里的 UPDATE 带 lease_token ⇒ 只推**自己持有**的那一行
+//	  —— 不会误推别人（另一个副本）持有的行。
+//
+//	★ ★★ 为什么**不动 lease_token** ★★
+//
+//	  ProbeQueue.Complete 的 WHERE 是 `id=$1 AND status='running' AND lease_token=$N`
+//	  ⇒ ★ 若这里把 lease_token 清成 NULL ⇒ 随后的 Complete 匹配 0 行
+//	  ⇒ ⇒ ErrProbeLeaseLost ⇒ **每次被闸挡下都多一条「lease lost」噪音日志**
+//	    （bg/probe_queue_worker.go#complete 会把它降级成 Info，不算错，但吵）。
+//	  ⇒ ★ 保留 lease_token ⇒ 随后的 Complete **仍然匹配得上**
+//	  ⇒ ⇒ 它把 status 写成 'ready'（我们给的 ReasonCode/NextRunAt）
+//	  ⇒ ⇒ **一次写入就完成「推后 + 结算」两件事**，没有第二条写、没有竞态窗口。
+//	  ★ 而 next_run_at / expires_at 已经被本 UPDATE 推到未来 ⇒
+//	    Complete 里的 `expires_at=CASE WHEN $2='ready' THEN now()+$12::interval`
+//	    会再刷新一次 TTL（同样的 5 分钟）⇒ 与本 UPDATE 的值一致 ⇒ 幂等。
+const deferProbeTaskByIDSQL = `
+	UPDATE credential_probe_queue
+	SET next_run_at = now() + $2::interval,
+	    expires_at = now() + $2::interval,
+	    status = 'ready',
+	    lease_until = NULL,
+	    updated_at = now()
+	WHERE id = $1
+	  AND status = 'running'
+	  AND lease_token = $3::uuid`
+
+// DeferByID 把一条被速率闸挡下的 running 行推后一个窗口。
+//
+// ★ 与 Complete 的 lease_token 校验同纪律 ★
+//
+//	—— 只推**本副本持有 lease** 的那一行（lease_token 必须匹配）
+//	—— 匹配不上 ⇒ RowsAffected=0 ⇒ 调用方按「没推成」处理（best-effort）
+//	★ 返回被推后的行数（0 或 1）★
+func (q *ProbeQueue) DeferByID(ctx context.Context, id int64, leaseToken string, window time.Duration) (int64, error) {
+	if q == nil || q.db == nil {
+		return 0, fmt.Errorf("defer probe task failed: database is unavailable (queue_id=%d)", id)
+	}
+	if window <= 0 {
+		window = ProbeQueueTTL
+	}
+	tag, err := q.db.Exec(ctx, deferProbeTaskByIDSQL,
+		id, fmt.Sprintf("%d seconds", int(window.Seconds())), leaseToken)
+	if err != nil {
+		return 0, fmt.Errorf("defer probe task failed: %w (queue_id=%d)", err, id)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // Cancel marks all active (ready/running) tasks for a dedup key as cancelled.
 // This is the "remove self-check task" half of the public self-check API
 // (需求 6, bullet 1: 让外部需要自检的操作不用关心细节，直接增加或删除自检任务).
