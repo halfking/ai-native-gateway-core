@@ -113,6 +113,18 @@ type CredentialRecovery struct {
 	// even when the worker isn't ready yet (Submit is idempotent and
 	// the next probe cycle tolerates a 5s/30s/60s backoff).
 	probeSubmitter func(credID int, model string)
+	// submitBudget 是恢复路径自己的**凭据级入队预算**（进程内滑动窗口）。
+	//
+	// ★ 2026-12-21（审计轮 · L456）★：两条恢复路径每 30s 一次、每 tick
+	// 最多交 50 对 ⇒ 对上千失败对的凭据是 **2000 次提交/小时** ⇒ 其中
+	// ~96% 会被入队面闸拒掉，而**每次拒绝都要写一次 node_probe_state**
+	// ⇒ 闸被当成唯一防线，而它每次拒绝都写库 ⇒ 写放大。
+	// ⇒ 本预算在**扇出源**把超出的对挡在提交与写库之前（闸值/窗口直接
+	// 复用 nodeProbeCredentialRateCap / nodeProbeCredentialRateWindow
+	// ⇒ 三层口径不许裂）。nil ⇒ 惰性初始化；详见
+	// bg/credential_recovery_submit_budget.go。
+	submitBudget   *recoverySubmitBudget
+	submitBudgetMu sync.Mutex
 	// invalidateCandidateCache flushes the per-credential candidate
 	// snapshot so the next request re-plans with the recovered
 	// binding visible without waiting for the 30s candCache TTL.
@@ -185,6 +197,23 @@ func (r *CredentialRecovery) SetProbeSubmitter(fn func(credID int, model string)
 		return
 	}
 	r.probeSubmitter = fn
+}
+
+// recoverySubmitBudgetFor 返回恢复路径的凭据级入队预算（惰性初始化）。
+//
+// ★ 惰性 ⇒ 零值 CredentialRecovery（测试里直接 &CredentialRecovery{db: mock}）
+//
+//	也安全：预算按需创建，语义不变 ★。
+func (r *CredentialRecovery) recoverySubmitBudgetFor() *recoverySubmitBudget {
+	if r == nil {
+		return nil
+	}
+	r.submitBudgetMu.Lock()
+	defer r.submitBudgetMu.Unlock()
+	if r.submitBudget == nil {
+		r.submitBudget = newRecoverySubmitBudget()
+	}
+	return r.submitBudget
 }
 
 // SetRearmFunc wires the credential-level failure-row wake hook (typically
@@ -1536,8 +1565,20 @@ func (r *CredentialRecovery) recoverFreshDegradedBindings(ctx context.Context) e
 	}
 	// 2026-09-03 P1.1 fix: async probe submission to avoid blocking
 	// the recovery tick. Each (cred, model) pair gets its own goroutine.
+	//
+	// ★ 2026-12-21（审计轮 · L456）：**入队面凭据级预算** ★
+	// 预算外 ⇒ 不提交、也不写库（该对留在表里、下个 tick 自然轮转到它）。
+	// 详见 bg/credential_recovery_submit_budget.go 的文件头注释。
+	submitted, skipped := 0, 0
 	for _, p := range seen {
 		pair := p // capture loop variable
+		if !r.recoverySubmitBudgetFor().allow(pair.credID) {
+			skipped++
+			credentialRecoveryProbeBudgetTotal.WithLabelValues("fresh_degraded", "skipped").Inc()
+			continue
+		}
+		submitted++
+		credentialRecoveryProbeBudgetTotal.WithLabelValues("fresh_degraded", "submitted").Inc()
 		r.dispatchProbe(func() {
 			// parentReqID labels the probe tile in the live stream so operators
 			// can see at a glance that this probe was triggered by the new
@@ -1547,6 +1588,8 @@ func (r *CredentialRecovery) recoverFreshDegradedBindings(ctx context.Context) e
 	}
 	slog.Info("credential_recovery: fresh-degraded (in-cooldown) probe queued",
 		"pairs", len(seen),
+		"submitted", submitted,
+		"budget_skipped", skipped,
 		"unique_credentials", len(invalidSet),
 		"reason", "self_check_during_cooldown",
 	)
@@ -1698,14 +1741,31 @@ func (r *CredentialRecovery) reconcileStaleNodeProbeStates(ctx context.Context) 
 	}
 	// 2026-09-03 P1.1 fix: async probe submission to avoid blocking
 	// the recovery tick. Each (cred, model) pair gets its own goroutine.
+	//
+	// ★ 2026-12-21（审计轮 · L456）：**入队面凭据级预算** ★
+	// 211 实测：本路径每 30s 一次、每 tick 交 50 对 ⇒ 单凭据 2000 次
+	// 提交/小时 ⇒ ~96% 被入队面闸拒掉、每次拒绝一次 node_probe_state
+	// UPDATE ⇒ 写放大。预算外 ⇒ 不提交、不写库（该对留在表里、下个 tick
+	// 自然轮转到它；ORDER BY nps.updated_at ASC 保证轮转不饿死尾部）。
+	// 详见 bg/credential_recovery_submit_budget.go。
+	submitted, skipped := 0, 0
 	for _, p := range seen {
 		pair := p // capture loop variable
+		if !r.recoverySubmitBudgetFor().allow(pair.credID) {
+			skipped++
+			credentialRecoveryProbeBudgetTotal.WithLabelValues("stale_reconcile", "skipped").Inc()
+			continue
+		}
+		submitted++
+		credentialRecoveryProbeBudgetTotal.WithLabelValues("stale_reconcile", "submitted").Inc()
 		r.dispatchProbe(func() {
 			r.probeSubmitter(pair.credID, pair.model)
 		})
 	}
 	slog.Info("credential_recovery: stale node_probe_state rows handed to probe queue",
 		"pairs", len(seen),
+		"submitted", submitted,
+		"budget_skipped", skipped,
 		"unique_credentials", len(invalidSet),
 		"reason", "stale_node_probe_state_reverify",
 	)
