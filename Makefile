@@ -142,7 +142,7 @@ test-short: ## 短模式，跳过 -short=false 的测试（scripts/ursmcheck 静
 #
 # ★ 2026-10-24 magpie 对齐轮补登记 5 个包（实测撞到「门写了没人跑」）：
 #   ./internal/rewrite ./internal/routeorder ./internal/requestobserver
-#   ./domains/credential ./domains/authentication
+#   ./domains/credential ./domains/authentication ./domains/ursm/v2
 #   —— 这五个包的契约门（magpie 对齐轮新增）**原先一个都不在表里**
 #   ⇒ CI 的 `make guards` 从不执行它们 ⇒「门是绿的」在 CI 上是空转。
 #   ⇒ 判据见 scripts/ursmcheck/audit_guard_registration_test.go：
@@ -302,6 +302,27 @@ test-short: ## 短模式，跳过 -short=false 的测试（scripts/ursmcheck 静
 #   —— 快门**暂不**纳入（性能门与快门的宿主负载口径冲突）
 #   —— ★ 但功能门要随时跑 ⇒ ★ 单独给一条**只跑功能门**的快门腿 ★
 #     （见下方 `nodestatecache-fast` target：`-short` ⇒ 性能门自动 skip）
+#
+# ★★ 2026-12-21 L456／第 325 轮：★ 补登记 `./domains/ursm/v2` ★★
+#
+#   ★ 为什么补登记 ★
+#   —— 方案《会话优化v4/分层端会话续接设计.md:733》给 T10（`domains/nodestatecache`
+#      接线）写的前置门禁原文是：「必须先通过 **P0 的 URSM Ready/Redis failure
+#      contract 测试**；在 mirror-first 矛盾修复前不得接入生产路由。」
+#   —— ★ 该契约的**代码**已由 2026-08-18 的 §14.3 双齿轮契约落地
+#      （`manager.go:463-484`：目标档＝全镜像命中前先 PING 验证 Redis 可达、
+#      不可达则**保护性拒绝**；宽限档＝软 TTL 内可降级只读）
+#   —— ★★ 但**此前没有任何测试钉住它** ★★ ⇒ ⇒ ★ 一旦有人把「保护性拒绝」
+#      改回 fail-open（★ **正是 P0-1 那个缺陷形态** ★），现有门**全绿** ★
+#   —— ★ 本轮补 `domains/ursm/v2/manager_mirror_gear_contract_test.go`（4 条）
+#      把这道契约钉住（★ 负控实测：撤掉 PING 验证 ⇒ 立刻判红 ★）
+#
+#   ★ 为什么它进**快门** ★
+#   —— 该包**无性能门**（★ 无 p99/alloc 上界类断言、★ 无 `testing.Short()` 跳过条件 ★）
+#      ⇒ ★ 与宿主负载无关 ⇒ ★ 与 nodestatecache 的情形**不同**（★ 那个是性能门进慢门 ★）
+#   —— 实测该包 **6.17s**（★ 快门预算 600s、★ 单二进制 600s ★）⇒ ★ 远在预算内 ★
+#   —— ★ **不进快门 ⇒ 这道契约门在 CI 载体（`.workflow/main-verify.yml` 跑
+#      `make guards-fast`）上永远跑不到** ⇒ ⇒ **门是文档，不是门** ★
 #
 GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./internal/frontendcontractguard ./internal/frontendrequestguard ./internal/frontendinflightguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware ./cmd/tools/anchor-backfill ./internal/vitestfastguard ./internal/navcountguard ./internal/stdlibguard
 
