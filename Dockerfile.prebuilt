@@ -1,0 +1,62 @@
+# LLM Gateway **预构建二进制** 运行时 Dockerfile（2026-12-21 本地镜像构建轮）
+#
+# 与根 Dockerfile 的 runtime 阶段同语义，但**不包含 builder 阶段**：
+#   · Go 二进制由部署机本地 Docker 在 linux/amd64 Go 构建容器里编译好
+#     （CGO_ENABLED=1，产出与根 Dockerfile 同形：动态链接 musl，tags 默认
+#     storage_s3,storage_oss）；
+#   · 前端 web/dist 由部署机侧既有 dd_build_web_dist 构建好；
+#   · 本文件只把「二进制 + 前端产物 + config.example.yaml」打进 alpine 运行时镜像。
+#
+# 为什么独立成文件而不是复用根 Dockerfile：
+#   根 Dockerfile 的 builder 阶段要 apk add nodejs npm + npm install + npm run
+#   build + go build —— 那是 211 上整次部署最慢的一段（每次部署重复编译）。
+#   预构建路径在部署机本地完成同样的构建（带持久 GOCACHE 缓存），目标机只
+#   `docker load` 上传的镜像归档。
+#
+# 构建上下文（由 scripts/lib/deploy-local-image.sh 在 mktemp 最小目录里组装）：
+#   llm-gateway          ← 本地 linux/amd64 二进制
+#   web/dist/            ← 本地前端构建产物
+#   config.example.yaml
+#   Dockerfile.prebuilt
+# ★ 上下文里**没有** .env* / .git / vendor / 源码 —— 最小上下文避免密钥面泄漏，
+#   也避免把整仓搬进 docker daemon。
+#
+# ★ 运行时基础镜像默认 alpine:3.22（本地可 pull/已有），已自带
+#   ca-certificates-bundle（/etc/ssl/certs/ca-certificates.crt）与 busybox wget
+#   ⇒ 本阶段**不需要 apk add**（离线也能构建，不依赖 aliyun/清华源可达性）。
+#   HEALTHCHECK 用 busybox wget 兼容写法 `wget -q --spider`（语义与
+#   `wget --no-verbose --tries=1 --spider` 一致：URL 可达则 0）。
+ARG RUNTIME_BASE_IMAGE=alpine:3.22
+FROM ${RUNTIME_BASE_IMAGE}
+
+# 与根 Dockerfile runtime 阶段同形：UID/GID 65532 非 root 运行用户。
+RUN addgroup -g 65532 -S llmgw \
+    && adduser -u 65532 -S -G llmgw llmgw
+
+WORKDIR /app
+
+# 复制二进制文件
+COPY llm-gateway ./llm-gateway
+
+# 复制前端构建产物（2026-12-06: 三级配额制UI）
+COPY web/dist ./web/dist
+
+# 复制配置文件
+COPY config.example.yaml config.yaml
+
+# Ensure the non-root user owns everything we might write to at runtime
+# (e.g. fsstore, ledger ndjson).
+RUN chown -R llmgw:llmgw /app
+
+# 暴露端口
+EXPOSE 8781
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD wget -q --spider http://localhost:8781/healthz || exit 1
+
+# Drop root privileges before exec.
+USER llmgw:llmgw
+
+# 运行
+CMD ["./llm-gateway"]
