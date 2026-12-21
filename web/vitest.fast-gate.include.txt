@@ -18,7 +18,7 @@
 #   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
-# ★ 规则 A ｜ 命中 216 文件 ｜ 用例 1968 ｜ 扫描 673 文件
+# ★ 规则 A ｜ 命中 234 文件 ｜ 用例 2105 ｜ 扫描 707 文件
 # ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
 # ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
 src/App.route-transition.spec.ts
@@ -30,6 +30,8 @@ src/api/envelope_code.test.ts
 src/api/pending-cache.test.ts
 src/api/probe-lane.test.ts
 src/api/providers.lifecycle.test.ts
+src/api/queryCache.inventory.test.ts
+src/api/queryCache.test.ts
 src/api/reportrollup.test.ts
 src/api/request-journeys.test.ts
 src/api/requestReconciliation.test.ts
@@ -43,6 +45,7 @@ src/api/usage.degraded.test.ts
 src/api/usage.test.ts
 src/api/usageEnhanced.test.ts
 src/api/vendor-credential-error.test.ts
+src/api/windowQuota.test.ts
 src/auth-me-hydration.live.test.ts
 src/auth-me-hydration.test.ts
 src/baseline-ratchet.test.ts
@@ -57,8 +60,10 @@ src/components/analytics/statsRangeTestIds.contract.spec.ts
 src/components/board/boardPieDimensionsParity.test.ts
 src/components/board/providerCards.test.ts
 src/components/color-token-compliance.test.ts
+src/components/detail/apiKeyRateLimit.test.ts
 src/components/detail/messageHelpers.test.ts
 src/components/detail/multimodalHelpers.test.ts
+src/components/detail/requestDiagnosis.test.ts
 src/components/detail/statusTone.test.ts
 src/components/reconciliation/ReconciliationCharts.coveredDays.test.ts
 src/components/reconciliation/format.test.ts
@@ -112,6 +117,7 @@ src/composables/useWorkTypes.test.ts
 src/config/appEntryEndpointGate.test.ts
 src/config/appNav.next.test.ts
 src/config/appNav.test.ts
+src/config/edition.maintainPage.test.ts
 src/config/maintainHost.test.ts
 src/config/menuConfigSync.test.ts
 src/config/navCounts.test.ts
@@ -145,6 +151,14 @@ src/i18n/public-at-escape.test.ts
 src/i18n/sanitizeRules.locales.test.ts
 src/i18n/useFormat.test.ts
 src/lib/boundedCache.test.ts
+src/lib/factoryPlayback.test.ts
+src/lib/factoryServices.test.ts
+src/lib/flowBoard.test.ts
+src/lib/flowControls.test.ts
+src/lib/flowFlight.test.ts
+src/lib/flowSpace.test.ts
+src/lib/gatewayTrace.test.ts
+src/lib/liveFlow.test.ts
 src/lib/liveStageTree.designParity.test.ts
 src/lib/liveStageTree.test.ts
 src/lib/liveStageTreeStats.test.ts
@@ -157,6 +171,9 @@ src/lib/liveTopologyParticles.test.ts
 src/lib/markdown.test.ts
 src/lib/piAnalysisForensics.test.ts
 src/lib/piAnalysisStats.test.ts
+src/lib/serviceModels.test.ts
+src/lib/serviceScene.test.ts
+src/lib/serviceSpace.test.ts
 src/lib/shell/hyper/back.spec.ts
 src/lib/shell/hyper/capabilities.spec.ts
 src/lib/shell/hyper/context.spec.ts
@@ -191,6 +208,7 @@ src/utils/journeyStageMap.test.ts
 src/utils/latestRequestGuard.spec.ts
 src/utils/logsLoadingCopy.spec.ts
 src/utils/marketPriceFormat.spec.ts
+src/utils/modelListScope.test.ts
 src/utils/modelOfferPricing.test.ts
 src/utils/modelScopeOwnership.test.ts
 src/utils/nameSortWiring.test.ts

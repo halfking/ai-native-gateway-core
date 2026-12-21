@@ -289,6 +289,32 @@ var registry = []entry{
 			"ursmV2":        "不清 URSM v2（调用方自己做，emergency-repair 在 :1851-1857）",
 		},
 	},
+	{
+		// ★ 2026-12-22 W52 轮新增登记：★ 本入口是 219 号之后新增的 admin 恢复入口，
+		// ★ 一直漏登记 ⇒ 2026-12-22 W52 轮的门（TestEveryRecoveryEntryIsRegistered）
+		// ★ 在 origin/main 纯树上把它报成「改了状态层但没有登记」⇒ 本条补齐。
+		File: "../../admin/local_provider.go", Func: "RepairLocalProviderEmptyCredentials",
+		Route: "启动期修复：cmd/gateway/main.go:4030 调用（把 kind='local' 供应商下" +
+			"空 secret_ciphertext 的凭据行补成占位密文）",
+		Done: map[string]bool{
+			"dbCredentials": true, "dbBindings": false, "dbModelProbe": false, "dbNodeProbe": false,
+			"routingCache": true, "keyCache": false, "keyRotator": false,
+			"inProcessNodeState": false, "ursmV2": false,
+		},
+		Gaps: map[string]string{
+			"dbBindings":    "本入口只写 credentials.secret_ciphertext 一列，不动 binding 层",
+			"dbModelProbe":  "不重置 model_probe_state（旧探针系统）：本入口与探针状态无关",
+			"dbNodeProbe":   "不重置 node_probe_state（新探针系统）：本入口与探针状态无关",
+			"keyCache":      "凭据 key 缓存里存的是 API key；本入口补的是**占位密文**" +
+				"（本地供应商不校验 Authorization，见 local.go 头部的设计契约第 2 条）" +
+				"⇒ 没有已缓存的 key 需要失效",
+			"keyRotator": "不重置 key rotator：占位密钥**不可修改**" +
+				"（rotate-primary-key / add-extra-key 对 local 供应商一律 400）",
+			"inProcessNodeState": "不重置进程内熔断器 / fpslot Redis NodeState / credentialstate 缓存：" +
+				"本入口只补空凭据，不改变任何熔断或探测状态",
+			"ursmV2": "不清 URSM v2：URSM v2 记的是请求级恢复状态，与凭据占位修复无关",
+		},
+	},
 }
 
 // adminDir 是被扫描的目录。

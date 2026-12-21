@@ -55,4 +55,4 @@
 #   ★ · 分类：★ 上面四类之一 ★
 #   ★ · 理由：★ **必填、★ 不许留空**（★ 基线不是白名单、★ 是已认领的债 ★）
 #
-api/modelIntegrityDrift.ts:217 handler.go:924-925	handler.go	11	0	-	filename-wrong	锚点符号 `fingerprint-drift` 在 11 个同名候选里**一个都没有**、★ 却存在于 `admin/model_integrity.go:100` ⇒ ★ 被引文件名本身写错 ⇒ ★ 补成 `admin/handler.go` 会被 C5 判成「漂移(真错)」（★ 上游批次 40 `e6b7a97a61` 就是这么补错的、★ 本轮已撤销 ★）⇒ ★ 本轮不补全、★ 留在这里等真身与真行号 ★
+api/modelIntegrityDrift.ts:217 handler.go:924-925	handler.go	12	0	-	filename-wrong	锚点符号 `fingerprint-drift` 在 12 个同名候选里**一个都没有**、★ 却存在于 `admin/model_integrity.go:100` ⇒ ★ 被引文件名本身写错 ⇒ ★ 补成 `admin/handler.go` 会被 C5 判成「漂移(真错)」（★ 上游批次 40 `e6b7a97a61` 就是这么补错的、★ 本轮已撤销 ★）⇒ ★ 本轮不补全、★ 留在这里等真身与真行号 ★　★ 2026-12-22（W52 周审计轮）改同名候选数 11 → 12：e8a26188e6「feat(infraproxy): add infrastructure query proxy with JWT token minting」**新增了 internal/infraproxy/handler.go** ⇒ 仓内 `handler.go` 同名候选由 11 变 12（判据重算得 12、登记写 11 ⇒ 门红）⇒ 本条**不改键、不改判定**、只把候选数改回实测值（找齐目录仍无解、结论不变）

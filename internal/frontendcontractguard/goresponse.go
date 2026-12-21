@@ -397,6 +397,21 @@ func goResponseShapeOfFileScopedIn(files []*ast.File, home *ast.File, funcName s
 			}
 			lit, typeName := compositeLitOf(st.Rhs[i])
 			if lit == nil {
+				// ★★★ **★ 新形态：响应变量来自「带闭包结果的调用」（★ 2026-12-22 W52 轮补 ★）** ★★★
+				//
+				// ★ **起因（★ 实测、★ 不是推测 ★）**：★ 08b61f059fa／85e3030938 的
+				// ★ writeJSON 迁移把 `writeJSON(w, 200, LogFilesListResponse{…})` 改成了
+				// ★   `resp, err := computeCached(ctx, cache, key, 15*time.Second,
+				// ★       func(_ context.Context) (LogFilesListResponse, error) { … })`
+				// ★   ＋ `writeJSON(w, 200, resp)`
+				// ★ ⇒ ★ 响应变量**不再是字面量**、★ 而是**调用结果** ⇒ ★ 既不在 mapLits
+				// ★ 里、★ 也不在 structLits 里 ⇒ ★ 提取器解析不出来 ⇒ ★ 门报
+				// ★ 「响应变量来源解析不出来」（★ 那是**提取失败**、★ 不是假红 ★）★
+				// ★ ⇒ ★ 本分支从闭包的**具名结果类型**反推形状 ★
+				// ★（★ 只认「单值 ＋ error」那一种闭包形态 ★；★ 认不出就交回原判据 ★）。
+				if tn := closureResultTypeName(st.Rhs[i]); tn != "" {
+					structLits[l.Name] = tn
+				}
 				continue
 			}
 			if typeName == "" {
@@ -1451,6 +1466,40 @@ func compositeLitOf(expr ast.Expr) (*ast.CompositeLit, string) {
 		}
 	}
 	return nil, ""
+}
+
+// closureResultTypeName 从「一次函数调用」的实参里找出**闭包的具名结果类型**。
+//
+// ★ 2026-12-22 W52 轮新增（★ 配合 goresponse.go 里那条新分支 ★）。
+//
+// ★ **为什么需要它**：★ writeJSON 迁移后、★ 不少 handler 把响应体包进
+// ★ `computeCached(…, func(…) (T, error) { … })` ⇒ ★ 响应变量成了**调用结果**
+// ★ ⇒ ★ 提取器从「变量 → 字面量／struct 赋值」那条路上拿不到形状 ★
+// ★ ⇒ ★ 门只能报「来源解析不出来」（★ 提取失败 ★）⇒ ★ 本函数从闭包的
+// ★ **结果类型**反推 ★。
+//
+// ★ **边界（★ 刻意保守 ★）**：★ 只认「单个非 error 的具名结果类型」★
+// ★（★ 多个非 error 结果 ⇒ 认不出 ★；★ 结果是 map／slice ⇒ 也认不出 ★）
+// ★ ⇒ ★ 认不出时**交回原判据**（★ 门照旧报「来源解析不出来」★）★。
+func closureResultTypeName(expr ast.Expr) string {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	for _, arg := range call.Args {
+		fl, ok := arg.(*ast.FuncLit)
+		if !ok || fl.Type == nil || fl.Type.Results == nil {
+			continue
+		}
+		for _, res := range fl.Type.Results.List {
+			id, ok := res.Type.(*ast.Ident)
+			if !ok || id.Name == "error" {
+				continue
+			}
+			return id.Name
+		}
+	}
+	return ""
 }
 
 // compositeLitTopKeys 取 map 字面量的**顶层**键（★ 嵌套字面量的键不在其中 ★）。

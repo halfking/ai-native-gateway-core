@@ -19,7 +19,7 @@ import (
 //	1) `/api/admin/modules`
 //	   - `modules.ts:59`  声明 `req<{ items: ModuleWithStatus[] }>`  ✅ 与后端一致
 //	   - `ops.ts:163`    声明 `req<ProductModule[]>`                ❌ 裸数组
-//	   - 后端 `admin/modules.go:787` 写死 `map[string]any{"items": out}`
+//	   - 后端 `admin/modules.go:790` 写死 `map[string]any{"items": out}`
 //	   ⇒ ops 那份的**返回类型与实际不符**：运行时 `res.items` 才是数组，
 //	     按声明去 `res.map/forEach` 会得到 `undefined is not iterable`。
 //
@@ -63,7 +63,10 @@ type frontShapeDecl struct {
 var endpointShapeRegistry = []endpointShapeDecl{
 	{
 		implFile:  "admin/modules.go",
-		implLine:  789,
+		// ★ 2026-12-22 W52 轮改键 789 → 790：★ 08b61f059fa（writeJSON 迁移轮）
+		// ★ 在该行之前净增 1 行 ⇒ 写死 `map[string]any{"items": out}` 的那行
+		// ★ 由 789 下移到 790 ⇒ ★ 逐字核对仍是同一处写出 ★（★ 内容未变、只是位移 ★）。
+		implLine:  790,
 		implShape: `{"items": ...}`,
 		frontDecls: []frontShapeDecl{
 			{file: "web/src/api/modules.ts", line: 59, declaredType: "{ items: ModuleWithStatus[] }"},

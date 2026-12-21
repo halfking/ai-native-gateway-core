@@ -52,13 +52,24 @@
 /maintain-api/	bare-ident	2
 /maintain-assets/	bare-ident	2
 /maintain/	bare-ident	2
+# ★ 2026-12-22（W52 周审计轮补登）：★ `/livez` 是**新盲区** ★
+# ★   · 来路：★ 7e680ba03c「feat(observability): Wave 2 P0 alert router, /livez probe」
+# ★     在 cmd/gateway/main.go:7154 加了 `mux.Handle("/livez", healthHandler)`
+# ★     ⇒ ★ **bare-ident 形态**（★ 处理器是标识符、★ 不是 func 字面量 ★）⇒ ★ 路由索引看不见它 ★
+/livez	bare-ident	1
 /mcp	bare-ident	1
 /mcp/	bare-ident	1
 /mcp/admin	func-lit	1
 /mcp/control/	call	1
 /metrics	func-lit	1
-/plugin/handshake	func-lit	1
-/plugin/healthz	func-lit	1
+# ★ 2026-12-22（W52 周审计轮补登）：★ 插件三处盲区的计数变化 ★
+# ★   · 来路：★ ac7e701747「fix(plugin): 补插件生命周期隔离 E2E 与 PluginMount 单测」
+# ★     **新增了夹具** cmd/gateway/testdata/plugin-lifecycle-fixture/main.go ★
+# ★     ⇒ ★ 它挂载 /plugin/healthz、/plugin/handshake（func 字面量形态）⇒ ★ 计数各 +1 ★
+# ★   · `/plugin/ping` 是**新盲区**（★ 同一夹具里新增的 func 字面量挂载 ★）
+/plugin/handshake	func-lit	2
+/plugin/healthz	func-lit	2
+/plugin/ping	func-lit	1
 /readyz	bare-ident	1
 /routing-opt/ml	bare-ident	1
 /slow/	func-lit	1

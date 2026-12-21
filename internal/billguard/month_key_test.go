@@ -177,7 +177,11 @@ var monthBucketSites = []monthBucketCallSite{
 		//   ② 6043e5a02（harden tenant analytics）在 provider_id 校验后插入 4 行
 		//      非负校验，把该行再下移 4 行 ⇒ 现为 :85。
 		// 两次都是**上游新增行**造成的同向下移，逐字核对仍是同一处 time.Parse。
-		where:      "admin/provider_cost_reconciliation.go:85",
+		// 2026-12-22 W52 轮改键 :85 → :86：08b61f059fa（writeJSON 迁移轮）在
+		// :83 插入了 1 行 `respPkg.WriteJSONError(..., "bill tokens and cost must
+		// be nonnegative", nil)`，把该 time.Parse 再下移 1 行 ⇒ 现为 :86。
+		// 逐字核对仍是同一处 `time.Parse("2006-01", req.Month)`。
+		where:      "admin/provider_cost_reconciliation.go:86",
 		origin:     "time.Parse(2006-01)",
 		normalized: true,
 	},
@@ -190,7 +194,10 @@ var monthBucketSites = []monthBucketCallSite{
 		// 2026-11-20 时区对齐轮 L-TZ2 改键 :138 → :141：0e2516e6c 在 :138-140
 		// 插入 3 行注释（L-TZ2 理由说明），把该 time.Parse 再下移 3 行 ⇒
 		// 现为 :141。逐字核对仍是同一处 `parsed, err := time.Parse("2006-01", v)`。
-		where:      "admin/provider_cost_reconciliation.go:141",
+		// 2026-12-22 W52 轮改键 :141 → :142：08b61f059fa 在 :83 插入 1 行
+		// WriteJSONError，把该 time.Parse 再下移 1 行 ⇒ 现为 :142。
+		// 逐字核对仍是同一处 `parsed, err := time.Parse("2006-01", v)`。
+		where:      "admin/provider_cost_reconciliation.go:142",
 		origin:     "time.Parse(2006-01)",
 		normalized: true,
 	},
@@ -212,7 +219,10 @@ var monthBucketSites = []monthBucketCallSite{
 		// 2026-11-20 时区对齐轮 L-TZ2 改键 :145 → :148：0e2516e6c 在 :138-140
 		// 插入 3 行注释（L-TZ2 理由说明，位于 else 分支之前），把该缺省路径
 		// time.Date 再下移 3 行 ⇒ 现为 :148（逐字仍是同一条缺省月键构造）。
-		where:      "admin/provider_cost_reconciliation.go:148",
+		// 2026-12-22 W52 轮改键 :148 → :149：同上，08b61f059fa 在 :83 插入
+		// 1 行 WriteJSONError，把该缺省 time.Date 再下移 1 行 ⇒ 现为 :149。
+		// 逐字核对仍是同一处 `month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)`。
+		where:      "admin/provider_cost_reconciliation.go:149",
 		origin:     "time.Date(y, m, 1, ...)",
 		normalized: true,
 	},

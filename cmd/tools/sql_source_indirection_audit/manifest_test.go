@@ -30,7 +30,14 @@ import (
 // `documentedSnapshot`（由 `TestDocumentedSnapshotMatchesMeasurement` 钉住，
 // 2026-10-21 / R65 轮更新）：
 //
-//	全仓拼接点 190 处（v1 0 文件/0 处、canonical 69/140、unresolved 22/50、v1arm 0/0）
+//	全仓拼接点 192 处（v1 0 文件/0 处、canonical 70/141、unresolved 22/51、v1arm 0/0）
+//	（2026-12-22 W52 周审计轮刷新：190 → 192（canonical 69 → 70 文件/140 → 141 处、
+//	  unresolved 22 文件**不变**/50 → 51 处）—— ① canonical 增量是
+//	  admin/access_packages.go:675（`FROM ` + table + `，table ∈ {models_canonical,
+//	  providers, credentials}）⇒ 新进桶 ⇒ 本轮已补清单条目；② unresolved 增量是
+//	  bg/partition_manager.go（6 → 7 处，2463af8708 新增 `"SELECT * FROM "+s.fnName+"($1::date)"`）。
+//	  ★ 方向判据：三个桶**没有一个变小**（v1 0/0、v1 臂 0/0 逐字未动）⇒ 不是扫描范围被改小
+//	  / 解析失败被吞 ⇒ 变大 =「把看不见变成看得见」⇒ 按门规改数字即可。）
 //	（2026-11-27 V2 合并刷新：166 → 190（canonical 66 → 69 文件/136 → 140 处；
 //	  unresolved 15 → 22 文件/30 → 50 处 —— codex/request-metrics-v2 并入 8 文件
 //	  投影表读点，全部 nonv1-by-inspection 人工登记，见「V2 合并补登」段）。
@@ -745,6 +752,19 @@ var indirectSiteAssessments = map[string]siteAssessment{
 		Via:     "156 行 `FROM ` + dbpkg.SessionFamilyTurnsSourceSQL() + ` r`（同源同上）。",
 		Consequence: "自动路由任务列表（ts / request_id / task_type / auto_* / 凭据 / 裁决 / 延迟）" +
 			"⇒ 读会话族 ⇒ 与 v1 退役**无关**。",
+	},
+	// ★ 2026-12-22 W52 轮补登：★ 本条目是 2026-12-22 门（TestIndirectSiteManifestCoversEveryReportedFile）
+	// ★ 在 origin/main 纯树上抓到的漏登（★ 「被审计报出 1 处但清单里没有判定」★）。
+	"admin/access_packages.go": {
+		Verdict: verdictCanonicalOnly,
+		Via: "675 行 `SELECT EXISTS(SELECT 1 FROM ` + table + ` WHERE id = $1)` —— ★ table 是" +
+			"★ 形参、★ 在其上方按成员类型三选一（★ public.models_canonical / public.providers /" +
+			"★ public.credentials ★）⇒ ★ 工具按「拼进去的是 canonical 视图」判 canonical 桶 ★。",
+		Consequence: "访问包成员新增前的**目标存在性校验** ⇒ 读的是三张主数据表" +
+			"（models_canonical / providers / credentials）⇒ 与 v1 日志族退役**无关**。" +
+			"⚠ 但按本文件 verdict 注释的口径：**「读 canonical 视图」不等于「退役后照常工作」** ——" +
+			"★ 本条不 JOIN v1 臂、★ 且 models_canonical 不在本工具推导出的 v1 臂视图集合里" +
+			"★ ⇒ 退役后本条仍可解析 ★（★ 这条只登记事实、★ 不代拍退役顺序 ★）。",
 	},
 	"admin/auto_route_correlations.go": {
 		Verdict: verdictCanonicalOnly,
@@ -1791,7 +1811,9 @@ var documentedSnapshot = bucketSnapshot{
 	//   在上游树上逐字复现 ⇒ ⇒ 这 +2 全是上游引入的）。
 	// ★ 我方本轮对 db/request_logs_view_schema.go 追加了一个瘦源 helper
 	//   ⇒ **该文件的处数未变**（原树对拍即证明）。
-	TotalSites: 190,
+	// ★ 2026-12-22（W52 周审计轮刷新）：190 → 192（+2）—— 增量来路见下方
+	//   CanonFiles / CanonSites / UnresSites 三处的同批注释（★ 逐条读过源码 ★）。
+	TotalSites: 192,
 	V1Files:    0,
 	V1Sites:    0,
 	// ★ v1 臂桶**归零**：不是「推导器坏了」，是**没有任何视图还有 v1 臂**。
@@ -1814,10 +1836,22 @@ var documentedSnapshot = bucketSnapshot{
 	// ★ 2026-11-27（V2 合并刷新）：166 → 190（canonical 66 → 69 文件/136 → 140 处、
 	//   unresolved 15 → 22 文件/30 → 50 处）—— request-metrics-v2 并入 8 文件投影表
 	//   读点（全部 nonv1-by-inspection 人工登记，见「V2 合并补登」段）。
-	CanonFiles: 69,
-	CanonSites: 140,
+	// ★ 2026-12-22（W52 周审计轮刷新）：190 → 192（canonical 69 → 70 文件/140 → 141 处、
+	//   unresolved 22 文件**不变**/50 → 51 处）—— 两处增量各自的来路都逐条读过：
+	//   ① canonical +1 文件/+1 处：**admin/access_packages.go**（675 行 `FROM ` + table + `，
+	//      table ∈ {public.models_canonical, public.providers, public.credentials}）
+	//      ⇒ 新进 canonical 桶 ⇒ 本轮已补清单条目（否则清单门与快照门同时红）。
+	//   ② unresolved +1 处：**bg/partition_manager.go**（6 → 7 处）—— 2463af8708
+	//      「跨副本正确性四项改造」新增了 `"SELECT * FROM "+s.fnName+"($1::date)"`
+	//      ⇒ 动态关系名多一处 ⇒ 工具判 unresolved（人读过源码：拼的是分区函数名、
+	//      不是 v1 族 ⇒ 仍属 nonv1-by-inspection）。
+	//   ★ **方向判据**：三个桶**没有一个变小**（v1 0/0、v1 臂 0/0 均逐字未动）⇒
+	//   不是「扫描范围被改小 / 解析失败被吞」⇒ 方向 = 变大 =「把看不见变成看得见」
+	//   ⇒ 按门规改数字即可（门注释允许的那一类）。
+	CanonFiles: 70,
+	CanonSites: 141,
 	UnresFiles: 22,
-	UnresSites: 50,
+	UnresSites: 51,
 }
 
 func TestDocumentedSnapshotMatchesMeasurement(t *testing.T) {
