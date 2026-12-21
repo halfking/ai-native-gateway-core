@@ -89,7 +89,7 @@
 - `GWLOAD_TARGET=existing211 ... preflight --live`：2026-12-21 实跑 `PASS`（11 项：活跃端口 8783 健康、
   `llm_gateway` 16/16 schema 对象、30/32 Python 3.9.6、32 curl 8.7.1；只读）
 - 管理面登录函数实跑 `admin_login_ok=true`（不打印 token）；32 `aiohttp=3.13.5`；mock 池当前 `up_count=0`；
-  网关容器到 `192.168.31.30:19080` 返回连接拒绝（网络路径可达、端口尚未监听）
+  网关容器到 `192.168.31.30:19080` 返回连接拒绝（仅推断路由可达，实际 mock 连通性待 06:00 启动后实测）
 - `campaign_ctl.py plan --mode smoke`：3 步 / 120s；`--mode full`：16 步 / 42060s
 - `seed_campaign.py plan`：3 租户 / 6 组织 / 30 用户 / 60 key / 72 模型 offer
 

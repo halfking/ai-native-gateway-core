@@ -122,5 +122,5 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - 离线单测新增 11 条 existing211 用例，合计 49 条全绿；`py_compile` 通过。
 - 实时只读验证：`existing211 preflight --live` PASS（活跃端口 8783 健康、schema 16/16、Python 3.9.6、
   curl 8.7.1）；管理员登录函数实跑 true；32 `aiohttp=3.13.5`；mock 池 `up_count=0`；网关容器到
-  `192.168.31.30:19080` 连接拒绝（网络路径可达）。
+  `192.168.31.30:19080` 连接拒绝（仅推断路由可达，实际 mock 连通性待 06:00 启动后实测）。
 - 尚未执行：existing211 下 mock 启动、种子写入、真实 smoke/full 压测（由 06:00 定时任务执行）。
