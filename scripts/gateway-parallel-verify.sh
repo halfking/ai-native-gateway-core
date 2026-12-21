@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Repo-level entrypoint for the gateway parallel high-pressure campaign harness.
+#
+#   bash scripts/gateway-parallel-verify.sh preflight
+#   bash scripts/gateway-parallel-verify.sh plan --mode smoke
+#   bash scripts/gateway-parallel-verify.sh verify      # CI smoke mode (requires env approval to execute)
+#
+# See docs/测试/04-gateway-parallel-high-pressure-20261221/01-test-cases/CI-verification.md
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec bash "$ROOT_DIR/docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign.sh" "$@"

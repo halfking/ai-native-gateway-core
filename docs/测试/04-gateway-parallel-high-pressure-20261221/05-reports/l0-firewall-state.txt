@@ -109,3 +109,27 @@ Commands are read-only. Credentials and payloads are excluded.
 -A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
 -A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
 -A GWLOAD_L0_20261221 -j RETURN
+
+
+L0 firewall recovery and current state UTC 2026-12-21T15:03:33Z
+A fresh read-only inventory at 15:01:25Z found the campaign chain absent after the prior PASS snapshot. The previously authorized reversible recovery ran `firewall-allowlist.sh apply` over SSH on 211. The script created only the campaign-owned chain and tagged jumps.
+
+### host=192.168.31.211 post-recovery read-only snapshot ###
+### INPUT ###
+-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### OUTPUT ###
+-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### DOCKER-USER ###
+-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### GWLOAD_L0_20261221 ###
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -j RETURN
+
+No existing production firewall, Docker or NetBird rule was flushed or replaced. The 32-side PF anchor remained campaign-owned and unchanged.

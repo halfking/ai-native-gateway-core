@@ -74,3 +74,9 @@
 - `scripts/deploy-211.sh:17-45` identifies 211 as `192.168.31.211`, blue-green ports 8781/8783, secondary port 8784, and a rollback path. `scripts/deploy-211.sh:352-362` shows the production database name and Redis allocation range. The campaign must not reuse them.
 - `tests/stress/CAPACITY_HANDOVER.md:7-13` disclaims the in-process stress gateway as production `cmd/gateway` evidence and records macOS cgroup/taskset limits. `tests/stress/CAPACITY_HANDOVER.md:70-82` requires a real production-harness handoff before capacity claims.
 -
+
+## L0 recovery verification
+
+- 2026-12-21T15:01:25Z 的新鲜只读探针发现 211 上 `GWLOAD_L0_20261221` 链已不存在，32→211 生产端口和 211→30 legacy 端口因此暂时可达。
+- 按此前 owner 授权的可回滚操作重新执行 `firewall-allowlist.sh apply`，仅恢复 campaign 自有链和 INPUT/OUTPUT/DOCKER-USER 三处带标签跳转。
+- 2026-12-21T15:03:33Z 复核通过，四个生产禁止端口、三组旧 mock/provider 端口和全部 campaign 端口均符合门禁，压力请求、真实 provider 调用和生产写入均为 0。

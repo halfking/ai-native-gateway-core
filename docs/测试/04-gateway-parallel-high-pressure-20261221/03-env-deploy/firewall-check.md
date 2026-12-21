@@ -3,7 +3,7 @@
 ## 当前读数
 
 - 复核时间以 `../05-reports/l0-inventory.json` 的 `checked_at_utc` 为准。完整主机防火墙输出见 `../05-reports/l0-firewall-state.txt`，allowlist 前后对拍见 `../05-reports/l0-firewall-allowlist.txt`。
-- 文档中 08:59 UTC 的客户端 PF 读数是补救前历史状态。09:20 UTC 的特权复核已覆盖该状态，09:56 UTC 的 L0 复跑仍为 `PASS`。后续快照应以 `l0-inventory.json` 的 `checked_at_utc` 为准。
+- 文档中 08:59 UTC 的客户端 PF 读数是补救前历史状态。09:20 UTC 的特权复核已覆盖该状态，09:56 UTC 的 L0 复跑为 `PASS`。15:01 UTC 新鲜探针发现 211 campaign 链暂时缺失，随后按授权执行 `firewall-allowlist.sh apply` 恢复，15:03:33 UTC 的 L0 复跑为 `PASS`。后续快照应以 `l0-inventory.json` 的 `checked_at_utc` 为准。
 - 192.168.31.32 可以 SSH 到 211，但生产禁止端口集合 443、8781、8783、8784 均被 211 上的 campaign 拒绝规则阻断。211 本机 `ss` 如实记录每次蓝绿轮换的活跃/关闭状态，当前快照以最新 inventory 为准，本次复跑为 443、8783、8784 监听，8781 未监听。
 - 211:18881、18883、15434、16384 当前没有监听。
 - 192.168.31.30:19080–19091 当前没有监听。

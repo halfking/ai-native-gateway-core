@@ -1,0 +1,1374 @@
+#!/usr/bin/env python3
+"""Campaign orchestrator with CI-style modes and explicit approval gates.
+
+Modes:
+  preflight  offline checks (L0 PASS evidence, model/identity/compose guards)
+  plan       offline execution plan for smoke/ci/full
+  env-up     start mock pool on .30 and isolated compose stack on .211 (approval)
+  env-down   stop the isolated stack and mock pool (approval)
+  seed       seed isolated DB identities and admin-API providers/keys (approval)
+  run        execute smoke or full campaign phases (approval)
+  report     aggregate round summaries into campaign report (offline)
+  ci         preflight -> plan -> [requires approval] env-up/seed/run/teardown/report
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import datetime as dt
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+import campaign_lib as lib  # noqa: E402
+import reconcile  # noqa: E402
+import seed_campaign  # noqa: E402
+
+RUNNER_DIR = Path(__file__).resolve().parent
+CAMPAIGN_DIR = RUNNER_DIR.parent
+REPORTS_DIR = CAMPAIGN_DIR / "05-reports"
+ROUNDS_DIR = REPORTS_DIR / "rounds"
+L0_GATE = REPORTS_DIR / "l0-gate.json"
+COMPOSE_DIR = CAMPAIGN_DIR / "03-env-deploy"
+COMPOSE_FILE = COMPOSE_DIR / "compose.gateway-isolated.yml"
+IDENTITY_MATRIX = CAMPAIGN_DIR / "02-test-data" / "seeds" / "identity-matrix.json"
+MODEL_REGISTRY = CAMPAIGN_DIR / "02-test-data" / "seeds" / "model-registry.json"
+REMOTE_CONFIG_DIR = "/tmp/gwload-config-20261221"
+REMOTE_RUNNER_DIR = "/tmp/gwload-runner-20261221"
+REMOTE_SRC_DIR = "/tmp/gwload-src-20261221"
+EXIT_APPROVAL = 10
+EXIT_UNKNOWN = 3
+L0_INVENTORY_SCRIPT = RUNNER_DIR / "l0_inventory.py"
+L0_GATE_SCRIPT = RUNNER_DIR / "l0_gate.py"
+GATEWAY_IMAGE = "gw-loadtest-gateway:20261221"
+MOCK_ROLES = lib.MOCK_ROLES
+HEALTHY_PROFILE = {
+    "mode": "healthy",
+    "latency_distribution": "uniform",
+    "latency_min_ms": 20,
+    "latency_max_ms": 120,
+    "concurrency_limit": 0,
+    "rpm_limit": 0,
+    "token_quota_total": 0,
+    "token_quota_window_seconds": 0,
+}
+
+REQUIRED_ENV_KEYS = [
+    "CAMPAIGN_ID",
+    "GW_LOAD_MODEL_PREFIX",
+    "POSTGRES_DB",
+    "POSTGRES_USER",
+    "POSTGRES_PASSWORD",
+    "REDIS_PASSWORD",
+    "LLM_GATEWAY_SECRET_KEY",
+    "LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY",
+    "LLM_GATEWAY_JWT_SECRET",
+    "LLM_GATEWAY_ADMIN_API_KEY",
+    "LLM_GATEWAY_SEED_ADMIN_PASSWORD",
+    "GW_LOAD_GATEWAY_PORT",
+    "GW_LOAD_PG_PORT",
+    "GW_LOAD_REDIS_PORT",
+    "GW_LOAD_MOCK_BASE",
+]
+SECRET_ENV_KEYS = {
+    "POSTGRES_PASSWORD",
+    "REDIS_PASSWORD",
+    "LLM_GATEWAY_SECRET_KEY",
+    "LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY",
+    "LLM_GATEWAY_JWT_SECRET",
+    "LLM_GATEWAY_ADMIN_API_KEY",
+    "LLM_GATEWAY_SEED_ADMIN_PASSWORD",
+}
+
+
+def now_utc() -> str:
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def run_cmd(args: list[str], input_text: str | None = None, timeout: int = 60,
+            env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    proc = subprocess.run(
+        args,
+        input=input_text,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=timeout,
+        env=env,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def ssh_run(host: str, command: str, input_text: str | None = None,
+            timeout: int = 60) -> tuple[int, str, str]:
+    return run_cmd(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, command],
+        input_text=input_text,
+        timeout=timeout,
+    )
+
+
+def scp_file(host: str, local: Path, remote: str) -> None:
+    rc, out, err = run_cmd(
+        ["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", str(local), f"{host}:{remote}"],
+        timeout=60,
+    )
+    if rc != 0:
+        raise RuntimeError(f"scp {local.name} failed: {err or out}")
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    if not path.exists():
+        raise lib.CampaignGuardError(f"env file missing: {path}")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise lib.CampaignGuardError(f"env file permissions too broad: {oct(mode)} (want 0600)")
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    missing = [key for key in REQUIRED_ENV_KEYS if not values.get(key)]
+    if missing:
+        raise lib.CampaignGuardError(f"env file missing keys: {','.join(missing)}")
+    if values["CAMPAIGN_ID"] != lib.CAMPAIGN_ID:
+        raise lib.CampaignGuardError("env CAMPAIGN_ID mismatch")
+    if values["GW_LOAD_MODEL_PREFIX"] != lib.MODEL_PREFIX:
+        raise lib.CampaignGuardError("env model prefix mismatch")
+    if values["POSTGRES_DB"] != lib.TEST_DB_NAME:
+        raise lib.CampaignGuardError("env POSTGRES_DB must be the isolated _test database")
+    if values["GW_LOAD_GATEWAY_PORT"] != str(lib.GATEWAY_PORT):
+        raise lib.CampaignGuardError("env gateway port mismatch")
+    if values["GW_LOAD_PG_PORT"] != "15434" or values["GW_LOAD_REDIS_PORT"] != "16384":
+        raise lib.CampaignGuardError("env isolated data port mismatch")
+    if values["GW_LOAD_MOCK_BASE"] != "http://gw-loadtest-egress-proxy:19080":
+        raise lib.CampaignGuardError("env mock base must use the egress proxy")
+    for key in SECRET_ENV_KEYS:
+        value = values[key]
+        if "<" in value or "GENERATE_IN_SECRET_STORE" in value or value.lower() in ("changeme", "replace"):
+            raise lib.CampaignGuardError(f"env secret placeholder not replaced: {key}")
+    return values
+
+
+def resolve_env_file(args: argparse.Namespace) -> Path:
+    raw = getattr(args, "env_file", "") or os.environ.get("GWLOAD_ENV_FILE", "")
+    if not raw:
+        raise lib.CampaignGuardError("protected env file path required via --env-file or GWLOAD_ENV_FILE")
+    return Path(raw)
+
+
+def mock_pool(*args: str) -> dict[str, Any]:
+    rc, out, err = run_cmd(
+        [sys.executable, "-B", str(RUNNER_DIR / "mock_pool.py"), *args],
+        timeout=180,
+        env=os.environ.copy(),
+    )
+    if rc != 0:
+        raise RuntimeError(f"mock_pool {' '.join(args)} failed rc={rc}: {err.strip() or out.strip()}")
+    return json.loads(out)
+
+
+def refresh_l0_gate() -> dict[str, Any]:
+    """Re-check network isolation immediately before any environment startup."""
+    with tempfile.TemporaryDirectory(prefix="gwload-l0-") as temp_dir:
+        inventory_path = Path(temp_dir) / "l0-inventory.json"
+        gate_path = Path(temp_dir) / "l0-gate.json"
+        inv_rc, inv_out, inv_err = run_cmd(
+            [sys.executable, str(L0_INVENTORY_SCRIPT), "--output", str(inventory_path)],
+            timeout=180,
+        )
+        if inv_rc != 0:
+            raise lib.CampaignGuardError(
+                f"fresh L0 inventory failed rc={inv_rc}: {(inv_err or inv_out)[-400:]}"
+            )
+        gate_rc, gate_out, gate_err = run_cmd(
+            [
+                sys.executable,
+                str(L0_GATE_SCRIPT),
+                "--inventory",
+                str(inventory_path),
+                "--manifest",
+                str(MODEL_REGISTRY),
+                "--output",
+                str(gate_path),
+            ],
+            timeout=180,
+        )
+        try:
+            gate = json.loads(gate_path.read_text(encoding="utf-8"))
+            inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise lib.CampaignGuardError(f"fresh L0 output invalid: {exc}") from exc
+        write_json(REPORTS_DIR / "l0-inventory.json", inventory)
+        write_json(REPORTS_DIR / "l0-gate.json", gate)
+        if gate_rc != 0 or gate.get("status") != "PASS" or gate.get("blocker_count") != 0:
+            raise lib.CampaignGuardError(
+                f"fresh L0 gate failed rc={gate_rc} status={gate.get('status')} "
+                f"blockers={gate.get('blocked_checks')} {(gate_err or gate_out)[-300:]}"
+            )
+        return gate
+
+
+def _reset_mock_profiles() -> None:
+    """Reset all campaign roles so fault steps cannot inherit prior state."""
+    mock_pool("reset")
+    profile_json = json.dumps(HEALTHY_PROFILE, separators=(",", ":"))
+    mock_pool("profile", "--role", "all", "--profile-json", profile_json)
+
+
+def collect_live_checks(runner: Any = None) -> list[dict[str, Any]]:
+    """Read-only environment prerequisite checks (no service is started)."""
+    runner = runner or ssh_run
+    checks: list[dict[str, Any]] = []
+
+    def add(check_id: str, ok: bool, detail: str) -> None:
+        checks.append({"id": check_id, "ok": ok, "detail": detail})
+
+    if os.environ.get("GWLOAD_SYNC_SOURCE") == "1":
+        add(
+            "LIVE-211-IMAGE",
+            True,
+            f"image={GATEWAY_IMAGE} build-from-source requested via GWLOAD_SYNC_SOURCE=1",
+        )
+    else:
+        rc, out, err = runner(
+            lib.HOST_GATEWAY,
+            f"docker image inspect --format '{{{{.Id}}}}' {GATEWAY_IMAGE}",
+        )
+        image_present = rc == 0 and bool(out.strip())
+        add(
+            "LIVE-211-IMAGE",
+            image_present,
+            f"image={GATEWAY_IMAGE} present={image_present} {(err or '').strip()[:120]}",
+        )
+    rc, out, err = runner(lib.HOST_GATEWAY, "docker compose version --short")
+    add("LIVE-211-COMPOSE", rc == 0 and bool(out.strip()), (out or err).strip()[:120])
+    rc, out, err = runner(lib.HOST_MOCK, "python3 --version")
+    add("LIVE-30-PYTHON", rc == 0 and "Python 3" in out, (out or err).strip()[:120])
+    rc, out, err = runner(lib.HOST_CLIENT, "python3 --version")
+    add("LIVE-32-PYTHON", rc == 0 and "Python 3" in out, (out or err).strip()[:120])
+    rc, out, err = runner(lib.HOST_CLIENT, "curl --version | head -1")
+    add("LIVE-32-CURL", rc == 0 and "curl" in out, (out or err).strip()[:120])
+    return checks
+
+
+def env_up_precheck(sync_source: bool, runner: Any = None) -> tuple[bool, str]:
+    """Verify prerequisites on 211/30/32 before starting campaign services."""
+    runner = runner or ssh_run
+    rc, out, err = runner(lib.HOST_GATEWAY, "docker compose version --short")
+    if rc != 0 or not out.strip():
+        return False, f"docker compose unavailable on 211: {(err or out).strip()[:200]}"
+    if not sync_source:
+        rc, out, err = runner(
+            lib.HOST_GATEWAY,
+            f"docker image inspect --format '{{{{.Id}}}}' {GATEWAY_IMAGE}",
+        )
+        if rc != 0 or not out.strip():
+            return False, (
+                f"gateway image {GATEWAY_IMAGE} missing on 211; "
+                "use GWLOAD_SYNC_SOURCE=1 to build from current source or preload the image"
+            )
+    rc, out, err = runner(lib.HOST_MOCK, "python3 --version")
+    if rc != 0 or "Python 3" not in out:
+        return False, f"python3 unavailable on mock host 30: {(err or out).strip()[:200]}"
+    rc, out, err = runner(lib.HOST_CLIENT, "python3 --version")
+    if rc != 0 or "Python 3" not in out:
+        return False, f"python3 unavailable on client host 32: {(err or out).strip()[:200]}"
+    rc, out, err = runner(lib.HOST_CLIENT, "curl --version | head -1")
+    if rc != 0 or "curl" not in out:
+        return False, f"curl unavailable on client host 32: {(err or out).strip()[:200]}"
+    return True, "ok"
+
+
+def compose_remote_cmd(compose_subcommand: str) -> str:
+    return (
+        f"cd {REMOTE_CONFIG_DIR}/03-env-deploy && "
+        "docker compose --env-file ../isolated-stack.env "
+        f"-f compose.gateway-isolated.yml {compose_subcommand}"
+    )
+
+
+def preflight(write_evidence: bool, live: bool = False,
+              live_runner: Any = None) -> tuple[int, dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+
+    def add(check_id: str, ok: bool, detail: str) -> None:
+        checks.append({"id": check_id, "ok": ok, "detail": detail})
+
+    gate: dict[str, Any] = {}
+    if L0_GATE.exists():
+        try:
+            gate = json.loads(L0_GATE.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            gate = {}
+    add(
+        "L0-GATE",
+        bool(gate) and gate.get("status") == "PASS" and gate.get("blocker_count") == 0
+        and gate.get("campaign_id") == lib.CAMPAIGN_ID,
+        f"status={gate.get('status')} blockers={gate.get('blocker_count')}",
+    )
+    try:
+        lib.load_model_registry(MODEL_REGISTRY)
+        add("MODEL-MANIFEST", True, "6 unique campaign models")
+    except Exception as exc:
+        add("MODEL-MANIFEST", False, str(exc))
+    try:
+        seed_plan = seed_campaign.plan(IDENTITY_MATRIX)
+        ok = (
+            seed_plan["tenants"] == 3
+            and seed_plan["organizations"] == 6
+            and seed_plan["users"] == 30
+            and seed_plan["api_keys"] == 60
+        )
+        add("IDENTITY-MATRIX", ok, f"tenants={seed_plan['tenants']} orgs={seed_plan['organizations']} "
+            f"users={seed_plan['users']} keys={seed_plan['api_keys']}")
+    except Exception as exc:
+        add("IDENTITY-MATRIX", False, str(exc))
+    compose_text = COMPOSE_FILE.read_text(encoding="utf-8") if COMPOSE_FILE.exists() else ""
+    compose_ok = all(token in compose_text for token in (
+        "gw-loadtest-core-20261221",
+        "gw-loadtest-egress-20261221",
+        "gw-loadtest-pg-20261221",
+        "gw-loadtest-redis-20261221",
+        "gw-loadtest-gateway-20261221",
+        "gw-loadtest-egress-proxy-20261221",
+    ))
+    forbidden_prod = [name for name in ("acc-pg17", "llm-gateway-211-a", "llm-gateway-211-b") if name in compose_text]
+    add("COMPOSE-ISOLATION", compose_ok and not forbidden_prod,
+        f"expected_names={compose_ok} prod_refs={forbidden_prod}")
+    compose_rc, compose_out, compose_err = run_cmd(
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(COMPOSE_DIR / "isolated-stack.env.example"),
+            "-f",
+            str(COMPOSE_FILE),
+            "config",
+        ],
+        timeout=60,
+    )
+    add(
+        "COMPOSE-CONFIG",
+        compose_rc == 0,
+        "docker compose config passed" if compose_rc == 0 else (compose_err or compose_out)[-300:],
+    )
+    env_example = (COMPOSE_DIR / "isolated-stack.env.example").read_text(encoding="utf-8")
+    secret_leak = any(marker in env_example for marker in ("sk-", "Bearer "))
+    add("ENV-EXAMPLE", "GENERATE_IN_SECRET_STORE" in env_example and not secret_leak,
+        "placeholders only" if not secret_leak else "secret-like value found")
+    try:
+        mp = mock_pool("plan")
+        add("MOCK-POOL-PLAN", len(mp.get("instances", [])) == 12, f"instances={len(mp.get('instances', []))}")
+    except Exception as exc:
+        add("MOCK-POOL-PLAN", False, str(exc))
+    if live:
+        try:
+            checks.extend(collect_live_checks(live_runner))
+        except Exception as exc:
+            add("LIVE-CHECKS", False, f"{type(exc).__name__}: {str(exc)[:160]}")
+        add("NO-SERVICE-TOUCHED", True, "preflight --live is read-only; no service started, no DB write")
+    else:
+        add("NO-SERVICE-TOUCHED", True, "preflight is offline; no SSH/docker/network calls")
+    status = "PASS" if all(c["ok"] for c in checks) else "FAIL"
+    result = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "checked_at_utc": now_utc(),
+        "status": status,
+        "live": live,
+        "checks": checks,
+    }
+    if write_evidence:
+        write_json(REPORTS_DIR / "preflight.json", result)
+    return (0 if status == "PASS" else 1), result
+
+
+def plan_mode(mode: str) -> dict[str, Any]:
+    steps = lib.load_phase_plan(mode)
+    return {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "mode": mode,
+        "description": lib.MODE_PHASES[mode]["description"],
+        "approval_env": f"{lib.APPROVAL_ENV}=1",
+        "gateway_url": lib.GATEWAY_URL,
+        "mock_ports": lib.MOCK_PORTS,
+        "models": list(lib.ALL_MODEL_IDS),
+        "endpoints": lib.ENDPOINTS,
+        "steps": steps,
+        "estimated_total_seconds": sum(int(s.get("duration_seconds", 0)) for s in steps),
+        "plan_only": True,
+    }
+
+
+def copy_runner_to_client() -> None:
+    rc, out, err = ssh_run(lib.HOST_CLIENT, f"mkdir -p {REMOTE_RUNNER_DIR}/results")
+    if rc != 0:
+        raise RuntimeError(f"mkdir runner dir on client failed: {err or out}")
+    for name in ("campaign_lib.py", "load_runner.py", "seed_campaign.py", "model_guard.py"):
+        scp_file(lib.HOST_CLIENT, RUNNER_DIR / name, f"{REMOTE_RUNNER_DIR}/{name}")
+    scp_file(lib.HOST_CLIENT, MODEL_REGISTRY, f"{REMOTE_RUNNER_DIR}/model-registry.json")
+    scp_file(lib.HOST_CLIENT, IDENTITY_MATRIX, f"{REMOTE_RUNNER_DIR}/identity-matrix.json")
+
+
+def cleanup_environment(
+    args: argparse.Namespace,
+    volumes: bool = False,
+    stop_compose: bool = True,
+    stop_mock: bool = True,
+    remove_keys: bool = True,
+    remove_config: bool = True,
+    remove_source: bool = True,
+) -> tuple[int, dict[str, Any]]:
+    """Stop every campaign component and remove campaign-only secret files."""
+    result: dict[str, Any] = {}
+    cleanup_codes: list[int] = []
+    if stop_compose:
+        down_cmd = "down -v" if volumes else "down"
+        compose_path = f"{REMOTE_CONFIG_DIR}/03-env-deploy/compose.gateway-isolated.yml"
+        compose_command = (
+            f"if [ -f {compose_path} ]; then {compose_remote_cmd(down_cmd)}; "
+            "else echo campaign-compose-absent; fi"
+        )
+        compose_rc, compose_out, compose_err = ssh_run(
+            lib.HOST_GATEWAY, compose_command, timeout=180
+        )
+        result["compose_down"] = {"rc": compose_rc, "detail": (compose_err or compose_out)[:300]}
+        cleanup_codes.append(compose_rc)
+    else:
+        result["compose_down"] = {"skipped": True}
+    if stop_mock:
+        try:
+            result["mock"] = mock_pool("down")
+            cleanup_codes.append(0)
+        except Exception as exc:
+            result["mock"] = {"error": str(exc)}
+            cleanup_codes.append(1)
+    else:
+        result["mock"] = {"skipped": True}
+    if remove_keys:
+        key_rc, key_out, key_err = ssh_run(
+            lib.HOST_CLIENT, f"rm -f {REMOTE_RUNNER_DIR}/api_keys.json"
+        )
+        result["keys_file_removed"] = key_rc == 0
+        result["keys_file_detail"] = (key_err or key_out)[:200]
+        cleanup_codes.append(key_rc)
+    else:
+        result["keys_file_removed"] = False
+        result["keys_file_skipped"] = True
+    remove_paths = []
+    if remove_config:
+        remove_paths.append(REMOTE_CONFIG_DIR)
+    if remove_source:
+        remove_paths.append(REMOTE_SRC_DIR)
+    if remove_paths:
+        config_rc, config_out, config_err = ssh_run(
+            lib.HOST_GATEWAY, f"rm -rf {' '.join(remove_paths)}"
+        )
+        detail = (config_err or config_out)[:200]
+        result["remote_config_removed"] = remove_config and config_rc == 0
+        result["remote_config_detail"] = detail if remove_config else "not owned"
+        result["remote_source_removed"] = remove_source and config_rc == 0
+        result["remote_source_detail"] = detail if remove_source else "not owned"
+        cleanup_codes.append(config_rc)
+    else:
+        result["remote_config_removed"] = False
+        result["remote_config_skipped"] = True
+        result["remote_source_removed"] = False
+        result["remote_source_skipped"] = True
+    result["finished_at_utc"] = now_utc()
+    cleanup_rc = 0 if all(rc == 0 for rc in cleanup_codes) else 1
+    return cleanup_rc, result
+
+
+def action_env_up(args: argparse.Namespace) -> int:
+    lib.require_env_approval()
+    env_path = resolve_env_file(args)
+    values = parse_env_file(env_path)
+    env_text = env_path.read_text(encoding="utf-8")
+    evidence: dict[str, Any] = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "started_at_utc": now_utc(),
+        "env_file_sha256": hashlib.sha256(env_text.encode("utf-8")).hexdigest()[:16],
+    }
+    owned_mock = False
+    owned_compose = False
+    owned_config = False
+    owned_source = False
+    sync_source = os.environ.get("GWLOAD_SYNC_SOURCE") == "1"
+    ownership = {"mock": False, "compose": False, "config": False, "source": False}
+    setattr(args, "_env_up_ownership", ownership)
+    try:
+        evidence["l0_gate"] = refresh_l0_gate()
+        precheck_ok, precheck_detail = env_up_precheck(sync_source)
+        if not precheck_ok:
+            raise lib.CampaignGuardError(f"environment prerequisite failed: {precheck_detail}")
+        evidence["precheck"] = {"ok": True, "sync_source": sync_source}
+        existing_mock = mock_pool("status")
+        if int(existing_mock.get("up_count", 0)) > 0:
+            raise lib.CampaignGuardError("campaign mock ports are already in use")
+        probe_rc, probe_out, probe_err = ssh_run(
+            lib.HOST_GATEWAY,
+            "if [ -e /tmp/gwload-config-20261221 ]; then echo config-present; fi; "
+            "if [ -e /tmp/gwload-src-20261221 ]; then echo source-present; fi; "
+            "docker ps --format '{{.Names}}' | grep '^gw-loadtest-' || true",
+        )
+        if probe_rc != 0:
+            raise RuntimeError(f"campaign ownership probe failed: {probe_err or probe_out}")
+        if probe_out.strip():
+            raise lib.CampaignGuardError("campaign gateway config/source or containers are already in use")
+        # From this point onward any partial start belongs to this invocation
+        # and must be cleaned up if a later port or health check fails.
+        owned_mock = True
+        ownership["mock"] = True
+        evidence["mock"] = mock_pool("up")
+        if evidence["mock"].get("status") != "up":
+            raise RuntimeError("mock pool did not reach healthy state")
+        _reset_mock_profiles()
+
+        rc, out, err = ssh_run(lib.HOST_GATEWAY, f"mkdir -p {REMOTE_CONFIG_DIR}/03-env-deploy")
+        if rc != 0:
+            raise RuntimeError(f"mkdir on gateway host failed: {err or out}")
+        # The pre-start ownership probe established that this path was absent.
+        # Claim it before SCP so partial copies are removed on failure.
+        owned_config = True
+        ownership["config"] = True
+        scp_file(lib.HOST_GATEWAY, COMPOSE_FILE, f"{REMOTE_CONFIG_DIR}/03-env-deploy/compose.gateway-isolated.yml")
+        scp_file(lib.HOST_GATEWAY, COMPOSE_DIR / "nginx.stream.conf",
+                 f"{REMOTE_CONFIG_DIR}/03-env-deploy/nginx.stream.conf")
+        rc, out, err = ssh_run(
+            lib.HOST_GATEWAY,
+            f"umask 077; cat > {REMOTE_CONFIG_DIR}/isolated-stack.env",
+            input_text=env_text,
+        )
+        if rc != 0:
+            raise RuntimeError(f"copy env file to gateway host failed: {err or out}")
+        # Compose can create a partial stack before returning a build or
+        # health error. The pre-start ownership probe established that these
+        # campaign names were absent, so claim cleanup before invoking it.
+        owned_compose = True
+        ownership["compose"] = True
+        if sync_source:
+            owned_source = True
+            ownership["source"] = True
+            rc, out, err = ssh_run(lib.HOST_GATEWAY, f"mkdir -p {REMOTE_SRC_DIR}")
+            if rc != 0:
+                raise RuntimeError(f"mkdir sync source failed: {err or out}")
+            repo_root = RUNNER_DIR.parents[3]
+            excludes = [
+                ".git", "web/node_modules", "web-mobile", ".build-local", "docs/audit",
+                "test-reports", "gateway", ".gocache-compile-gate", ".gocache-script",
+                "node_modules", ".DS_Store",
+            ]
+            tar_cmd = ["tar", "-czf", "-"]
+            for pattern in excludes:
+                tar_cmd += ["--exclude", pattern]
+            tar_cmd += ["-C", str(repo_root), "."]
+            tar_proc = subprocess.Popen(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert tar_proc.stdout is not None
+            ssh_proc = subprocess.Popen(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", lib.HOST_GATEWAY,
+                 f"tar -xzf - -C {REMOTE_SRC_DIR}"],
+                stdin=tar_proc.stdout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            tar_proc.stdout.close()
+            _, ssh_err = ssh_proc.communicate(timeout=600)
+            tar_err = tar_proc.stderr.read().decode("utf-8", errors="replace") if tar_proc.stderr else ""
+            tar_proc.wait(timeout=30)
+            if tar_proc.returncode != 0 or ssh_proc.returncode != 0:
+                raise RuntimeError(f"source sync failed tar={tar_proc.returncode} ssh={ssh_proc.returncode}: "
+                                   f"{tar_err[:200]} {ssh_err.decode('utf-8', errors='replace')[:200]}")
+            remote_rel = COMPOSE_DIR.relative_to(repo_root)
+            rc, out, err = ssh_run(
+                lib.HOST_GATEWAY,
+                f"mkdir -p {REMOTE_SRC_DIR}/{remote_rel} && cp {REMOTE_CONFIG_DIR}/03-env-deploy/* {REMOTE_SRC_DIR}/{remote_rel}/",
+            )
+            if rc != 0:
+                raise RuntimeError(f"copy compose into synced source failed: {err or out}")
+            up_cmd = (
+                f"cd {REMOTE_SRC_DIR}/{remote_rel} && "
+                "docker compose --env-file /tmp/gwload-config-20261221/isolated-stack.env "
+                "-f compose.gateway-isolated.yml up -d --build"
+            )
+            rc, out, err = ssh_run(lib.HOST_GATEWAY, up_cmd, timeout=1800)
+        else:
+            rc, out, err = ssh_run(lib.HOST_GATEWAY, compose_remote_cmd("up -d --no-build"), timeout=300)
+        if rc != 0:
+            raise RuntimeError(f"compose up failed rc={rc}: {(err or out)[:400]}")
+        gateway_ok = False
+        last_health = ""
+        for _ in range(30):
+            rc, out, err = ssh_run(
+                lib.HOST_CLIENT,
+                f"curl -fsS --max-time 3 {lib.GATEWAY_URL}/healthz",
+                timeout=15,
+            )
+            last_health = (out or err).strip()[:120]
+            if rc == 0:
+                gateway_ok = True
+                break
+            time.sleep(2)
+        if not gateway_ok:
+            raise RuntimeError(f"gateway health check failed: {last_health}")
+        _rc, containers, _ = ssh_run(
+            lib.HOST_GATEWAY,
+            "docker ps --format '{{.Names}} {{.Status}}' | grep '^gw-loadtest-' | sort",
+        )
+        evidence.update(
+            {
+                "gateway_health": True,
+                "gateway_health_detail": last_health,
+                "containers": containers.strip().splitlines(),
+                "sync_source": sync_source,
+                "finished_at_utc": now_utc(),
+            }
+        )
+        write_json(REPORTS_DIR / "env-up.json", evidence)
+        print(json.dumps({k: v for k, v in evidence.items() if k != "mock"} | {
+            "mock_status": evidence["mock"].get("status"),
+            "mock_healthy_ports": evidence["mock"].get("healthy_ports"),
+        }, ensure_ascii=False, indent=2))
+        return 0
+    except Exception as exc:
+        cleanup_rc, cleanup = cleanup_environment(
+            args,
+            stop_compose=owned_compose,
+            stop_mock=owned_mock,
+            remove_keys=False,
+            remove_config=owned_config,
+            remove_source=owned_source,
+        )
+        evidence["error"] = str(exc)[:600]
+        evidence["cleanup"] = cleanup
+        write_json(REPORTS_DIR / "env-up.json", evidence)
+        if cleanup_rc != 0:
+            raise RuntimeError(f"{exc}; cleanup failed: {json.dumps(cleanup, ensure_ascii=False)[:500]}") from exc
+        raise
+
+
+def action_env_down(args: argparse.Namespace) -> int:
+    lib.require_env_approval()
+    evidence: dict[str, Any] = {"campaign_id": lib.CAMPAIGN_ID, "started_at_utc": now_utc()}
+    rc, cleanup = cleanup_environment(args, volumes=getattr(args, "volumes", False))
+    evidence.update(cleanup)
+    evidence["finished_at_utc"] = now_utc()
+    write_json(REPORTS_DIR / "env-down.json", evidence)
+    print(json.dumps(evidence, ensure_ascii=False, indent=2))
+    return 0 if rc == 0 else 1
+
+
+def action_seed(args: argparse.Namespace) -> int:
+    lib.require_env_approval()
+    env_path = resolve_env_file(args)
+    values = parse_env_file(env_path)
+    sql = seed_campaign.identity_sql(seed_campaign.load_identity_matrix(IDENTITY_MATRIX))
+    compose_ctl = f"cd {REMOTE_CONFIG_DIR}/03-env-deploy && docker compose --env-file ../isolated-stack.env -f compose.gateway-isolated.yml"
+    rc, out, err = ssh_run(
+        lib.HOST_GATEWAY,
+        f"{compose_ctl} exec -T gw-loadtest-pg sh -c "
+        "'psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -q'",
+        input_text=sql,
+        timeout=120,
+    )
+    if rc != 0:
+        raise RuntimeError(f"identity SQL apply failed rc={rc}: {(err or out)[:400]}")
+    copy_runner_to_client()
+    payload = json.dumps({"admin_token": values["LLM_GATEWAY_ADMIN_API_KEY"]})
+    env = os.environ.copy()
+    env["GWLOAD_ENV_APPROVED"] = "1"
+    rc, out, err = ssh_run(
+        lib.HOST_CLIENT,
+        f"cd {REMOTE_RUNNER_DIR} && GWLOAD_ENV_APPROVED=1 python3 seed_campaign.py admin-seed "
+        f"--gateway-url {lib.GATEWAY_URL} --identity-matrix {REMOTE_RUNNER_DIR}/identity-matrix.json "
+        f"--keys-out {REMOTE_RUNNER_DIR}/api_keys.json --reuse-existing-keys",
+        input_text=payload,
+        timeout=300,
+    )
+    if rc != 0:
+        raise RuntimeError(f"admin seed failed rc={rc}: {(err or out)[-400:]}")
+    lines = [line for line in out.strip().splitlines() if line.strip()]
+    result = json.loads(lines[-1]) if lines else {}
+    evidence = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "finished_at_utc": now_utc(),
+        "identity_sql_sha256": hashlib.sha256(sql.encode("utf-8")).hexdigest()[:16],
+        "admin_seed": result,
+    }
+    write_json(REPORTS_DIR / "seed.json", evidence)
+    print(json.dumps(evidence, ensure_ascii=False, indent=2))
+    return 0
+
+
+def read_keys_from_client() -> str:
+    rc, out, err = ssh_run(lib.HOST_CLIENT, f"cat {REMOTE_RUNNER_DIR}/api_keys.json")
+    if rc != 0 or not out.strip():
+        raise lib.CampaignGuardError("api_keys.json missing on client; run seed first")
+    json.loads(out)  # validate JSON in memory only
+    return out
+
+
+def _set_all_healthy_profile() -> None:
+    profile_json = json.dumps(HEALTHY_PROFILE, separators=(",", ":"))
+    mock_pool("profile", "--role", "all", "--profile-json", profile_json)
+
+
+def _injection_items(inject: Any) -> list[dict[str, Any]]:
+    if isinstance(inject, dict):
+        return [inject]
+    if isinstance(inject, list):
+        return [item for item in inject if isinstance(item, dict)]
+    return []
+
+
+def apply_step_mock_profile(step: dict[str, Any]) -> bool:
+    """Reset all mock roles to healthy and then apply the step's injections.
+
+    Returns True when a reset happened (counters restart at zero).
+    """
+    inject = step.get("inject")
+    if "inject" not in step:
+        inject = lib.scenario_runtime(step.get("scenario", "")).get("inject")
+    items = _injection_items(inject)
+    _reset_mock_profiles()
+    for item in items:
+        role = str(item.get("role", ""))
+        if role in ("", "reset_all"):
+            continue
+        profile = item.get("profile", {})
+        mock_pool("profile", "--role", role, "--profile-json",
+                  json.dumps(profile, separators=(",", ":")))
+    return True
+
+
+def _apply_rotation_slot(slot: dict[str, Any]) -> None:
+    """Switch mock profiles for one soak slot without resetting counters."""
+    _set_all_healthy_profile()
+    for item in _injection_items(slot.get("inject")):
+        role = str(item.get("role", ""))
+        if role in ("", "reset_all"):
+            continue
+        profile = item.get("profile", {})
+        mock_pool("profile", "--role", role, "--profile-json",
+                  json.dumps(profile, separators=(",", ":")))
+
+
+class RotationRunner:
+    """Background profile rotation for the L6 soak step."""
+
+    def __init__(self, slots: list[dict[str, Any]], applier: Any = _apply_rotation_slot):
+        self.slots = list(slots)
+        self.applier = applier
+        self._stop = threading.Event()
+        self.error: str | None = None
+        self.slot_changes = 0
+        self.cycles = 0
+        self._thread = threading.Thread(target=self._run, name="soak-rotation", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            while not self._stop.is_set():
+                for index, slot in enumerate(self.slots):
+                    if self._stop.is_set():
+                        return
+                    self.applier(slot)
+                    self.slot_changes += 1
+                    if index == len(self.slots) - 1:
+                        self.cycles += 1
+                    duration = float(slot.get("duration_seconds", 0))
+                    if duration > 0 and self._stop.wait(duration):
+                        return
+        except Exception as exc:  # noqa: BLE001 - surfaced to the step result
+            self.error = f"{type(exc).__name__}: {str(exc)[:300]}"
+
+    def stop(self) -> str | None:
+        self._stop.set()
+        self._thread.join(timeout=30)
+        return self.error
+
+
+def wait_reconcile_window(duration_seconds: int) -> None:
+    if duration_seconds > 0:
+        time.sleep(duration_seconds)
+
+
+def psql_json(sql: str, timeout: int = 120) -> Any:
+    """Run a read-only SQL query inside the isolated PG container on 211."""
+    compose_ctl = (
+        f"cd {REMOTE_CONFIG_DIR}/03-env-deploy && "
+        "docker compose --env-file ../isolated-stack.env "
+        "-f compose.gateway-isolated.yml"
+    )
+    rc, out, err = ssh_run(
+        lib.HOST_GATEWAY,
+        f"{compose_ctl} exec -T gw-loadtest-pg sh -c "
+        "'psql -X -q -t -A -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"'",
+        input_text=sql,
+        timeout=timeout,
+    )
+    if rc != 0:
+        raise RuntimeError(f"psql query failed rc={rc}: {(err or out).strip()[:400]}")
+    lines = [line for line in out.splitlines() if line.strip()]
+    if not lines:
+        raise RuntimeError("psql query returned empty output")
+    return json.loads(lines[-1])
+
+
+def collect_wallet_snapshot() -> dict[str, Any]:
+    data = reconcile.collect_wallets(psql_json)
+    if not isinstance(data, dict):
+        raise RuntimeError("wallet snapshot query did not return a JSON object")
+    return data
+
+
+def mock_totals_from_snapshot(snapshot: dict[str, Any]) -> dict[str, int]:
+    totals = {"requests_total": 0, "requests_success": 0, "requests_error": 0}
+    ports = snapshot.get("ports") if isinstance(snapshot, dict) else {}
+    if not isinstance(ports, dict):
+        return totals
+    for entry in ports.values():
+        if not isinstance(entry, dict):
+            continue
+        metrics = entry.get("metrics")
+        counters = metrics.get("counters") if isinstance(metrics, dict) else None
+        if not isinstance(counters, dict):
+            continue
+        for key in totals:
+            try:
+                totals[key] += int(counters.get(key) or 0)
+            except (TypeError, ValueError):
+                continue
+    return totals
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def step_run_seed(run_id: str, step_id: str) -> int:
+    """Derive a stable, per-step request namespace from one campaign run."""
+    digest = hashlib.sha256(f"{lib.CAMPAIGN_ID}:{run_id}:{step_id}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") % 2_000_000_000 or 1
+
+
+def run_reconciliation(context: dict[str, Any], write: bool = True) -> dict[str, Any]:
+    since = str(context.get("started_at_utc") or "")
+    until = str(context.get("until_utc") or now_utc())
+    snapshot = reconcile.collect(psql_json, since, until)
+    result = reconcile.evaluate(
+        snapshot,
+        context.get("wallet_before"),
+        context.get("mock_totals"),
+        context.get("runner_totals"),
+    )
+    result["campaign_id"] = lib.CAMPAIGN_ID
+    result["generated_at_utc"] = now_utc()
+    result["run"] = {key: context.get(key) for key in ("run_id", "mode", "started_at_utc", "until_utc")}
+    result["inputs"] = {
+        "wallet_before_present": bool(context.get("wallet_before")),
+        "wallet_before_error": context.get("wallet_before_error"),
+        "mock_totals": context.get("mock_totals"),
+        "runner_totals": context.get("runner_totals"),
+    }
+    if write:
+        write_json(REPORTS_DIR / "reconciliation.json", result)
+    return result
+
+
+def reconciliation_rc(status: str) -> int:
+    if status == "PASS":
+        return 0
+    if status == "FAIL":
+        return 1
+    return EXIT_UNKNOWN
+
+
+def action_run(args: argparse.Namespace) -> int:
+    lib.require_env_approval()
+    mode = args.mode
+    steps = lib.load_phase_plan(mode)
+    keys_json = read_keys_from_client()
+    copy_runner_to_client()
+    run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
+    ROUNDS_DIR.mkdir(parents=True, exist_ok=True)
+    results: list[dict[str, Any]] = []
+    failed = False
+    unknown = False
+    should_reconcile = any(bool(step.get("reconcile")) for step in steps)
+    run_started_at = now_utc()
+    wallet_before: dict[str, Any] | None = None
+    wallet_before_error: str | None = None
+    if should_reconcile:
+        try:
+            wallet_before = collect_wallet_snapshot()
+        except Exception as exc:
+            wallet_before_error = f"{type(exc).__name__}: {str(exc)[:300]}"
+    runner_totals = {"total": 0, "ok": 0, "fail": 0}
+    mock_totals = {"requests_total": 0, "requests_success": 0, "requests_error": 0}
+    mock_last = {"requests_total": 0, "requests_success": 0, "requests_error": 0}
+    reconciliation_status: str | None = None
+    for index, step in enumerate(steps):
+        step_id = f"{index:02d}-{step['phase']}-{step['scenario']}"
+        step_dir = ROUNDS_DIR / step_id
+        step_dir.mkdir(parents=True, exist_ok=True)
+        rotation = step.get("rotation")
+        rotation_runner: RotationRunner | None = None
+        reset_done = False
+        clients = int(step.get("clients", 0))
+        duration = int(step.get("duration_seconds", 0))
+        entry: dict[str, Any] = {
+            "step_id": step_id,
+            "phase": step["phase"],
+            "scenario": step["scenario"],
+            "clients": clients,
+            "duration_seconds": duration,
+            "tiers": step.get("tiers", []),
+            "started_at_utc": now_utc(),
+        }
+        run_seed = step_run_seed(run_id, step_id)
+        entry["run_seed"] = run_seed
+        try:
+            if rotation:
+                _reset_mock_profiles()
+                reset_done = True
+                rotation_runner = RotationRunner(rotation)
+                rotation_runner.start()
+            else:
+                reset_done = apply_step_mock_profile(step)
+        except Exception as exc:
+            if rotation_runner is not None:
+                rotation_runner.stop()
+            entry["status"] = "FAIL"
+            entry["infra_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+            entry["finished_at_utc"] = now_utc()
+            results.append(entry)
+            failed = True
+            break
+        entry["mock_reset"] = reset_done
+        if clients <= 0:
+            wait_reconcile_window(duration)
+            if step.get("reconcile"):
+                until = now_utc()
+                context = {
+                    "run_id": run_id,
+                    "mode": mode,
+                    "started_at_utc": run_started_at,
+                    "until_utc": until,
+                    "wallet_before": wallet_before,
+                    "wallet_before_error": wallet_before_error,
+                    "mock_totals": dict(mock_totals),
+                    "runner_totals": dict(runner_totals),
+                }
+                write_json(REPORTS_DIR / "reconciliation-input.json", context)
+                rec = run_reconciliation(context)
+                reconciliation_status = str(rec.get("status", "UNKNOWN"))
+                entry["status"] = reconciliation_status
+                entry["reconciliation_status"] = reconciliation_status
+                if reconciliation_status == "FAIL":
+                    failed = True
+                elif reconciliation_status != "PASS":
+                    unknown = True
+            else:
+                entry["status"] = "WAITED_RECONCILE_WINDOW"
+                entry["note"] = "wait window completed; no reconciliation requested for this step"
+            entry["finished_at_utc"] = now_utc()
+            results.append(entry)
+            if failed or unknown:
+                break
+            continue
+        allow_args: list[str] = []
+        for cls in step.get("allow_error_classes", []):
+            allow_args += ["--allow-error-class", cls]
+        remote_out = f"{REMOTE_RUNNER_DIR}/results/{run_id}/{step_id}"
+        command = (
+            f"mkdir -p {remote_out} && cd {REMOTE_RUNNER_DIR} && "
+            f"GWLOAD_GATEWAY_URL={lib.GATEWAY_URL} python3 load_runner.py "
+            f"--model-manifest {REMOTE_RUNNER_DIR}/model-registry.json "
+            f"--clients {clients} --duration-seconds {duration} "
+            f"--tiers {','.join(step.get('tiers', ['short', 'medium', 'long']))} "
+            f"--scenario {step['scenario']} --run-seed {run_seed} "
+            f"--out-dir {remote_out} --keys-stdin "
+            + " ".join(allow_args)
+        )
+        try:
+            rc, out, err = ssh_run(
+                lib.HOST_CLIENT, command, input_text=keys_json,
+                timeout=max(120, duration + 120),
+            )
+        except Exception as exc:
+            rc, out = 1, ""
+            err = f"runner invocation failed: {type(exc).__name__}: {str(exc)[:300]}"
+        rotation_error: str | None = None
+        restore_error: str | None = None
+        if rotation_runner is not None:
+            rotation_error = rotation_runner.stop()
+            entry["rotation_slots"] = rotation_runner.slot_changes
+            entry["rotation_cycles"] = rotation_runner.cycles
+            if rotation_error:
+                entry["rotation_error"] = rotation_error
+            try:
+                _set_all_healthy_profile()
+            except Exception as exc:
+                restore_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+                entry["restore_healthy_error"] = restore_error
+        summary: dict[str, Any] = {}
+        try:
+            summary = json.loads([line for line in out.splitlines() if line.strip()][-1])
+        except (json.JSONDecodeError, IndexError):
+            summary = {"error": (err or out)[-400:], "exit_code": rc}
+        write_json(step_dir / "summary.json", summary)
+        entry["runner_rc"] = rc
+        entry["summary"] = {
+            "total": summary.get("total"),
+            "ok": summary.get("ok"),
+            "fail": summary.get("fail"),
+            "ok_rate": summary.get("ok_rate"),
+            "p95_ms": summary.get("p95_ms"),
+            "p99_ms": summary.get("p99_ms"),
+            "error_classes": summary.get("error_classes"),
+            "stopped_reason": summary.get("stopped_reason"),
+            "exit_code": summary.get("exit_code", rc),
+        }
+        runner_totals["total"] += _to_int(summary.get("total"))
+        runner_totals["ok"] += _to_int(summary.get("ok"))
+        runner_totals["fail"] += _to_int(summary.get("fail"))
+        entry["status"] = "PASS" if rc == 0 and summary.get("exit_code", 1) == 0 else "FAIL"
+        if rotation_error or restore_error:
+            entry["status"] = "FAIL"
+        try:
+            snapshot = mock_pool("snapshot", "--out", "")
+            write_json(step_dir / "mock-snapshot.json", snapshot)
+            post = mock_totals_from_snapshot(snapshot)
+            baseline = ({"requests_total": 0, "requests_success": 0, "requests_error": 0}
+                        if reset_done else mock_last)
+            for key in mock_totals:
+                delta = post.get(key, 0) - baseline.get(key, 0)
+                if delta > 0:
+                    mock_totals[key] += delta
+            mock_last = post
+            entry["mock_totals_step"] = {
+                key: max(0, post.get(key, 0) - baseline.get(key, 0)) for key in mock_totals
+            }
+        except Exception as exc:
+            entry["mock_snapshot_error"] = str(exc)
+        entry["finished_at_utc"] = now_utc()
+        results.append(entry)
+        if entry["status"] != "PASS":
+            failed = True
+            break
+    if should_reconcile and not failed and reconciliation_status is None:
+        until = now_utc()
+        context = {
+            "run_id": run_id,
+            "mode": mode,
+            "started_at_utc": run_started_at,
+            "until_utc": until,
+            "wallet_before": wallet_before,
+            "wallet_before_error": wallet_before_error,
+            "mock_totals": dict(mock_totals),
+            "runner_totals": dict(runner_totals),
+        }
+        write_json(REPORTS_DIR / "reconciliation-input.json", context)
+        rec = run_reconciliation(context)
+        reconciliation_status = str(rec.get("status", "UNKNOWN"))
+        if reconciliation_status == "FAIL":
+            failed = True
+        elif reconciliation_status != "PASS":
+            unknown = True
+    if failed:
+        overall = "FAIL"
+    elif unknown:
+        overall = "UNKNOWN"
+    else:
+        overall = "PASS"
+    run_summary = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "mode": mode,
+        "run_id": run_id,
+        "status": overall,
+        "started_at_utc": run_started_at,
+        "runner_totals": runner_totals,
+        "mock_totals": mock_totals,
+        "reconciliation_status": reconciliation_status,
+        "wallet_before_error": wallet_before_error,
+        "steps": results,
+        "finished_at_utc": now_utc(),
+    }
+    write_json(REPORTS_DIR / "run-summary.json", run_summary)
+    print(json.dumps(run_summary, ensure_ascii=False, indent=2))
+    return reconciliation_rc(overall)
+
+
+def action_reconcile(args: argparse.Namespace) -> int:
+    lib.require_env_approval()
+    raw_input = getattr(args, "input", "") or ""
+    input_path = Path(raw_input) if raw_input else REPORTS_DIR / "reconciliation-input.json"
+    context: dict[str, Any] = {}
+    if input_path.exists():
+        try:
+            loaded = json.loads(input_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise lib.CampaignGuardError(f"reconciliation input invalid JSON: {exc}") from exc
+        if isinstance(loaded, dict):
+            context = loaded
+    elif not (getattr(args, "since", "") and getattr(args, "until", "")):
+        raise lib.CampaignGuardError(
+            "reconciliation-input.json missing; pass --input or both --since/--until"
+        )
+    if getattr(args, "since", ""):
+        context["started_at_utc"] = args.since
+    if getattr(args, "until", ""):
+        context["until_utc"] = args.until
+    if not context.get("started_at_utc"):
+        raise lib.CampaignGuardError("reconciliation requires started_at_utc (--since or input file)")
+    context.setdefault("until_utc", now_utc())
+    result = run_reconciliation(context)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return reconciliation_rc(str(result.get("status", "UNKNOWN")))
+
+
+def action_report(_args: argparse.Namespace) -> int:
+    summary_path = REPORTS_DIR / "run-summary.json"
+    if not summary_path.exists():
+        raise lib.CampaignGuardError("run-summary.json missing; run campaign first")
+    run_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    reconciliation: dict[str, Any] | None = None
+    rec_path = REPORTS_DIR / "reconciliation.json"
+    if rec_path.exists():
+        try:
+            loaded = json.loads(rec_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                reconciliation = loaded
+        except json.JSONDecodeError:
+            reconciliation = None
+    current_run_id = run_summary.get("run_id")
+    if reconciliation:
+        rec_run_id = (reconciliation.get("run") or {}).get("run_id")
+        if rec_run_id and current_run_id and rec_run_id != current_run_id:
+            # A reconciliation from an earlier run must not sign the current run.
+            reconciliation = None
+    run_status = str(run_summary.get("status", "UNKNOWN"))
+    rec_status = str(reconciliation.get("status", "UNKNOWN")) if reconciliation else "NOT_EXECUTED"
+    if run_status == "FAIL" or rec_status == "FAIL":
+        overall = "FAIL"
+    elif run_status == "UNKNOWN" or rec_status == "UNKNOWN":
+        overall = "UNKNOWN"
+    else:
+        overall = "PASS"
+    lines = [
+        "# 网关并行高压 campaign 摘要（自动生成）",
+        "",
+        f"- 生成时间：{now_utc()}",
+        f"- mode：`{run_summary.get('mode')}`",
+        f"- run_id：`{run_summary.get('run_id')}`",
+        f"- 总体：**{overall}**",
+        f"- 流量 runner：`{run_status}`",
+        f"- L7 对账：`{rec_status}`",
+        "- J4 容量/资源曲线：`UNKNOWN`（本 runner 未采集 CPU/RSS/goroutine/FD/PG/Redis 曲线）",
+        "",
+        "| 步骤 | scenario | clients | duration_s | total | ok_rate | p95_ms | p99_ms | error_classes | 结论 |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
+    ]
+    for step in run_summary.get("steps", []):
+        summary = step.get("summary", {})
+        lines.append(
+            "| {id} | {sc} | {cl} | {du} | {tot} | {rate} | {p95} | {p99} | {err} | {st} |".format(
+                id=step.get("step_id"),
+                sc=step.get("scenario"),
+                cl=step.get("clients"),
+                du=step.get("duration_seconds"),
+                tot=summary.get("total", "-"),
+                rate=summary.get("ok_rate", "-"),
+                p95=summary.get("p95_ms", "-"),
+                p99=summary.get("p99_ms", "-"),
+                err=json.dumps(summary.get("error_classes", {}), ensure_ascii=False)
+                if summary.get("error_classes") is not None else "-",
+                st=step.get("status"),
+            )
+        )
+    lines += ["", "## L7 对账", ""]
+    if reconciliation:
+        lines += [
+            f"- 对账状态：**{rec_status}**",
+            f"- 窗口：`{reconciliation.get('window', {}).get('since_utc')}` → "
+            f"`{reconciliation.get('window', {}).get('until_utc')}`",
+            "",
+            "| 断言 | 状态 | 证据 |",
+            "|---|---|---|",
+        ]
+        for assertion in reconciliation.get("assertions", []):
+            detail = str(assertion.get("detail", "")).replace("|", "\\|")
+            lines.append(f"| {assertion.get('id')} | {assertion.get('status')} | {detail} |")
+        limitations = reconciliation.get("limitations") or []
+        if limitations:
+            lines += ["", "### 对账限制", ""]
+            lines += [f"- {item}" for item in limitations]
+        query_errors = reconciliation.get("query_errors") or {}
+        if query_errors:
+            lines += ["", "### 查询错误", ""]
+            lines += [f"- `{key}`: {value}" for key, value in sorted(query_errors.items())]
+    else:
+        lines += [
+            "- 未执行 L7 对账（`reconciliation.json` 不存在）；账务、session 完整性与容量结论保持 `UNKNOWN`。",
+        ]
+    lines += [
+        "",
+        "## 结论边界",
+        "",
+        "- 流量结论来自 runner 侧汇总；账务/会话结论来自隔离库只读对账（PASS/FAIL/UNKNOWN 分开签署）。",
+        "- mock-v3 只提供聚合计数器，不能逐 request ID 对账；J4 容量/资源曲线不在本 runner 采集范围。",
+    ]
+    report_path = REPORTS_DIR / "campaign-summary.md"
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "report": str(report_path),
+        "status": overall,
+        "run_status": run_status,
+        "reconciliation_status": rec_status,
+    }, ensure_ascii=False))
+    return reconciliation_rc(overall)
+
+
+def action_ci(args: argparse.Namespace) -> int:
+    approved = os.environ.get(lib.APPROVAL_ENV) == "1"
+    rc, preflight_result = preflight(write_evidence=approved)
+    if rc != 0:
+        return rc
+    plan = plan_mode(args.mode)
+    if approved:
+        write_json(REPORTS_DIR / f"plan-{args.mode}.json", plan)
+    if not approved:
+        # Unapproved CI must not write any files (including evidence JSON).
+        print(json.dumps({
+            "status": "PENDING_ENV_APPROVAL",
+            "message": f"preflight PASS; set {lib.APPROVAL_ENV}=1 with protected env file to run",
+            "mode": args.mode,
+            "preflight_status": preflight_result.get("status"),
+            "plan_steps": len(plan.get("steps", [])),
+            "evidence_written": False,
+        }, ensure_ascii=False))
+        return EXIT_APPROVAL
+    workflow_rc = 1
+    env_started = False
+    ownership: dict[str, bool] = {}
+    try:
+        up_rc = action_env_up(args)
+        ownership = dict(getattr(args, "_env_up_ownership", {}))
+        if up_rc != 0:
+            workflow_rc = up_rc
+        else:
+            env_started = True
+            if action_seed(args) != 0:
+                workflow_rc = 1
+            else:
+                run_rc = action_run(args)
+                report_rc = action_report(args)
+                workflow_rc = run_rc if run_rc != 0 else report_rc
+    finally:
+        ownership = dict(getattr(args, "_env_up_ownership", ownership))
+        if env_started or any(ownership.values()):
+            cleanup_rc, cleanup = cleanup_environment(
+                argparse.Namespace(volumes=False),
+                stop_compose=bool(ownership.get("compose", env_started)),
+                stop_mock=bool(ownership.get("mock", env_started)),
+                remove_keys=env_started,
+                remove_config=bool(ownership.get("config", env_started)),
+                remove_source=bool(ownership.get("source", False)),
+            )
+        else:
+            cleanup_rc, cleanup = 0, {
+                "skipped": True,
+                "reason": "env-up did not acquire cleanup ownership",
+                "finished_at_utc": now_utc(),
+            }
+        write_json(REPORTS_DIR / "env-down.json", {
+            "campaign_id": lib.CAMPAIGN_ID,
+            "started_at_utc": now_utc(),
+            **cleanup,
+        })
+        if workflow_rc == 0 and cleanup_rc != 0:
+            workflow_rc = cleanup_rc
+    return workflow_rc
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Gateway parallel campaign orchestrator")
+    sub = parser.add_subparsers(dest="command", required=True)
+    pre = sub.add_parser("preflight")
+    pre.add_argument("--write-evidence", action="store_true")
+    pre.add_argument("--live", action="store_true")
+    plan_parser = sub.add_parser("plan")
+    plan_parser.add_argument("--mode", choices=sorted(lib.MODE_PHASES.keys()), default="smoke")
+    for name in ("env-up", "env-down", "seed", "run", "ci"):
+        p = sub.add_parser(name)
+        p.add_argument("--env-file", default="")
+        if name in ("run", "ci"):
+            p.add_argument("--mode", choices=sorted(lib.MODE_PHASES.keys()), default=("smoke" if name == "run" else "ci"))
+        if name == "env-down":
+            p.add_argument("--volumes", action="store_true")
+    rec = sub.add_parser("reconcile")
+    rec.add_argument("--env-file", default="")
+    rec.add_argument("--input", default="")
+    rec.add_argument("--since", default="")
+    rec.add_argument("--until", default="")
+    sub.add_parser("report")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "preflight":
+            rc, result = preflight(args.write_evidence, live=args.live)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return rc
+        if args.command == "plan":
+            print(json.dumps(plan_mode(args.mode), ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "env-up":
+            return action_env_up(args)
+        if args.command == "env-down":
+            return action_env_down(args)
+        if args.command == "seed":
+            return action_seed(args)
+        if args.command == "run":
+            return action_run(args)
+        if args.command == "reconcile":
+            return action_reconcile(args)
+        if args.command == "report":
+            return action_report(args)
+        if args.command == "ci":
+            return action_ci(args)
+    except lib.ApprovalRequired as exc:
+        print(f"CAMPAIGN_APPROVAL_REQUIRED {exc}", file=sys.stderr)
+        return EXIT_APPROVAL
+    except lib.CampaignGuardError as exc:
+        print(f"CAMPAIGN_GUARD_FAIL {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"CAMPAIGN_ERROR {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -49,13 +49,60 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - Changed gateway mock base URL to `http://gw-loadtest-egress-proxy:19080` and documented proxy-only egress.
 - Extended `runner/l0_inventory.py` to all mock ports, active 8783 production-slot detection, campaign runtime checks and batched remote probes.
 - Added `runner/l0_gate.py` and L0 cases for client and gateway bypass paths.
-- Re-ran read-only inventory at `2026-12-21T09:56:49Z` and refreshed the L0 evidence after the client PF anchor was applied. The current 211 snapshot has 443, 8783 and 8784 listening, with 8781 closed. The gate treats all four production ports as forbidden regardless of slot rotation. Campaign port closure is read from 211 itself, and incomplete remote probes now fail closed.
+- Re-ran read-only inventory at `2026-12-21T15:03:33Z` after a 15:01 UTC read found the 211 campaign chain absent. The previously authorized reversible `firewall-allowlist.sh apply` restored the chain, and the fresh L0 evidence was refreshed after the recovery. The current 211 snapshot has 443, 8783 and 8784 listening, with 8781 closed. The gate treats all four production ports as forbidden regardless of slot rotation. Campaign port closure is read from 211 itself, and incomplete remote probes now fail closed.
 - `docker compose config` exit 0. Model guard positive exit 0 and normal-model negative exit 1.
 - `l0_gate.py` exit 0 with `PASS`. The client PF anchor blocks 32 to 30:8086/8090/8899. The 211 deny chain blocks its legacy egress, and 32 to 211 model ports is blocked. L0-ISO-01 reports the active/closed mix without treating slot rotation as a blocker.
 - Saved `l0-inventory.json`, `l0-gate.json`, `l0-command-log.txt`, `l0-compose-config.txt`, model guard outputs and refreshed `l0-report.md`.
 - Removed the missing `isolated-stack.env` runtime-file dependency from compose and bound required gateway environment variables explicitly through the protected `--env-file` input. Offline compose validation remains green.
-- Read-only firewall inspection confirmed the campaign chain in 211 `INPUT`, `OUTPUT` and `DOCKER-USER`, plus the client PF anchor on 32 with three legacy-port rejects. The final gate is PASS with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 reports active/closed forbidden-port states without false blocking.
+- Read-only firewall inspection at 15:03:33Z confirmed the recovered campaign chain in 211 `INPUT`, `OUTPUT` and `DOCKER-USER`, plus the client PF anchor on 32 with three legacy-port rejects. The final gate is PASS with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 reports active/closed forbidden-port states without false blocking.
 
 ### Errors
 | Error | Resolution |
 |-------|------------|
+
+### Phase 7: Repeatable harness and CI mode (offline validated)
+
+- Added stdlib-only shared guards/plans/summary (`runner/campaign_lib.py`), load runner
+  (`runner/load_runner.py`), mock pool controller (`runner/mock_pool.py`), seed helper
+  (`runner/seed_campaign.py`), orchestrator (`runner/campaign_ctl.py`), entrypoint
+  `runner/campaign.sh` and repo wrapper `scripts/gateway-parallel-verify.sh`.
+- Added 17 offline unit tests in `runner/test_campaign.py`; all pass. `py_compile` and
+  `bash -n` pass. `campaign_ctl.py preflight --write-evidence` returns PASS; `plan --mode smoke`
+  is 3 steps / 120s; `seed_campaign.py plan` is 3 tenants / 6 orgs / 30 users / 60 keys / 72 offers.
+- No service was started, no SSH/docker action, no model request and no production write.
+  Environment-layer execution still requires owner approval (`GWLOAD_ENV_APPROVED=1`).
+
+### Phase 7 follow-up: verifier gaps closed (offline)
+
+- Gap 1 fixed: `seed_campaign.py` now creates model offers via
+  `POST /api/providers/{provider_id}/credentials/{credential_id}/models` (previous
+  `/api/providers/{id}/models/` hit the offer force-recover route and returned 400).
+  Existing keys (POST 409) are recovered via `GET /api/keys?tenant=&owner=` + `/reveal`;
+  fake-http unit test covers 72 offers and 60 recovered keys.
+- Gap 2 fixed: full L5 steps now carry explicit `inject` profiles (7 scenarios, including
+  `all_bad` = all 12 mock ports `connection_refused`); `action_run` resets all mock roles per
+  step, applies injections, and runs L6 soak with a 1800s profile rotation
+  (healthy → 500 → 429 → broken_stream → recovery, 12 cycles) without `/admin/reset` so
+  counters accumulate; rotation thread errors fail the step.
+- Gap 3 fixed: added `runner/reconcile.py` with 11 assertions (request log/session/ledger/
+  ghost bill/retry queue/wallet delta/mock aggregate) evaluating PASS/FAIL/UNKNOWN; full
+  L7 waits 60s then runs read-only queries through the 211 isolated compose PG, writing
+  `reconciliation-input.json` and `reconciliation.json`; `report` renders the assertion table
+  and limitations, and UNKNOWN is not collapsed into PASS/FAIL (exit 3).
+- Gap 4 fixed: `preflight --live` performs read-only SSH checks for 211 image/compose and
+  30/32 python3/curl; `env-up` re-checks L0 and runs the same prerequisite gate before
+  starting the mock pool.
+- Gap 5 fixed: unapproved `ci` performs preflight/plan only in memory, returns 10 and writes
+  no files (verified by a unit test snapshotting `05-reports/`); local modules disable
+  bytecode writes on that path. Approved `ci` propagates run/report exit codes including 3.
+- Expanded offline suite to 37 tests (all pass); refreshed `preflight.json` (8 local checks)
+  and `plan-smoke.json` (steps carry inject/allow_error_classes/rotation/reconcile).
+- Verifier follow-up fixed: `reconcile.py` wallet delta SQL now emits plural keys
+  (`tenants_delta`/`orgs_delta`/`users_delta`) matching `evaluate()`'s `tier + "_delta"` reads;
+  added regression test `test_wallet_delta_sql_keys_match_evaluate` (suite now 38 tests).
+- Seed hardening integrated on top: existing provider/credential metadata and credential
+  secret are validated before reuse, recovered/new API keys are normalized to
+  `rpm=600 / concurrent=100 / tpm=0`, and the keys file stores `api_key_id` with 0600 /
+  non-symlink checks; smoke `fault_500_recovery` also maps to the single_provider_500 runtime.
+- Environment layer (env-up/seed/run/reconcile against real 211/30/32) remains unexecuted:
+  requires explicit owner approval and the 0600 protected env file.
