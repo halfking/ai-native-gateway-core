@@ -1,4 +1,4 @@
-L0 firewall state evidence UTC 2026-12-21T07:41:06Z
+L0 firewall state evidence UTC 2026-12-21T07:49:15Z
 Commands are read-only. Credentials and payloads are excluded.
 
 ### host=192.168.31.32 ###
@@ -32,5 +32,5 @@ firewall-cmd=absent
 -N DOCKER-USER
 -- iptables INPUT/OUTPUT relevant ports --
 -- iptables nat relevant ports --
--A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8783 -j DNAT --to-destination 172.21.0.5:8781
--A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8784 -j DNAT --to-destination 172.21.0.12:8781
+-A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8781 -j DNAT --to-destination 172.21.0.12:8781
+-A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8784 -j DNAT --to-destination 172.21.0.5:8781

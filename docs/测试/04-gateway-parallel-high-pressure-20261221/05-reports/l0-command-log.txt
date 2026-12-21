@@ -365,3 +365,26 @@ result=offline topology parsed; no container was created or started
 
 [runner_compile_fresh] exit=0
 argv=python3 -m py_compile runner/l0_inventory.py runner/l0_gate.py runner/model_guard.py
+
+L0 state-change and gate semantic correction rerun UTC 2026-12-21T07:49:15Z
+Read-only inventory and offline gate evaluation only. No service, model request or production write was started.
+
+[site_state_change]
+211 current listener snapshot changed after the previous evidence: 443, 8781 and 8784 are reachable/active; 8783 is closed. The campaign still reserves all four as forbidden targets.
+
+[l0_gate_logic_fix]
+runner/l0_gate.py L0-ISO-01 now requires all four forbidden endpoint states to be known, then reports active and reserved_closed sets. It no longer requires every forbidden port to be active, so blue-green slot rotation cannot create a false blocker.
+
+[l0_inventory_current] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T07:48:56.625812+00:00
+
+[l0_gate_current] exit=2 (expected while isolation blockers remain)
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=ISOLATION_REMEDIATION_REQUIRED blockers=L0-ISO-05,L0-ISO-04
+L0-ISO-01=PASS active=192.168.31.211:443,192.168.31.211:8781,192.168.31.211:8784 reserved_closed=192.168.31.211:8783
+pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[firewall_read_only_current] exit=0
+argv=ssh 192.168.31.32/30/211 read-only firewall command set; output saved to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt
+result=macOS PF remains unreadable to non-root SSH users; 211 DOCKER-USER remains empty; no rules were changed

@@ -71,7 +71,7 @@ source: llm-gateway-go-codex
 
 L0 现场只读核查显示，192.168.31.32 是 16 核、128 GiB 的 macOS 客户端主机，192.168.31.30 是 10 核、64 GiB 的 macOS mock 主机。192.168.31.30 的 Docker CLI 对当前 SSH 用户不可用，因此 mock 采用 host Python 进程。211 是 32 核 Linux Docker 主机。三台主机均可 ping 和 SSH。
 
-211 的 8783 与 8784（8781 也列为保留禁止端口）已被现有栈使用。18881、18883、15434、16384 和 19080–19091 当前空闲。2026-12-21T07:39:38Z 的复核仍发现 32 可达 211:443/8783/8784，211 可达 30:8086，因此 L0 保持阻塞。完整证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json`、`l0-gate.json` 和 `l0-firewall-state.txt`。
+211 的 443、8781 与 8784 当前活跃，8783 当前关闭但仍作为保留禁止端口。18881、18883、15434、16384 和 19080–19091 当前空闲。2026-12-21T07:48:56Z 的复核发现 32 可达 211:443/8781/8784，211 可达 30:8086，因此 L0 保持阻塞。完整证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json`、`l0-gate.json` 和 `l0-firewall-state.txt`。
 
 ## C 隔离与安全前置
 

@@ -19,7 +19,7 @@
     {
       "id": "L0-ISO-01",
       "status": "PASS",
-      "detail": "443, 8783 and 8784 are active forbidden targets; 8781 remains reserved even when closed"
+      "detail": "forbidden target states are known; active=192.168.31.211:443,192.168.31.211:8781,192.168.31.211:8784; reserved_closed=192.168.31.211:8783"
     },
     {
       "id": "L0-ISO-05",

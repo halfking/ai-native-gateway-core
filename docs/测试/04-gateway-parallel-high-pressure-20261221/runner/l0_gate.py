@@ -56,13 +56,13 @@ def main() -> int:
 
     forbidden = [f"192.168.31.211:{port}" for port in (443, 8781, 8783, 8784)]
     forbidden_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in forbidden]
-    active_forbidden = [f"192.168.31.211:{port}" for port in (443, 8783, 8784)]
-    active_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in active_forbidden]
+    active_forbidden = [endpoint for endpoint, state in zip(forbidden, forbidden_states) if state is True]
+    closed_forbidden = [endpoint for endpoint, state in zip(forbidden, forbidden_states) if state is False]
     add_check(
         checks,
         "L0-ISO-01",
-        all(state is not None for state in forbidden_states) and all(state is True for state in active_states),
-        "443, 8783 and 8784 are active forbidden targets; 8781 remains reserved even when closed",
+        all(state is not None for state in forbidden_states),
+        f"forbidden target states are known; active={','.join(active_forbidden) or 'none'}; reserved_closed={','.join(closed_forbidden) or 'none'}",
     )
 
     client_to_gateway = inventory.get("remote_tcp", {}).get("client_to_gateway", {})

@@ -48,10 +48,10 @@
 - The first compose parse failed because PG and Redis referenced undefined `gw-loadtest-net-20261221`. Both now use `gw-loadtest-core-20261221`.
 - The first compose parse also resolved `build.context: ../../..` to the `docs` directory. It now uses `../../../..` and resolves to the repository root.
 - The gateway mock URL was changed from a direct provider IP to `http://gw-loadtest-egress-proxy:19080`. Only the proxy is allowed to forward to 19080–19091.
-- The active 211 production gateway is currently on 8783 with secondary 8784. Port 8781 is closed at this snapshot but remains a reserved forbidden target. The plan and inventory now reserve 443, 8781, 8783 and 8784.
-- Final read-only inventory at `2026-12-21T07:39:38Z` found all 16 campaign listeners closed, no `gw-loadtest-*` runtime on 211, all three hosts reachable by ping and SSH, and no load process.
+- The latest 211 snapshot has active listeners on 443, 8781 and 8784, while 8783 is closed and remains a reserved forbidden target. The plan and inventory reserve 443, 8781, 8783 and 8784 regardless of slot rotation.
+- Final read-only inventory at `2026-12-21T07:48:56Z` found all 16 campaign listeners closed, no `gw-loadtest-*` runtime on 211, all three hosts reachable by ping and SSH, and no load process.
 - The model manifest contains six unique IDs with the exact marker `__gwload_20261221__`. The positive guard passed and `gpt-4o` was rejected before send.
-- L0 remains blocked because 192.168.31.32 can reach 211:443/8783/8784 and 211 can reach 192.168.31.30:8086. The final firewall capture at `2026-12-21T07:41:06Z` confirms no rules were changed. No services or model requests were started.
+- L0 remains blocked because 192.168.31.32 can reach 211:443/8781/8784 and 211 can reach 192.168.31.30:8086. The final firewall capture at `2026-12-21T07:49:15Z` confirms no rules were changed. L0-ISO-01 now reports the active/closed mix without treating slot rotation as a blocker. No services or model requests were started.
 
 ## Follow-up source audit
 
