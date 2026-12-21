@@ -108,26 +108,50 @@ func TestClassifyProbeOutcomeKindQuotaVerdict(t *testing.T) {
 			want:       errorsx.KindRateLimit,
 		},
 		{
-			// ★ 边界一：纯鉴权 403（没有配额体）**不是**配额族 ⇒ 探针保持今天
-			// 的行为（不写凭据配额面）。鉴权族要单独设计，不在本轮扩大。
-			name:       "403 无配额体 ⇒ 不是配额族",
+			// ★ 边界一（★ 2026-12-21 L458 轮订正 ★）：纯鉴权 403（没有配额体）
+			//   **不是配额族** —— 这条契约**不变**，本轮只把它从「不是配额族」
+			//   明确成「**是鉴权族**」。
+			//
+			//   ★ 订正的由来 ★：本条此前钉的是 `want: ""`（空族）⇒ 断言的是
+			//   「归不出任何族」⇒ 而这**正是** 2026-11-20 那笔「L1 收口：鉴权族
+			//   （403 无配额体）凭据面落账」（001d95f274）**从未生效**的根因：
+			//   归族口给不出鉴权族 ⇒ 那一笔加的 `isAuthProbeKind` 门一次都没开过。
+			//   ⇒ 本轮修归族口 ⇒ 本条改为断言**鉴权族**（不是配额族，仍成立）。
+			name:       "403 无配额体 ⇒ 不是配额族（是鉴权族）",
 			errCode:    "http_403",
 			httpStatus: 403,
 			body:       `{"error":{"message":"forbidden"}}`,
-			want:       "",
+			want:       errorsx.KindAuth,
 		},
 		{
-			name:       "403 空响应体 ⇒ 不是配额族",
+			// ★ 正文为空时 errorsx 按状态码回落（401/403 ⇒ KindAuth）⇒
+			//   归鉴权族（与 errorsx 同款，不另造口径）。
+			name:       "403 空响应体 ⇒ 鉴权族",
 			errCode:    "http_403",
 			httpStatus: 403,
 			body:       "",
-			want:       "",
+			want:       errorsx.KindAuth,
 		},
 		{
-			name:       "401 ⇒ 不是配额族",
+			// ★ 401 是**凭据级铁证**（key 被拒）⇒ 鉴权族 ⇒ 凭据面落账
+			//   （availability_state='auth_failed' + 15 分钟窗口）。
+			//   ★ 211 真库只读实证（2026-12-21 20:4x）：凭据 39/71/48/28/54/57/58
+			//   的 401 探针 24h 共 1370 次、**成功 0 次**，而凭据面仍写
+			//   ready/ok/healthy ⇒ 这就是本条订正的生产动因。
+			name:       "401 ⇒ 鉴权族（不是配额族）",
 			errCode:    "http_401",
 			httpStatus: 401,
 			body:       `{"error":{"message":"invalid key"}}`,
+			want:       errorsx.KindAuth,
+		},
+		{
+			// ★ 2026-12-21 L458 轮补：403 + 模型级正文（211 实测 320 条/24h 的
+			//   「无权访问 免费分组」）⇒ errorsx 归 model_unavailable ⇒
+			//   **既不是配额族、也不是鉴权族** ⇒ 不得升凭据面。
+			name:       "403 + 分组权限正文 ⇒ 模型级（不升凭据面）",
+			errCode:    "http_403",
+			httpStatus: 403,
+			body:       `{"error":{"code":"","message":"无权访问 免费分组 分组 ()","type":"new_api_error"}}`,
 			want:       "",
 		},
 		{

@@ -275,14 +275,78 @@ func classifyProbeOutcomeKind(errCode string, httpStatus int, responseBody strin
 	if isQuotaProbeKind(kind) {
 		return kind
 	}
-	// ★ 只有「上游用这些状态码承载配额裁决」才值得花一次正则（复用
-	// quotaProbeHTTPStatuses 这张既有表：402 / 403 / 429）。
-	if !quotaProbeHTTPStatuses[httpStatus] {
+	if isAuthProbeKind(kind) {
 		return kind
 	}
-	bodyKind := errorsx.ClassifyErrorWithBody(httpStatus, []byte(responseBody))
-	if isQuotaProbeKind(bodyKind) {
-		return bodyKind
+	// ★ 只有「上游用这些状态码承载配额裁决」才值得花一次正则（复用
+	// quotaProbeHTTPStatuses 这张既有表：402 / 403 / 429）。
+	if quotaProbeHTTPStatuses[httpStatus] {
+		bodyKind := errorsx.ClassifyErrorWithBody(httpStatus, []byte(responseBody))
+		if isQuotaProbeKind(bodyKind) {
+			return bodyKind
+		}
+		// ★ 2026-12-21（L458／第 327 轮 · 鉴权族升凭据面）：**配额状态码表里的
+		//   403 也可能是纯鉴权形态**（正文无配额词）⇒ errorsx 归 KindAuth ⇒
+		//   这里必须把鉴权族**如实**返回，不能吞掉。
+		if isAuthProbeKind(bodyKind) {
+			return bodyKind
+		}
+		return kind
+	}
+	// ★ 2026-12-21（L458／第 327 轮 · 鉴权族升凭据面）：**401 的鉴权族分支** ★
+	//
+	// ★ 缺陷（211 真库只读实证，2026-12-21 20:4x）★：
+	//   凭据 39 近 24h 探针 **205 次全部 http_401、成功 0 次**（自 2026-12-07
+	//   起 3369 轮一次没成功过）；凭据 71 / 48 / 28 / 54 / 57 / 58 同形
+	//   （401 探针 24h 共 1370 次，**全部** http_401 且 **无一条**是配额体）。
+	//   而这七个凭据的**凭据面**多数仍写 `availability_state='ready'`、
+	//   `quota_state='ok'`、`health_status='healthy'`。
+	//
+	// ★ 机制 ★：`classifyProbeErrCode("http_401")` 此前**无匹配** ⇒ 返回 ""；
+	//   而 `quotaProbeHTTPStatuses` 是「**配额**状态码表」={402,403,429}
+	//   ⇒ 401 **不在**表里 ⇒ `classifyProbeOutcomeKind` 在这道门提前返回 ""
+	//   ⇒ `isAuthProbeKind("")` == false ⇒ **凭据面永不落账**。
+	//
+	// ★ ★ 这让 2026-11-20 的「L1 收口：鉴权族（403 无配额体）凭据面落账」
+	//   （001d95f274）**成为死代码**：那一笔加了 `isAuthProbeKind(kind)` 门与
+	//   `updateCredentialAuthSurface` 调用，但**归族函数永远给不出鉴权族** ⇒
+	//   那个门**一次都没开过** ⇒ 鉴权族凭据面落账**从未真正生效**（一个月）。
+	//   ⇒ 本轮修的是**归族口**，不是落账口 ⇒ 落账那一整套（authCredentialSQL
+	//   的 15 分钟窗口 / suspended 守卫 / balance_floor 豁免）**原样复用**。
+	//
+	// ★ 为什么 403 此前没漏 ★：403 **在**配额状态码表里 ⇒ 它会进
+	//   `ClassifyErrorWithBody` 那条正则支路 ⇒ 但那条支路**只把配额族
+	//   return 出去**（`isQuotaProbeKind(bodyKind)`），**鉴权族被吞掉**
+	//   ⇒ 于是 403 的鉴权族**同样**归不出来 ⇒ L1 想修的那个形态
+	//   （403 无配额体）**也没修成** ⇒ 两条一起被同一个洞吃掉。
+	//
+	// ★ 口径依据 ★：401/403 的**纯鉴权形态**（key 被拒）是**凭据级铁证**，
+	//   与 errorsx 的 `ClassifyResponseStatus`（401||403 ⇒ KindAuth）同款，
+	//   不新造口径 ⇒ 这里**直接问 errorsx**（与同文件的
+	//   `probeGatewayRoundRedundant` 那段判据**同款**——那份本来就直接问
+	//   errorsx）⇒ **同一份 401 证据，两个判据不再给出相反答案**。
+	//
+	// ★ 顺序纪律 ★：**配额体优先于状态码**（既有契约，node_probe_quota_
+	// verdict_test.go 钉住）——403 带 INSUFFICIENT_BALANCE 正文是**配额**族，
+	//   不是鉴权族 ⇒ 上面那条配额支路先跑、只在它没归出配额族时才轮到这里。
+	//
+	// ★ 明确**不**纳入的形态 ★（211 实测各有量，防误伤）：
+	//   · 403 + 「无权访问 免费分组」正文（320 条/24h）⇒ errorsx 归
+	//     `model_unavailable`（**模型级**）⇒ 既不是配额族也不是鉴权族 ⇒
+	//     **不**升凭据面（升了会把一个分组权限问题打成整凭据鉴权失败）。
+	//   · 404 ⇒ 模型级/协议族 ⇒ 不动。
+	if httpStatus == 401 || httpStatus == 403 {
+		bodyKind := errorsx.ClassifyErrorWithBody(httpStatus, []byte(responseBody))
+		if isAuthProbeKind(bodyKind) {
+			return bodyKind
+		}
+		// ★ 正文归到了**别的**族（模型级／配额级）⇒ **不**硬归鉴权族
+		//   （保持「诚实」：没有凭据级铁证就不给凭据定罪）——
+		//   例：403 + 「无权访问 免费分组」⇒ errorsx 归 model_unavailable
+		//   ⇒ 留在模型级，不升凭据面。
+		//   ★ 注：正文**为空**时 errorsx 按状态码回落（401/403 ⇒ KindAuth）
+		//   ⇒ 空正文**仍**归鉴权族（与 errorsx 同款，不另造口径）。
+		return kind
 	}
 	return kind
 }
@@ -495,6 +559,34 @@ func classifyProbeErrCode(code string) errorsx.ErrorKind {
 		return errorsx.KindUpstreamDown
 	case "empty_response":
 		return errorsx.KindEmptyResponse
+	}
+	// ★ 2026-12-21（L458／第 327 轮 · 鉴权族升凭据面）：**401/403 进鉴权族** ★
+	//
+	// ★ 为什么必须在这里也认一遍（而不是只靠 classifyProbeOutcomeKind 的状态码
+	//   支路）★：探针的两条写入路径传进来的 round 形态**不一样**——
+	//   有一条只带 errCode（`http_401`）不带 httpStatus
+	//   （probeResultToRound 在 pr.HTTPStatus 为 0 时就是这种形态）。
+	//   ⇒ 若只按 status 归族，那条路径**仍然**归不出鉴权族 ⇒ 凭据面照样不落账。
+	//
+	// ★ 与 errorsx 同款 ★：`ClassifyResponseStatus` 把 401/403 判成 KindAuth
+	//   （凭据级族）⇒ 这里不新造口径。
+	//
+	// ★ 与「配额状态码表」的关系 ★：403 也在 `quotaProbeHTTPStatuses` 里，
+	//   但那张表管的是「**正文**要不要花一次正则」⇒ **errCode 归族**与
+	//   **正文归族**是两层 ⇒ 这里把 403 归成鉴权族**不**与配额冲突：
+	//   `classifyProbeOutcomeKind` 会先问 `isQuotaProbeKind(kind)`，而
+	//   KindAuth 不在配额族里 ⇒ 403 的**配额体**仍在正文支路里被正确归出
+	//   （node_probe_quota_verdict_test.go 的「403 INSUFFICIENT_BALANCE ⇒
+	//   配额族」那条契约**不受影响** —— 它的 errCode 是 "http_403"，
+	//   而本条改动让 errCode 归出 KindAuth……见 classifyProbeOutcomeKind
+	//   的顺序纪律：配额体优先于状态码）。
+	//
+	// ★ 一处**必要的例外** ★：errCode 已是 "http_403" 时**不能**直接归鉴权族
+	//   —— 那会盖掉「403 + 配额体 ⇒ 配额族」这条既有契约。
+	//   ⇒ 故本条**只收 401**；403 的鉴权族由 classifyProbeOutcomeKind 的
+	//   正文支路给出（那里配额体优先 ⇒ 403 的两条形态都判得对）。
+	if c == "http_401" || c == "401" {
+		return errorsx.KindAuth
 	}
 	if strings.HasPrefix(c, "http_5") {
 		return errorsx.KindUpstreamDown
