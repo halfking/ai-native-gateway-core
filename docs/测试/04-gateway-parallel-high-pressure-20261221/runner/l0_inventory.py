@@ -15,6 +15,7 @@ CAMPAIGN = "gateway-parallel-high-pressure-20261221"
 PREFIX = "__gwload_20261221__"
 HOSTS = {"client": "192.168.31.32", "mock": "192.168.31.30", "gateway": "192.168.31.211"}
 MOCK_PORTS = list(range(19080, 19092))
+LEGACY_MOCK_PORTS = [8086, 8090, 8899]
 CAMPAIGN_PORTS = [("192.168.31.211", port) for port in (18881, 18883, 15434, 16384)]
 FORBIDDEN_GATEWAY_PORTS = [("192.168.31.211", port) for port in (443, 8781, 8783, 8784)]
 
@@ -79,6 +80,42 @@ def remote_tcp(source: str, targets: list[tuple[str, int]]) -> dict[str, object]
     return checks
 
 
+def remote_listener_state(host: str, ports: list[int]) -> dict[str, object]:
+    """Read listener state on the destination host, independent of reachability."""
+    checks: dict[str, object] = {}
+    port_list = " ".join(str(port) for port in ports)
+    command = (
+        "if ! command -v ss >/dev/null 2>&1; then printf 'listener_tool=missing\\n'; exit 127; fi; "
+        f"for port in {port_list}; do "
+        "if ss -H -lnt 2>/dev/null | awk -v port=\"$port\" '$4 ~ (\":\" port \"$\") {found=1} END {exit found ? 0 : 1}'; then "
+        "printf 'port=%s listening=1\\n' \"$port\"; "
+        "else printf 'port=%s listening=0\\n' \"$port\"; fi; done"
+    )
+    rc, output = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, command], timeout=15)
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or not parts[0].startswith("port=") or not parts[1].startswith("listening="):
+            continue
+        port = parts[0].split("=", 1)[1]
+        checks[f"{host}:{port}"] = {
+            "ok": parts[1].split("=", 1)[1] == "1",
+            "returncode": 0 if parts[1].endswith("=1") else 1,
+        }
+    if not checks:
+        return {"ok": False, "returncode": rc, "reason": "listener_state_unavailable"}
+    return checks
+
+
+def remote_firewall_state(host: str) -> dict[str, object]:
+    """Read only the campaign-owned firewall chain and its jump points."""
+    command = (
+        "for chain in INPUT OUTPUT DOCKER-USER GWLOAD_L0_20261221; do "
+        "printf '%s\\n' \"### $chain\"; iptables -S \"$chain\" 2>&1 || true; done"
+    )
+    rc, output = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, command], timeout=15)
+    return {"ok": rc == 0, "returncode": rc, "rules": output}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True)
@@ -99,27 +136,37 @@ def main() -> int:
         "hosts": {},
         "local_tcp": {},
         "remote_tcp": {},
+        "gateway_listener_state": {},
+        "gateway_firewall_state": {},
         "notes": [
             "211 existing 443, 8781, 8783 and 8784 are forbidden traffic targets",
             "192.168.31.30 mock uses host Python because Docker is unavailable to SSH user",
-            "all campaign ports and all mock ports are checked without starting listeners",
+            "all campaign ports, mock ports and known legacy mock ports are checked without starting listeners",
             "model requests were not sent during L0",
+            "gateway listener state is read on 211 itself so firewall blocks are not mistaken for closed listeners",
+            "client-to-mock legacy ports are checked because the client must not bypass 211",
         ],
     }
     for role, host in HOSTS.items():
         result["hosts"][role] = {"ip": host, "ping": ping(host), "ssh": ssh_inventory(host)}
 
+    result["gateway_listener_state"] = remote_listener_state("192.168.31.211", [443, 8781, 8783, 8784])
+    result["gateway_firewall_state"] = remote_firewall_state("192.168.31.211")
+
     for host, port in FORBIDDEN_GATEWAY_PORTS + CAMPAIGN_PORTS + [("192.168.31.30", port) for port in MOCK_PORTS]:
         result["local_tcp"][f"{host}:{port}"] = tcp(host, port)
 
     result["remote_tcp"]["client_to_gateway"] = remote_tcp("192.168.31.32", CAMPAIGN_PORTS[:2] + FORBIDDEN_GATEWAY_PORTS)
-    result["remote_tcp"]["client_to_mock"] = remote_tcp("192.168.31.32", [("192.168.31.30", port) for port in MOCK_PORTS] + [("192.168.31.30", 8086)])
-    result["remote_tcp"]["gateway_to_mock"] = remote_tcp("192.168.31.211", [("192.168.31.30", port) for port in MOCK_PORTS] + [("192.168.31.30", 8086)])
+    mock_targets = [("192.168.31.30", port) for port in MOCK_PORTS]
+    legacy_mock_targets = [("192.168.31.30", port) for port in LEGACY_MOCK_PORTS]
+    result["remote_tcp"]["client_to_mock"] = remote_tcp("192.168.31.32", mock_targets + legacy_mock_targets)
+    result["remote_tcp"]["gateway_to_mock"] = remote_tcp("192.168.31.211", mock_targets + legacy_mock_targets)
 
     result["expected_state"] = {
         "forbidden_gateway_ports": [f"{host}:{port}" for host, port in FORBIDDEN_GATEWAY_PORTS],
         "campaign_ports_must_be_closed": [f"{host}:{port}" for host, port in CAMPAIGN_PORTS],
         "mock_ports_must_be_closed": [f"192.168.31.30:{port}" for port in MOCK_PORTS],
+        "legacy_mock_ports_must_be_blocked": [f"192.168.31.30:{port}" for port in LEGACY_MOCK_PORTS],
         "model_prefix": PREFIX,
         "pressure_started": False,
     }

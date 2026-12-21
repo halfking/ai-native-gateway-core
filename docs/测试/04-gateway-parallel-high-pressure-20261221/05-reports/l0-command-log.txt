@@ -488,3 +488,114 @@ side_effects=pressure:0 real_provider:0 production_write:0
 [html_render_current] exit=0
 argv=node /Users/xutaohuang/.agents/skills/writing/answer-me-with-html/scripts/am.mjs render gateway-parallel-high-pressure-approval-plan.md -o gateway-parallel-high-pressure-approval.html --no-open --style 80
 result=STE 0 warnings
+
+L0 isolation PASS evidence refresh UTC 2026-12-21T08:33:58Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[firewall_allowlist_status] exit=0
+-P INPUT ACCEPT
+-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+-A INPUT -i wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A INPUT -i wt0 -j NETBIRD-ACL-INPUT
+-A INPUT -i wt0 -j DROP
+-P OUTPUT ACCEPT
+-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+-N DOCKER-USER
+-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+-N GWLOAD_L0_20261221
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -j RETURN
+
+[l0_inventory_pass]
+L0 inventory written to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T08:33:58.768868+00:00
+listener_states={"192.168.31.211:443": {"ok": true, "returncode": 0}, "192.168.31.211:8781": {"ok": false, "returncode": 1}, "192.168.31.211:8783": {"ok": true, "returncode": 0}, "192.168.31.211:8784": {"ok": true, "returncode": 0}}
+firewall_state_ok=true
+pressure_started=false real_provider_calls=false production_write=false
+
+[l0_gate_pass]
+{"status": "PASS", "campaign_id": "gateway-parallel-high-pressure-20261221", "model_prefix": "__gwload_20261221__", "pressure_requests": 0, "real_provider_calls": 0, "production_writes": 0, "checks": [{"id": "L0-NET-01-02", "status": "PASS", "detail": "client/mock/gateway ping and SSH fingerprints are present"}, {"id": "L0-ISO-02-03", "status": "PASS", "detail": "16/16 campaign listeners are closed"}, {"id": "L0-ISO-01", "status": "PASS", "detail": "gateway-host listener states are known; active=192.168.31.211:443,192.168.31.211:8783,192.168.31.211:8784; closed=192.168.31.211:8781"}, {"id": "L0-ISO-05", "status": "PASS", "detail": "192.168.31.32 must not reach any existing 211 model endpoint"}, {"id": "L0-ISO-06", "status": "PASS", "detail": "192.168.31.32 must not bypass the 211 gateway to reach mock ports"}, {"id": "L0-ISO-07", "status": "PASS", "detail": "211 host must reach mock ports only through the egress proxy network"}, {"id": "L0-ISO-04", "status": "PASS", "detail": "211 must not reach the existing mock/provider port 8086"}, {"id": "L0-ISO-08", "status": "PASS", "detail": "campaign firewall chain is active, DNAT-safe, blocks legacy 211/30 paths and reserves 18881 for the designated client"}, {"id": "L0-RUNTIME-01", "status": "PASS", "detail": "campaign containers and networks are absent"}, {"id": "L0-DATA-01", "status": "PASS", "detail": "6 unique models use the exact campaign prefix"}, {"id": "L0-SAFETY-01", "status": "PASS", "detail": "inventory records zero pressure, real-provider calls and production writes"}], "blocker_count": 0, "blocked_checks": []}
+
+[model_guard_positive]
+{"status": "PASS", "prefix": "__gwload_20261221__", "model_count": 6}
+
+[model_guard_negative_normal_model]
+exit=1
+
+[runner_compile]
+exit=0
+
+[compose_config_offline]
+  gw-loadtest-egress-proxy:
+    container_name: gw-loadtest-egress-proxy-20261221
+      gw-loadtest-core-20261221: {}
+      gw-loadtest-egress-20261221: {}
+      context: /Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-codex
+      gw-loadtest-egress-proxy:
+      GW_LOAD_MOCK_BASE: http://gw-loadtest-egress-proxy:19080
+      gw-loadtest-core-20261221: null
+      gw-loadtest-core-20261221: null
+      gw-loadtest-core-20261221: null
+  gw-loadtest-core-20261221:
+    name: gw-loadtest-core-20261221
+  gw-loadtest-egress-20261221:
+    name: gw-loadtest-egress-20261221
+exit=0; no container was created or started
+
+[json_invariants]
+PASS gate=PASS models=6 side_effects=0 firewall_chain=active
+
+[diff_check]
+exit=0
+
+L0 legacy direct-path correction UTC 2026-12-21T08:44:23Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[firewall_reconcile_211] exit=0
+command=firewall-allowlist.sh reconcile (stdin over SSH)
+  -N GWLOAD_L0_20261221
+  -A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+  -A GWLOAD_L0_20261221 -j RETURN
+
+[client_to_legacy_mock] source=192.168.31.32
+192.168.31.30:8086 ok=1 rc=0
+192.168.31.30:8090 ok=1 rc=0
+192.168.31.30:8899 ok=1 rc=0
+
+[gateway_to_legacy_mock] source=192.168.31.211
+192.168.31.30:8086 ok=0 rc=1
+192.168.31.30:8090 ok=0 rc=1
+192.168.31.30:8899 ok=0 rc=1
+
+[client_pf_access]
+uid=501(xutaohuang) gid=20(staff) groups=20(staff),12(everyone),61(localaccounts),79(_appserverusr),80(admin),81(_appserveradm),703(com.apple.sharepoint.group.3),702(com.apple.sharepoint.group.2),33(_appstore),98(_lpadmin),100(_lpoperator),204(_developer),250(_analyticsusers),395(com.apple.access_ftp),398(com.apple.access_screensharing),399(com.apple.access_ssh),400(com.apple.access_remote_ae),701(com.apple.sharepoint.group.1)
+pfctl: /dev/pf: Permission denied
+
+[l0_inventory] exit=0; evidence refreshed
+L0 inventory written to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+
+[l0_gate] exit=2; status=ISOLATION_REMEDIATION_REQUIRED; blocker=L0-ISO-06-LEGACY
+{"status": "ISOLATION_REMEDIATION_REQUIRED", "campaign_id": "gateway-parallel-high-pressure-20261221", "model_prefix": "__gwload_20261221__", "pressure_requests": 0, "real_provider_calls": 0, "production_writes": 0, "checks": [{"id": "L0-NET-01-02", "status": "PASS", "detail": "client/mock/gateway ping and SSH fingerprints are present"}, {"id": "L0-ISO-02-03", "status": "PASS", "detail": "16/16 campaign listeners are closed"}, {"id": "L0-ISO-01", "status": "PASS", "detail": "gateway-host listener states are known; active=192.168.31.211:443,192.168.31.211:8783,192.168.31.211:8784; closed=192.168.31.211:8781"}, {"id": "L0-ISO-05", "status": "PASS", "detail": "192.168.31.32 must not reach any existing 211 model endpoint"}, {"id": "L0-ISO-06", "status": "PASS", "detail": "192.168.31.32 must not bypass the 211 gateway to reach campaign mock ports"}, {"id": "L0-ISO-06-LEGACY", "status": "BLOCKED", "detail": "192.168.31.32 must not reach known legacy mock/provider ports directly"}, {"id": "L0-ISO-07", "status": "PASS", "detail": "211 host must reach mock ports only through the egress proxy network"}, {"id": "L0-ISO-04", "status": "PASS", "detail": "211 must not reach known legacy mock/provider ports directly"}, {"id": "L0-ISO-08", "status": "PASS", "detail": "campaign firewall chain is active, DNAT-safe, blocks legacy 211/30 paths and reserves 18881 for the designated client"}, {"id": "L0-RUNTIME-01", "status": "PASS", "detail": "campaign containers and networks are absent"}, {"id": "L0-DATA-01", "status": "PASS", "detail": "6 unique models use the exact campaign prefix"}, {"id": "L0-SAFETY-01", "status": "PASS", "detail": "inventory records zero pressure, real-provider calls and production writes"}], "blocker_count": 1, "blocked_checks": ["L0-ISO-06-LEGACY"]}
+
+[evidence_policy] pressure_requests=0 real_provider_calls=0 production_writes=0
+
+L0 gate correction verification UTC 2026-12-21T08:46:45Z
+[runner_compile] py_compile exit=0; firewall-allowlist.sh bash -n exit=0
+[model_guard_positive] exit=0; six-model manifest prefix accepted
+[model_guard_negative] exit=1; gpt-4o rejected before send
+[compose_config_offline] exit=0; no container created or started
+[synthetic_gate_pass] exit=0 after only hypothetical client legacy probes were set false
+[current_gate] exit=2; blocker=L0-ISO-06-LEGACY
+[evidence_policy] pressure_requests=0 real_provider_calls=0 production_writes=0

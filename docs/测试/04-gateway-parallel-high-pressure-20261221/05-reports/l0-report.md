@@ -2,13 +2,14 @@
 
 ## 结论
 
-L0 只读检查和测试准备已经执行完毕，当前状态是 **`ISOLATION_REMEDIATION_REQUIRED`**。三主机角色、全部 campaign 端口、模型命名守卫和独立 compose 结构均已取证。两条网络隔离补救仍未闭合，因此没有启动 mock、gateway、PostgreSQL、Redis、客户端 runner 或压力流量。
+L0 只读检查、三主机拓扑修正和测试准备已经完成，当前 machine gate 为 **`ISOLATION_REMEDIATION_REQUIRED`**。
+本轮没有启动 mock、gateway、PostgreSQL、Redis、客户端 runner 或压力流量，也没有调用真实供应商。
+L0 未通过，不能进入独立栈启动、L1 或任何高压阶段。
 
 ## 执行信息
 
 - campaign `gateway-parallel-high-pressure-20261221`
-- 检查时间 `2026-12-21T08:10:19Z`
-- 代码基线 `ce9d891ae2ae540cf9914e71267768910872ce62`
+- 检查时间以 `05-reports/l0-inventory.json` 的 `checked_at_utc` 为准
 - 请求客户端 `192.168.31.32`
 - mock 供应商端 `192.168.31.30`
 - 独立 Docker 网关与测试数据服务 `192.168.31.211`
@@ -17,42 +18,51 @@ L0 只读检查和测试准备已经执行完毕，当前状态是 **`ISOLATION_
 - 真实供应商调用 `0`
 - 生产写入 `0`
 
-## 已通过
+## L0 machine gate
 
-| 检查 | 结果 | 证据 |
+`l0_gate.py` 返回退出码 `2`，状态为 `ISOLATION_REMEDIATION_REQUIRED`，阻塞项为 `L0-ISO-06-LEGACY`。
+
+| 检查 | 结果 | 现场证据 |
 |---|---|---|
 | 三台主机 ping 和 SSH | PASS | `l0-inventory.json` 中三角色均成功 |
-| campaign 端口预留 | PASS | `16/16` 个 211/30 campaign listener 均关闭 |
-| 211 现有栈识别 | PASS | 443、8783、8784 正在监听，8781 作为关闭的保留禁止端口记录 |
-| campaign 容器和 Docker network | PASS | 211 上 `gw-loadtest-*` 容器和 network 均为空 |
+| 211 现有栈监听识别 | PASS | 211 本机 `ss` 记录 443、8783、8784 监听，8781 未监听 |
+| 32 到现有 211 模型端口 | PASS | `443/8781/8783/8784` 全部被 211 campaign 拒绝规则阻断 |
+| 211 到现有 30 legacy 服务 | PASS | `8086/8090/8899` 主机出站探针均被拒绝，DOCKER-USER 同时有同一拒绝链 |
+| campaign firewall allowlist | PASS | 211 自有链在 INPUT/OUTPUT/DOCKER-USER 生效，匹配 DNAT 前端口，未来 18881 仅允许 32 |
+| campaign 端口预留 | PASS | 211:18881/18883/15434/16384 和 30:19080–19091 共 16 个端口均关闭 |
+| 客户端不绕过 mock | PASS | 32→30:19080–19091 全部关闭 |
+| 客户端不直连现有 mock/provider | BLOCKED | 32→30:8086/8090/8899 仍可达，32 侧 macOS PF 未获特权会话 |
+| gateway 不直连 mock | PASS | 211→30:19080–19091 全部关闭 |
+| campaign 容器和网络 | PASS | 211 上 `gw-loadtest-*` 容器和 network 均为空 |
 | 模型命名正控 | PASS | 6 个模型均以 `__gwload_20261221__` 开头且无重复 |
 | 正常模型负控 | PASS | `gpt-4o` 被 `model_guard.py` 在发送前拒绝，退出码 1 |
-| compose 结构解析 | PASS | `docker compose config` 退出码 0，gateway context 为仓库根目录，PG/Redis/gateway 仅在 core network，mock base 只指向 egress proxy；不依赖仓库内缺失的 secrets env 文件 |
-| 客户端不绕过 mock | PASS | 32→30:19080–19091 全部关闭 |
-| gateway 不直连 mock | PASS | 211→30:19080–19091 全部关闭 |
-| 副作用约束 | PASS | inventory 记录压力、真实供应商调用、生产写入均为 0 |
+| compose 结构解析 | PASS | `docker compose config` 退出码 0，gateway 仅在 core network，mock base 仅指向 egress proxy |
+| 副作用约束 | PASS | inventory 记录压力、真实供应商调用和生产写入均为 0 |
 
-## 阻塞项
+## 隔离规则变更
 
-| 检查 | 结果 | 现场读数 | 处理要求 |
-|---|---|---|---|
-| L0-ISO-05 客户端出口 | BLOCKED | 192.168.31.32 仍可达 `192.168.31.211:443, 192.168.31.211:8783, 192.168.31.211:8784` | 先应用只允许 `192.168.31.32 -> 211:18881` 的 host firewall allowlist，再复核所有现有端口均不可达 |
-| L0-ISO-04 gateway egress | BLOCKED | 211 仍可达 `192.168.31.30:8086` | 阻断 211 到 192.168.31.30:8086/8090/8899 等现有服务，只允许 egress proxy 的 19080–19091 |
+211 上执行了 `03-env-deploy/firewall-allowlist.sh apply`。脚本只创建
+`GWLOAD_L0_20261221` 自有链，并在 `INPUT`、`OUTPUT` 和 `DOCKER-USER` 各增加一个带
+`GWLOAD-L0-20261221` 标签的跳转。
 
-`192.168.31.30` 的 Docker CLI 对 SSH 用户不可用，mock 仍按方案采用 host Python 进程。此事实不构成启动授权。211 的现有栈端口 443、8783、8784 只能用于独立的只读健康检查或后续脱敏样本流程，不得作为模型请求目标；8781 虽关闭仍保留为禁止目标。
+- 阻断 `192.168.31.32 -> 192.168.31.211:443,8781,8783,8784`。
+- 阻断 `192.168.31.211 -> 192.168.31.30:8086,8090,8899`，覆盖主机出站和 Docker 转发路径。
+- 不停止或重配 211 现有 nginx、gateway、数据库、Redis 或生产 listener。
+- 规则可用 `firewall-allowlist.sh rollback` 一行回滚。应用前后 `iptables-save`、规则内容和脚本校验值见 `05-reports/l0-firewall-allowlist.txt`。
 
-防火墙状态也已只读取证，见 `05-reports/l0-firewall-state.txt`。211 以 root 登录，`DOCKER-USER` 链当前为空，且没有针对这些目标端口的 host INPUT/OUTPUT 拒绝规则。32 和 30 的 SSH 用户均为非 root，macOS `pfctl -sr` 返回 `/dev/pf: Permission denied`，因此本轮没有擅自写入生产主机网络策略。
+32 和 30 的 macOS PF 没有改动，原因是 SSH 用户没有特权会话。211 的其他 firewall、路由和 Docker 链也没有改动。
 
 ## 已修正的方案问题
 
-1. 统一三主机拓扑。32 只做请求客户端，30 只做 mock，211 只承载独立 Docker gateway、独立 PG 和独立 Redis。
+1. 固定三主机拓扑。32 只做请求客户端，30 只做 mock，211 只承载独立 Docker gateway、独立 PG 和独立 Redis。
 2. 将 PG 和 Redis 从未定义的 `gw-loadtest-net-20261221` 修正到 `gw-loadtest-core-20261221`。
 3. 将 compose build context 从 `docs` 修正到仓库根目录。
 4. 移除对未落地的 `isolated-stack.env` 文件的隐式依赖，把必需环境变量显式绑定到 compose，继续只在 protected env 中注入值。
 5. 将 gateway 的 mock base URL 固定为 `http://gw-loadtest-egress-proxy:19080`，禁止 gateway 直连 192.168.31.30。
 6. 将所有测试模型改为唯一特殊标记 `__gwload_20261221__`，manifest 与 guard 均执行精确前缀和成员校验。
-7. L0 inventory 扩展到 19080–19091 全部端口，并纳入当前 8783 生产槽识别。
-8. 修正 L0-ISO-01 gate 语义，只要求 443/8781/8783/8784 四个禁止端口均有可判定状态，活跃与关闭端口分别记录，不再因生产槽轮换造成误阻塞。
+7. L0 inventory 扩展到 19080–19091 全部端口，并从 211 本机读取生产 listener，避免把防火墙拒绝误判为服务未监听。
+8. 新增可回滚 host allowlist 脚本，使用 DNAT 前的原始目标端口匹配，避免阻断未来的 `18881` campaign gateway，并用真实 32→211、211→30 探针复核阻断效果。
+9. 将 30:8086/8090/8899 纳入 client direct-path 门禁。当前 32 侧 PF 无特权不可修改，故 L0 gate 保持阻塞。
 
 ## 证据索引
 
@@ -60,12 +70,14 @@ L0 只读检查和测试准备已经执行完毕，当前状态是 **`ISOLATION_
 - `05-reports/l0-gate.json`
 - `05-reports/l0-command-log.txt`
 - `05-reports/l0-compose-config.txt`
+- `05-reports/l0-firewall-state.txt`
+- `05-reports/l0-firewall-allowlist.txt`
 - `05-reports/model-guard-positive.json`
 - `05-reports/model-guard-negative.txt`
-- `05-reports/l0-firewall-state.txt`
+- `03-env-deploy/firewall-allowlist.sh`
 - `03-env-deploy/compose.gateway-isolated.yml`
 - `03-env-deploy/firewall-check.md`
 
 ## 下一道门
 
-在不启动业务模型请求的前提下完成两条 allowlist 补救，重新运行 inventory 和 gate。只有 gate 状态变为 `PASS`，并且 211 只读角色得到独立证据，才可以进入 L1 健康 mock 校准。当前不得启动任何压力流量。
+修复 32→30:8086/8090/8899 的 direct path 后，必须重新运行 inventory 和 gate，状态为 `PASS` 后才可记录独立 mock、独立 gateway、独立 PG 和独立 Redis 的启动证据。当前没有发送任何模型请求，所有真实 provider、正常模型名、生产 DSN、凭据和原始 prompt 仍被禁止进入 campaign。

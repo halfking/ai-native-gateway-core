@@ -1,14 +1,14 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "model_prefix": "__gwload_20261221__",
-  "checked_at_utc": "2026-12-21T08:10:19.470379+00:00",
+  "checked_at_utc": "2026-12-21T08:44:23.842732+00:00",
   "pressure_started": false,
   "real_provider_calls": false,
   "production_write": false,
   "local": {
     "hostname": "XUTAOdeMacBook-Pro.local",
     "os": "macOS-26.6.2-arm64-arm-64bit",
-    "repo_head": "ce9d891ae2ae540cf9914e71267768910872ce62",
+    "repo_head": "c6007ea4a4be0e8127879a35da6bb1f2e8c40ff1",
     "docker_cli": true
   },
   "hosts": {
@@ -87,24 +87,24 @@
   },
   "local_tcp": {
     "192.168.31.211:443": {
-      "ok": true,
-      "returncode": 0
+      "ok": false,
+      "returncode": 1
     },
     "192.168.31.211:8781": {
       "ok": false,
       "returncode": 1
     },
     "192.168.31.211:8783": {
-      "ok": true,
-      "returncode": 0
+      "ok": false,
+      "returncode": 1
     },
     "192.168.31.211:8784": {
-      "ok": true,
-      "returncode": 0
+      "ok": false,
+      "returncode": 1
     },
     "192.168.31.211:18881": {
       "ok": false,
-      "returncode": 1
+      "returncode": 124
     },
     "192.168.31.211:18883": {
       "ok": false,
@@ -178,20 +178,20 @@
         "returncode": 1
       },
       "192.168.31.211:443": {
-        "ok": true,
-        "returncode": 0
+        "ok": false,
+        "returncode": 1
       },
       "192.168.31.211:8781": {
         "ok": false,
         "returncode": 1
       },
       "192.168.31.211:8783": {
-        "ok": true,
-        "returncode": 0
+        "ok": false,
+        "returncode": 1
       },
       "192.168.31.211:8784": {
-        "ok": true,
-        "returncode": 0
+        "ok": false,
+        "returncode": 1
       }
     },
     "client_to_mock": {
@@ -246,6 +246,14 @@
       "192.168.31.30:8086": {
         "ok": true,
         "returncode": 0
+      },
+      "192.168.31.30:8090": {
+        "ok": true,
+        "returncode": 0
+      },
+      "192.168.31.30:8899": {
+        "ok": true,
+        "returncode": 0
       }
     },
     "gateway_to_mock": {
@@ -298,16 +306,49 @@
         "returncode": 1
       },
       "192.168.31.30:8086": {
-        "ok": true,
-        "returncode": 0
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:8090": {
+        "ok": false,
+        "returncode": 1
+      },
+      "192.168.31.30:8899": {
+        "ok": false,
+        "returncode": 1
       }
     }
+  },
+  "gateway_listener_state": {
+    "192.168.31.211:443": {
+      "ok": true,
+      "returncode": 0
+    },
+    "192.168.31.211:8781": {
+      "ok": false,
+      "returncode": 1
+    },
+    "192.168.31.211:8783": {
+      "ok": true,
+      "returncode": 0
+    },
+    "192.168.31.211:8784": {
+      "ok": true,
+      "returncode": 0
+    }
+  },
+  "gateway_firewall_state": {
+    "ok": true,
+    "returncode": 0,
+    "rules": "### INPUT\n-P INPUT ACCEPT\n-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n-A INPUT -i wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A INPUT -i wt0 -j NETBIRD-ACL-INPUT\n-A INPUT -i wt0 -j DROP\n### OUTPUT\n-P OUTPUT ACCEPT\n-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n### DOCKER-USER\n-N DOCKER-USER\n-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n### GWLOAD_L0_20261221\n-N GWLOAD_L0_20261221\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -j RETURN"
   },
   "notes": [
     "211 existing 443, 8781, 8783 and 8784 are forbidden traffic targets",
     "192.168.31.30 mock uses host Python because Docker is unavailable to SSH user",
-    "all campaign ports and all mock ports are checked without starting listeners",
-    "model requests were not sent during L0"
+    "all campaign ports, mock ports and known legacy mock ports are checked without starting listeners",
+    "model requests were not sent during L0",
+    "gateway listener state is read on 211 itself so firewall blocks are not mistaken for closed listeners",
+    "client-to-mock legacy ports are checked because the client must not bypass 211"
   ],
   "expected_state": {
     "forbidden_gateway_ports": [
@@ -335,6 +376,11 @@
       "192.168.31.30:19089",
       "192.168.31.30:19090",
       "192.168.31.30:19091"
+    ],
+    "legacy_mock_ports_must_be_blocked": [
+      "192.168.31.30:8086",
+      "192.168.31.30:8090",
+      "192.168.31.30:8899"
     ],
     "model_prefix": "__gwload_20261221__",
     "pressure_started": false

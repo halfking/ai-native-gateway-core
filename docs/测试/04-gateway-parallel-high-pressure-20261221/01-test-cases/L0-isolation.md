@@ -23,10 +23,12 @@
 | L0-ISO-01 | 211 现有栈端口识别 | `l0-inventory.json` | 8781/8783/8784 标为禁止目标 |
 | L0-ISO-02 | 独立 PG/Redis 端口检查 | `l0-inventory.json` | 15434/16384 空闲 |
 | L0-ISO-03 | mock 运行时 | `l0-inventory.json` | 30 有 Python 3 与 aiohttp |
-| L0-ISO-04 | 211 egress allowlist | `l0-gate.json` | 211→30:8086 被阻断 |
+| L0-ISO-04 | 211 egress allowlist | `l0-gate.json` | 211→30:8086/8090/8899 被阻断 |
 | L0-ISO-05 | 客户端禁止访问现有 211 模型端口 | `l0-gate.json` | 32→443/8781/8783/8784 全部阻断 |
 | L0-ISO-06 | 客户端禁止绕过 gateway 访问 mock | `l0-gate.json` | 32→30:19080–19091 全部阻断 |
+| L0-ISO-06-LEGACY | 客户端禁止直连现有 mock/provider | `l0-gate.json` | 32→30:8086/8090/8899 全部阻断 |
 | L0-ISO-07 | gateway 禁止直连 mock | `l0-gate.json` | 211→30:19080–19091 全部阻断 |
+| L0-ISO-08 | 211 campaign firewall allowlist | `l0-gate.json` | 自有链在 INPUT/OUTPUT/DOCKER-USER 生效；legacy 端口被拒绝；未来 18881 仅允许 32 |
 | L0-DATA-01 | 模型名前缀守卫 | `runner/model_guard.py` | 非 `__gwload_20261221__` 输入退出非零 |
 | L0-DATA-02 | 211 样本只读前置 | `l0-report.md` | 只读角色未确认前不导出正文 |
 

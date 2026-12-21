@@ -19,17 +19,22 @@
     {
       "id": "L0-ISO-01",
       "status": "PASS",
-      "detail": "forbidden target states are known; active=192.168.31.211:443,192.168.31.211:8783,192.168.31.211:8784; reserved_closed=192.168.31.211:8781"
+      "detail": "gateway-host listener states are known; active=192.168.31.211:443,192.168.31.211:8783,192.168.31.211:8784; closed=192.168.31.211:8781"
     },
     {
       "id": "L0-ISO-05",
-      "status": "BLOCKED",
+      "status": "PASS",
       "detail": "192.168.31.32 must not reach any existing 211 model endpoint"
     },
     {
       "id": "L0-ISO-06",
       "status": "PASS",
-      "detail": "192.168.31.32 must not bypass the 211 gateway to reach mock ports"
+      "detail": "192.168.31.32 must not bypass the 211 gateway to reach campaign mock ports"
+    },
+    {
+      "id": "L0-ISO-06-LEGACY",
+      "status": "BLOCKED",
+      "detail": "192.168.31.32 must not reach known legacy mock/provider ports directly"
     },
     {
       "id": "L0-ISO-07",
@@ -38,8 +43,13 @@
     },
     {
       "id": "L0-ISO-04",
-      "status": "BLOCKED",
-      "detail": "211 must not reach the existing mock/provider port 8086"
+      "status": "PASS",
+      "detail": "211 must not reach known legacy mock/provider ports directly"
+    },
+    {
+      "id": "L0-ISO-08",
+      "status": "PASS",
+      "detail": "campaign firewall chain is active, DNAT-safe, blocks legacy 211/30 paths and reserves 18881 for the designated client"
     },
     {
       "id": "L0-RUNTIME-01",
@@ -57,9 +67,8 @@
       "detail": "inventory records zero pressure, real-provider calls and production writes"
     }
   ],
-  "blocker_count": 2,
+  "blocker_count": 1,
   "blocked_checks": [
-    "L0-ISO-05",
-    "L0-ISO-04"
+    "L0-ISO-06-LEGACY"
   ]
 }

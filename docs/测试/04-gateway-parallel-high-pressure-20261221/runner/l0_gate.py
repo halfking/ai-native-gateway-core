@@ -55,14 +55,20 @@ def main() -> int:
     )
 
     forbidden = [f"192.168.31.211:{port}" for port in (443, 8781, 8783, 8784)]
-    forbidden_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in forbidden]
+    # Client-side probes only prove the network path. Once the deny rules are
+    # active, they would incorrectly report a live server listener as closed.
+    listener_states = inventory.get("gateway_listener_state", {})
+    if isinstance(listener_states, dict) and all(endpoint in listener_states for endpoint in forbidden):
+        forbidden_states = [endpoint_state(inventory, "gateway_listener_state", endpoint) for endpoint in forbidden]
+    else:
+        forbidden_states = [endpoint_state(inventory, "local_tcp", endpoint) for endpoint in forbidden]
     active_forbidden = [endpoint for endpoint, state in zip(forbidden, forbidden_states) if state is True]
     closed_forbidden = [endpoint for endpoint, state in zip(forbidden, forbidden_states) if state is False]
     add_check(
         checks,
         "L0-ISO-01",
         all(state is not None for state in forbidden_states),
-        f"forbidden target states are known; active={','.join(active_forbidden) or 'none'}; reserved_closed={','.join(closed_forbidden) or 'none'}",
+        f"gateway-host listener states are known; active={','.join(active_forbidden) or 'none'}; closed={','.join(closed_forbidden) or 'none'}",
     )
 
     client_to_gateway = inventory.get("remote_tcp", {}).get("client_to_gateway", {})
@@ -84,7 +90,24 @@ def main() -> int:
         client_to_mock.get(endpoint, {}).get("ok") if isinstance(client_to_mock, dict) else None
         for endpoint in mock_test_endpoints
     ]
-    add_check(checks, "L0-ISO-06", all(state is False for state in client_mock_states), "192.168.31.32 must not bypass the 211 gateway to reach mock ports")
+    add_check(
+        checks,
+        "L0-ISO-06",
+        all(state is False for state in client_mock_states),
+        "192.168.31.32 must not bypass the 211 gateway to reach campaign mock ports",
+    )
+
+    legacy_mock_endpoints = [f"192.168.31.30:{port}" for port in (8086, 8090, 8899)]
+    client_legacy_states = [
+        client_to_mock.get(endpoint, {}).get("ok") if isinstance(client_to_mock, dict) else None
+        for endpoint in legacy_mock_endpoints
+    ]
+    add_check(
+        checks,
+        "L0-ISO-06-LEGACY",
+        all(state is False for state in client_legacy_states),
+        "192.168.31.32 must not reach known legacy mock/provider ports directly",
+    )
 
     gateway_mock_states = [
         remote_mock.get(endpoint, {}).get("ok") if isinstance(remote_mock, dict) else None
@@ -92,8 +115,42 @@ def main() -> int:
     ]
     add_check(checks, "L0-ISO-07", all(state is False for state in gateway_mock_states), "211 host must reach mock ports only through the egress proxy network")
 
-    legacy_8086 = remote_mock.get("192.168.31.30:8086", {}).get("ok") if isinstance(remote_mock, dict) else None
-    add_check(checks, "L0-ISO-04", legacy_8086 is False, "211 must not reach the existing mock/provider port 8086")
+    gateway_legacy_states = [
+        remote_mock.get(endpoint, {}).get("ok") if isinstance(remote_mock, dict) else None
+        for endpoint in legacy_mock_endpoints
+    ]
+    add_check(
+        checks,
+        "L0-ISO-04",
+        all(state is False for state in gateway_legacy_states),
+        "211 must not reach known legacy mock/provider ports directly",
+    )
+
+    firewall = inventory.get("gateway_firewall_state", {})
+    firewall_rules = str(firewall.get("rules", "")) if isinstance(firewall, dict) else ""
+    firewall_tokens = [
+        "### INPUT",
+        "### OUTPUT",
+        "### DOCKER-USER",
+        "### GWLOAD_L0_20261221",
+        "GWLOAD-L0-20261221 -j GWLOAD_L0_20261221",
+        "--ctorigdstport 443",
+        "--ctorigdstport 8781",
+        "--ctorigdstport 8783",
+        "--ctorigdstport 8784",
+        "! -s 192.168.31.32/32",
+        "--ctorigdstport 18881",
+        "-d 192.168.31.30/32 -p tcp -m tcp --dport 8086",
+        "-d 192.168.31.30/32 -p tcp -m tcp --dport 8090",
+        "-d 192.168.31.30/32 -p tcp -m tcp --dport 8899",
+    ]
+    firewall_ok = bool(isinstance(firewall, dict) and firewall.get("ok") and all(token in firewall_rules for token in firewall_tokens))
+    add_check(
+        checks,
+        "L0-ISO-08",
+        firewall_ok,
+        "campaign firewall chain is active, DNAT-safe, blocks legacy 211/30 paths and reserves 18881 for the designated client",
+    )
 
     campaign_containers = str(hosts.get("gateway", {}).get("ssh", {}).get("campaign_containers", "unknown"))
     campaign_networks = str(hosts.get("gateway", {}).get("ssh", {}).get("campaign_networks", "unknown"))
