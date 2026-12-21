@@ -57,6 +57,7 @@
     <span class="chip">台账 L451／第 320 轮</span>
     <span class="chip">仓库 commit 6d0826fd24</span>
     <span class="chip">211 build 3509／6d0826fd</span>
+    <span class="chip">部署后 8 分钟：fallback 41 ／ failed 18</span>
     <span class="chip">零生产写 ／ 零 schema 变更 ／ 零凭据轮换</span>
   </div>
 </header>
@@ -187,6 +188,7 @@ LINE 58:    mo.canonical_id,</pre>
         <tr><td>F4 错误</td><td class="ok">新容器 <code>missing FROM-clause</code> = 0、<code>半开兜底查询失败</code> = 0</td></tr>
         <tr><td>日志噪声</td><td class="ok">新容器前 3 分钟 <code>半开兜底</code> = 0 条；12:02 起 5 分钟 8 条，与选择面计数 1:1 对应</td></tr>
         <tr><td>选择面首批样本（12:02）</td><td class="ok"><code>llmgw_half_open_fallback_total</code>：availability_unreachable 3 ＋ binding_unavailable 5 = 8<br><code>half_open_failed</code> = 2</td></tr>
+        <tr><td>部署后 8 分钟复读（12:05）</td><td>选择面合计 41（cooling 4／unreachable 16／binding 21，日志 41 条 1:1）；<code>half_open_failed</code> 18 ⇒ 估算成功率 ≈56%（小样本）；404 出现 2 例</td></tr>
         <tr><td>部署前并发锁</td><td>等待并行部署（6d0bd10d2b）锁释放，未硬抢</td></tr>
       </table>
       <p class="note">新进程 <code>llmgw_half_open_fallback_total</code> 仅在首次半开事件时产生样本（CounterVec 无样本不暴露）；12:02 自然流量触发后出现首批样本，日志只随真实半开选择产生。</p>
