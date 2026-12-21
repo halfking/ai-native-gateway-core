@@ -609,6 +609,8 @@ if [[ -n "$VIA" ]]; then
             DD_PG_DB DD_PG_USER DD_PG_CONTAINER DD_PG_IMAGE DD_PGCOLUMNAR_VER \
             DD_REDIS_CONTAINER DD_REDIS_IMAGE DD_REDIS_DB_START DD_REDIS_DB_END \
             DD_BASE_REGISTRY DD_GO_BASE_IMAGE DD_RUNTIME_BASE_IMAGE \
+            DD_LOCAL_IMAGE_BUILD DD_PREBUILT_IMAGE_FILE DD_PREBUILT_IMAGE_SHA256 \
+            DD_PREBUILT_IMAGE_ID DD_PREBUILT_IMAGE_REF \
             DD_ALLOW_STALE_WEB DD_PUBLIC_PROBE_IP DD_ADMIN_USER \
             DD_SKIP_LOGIN_SMOKE DD_SYNC_ADMIN_PASSWORD DD_REQUIRE_REQUEST_METRICS DD_REQUEST_METRICS_WAIT_SECS LLM_GATEWAY_HARD_BLOCK_RULES \
             LLM_GATEWAY_PROBE_LANE_PHYSICAL LLM_GATEWAY_INGRESS_MAX_CONCURRENT \
@@ -815,6 +817,77 @@ if [[ -n "$VIA" ]]; then
   # = 服务下线」（llm.itestu.cn 502，根因见 dd_preflight_web_dist 注释）。
   # 放在部署机侧 = 最早可判点：不 sync、不 build、不 push，线上毫发无损。
   dd_preflight_web_dist "$DD_REPO_ROOT" repo || exit 1
+  # ★★ 2026-12-21（本地镜像构建轮）：DD_LOCAL_IMAGE_BUILD=1 ⇒ 本地 Docker 构建
+  #   目标环境 linux/amd64 运行镜像，只同步「远端引擎最小载荷」+ 上传镜像归档；
+  #   目标机 `docker load` 并校验 sha256/镜像 ID/平台后直接起槽（跳过远端
+  #   apk/npm/go 构建与整仓 tar）。默认 0 ⇒ 不设该开关时逐字走下方既有全仓
+  #   同步 + 目标机构建路径（既有门不变）。
+  DD_LOCAL_IMAGE_BUILD="${DD_LOCAL_IMAGE_BUILD:-0}"
+  if [[ "$DD_LOCAL_IMAGE_BUILD" == "1" ]]; then
+    _dd_local_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/deploy-local-image.sh"
+    [[ -f "$_dd_local_lib" ]] || die "缺少本地镜像构建库：${_dd_local_lib}"
+    # shellcheck source=lib/deploy-local-image.sh
+    source "$_dd_local_lib"
+    DD_BUILD_TAGS="${LLM_GATEWAY_BUILD_TAGS-storage_s3,storage_oss}"
+    _dd_prebuilt_ref="llm-gateway-local:${DD_BUILD_SHA}"
+    _dd_prebuilt_dir="$DD_REPO_ROOT/.build-local/prebuilt-image"
+    mkdir -p "$_dd_prebuilt_dir"
+    # 只保留本次构建的镜像归档（每次约 95MB，旧 sha 的归档不再需要）
+    find "$_dd_prebuilt_dir" -maxdepth 1 -type f -name 'llm-gateway-*.tar.gz' -delete 2>/dev/null || true
+    _dd_prebuilt_tar="${_dd_prebuilt_dir}/llm-gateway-${DD_BUILD_SHA}.tar.gz"
+    dd_local_build_prebuilt_image "$DD_REPO_ROOT" "$_dd_prebuilt_ref" "$_dd_prebuilt_tar"
+
+    # 远端引擎最小载荷：只含它运行时真正读取的文件（不再整仓 tar + 远端编译）。
+    # 新增远端引擎依赖时必须同步补进这份清单（缺项在下面立即 die）。
+    _dd_min_paths=(
+      Dockerfile
+      version.json
+      configs
+      deploy/sql
+      provider/client.go
+      scripts/ops
+      scripts/apply-db-revision-sequence.sh
+      scripts/deploy-lib-resolve.sh
+      scripts/deploy-lib-candidates.sh
+      scripts/deploy-seamless-docker.sh
+      web/dist
+      web/src
+      web-mobile/dist
+      web-mobile/src
+      sql
+    )
+    for _dd_p in "${_dd_min_paths[@]}"; do
+      [[ -e "$DD_REPO_ROOT/$_dd_p" ]] || die "最小部署载荷缺项：${DD_REPO_ROOT}/${_dd_p}（远端引擎需要它；请补进 --via 最小载荷清单）"
+    done
+    log "同步最小部署载荷到 $VIA:${DD_HOST}（${#_dd_min_paths[@]} 项，替代整仓同步）..."
+    ssh "$VIA" "rm -rf '$DD_REMOTE_ROOT' && mkdir -p '$DD_REMOTE_ROOT'"
+    _tar_min=(tar -C "$DD_REPO_ROOT")
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+      export COPYFILE_DISABLE=1
+      _tar_min+=(--no-xattrs)
+      tar --help 2>&1 | grep -q -- '--no-mac-metadata' && _tar_min+=(--no-mac-metadata)
+    fi
+    _tar_min+=(-cf - "${_dd_min_paths[@]}")
+    "${_tar_min[@]}" | ssh "$VIA" "tar --no-xattrs --no-same-owner --no-same-permissions --overwrite --warning=no-timestamp -C '$DD_REMOTE_ROOT' -xf - && \
+          find '$DD_REMOTE_ROOT' -name '._*' -type f -delete && \
+          find '$DD_REMOTE_ROOT' -name '.DS_Store' -type f -delete" \
+      || die "最小部署载荷同步到 $VIA 失败"
+    ssh "$VIA" "test -f '$DD_REMOTE_ROOT/scripts/deploy-seamless-docker.sh'" \
+      || die "最小载荷同步后远端缺少 scripts/deploy-seamless-docker.sh；拒跑部署"
+
+    # 上传镜像归档：ssh 重定向（不依赖 scp）；目标机侧再校验 sha256 → docker load
+    # → 校验镜像 ID/平台（见远端 dd_load_prebuilt_image）。
+    _dd_img_remote="$DD_REMOTE_ROOT/.dd-prebuilt-image.tar.gz"
+    log "上传预构建镜像归档到 $VIA:${_dd_img_remote}（$(du -h "$_dd_prebuilt_tar" | awk '{print $1}')）..."
+    ssh "$VIA" "rm -f '$_dd_img_remote'" || die "清理远端旧预构建镜像归档失败"
+    ssh "$VIA" "cat > '$_dd_img_remote'" < "$_dd_prebuilt_tar" || die "上传预构建镜像归档到 $VIA 失败"
+    _dd_img_remote_sha="$(ssh "$VIA" "sha256sum '$_dd_img_remote' | awk '{print \$1}'")" \
+      || die "计算远端镜像归档 sha256 失败"
+    [[ "$_dd_img_remote_sha" == "$DD_LOCAL_IMAGE_SHA256" ]] \
+      || die "远端镜像归档 sha256 不一致（远端=${_dd_img_remote_sha:-空} 本地=${DD_LOCAL_IMAGE_SHA256}）⇒ 拒绝继续（不把半截/串包的镜像发上线）"
+    _dd_fwd+=" DD_PREBUILT_IMAGE_FILE='$_dd_img_remote' DD_PREBUILT_IMAGE_SHA256='${DD_LOCAL_IMAGE_SHA256}' DD_PREBUILT_IMAGE_ID='${DD_LOCAL_IMAGE_ID}' DD_PREBUILT_IMAGE_REF='${_dd_prebuilt_ref}'"
+    log "预构建镜像就绪：ref=${_dd_prebuilt_ref} id=${DD_LOCAL_IMAGE_ID:0:19}… sha256=${DD_LOCAL_IMAGE_SHA256:0:12}…（远端将 docker load 并校验后直接起槽）"
+  else
   log "同步仓库到 $VIA:${DD_HOST} ..."
   # 先在目标端把工作树整体清空——tar 解包不会删目标已有文件，旧部署残留的
   # macOS `._*` 元数据 / .env* 会一直挂在那让 docker COPY 重新带进镜像。
@@ -903,6 +976,7 @@ if [[ -n "$VIA" ]]; then
   # 半截同步硬门：缺入口脚本就别往下跑（否则 bash 报 No such file → RC=127）
   ssh "$VIA" "test -f '$DD_REMOTE_ROOT/scripts/deploy-seamless-docker.sh'" \
     || die "同步后远端缺少 scripts/deploy-seamless-docker.sh（半截 tar？）；拒跑部署"
+  fi
   # ★ 共享构建锁到此可以放（2026-10-23 12h 审计轮）：
   #   共享 checkout 的写操作（取 DD_BUILD_SHA → 构建前端 → 打包上树）已全部完成
   #   ⇒ ⇒ 下一个部署可以安全地改这个 checkout ⇒ ⇒ 不必占着锁跑完整个远端阶段。
@@ -3196,6 +3270,49 @@ dd_ensure_base_images() {
     'alpine-3.22-amd64.tar.gz'
 }
 
+# ── 2026-12-21：本地预构建镜像路径（DD_PREBUILT_IMAGE_FILE 非空）──────────
+# 部署机侧（DD_LOCAL_IMAGE_BUILD=1）本地 Docker 构建并上传归档；目标机侧只做：
+#   校验归档 sha256 → docker load → 校验镜像 ID / 平台(linux/amd64) → tag 成
+#   tag 成最终镜像标签 DD_GW_IMAGE。任一校验失败 fail-closed（拒绝起候选槽 ⇒ 旧槽继续服务）。
+# 镜像参数（都由 --via 父进程计算并随 ssh 转发）：
+#   DD_PREBUILT_IMAGE_FILE    目标机上的 .tar.gz 归档路径
+#   DD_PREBUILT_IMAGE_SHA256  归档 sha256（上传完整性）
+#   DD_PREBUILT_IMAGE_REF     归档内的镜像引用（如 llm-gateway-local:<sha>）
+#   DD_PREBUILT_IMAGE_ID      期望镜像 ID（sha256:…；防同名 tag 串包/旧归档）
+dd_load_prebuilt_image() {
+  local f="$DD_PREBUILT_IMAGE_FILE"
+  local want_sha="${DD_PREBUILT_IMAGE_SHA256:-}"
+  local ref="${DD_PREBUILT_IMAGE_REF:-}"
+  local want_id="${DD_PREBUILT_IMAGE_ID:-}"
+  [[ -f "$f" ]] || die "预构建镜像归档不在场：${f}"
+  [[ -n "$want_sha" && -n "$ref" && -n "$want_id" ]] \
+    || die "预构建镜像参数不全（需要 DD_PREBUILT_IMAGE_SHA256/REF/ID）⇒ 拒绝加载"
+  local got_sha
+  got_sha="$(sha256sum "$f" | awk '{print $1}')"
+  [[ "$got_sha" == "$want_sha" ]] \
+    || die "预构建镜像归档 sha256 不一致（got=${got_sha} want=${want_sha}）⇒ 拒绝加载"
+  log "加载预构建镜像归档 ${f}（$(du -h "$f" | awk '{print $1}')）…"
+  case "$f" in
+    *.gz) gunzip -c "$f" | docker load || die "docker load 失败（${f}）" ;;
+    *)    docker load -i "$f" || die "docker load 失败（${f}）" ;;
+  esac
+  docker image inspect "$ref" >/dev/null 2>&1 \
+    || die "docker load 后找不到镜像 ${ref}（归档内引用名与预期不符？）"
+  local got_id got_plat
+  got_id="$(docker image inspect --format '{{.Id}}' "$ref")"
+  [[ "$got_id" == "$want_id" ]] \
+    || die "预构建镜像 ID 不一致（got=${got_id} want=${want_id}）⇒ 拒绝启动（串包/旧归档？）"
+  got_plat="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")"
+  [[ "$got_plat" == "linux/amd64" ]] \
+    || die "预构建镜像平台不是 linux/amd64（实得 ${got_plat}）⇒ 拒绝启动"
+  docker tag "$ref" "$DD_GW_IMAGE" || die "预构建镜像 tag 失败：${ref} → ${DD_GW_IMAGE}"
+  rm -f "$f" 2>/dev/null || true
+  log "预构建镜像已加载并校验：${ref} → ${DD_GW_IMAGE}（id=${got_id:0:19}…, platform=${got_plat}）"
+}
+
+if [[ -n "${DD_PREBUILT_IMAGE_FILE:-}" ]]; then
+  dd_load_prebuilt_image
+else
 if [[ ! -f "$DD_REPO_ROOT/Dockerfile" ]]; then
   die "未找到 Dockerfile：$DD_REPO_ROOT/Dockerfile（请用 --via 同步仓库或手动放置）"
 fi
@@ -3230,6 +3347,7 @@ if ! build_gateway_image; then
   # 救 GOPROXY）。
   warn "首次构建失败，用 --network=host 重试一次（内网/NAT 常见原因）"
   build_gateway_image "--network=host" || die "网关镜像构建失败（两种网络模式都试过了）"
+fi
 fi
 
 # 构建成功后把应用镜像推入 registry-<target>（经 loopback 写路径），便于审计与

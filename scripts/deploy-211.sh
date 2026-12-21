@@ -78,6 +78,17 @@
 #   DD_GO_BASE_IMAGE=$DD_BASE_REGISTRY/lang-base/kx-base-golang:1.27.4-alpine-amd64
 #   DD_RUNTIME_BASE_IMAGE=$DD_BASE_REGISTRY/lang-base/alpine:3.22-amd64
 #
+# 本地镜像构建（2026-12-21 起默认开启，DD_LOCAL_IMAGE_BUILD=1）:
+#   部署机本地 Docker 用 linux/amd64 构建 Go 二进制（CGO=1、vendor、持久
+#   GOCACHE=.build-local/.gocache-linux-amd64）+ Dockerfile.prebuilt 打包运行时
+#   镜像（context 只有二进制/web/dist/config.example.yaml，不含 .env*），
+#   只上传镜像 tar.gz + 远端引擎最小载荷；211 上 docker load 并校验
+#   sha256/镜像 ID/平台后直接起槽。
+#   本地基础镜像默认：Go 构建镜像 kx-base/golang:1.27.4-alpine-amd64（缺失则
+#   golang:1.27.4-alpine），运行时镜像 alpine:3.22；可用
+#   DD_LOCAL_GO_BASE_IMAGE / DD_LOCAL_RUNTIME_BASE_IMAGE 覆盖。
+#   回退旧路径（整仓同步 + 211 上 docker build 根 Dockerfile）：DD_LOCAL_IMAGE_BUILD=0。
+#
 # 等价于:
 #   bash scripts/deploy-seamless-docker.sh --via 192.168.31.211 [args...]
 # =====================================================================
@@ -345,6 +356,12 @@ export DD_NETWORK="${DD_NETWORK:-llm-gateway-net}"
 #   参数分派段就要打印它们 ⇒ 定义在这里会报旧端口 ⇒ 合同与实际不一致。
 export DD_CONTAINER_PREFIX="${DD_CONTAINER_PREFIX:-llm-gateway-211}"
 export DD_IMAGE="${DD_IMAGE:-llm-gateway-211}"
+# ★ 2026-12-21（本地镜像构建轮）：默认在部署机本地 Docker 构建目标环境
+#   linux/amd64 运行镜像（Go CGO=1 + 前端产物打包）→ 只上传镜像归档 + 最小
+#   部署载荷 → 211 上 docker load 校验后直接起槽；不再在 211 上重复 npm/go
+#   构建、也不再把整仓 tar 上去。
+#   回退旧路径（整仓同步 + 211 上 docker build Dockerfile）：DD_LOCAL_IMAGE_BUILD=0。
+export DD_LOCAL_IMAGE_BUILD="${DD_LOCAL_IMAGE_BUILD:-1}"
 export DD_GW_DATA_ROOT="${DD_GW_DATA_ROOT:-/opt/kaixuan/data/llm-gateway}"
 export DD_NGINX_CONF="${DD_NGINX_CONF:-/etc/nginx/conf.d/ns-gateway-211.conf}"
 export DD_NGINX_UPSTREAM="${DD_NGINX_UPSTREAM:-ns_llm_gateway_upstream}"
