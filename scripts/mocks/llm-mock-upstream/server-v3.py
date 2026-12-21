@@ -13,6 +13,8 @@ v3 adds on top of v2:
 
 Run: python3 server-v3.py
 Env: MOCK_PORT=18080 MOCK_TOKEN=mock-A MOCK_PROFILE_JSON='{...}' python3 server-v3.py
+     MOCK_MODELS=model-a,model-b  (optional; restricts GET /v1/models to the
+     listed ids so gateway auto-discovery cannot enroll unrelated models)
 """
 
 from __future__ import annotations
@@ -657,7 +659,11 @@ async def handle_health(_request: web.Request) -> web.Response:
 
 async def handle_models(_request: web.Request) -> web.Response:
     # Include both seed models and loadtest-* models so gateway discovery
-    # doesn't mark our custom models as stale/unavailable.
+    # doesn't mark our custom models as stale/unavailable. MOCK_MODELS (opt-in)
+    # narrows the list to an explicit campaign catalog: the gateway's credential
+    # health check auto-enrolls every id this endpoint returns, so advertising
+    # generic production names (gpt-4o etc.) from campaign mocks would pull
+    # shared-pool traffic onto the campaign upstreams.
     all_models = [
         "gpt-4o", "gpt-4o-mini", "claude-3-opus", "claude-3-sonnet",
         "glm-4", "glm-4-flash", "deepseek-chat", "o1-mini",
@@ -668,6 +674,9 @@ async def handle_models(_request: web.Request) -> web.Response:
         "loadtest-ultra-alpha", "loadtest-ultra-beta", "loadtest-ultra-gamma",
         "loadtest-vision-alpha", "loadtest-vision-beta", "loadtest-vision-gamma",
     ]
+    override = os.environ.get("MOCK_MODELS", "").strip()
+    if override:
+        all_models = [m.strip() for m in override.split(",") if m.strip()]
     return web.json_response({
         "object": "list",
         "data": [

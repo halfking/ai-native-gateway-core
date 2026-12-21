@@ -116,6 +116,7 @@ def plan() -> dict[str, Any]:
         "host": lib.HOST_MOCK,
         "remote_dir": REMOTE_DIR,
         "server_script": str(MOCK_SERVER),
+        "models": list(lib.ALL_MODEL_IDS),
         "ports": list(lib.MOCK_PORTS),
         "forbidden_ports": list(lib.LEGACY_MOCK_PORTS),
         "roles": ROLE_PORTS,
@@ -141,6 +142,7 @@ def action_up() -> dict[str, Any]:
     if rc != 0:
         raise RuntimeError(f"scp failed rc={rc}: {out}")
     started: list[int] = []
+    mock_models = ",".join(lib.ALL_MODEL_IDS)
     for item in instances():
         port = item["port"]
         profile_json = json.dumps(ROLE_PROFILES[item["role"]], separators=(",", ":"))
@@ -149,6 +151,7 @@ def action_up() -> dict[str, Any]:
             f"if [ -f pid-{port} ] && kill -0 \"$(cat pid-{port})\" 2>/dev/null; then echo already; "
             "else "
             f"nohup env MOCK_PORT={port} MOCK_TOKEN={shlex.quote(item['token'])} "
+            f"MOCK_MODELS={shlex.quote(mock_models)} "
             f"MOCK_STATE_FILE={shlex.quote(item['state_file'])} "
             f"MOCK_PROFILE_JSON={shlex.quote(profile_json)} "
             f"python3 server-v3.py > log-{port}.txt 2>&1 < /dev/null & "

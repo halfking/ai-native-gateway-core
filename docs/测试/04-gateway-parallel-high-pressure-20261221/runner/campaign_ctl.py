@@ -936,10 +936,160 @@ def _existing_psql(sql: str, timeout: int = 120) -> tuple[int, str, str]:
     return ssh_run(lib.HOST_GATEWAY, command, input_text=sql, timeout=timeout)
 
 
+def _existing_http_json(
+    method: str, url: str, token: str, body: dict[str, Any] | None = None,
+    timeout: int = 15,
+) -> tuple[int, Any]:
+    """Admin HTTP call against the existing 211 gateway (token stays in memory)."""
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", f"Bearer {token}")
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            try:
+                return resp.status, json.loads(raw) if raw else None
+            except json.JSONDecodeError:
+                return resp.status, {"raw": raw[:200]}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            return exc.code, json.loads(raw) if raw else None
+        except json.JSONDecodeError:
+            return exc.code, {"raw": raw[:200]}
+
+
+URSM_WARMUP_REASON = "gwload campaign URSM v2 view warmup"
+
+
+def _tenant_restore_sql(creds: list[dict[str, Any]]) -> str:
+    ids = ",".join(str(int(item["id"])) for item in creds)
+    cases = " ".join(
+        f"WHEN {int(item['id'])} THEN {seed_campaign.sql_quote(str(item.get('tenant_id') or 'default'))}"
+        for item in creds
+    )
+    return (
+        "UPDATE credentials SET tenant_id = CASE id "
+        f"{cases} ELSE tenant_id END "
+        f"WHERE id IN ({ids}) AND label LIKE 'gwload-cred-%';"
+    )
+
+
+def warm_existing_ursm_views(
+    gateway_url: str,
+    token: str,
+    query: Any = None,
+    execute: Any = None,
+    http: Any = None,
+    matrix_path: Path | None = None,
+) -> dict[str, Any]:
+    """Pre-create URSM v2 node views for every campaign tenant × credential × model.
+
+    URSM v2 authoritative routing keys node state by (tenant, credential,
+    raw_model) and treats a missing key as Available=false. Campaign API keys
+    belong to gwload-tenant-01..03 while admin-created credentials are owned by
+    'default', so a cold tenant filters out every candidate on its first
+    request (sync ProbeSync single-flight then only warms one credential per
+    model). The focused reset-state admin endpoint writes an available view
+    via ApplyAdmin for the credential's current tenant, so this helper cycles
+    each campaign credential's tenant_id through the campaign tenants and
+    resets it, then restores the original tenant_id. Every call is scoped to
+    credentials labelled gwload-cred-% under gwload-mock-* providers.
+    """
+    query = query or psql_json
+    execute = execute or _existing_psql
+    http = http or _existing_http_json
+    base = lib.validate_gateway_url(gateway_url).rstrip("/")
+    matrix = seed_campaign.load_identity_matrix(matrix_path or IDENTITY_MATRIX)
+    tenants = [
+        str(tenant.get("code") or "")
+        for tenant in matrix.get("tenants", [])
+        if str(tenant.get("code") or "").startswith("gwload-tenant-")
+    ]
+    if not tenants:
+        raise lib.CampaignGuardError("identity matrix has no gwload tenants")
+    creds = query(
+        "SELECT COALESCE(json_agg(t ORDER BY t.id), '[]'::json) FROM ("
+        " SELECT c.id, c.provider_id, p.code AS provider_code,"
+        "        COALESCE(c.tenant_id, '') AS tenant_id"
+        " FROM credentials c"
+        " JOIN providers p ON p.id = c.provider_id"
+        " WHERE c.label LIKE 'gwload-cred-%'"
+        "   AND p.code LIKE 'gwload-mock-%'"
+        ") t"
+    )
+    if not isinstance(creds, list):
+        raise lib.CampaignGuardError("URSM warmup credential query returned invalid shape")
+    expected_codes = {f"gwload-mock-{i:02d}" for i in range(len(lib.MOCK_PORTS))}
+    found_codes = {str(item.get("provider_code") or "") for item in creds if isinstance(item, dict)}
+    if len(creds) != len(lib.MOCK_PORTS) or found_codes != expected_codes:
+        raise lib.CampaignGuardError(
+            f"URSM warmup expected {len(lib.MOCK_PORTS)} gwload credentials, "
+            f"found {len(creds)} providers={sorted(found_codes)[:4]}"
+        )
+    ids_sql = ",".join(str(int(item["id"])) for item in creds)
+    model_count = len(lib.ALL_MODEL_IDS)
+    http_calls = 0
+    views_written = 0
+
+    def restore_tenants() -> None:
+        rc, out, err = execute(_tenant_restore_sql(creds))
+        if rc != 0:
+            raise RuntimeError(
+                f"URSM warmup tenant restore failed rc={rc}: {(err or out)[:200]}"
+            )
+
+    try:
+        for tenant in tenants:
+            update_sql = (
+                f"UPDATE credentials SET tenant_id = {seed_campaign.sql_quote(tenant)} "
+                f"WHERE id IN ({ids_sql}) AND label LIKE 'gwload-cred-%';"
+            )
+            rc, out, err = execute(update_sql)
+            if rc != 0:
+                raise RuntimeError(
+                    f"URSM warmup tenant switch failed rc={rc}: {(err or out)[:200]}"
+                )
+            for cred in creds:
+                cred_id = int(cred["id"])
+                url = f"{base}/api/routing/credentials/{cred_id}/reset-state"
+                body = {"reason": f"{URSM_WARMUP_REASON} tenant={tenant}"}
+                status, resp = http("POST", url, token, body)
+                http_calls += 1
+                if status != 200 or not isinstance(resp, dict):
+                    raise RuntimeError(
+                        f"URSM warmup reset-state failed cred={cred_id} "
+                        f"tenant={tenant} status={status}"
+                    )
+                details = resp.get("details") if isinstance(resp.get("details"), dict) else {}
+                covered = _to_int(details.get("ursm_v2_models_covered"))
+                if not details.get("ursm_v2_admin_applied") or covered != model_count:
+                    raise RuntimeError(
+                        f"URSM warmup unconfirmed cred={cred_id} tenant={tenant} "
+                        f"applied={details.get('ursm_v2_admin_applied')} covered={covered}/{model_count}"
+                    )
+                views_written += covered
+    except Exception:
+        restore_tenants()
+        raise
+    restore_tenants()
+    return {
+        "tenants": len(tenants),
+        "credentials": len(creds),
+        "models": model_count,
+        "views_written": views_written,
+        "http_calls": http_calls,
+        "tenant_restored": True,
+    }
+
+
 def _action_seed_existing(args: argparse.Namespace) -> int:
     lib.require_env_approval()
     sql = seed_campaign.identity_sql(seed_campaign.load_identity_matrix(IDENTITY_MATRIX))
-    rc, out, err = _existing_psql(sql)
+    cleanup_sql = seed_campaign.cleanup_probe_pollution_sql()
+    rc, out, err = _existing_psql(sql + cleanup_sql)
     if rc != 0:
         raise RuntimeError(f"identity SQL apply failed rc={rc}: {(err or out)[:400]}")
     copy_runner_to_client()
@@ -959,13 +1109,18 @@ def _action_seed_existing(args: argparse.Namespace) -> int:
         raise RuntimeError(f"admin seed failed rc={rc}: {(err or out)[-400:]}")
     lines = [line for line in out.strip().splitlines() if line.strip()]
     result = json.loads(lines[-1]) if lines else {}
+    warmup = warm_existing_ursm_views(gateway_url, token)
     evidence = {
         "campaign_id": lib.CAMPAIGN_ID,
         "target": lib.TARGET_EXISTING_211,
         "gateway_url": gateway_url,
         "finished_at_utc": now_utc(),
         "identity_sql_sha256": hashlib.sha256(sql.encode("utf-8")).hexdigest()[:16],
+        "probe_pollution_cleanup_sql_sha256": hashlib.sha256(
+            cleanup_sql.encode("utf-8")
+        ).hexdigest()[:16],
         "admin_seed": result,
+        "ursm_warmup": warmup,
     }
     write_json(REPORTS_DIR / "seed.json", evidence)
     print(json.dumps(evidence, ensure_ascii=False, indent=2))
@@ -1133,7 +1288,13 @@ def psql_json(sql: str, timeout: int = 120) -> Any:
     lines = [line for line in out.splitlines() if line.strip()]
     if not lines:
         raise RuntimeError("psql query returned empty output")
-    return json.loads(lines[-1])
+    # psql pretty-prints json/jsonb values with multiple elements across
+    # several lines (e.g. json_agg over credentials); parse the whole output
+    # first and fall back to the last line for multi-row legacy queries.
+    try:
+        return json.loads(out.strip())
+    except json.JSONDecodeError:
+        return json.loads(lines[-1])
 
 
 def collect_wallet_snapshot() -> dict[str, Any]:
