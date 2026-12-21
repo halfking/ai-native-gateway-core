@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>半开兜底观察与闭合轮总结 · 2026-12-21</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(26px,4vw,36px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:78ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:30px;line-height:1.1;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  pre{background:#1c222e;color:#e8edf6;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.55}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .bar{height:10px;border-radius:6px;background:var(--line-soft);overflow:hidden;margin-top:4px}
+  .bar > span{display:block;height:100%;background:var(--primary)}
+  .bar > span.warn{background:var(--warn)}
+  footer{margin-top:44px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">LLM Gateway · 半开兜底 G4 · 观察与闭合轮</div>
+  <h1>R1 观察读数 · R2 价格 plan 兜底 · R5 绑定真值 · F4 JOIN 顺序 P0 修复</h1>
+  <p class="lede">承接 L449／第 318 轮与 L450／第 319 轮：读 211 新 build 的半开失败指标与日志、判断词表是否收窄；落地 R2／R5；在真库试跑时抓到并行车道 F4 的 JOIN 顺序会令半开 SQL 直接报错（尚未部署到 211），本轮一并修复并用回归门钉住。</p>
+  <div class="meta">
+    <span class="chip">日期 2026-12-21</span>
+    <span class="chip">台账 L451／第 320 轮</span>
+    <span class="chip">仓库 commit 6d0826fd24</span>
+    <span class="chip">211 build 3509／6d0826fd</span>
+    <span class="chip">零生产写 ／ 零 schema 变更 ／ 零凭据轮换</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">107 <span style="font-size:14px;color:var(--muted);font-weight:400">/ ~4.8h</span></div><div class="t"><code>half_open_failed</code>（8783=76、8784=31）<br>窗口不足 24h，仅作初读</div></div>
+  <div class="kpi"><div class="n">1800</div><div class="t"><code>半开兜底</code> 日志条数<br>约 95% 非请求路径 ⇒ 探针 plan lookup 门控</div></div>
+  <div class="kpi"><div class="n">5/5</div><div class="t">R2/R5 修复后真库实跑候选有价<br>tier=2 · weight=100 · success_rate=0.9</div></div>
+  <div class="kpi"><div class="n warn">P0</div><div class="t">F4 JOIN 顺序致 PG 报错<br><code>missing FROM-clause entry for table "mo"</code>（已修）</div></div>
+</div>
+
+<section>
+  <h2><span class="tag">R1</span>观察读数与词表判断</h2>
+  <div class="two">
+    <div class="card">
+      <b>211 只读日志：<code>半开兜底</code> 按原因（轮转窗口，b+s）</b>
+      <table>
+        <tr><th>原因</th><th>条数</th><th>占比</th></tr>
+        <tr><td><code>availability_cooling</code></td><td>1214</td><td>67.4%<div class="bar"><span style="width:67.4%"></span></div></td></tr>
+        <tr><td><code>binding_unavailable</code></td><td>375</td><td>20.8%<div class="bar"><span style="width:20.8%"></span></div></td></tr>
+        <tr><td><code>availability_rate_limited</code></td><td>172</td><td>9.6%<div class="bar"><span style="width:9.6%"></span></div></td></tr>
+        <tr><td><code>availability_unreachable</code></td><td>38</td><td>2.1%<div class="bar"><span style="width:2.1%"></span></div></td></tr>
+        <tr><td><code>recent_probe_unreachable</code></td><td>1</td><td>0.1%<div class="bar"><span style="width:0.1%"></span></div></td></tr>
+      </table>
+      <p class="note">b 槽 00:13–03:07Z 609 条；s 槽 01:39–03:07Z 1191 条。按凭据：b 脱敏哈希 <code>5c7d3f69</code> 493／s <code>f0e2eb5d</code> 1178 ⇒ provider 95302 只有一把凭据 99023（哈希按节点不同，判定为推断）；826 个 distinct model。</p>
+    </div>
+    <div class="card">
+      <b>失败样本：<code>half-open attempt failed</code>（20 条）</b>
+      <table>
+        <tr><th>error_kind / http_status</th><th>条数</th></tr>
+        <tr><td><code>concurrent</code> / 503</td><td>11</td></tr>
+        <tr><td><code>no_available_channel</code> / 503</td><td>3</td></tr>
+        <tr><td><code>rate_limit</code> / 429</td><td>3</td></tr>
+        <tr><td><code>network</code> / 0</td><td>2</td></tr>
+        <tr><td><code>model_unavailable</code> / 404</td><td>1</td></tr>
+      </table>
+      <p class="note">集中模型 <code>qwen3.5:4b</code> 8 次（provider 19 ollama）。</p>
+    </div>
+  </div>
+  <div class="card">
+    <b>量级差 ⇒ 根因</b>：日志 1800 ≫ 失败 107；仅约 5% <code>半开兜底</code> 日志 ±3s 内有同节点同模型 <code>routing_resolve</code>（b 63/609、s 66/1191）⇒ 绝大多数来自探针 plan lookup 的非请求路径。真因：<code>gatewayPlanEmpty</code> 在 <code>!direct.ok</code> 时被无条件调用，但 <code>planEmpty</code> 只在决策最后一步消费（<code>direct.ok</code>／<code>redundant</code>／<code>!routable</code> 都先短路）。<br>
+    <b>修复</b>：<code>gatewayPlanLookupNeeded(direct, routable)</code> 门控（与决策前置条件同序）；<code>bg/node_probe.go</code> 与 <code>bg/probe_service.go</code> 两处接入。<br>
+    <b>词表判断</b>：<span class="ok">暂不收窄</span>（窗口仅 ~4.8h；失败 19/20 属瞬时可自愈；新增选择面计数 <code>llmgw_half_open_fallback_total{reason}</code> 以配对成功率 <code>1 − half_open_failed / fallback_total</code>）。
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">P0</span>F4 JOIN 顺序：半开 SQL 在真库直接报错（07aab12dc9，未部署）</h2>
+  <div class="two">
+    <div class="card">
+      <b>现象</b>
+<pre>ERROR:  missing FROM-clause entry for table "mo"
+LINE 58:    mo.canonical_id,</pre>
+      <p class="note">在 211 <code>acc-pg17 / llm_gateway</code> 试跑半开 SQL 字面量时直接报错。<code>mc</code> 的 JOIN 引用后出现的 <code>mo</code>／<code>ma</code> ⇒ PostgreSQL 不允许。并行车道中途部署的 build 3507（含 07aab12dc9）真机日志 5 分钟内出现 <b>69 条</b> <code>半开兜底查询失败，降级为空候选</code> ⇒ 直接实证。</p>
+    </div>
+    <div class="card">
+      <b>判断与修复</b>
+      <table>
+        <tr><th>项</th><th>结果</th></tr>
+        <tr><td>是否已在 211</td><td class="ok">否：build 3506／d40548e0 不含 07aab12dc9（merge-base 判定）</td></tr>
+        <tr><td>影响</td><td>若直接部署该提交 ⇒ 半开查询整条报错、兜底静默归零</td></tr>
+        <tr><td>修复</td><td>FROM 顺序恢复 <code>mo → mnm → ma → mc → pp_fb</code></td></tr>
+        <tr><td>回归门</td><td><code>TestHalfOpenFallbackQuery_JoinOrderIsValidPostgres</code>（含 F4 原形态负控）</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">R2 / R5</span>价格 plan 兜底 · 绑定真值取数 · 精确 offer 关联</h2>
+  <div class="two">
+    <div class="card">
+      <b>改了什么（provider/client.go#buildHalfOpenFallbackQuery）</b>
+      <table>
+        <tr><th>项</th><th>旧</th><th>新</th></tr>
+        <tr><td>R2 价格</td><td>只取 <code>cmb.unit_price_*</code></td><td><code>COALESCE(cmb.unit_price_*, pp_fb.plan_*)</code>（凭据级 &gt; 供应商级 &gt; 全局）</td></tr>
+        <tr><td>R5</td><td>Go 写死 2／100／0.5</td><td><code>cmb.routing_tier/weight/success_rate</code>（默认 2／100／0.9）</td></tr>
+        <tr><td>offer 关联</td><td><code>mo.raw_model_name = pm.raw_model_name</code>（3.7× 扇出）</td><td><code>mo.id = cmb.id</code> 精确关联</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <b>211 真库只读验证（11:2x CST）</b>
+      <table>
+        <tr><th>读数</th><th>值</th></tr>
+        <tr><td>半开 SQL 实跑</td><td class="ok">1 行，无报错；price_in/out = 0.01（来自 pp_fb）</td></tr>
+        <tr><td>池子计数</td><td>5 行 / 4 凭据 / 2 原因；<b>priced_in=5、priced_out=5</b></td></tr>
+        <tr><td>99023 覆盖边界</td><td>1333 绑定中 price_null=1322；其中仅 15 条有可用 pricing_plans</td></tr>
+        <tr><td>扇出</td><td>旧关联 4869 → 17835 行（3.7×）；已改精确关联</td></tr>
+      </table>
+      <p class="note">池子随时间波动；plan 兜底能补的面受上游定价数据限制（99023 只有 15/1322）。</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">R3</span>周期配额剩余面：只记录、不改</h2>
+  <div class="card">
+    <table>
+      <tr><th>凭据</th><th>quota_state</th><th>视图原因</th><th>绑定行数</th><th>说明</th></tr>
+      <tr><td>id 34（zhima-1）</td><td><code>periodic_exhausted</code></td><td><code>lifecycle_disabled</code></td><td>17</td><td>生命周期禁用，不可恢复、不在半开词表正确</td></tr>
+      <tr><td>id 35（zhima-max）</td><td><code>periodic_exhausted</code></td><td><code>availability_unreachable</code></td><td>16</td><td>原因在半开词表内；GREATEST 谓词可命中其未来恢复时间</td></tr>
+    </table>
+    <p class="note">migration 1016 已覆盖主路径；要让 <code>quota_periodic_exhausted</code> 独立可观测需改视图优先级或写入语义（涉 suspended）⇒ 收益低风险高，本轮不动视图／写入／schema／suspended 语义。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">门禁</span>测试、提交与部署</h2>
+  <div class="two">
+    <div class="card">
+      <b>本地门禁</b>
+      <table>
+        <tr><th>检查</th><th>结果</th></tr>
+        <tr><td><code>go build -mod=vendor -tags "storage_s3,storage_oss" ./...</code></td><td class="ok">rc=0</td></tr>
+        <tr><td><code>go test ./provider/ -count=1</code></td><td class="ok">ok（2.655s）</td></tr>
+        <tr><td><code>go test ./bg/ -count=1</code></td><td class="ok">ok（36.282s）</td></tr>
+        <tr><td><code>scripts/pre-commit-check.sh</code></td><td class="ok">PASS=6 FAIL=0 WARN=0 SKIP=2</td></tr>
+        <tr><td>211 真库半开 SQL 实跑</td><td class="ok">通过（5/5 有价）</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <b>部署终态（211 真机实测）</b>
+      <table>
+        <tr><th>项</th><th>读数</th></tr>
+        <tr><td><code>commit</code></td><td>6d0826fd24（FF 推 origin/main）</td></tr>
+        <tr><td><code>/healthz</code></td><td class="ok">2.6.21-6d0826fd-20261221-3509 · build_seq=3509 · ready=true（8783＋8784）</td></tr>
+        <tr><td>槽位 / 副节点</td><td>b@8783 活跃 · s@8784 traffic-only · a Exited(0) 回滚保留 · nginx 双行轮询</td></tr>
+        <tr><td>F4 错误</td><td class="ok">新容器 <code>missing FROM-clause</code> = 0、<code>半开兜底查询失败</code> = 0</td></tr>
+        <tr><td>日志噪声</td><td class="ok">新容器前 3 分钟 <code>半开兜底</code> = 0 条；12:02 起 5 分钟 8 条，与选择面计数 1:1 对应</td></tr>
+        <tr><td>选择面首批样本（12:02）</td><td class="ok"><code>llmgw_half_open_fallback_total</code>：availability_unreachable 3 ＋ binding_unavailable 5 = 8<br><code>half_open_failed</code> = 2</td></tr>
+        <tr><td>部署前并发锁</td><td>等待并行部署（6d0bd10d2b）锁释放，未硬抢</td></tr>
+      </table>
+      <p class="note">新进程 <code>llmgw_half_open_fallback_total</code> 仅在首次半开事件时产生样本（CounterVec 无样本不暴露）；12:02 自然流量触发后出现首批样本，日志只随真实半开选择产生。</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">遗留</span>下一轮</h2>
+  <div class="card">
+    <table>
+      <tr><th>项</th><th>说明</th></tr>
+      <tr><td>R1（观察）</td><td>24h 窗口未满：下一轮读 <code>half_open_failed</code> 与 <code>llmgw_half_open_fallback_total</code> 比值再裁词表</td></tr>
+      <tr><td>R2（数据）</td><td>99023 的 1322 条无价绑定仅 15 条有 plan；其余需上游定价数据</td></tr>
+      <tr><td>R3（剩余面）</td><td><code>quota_periodic_exhausted</code> 仍被抢先（2 凭据），需设计评审</td></tr>
+      <tr><td>既有红</td><td>sqlguard 两条既有红（ApiLayerEndpointShapeParity／OperatorFacingEnvFileClaimsAreReal）未代改</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>
+  数据来源：211 容器 <code>/metrics</code> 与日志、<code>acc-pg17</code> 只读 SQL；本地门禁实跑。固定观察窗口为 build 3506 启动后的约 4.8 小时（非 24h）。
+</footer>
+</div>
+</body>
+</html>
