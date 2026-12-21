@@ -24,7 +24,7 @@ domains/freediscovery/
 ├── types.go               # 类型与校验 (CreateTemplateRequest 等)
 ├── template_manager.go    # 模板 CRUD + ResolveAPIKey (env 引用/密文解密)
 ├── provider_scanner.go    # HTTPScanner: OpenAI 兼容 /models 扫描
-├── presets.go             # 内置供应商预设 (groq/openrouter/google-ai-studio/siliconflow/zhipu)
+├── presets.go             # 内置供应商预设 (ollama/groq/openrouter/google-ai-studio/siliconflow/zhipu)
 ├── tos_checker.go         # ToS 关键词初判 (保守: 无法判定 → ambiguous)
 ├── discovery_engine.go    # 任务编排: 模板→密钥→扫描→ToS→落库
 ├── import_service.go      # 批量导入 free_resource_catalog (skip/overwrite/merge)
@@ -64,8 +64,37 @@ domains/freediscovery/
 },
 ```
 
-设计要点: Groq 免费层按账户+模型计, `/models` 全量返回 → `FreeOf` 返回全部;
+设计要点: Ollama 预设面向本地推理，使用 `host.docker.internal:11434/v1`
+的 OpenAI 兼容端点、无 API key，并把已安装模型归入 `ollama-local-pool`;
+带有 `:cloud` 或 `-cloud` 后缀的远端模型会被排除，避免误把云端调用计为本地免费;
+本地候选使用零值的云端配额回退，但仍尊重凭据上显式记录的耗尽状态或校准上限;
+扫描入口拒绝 `ollama.com` 云端域名和带 API key 的配置，自定义本地端点必须在
+`LLM_GATEWAY_FD_PRIVATE_ALLOWLIST` 中显式允许;
+Groq 免费层按账户+模型计, `/models` 全量返回 → `FreeOf` 返回全部;
 OpenRouter 免费模型带 `:free` 后缀且共享 `openrouter-free-pool` (默认 50 RPD).
+
+### Ollama 本地模型
+
+Ollama 服务端代码采用 MIT 许可证，官方提供 OpenAI 兼容 API 的子集。
+本预设只把本地安装的模型视为无上游 API 费用，不替模型权重的许可证或
+机器容量作保证。扫描入口拒绝 Ollama Cloud 和带 API key 的配置。网关容器
+扫描宿主机 Ollama 时，先配置显式 SSRF 允许名单：
+
+```bash
+export LLM_GATEWAY_FD_PRIVATE_ALLOWLIST=host.docker.internal
+```
+
+然后用 `ollama` 预设创建模板并运行 discovery。FreeDiscovery 会请求
+`GET http://host.docker.internal:11434/v1/models`，成功结果先写入
+`discovery_results`，再由已接线的 scheduler 自动导入 `free_resource_catalog`。
+同机直跑网关时可把模板的 `base_url` 改为
+`http://localhost:11434/v1`，并把 `localhost` 加入允许名单。
+
+官方资料：
+
+- [Ollama GitHub](https://github.com/ollama/ollama)
+- [Ollama OpenAI compatibility](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx)
+- [Ollama license](https://github.com/ollama/ollama/blob/main/LICENSE)
 
 ## 密钥安全契约
 
