@@ -6,6 +6,7 @@ import KxDateRangePicker from '../components/ui/KxDateRangePicker.vue'
 import { useRangeDays } from '../composables/useSpanDaysRange'
 import type { KxDateRange } from '../components/ui/kx-date-types'
 import { useWindowClass } from '../composables/useWindowClass'
+import { onBrandColor } from '../utils/onBrandColor'
 import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import type { CardField } from '../components/ui/CardList.vue'
 import {
@@ -106,6 +107,19 @@ function correlationColor(r: number): string {
   if (abs >= 0.4) return r > 0 ? '#84cc16' : '#f97316'
   if (abs >= 0.2) return '#eab308'
   return '#888'
+}
+
+/**
+ * 2026-12-21 配色审计 C-02：相关系数徽章的文字色。
+ *
+ * ★ 这张色板是**字面量 hex**（不是主题令牌）⇒ 不能用 var(--on-primary)
+ *   （主题令牌在亮暗两套皮肤里翻转，而这个色板不翻）
+ *   ⇒ 必须**逐色**在「白字 / 深墨」之间取对比度更高者。
+ * ★ 实测：白字压 #84cc16 只有 1.98、压 #eab308 只有 1.92 ⇒ 深墨（9.48 / 9.76）。
+ */
+function correlationBadgeStyle(r: number): { background: string; color: string } {
+  const bg = correlationColor(r)
+  return { background: bg, color: onBrandColor(bg) }
 }
 
 function fmtPct(v: number, digits = 1): string {
@@ -279,7 +293,7 @@ onMounted(load)
               <div class="insight-header">
                 <span class="insight-predictor">{{ ins.predictor }}</span>
                 <span class="insight-correlation"
-                      :style="{ background: correlationColor(ins.correlation) }">
+                      :style="correlationBadgeStyle(ins.correlation)">
                   r = {{ ins.correlation.toFixed(3) }}
                 </span>
               </div>
@@ -417,7 +431,8 @@ h2 {
 .insight-correlation {
   padding: 3px 8px;
   border-radius: 4px;
-  color: var(--on-primary);
+  /* 2026-12-21 配色审计 C-02：文字色改由 correlationBadgeStyle() 按色板逐色给
+     （深墨 / 白字），写死的 on-primary 在亮黄底上只有 1.92:1。 */
   font-size: 12px;
   font-weight: 600;
   font-family: 'SF Mono', Menlo, monospace;

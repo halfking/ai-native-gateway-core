@@ -1,0 +1,113 @@
+/*
+ * element-semantic.css — Element Plus 品牌色 ↔ 应用语义令牌的桥接（2026-12-21 配色审计 T-06）。
+ *
+ * ── 为什么需要它 ──────────────────────────────────────────────────────
+ * 审计（reports/llm-kxpms-color-audit/，2026-12-21）实测到的泄漏面：
+ *
+ *   亮色主题（`html[data-theme='light']`）**根本没有**任何 --el-* 覆盖
+ *     ⇒ EP 组件直接吃 EP 自带默认值：
+ *       --el-color-success #67c23a / --el-color-warning #e6a23c
+ *       --el-color-primary #409eff / --el-color-info #909399
+ *     实测对比度（审计 §4.2）：
+ *       /operations/sales  .el-tag__content  #67c23a on #f0f9eb = **2.08**（107 处）
+ *       /operations/sales  .el-tabs__item.is-active #409eff on #f4f6f9 = **2.57**
+ *       /operations/sales  .el-alert__title  #e6a23c on #fdf6ec = **2.04**
+ *       /admin/reconciliation .el-radio-button__inner 白字 on #409eff = **2.78**
+ *       /admin/reconciliation placeholder #a8abb2 on #fff = **2.30**
+ *
+ *   暗色主题只桥接了 primary一族（见 element-dark.css），
+ *     success/warning/danger/error/info **仍�� EP 默认值**。
+ *
+ * ── 修法 ──────────────────────────────────────────────────────────────
+ * 把 EP 的语义色变量**映射到应用自己的 --kx-* 令牌**（两套主题都做）：
+ *
+ *   --el-color-success → --kx-success   （亮 #0f6b49 / 暗 #3ecf8e）
+ *   --el-color-warning → --kx-warning   （亮 #8a5a12 / 暗 #e0a53a）
+ *   --el-color-danger  → --kx-danger    （亮 #c2413b / 暗 #f07167）
+ *   --el-color-error   → --kx-danger
+ *   --el-color-info    → --kx-muted
+ *   --el-text-color-placeholder / -secondary → --kx-muted
+ *   --el-color-*-light-9（tag/alert 的浅底）→ 对应的 --kx-*-soft
+ *
+ * ★ 为什么「映射到令牌」而不是「直接写死新色」：
+ *   EP 变量是**派生层**（el-tag/alert 的浅底、边框、hover 态都从 --el-color-* 推），
+ *   只改 base 一个变量，整组派生就自动同源 ⇒ 不会出现「文字改了、底色还是 EP 默认」的割裂。
+ *
+ * ★ 为什么用 html[data-theme='…'] 而不是 html.dark[data-theme='dark']：
+ *   亮色侧同样要映射（EP 默认值在亮底上也不达 AA），而亮色主题**没有** html.dark 类，
+ *   只写 dark 门控会漏掉亮色这一半 —— 那正是审计里 491 个亮色失败的来源。
+ *
+ * 特异性：html[data-theme='light'] / html[data-theme='dark']（0,1,1）高于 EP 的
+ * :root（0,1,0）与 html.dark（0,1,1，但后加载的 element-dark.css 用
+ * html.dark[data-theme='dark']（0,2,1）压住 primary 一族）⇒ 不依赖引入顺序。
+ */
+
+/* ── 亮色主题 ───────────────────────────────────────────────────────── */
+html[data-theme='light'] {
+  --el-color-primary: var(--kx-primary);
+  --el-color-success: var(--kx-success);
+  --el-color-warning: var(--kx-warning);
+  --el-color-danger: var(--kx-danger);
+  --el-color-error: var(--kx-danger);
+  --el-color-info: var(--kx-muted);
+
+  /* 次要文字 / placeholder：EP 默认 #909399 / #a8abb2 在白底上只有 3.08 / 2.30 */
+  --el-text-color-secondary: var(--kx-muted);
+  --el-text-color-placeholder: var(--kx-muted);
+
+  /* tag / alert 的浅底与边框：跟随应用语义软底，避免 EP 自带浅绿/浅黄 */
+  --el-color-success-light-9: var(--kx-success-soft);
+  --el-color-warning-light-9: var(--kx-warning-soft);
+  --el-color-danger-light-9: var(--kx-danger-soft);
+  --el-color-error-light-9: var(--kx-danger-soft);
+  --el-color-info-light-9: var(--kx-primary-soft);
+  --el-color-success-light-8: color-mix(in srgb, var(--kx-success) 30%, transparent);
+  --el-color-warning-light-8: color-mix(in srgb, var(--kx-warning) 30%, transparent);
+  --el-color-danger-light-8: color-mix(in srgb, var(--kx-danger) 30%, transparent);
+  --el-color-error-light-8: color-mix(in srgb, var(--kx-danger) 30%, transparent);
+  --el-color-info-light-8: color-mix(in srgb, var(--kx-primary) 30%, transparent);
+}
+
+/* ── 暗色主题 ───────────────────────────────────────────────────────── */
+html[data-theme='dark'] {
+  --el-color-success: var(--kx-success);
+  --el-color-warning: var(--kx-warning);
+  --el-color-danger: var(--kx-danger);
+  --el-color-error: var(--kx-danger);
+  --el-color-info: var(--kx-muted);
+
+  --el-text-color-secondary: var(--kx-muted);
+  --el-text-color-placeholder: var(--kx-muted);
+
+  /* 暗色下的浅底：EP dark 用的是「近黑底」（如 success-light-9 #1c2518），
+     换成应用软底 rgba(...) 会保持同样的观感且与应用面板同调。 */
+  --el-color-success-light-9: var(--kx-success-soft);
+  --el-color-warning-light-9: var(--kx-warning-soft);
+  --el-color-danger-light-9: var(--kx-danger-soft);
+  --el-color-error-light-9: var(--kx-danger-soft);
+  --el-color-info-light-9: var(--kx-primary-soft);
+  --el-color-success-light-8: color-mix(in srgb, var(--kx-success) 30%, transparent);
+  --el-color-warning-light-8: color-mix(in srgb, var(--kx-warning) 30%, transparent);
+  --el-color-danger-light-8: color-mix(in srgb, var(--kx-danger) 30%, transparent);
+  --el-color-error-light-8: color-mix(in srgb, var(--kx-danger) 30%, transparent);
+  --el-color-info-light-8: color-mix(in srgb, var(--kx-primary) 30%, transparent);
+}
+
+/* ── EP 组件里「压在品牌色实底上的白字」 ───────────────────────────────
+ * ★ 审计 C-01 的 EP 侧：.el-button--primary / .el-radio-button__inner.is-active
+ *   的文字色写死 --el-color-white(#fff)。暗色主色是**亮蓝** #6f9bff，
+ *   白字压它只有 2.69:1 ⇒ 暗色下必须改成深墨。
+ * ★ 亮色下主色是深蓝 #1e4fd6，白字压它 6.68:1 ✔ ⇒ 亮色侧零触碰。
+ */
+html[data-theme='dark'] .el-button--primary,
+html[data-theme='dark'] .el-radio-button__inner.is-active,
+html[data-theme='dark'] .el-tag--dark.el-tag--primary,
+html[data-theme='dark'] .el-switch.is-checked .el-switch__core,
+html[data-theme='dark'] .el-pagination.is-background .el-pager li:not(.is-disabled).btn-next,
+html[data-theme='dark'] .el-pagination.is-background .el-pager li:not(.is-disabled).btn-prev {
+  --el-button-text-color: var(--kx-text-on-primary);
+  --el-button-hover-text-color: var(--kx-text-on-primary);
+  --el-button-active-color: var(--kx-text-on-primary);
+  --el-radio-button__inner-color: var(--kx-text-on-primary);
+  color: var(--kx-text-on-primary);
+}

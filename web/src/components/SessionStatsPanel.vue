@@ -656,11 +656,20 @@ defineExpose({
   display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 10px;
   border: 1px solid var(--border, var(--surface-secondary)); background: var(--card, var(--on-primary));
 }
-.mini-kpi__icon { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; flex-shrink: 0; }
-.mini-kpi__icon--new { background: linear-gradient(135deg, var(--accent), var(--purple)); }
-.mini-kpi__icon--closed { background: linear-gradient(135deg, var(--muted), var(--muted)); }
-.mini-kpi__icon--cost { background: linear-gradient(135deg, var(--success), var(--probe-cyan-light)); }
-.mini-kpi__icon--compliance { background: linear-gradient(135deg, var(--pink), var(--warning)); }
+/* 2026-12-21 配色审计 C-01：这四个小图标块原先是「彩色实底渐变 + 白字」。
+ * ★ 为什么不能只改文字色：渐变的两端一深一浅，**白字压在浅的那端**不过线 ——
+ *   success→probe-cyan-light 压 #7dd3fc 只有 1.67:1、pink→warning 压 #f472b6 只有 2.65:1；
+ *   而暗色下该端要换成深墨、亮色下又要换回白字 ⇒ 同一个元素两套皮肤两个方向，
+ *   静态色值给不出来（渐变的「哪一端更浅」还会随主题翻转）。
+ * ★ 修法（与仓内既有徽章范式一致，见 .badge-green / .status-badge）：
+ *   改成**软底 + 同族文字色**（图标是 el-icon ⇒ 走 currentColor）。
+ *   复算：亮 accent 5.71 / success 5.28 / warning 4.72 / muted 4.63；
+ *         暗 accent 4.87 / success 6.09 / warning 5.69 / muted 5.33 —— 全部 ≥ 4.5。 */
+.mini-kpi__icon { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.mini-kpi__icon--new { background: var(--info-bg); color: var(--accent); }
+.mini-kpi__icon--closed { background: var(--neutral-bg); color: var(--muted); }
+.mini-kpi__icon--cost { background: var(--success-bg); color: var(--success); }
+.mini-kpi__icon--compliance { background: var(--warning-bg); color: var(--warning); }
 .mini-kpi__label { font-size: 13px; color: var(--muted, var(--text-secondary)); }
 .mini-kpi__value { font-size: 24px; font-weight: 600; }
 .charts-row {

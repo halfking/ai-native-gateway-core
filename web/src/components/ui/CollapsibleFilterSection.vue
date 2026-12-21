@@ -162,7 +162,7 @@ function toggle() {
 
 .cfs__badge {
   background: var(--primary, var(--el-color-primary, #409eff));
-  color: #fff;
+  color: var(--on-primary);
   border-radius: 999px;
   font-size: 11px;
   padding: 1px 7px;

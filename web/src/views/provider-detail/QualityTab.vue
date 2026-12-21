@@ -73,7 +73,9 @@ const radarData = computed(() => {
 function gradeStyle(grade: string | undefined): Record<string, string> {
   if (!grade) return {}
   const color = QUALITY_GRADE_COLORS[grade as QualityGrade]
-  return color ? { backgroundColor: color, color: '#fff' } : {}
+  // 2026-12-21 配色审计 C-02：同 ProvidersView#qualityGradeStyle ——
+  // 底色是主题令牌 ⇒ 文字色也走 var(--on-primary)（亮=白 / 暗=深墨）。
+  return color ? { backgroundColor: color, color: 'var(--on-primary)' } : {}
 }
 
 function gradeLabel(grade: string | undefined): string {

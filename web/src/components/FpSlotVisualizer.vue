@@ -189,12 +189,14 @@ function isLongHeld(d: SlotDetail | null): boolean {
 .fp-cell--occupied {
   background: linear-gradient(135deg, var(--accent), var(--accent-h));
   border-color: var(--accent-h);
-  color: white;
+  /* 2026-12-21 配色审计 C-01：暗色主色是亮蓝 ⇒ 压在填充上的文字走 --on-primary（深墨）。 */
+  color: var(--on-primary);
 }
 .fp-cell--long {
   background: linear-gradient(135deg, var(--warning) 0%, var(--warning) 100%);
   border-color: var(--warning);
-  color: white;
+  /* 同上：白字压暗色 warning #e0a53a 只有 2.18:1 ⇒ 改走 --on-primary（8.57:1）。 */
+  color: var(--on-primary);
 }
 .fp-cell--expired {
   background: var(--danger-bg);
@@ -226,7 +228,12 @@ function isLongHeld(d: SlotDetail | null): boolean {
   border: none;
   border-radius: 4px;
   background: var(--overlay-light);
-  color: var(--on-primary);
+  /* 2026-12-21 配色审计 C-01：这个关闭钮压在**遮罩层**上（暗色 = 近黑 #0e1319），
+   * 不是品牌色实底 ⇒ 文字色不能跟 --on-primary（暗色=深墨）走 ——
+   * 深墨压近黑底只有 1.00:1，完全看不见。
+   * ⇒ 改用 --text（主题正文色）：暗色 #e8eef7 压 #0e1319 = 15.1:1 ✔，
+   *   亮色 #152033 压 #b8b8b8 = 8.5:1 ✔。 */
+  color: var(--text);
   font-size: 14px;
   line-height: 18px;
   text-align: center;

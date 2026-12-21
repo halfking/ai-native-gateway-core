@@ -1474,7 +1474,11 @@ onMounted(() => {
 .modality-badge {
   display: inline-block; padding: 2px 8px; border-radius: 8px;
   font-size: 11px; font-weight: 500; margin-right: 4px;
-  background: rgba(148, 163, 184, 0.18); color: var(--muted);
+  /* 2026-12-21 配色审计 C-04：底色原为写死的 rgba(148,163,184,.18)（= #94a3b82e），
+     它在暗色抬升面上合成出 rgb(48,57,70) —— 压旧 --muted #8b9bb0 只有 4.11:1（86 处失败）。
+     ⇒ 底色改走 --neutral-bg（= color-mix(--kx-muted 15%, transparent)，随主题走），
+       文字走 --kx-muted（T-05 已把暗色 muted 提到 #9eaec4）⇒ 压抬升面 5.17:1。 */
+  background: var(--neutral-bg); color: var(--muted);
 }
 .modality-badge.modality-multimodal { background: color-mix(in srgb, var(--magenta) 18%, transparent); color: var(--purple); }
 .modality-badge.modality-vision { background: var(--success-bd); color: var(--success); }

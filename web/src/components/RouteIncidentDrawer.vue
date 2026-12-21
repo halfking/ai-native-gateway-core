@@ -1889,7 +1889,7 @@ function hasRunValues(values: Record<string, unknown>): boolean {
 
 .route-incident-drawer__btn--primary {
   background: var(--accent);
-  color: white;
+  color: var(--on-primary);
   border-color: var(--accent);
 }
 
@@ -1899,7 +1899,7 @@ function hasRunValues(values: Record<string, unknown>): boolean {
 
 .route-incident-drawer__btn--destructive {
   background: var(--danger);
-  color: white;
+  color: var(--on-primary);
   border-color: var(--danger);
 }
 

@@ -224,7 +224,7 @@ function opsForTurn(turnNo: number): SessionChildRequest[] {
 .ops-item.on { color: var(--success); }
 .ops-msg { font-size: 12px; color: var(--accent); }
 .btn-mini { height: 26px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-primary); color: var(--text-primary); cursor: pointer; font-size: 12px; }
-.btn-mini.accent { background: var(--accent); border-color: var(--accent); color: white; }
+.btn-mini.accent { background: var(--accent); border-color: var(--accent); color: var(--on-primary); }
 .btn-mini:disabled { opacity: .55; cursor: not-allowed; }
 .turns-block { border-top: 1px solid var(--border); background: var(--surface-secondary); }
 .turn-row { display: grid; grid-template-columns: 1fr 1fr; padding: 8px 16px; cursor: pointer; background: var(--surface-primary); border-bottom: 1px solid var(--border); }

@@ -326,9 +326,17 @@ html[data-theme='light'] {
   --kx-primary: #1e4fd6;
   --kx-primary-hover: #1841b3;
   --kx-primary-soft: #eaf0ff;
-  --kx-success: #16845b;
+  /* 2026-12-21 配色审计 T-02/T-03（WCAG AA 4.5:1）：语义色在亮色主题下加深。
+   * ★ 原值为什么不过 AA：
+   *   --kx-success #16845b 在 success-soft #e6f7ef 上 4.22:1、在页面底 #f4f6f9 上 4.32:1
+   *   --kx-warning #b7791f 在白底 3.64 / warning-soft #fff7e8 3.42 / 页面底 3.36
+   * ★ 新值（复算）：
+   *   --kx-success #0f6b49 → 白底 6.52 / success-soft 5.88 / 页面底 6.02；白字压其上 6.52
+   *   --kx-warning #8a5a12 → 白底 5.91 / warning-soft 5.55 / 页面底 5.46；白字压其上 5.91
+   * ⇒ 两者仍保持「同族同饱和度」的观感，只是压深到 AA 线以上。 */
+  --kx-success: #0f6b49;
   --kx-success-soft: #e6f7ef;
-  --kx-warning: #b7791f;
+  --kx-warning: #8a5a12;
   --kx-warning-soft: #fff7e8;
   --kx-danger: #c2413b;
   --kx-danger-soft: #fff1f1;
@@ -485,16 +493,28 @@ html[data-theme='light'] {
 
 html[data-theme='dark'] {
   --kx-bg: #0f141c;
-  --kx-bg-accent: rgba(91, 140, 255, 0.12);
+  --kx-bg-accent: rgba(111, 155, 255, 0.12);
   --kx-surface: #1a222d;
   --kx-surface-soft: rgba(26, 34, 45, 0.92);
   --kx-sidebar: #121820;
   --kx-text: #e8eef7;
-  --kx-muted: #8b9bb0;
+  --kx-muted: #9eaec4;
   --kx-border: #2a3544;
-  --kx-primary: #5b8cff;
-  --kx-primary-hover: #7aa3ff;
-  --kx-primary-soft: rgba(91, 140, 255, 0.16);
+  /* 2026-12-21 配色审计 T-01/T-05（WCAG AA）：暗色主题的主色提亮 + muted 提亮。
+   * ★ 为什么主色要提亮：原 #5b8cff 既是「实底按钮背景（配白字）」又是「浅蓝底上的文字色」，
+   *   两头都不够 —— 白字压它只有 3.16:1，它压 primary-soft 只有 3.84~4.05:1。
+   * ★ 修法（两侧同时改，而不是只改一头）：
+   *   ① --kx-primary 提亮到 #6f9bff ⇒ 它压 primary-soft(.16) 4.55:1、压 surface 5.96、压 bg 6.87
+   *   ② --kx-text-on-primary 在暗色改为深墨 #0b1220 ⇒ 深墨压 #6f9bff 6.96:1
+   *      （压 success 9.38 / warning 8.57 / danger 6.48 / violet 6.80）
+   * ⇒ ★★ **联动要求**：改了 ② 之后，所有「彩色实底 + 写死 color:#fff」的组件必须
+   *    一并改成 var(--on-primary)，否则它们在新主色上白字只有 2.69:1 —— 比改之前更差。
+   *    本轮已按 C-01/M-03 清单逐处改掉。
+   * ★ --kx-muted #8b9bb0 → #9eaec4：原值在抬升面 #303946 上只有 4.11:1，
+   *   新值 5.17:1（压 surface 7.10 / 压 bg 8.18 / 压 primary-soft 5.42）。 */
+  --kx-primary: #6f9bff;
+  --kx-primary-hover: #85adff;
+  --kx-primary-soft: rgba(111, 155, 255, 0.16);
   --kx-success: #3ecf8e;
   --kx-success-soft: rgba(62, 207, 142, 0.14);
   --kx-warning: #e0a53a;
@@ -503,7 +523,9 @@ html[data-theme='dark'] {
   --kx-danger-soft: rgba(240, 113, 103, 0.14);
   --kx-violet: #9d8cff;
   --kx-violet-soft: rgba(157, 140, 255, 0.14);
-  --kx-text-on-primary: #ffffff;
+  /* 暗色：主色是亮蓝 ⇒ 压在上面的文字必须是深墨（白字只有 2.69:1）。
+     亮色主色是深蓝 ⇒ 上面压白字（6.68:1）。 */
+  --kx-text-on-primary: #0b1220;
   --kx-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
   --kx-shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.28);
   --kx-shadow-md: 0 16px 40px rgba(0, 0, 0, 0.4);
@@ -524,7 +546,7 @@ html[data-theme='dark'] {
   --muted:     var(--kx-muted);
   --accent:    var(--kx-primary);
   --accent-h:  var(--kx-primary-hover);
-  --accent-rgb: 91, 140, 255;   /* #5b8cff —— accent 的 RGB 三元组（暗色） */
+  --accent-rgb: 111, 155, 255;   /* #6f9bff —— accent 的 RGB 三元组（暗色） */
   --success:   var(--kx-success);
   --success-soft: var(--kx-success-soft);
   --warning:   var(--kx-warning);
@@ -765,10 +787,14 @@ input[type="radio"], input[type="checkbox"] {
     box-shadow .18s var(--kx-motion-ease-out),
     transform .12s var(--kx-motion-ease-out);
 }
-/* 主色按钮：accent 填充 + 白字 + 强调细边框 */
+/* 主色按钮：accent 填充 + 压在填充上的文字（--on-primary）+ 强调细边框。
+   ★ 2026-12-21 配色审计 C-01：文字色改走 var(--on-primary) 而不是写死 #fff。
+     暗色主题的 --on-primary 是深墨（--kx-text-on-primary #0b1220）——
+     因为暗色主色是**亮蓝** #6f9bff，白字压它只有 2.69:1，深墨压它是 6.96:1。
+     ⇒ 写死 #fff 的控件若不跟着改，会在新主色上比改之前更差。 */
 .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-primary);
   /* 2026-10-24 抬升纪律：填色按钮的表面是「填充」本身，1px 描边已经说明了
      边界，原来这层 0 2px 6px 的主色柔影属于重复声明（同族问题见上方 .btn）。
      去掉之后主按钮靠色块本身立住，比「描边 + 彩色柔影」更干净。 */
@@ -779,20 +805,15 @@ input[type="radio"], input[type="checkbox"] {
   border-color: color-mix(in srgb, var(--accent-h) 75%, transparent);
   transform: translateY(-1px);
 }
-/* 深色皮肤主按钮：白字（--on-primary 钉死 #fff）在 --accent #5b8cff 上仅 3.16:1；
-   背景改用同源暗阶 --accent-dark #2d5fe3（5.44:1），hover 用两阶混色（4.87:1）。 */
-html[data-theme='dark'] .btn-primary {
-  background: var(--accent-dark);
-  border-color: color-mix(in srgb, var(--accent-dark) 70%, transparent);
-}
-html[data-theme='dark'] .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-dark) 80%, var(--accent));
-  border-color: color-mix(in srgb, var(--accent-dark) 75%, var(--accent));
-}
+/* 2026-12-21 配色审计 T-01：原先这里有一层「深色皮肤主按钮改用 --accent-dark #2d5fe3」
+   的补丁（白字压 #5b8cff 只有 3.16:1 ⇒ 换成同源暗阶）。
+   ★ 那层补丁的前提（主色 #5b8cff + 白字）已被 T-01 改掉：主色提亮到 #6f9bff、
+     文字色改为深墨 ⇒ 主按钮直接用 --accent 就是 6.96:1。
+   ⇒ ⇒ 本层补丁**删除**：留着它会让暗色主按钮用暗阶底 + 深墨字（3.44:1，反而更差）。 */
 /* 危险：danger 填充 */
 .btn-danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--on-primary);
   border-color: color-mix(in srgb, var(--danger) 80%, transparent);
 }
 .btn-danger:hover:not(:disabled) {
@@ -814,7 +835,7 @@ html[data-theme='dark'] .btn-primary:hover:not(:disabled) {
 /* 警告：warning 填充 */
 .btn-warning {
   background: var(--warning);
-  color: #fff;
+  color: var(--on-primary);
   border-color: color-mix(in srgb, var(--warning) 80%, transparent);
 }
 .btn-warning:hover:not(:disabled) {
@@ -824,7 +845,7 @@ html[data-theme='dark'] .btn-primary:hover:not(:disabled) {
 /* 成功：success 填充 */
 .btn-success {
   background: var(--success);
-  color: #fff;
+  color: var(--on-primary);
   border-color: color-mix(in srgb, var(--success) 80%, transparent);
 }
 .btn-success:hover:not(:disabled) {

@@ -9,6 +9,11 @@ import 'element-plus/dist/index.css'
 // 令牌映射依赖本文件中的先后顺序（同特异性后者胜出）。
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import './styles/element-dark.css'
+// 2026-12-21 配色审计 T-06：EP 语义色（success/warning/danger/info/placeholder）
+// 映射到应用 --kx-* 令牌，**亮暗两套主题都做**。
+// ★ 放在 element-dark.css 之后：primary 一族在暗色仍由 element-dark.css 的
+//   html.dark[data-theme='dark']（更高特异性）压住；本文件负责其余语义色与亮色侧。
+import './styles/element-semantic.css'
 import './styles/pill-chip.css'
 import './styles/confirm-dialog.css'
 import './styles/responsive-base.css'

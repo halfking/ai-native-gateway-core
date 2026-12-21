@@ -157,7 +157,12 @@ const visibleProviders = computed(() => {
 function qualityGradeStyle(grade: string | undefined): Record<string, string> {
   if (!grade) return {}
   const color = QUALITY_GRADE_COLORS[grade as QualityGrade]
-  return color ? { backgroundColor: color, color: '#fff' } : {}
+  // 2026-12-21 配色审计 C-02：底色取自 QUALITY_GRADE_COLORS（S=danger / A,B=warning /
+  // C=accent / D=muted）—— 全是**主题令牌**，亮暗两套皮肤里各自变浅/变深。
+  // ⇒ 文字色也必须走令牌：var(--on-primary)（亮=白 / 暗=深墨），二者永远同向翻转。
+  //   复算：亮 S 5.11 / A 5.91 / C 6.68 / D 5.43；暗 S 6.48 / A 8.57 / C 6.96 / D 8.30。
+  // ⇒ 写死 '#fff' 在暗色下压 A 档只有 2.18:1。
+  return color ? { backgroundColor: color, color: 'var(--on-primary)' } : {}
 }
 
 function fmtQuality(n: number | null | undefined): string {

@@ -543,7 +543,7 @@ onBeforeUnmount(() => controller?.abort())
 .empty { text-align: center; color: var(--text-secondary); padding: 24px 16px; }
 .load-more { display: flex; justify-content: center; margin-top: 12px; }
 .btn { height: 36px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
-.btn-primary { background: var(--accent); color: white; border: 0; }
+.btn-primary { background: var(--accent); color: var(--on-primary); border: 0; }
 .btn-secondary { background: var(--surface-primary); color: var(--text-primary); border: 1px solid var(--border); }
 .btn-secondary:disabled, .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 768px) { .turns-list-view { padding: 12px; } }

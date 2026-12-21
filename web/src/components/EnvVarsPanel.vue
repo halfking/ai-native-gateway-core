@@ -201,8 +201,8 @@ onMounted(() => {
 }
 
 .cat-btn.active {
-  background: #409eff;
-  color: white;
+  background: var(--accent);
+  color: var(--on-primary);
   border-color: #409eff;
 }
 

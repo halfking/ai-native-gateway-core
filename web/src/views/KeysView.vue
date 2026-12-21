@@ -1215,7 +1215,7 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   border-radius: var(--radius);
   background: var(--success);
-  color: white;
+  color: var(--on-primary);
   box-shadow: var(--kx-shadow-sm);
   font-size: 13px;
 }

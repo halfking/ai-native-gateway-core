@@ -1422,7 +1422,7 @@ export default { name: 'UsageTrendExplorer' }
   align-items: center;
   justify-content: center;
   background: var(--accent);
-  color: white;
+  color: var(--on-primary);
   border-radius: 50%;
   font-size: 12px;
   font-weight: 600;

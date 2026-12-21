@@ -539,7 +539,10 @@ h2 {
 .create-form .form-actions button:not(.btn-create) {
   padding: 8px 16px;
   background: var(--bg);
-  color: var(--on-primary);
+  /* 2026-12-21 配色审计 C-01：这是**取消按钮**，底色是页面底（亮色浅 / 暗色深），
+     不是品牌色实底 ⇒ 文字色不能跟 --on-primary（暗色=深墨）走 ——
+     深墨压暗色底会看不见。⇒ 改用 --text（主题正文色，两套皮肤都对）。 */
+  color: var(--text);
   border: none;
   border-radius: 4px;
   cursor: pointer;
@@ -666,10 +669,14 @@ h2 {
   font-size: 11px;
 }
 .btn-extend {
-  background: var(--accent-dark);
+  /* 2026-12-21 配色审计 C-01：--accent-dark 在暗色是 #2d5fe3（深蓝），
+     深墨压它只有 3.44:1 ⇒ 这个「深色底」按钮要**白字**。
+     ⇒ 底色改走 --accent（暗色 #6f9bff）+ 深墨字（6.96:1），两套皮肤都过。 */
+  background: var(--accent);
   color: var(--on-primary);
 }
 .btn-delete {
+  /* --muted 在亮色 #5b6b82（白字 5.43 ✔）/ 暗色 #9eaec4（深墨 8.30 ✔）⇒ 走 --on-primary。 */
   background: var(--muted);
   color: var(--on-primary);
 }

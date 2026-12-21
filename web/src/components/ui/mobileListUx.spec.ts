@@ -157,7 +157,13 @@ const NON_NAVIGABLE: Array<[string, number, string]> = [
   //   原因：上游「时间范围统一收口」轮（46e169cae / 3e262b7ef 一族）改该文件
   //   （接真实区间 / 换 useRangeDays）⇒ 其后行号整体位移 +7。
   //   ★ 契约语义未变（仍是同一批块、同样无 compact 入口）⇒ 只重锁行号。
-  ['src/views/QualityCorrelationsView.vue', 231, '质量相关性聚合，无单条详情'],
+  // ⚠ 行号锚点：2026-12-21（配色审计 C-02 轮）由 231 改为 245（+14）。
+  //   原因：该文件在 <script setup> 里**新增了 correlationBadgeStyle()**（14 行）
+  //   并把相关系数徽章的底色判定从「内联 :style 写死」改为「逐色取对比度更高者」
+  //   —— 审计实测白字压 #eab308 只有 1.92:1 ⇒ 必须逐色判。
+  //   ⇒ <ResponsiveDataView> 块起点整体后移 14 行。
+  //   ★ 契约语义未变（仍是同一批块、同样无 compact 入口、块内仍无 router.push）⇒ 只重锁行号。
+  ['src/views/QualityCorrelationsView.vue', 245, '质量相关性聚合，无单条详情'],
   // ⚠ 行号锚点：2026-11-19 由 286/309 改为 331/354。
   //   原因：444865860（用户会话分析增强轮）在 top_tasks 卡片**之前**插入了
   //   模型使用统计与帮助面板 ⇒ 其后所有行号整体 +45。同日 cf8d7bffe 改 1 行无位移。

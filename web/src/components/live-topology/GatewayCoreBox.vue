@@ -545,7 +545,10 @@ const infraTitle = computed(() => t('liveTopology.gateway.infra'))
   font-family: var(--kx-font-mono, monospace);
   font-size: 10px;
   font-style: normal;
-  color: #fff;
+  /* 2026-12-21 配色审计 C-01：底色由 .gw__rstep.is-in/.is-out 决定
+     （主色 / success）⇒ 文字走 --on-primary（暗色 = 深墨，压主色 6.96:1 / 压 success 9.38:1）。
+     写死 #fff 在暗色主色上只有 2.69:1。 */
+  color: var(--on-primary);
 }
 
 .gw__rstep.is-in .gw__rnum {

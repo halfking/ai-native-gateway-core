@@ -469,8 +469,8 @@ onMounted(() => {
   width: 40px;
   height: 40px;
   margin: 0 auto 16px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #3498db;
+  border: 4px solid var(--border);
+  border-top: 4px solid var(--accent);
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }
@@ -487,8 +487,10 @@ onMounted(() => {
 
 .retry-button {
   padding: 8px 24px;
-  background: #3498db;
-  color: white;
+  /* 2026-12-21 配色审计 C-01：底色改走主色令牌（#3498db 是写死的第三方蓝）
+     + 文字改走 --on-primary（白字压 #3498db 只有 3.15:1）。 */
+  background: var(--accent);
+  color: var(--on-primary);
   border: none;
   border-radius: 4px;
   cursor: pointer;
@@ -598,12 +600,13 @@ onMounted(() => {
 }
 
 .apply-button {
-  background: #3498db;
-  color: white;
+  /* 2026-12-21 配色审计 C-01：同上（写死第三方蓝 + 白字 3.15:1）⇒ 走令牌。 */
+  background: var(--accent);
+  color: var(--on-primary);
 }
 
 .apply-button:hover:not(:disabled) {
-  background: #2980b9;
+  background: var(--accent-h);
 }
 
 .apply-button:disabled {
@@ -710,8 +713,9 @@ onMounted(() => {
 
 .test-button {
   padding: 8px 24px;
-  background: #27ae60;
-  color: white;
+  /* 2026-12-21 配色审计 C-01：写死的 #27ae60 + 白字只有 2.87:1 ⇒ 走 success 令牌。 */
+  background: var(--success);
+  color: var(--on-primary);
   border: none;
   border-radius: 6px;
   font-size: 14px;

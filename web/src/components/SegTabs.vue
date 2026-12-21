@@ -86,7 +86,7 @@ defineEmits<{
   padding: 0 4px;
   border-radius: 99px;
   background: var(--accent);
-  color: white;
+  color: var(--on-primary);
   font-size: 11px;
   font-weight: 700;
   line-height: 14px;

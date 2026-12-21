@@ -421,6 +421,27 @@ function strategyColor(s: string): string {
   return strategyColors[s] || 'var(--text-secondary)'
 }
 
+/**
+ * 2026-12-21 配色审计 C-02：策略徽章的文字色。
+ *
+ * ★ 这张表**混了两类底色**：
+ *   ① 品牌色实底（success / accent / cyan / warning / pink / danger）—— 文字要与之对比；
+ *   ② 非品牌底（--text-secondary / --text-muted，浅灰）—— 白字压它就看不见。
+ * ⇒ 不能一刀切写死一种颜色 ⇒ 逐档给定。
+ * ★ 复算（亮/暗两套皮肤）：
+ *   success 白6.52/墨9.38 · accent 白6.68/墨6.96 · cyan 白2.14/墨8.74（取墨）
+ *   warning 白5.91/墨8.57 · pink 白2.65/墨7.07（取墨）· danger 白5.11/墨6.48
+ *   text-secondary / text-muted 是**浅灰底**⇒ 取主题正文色 --text。
+ */
+function strategyBadgeStyle(s: string): { background: string; color: string } {
+  const bg = strategyColor(s)
+  // 非品牌底（浅灰系）⇒ 用主题正文色；品牌底 ⇒ 用 --on-primary（与令牌同向翻转）
+  const isBrand = bg.startsWith('var(--success)') || bg.startsWith('var(--accent)') ||
+    bg.startsWith('var(--cyan)') || bg.startsWith('var(--warning)') ||
+    bg.startsWith('var(--pink)') || bg.startsWith('var(--danger)')
+  return { background: bg, color: isBrand ? 'var(--on-primary)' : 'var(--text)' }
+}
+
 onMounted(() => {
   void reload()
   loadCurrentConfig()
@@ -636,7 +657,7 @@ watch(activeTab, () => { void reload() })
               @click="viewSession(s.gw_session_id)"
             >
               <td class="cell-session-id" :title="s.gw_session_id">{{ shortID(s.gw_session_id) }}</td>
-              <td><span class="strategy-badge" :style="{ background: strategyColor(s.compression_strategy) }">{{ strategyLabel(s.compression_strategy) }}</span></td>
+              <td><span class="strategy-badge" :style="strategyBadgeStyle(s.compression_strategy)">{{ strategyLabel(s.compression_strategy) }}</span></td>
               <td>{{ s.request_count }}</td>
               <td>{{ s.outbound_msg_count != null ? s.outbound_msg_count : '—' }}</td>
               <td>{{ s.outbound_token_est != null ? fmtNum(s.outbound_token_est) : '—' }}</td>
@@ -938,7 +959,8 @@ watch(activeTab, () => { void reload() })
   padding: 1px 4px;
   border-radius: 4px;
   font-size: 11px;
-  color: var(--on-primary);
+  /* 2026-12-21 配色审计 C-02：文字色改由 strategyBadgeStyle() 逐档给
+     （品牌底走 --on-primary / 浅灰底走 --text）。 */
   font-weight: 500;
 }
 

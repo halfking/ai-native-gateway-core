@@ -874,7 +874,7 @@ function isSystemKey(k: ApiKey): boolean {
 .udd-tab-badge {
   display: inline-block;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 10px;
   padding: 1px 5px;
   border-radius: 10px;

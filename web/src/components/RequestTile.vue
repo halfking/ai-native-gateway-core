@@ -896,8 +896,16 @@ function closeTimelinePanel() {
 }
 
 /* 按探测来源区分颜色：scheduled=橙黄/周期，direct=红色/主动 */
+/* 2026-12-21 配色审计 C-01：这两个徽章原先是「渐变底 + 白/墨文字色」。
+ * ★ 渐变的一端是**软色**（--danger-bd = danger 30% 透明），墨字压在软色那一端
+ *   对比度会塌掉（暗色下墨字压 #5a3a3e 只有 1.88:1）⇒ 同一个图标在渐变上
+ *   不同位置有不同对比度，静态色值给不出「处处达标」的结果。
+ * ★ 修法：改成**实底**（同一状态色）⇒ 对比度唯一且确定：
+ *   direct  = danger 实底：暗 墨字 6.48 / 亮 白字 5.11
+ *   gateway = accent 实底：暗 墨字 6.96 / 亮 白字 6.68
+ * ★ 徽章是 14px 的 SVG 图标（图形对象，WCAG 1.4.11 判 3:1），上面两档都远高于 3:1。 */
 .request-tile__probe-badge--direct {
-  background: linear-gradient(180deg, var(--danger-bd) 0%, var(--danger) 100%);
+  background: var(--danger);
   border-color: var(--danger);
   color: var(--on-primary);
 }
@@ -909,7 +917,7 @@ function closeTimelinePanel() {
 }
 
 .request-tile__probe-badge--gateway {
-  background: linear-gradient(180deg, var(--accent-h) 0%, var(--accent) 100%);
+  background: var(--accent);
   border-color: var(--accent);
   color: var(--on-primary);
 }

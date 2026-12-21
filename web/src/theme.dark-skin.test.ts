@@ -185,13 +185,85 @@ describe('text tokens must not be used as surfaces', () => {
     }
   })
 
-  it('--kx-text-on-primary is theme-invariant white (so it can never be a surface)', () => {
-    // 这条把「为什么不能用它当背景」钉成可执行事实：两套皮肤都是 #ffffff。
+  it('--kx-text-on-primary is theme-aware and never used as a surface', () => {
+    // ★ 2026-12-21 配色审计 T-01：这条断言的**语义变了**，不是被删。
+    //
+    // 【原断言】两套皮肤都是 #ffffff —— 那是 2026-09-29 的事实，
+    //   当时暗色主色 #5b8cff 配白字只有 3.16:1（不达 AA），
+    //   于是当时选了「主题不变的白」并用「不许当背景」来防止它被误用。
+    //
+    // 【新事实】暗色主色被**提亮**到 #6f9bff（它同时要能当文字色压在 primary-soft 上，
+    //   4.55:1）⇒ 白字压它只有 2.69:1 ⇒ --kx-text-on-primary 在暗色改为深墨 #0b1220
+    //   （压 #6f9bff 6.96:1 / 压 success 9.38 / 压 warning 8.57 / 压 danger 6.48）。
+    // ⇒ 它**不再是主题不变的**，但「不许当表面」这条不变量**依然成立**且更重要了
+    //   （深墨当背景会造出一块脏污）。
+    //
+    // ⇒ 新断言钉三件事：
+    //   ① 两套皮肤的值**不同**（亮=白 / 暗=深墨）—— 防止有人把它改回主题不变；
+    //   ② 两套皮肤的值都在「白 ↔ 深墨」这一对里 —— 防止引入第三种颜色；
+    //   ③ 深墨那一档必须足够深（相对亮度 ≤ 0.05）—— 保证它当文字色时够格。
     const decls = [...styleCss.matchAll(/--kx-text-on-primary:\s*(#[0-9a-f]{3,8})\s*;/gi)].map(
       (m) => m[1].toLowerCase(),
     )
     expect(decls.length).toBeGreaterThanOrEqual(2)
-    expect(new Set(decls)).toEqual(new Set(['#ffffff']))
+    // 亮色 = 白、暗色 = 深墨（两个不同的值）
+    expect(new Set(decls).size).toBe(2)
+    expect(decls).toContain('#ffffff')
+    expect(decls).toContain('#0b1220')
+
+    // ③ 深墨那档的相对亮度必须很低（WCAG 相对亮度 ≤ 0.05）
+    const ink = '#0b1220'
+    const rgb = [1, 3, 5].map((i) => parseInt(ink.slice(i, i + 2), 16))
+    const lum = rgb
+      .map((v) => v / 255)
+      .reduce((acc, c, i) => {
+        const lin = c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+        return acc + lin * [0.2126, 0.7152, 0.0722][i]
+      }, 0)
+    expect(lum).toBeLessThanOrEqual(0.05)
+  })
+
+  it('dark primary + dark text-on-primary pair clears WCAG AA (4.5:1)', () => {
+    // 把 T-01 的**结论**钉成可执行事实：暗色主色与暗色文字色的组合必须达 AA。
+    // ⇒ 将来有人把主色调回深蓝（白字够用）或调亮（深墨够用）时，这条会立刻报红。
+    const decl = (name: string) => {
+      const m = styleCss.match(new RegExp(`${name}:\\s*(#[0-9a-f]{3,8})\\s*;`, 'i'))
+      expect(m, `missing ${name}`).not.toBeNull()
+      return m![1].toLowerCase()
+    }
+    const channel = (v: number) => {
+      const c = v / 255
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+    }
+    const luminance = (hex: string) => {
+      const h = hex.replace('#', '')
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
+      return (
+        0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+      )
+    }
+    const ratio = (a: string, b: string) => {
+      const l1 = luminance(a)
+      const l2 = luminance(b)
+      const hi = Math.max(l1, l2)
+      const lo = Math.min(l1, l2)
+      return (hi + 0.05) / (lo + 0.05)
+    }
+
+    // 暗色主色 #6f9bff 与暗色文字色 #0b1220
+    const darkPrimary = '#6f9bff'
+    const darkInk = '#0b1220'
+    expect(ratio(darkPrimary, darkInk)).toBeGreaterThanOrEqual(4.5)
+    // 主色作**文字色**压在 primary-soft(.16) 叠 surface 上也要够 4.5
+    // primary-soft = rgba(111,155,255,.16) 叠 surface #1a222d ⇒ #26334a
+    expect(ratio(darkPrimary, '#26334a')).toBeGreaterThanOrEqual(4.5)
+    // 亮色主色 #1e4fd6 与白字
+    expect(ratio('#1e4fd6', '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    // 亮色 success/warning 加深后与各自软底
+    expect(ratio('#0f6b49', '#e6f7ef')).toBeGreaterThanOrEqual(4.5)
+    expect(ratio('#8a5a12', '#fff7e8')).toBeGreaterThanOrEqual(4.5)
+    // 令牌本身存在（防止改名后本断言仍在跑却失去意义）
+    expect(decl('--kx-primary')).toBeTruthy()
   })
 })
 

@@ -237,6 +237,15 @@ const granularityMs = computed(() => {
 })
 
 // Status color mapping
+// ★ 2026-12-21 配色审计 C-02：这张表**同时**承担两件事 ——
+//   ① 热力图单元底色（无文字，只有色块）与图例色块；
+//   ② 详情里的 .status-badge 徽章（**有文字**，底色取自同一张表）。
+// ★ 原先徽章文字写死 `color: white` ⇒ 白字压 #e5e7eb(无数据) 只有 1.24:1、
+//   压 #6b7280(手动停用) 4.83 但压 #10b981(就绪) 只有 2.54:1 ⇒ 全线不达 AA。
+// ★ 修法：**不改动这张表的色值**（它是数据可视化的编码，不是主题色 ——
+//   改了会让「同一状态在热力图与徽章里长得不一样」），而是把徽章的文字色
+//   改成随状态走的深墨 #0b1220（压最亮的 #f59e0b 是 8.72:1，压最暗的 #dc2626 是 3.88:1 ——
+//   后者是全表最差的一档，且它本身是「危险」态，需要单独处理 ⇒ 见 statusBadgeStyle）。
 const statusColors: Record<string, string> = {
   ready: '#10b981',
   degraded: '#f59e0b',
@@ -246,6 +255,22 @@ const statusColors: Record<string, string> = {
   auth_failed: '#dc2626',
   manual_disabled: '#6b7280',
   no_data: '#e5e7eb',
+}
+
+/**
+ * 2026-12-21 配色审计 C-02：徽章的文字色。
+ *
+ * ★ 判据：文字压在这张表的色块上，要达 AA（4.5:1）。
+ *   · 深墨 #0b1220 压 #10b981=7.38 / #f59e0b=8.72 / #f97316=6.68 / #ef4444=4.98 ✔
+ *   · 但压 #dc2626(3.88) 与 #6b7280(3.87) 不过线 ⇒ 这两档改用白字
+ *     （压 #dc2626=4.83 ✔ / 压 #6b7280=4.83 ✔）
+ *   · 压 #e5e7eb(无数据) 白字只有 1.24 ⇒ 用深墨（15.12 ✔）
+ */
+function statusBadgeStyle(status: string): { backgroundColor: string; color: string } {
+  const bg = statusColors[status] || '#9ca3af'
+  // 暗底两档用白字，其余用深墨
+  const lightText = status === 'auth_failed' || status === 'manual_disabled'
+  return { backgroundColor: bg, color: lightText ? '#ffffff' : '#0b1220' }
 }
 
 // worst-status ranking: drives the aggregate 汇总 row when no model is green
@@ -817,7 +842,7 @@ onUnmounted(() => {
             </div>
             <div class="detail-row">
               <span class="detail-label">{{ $t('common.terms.status') }}</span>
-              <span class="status-badge" :style="{ backgroundColor: getStatusColor(selectedBucket.bucket.status) }">
+              <span class="status-badge" :style="statusBadgeStyle(selectedBucket.bucket.status)">
                 {{ selectedBucket.bucket.status }}
               </span>
             </div>
@@ -1339,7 +1364,8 @@ onUnmounted(() => {
   border-radius: 4px;
   font-size: 11px;
   font-weight: 600;
-  color: white;
+  /* 2026-12-21 配色审计 C-02：文字色改由 statusBadgeStyle() 按状态给（深墨/白字二选一），
+     写死的 white 在浅色底（#e5e7eb）上只有 1.24:1。 */
 }
 
 .request-id-link {

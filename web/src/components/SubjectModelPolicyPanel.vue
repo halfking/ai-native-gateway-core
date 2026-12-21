@@ -395,7 +395,7 @@ onMounted(load)
 .btn { padding: 4px 12px; border: 1px solid var(--border); background: var(--card);
   border-radius: 4px; cursor: pointer; font-size: 13px; }
 .btn:hover { background: color-mix(in srgb, var(--accent) 06%, transparent); }
-.btn-primary { background: var(--accent); color: white; border-color: var(--accent); }
+.btn-primary { background: var(--accent); color: var(--on-primary); border-color: var(--accent); }
 .btn-sm { padding: 3px 8px; font-size: 12px; }
 .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-bd); }
 .batch-bar {

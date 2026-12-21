@@ -317,7 +317,7 @@ async function onRefresh() {
 
 .tab-btn--active {
   background: var(--accent);
-  color: white;
+  color: var(--on-primary);
   box-shadow: var(--kx-shadow-xs);
 }
 

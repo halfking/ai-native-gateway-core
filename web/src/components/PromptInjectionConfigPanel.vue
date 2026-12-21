@@ -689,7 +689,7 @@ const thresholdInvalid = computed(() => {
 /* Misc */
 .btn { border-radius: 6px; border: 1px solid var(--border); cursor: pointer; font: inherit; }
 .btn-sm { padding: 4px 8px; font-size: 11px; }
-.btn-primary { color: white; background: var(--accent); border-color: var(--accent); }
+.btn-primary { color: var(--on-primary); background: var(--accent); border-color: var(--accent); }
 .banner { padding: 8px 8px; border-radius: 6px; font-size: 12px; }
 .banner-error { color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .banner-success { color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 35%, var(--border)); background: color-mix(in srgb, var(--success) 8%, transparent); }

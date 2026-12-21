@@ -1101,7 +1101,7 @@ function vendorOptionLabel(v: string) {
 
 .save-btn {
   background: var(--accent);
-  color: white;
+  color: var(--on-primary);
   border-color: var(--accent);
 }
 
@@ -1150,7 +1150,7 @@ function vendorOptionLabel(v: string) {
 
 .test-btn {
   background: var(--accent);
-  color: white;
+  color: var(--on-primary);
   border-color: var(--accent);
 }
 

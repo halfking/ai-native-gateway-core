@@ -728,7 +728,7 @@ onBeforeUnmount(() => {
 
 .bo-more-btn:hover {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
 }
 
 .bo-pie-list {

@@ -35,6 +35,12 @@ const SKIP_FILES = new Set([
   'composables/liveStreamDisplay.ts',
   'utils/waterfallTimeline.ts',
   'types/swimlane.ts',
+  // 2026-12-21 配色审计 C-02：对比度计算模块。
+  //   里面的 BRAND_INK / BRAND_WHITE 是「压在实底色上的两个候选文字色」，
+  //   本模块的职责就是**按 WCAG 公式在两者之间选** ⇒ 它必须持有这两个色值，
+  //   而且这两个值是**跨主题不变**的（字面量底色的场景，见文件头注释）。
+  //   ⇒ 与上面 liveStreamColors.ts（厂商品牌色映射）同类：不是主题样式。
+  'utils/onBrandColor.ts',
   // 判据定义文件:里面的颜色字面量是【自证夹具】(故意写坏的 CSS 样本,
   // 如 `box-shadow: 4px 4px 0 #000`)与【已知非规范取值】,
   // 不是主题样式 —— 与上面 `*.test.ts` 跳过同理。
