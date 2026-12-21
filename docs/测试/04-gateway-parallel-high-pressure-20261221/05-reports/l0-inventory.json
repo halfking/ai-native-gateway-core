@@ -1,14 +1,14 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "model_prefix": "__gwload_20261221__",
-  "checked_at_utc": "2026-12-21T07:48:56.625812+00:00",
+  "checked_at_utc": "2026-12-21T08:03:08.900620+00:00",
   "pressure_started": false,
   "real_provider_calls": false,
   "production_write": false,
   "local": {
     "hostname": "XUTAOdeMacBook-Pro.local",
     "os": "macOS-26.6.2-arm64-arm-64bit",
-    "repo_head": "b61e97335897b6c2de5dad791d000853925c6301",
+    "repo_head": "05a23fa90ef6faaa7c244f3f3fd64cfbbc602d12",
     "docker_cli": true
   },
   "hosts": {

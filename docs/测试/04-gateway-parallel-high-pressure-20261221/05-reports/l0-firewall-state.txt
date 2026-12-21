@@ -1,36 +1,27 @@
-L0 firewall state evidence UTC 2026-12-21T07:49:15Z
+L0 firewall state evidence UTC 2026-12-21T08:03:31Z
 Commands are read-only. Credentials and payloads are excluded.
 
 ### host=192.168.31.32 ###
 uid=501(xutaohuang) gid=20(staff) groups=20(staff),12(everyone),61(localaccounts),79(_appserverusr),80(admin),81(_appserveradm),703(com.apple.sharepoint.group.3),702(com.apple.sharepoint.group.2),33(_appstore),98(_lpadmin),100(_lpoperator),204(_developer),250(_analyticsusers),395(com.apple.access_ftp),398(com.apple.access_screensharing),399(com.apple.access_ssh),400(com.apple.access_remote_ae),701(com.apple.sharepoint.group.1)
-pfctl=present
-iptables=absent
-nft=absent
-ufw=absent
-firewall-cmd=absent
+/sbin/pfctl
 -- pfctl -sr (current user) --
 pfctl: /dev/pf: Permission denied
 
 ### host=192.168.31.30 ###
 uid=501(niuer) gid=20(staff) groups=20(staff),12(everyone),61(localaccounts),79(_appserverusr),80(admin),81(_appserveradm),701(com.apple.sharepoint.group.1),33(_appstore),98(_lpadmin),100(_lpoperator),204(_developer),250(_analyticsusers),395(com.apple.access_ftp),398(com.apple.access_screensharing),399(com.apple.access_ssh),400(com.apple.access_remote_ae)
-pfctl=present
-iptables=absent
-nft=absent
-ufw=absent
-firewall-cmd=absent
+/sbin/pfctl
 -- pfctl -sr (current user) --
 pfctl: /dev/pf: Permission denied
 
 ### host=192.168.31.211 ###
 uid=0(root) gid=0(root) groups=0(root)
-pfctl=absent
-iptables=present
-nft=present
-ufw=absent
-firewall-cmd=absent
+/usr/sbin/iptables
+/usr/sbin/nft
 -- iptables DOCKER-USER --
 -N DOCKER-USER
 -- iptables INPUT/OUTPUT relevant ports --
 -- iptables nat relevant ports --
+-A DOCKER ! -i br-084b0f3754cc -p tcp -m tcp --dport 27090 -j DNAT --to-destination 172.19.0.4:8090
+-A DOCKER ! -i br-d82c04a8976b -p tcp -m tcp --dport 8090 -j DNAT --to-destination 172.20.0.2:8088
 -A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8781 -j DNAT --to-destination 172.21.0.12:8781
 -A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8784 -j DNAT --to-destination 172.21.0.5:8781
