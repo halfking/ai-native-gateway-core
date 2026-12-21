@@ -615,6 +615,7 @@ guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增�
 	@bash tests/deploy_target_lock_concurrency_test.sh
 	@bash tests/deploy_sync_prune_contract_test.sh
 	@bash tests/deploy_local_image_contract_test.sh
+	@bash tests/deploy_deployer_public_entry_test.sh
 	@bash tests/deploy_lock_test.sh
 	@bash tests/deploy_port_rotation_test.sh
 	@bash tests/deploy_promotion_test.sh

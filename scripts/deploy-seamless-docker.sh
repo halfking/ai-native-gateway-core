@@ -158,6 +158,85 @@ log()  { printf '[%s] %s\n' "$DD_TARGET" "$*" >&2; }
 warn() { printf '[%s] WARN: %s\n' "$DD_TARGET" "$*" >&2; }
 die()  { printf '[%s] FATAL: %s\n' "$DD_TARGET" "$*" >&2; exit 1; }
 
+# ── 部署机侧公网入口验收（--via：客户端真实视角，2026-12-21 补）───────────
+# ★ 为什么远端验收不够：--via 把引擎放到目标机（211）本机执行 ⇒ 引擎里的
+#   「公网入口 / 版本身份」探针都是**目标机探自己**（curl --resolve 到 LAN IP）
+#   ⇒ 客户端侧（部署机所在网络 / DNS / 防火墙）被拦截时远端照样 200。
+#   实测（2026-12-21）：211 的 iptables 链 GWLOAD_L0_20261221 对
+#   192.168.31.32→192.168.31.211:443 做 REJECT ⇒ 远端“公网入口 OK / 版本身份
+#   OK”全绿，而部署机浏览器连不上 llm.itestu.cn。
+# ★ 口径：从**部署机本机**走系统 DNS（与用户浏览器同一路径，不用 --resolve）
+#   探 https://$DD_DOMAIN/ 与 /version：
+#     · 连不上 / 非 200 ⇒ 打印 DNS 解析 + 目标机 INPUT 拒绝规则摘要 ⇒ 失败（fail-closed）
+#     · /version 身份与本轮构建不同 ⇒ 仅告警（公共 DNS 可能指到另一节点，远端已验过身份）
+#     · 显式逃生舱 DD_SKIP_DEPLOYER_PUBLIC_CHECK=1 ⇒ 只告警不阻断
+dd_verify_deployer_public_entry() {
+  local _tries="${DD_DEPLOYER_PUBLIC_TRIES:-3}" _i _code _body _identity="" _reason=""
+  local _dns="" _fw="" _expect
+  _expect="[\"${DD_BUILD_SHA:-}\", \"${DD_BUILD_SEQ:-}\"]"
+  for ((_i=1; _i<=_tries; _i++)); do
+    _reason=""
+    if ! _code="$(curl -q --noproxy '*' -k -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+        "https://${DD_DOMAIN}/" 2>/dev/null)"; then
+      _reason="connect_failed"
+    elif [[ "$_code" != "200" ]]; then
+      _reason="http_${_code}"
+    elif ! _body="$(curl -q --noproxy '*' -k -fsS --max-time 10 \
+        "https://${DD_DOMAIN}/version" 2>/dev/null)"; then
+      _reason="version_unreachable"
+    else
+      _identity="$(python3 -c 'import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+if not isinstance(d, dict):
+    sys.exit(1)
+sha, seq = d.get("git_sha"), str(d.get("build_seq"))
+if not sha or seq in ("", "None"):
+    sys.exit(1)
+print(json.dumps([sha, seq]))' <<<"$_body" 2>/dev/null || true)"
+      [[ -n "$_identity" ]] || _reason="version_bad_json"
+    fi
+    [[ -z "$_reason" ]] && break
+    (( _i == _tries )) || sleep 1
+  done
+
+  if [[ -z "$_reason" ]]; then
+    if [[ -n "${DD_BUILD_SHA:-}" && "$_identity" != "$_expect" ]]; then
+      warn "部署机侧 /version 身份与本轮构建不同：实得=${_identity} 期望=${_expect}（公共 DNS 可能指到另一节点；远端已验过身份，仅告警）"
+    fi
+    log "部署机侧公网入口 OK（${DD_DOMAIN} 本机解析 → 200；/version=${_identity}）"
+    return 0
+  fi
+
+  # ── 失败诊断：DNS 解析 + 目标机拒绝规则（只读、best-effort）──────────
+  if command -v dig >/dev/null 2>&1; then
+    _dns="$(dig +short "$DD_DOMAIN" A 2>/dev/null | tr '\n' ' ' | sed 's/ $//' || true)"
+  elif command -v getent >/dev/null 2>&1; then
+    _dns="$(getent ahostsv4 "$DD_DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
+  fi
+  if [[ "$_reason" == "connect_failed" ]]; then
+    _fw="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$VIA" \
+      "iptables -S INPUT 2>/dev/null | grep -E 'REJECT|DROP' | head -5" 2>/dev/null || true)"
+  fi
+  warn "部署机侧公网入口不可用（${DD_DOMAIN}）：${_reason}"
+  [[ -z "$_dns" ]] || warn "部署机 DNS 解析：${_dns}"
+  [[ -z "$_fw" ]] || warn "目标机 INPUT 拒绝规则摘要（只读）：$(printf '%s' "$_fw" | tr '\n' ';')"
+  if [[ "${DD_SKIP_DEPLOYER_PUBLIC_CHECK:-0}" == "1" ]]; then
+    warn "DD_SKIP_DEPLOYER_PUBLIC_CHECK=1 ⇒ 跳过部署机侧公网入口门（仅告警）"
+    return 0
+  fi
+  cat >&2 <<EOF
+[${DD_TARGET}] FATAL: 部署机侧访问 ${DD_DOMAIN} 失败（${_reason}）—— 目标机内部验收绿 ≠ 客户端打得开
+  · 本机自测看细节: curl -vk --max-time 10 https://${DD_DOMAIN}/healthz
+  · 目标机自测: ssh ${VIA} 'curl -sk -o /dev/null -w "%{http_code}\\n" --resolve ${DD_DOMAIN}:443:${DD_HOST:-127.0.0.1} https://${DD_DOMAIN}/'
+  · 目标机拒绝规则: ssh ${VIA} "iptables -S INPUT | grep -E 'REJECT|DROP'"
+  · 确认是部署机侧网络问题时可显式跳过: DD_SKIP_DEPLOYER_PUBLIC_CHECK=1
+EOF
+  return 1
+}
+
 # =============================================================================
 # 失败必须以失败告终（2026-10-22）—— 「完成标记」守卫
 # =============================================================================
@@ -1021,6 +1100,13 @@ if [[ -n "$VIA" ]]; then
   _dd_rc=$?
   # 只有远端真的跑完了，才置完成标记（fail-closed 的另一半）。
   if [[ $_dd_rc -eq 0 ]]; then
+    # 部署机侧公网入口验收（客户端真实视角）：远端引擎在目标机本机探自己，
+    # 客户端侧被防火墙/DNS/路由拦掉时照样报 OK（2026-12-21 实测）。
+    # 失败 ⇒ 不置完成标记并按失败退出（逃生舱 DD_SKIP_DEPLOYER_PUBLIC_CHECK=1）。
+    if ! dd_verify_deployer_public_entry; then
+      warn "远端已切流，但部署机侧访问 ${DD_DOMAIN} 失败 ⇒ 本次部署按失败返回"
+      exit 1
+    fi
     DD_DEPLOY_COMPLETED=1
   else
     warn "远端部署返回 ${_dd_rc}（未置完成标记 ⇒ 本地按失败退出）"
