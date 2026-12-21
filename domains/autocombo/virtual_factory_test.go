@@ -191,6 +191,93 @@ func TestVirtualFactory_PreflightQuota_NilPreflighterPassesThrough(t *testing.T)
 	}
 }
 
+func TestVirtualFactory_PreflightQuota_OllamaLocalPoolUsesZeroFallback(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	candidates := []provider.Candidate{
+		cand(7, "ollama", "qwen3:8b", "free", 20, 0, 0.99),
+	}
+	candidates[0].BaseURL = "http://host.docker.internal:11434/v1"
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 1 || got[0].CatalogCode != "ollama" {
+		t.Fatalf("local Ollama candidate should remain eligible, got %+v", got)
+	}
+	if tracker.calls != 2 {
+		t.Fatalf("local Ollama candidate should still check both windows, got %d preflight calls", tracker.calls)
+	}
+	for _, limit := range tracker.limits {
+		if limit != 0 {
+			t.Fatalf("local Ollama fallback limit = %d, want 0", limit)
+		}
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_OllamaCloudModelKeepsGenericFallback(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	candidates := []provider.Candidate{
+		cand(8, "ollama", "gemma4:cloud", "free", 20, 0, 0.99),
+	}
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 1 {
+		t.Fatalf("cloud model should remain test-eligible, got %+v", got)
+	}
+	if len(tracker.limits) != 2 || tracker.limits[0] != 1000 || tracker.limits[1] != 1000 {
+		t.Fatalf("cloud model fallback limits = %v, want [1000 1000]", tracker.limits)
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_RemoteOllamaEndpointKeepsGenericFallback(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	candidates := []provider.Candidate{
+		cand(11, "ollama", "qwen3:8b", "free", 20, 0, 0.99),
+	}
+	candidates[0].BaseURL = "https://remote-ollama.example/v1"
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 1 {
+		t.Fatalf("remote endpoint candidate should remain test-eligible, got %+v", got)
+	}
+	if len(tracker.limits) != 2 || tracker.limits[0] != 1000 || tracker.limits[1] != 1000 {
+		t.Fatalf("remote endpoint fallback limits = %v, want [1000 1000]", tracker.limits)
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_OllamaHonorsExplicitExhaustion(t *testing.T) {
+	tracker := &fakeQuotaTracker{results: map[string]bool{
+		preflightKey(10, "ollama", "qwen3:8b"): false,
+	}}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	candidates := []provider.Candidate{
+		cand(10, "ollama", "qwen3:8b", "free", 20, 0, 0.99),
+	}
+	candidates[0].BaseURL = "http://host.docker.internal:11434/v1"
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 0 {
+		t.Fatalf("explicitly exhausted Ollama candidate should be filtered, got %+v", got)
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_OllamaMissingModelKeepsGenericFallback(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	candidates := []provider.Candidate{
+		cand(9, "ollama", "", "free", 20, 0, 0.99),
+	}
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 1 {
+		t.Fatalf("missing-model candidate should remain test-eligible, got %+v", got)
+	}
+	if len(tracker.limits) != 2 || tracker.limits[0] != 1000 || tracker.limits[1] != 1000 {
+		t.Fatalf("missing-model fallback limits = %v, want [1000 1000]", tracker.limits)
+	}
+}
+
 func TestVirtualFactory_PreflightQuota_SkipsNonFree(t *testing.T) {
 	tracker := &fakeQuotaTracker{results: map[string]bool{}}
 	vf := NewVirtualFactoryWith(nil, tracker)
@@ -448,11 +535,13 @@ func TestIsFreeBilling(t *testing.T) {
 type fakeQuotaTracker struct {
 	results map[string]bool
 	calls   int
+	limits  []int64
 	err     error
 }
 
 func (f *fakeQuotaTracker) Preflight(ctx context.Context, req freeresource.PreflightRequest) (bool, error) {
 	f.calls++
+	f.limits = append(f.limits, req.DefaultLimit)
 	if f.err != nil {
 		return false, f.err
 	}

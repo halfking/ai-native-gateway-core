@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -564,8 +566,53 @@ func (vf *VirtualFactory) preflightQuota(
 //   - 1000 RPD 是大多数免费层提供商的保守默认 (OpenRouter :free boost 后
 //     ≈1000, Groq dev tier ≈1000); 真实值由 CorrectFromHeaders 从 429
 //     响应头 (X-RateLimit-Limit) 校准后覆盖 corrected_limit.
-func freeTierDefaultLimit(_ provider.Candidate) int64 {
+
+func freeTierDefaultLimit(c provider.Candidate) int64 {
+	// Ollama is a local host, so there is no cloud RPD fallback to invent. A
+	// zero default still lets Preflight honor an explicit exhausted or corrected
+	// limit recorded for the credential, while skipping the generic 1000-RPD
+	// request-count threshold. Credential-level concurrency/RPM controls remain
+	// independent gates.
+	if isUncappedLocalCandidate(c) {
+		return 0
+	}
 	return 1000
+}
+
+func isUncappedLocalCandidate(c provider.Candidate) bool {
+	if !strings.EqualFold(strings.TrimSpace(c.CatalogCode), "ollama") {
+		return false
+	}
+	if !isLocalOllamaEndpoint(c.BaseURL) {
+		return false
+	}
+	hasModelID := false
+	for _, modelID := range []string{c.RawModel, c.OfferRawModel, c.StandardizedName} {
+		id := strings.ToLower(strings.TrimSpace(modelID))
+		if id != "" {
+			hasModelID = true
+		}
+		if strings.HasSuffix(id, ":cloud") || strings.HasSuffix(id, "-cloud") {
+			return false
+		}
+	}
+	return hasModelID
+}
+
+func isLocalOllamaEndpoint(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
+	case "localhost", "host.docker.internal", "ollama":
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
 }
 
 // isFreeBilling 判断 provider candidate 是否属于免费层级.
