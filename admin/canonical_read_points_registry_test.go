@@ -1039,6 +1039,21 @@ var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
 			{Kind: "read", Columns: []string{"client_model:detail", "client_profile:detail", "error_kind:base", "outbound_model:base", "provider_id:detail", "request_status:expr", "tenant_id:base", "ts:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: true, ExemptReason: exemptAuditOrToolingFace, Note: "离线分钟汇总退役（DELETE 的子查询用视图定位要清理的窗口）；本读点读 client_model:detail,client_profile:detail,error_kind:base,outbound_model:base,provider_id:detail,request_status:expr,tenant_id:base,ts:base ⇒ 引用了 734 details 腿的列 ⇒ 窄投影须带上 details LEFT JOIN"},
 		},
 	},
+	// ── 2026-12-21（L452 轮 · 部署闸门基线红修复）──
+	//
+	// ★ 背景（登记理由）：5a3d8c5cb8（authoritative 分支补装 durable probe
+	//   queue）在 cmd/gateway/main.go 的注释里引用了 canonical 视图名
+	//   request_logs_with_current_month（记录 211 实测：同窗口当月请求日志
+	//   共 120 行、业务侧 credential_id=99023 的 0 行 ⇒ 坐实 legacy picker
+	//   误标）。该视图名只出现在那一行注释里，main.go 不含任何指向它的 SQL
+	//   读点 ⇒ 按「仅在注释/字符串里提及 ⇒ 无读点豁免」登记。
+	"cmd/gateway/main.go": {
+		Form:         formCommentOrStringOnly,
+		Class:        classNoRead,
+		Exempt:       true,
+		ExemptReason: exemptNoReadPoint,
+		Note:         "探针队列补装注释引用 canonical 视图名作为 211 生产实证（5a3d8c5cb8）⇒ 仅注释提及、无 SQL 读点",
+	},
 	"cmd/gateway/waterfall_by_request.go": {
 		Form:  formDirectLiteralSQL,
 		Class: classNeedsDetailsLeg,
