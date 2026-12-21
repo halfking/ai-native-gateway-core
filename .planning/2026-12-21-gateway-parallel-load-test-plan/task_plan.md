@@ -4,7 +4,7 @@
 Produce an approval-ready Markdown and HTML plan for a long-duration, high-pressure gateway campaign that uses mock clients and mock providers, isolates all state from 211 production, and proves routing, sessions, and three-tier billing attribution before any execution.
 
 ## Next Step
-在 211 应用并复核两条 allowlist 补救，让 `l0_gate.py` 从 `ISOLATION_REMEDIATION_REQUIRED` 变为 `PASS`。在此之前不得启动独立栈、mock 或任何压力流量。
+L0 已通过。等待独立环境层审批后再启动 mock、独立 gateway、PG 或 Redis。没有该审批，不启动任何服务或压力流量。
 
 ## Current Phase
 Phase 6
@@ -43,8 +43,8 @@ Phase 6
 - [x] Run read-only host, port, runtime and model namespace checks
 - [x] Validate the isolated compose file offline without starting services
 - [x] Save inventory, command log, gate result and L0 report
-- [ ] Apply and re-verify client and gateway firewall/egress allowlists
-- **Status:** blocked on isolation remediation
+- [x] Apply and re-verify client and gateway firewall/egress allowlists
+- **Status:** complete for L0; environment startup remains approval-gated
 
 ## Decisions Made
 | Decision | Rationale |
@@ -63,4 +63,4 @@ Phase 6
 | Compose PG/Redis referenced undefined `gw-loadtest-net-20261221` | Point both services to the defined `gw-loadtest-core-20261221` network and verify with `docker compose config`. |
 | Compose build context resolved to `docs` | Change context to `../../../..` so the isolated gateway builds from the repository root. |
 | 211 active gateway slot was on 8783 rather than stale 8781 | Add 8783 to the forbidden production-port inventory and reserve 8781/8783/8784 together. |
-| L0 found 192.168.31.32→211 existing ports and 211→30:8086 reachable | Keep the campaign blocked and record the exact allowlist remediation instead of starting services. |
+| L0 found direct paths on 32 and 211 | Apply only campaign-owned, reversible egress rules, rerun probes, and keep service startup approval-gated. |

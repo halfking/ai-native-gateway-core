@@ -4,6 +4,7 @@
 
 ### Current Status
 - **Phase:** 6 - L0 Execution and Topology Correction
+- **L0 status:** complete, environment startup remains approval-gated
 - **Started:** 2026-12-21
 
 ### Actions Taken
@@ -39,21 +40,21 @@
 
 ## Next Step
 
-Apply and re-verify the two allowlist remediations recorded in `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-report.md`. Keep all service startup and pressure traffic blocked until `l0-gate.json` reports `PASS`.
+L0 reports `PASS`. Keep all service startup and pressure traffic blocked until the independent environment-layer approval is recorded.
 
 ### Phase 6: L0 Execution and Topology Correction
-- **Status:** blocked on isolation remediation
+- **Status:** complete for L0; environment startup remains approval-gated
 - Corrected PG/Redis network references and repository build context in `03-env-deploy/compose.gateway-isolated.yml`.
 - Changed the campaign-only model namespace to `__gwload_20261221__` in the manifest, runner guard, HTML plan and environment example.
 - Changed gateway mock base URL to `http://gw-loadtest-egress-proxy:19080` and documented proxy-only egress.
 - Extended `runner/l0_inventory.py` to all mock ports, active 8783 production-slot detection, campaign runtime checks and batched remote probes.
 - Added `runner/l0_gate.py` and L0 cases for client and gateway bypass paths.
-- Re-ran read-only inventory at `2026-12-21T08:59:18Z` and refreshed host firewall state at the same evidence refresh in `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt`.
+- Re-ran read-only inventory at `2026-12-21T09:56:49Z` and refreshed the L0 evidence after the client PF anchor was applied. The current 211 snapshot has 443, 8783 and 8784 listening, with 8781 closed. The gate treats all four production ports as forbidden regardless of slot rotation. Campaign port closure is read from 211 itself, and incomplete remote probes now fail closed.
 - `docker compose config` exit 0. Model guard positive exit 0 and normal-model negative exit 1.
-- `l0_gate.py` exit 2 with `ISOLATION_REMEDIATION_REQUIRED`. The only blocker is client access from 32 to 30:8086/8090/8899. The 211 deny chain blocks its legacy egress, and 32 to 211 model ports is blocked. L0-ISO-01 reports the active/closed mix without treating slot rotation as a blocker.
+- `l0_gate.py` exit 0 with `PASS`. The client PF anchor blocks 32 to 30:8086/8090/8899. The 211 deny chain blocks its legacy egress, and 32 to 211 model ports is blocked. L0-ISO-01 reports the active/closed mix without treating slot rotation as a blocker.
 - Saved `l0-inventory.json`, `l0-gate.json`, `l0-command-log.txt`, `l0-compose-config.txt`, model guard outputs and refreshed `l0-report.md`.
 - Removed the missing `isolated-stack.env` runtime-file dependency from compose and bound required gateway environment variables explicitly through the protected `--env-file` input. Offline compose validation remains green.
-- Read-only firewall inspection confirmed the campaign chain in 211 `INPUT`, `OUTPUT` and `DOCKER-USER`, including 8086/8090/8899 rejects. macOS PF rules on 32/30 require a privileged session and were not changed. The final gate remains blocked only on L0-ISO-06-LEGACY with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 reports active/closed forbidden-port states without false blocking.
+- Read-only firewall inspection confirmed the campaign chain in 211 `INPUT`, `OUTPUT` and `DOCKER-USER`, plus the client PF anchor on 32 with three legacy-port rejects. The final gate is PASS with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 reports active/closed forbidden-port states without false blocking.
 
 ### Errors
 | Error | Resolution |

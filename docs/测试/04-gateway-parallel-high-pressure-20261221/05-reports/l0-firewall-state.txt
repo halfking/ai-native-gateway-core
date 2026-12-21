@@ -63,3 +63,49 @@ pfctl: /dev/pf: Permission denied
 -A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
 -A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
 -A GWLOAD_L0_20261221 -j RETURN
+
+L0 client PF remediation evidence UTC 2026-12-21T09:20:55Z
+Commands used a privileged owner session. Credentials and payloads are excluded.
+
+### host=192.168.31.32 privileged state ###
+uid=0(root)
+route_to=192.168.31.30 interface=en0
+pf_status=Enabled
+pf_anchor=com.apple/gwload-l0-20261221
+pf_anchor_rules:
+block drop quick inet proto tcp from any to 192.168.31.30 port = 8086 label "GWLOAD-L0-20261221"
+block drop quick inet proto tcp from any to 192.168.31.30 port = 8090 label "GWLOAD-L0-20261221"
+block drop quick inet proto tcp from any to 192.168.31.30 port = 8899 label "GWLOAD-L0-20261221"
+legacy_probe_8086=ok=0 rc=1
+legacy_probe_8090=ok=0 rc=1
+legacy_probe_8899=ok=0 rc=1
+pf_enable_token=<redacted; retained only in the privileged owner session>
+
+Rollback is limited to `sudo pfctl -a com.apple/gwload-l0-20261221 -F rules` followed by
+`sudo pfctl -X <token from the same privileged owner session>`. The main PF ruleset must not be flushed.
+Current 211 campaign firewall read-only snapshot UTC 2026-12-21T09:53:06Z
+Commands are read-only. Credentials and payloads are excluded.
+
+### INPUT ###
+-P INPUT ACCEPT
+-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+-A INPUT -i wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A INPUT -i wt0 -j NETBIRD-ACL-INPUT
+-A INPUT -i wt0 -j DROP
+### OUTPUT ###
+-P OUTPUT ACCEPT
+-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### DOCKER-USER ###
+-N DOCKER-USER
+-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221
+### GWLOAD_L0_20261221 ###
+-N GWLOAD_L0_20261221
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset
+-A GWLOAD_L0_20261221 -j RETURN

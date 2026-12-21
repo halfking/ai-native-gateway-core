@@ -1,5 +1,5 @@
 {
-  "status": "ISOLATION_REMEDIATION_REQUIRED",
+  "status": "PASS",
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "model_prefix": "__gwload_20261221__",
   "pressure_requests": 0,
@@ -33,7 +33,7 @@
     },
     {
       "id": "L0-ISO-06-LEGACY",
-      "status": "BLOCKED",
+      "status": "PASS",
       "detail": "192.168.31.32 must not reach known legacy mock/provider ports directly"
     },
     {
@@ -67,8 +67,6 @@
       "detail": "inventory records zero pressure, real-provider calls and production writes"
     }
   ],
-  "blocker_count": 1,
-  "blocked_checks": [
-    "L0-ISO-06-LEGACY"
-  ]
+  "blocker_count": 0,
+  "blocked_checks": []
 }

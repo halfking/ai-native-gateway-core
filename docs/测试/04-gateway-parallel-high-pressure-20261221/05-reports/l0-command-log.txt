@@ -609,3 +609,109 @@ No mock, gateway, PostgreSQL, Redis, runner or model request was started.
 [compose_config] exit=0; no container created or started
 [py_compile] exit=0
 [safety] pressure_requests=0 real_provider_calls=0 production_writes=0
+
+L0 client PF remediation and final verification UTC 2026-12-21T09:20:55Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+[client_pf] privileged campaign anchor com.apple/gwload-l0-20261221 loaded on 192.168.31.32
+[client_pf] 192.168.31.30:8086 ok=0 rc=1; 8090 ok=0 rc=1; 8899 ok=0 rc=1
+[l0_inventory] exit=0; checked_at_utc=2026-12-21T09:20:55.991852+00:00
+[l0_gate] exit=0; status=PASS; blockers=none
+[model_guard_positive] exit=0; prefix=__gwload_20261221__; model_count=6
+[model_guard_negative] exit=1; normal_model_rejected=true
+[compose_config] exit=0; no container created or started
+[py_compile] exit=0
+[firewall_syntax] exit=0
+[docs_snapshot_ledger] exit=0; existing=1910 measured=1910 mismatches=0
+[safety] pressure_requests=0 real_provider_calls=0 production_writes=0
+
+L0 current-state refresh UTC 2026-12-21T09:32:25Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[l0_inventory_fresh] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output /tmp/l0-inventory-current.json
+checked_at_utc=2026-12-21T09:32:25.970456+00:00
+listener_states=443:1,8781:1,8783:0,8784:1
+client_to_gateway=all forbidden production ports blocked
+client_to_mock=all campaign and legacy mock ports blocked
+gateway_to_mock=all campaign and legacy mock ports blocked
+
+[l0_gate_fresh] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory /tmp/l0-inventory-current.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output /tmp/l0-gate-current.json
+status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[model_guard_fresh] positive exit=0; normal-model negative exit=1
+[compose_config_fresh] exit=0; offline topology parsed; no container was created or started
+[runner_syntax_fresh] py_compile exit=0; firewall-allowlist.sh bash -n exit=0
+
+L0 probe-integrity correction and current refresh UTC 2026-12-21T09:41:29Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[runner_fail_closed_control] exit=2
+Synthetic inventory with remote probe metadata removed was rejected with blockers L0-ISO-01,L0-ISO-05,L0-ISO-06,L0-ISO-06-LEGACY,L0-ISO-07,L0-ISO-04.
+This negative control proves an unavailable or incomplete remote probe cannot be interpreted as a blocked path.
+
+[l0_inventory_current3] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T09:41:29.253312+00:00
+campaign_listener_state=211-local-ss; 18881=closed,18883=closed,15434=closed,16384=closed
+gateway_listener_state=211-local-ss; 443=active,8781=active,8783=closed,8784=active
+client_to_gateway=all forbidden production ports blocked
+client_to_mock=all campaign and legacy mock ports blocked
+gateway_to_mock=all campaign and legacy mock ports blocked
+remote_probe_integrity=all three batches complete
+
+[l0_gate_current3] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[l0_final_refresh] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json && python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+checked_at_utc=2026-12-21T09:43:40.424683+00:00
+status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_writes=0
+campaign_listener_state=211-local-ss; all four campaign ports closed
+gateway_listener_state=211-local-ss; 443,8781,8784 active and 8783 closed
+
+L0 final current-state refresh UTC 2026-12-21T09:49:57Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[l0_inventory_final] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T09:49:57.098538+00:00
+campaign_listener_state=211-local-ss; 18881=closed,18883=closed,15434=closed,16384=closed
+gateway_listener_state=211-local-ss; 443=active,8783=active,8781=closed,8784=closed
+client_to_gateway=all forbidden production ports blocked
+client_to_mock=all campaign and legacy mock ports blocked
+gateway_to_mock=all campaign and legacy mock ports blocked
+remote_probe_integrity=all three batches complete
+
+[l0_gate_final] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[model_guard_final] positive exit=0; prefix=__gwload_20261221__; model_count=6
+[model_guard_final] normal-model negative exit=1; normal_model_rejected=true
+[compose_config_final] exit=0; offline topology parsed; no container was created or started
+[runner_syntax_final] py_compile exit=0; firewall-allowlist.sh bash -n exit=0
+
+L0 post-commit final current-state refresh UTC 2026-12-21T09:56:49Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[l0_inventory_post_commit] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T09:56:49.293887+00:00
+repo_head=216c8ad2fdadb73e5f99259d796f8cd81cbd885a
+campaign_listener_state=211-local-ss; 18881=closed,18883=closed,15434=closed,16384=closed
+gateway_listener_state=211-local-ss; 443=active,8783=active,8784=active,8781=closed
+client_to_gateway=all forbidden production ports blocked
+client_to_mock=all campaign and legacy mock ports blocked
+gateway_to_mock=all campaign and legacy mock ports blocked
+remote_probe_integrity=all three batches complete
+
+[l0_gate_post_commit] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[model_guard_post_commit] positive exit=0; prefix=__gwload_20261221__; model_count=6
+[model_guard_post_commit] normal-model negative exit=1; normal_model_rejected=true
+[compose_config_post_commit] exit=0; offline topology parsed; no container was created or started
+[runner_syntax_post_commit] py_compile exit=0; firewall-allowlist.sh bash -n exit=0

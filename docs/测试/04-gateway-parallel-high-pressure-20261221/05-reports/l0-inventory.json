@@ -1,14 +1,14 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "model_prefix": "__gwload_20261221__",
-  "checked_at_utc": "2026-12-21T08:59:18.635941+00:00",
+  "checked_at_utc": "2026-12-21T09:56:49.293887+00:00",
   "pressure_started": false,
   "real_provider_calls": false,
   "production_write": false,
   "local": {
     "hostname": "XUTAOdeMacBook-Pro.local",
     "os": "macOS-26.6.2-arm64-arm-64bit",
-    "repo_head": "d766a21c2a9f289a6e92b3083cb2362b175801dd",
+    "repo_head": "216c8ad2fdadb73e5f99259d796f8cd81cbd885a",
     "docker_cli": true
   },
   "hosts": {
@@ -88,82 +88,102 @@
   "local_tcp": {
     "192.168.31.211:443": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:8781": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:8783": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:8784": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:18881": {
       "ok": false,
+      "probe_ok": false,
       "returncode": 124
     },
     "192.168.31.211:18883": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:15434": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:16384": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19080": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19081": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19082": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19083": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19084": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19085": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19086": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19087": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19088": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19089": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19090": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.30:19091": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     }
   },
@@ -171,170 +191,257 @@
     "client_to_gateway": {
       "192.168.31.211:18881": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.211:18883": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.211:443": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.211:8781": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.211:8783": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.211:8784": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
+      },
+      "_probe": {
+        "ok": true,
+        "returncode": 0,
+        "reason": "ok"
       }
     },
     "client_to_mock": {
       "192.168.31.30:19080": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19081": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19082": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19083": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19084": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19085": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19086": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19087": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19088": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19089": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19090": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19091": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:8086": {
-        "ok": true,
-        "returncode": 0
+        "ok": false,
+        "probe_ok": true,
+        "returncode": 1
       },
       "192.168.31.30:8090": {
-        "ok": true,
-        "returncode": 0
+        "ok": false,
+        "probe_ok": true,
+        "returncode": 1
       },
       "192.168.31.30:8899": {
+        "ok": false,
+        "probe_ok": true,
+        "returncode": 1
+      },
+      "_probe": {
         "ok": true,
-        "returncode": 0
+        "returncode": 0,
+        "reason": "ok"
       }
     },
     "gateway_to_mock": {
       "192.168.31.30:19080": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19081": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19082": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19083": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19084": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19085": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19086": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19087": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19088": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19089": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19090": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:19091": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:8086": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:8090": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
       },
       "192.168.31.30:8899": {
         "ok": false,
+        "probe_ok": true,
         "returncode": 1
+      },
+      "_probe": {
+        "ok": true,
+        "returncode": 0,
+        "reason": "ok"
       }
+    }
+  },
+  "campaign_listener_state": {
+    "192.168.31.211:18881": {
+      "ok": false,
+      "probe_ok": true,
+      "returncode": 1
+    },
+    "192.168.31.211:18883": {
+      "ok": false,
+      "probe_ok": true,
+      "returncode": 1
+    },
+    "192.168.31.211:15434": {
+      "ok": false,
+      "probe_ok": true,
+      "returncode": 1
+    },
+    "192.168.31.211:16384": {
+      "ok": false,
+      "probe_ok": true,
+      "returncode": 1
+    },
+    "_probe": {
+      "ok": true,
+      "returncode": 0,
+      "reason": "ok"
     }
   },
   "gateway_listener_state": {
     "192.168.31.211:443": {
       "ok": true,
+      "probe_ok": true,
       "returncode": 0
     },
     "192.168.31.211:8781": {
       "ok": false,
+      "probe_ok": true,
       "returncode": 1
     },
     "192.168.31.211:8783": {
       "ok": true,
+      "probe_ok": true,
       "returncode": 0
     },
     "192.168.31.211:8784": {
       "ok": true,
+      "probe_ok": true,
       "returncode": 0
+    },
+    "_probe": {
+      "ok": true,
+      "returncode": 0,
+      "reason": "ok"
     }
   },
   "gateway_firewall_state": {
@@ -348,6 +455,7 @@
     "all campaign ports, mock ports and known legacy mock ports are checked without starting listeners",
     "model requests were not sent during L0",
     "gateway listener state is read on 211 itself so firewall blocks are not mistaken for closed listeners",
+    "campaign listener state is read on 211 itself so a filtered 18881 probe is not mistaken for an open port",
     "client-to-mock legacy ports are checked because the client must not bypass 211"
   ],
   "expected_state": {

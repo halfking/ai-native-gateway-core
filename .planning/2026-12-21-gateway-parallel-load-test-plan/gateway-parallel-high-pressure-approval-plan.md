@@ -3,7 +3,7 @@ lang: zh
 template: doc
 title: 网关并行高压压测审批方案
 subtitle: 先隔离、再校准、后执行
-commit: ce9d891ae2
+commit: 216c8ad2fd
 source: llm-gateway-go-codex
 ---
 
@@ -11,11 +11,11 @@ source: llm-gateway-go-codex
 
 ## A 结论与审批门
 
-:::callout warn 当前状态
+:::callout ok 当前状态
 
 **禁止现在运行。** 现有 `scripts/run-gateway-loadtest.sh:105-110` 的 `run` 和 `run-all` 仍是 TODO。未来执行必须使用本方案定义的 campaign runner，并把所有结果写入独立 campaign 目录。
 
-当前 L0 machine gate 为 `ISOLATION_REMEDIATION_REQUIRED`。211 侧 legacy 出口已收紧，但 32 仍能直连 30 的现有服务端口。当前只完成检查和测试准备，不启动独立服务或压力流量。
+当前 L0 machine gate 为 `PASS`。211 侧 legacy 出口和 32 侧 client PF anchor 均已收紧。当前只完成检查和测试准备，不启动独立服务或压力流量。
 
 :::
 
@@ -23,8 +23,8 @@ source: llm-gateway-go-codex
 
 | 门 | 通过条件 | 状态 |
 |---|---|---|
-| 生产隔离 | 211 现有栈只读观测和脱敏抽样，压力流量只进独立测试栈 | blocked 32→30 legacy 端口仍可达 |
-| 环境隔离 | 211 独立 gateway、PostgreSQL `_test` 数据库、独立 Redis 和网络 | warn 结构已核验，L0 网络出口未闭合 |
+| 生产隔离 | 211 现有栈只读观测和脱敏抽样，压力流量只进独立测试栈 | ok L0 网络出口已闭合 |
+| 环境隔离 | 211 独立 gateway、PostgreSQL `_test` 数据库、独立 Redis 和网络 | warn 结构已核验，等待环境层审批 |
 | 业务证据 | 路由、会话、请求日志、mock 回执、账本和钱包能按 `request_id` 对齐 | warn 待执行 |
 | 账务正确 | 预检、完成侧扣减、幂等、重试队列和三层回落分支均有证据 | warn 待执行 |
 
@@ -71,7 +71,7 @@ source: llm-gateway-go-codex
 
 L0 现场只读核查显示，192.168.31.32 是 16 核、128 GiB 的 macOS 客户端主机，192.168.31.30 是 10 核、64 GiB 的 macOS mock 主机。192.168.31.30 的 Docker CLI 对当前 SSH 用户不可用，因此 mock 采用 host Python 进程。211 是 32 核 Linux Docker 主机。三台主机均可 ping 和 SSH。
 
-211 的 443、8783 与 8784 当前活跃，8781 当前关闭但仍作为保留禁止端口。18881、18883、15434、16384 和 19080–19091 当前空闲。最新复核从 211 本机 `ss` 读取 listener，并确认 32→211:443/8781/8783/8784 及 211→30:8086/8090/8899 均被 211 campaign allowlist 阻断。32→30:8086/8090/8899 仍可达，因 32 的 macOS PF 需要 root 才能读取或修改，L0 保持阻塞。完整证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json`、`l0-gate.json`、`l0-firewall-state.txt` 和 `l0-firewall-allowlist.txt`。
+211 的生产禁止端口集合为 443、8781、8783 和 8784。活跃/关闭状态以同一时刻在 211 本机 `ss` 读取的结果为准，不能把蓝绿槽位轮换写成固定状态。当前快照记录 443、8783、8784 活跃，8781 关闭。18881、18883、15434、16384 和 19080–19091 当前空闲。最新复核确认 32→211:443/8781/8783/8784、211→30:8086/8090/8899 和 32→30:8086/8090/8899 均被 campaign 规则阻断。完整证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json`、`l0-gate.json`、`l0-firewall-state.txt` 和 `l0-firewall-allowlist.txt`。
 
 ## C 隔离与安全前置
 
@@ -92,7 +92,7 @@ L0 现场只读核查显示，192.168.31.32 是 16 核、128 GiB 的 macOS 客�
 - 211 独立 gateway 只允许访问独立 test PG、独立 test Redis、报告收集端点和 `gw-loadtest-egress-proxy`；只有 egress proxy 可以转发到 192.168.31.30:19080–19091，gateway 禁止直连 192.168.31.30。
 - 192.168.31.32 只允许访问 211:18881。客户端不得访问 211:443、8781、8783、8784 发送模型请求。
 - 通过防火墙或 Docker network deny 规则阻断 211、云厂商 API 和未登记外网地址。
-- 211 上只应用 campaign 自有、可回滚的 `GWLOAD_L0_20261221` 拒绝链，阻断 32 到现有 211 模型端口以及 211 到 30:8086/8090/8899。32/30 的 macOS PF 没有修改，211 的其他 firewall、路由和 Docker 链没有修改。32→30 的 direct path 仍是 L0 blocker，必须由 32 侧特权 PF 或等价网络策略闭合。应用前后规则与回滚入口见 `03-env-deploy/firewall-allowlist.sh` 和 `05-reports/l0-firewall-allowlist.txt`。
+- 211 上只应用 campaign 自有、可回滚的 `GWLOAD_L0_20261221` 拒绝链，阻断 32 到现有 211 模型端口以及 211 到 30:8086/8090/8899。32 侧加载了自有 `com.apple/gwload-l0-20261221` PF anchor，阻断 32 到 30:8086/8090/8899。30 的 macOS PF 没有修改，211 的其他 firewall、路由和 Docker 链没有修改。应用前后规则与回滚入口见 `03-env-deploy/firewall-allowlist.sh`、`05-reports/l0-firewall-allowlist.txt` 和 `05-reports/l0-firewall-state.txt`。
 - API key 只从 runner 环境变量读取。不得进入 argv、文件名、日志、JSON 结果或页面。
 - 任何日志只保留 request ID、session hash、tenant 的测试代号、模型代号和状态分类。
 - 发现真实域名、真实 bearer token、真实租户名或真实 prompt 时，立即停止并隔离证据文件。
@@ -417,7 +417,9 @@ request_total = -credits_charged
 6. 复核 211 只读连接未产生写入，复核生产网络阻断仍在。
 7. 若发现环境污染，禁止清理现场，先保留证据并走事故流程。
 
-当前 L0 不改 schema、不启动 211 服务。唯一主机侧变更是 211 上带标签、可回滚的 campaign firewall 链，回滚命令为 `firewall-allowlist.sh rollback`。32→30 legacy direct path 尚未闭合，因此不得进入 L1。后续只允许在 211 上启动本方案定义的独立测试栈，禁止改动现有 gateway、PG、Redis、nginx 和凭据。任何现有栈变更都需要单独部署审批，不能把本方案当作授权。
+当前 L0 不改 schema、不启动 211 服务。211 上的 campaign firewall 链带标签且可回滚。32 侧也加载了带标签的 PF anchor。回滚入口分别是 `firewall-allowlist.sh rollback` 和 PF anchor 的定向清理。
+
+32→30 legacy direct path 已由客户端 PF anchor 闭合，L0 仍不得直接进入 L1，必须先取得独立环境层审批。后续只允许在 211 上启动本方案定义的独立测试栈，禁止改动现有 gateway、PG、Redis、nginx 和凭据。任何现有栈变更都需要单独部署审批，不能把本方案当作授权。
 
 ## L 审批后执行清单
 
@@ -445,7 +447,7 @@ request_total = -credits_charged
 
 - 192.168.31.30 当前 Docker CLI 不可用，mock 需要 host Python 进程和进程级资源监控。
 - 211 的独立 PG、Redis、gateway 尚未启动，现有栈仍然只允许只读观测。
-- 211 的 campaign firewall allowlist 已落地并通过复核。32 侧 `pfctl` 对当前 SSH 用户返回 permission denied，32→30:8086/8090/8899 仍可达。进入 L1 前必须由主机 owner 以特权会话应用并复核客户端出口规则，再补跑 L0。
+- 211 的 campaign firewall allowlist 和 32 侧 PF anchor 已落地并通过复核，`l0_gate.py` 返回 `PASS`。进入 L1 前仍需独立环境层审批，且本轮没有启动服务或压力流量。
 - 211 只读会话抽样需要继续核验只读角色，抽样前不能读取原始会话正文。
 - 当前生产配置的 `LLM_GATEWAY_USE_V2_PIPELINE`、stream retry 和三层计费开关，不能直接复制到隔离环境。需要由 owner 明确测试矩阵。
 - 真实容量上限不能从 `tests/stress/CAPACITY_HANDOVER.md:7-13` 的 in-process 数据推导。只有隔离 `cmd/gateway` 的校准和完整证据可以形成容量结论。
