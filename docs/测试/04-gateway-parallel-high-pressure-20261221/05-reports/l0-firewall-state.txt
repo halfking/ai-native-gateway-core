@@ -1,4 +1,4 @@
-L0 firewall state evidence UTC 2026-12-21T08:03:31Z
+L0 firewall state evidence UTC 2026-12-21T08:10:22Z
 Commands are read-only. Credentials and payloads are excluded.
 
 ### host=192.168.31.32 ###
@@ -23,5 +23,5 @@ uid=0(root) gid=0(root) groups=0(root)
 -- iptables nat relevant ports --
 -A DOCKER ! -i br-084b0f3754cc -p tcp -m tcp --dport 27090 -j DNAT --to-destination 172.19.0.4:8090
 -A DOCKER ! -i br-d82c04a8976b -p tcp -m tcp --dport 8090 -j DNAT --to-destination 172.20.0.2:8088
--A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8781 -j DNAT --to-destination 172.21.0.12:8781
--A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8784 -j DNAT --to-destination 172.21.0.5:8781
+-A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8783 -j DNAT --to-destination 172.21.0.5:8781
+-A DOCKER ! -i br-3716354abbc2 -p tcp -m tcp --dport 8784 -j DNAT --to-destination 172.21.0.12:8781

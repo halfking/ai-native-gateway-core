@@ -31,7 +31,7 @@
 - **Status:** complete
 - Markdown plan: `gateway-parallel-high-pressure-approval-plan.md`.
 - HTML approval page: `gateway-parallel-high-pressure-approval.html`.
-- Task-stop audit: `bash scripts/task-stop-audit.sh verify .acc-task-stop-summary.md` passed.
+- Task-stop audit: `bash scripts/task-stop-audit.sh verify .acc-task-stop-summary.md` passes. The in-scope diff check also passes.
 
 ### Test Results
 | Test | Expected | Actual | Status |
@@ -48,9 +48,9 @@ Apply and re-verify the two allowlist remediations recorded in `docs/测试/04-g
 - Changed gateway mock base URL to `http://gw-loadtest-egress-proxy:19080` and documented proxy-only egress.
 - Extended `runner/l0_inventory.py` to all mock ports, active 8783 production-slot detection, campaign runtime checks and batched remote probes.
 - Added `runner/l0_gate.py` and L0 cases for client and gateway bypass paths.
-- Re-ran read-only inventory at `2026-12-21T08:03:08Z` and refreshed host firewall state at `2026-12-21T08:03:31Z` in `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt`.
+- Re-ran read-only inventory at `2026-12-21T08:10:19Z` and refreshed host firewall state at `2026-12-21T08:10:22Z` in `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt`.
 - `docker compose config` exit 0. Model guard positive exit 0 and normal-model negative exit 1.
-- `l0_gate.py` exit 2 with `ISOLATION_REMEDIATION_REQUIRED`. Blockers are client access to 211:443/8781/8784 and 211 access to 30:8086. L0-ISO-01 reports the active/closed mix without treating slot rotation as a blocker.
+- `l0_gate.py` exit 2 with `ISOLATION_REMEDIATION_REQUIRED`. Blockers are client access to 211:443/8783/8784 and 211 access to 30:8086. L0-ISO-01 reports the active/closed mix without treating slot rotation as a blocker.
 - Saved `l0-inventory.json`, `l0-gate.json`, `l0-command-log.txt`, `l0-compose-config.txt`, model guard outputs and refreshed `l0-report.md`.
 - Removed the missing `isolated-stack.env` runtime-file dependency from compose and bound required gateway environment variables explicitly through the protected `--env-file` input. Offline compose validation remains green.
 - Read-only firewall inspection found an empty 211 `DOCKER-USER` chain and no relevant target-port deny rules. macOS PF rules on 32/30 require a privileged session and were not changed. The final gate remains blocked on L0-ISO-05 and L0-ISO-04 with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 was corrected to report active/closed forbidden-port states without false blocking.

@@ -1,14 +1,14 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "model_prefix": "__gwload_20261221__",
-  "checked_at_utc": "2026-12-21T08:03:08.900620+00:00",
+  "checked_at_utc": "2026-12-21T08:10:19.470379+00:00",
   "pressure_started": false,
   "real_provider_calls": false,
   "production_write": false,
   "local": {
     "hostname": "XUTAOdeMacBook-Pro.local",
     "os": "macOS-26.6.2-arm64-arm-64bit",
-    "repo_head": "05a23fa90ef6faaa7c244f3f3fd64cfbbc602d12",
+    "repo_head": "ce9d891ae2ae540cf9914e71267768910872ce62",
     "docker_cli": true
   },
   "hosts": {
@@ -76,7 +76,7 @@
         "memory_bytes": "unknown",
         "docker": "available",
         "container_count": "67",
-        "gateway_names": "llm-gateway-211-s,llm-gateway-211-a,",
+        "gateway_names": "llm-gateway-211-s,llm-gateway-211-b,",
         "campaign_containers": "",
         "campaign_networks": "",
         "python3": "Python 3.13.5",
@@ -91,12 +91,12 @@
       "returncode": 0
     },
     "192.168.31.211:8781": {
-      "ok": true,
-      "returncode": 0
-    },
-    "192.168.31.211:8783": {
       "ok": false,
       "returncode": 1
+    },
+    "192.168.31.211:8783": {
+      "ok": true,
+      "returncode": 0
     },
     "192.168.31.211:8784": {
       "ok": true,
@@ -182,12 +182,12 @@
         "returncode": 0
       },
       "192.168.31.211:8781": {
-        "ok": true,
-        "returncode": 0
-      },
-      "192.168.31.211:8783": {
         "ok": false,
         "returncode": 1
+      },
+      "192.168.31.211:8783": {
+        "ok": true,
+        "returncode": 0
       },
       "192.168.31.211:8784": {
         "ok": true,

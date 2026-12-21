@@ -450,3 +450,41 @@ argv=python3 -m py_compile runner/l0_inventory.py runner/l0_gate.py runner/model
 six models use the exact campaign prefix; all side-effect flags are false; gate blockers are L0-ISO-05,L0-ISO-04
 [scoped_diff_check_post_merge] exit=0
 result=git diff --check passed after removing an internal log-line trailing-space artifact
+
+L0 current-state consistency rerun UTC 2026-12-21T08:10:19Z
+All actions below were read-only or offline validation. No mock, gateway, PostgreSQL, Redis, runner or model request was started.
+
+[l0_inventory_current] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T08:10:19.470379+00:00
+repo_head=ce9d891ae2ae540cf9914e71267768910872ce62
+
+[l0_gate_current] exit=2 (expected while isolation blockers remain)
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=ISOLATION_REMEDIATION_REQUIRED blockers=L0-ISO-05,L0-ISO-04
+L0-ISO-01=PASS active=192.168.31.211:443,192.168.31.211:8783,192.168.31.211:8784 reserved_closed=192.168.31.211:8781
+pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[firewall_read_only_current] exit=0
+argv=ssh 192.168.31.32/30/211 read-only firewall command set; output saved to docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-firewall-state.txt
+checked_at_utc=2026-12-21T08:10:22Z
+result=macOS PF remains unreadable to non-root SSH users; 211 DOCKER-USER remains empty; no rules were changed
+
+[model_guard_current] positive exit=0; normal-model negative exit=1
+positive_model=__gwload_20261221__mini-alpha
+negative_model=gpt-4o
+
+[docker_compose_config_current] exit=0
+argv=docker compose --env-file isolated-stack.env.example -f compose.gateway-isolated.yml config
+result=offline topology parsed; no container was created or started
+
+[runner_compile_current] exit=0
+argv=python3 -m py_compile runner/l0_inventory.py runner/l0_gate.py runner/model_guard.py
+
+[json_invariants_current] PASS
+gate=ISOLATION_REMEDIATION_REQUIRED blockers=L0-ISO-05,L0-ISO-04
+side_effects=pressure:0 real_provider:0 production_write:0
+
+[html_render_current] exit=0
+argv=node /Users/xutaohuang/.agents/skills/writing/answer-me-with-html/scripts/am.mjs render gateway-parallel-high-pressure-approval-plan.md -o gateway-parallel-high-pressure-approval.html --no-open --style 80
+result=STE 0 warnings
