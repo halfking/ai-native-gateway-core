@@ -284,9 +284,14 @@ _deploy_pending_startup_migrations() {
     ver=$(echo "$base" | grep -oE '^[0-9]+' || true)
     [[ -n "$ver" ]] || continue
     # ★ 2026-11-10（审计 F48）：★ 低版本投递清单登记的文件（★ 含 `361b_` 这种
-    #   ★ 版本号带**字母后缀**的 ★）⇒ ★ 不受 `^[0-9]{3}_` 命名过滤器的限制
-    #   ★（★ 而它们由清单**显式**登记 ⇒ ★ 投递面是**精确**的、★ 不是全放开 ★）
-    if [[ ! "$base" =~ ^[0-9]{3}_ ]] && ! _deploy_low_version_delivery_allowed "$base"; then
+    #   ★ 版本号带**字母后缀**的 ★）⇒ ★ 走清单显式登记（★ 投递面精确、不全放开 ★）。
+    # ★ 2026-12-21（154 部署 3508 解析 500 事故）：原过滤器 `^[0-9]{3}_` 只认
+    #   三位版本号 ⇒ 1000 及以后的四位迁移（1007–1017）与四位字母后缀迁移
+    #   （1004A/1004B）被**静默跳过** ⇒ 154 的 schema_migrations 停在 1006，
+    #   新二进制查询 1017 新列报 42703、1012 缺 1004A 的 is_default 列。
+    #   ⇒ 放宽为三位数字或四位数字（可带单字母后缀）（与上面 `grep -oE '^[0-9]+'`
+    #   的版本提取口径一致）；三位数字母后缀仍走低版本投递清单显式登记。
+    if [[ ! "$base" =~ ^[0-9]{3}_ && ! "$base" =~ ^[0-9]{4}[A-Za-z]?_ ]] && ! _deploy_low_version_delivery_allowed "$base"; then
       continue
     fi
     if head -15 "$f" | grep -qiE 'SUPERSEDED|superceded|DEPRECATED'; then

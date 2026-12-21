@@ -11323,3 +11323,16 @@ REFRESH 失败——`session_task_stats` 已由 ensure 链建好，效果已在�
 425/611/636/640/838/1000/1004/644 与仓内字节 8/8 MATCH。
 **154 部署实证**：门禁一次通过（489 迁移核对 + 641/830 退役跳过 + 838 校验），
 `3203-731c207f` 切换 44s，凭据解密冒烟 17/0 failed，公网 llm.kxpms.cn 200。
+## 2026-12-21T03:56:56Z — deploy 154 build_seq 3510 (51cc0b42)
+
+| Migration | File | SHA-256 | Status |
+|-----------|------|---------|--------|
+| 1004A | `1004A_default_org_support.sql` | `7a7f4bde156f71dbc3e5d1c51a647e51a2653940e07fa22be2974d90d7c83cde` | applied+verified |
+| 1004B | `1004B_enforce_org_not_null.sql` | `782d59386d8d1b5df7217010de7b7c5c4c13c110548703e7420e9c789e28fa87` | applied+verified |
+| 1012 | `1012_org_hierarchy_support.sql` | `be67e4d344581fb5791b7179da26b8d6f9b07afa4a40ae965c9fa7e0dc46f719` | applied+verified |
+| 1013 | `1013_session_title_fields.sql` | `4113c34c766f117066d6c298f1e41e7d0a491b8ad5096a019c806491109013fb` | applied+verified |
+| 1014 | `1014_plugin_config_casdoor_params.sql` | `b23c354836e234fc3b3253a6132f2d161890b43e1a8980a1f936b35644572a60` | applied+verified |
+| 1015 | `1015_subscription_plans_commerce_columns.sql` | `f1bd04c495f6c264c2cf56022e9c8dd66f11e64a852c38e91c0fed47b46391a6` | applied+verified |
+| 1016 | `1016_v_routable_credential_models_quota_reason_priority.sql` | `c3ff3237b9592a31755a2f72f303a9c828ef52654b05c188c59aa2bc577b1b55` | applied+verified |
+| 1017 | `1017_balance_routing_and_access_packages.sql` | `94bf537194e17eb47288f50b18e96ac2dacde537d1512e4f453597da59827b8f` | applied+verified |
+
