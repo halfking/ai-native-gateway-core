@@ -94,20 +94,50 @@ html[data-theme='dark'] {
 }
 
 /* ── EP 组件里「压在品牌色实底上的白字」 ───────────────────────────────
- * ★ 审计 C-01 的 EP 侧：.el-button--primary / .el-radio-button__inner.is-active
- *   的文字色写死 --el-color-white(#fff)。暗色主色是**亮蓝** #6f9bff，
+ * ★ 审计 C-01 的 EP 侧：EP 把「压在主色实底上的文字色」写成**组件私有变量**，
+ *   各自 fallback 到 --el-color-white(#fff)。暗色主色是**亮蓝** #6f9bff，
  *   白字压它只有 2.69:1 ⇒ 暗色下必须改成深墨。
+ *
+ * ★★ 修法：**改 EP 自己的变量**，而不是改组件选择器 ★★
+ *
+ *   EP 的取值链（实测 element-plus 2.14.3 theme-chalk/index.css）：
+ *     .el-button--primary                → --el-button-text-color
+ *     .el-radio-button.is-active ...     → --el-radio-button-checked-text-color
+ *     .el-tag--dark                      → --el-tag-text-color
+ *
+ *   ⇒ 覆盖这几个**变量**比覆盖组件选择器更稳：
+ *     ① 不用猜 EP 的选择器形态（本轮就踩过：写成
+ *        `.el-radio-button__inner.is-active` 而 EP 实际是
+ *        `.el-radio-button.is-active .el-radio-button__original-radio:not(:disabled)+.el-radio-button__inner`
+ *        ⇒ 特异性不够 ⇒ 实测仍白字 2.69:1）；
+ *     ② 变量 fallback 链变长时（EP 换版本）仍生效。
+ *
+ * ★★ 只覆盖 **实底（solid）** 变体 ★★
+ *
+ *   ★ 本轮踩的第二个坑：`.el-button--primary` **还包含 plain / text / link
+ *     三个变体**，它们的底色**不是**主色实底（plain 是 light-9 浅底、
+ *     text/link 无底）⇒ 文字必须留在主色上。
+ *     无差别覆盖 ⇒ 线上实测 /admin/reconciliation 的
+ *     `<el-button type="primary" plain>` 变成「深墨字压深底」= **1.01:1**
+ *     （几乎不可见）⇒ 必须用 :not() 把非实底变体排除。
+ *
  * ★ 亮色下主色是深蓝 #1e4fd6，白字压它 6.68:1 ✔ ⇒ 亮色侧零触碰。
  */
-html[data-theme='dark'] .el-button--primary,
-html[data-theme='dark'] .el-radio-button__inner.is-active,
-html[data-theme='dark'] .el-tag--dark.el-tag--primary,
-html[data-theme='dark'] .el-switch.is-checked .el-switch__core,
-html[data-theme='dark'] .el-pagination.is-background .el-pager li:not(.is-disabled).btn-next,
-html[data-theme='dark'] .el-pagination.is-background .el-pager li:not(.is-disabled).btn-prev {
-  --el-button-text-color: var(--kx-text-on-primary);
-  --el-button-hover-text-color: var(--kx-text-on-primary);
-  --el-button-active-color: var(--kx-text-on-primary);
-  --el-radio-button__inner-color: var(--kx-text-on-primary);
+html[data-theme='dark'] {
+  /* radio-button 的 checked 文字色：EP 在 :root 里定义这个变量，
+     且**没有**在元素级重设 ⇒ 页面级（root）覆盖即可生效。 */
+  --el-radio-button-checked-text-color: var(--kx-text-on-primary);
+}
+
+/* ★ 实底变体：文字改深墨。
+   ★ 变体判据（EP 的四个 button type 变体）：
+     solid  .el-button--primary               → 实底主色 ⇒ 深墨
+     plain  .el-button--primary.is-plain       → 浅底（light-9）⇒ 留主色
+     text   .el-button--primary.is-text        → 无底 ⇒ 留主色
+     link   .el-button--primary.is-link        → 无底 ⇒ 留主色
+   ⇒ 用 :not(.is-plain):not(.is-text):not(.is-link) 把后三者排除。 */
+html[data-theme='dark'] .el-button--primary:not(.is-plain):not(.is-text):not(.is-link),
+html[data-theme='dark'] .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner,
+html[data-theme='dark'] .el-tag--dark {
   color: var(--kx-text-on-primary);
 }

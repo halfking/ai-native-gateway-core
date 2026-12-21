@@ -92,4 +92,35 @@ describe('Element Plus semantic color bridging (T-06)', () => {
     const lightBlock = semanticCss.match(/html\[data-theme='light'\]\s*\{([\s\S]*?)\n\}/)
     expect(lightBlock![1]).not.toMatch(/el-button--primary/)
   })
+
+  // ★★ 下面两条是**线上实测打出来的**（2026-12-22 部署后复核）★★
+  //
+  // ① radio-button：EP 的 checked 选择器是
+  //    `.el-radio-button.is-active .el-radio-button__original-radio:not(:disabled)+.el-radio-button__inner`
+  //    —— 写成 `.el-radio-button__inner.is-active` 特异性不够 ⇒ 实测仍白字 2.69:1。
+  // ⇒ 桥接必须用 EP 自己的变量 `--el-radio-button-checked-text-color`。
+  it('radio-button checked text uses the EP variable, not a guessed selector', () => {
+    expect(semanticCss).toMatch(
+      /--el-radio-button-checked-text-color:\s*var\(--kx-text-on-primary\)/,
+    )
+    // 兜底选择器必须与 EP 的真实形态一致（is-active 在 .el-radio-button 上，不是 inner 上）
+    expect(semanticCss).toMatch(
+      /\.el-radio-button\.is-active \.el-radio-button__original-radio:not\(:disabled\) \+ \.el-radio-button__inner/,
+    )
+  })
+
+  // ② el-button--primary 有**四个变体**：solid / plain / text / link。
+  //    只有 solid 的底色是主色实底 ⇒ 只有它需要深墨字。
+  //    无差别覆盖 ⇒ `<el-button type="primary" plain>` 变成「深墨字压深底」
+  //    ⇒ 线上实测 1.01:1（几乎不可见）。
+  it('only the solid el-button variant gets the ink override', () => {
+    const solidRule = semanticCss.match(
+      /\.el-button--primary:not\(\.is-plain\):not\(\.is-text\):not\(\.is-link\)/,
+    )
+    expect(solidRule, 'must exclude the plain/text/link variants').not.toBeNull()
+
+    // 不得出现无差别覆盖（这正是打红线上那条链接的原因）
+    const bare = semanticCss.match(/html\[data-theme='dark'\] \.el-button--primary\s*,/)
+    expect(bare, 'bare .el-button--primary override must not exist').toBeNull()
+  })
 })
