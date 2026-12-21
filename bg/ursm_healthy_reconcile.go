@@ -87,6 +87,17 @@ const (
 	// ursmHealthyReconcileSettingsKey is the settings_kv integer key. A value
 	// <= 0 disables the reconciler (operator kill switch).
 	ursmHealthyReconcileSettingsKey = "ursm.healthy_reconcile_interval_seconds"
+	// ursmHealthyRequestTenantLookbackHours bounds the recent-success window
+	// used to discover request-side tenants. The URSM v2 node key is scoped by
+	// (tenant, credential, model) and the router seeds request-side tenant_id
+	// (api key tenant), which may differ from credentials.tenant_id. A tenant
+	// that successfully used a pair within this window must keep its URSM node
+	// key warm even while idle, otherwise the key expires after probeWriteTTLFloor
+	// (7h) and the next request pays the first-hop sync-probe stall (211
+	// 2026-12-21: tenant quota-e2e-20261216 / cred 99561 / glimmer_1_5).
+	// 7 days covers weekly-active tenants while the scan stays narrow
+	// (~100k rows / ~180ms on 211 at 2026-12-21).
+	ursmHealthyRequestTenantLookbackHours = 7 * 24
 )
 
 // UrsmlHealthyKeyReconciler periodically restores URSM v2 node state for
@@ -151,28 +162,72 @@ func (r *UrsmlHealthyKeyReconciler) run(ctx context.Context) {
 // healthyCandidateSQL lists DB-verified healthy routable (tenant, credential,
 // model) pairs. Every predicate is a safety gate: the reconciler may only
 // re-arm state for a pair the DB itself currently routes.
+//
+// 2026-12-21: the candidate set includes BOTH credential-owner tenants and
+// request-side tenants observed succeeding on the same (credential, model)
+// within ursmHealthyRequestTenantLookbackHours. Before this, only
+// credentials.tenant_id was seeded, so a tenant whose requests route through
+// another tenant's credential (e.g. quota-e2e-20261216 on credential 99561
+// owned by "default") never had its own URSM node key reconciled; after the
+// probe-grade 7h TTL lapsed the authoritative read saw a missing key
+// (Available=false) and the next request stalled in ProbeSync. The
+// request-side arm is still gated by successful real traffic on a
+// DB-verified healthy pair, so T4 fail-closed semantics are preserved.
 func healthyCandidateSQL() string {
 	return `
-		SELECT DISTINCT COALESCE(c.tenant_id, ''), cmb.credential_id, pm.raw_model_name, c.provider_id
-		FROM credential_model_bindings cmb
-		JOIN provider_models pm ON pm.id = cmb.provider_model_id
-		JOIN credentials c      ON c.id = cmb.credential_id
-		JOIN providers p        ON p.id = c.provider_id
-		LEFT JOIN node_probe_state nps
-		       ON nps.credential_id = cmb.credential_id
-		      AND nps.raw_model_name = pm.raw_model_name
-		WHERE cmb.available = TRUE
-		  AND COALESCE(cmb.admin_protected, FALSE) = FALSE
-		  AND COALESCE(cmb.unavailable_reason, '') NOT LIKE 'manual%'
-		  AND COALESCE(c.status, 'active') = 'active'
-		  AND COALESCE(c.lifecycle_status, 'active') = 'active'
-		  AND COALESCE(c.manual_disabled, FALSE) = FALSE
-		  AND COALESCE(c.availability_state, 'ready') = 'ready'
-		  AND COALESCE(p.enabled, TRUE) = TRUE
-		  AND COALESCE(p.manual_disabled, FALSE) = FALSE
-		  AND (nps.credential_id IS NULL
-		       OR (COALESCE(nps.paused, FALSE) = FALSE
-		           AND COALESCE(nps.consecutive_failures, 0) = 0))
+		WITH recent_request_tenants AS MATERIALIZED (
+			SELECT DISTINCT rl.tenant_id, rl.credential_id, rl.raw_model_name
+			FROM (
+				SELECT tenant_id,
+				       CASE WHEN credential_id ~ '^[0-9]+$' THEN credential_id::bigint END AS credential_id,
+				       raw_model_name, success, ts
+				FROM session_turns_hot
+				UNION ALL
+				SELECT tenant_id,
+				       CASE WHEN credential_id ~ '^[0-9]+$' THEN credential_id::bigint END AS credential_id,
+				       raw_model_name, success, ts
+				FROM session_turns
+			) rl
+			WHERE rl.ts >= now() - ($2::int * interval '1 hour')
+			  AND rl.success = TRUE
+			  AND rl.tenant_id IS NOT NULL AND rl.tenant_id <> ''
+			  AND rl.credential_id IS NOT NULL
+			  AND rl.raw_model_name IS NOT NULL AND rl.raw_model_name <> ''
+		),
+		healthy_credential_models AS (
+			SELECT cmb.credential_id, pm.raw_model_name, c.provider_id,
+			       COALESCE(c.tenant_id, '') AS owner_tenant
+			FROM credential_model_bindings cmb
+			JOIN provider_models pm ON pm.id = cmb.provider_model_id
+			JOIN credentials c      ON c.id = cmb.credential_id
+			JOIN providers p        ON p.id = c.provider_id
+			LEFT JOIN node_probe_state nps
+			       ON nps.credential_id = cmb.credential_id
+			      AND nps.raw_model_name = pm.raw_model_name
+			WHERE cmb.available = TRUE
+			  AND COALESCE(cmb.admin_protected, FALSE) = FALSE
+			  AND COALESCE(cmb.unavailable_reason, '') NOT LIKE 'manual%'
+			  AND COALESCE(c.status, 'active') = 'active'
+			  AND COALESCE(c.lifecycle_status, 'active') = 'active'
+			  AND COALESCE(c.manual_disabled, FALSE) = FALSE
+			  AND COALESCE(c.availability_state, 'ready') = 'ready'
+			  AND COALESCE(p.enabled, TRUE) = TRUE
+			  AND COALESCE(p.manual_disabled, FALSE) = FALSE
+			  AND (nps.credential_id IS NULL
+			       OR (COALESCE(nps.paused, FALSE) = FALSE
+			           AND COALESCE(nps.consecutive_failures, 0) = 0))
+		)
+		SELECT DISTINCT tenant_id, credential_id, raw_model_name, provider_id
+		FROM (
+			SELECT owner_tenant AS tenant_id, credential_id, raw_model_name, provider_id
+			FROM healthy_credential_models
+			UNION
+			SELECT rp.tenant_id, h.credential_id, h.raw_model_name, h.provider_id
+			FROM healthy_credential_models h
+			JOIN recent_request_tenants rp
+			  ON rp.credential_id = h.credential_id
+			 AND rp.raw_model_name = h.raw_model_name
+		) healthy
 		LIMIT $1
 	`
 }
@@ -185,7 +240,7 @@ func (r *UrsmlHealthyKeyReconciler) reconcileOnce(ctx context.Context) {
 		// writing behind a closed gate would fight the bootstrap.
 		return
 	}
-	rows, err := r.db.Query(ctx, healthyCandidateSQL(), ursmHealthyReconcileLimit)
+	rows, err := r.db.Query(ctx, healthyCandidateSQL(), ursmHealthyReconcileLimit, ursmHealthyRequestTenantLookbackHours)
 	if err != nil {
 		slog.Warn("ursm.v2 healthy-key reconciler: candidate query failed", "error", err)
 		return
@@ -273,6 +328,7 @@ func (r *UrsmlHealthyKeyReconciler) reconcileOnce(ctx context.Context) {
 		}
 	}
 	if repaired > 0 {
+		ursmHealthyKeyRepairedTotal.Add(float64(repaired))
 		slog.Info("ursm.v2 healthy-key reconciler: repaired node state",
 			"repaired", repaired, "checked", len(pairs), "sample_models", sample)
 	}

@@ -3,6 +3,7 @@ package bg
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func (f *fakeUrsmlState) ApplyProbeForTenant(ctx context.Context, tenant string,
 // seedHealthyRows 让 pgxmock 返回 (tenant, credential_id, raw_model_name, provider_id) 四列。
 func seedHealthyRows(mock pgxmock.PgxPoolIface, rows [][]any) {
 	expect := mock.ExpectQuery("SELECT DISTINCT").
-		WithArgs(ursmHealthyReconcileLimit)
+		WithArgs(ursmHealthyReconcileLimit, ursmHealthyRequestTenantLookbackHours)
 	out := pgxmock.NewRows([]string{"tenant_id", "credential_id", "raw_model_name", "provider_id"})
 	for _, r := range rows {
 		out = out.AddRow(r[0], r[1], r[2], r[3])
@@ -294,5 +295,69 @@ func TestUrsmlHealthyReconcilePairsViewsByIdentity(t *testing.T) {
 		if tenant != "default" {
 			t.Errorf("tenant = %q, want default", tenant)
 		}
+	}
+}
+
+// TestUrsmlHealthyReconcileCoversRequestSideTenants — 2026-12-21（URSM 对齐
+// 时延轮，211 glimmer_1_5 首跳事故）。
+//
+// 请求侧租户（api key 所属 tenant）可以走另一个租户名下的健康凭据：211
+// 实测 tenant quota-e2e-20261216 使用 credential 99561（credentials.tenant_id
+// = 'default'）调用 glimmer_1_5。URSM 节点键按 (tenant, credential, model)
+// 分片，只修凭据属主租户的键会让请求侧租户的键在 7h TTL 后消失，下一跳
+// 被权威视图判 Available=false。本判据钉住：候选集含请求侧租户时，两个
+// 租户的不可用视图都必须按各自 tenant 经 ApplyProbeForTenant 修复。
+func TestUrsmlHealthyReconcileCoversRequestSideTenants(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	seedHealthyRows(mock, [][]any{
+		{"default", 99561, "glimmer_1_5", 114618},
+		{"quota-e2e-20261216", 99561, "glimmer_1_5", 114618},
+	})
+	state := &fakeUrsmlState{mode: ursmv2api.ModeAuthoritative, ready: true}
+	r := NewUrsmlHealthyKeyReconciler(state, mock)
+	r.reconcileOnce(context.Background())
+
+	if len(state.applied) != 2 {
+		t.Fatalf("expected 2 probe-grade writes across both tenants, got %d", len(state.applied))
+	}
+	gotTenants := map[string]int{}
+	for i, tenant := range state.tenants {
+		gotTenants[tenant]++
+		if state.applied[i].CredentialID != 99561 || state.applied[i].RawModel != "glimmer_1_5" || !state.applied[i].Success {
+			t.Errorf("write %d = %+v (tenant %q), want cred=99561 model=glimmer_1_5 success=true", i, state.applied[i], tenant)
+		}
+	}
+	for _, tenant := range []string{"default", "quota-e2e-20261216"} {
+		if gotTenants[tenant] != 1 {
+			t.Errorf("tenant %q repaired %d times, want 1 (tenants=%v)", tenant, gotTenants[tenant], state.tenants)
+		}
+	}
+}
+
+// TestHealthyCandidateSQLIncludesRequestSideTenantArm pins the SQL shape that
+// makes the request-side tenant discovery work without weakening the health
+// gates: recent successful session turns (hot + parent arms) feed the
+// request-side arm, scoped by a parameterized lookback window.
+func TestHealthyCandidateSQLIncludesRequestSideTenantArm(t *testing.T) {
+	sql := healthyCandidateSQL()
+	for _, want := range []string{
+		"recent_request_tenants",
+		"session_turns_hot",
+		"FROM session_turns",
+		"rl.success = TRUE",
+		"$2::int * interval '1 hour'",
+		"JOIN recent_request_tenants rp",
+		"cmb.available = TRUE",
+		"LIMIT $1",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("healthyCandidateSQL missing %q\nSQL:\n%s", want, sql)
+		}
+	}
+	if !strings.Contains(sql, "COALESCE(c.tenant_id, '') AS owner_tenant") {
+		t.Error("healthyCandidateSQL must keep the credential-owner tenant arm")
 	}
 }

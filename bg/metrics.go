@@ -64,6 +64,16 @@ var (
 		Help: "Number of request goroutines currently blocked on an in-flight background probe (dedup reuse).",
 	})
 
+	// 2026-12-21: healthy-key reconciler repairs. A non-zero increase means a
+	// DB-verified healthy (tenant, credential, model) pair had a missing or
+	// unavailable URSM v2 node key (TTL expiry, Redis turbulence). Normal steady
+	// state is zero; alerting on any repair surfaces the alignment gap before
+	// a user request pays the first-hop sync-probe stall.
+	ursmHealthyKeyRepairedTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "llmgw_ursm_healthy_key_repaired_total",
+		Help: "Total URSM v2 node keys repaired by the healthy-key reconciler for DB-verified healthy pairs.",
+	})
+
 	// R57 §三.2: ProbeConfirm direct pings now share the per-credential ≤2
 	// gate with ProbeSync. This counter fires when a ping was skipped
 	// because no slot freed up within nodeProbeConfirmSlotWait — the

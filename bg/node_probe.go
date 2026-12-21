@@ -2483,6 +2483,14 @@ drainLoop:
 		case res := <-results:
 			if !winnerIsSet() && probeRecovered(res.direct) {
 				takeWinner(res.direct, res.gateway)
+				// ★ 2026-12-21（URSM 对齐时延轮）：winner 到达即收工。results
+				// 的发送在 URSM 写 + binding/observed 恢复之后，收到 winner 时
+				// 路由面已经翻绿；gateway 诊断轮与 audit 由 fresh goroutine 用
+				// WithoutCancel 的 bookCtx 自行收尾，不能再扣住调用方。修前这里
+				// 继续 drain 直到 doneFresh（所有 fresh goroutine 含 gateway 轮
+				// 结束）或 ctx 超时 ⇒ 211 实证直连 5.65s 成功仍等到 hold 上限
+				// 10s 才返回（elapsed_ms=10000），端到端多付 4.35s。
+				break drainLoop
 			}
 		case <-doneFresh:
 			for {
@@ -2521,9 +2529,20 @@ sweep:
 	// caller wrote availability=true. Without this re-check the reuse
 	// path always returned false even on a genuine recovery, producing
 	// a spurious 503 for every dedup-reuse request.
-	for _, j := range jobs {
+	for i, j := range jobs {
 		if !j.reuse {
 			continue
+		}
+		if winnerIsSet() {
+			// ★ 2026-12-21：已有 winner（fresh 直连成功，或前一个 reuse
+			// waiter 观测到恢复）⇒ 不再等其他在途探测。未等的 waiter 通道
+			// 仍由 finishProbe 关闭/清理，这里只立即归还它们的 gauge 名额。
+			for _, rest := range jobs[i:] {
+				if rest.reuse {
+					nodeProbeSyncInflightWaiters.Dec()
+				}
+			}
+			break
 		}
 		select {
 		case <-j.waitCh:
@@ -4587,6 +4606,9 @@ func (w *NodeProbeWorker) updateBindingAvailability(ctx context.Context, credID 
 }
 
 func (w *NodeProbeWorker) updateCredentialHealth(ctx context.Context, credID int) {
+	if w == nil || w.db == nil {
+		return
+	}
 	// ★ 2026-12-21（L445 轮 · 探测状态不更新根修）：不再吞掉写错误。
 	//
 	// 这一行是「探测执行了但状态不更新」的**最直接**机制：探针成功 ⇒

@@ -2840,10 +2840,12 @@ func (e *Executor) Execute(params *ExecParams) (result *ExecuteResult, err error
 						result, retryErr := e.Execute(&subParams)
 						e.asyncDepth.Add(-1)
 						if retryErr == nil {
+							holdElapsed := time.Since(holdStart)
+							syncNoCandidateProbeRecoveredHold.Observe(holdElapsed.Seconds())
 							slog.Info("sync_no_candidate_probe_recovered",
 								"model", params.ClientModel,
 								"request_id", params.RequestID,
-								"hold_ms", time.Since(holdStart).Milliseconds(),
+								"hold_ms", holdElapsed.Milliseconds(),
 								"candidates", len(subCandidates),
 							)
 							return result, nil

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -610,5 +612,65 @@ func TestProbeSync_FinishProbeAtomicityDoesNotCloseNewRound(t *testing.T) {
 	w.mu.Unlock()
 	for _, ch := range chs {
 		close(ch)
+	}
+}
+
+// TestProbeSyncReturnsOnWinnerWithoutWaitingGatewayRound — 2026-12-21（URSM
+// 对齐时延轮，211 glimmer_1_5 事故）。
+//
+// 修前 drainLoop 只在 doneFresh（所有 fresh goroutine 跑完，含 gateway 诊断轮
+// 与 audit 写）或 ctx.Done 退出：直连 5.65s 成功，调用方仍等到 hold 上限
+// 10s 才拿到 recovered（实测 elapsed_ms=10000）。本判据让直连立即成功、网关
+// 诊断轮阻塞 800ms，断言 ProbeSync 在 300ms 内返回 true —— 若回到「等
+// doneFresh」行为，耗时至少 800ms ⇒ 必红。
+func TestProbeSyncReturnsOnWinnerWithoutWaitingGatewayRound(t *testing.T) {
+	gatewayEntered := make(chan struct{}, 1)
+	releaseGateway := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case len(r.URL.Path) >= 7 && r.URL.Path[:7] == "/direct":
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"pong"}}]}`)
+		case len(r.URL.Path) >= 8 && r.URL.Path[:8] == "/gateway":
+			select {
+			case gatewayEntered <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseGateway:
+			case <-time.After(5 * time.Second):
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"pong"}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer func() {
+		closeOnce := func() {
+			select {
+			case <-releaseGateway:
+			default:
+				close(releaseGateway)
+			}
+		}
+		closeOnce()
+		srv.Close()
+	}()
+
+	w := NewNodeProbeWorker(nil, nil, nil, "test-key", srv.URL+"/gateway", nil, 2000)
+	w.client, w.probeClient = srv.Client(), srv.Client()
+	w.resolveDirectTargetFn = func(context.Context, int, string) (string, string, string, string, int, string, error) {
+		return "test-key", "test-model", srv.URL + "/direct", "openai-completions", 7, "", nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	got := w.ProbeSync(ctx, []credentialstate.NoCandidatesCandidate{{CredentialID: 1, RawModel: "test"}}, "tenant-a", "req-early")
+	elapsed := time.Since(start)
+	if !got {
+		t.Fatal("ProbeSync returned false despite an immediate direct success")
+	}
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("ProbeSync took %v; winner should return immediately instead of waiting for the gateway diagnostic round", elapsed)
 	}
 }

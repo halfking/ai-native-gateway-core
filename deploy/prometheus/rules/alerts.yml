@@ -226,6 +226,36 @@ groups:
           summary: "NodeProbe 同步探测大量超时"
           description: "近 5 分钟 ProbeSync 超时 {{ $value }} 次（outcome=timeout），每次占用至多 5s 用户请求预算。排查直连探测 probeDirect 的网络/代理延迟。"
 
+      # 2026-12-21（URSM 对齐时延轮）：直连探针成功后仍需等 gateway 诊断轮/
+      # hold 上限会让用户请求多付数秒。hold 秒数含 ProbeSync + 重试执行；
+      # 211 事故端到端 17.45s。阈值 10s 对应「直连成功但被 hold 拖住」的
+      # 典型回归（修复前 10s hold + 7.4s 重试）。
+      - alert: SyncNoCandidateProbeRecoveredHoldHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(llmgw_sync_no_candidate_probe_recovered_hold_seconds_bucket[10m])) by (le)
+          ) > 10
+        for: 5m
+        labels:
+          severity: warning
+          component: routing
+        annotations:
+          summary: "no_candidate 同步探针恢复耗时的 P95 超过 10 秒"
+          description: "近 10 分钟 sync_no_candidate_probe_recovered 的 P95 hold 为 {{ $value }} 秒（含探针等待与重试执行）。检查 ProbeSync 是否被 gateway 诊断轮/长推理探针拖住，以及 URSM 节点键是否频繁缺键触发首跳救援。"
+
+      # 2026-12-21：健康对账器修复了 DB 健康但 URSM 视图不可用/缺键的节点。
+      # 正常稳态为 0；任何修复都意味着对齐窗口已出现（TTL 过期 / Redis 抖动 /
+      # 请求侧租户未覆盖），应在用户首跳感知之前排查。
+      - alert: UrsmHealthyKeyReconcilerRepaired
+        expr: increase(llmgw_ursm_healthy_key_repaired_total[10m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: routing
+        annotations:
+          summary: "URSM 健康键对账器正在修复不可用/缺失节点键"
+          description: "近 10 分钟健康对账器共修复 {{ $value }} 个 DB 健康但 URSM 视图不可用/缺键的节点。检查对应租户的节点键 TTL、Redis 稳定性，以及请求侧租户覆盖是否完整。"
+
       # 大量请求阻塞在等待进行中的探测 → 用户可见排队延迟。
       - alert: NodeProbeSyncInflightWaitersHigh
         expr: llmgw_node_probe_sync_inflight_waiters > 20
