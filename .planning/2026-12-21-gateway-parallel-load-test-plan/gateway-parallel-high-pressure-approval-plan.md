@@ -3,7 +3,7 @@ lang: zh
 template: doc
 title: 网关并行高压压测审批方案
 subtitle: 先隔离、再校准、后执行
-commit: 216c8ad2fd
+commit: 5d4a9b798f
 source: llm-gateway-go-codex
 ---
 
@@ -71,7 +71,9 @@ source: llm-gateway-go-codex
 
 L0 现场只读核查显示，192.168.31.32 是 16 核、128 GiB 的 macOS 客户端主机，192.168.31.30 是 10 核、64 GiB 的 macOS mock 主机。192.168.31.30 的 Docker CLI 对当前 SSH 用户不可用，因此 mock 采用 host Python 进程。211 是 32 核 Linux Docker 主机。三台主机均可 ping 和 SSH。
 
-211 的生产禁止端口集合为 443、8781、8783 和 8784。活跃/关闭状态以同一时刻在 211 本机 `ss` 读取的结果为准，不能把蓝绿槽位轮换写成固定状态。当前快照记录 443、8783、8784 活跃，8781 关闭。18881、18883、15434、16384 和 19080–19091 当前空闲。最新复核确认 32→211:443/8781/8783/8784、211→30:8086/8090/8899 和 32→30:8086/8090/8899 均被 campaign 规则阻断。完整证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json`、`l0-gate.json`、`l0-firewall-state.txt` 和 `l0-firewall-allowlist.txt`。
+211 的生产禁止端口集合为 443、8781、8783 和 8784。活跃/关闭状态以同一时刻在 211 本机 `ss` 读取的结果为准，不能把蓝绿槽位轮换写成固定状态。当前快照记录 443、8783、8784 活跃，8781 关闭。18881、18883、15434、16384 和 19080–19091 当前空闲。
+
+最新复核确认 32→211:443/8781/8783/8784、211→30:8086/8090/8899 和 32→30:8086/8090/8899 均被 campaign 规则阻断。15:01 UTC 的新鲜探针曾发现 211 campaign 链因远端状态变化消失。按已授权的可回滚脚本立即重建后，15:03:33 UTC 复核确认上述路径全部被阻断，当前证据以该时点为准。完整证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json`、`l0-gate.json`、`l0-firewall-state.txt` 和 `l0-firewall-allowlist.txt`。
 
 ## C 隔离与安全前置
 

@@ -49,13 +49,25 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - Changed gateway mock base URL to `http://gw-loadtest-egress-proxy:19080` and documented proxy-only egress.
 - Extended `runner/l0_inventory.py` to all mock ports, active 8783 production-slot detection, campaign runtime checks and batched remote probes.
 - Added `runner/l0_gate.py` and L0 cases for client and gateway bypass paths.
-- Re-ran read-only inventory at `2026-12-21T09:56:49Z` and refreshed the L0 evidence after the client PF anchor was applied. The current 211 snapshot has 443, 8783 and 8784 listening, with 8781 closed. The gate treats all four production ports as forbidden regardless of slot rotation. Campaign port closure is read from 211 itself, and incomplete remote probes now fail closed.
+- Re-ran read-only inventory at `2026-12-21T15:03:33Z` after a 15:01 UTC read found the 211 campaign chain absent. The previously authorized reversible `firewall-allowlist.sh apply` restored the chain, and the fresh L0 evidence was refreshed after the recovery. The current 211 snapshot has 443, 8783 and 8784 listening, with 8781 closed. The gate treats all four production ports as forbidden regardless of slot rotation. Campaign port closure is read from 211 itself, and incomplete remote probes now fail closed.
 - `docker compose config` exit 0. Model guard positive exit 0 and normal-model negative exit 1.
 - `l0_gate.py` exit 0 with `PASS`. The client PF anchor blocks 32 to 30:8086/8090/8899. The 211 deny chain blocks its legacy egress, and 32 to 211 model ports is blocked. L0-ISO-01 reports the active/closed mix without treating slot rotation as a blocker.
 - Saved `l0-inventory.json`, `l0-gate.json`, `l0-command-log.txt`, `l0-compose-config.txt`, model guard outputs and refreshed `l0-report.md`.
 - Removed the missing `isolated-stack.env` runtime-file dependency from compose and bound required gateway environment variables explicitly through the protected `--env-file` input. Offline compose validation remains green.
-- Read-only firewall inspection confirmed the campaign chain in 211 `INPUT`, `OUTPUT` and `DOCKER-USER`, plus the client PF anchor on 32 with three legacy-port rejects. The final gate is PASS with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 reports active/closed forbidden-port states without false blocking.
+- Read-only firewall inspection at 15:03:33Z confirmed the recovered campaign chain in 211 `INPUT`, `OUTPUT` and `DOCKER-USER`, plus the client PF anchor on 32 with three legacy-port rejects. The final gate is PASS with zero pressure requests, zero real-provider calls and zero production writes. L0-ISO-01 reports active/closed forbidden-port states without false blocking.
 
 ### Errors
 | Error | Resolution |
 |-------|------------|
+
+### Phase 7: Repeatable harness and CI mode (offline validated)
+
+- Added stdlib-only shared guards/plans/summary (`runner/campaign_lib.py`), load runner
+  (`runner/load_runner.py`), mock pool controller (`runner/mock_pool.py`), seed helper
+  (`runner/seed_campaign.py`), orchestrator (`runner/campaign_ctl.py`), entrypoint
+  `runner/campaign.sh` and repo wrapper `scripts/gateway-parallel-verify.sh`.
+- Added 17 offline unit tests in `runner/test_campaign.py`; all pass. `py_compile` and
+  `bash -n` pass. `campaign_ctl.py preflight --write-evidence` returns PASS; `plan --mode smoke`
+  is 3 steps / 120s; `seed_campaign.py plan` is 3 tenants / 6 orgs / 30 users / 60 keys / 72 offers.
+- No service was started, no SSH/docker action, no model request and no production write.
+  Environment-layer execution still requires owner approval (`GWLOAD_ENV_APPROVED=1`).

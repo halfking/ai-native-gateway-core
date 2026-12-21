@@ -46,6 +46,14 @@ Phase 6
 - [x] Apply and re-verify client and gateway firewall/egress allowlists
 - **Status:** complete for L0; environment startup remains approval-gated
 
+
+### Phase 7: Repeatable harness and CI mode
+- [x] Add campaign library, load runner, mock pool controller, seed helper and orchestrator
+- [x] Add offline unit tests and preflight/plan evidence
+- [x] Document SMOKE/CI/FULL modes and approval gates
+- [ ] Execute environment layer (requires owner approval)
+- **Status:** harness complete offline; execution approval-gated
+
 ## Decisions Made
 | Decision | Rationale |
 |----------|-----------|

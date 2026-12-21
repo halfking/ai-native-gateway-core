@@ -715,3 +715,33 @@ status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_w
 [model_guard_post_commit] normal-model negative exit=1; normal_model_rejected=true
 [compose_config_post_commit] exit=0; offline topology parsed; no container was created or started
 [runner_syntax_post_commit] py_compile exit=0; firewall-allowlist.sh bash -n exit=0
+
+
+L0 current-state recovery and final verification UTC 2026-12-21T15:03:33Z
+No mock, gateway, PostgreSQL, Redis, runner or model request was started. No pressure request, real-provider call or production write occurred.
+
+[pre_recovery_inventory] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output /tmp/gwload-l0-inventory.json
+checked_at_utc=2026-12-21T15:01:25.032109+00:00
+repo_head=5d4a9b798f9466ec24937bcda3eae78f92b86f10
+finding=211 campaign chain was absent; direct probes to 32->211:443/8783/8784 and 211->30:8086/8090/8899 were open
+
+[firewall_apply_recovery] exit=0
+argv=ssh 192.168.31.211 'cat > /tmp/gwload-firewall-allowlist.sh && chmod 700 /tmp/gwload-firewall-allowlist.sh && /tmp/gwload-firewall-allowlist.sh apply'
+result=rebuilt only the campaign-owned GWLOAD_L0_20261221 chain and its tagged INPUT/OUTPUT/DOCKER-USER jumps; no existing chain was present and no system/Docker/NetBird rule was flushed
+
+[post_recovery_inventory] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_inventory.py --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json
+checked_at_utc=2026-12-21T15:03:33.895401+00:00
+repo_head=5d4a9b798f9466ec24937bcda3eae78f92b86f10
+gateway_listener_state=443:active,8781:closed,8783:active,8784:active
+client_to_gateway=all four forbidden production ports blocked
+client_to_mock=all campaign and legacy mock ports blocked
+gateway_to_mock=all campaign and legacy mock ports blocked
+campaign_listener_state=211:18881/18883/15434/16384 and 30:19080-19091 closed
+
+[post_recovery_gate] exit=0
+argv=python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/l0_gate.py --inventory docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json --manifest docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json --output docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-gate.json
+status=PASS blockers=none pressure_requests=0 real_provider_calls=0 production_writes=0
+
+[post_recovery_firewall] result=GWLOAD_L0_20261221 present in INPUT, OUTPUT and DOCKER-USER; all three legacy mock/provider ports rejected; client model-port probes rejected

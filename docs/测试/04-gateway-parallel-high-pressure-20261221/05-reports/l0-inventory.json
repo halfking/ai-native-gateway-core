@@ -1,14 +1,14 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "model_prefix": "__gwload_20261221__",
-  "checked_at_utc": "2026-12-21T09:56:49.293887+00:00",
+  "checked_at_utc": "2026-12-21T15:03:33.895401+00:00",
   "pressure_started": false,
   "real_provider_calls": false,
   "production_write": false,
   "local": {
     "hostname": "XUTAOdeMacBook-Pro.local",
     "os": "macOS-26.6.2-arm64-arm-64bit",
-    "repo_head": "216c8ad2fdadb73e5f99259d796f8cd81cbd885a",
+    "repo_head": "5d4a9b798f9466ec24937bcda3eae78f92b86f10",
     "docker_cli": true
   },
   "hosts": {
@@ -447,7 +447,7 @@
   "gateway_firewall_state": {
     "ok": true,
     "returncode": 0,
-    "rules": "### INPUT\n-P INPUT ACCEPT\n-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n-A INPUT -i wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A INPUT -i wt0 -j NETBIRD-ACL-INPUT\n-A INPUT -i wt0 -j DROP\n### OUTPUT\n-P OUTPUT ACCEPT\n-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n### DOCKER-USER\n-N DOCKER-USER\n-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n### GWLOAD_L0_20261221\n-N GWLOAD_L0_20261221\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -j RETURN"
+    "rules": "### INPUT\n-P INPUT ACCEPT\n-A INPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n-A INPUT -i wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A INPUT -i wt0 -j NETBIRD-ACL-INPUT\n-A INPUT -i wt0 -j DROP\n### OUTPUT\n-P OUTPUT ACCEPT\n-A OUTPUT -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n### DOCKER-USER\n-N DOCKER-USER\n-A DOCKER-USER -m comment --comment GWLOAD-L0-20261221 -j GWLOAD_L0_20261221\n### GWLOAD_L0_20261221\n-N GWLOAD_L0_20261221\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8781 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8783 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 8784 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 ! -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 18881 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8086 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8090 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -d 192.168.31.30/32 -p tcp -m tcp --dport 8899 -m comment --comment GWLOAD-L0-20261221 -j REJECT --reject-with tcp-reset\n-A GWLOAD_L0_20261221 -j RETURN"
   },
   "notes": [
     "211 existing 443, 8781, 8783 and 8784 are forbidden traffic targets",

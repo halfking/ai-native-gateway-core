@@ -1,0 +1,89 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "mode": "smoke",
+  "description": "Fast release gate: L1 calibration + healthy => 500 fault => recovery",
+  "approval_env": "GWLOAD_ENV_APPROVED=1",
+  "gateway_url": "http://192.168.31.211:18881",
+  "mock_ports": [
+    19080,
+    19081,
+    19082,
+    19083,
+    19084,
+    19085,
+    19086,
+    19087,
+    19088,
+    19089,
+    19090,
+    19091
+  ],
+  "models": [
+    "__gwload_20261221__mini-alpha",
+    "__gwload_20261221__standard-beta",
+    "__gwload_20261221__pro-gamma",
+    "__gwload_20261221__ultra-alpha",
+    "__gwload_20261221__vision-beta",
+    "__gwload_20261221__tool-gamma"
+  ],
+  "endpoints": {
+    "chat": "/v1/chat/completions",
+    "chat_stream": "/v1/chat/completions",
+    "messages": "/v1/messages",
+    "responses": "/v1/responses"
+  },
+  "steps": [
+    {
+      "phase": "L1",
+      "scenario": "healthy",
+      "clients": 20,
+      "duration_seconds": 60,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": null,
+      "allow_error_classes": []
+    },
+    {
+      "phase": "L1",
+      "scenario": "fault_500_recovery",
+      "clients": 20,
+      "duration_seconds": 30,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": {
+        "role": "flaky",
+        "profile": {
+          "mode": "server_error"
+        }
+      },
+      "allow_error_classes": [
+        "gateway_5xx",
+        "upstream_blocked"
+      ]
+    },
+    {
+      "phase": "L1",
+      "scenario": "recovery_healthy",
+      "clients": 20,
+      "duration_seconds": 30,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": {
+        "role": "reset_all",
+        "profile": {}
+      },
+      "allow_error_classes": []
+    }
+  ],
+  "estimated_total_seconds": 120,
+  "plan_only": true
+}
