@@ -285,10 +285,19 @@ func classifyResponsesFrame(frame string) FrameClass {
 		return FrameClassUnknown
 	}
 	switch name {
-	case "response.output_text.delta", "response.reasoning_text.delta",
-		"response.reasoning_summary_text.delta", "response.refusal.delta",
+	case "response.output_text.delta", "response.refusal.delta",
 		"response.audio.delta", "response.audio_transcript.delta":
 		return FrameClassContent
+	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
+		// ★ 2026-12-22（12h 审计轮 · F3）：**思考不是助手答案** ⇒ 归
+		// FrameClassReasoning（照发不 commit），与 OpenAI chat 方言的
+		// reasoning_content 口径一致（r1029 裁决 + r1207 钉测）。
+		// 修前这两个事件与 output_text.delta 同归 FrameClassContent ⇒
+		// attempt_commit_gate 的 answerReached 闩锁会把「纯思考回合」当成
+		// 「已出答案」⇒ 终态帧照旧 commit ⇒ 「无答案终态不误提交」在
+		// /v1/responses 方言上不成立（只在 chat 方言成立）。
+		// ★ refusal / audio 仍是**答案**（模型确实应答了）⇒ 保持 Content。
+		return FrameClassReasoning
 	case "response.function_call_arguments.delta":
 		return FrameClassToolCall
 	case "response.created", "response.in_progress",
@@ -416,9 +425,26 @@ func classifyAnthropicContentBlockDelta(frame string) FrameClass {
 		return FrameClassUnknown
 	}
 	switch f.Delta.Type {
-	case "text_delta", "thinking_delta":
+	case "text_delta":
 		return FrameClassContent
-	case "input_json_delta", "signature_delta":
+	case "thinking_delta", "signature_delta":
+		// ★ 2026-12-22（12h 审计轮 · F3）：**思考不是助手答案** ⇒ 归
+		// FrameClassReasoning（照发不 commit），与 OpenAI chat 方言的
+		// reasoning_content 口径一致（r1029 裁决 + r1207 钉测）。
+		//
+		// ★ signature_delta 一并归 reasoning 的理由：Anthropic 的
+		// signature_delta **必然紧跟** thinking_delta（thinking 块的签名，
+		// 见 docs/format-conversion/streaming-conversion.md §signature_delta
+		// 与 docs/vendor-formats/anthropic.md），它属于**思考块**而不是
+		// 工具调用。修前它归 FrameClassToolCall ⇒ isAnswerClass 为真 ⇒
+		// 照样置位 answerReached ⇒ **纯思考回合仍在终态帧被 commit**
+		// ⇒ 只改 thinking_delta 等于没改（闸门层仍被 signature 焊死）。
+		// r1029 裁决亦早已把 signature_delta 排除在「已出内容」之外
+		// （docs/audit/2026-10-17-r1029-reasoning-only-empty-response.md：
+		// 「emittedContent 不再由 reasoning / signature_delta 置位」）。
+		// ★ input_json_delta 仍是 ToolCall（工具实参流，是真正的工具输出）。
+		return FrameClassReasoning
+	case "input_json_delta":
 		return FrameClassToolCall
 	default:
 		return FrameClassUnknown

@@ -743,12 +743,30 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 			chunkCount++
 		}
 
-		// Mark semantic emission: any non-empty text / thinking /
-		// tool-call delta reaches the client as part of sseLine above.
+		// Mark semantic emission: any non-empty text / tool-call delta
+		// reaches the client as part of sseLine above.
 		// Envelope / scaffold events (e.g. response.created) are NOT
 		// semantic emission.
+		//
+		// ★ 2026-12-22（12h 审计轮 · F3）：**思考不是答案** ⇒
+		// reasoning_content 不再置位 emittedContent。r1029（2026-10-17）
+		// 已把同一判据改到 `domains/streaming/anthropic_bridge.go` 两处
+		// （docs/audit/2026-10-17-r1029-reasoning-only-empty-response.md
+		// §改动表第 4 行），**本文件（Responses 桥）是当年的漏改处** ——
+		// 同一判据散落多处时逐处 grep 而非凭记忆（r1029 自己的教训）。
+		// ⇒ 修前：思考-only 的回合 emittedContent=true ⇒ 不判空 ⇒ 渲染
+		//   终态信封（response.completed / reasoning_text.done）⇒ 客户端拿到
+		//   「成功但没答案」的完成信封；而 attempt_commit_gate 的
+		//   answerReached（思考帧归 FrameClassReasoning）**不置位** ⇒
+		//   闸门 withhold 终态帧 ⇒ **两套「答案」定义分叉**（闸门说没答案、
+		//   桥说有内容）⇒ 客户端拿到半截流 + 网关记成功。
+		// ⇒ 修后两处口径一致：思考-only ⇒ 判空（anthropic_empty_response,
+		//   Resumable=true）⇒ 整次尝试可丢弃、可透明换候选，与 chat 方言
+		//   （r1207 钉测：Interrupted/openai_empty_response/Resumable）同形。
+		//   思考内容本身**照旧写给客户端**（thinking 通道是产品可见行为），
+		//   收窄的只是「这次尝试算不算出了答案」这一条判据。
 		if written && chunk.Type == ir.ChunkTypeDelta && chunk.Delta != nil {
-			if chunk.Delta.Content != "" || chunk.Delta.ReasoningContent != "" {
+			if chunk.Delta.Content != "" {
 				emittedContent = true
 			}
 			for _, tc := range chunk.Delta.ToolCalls {

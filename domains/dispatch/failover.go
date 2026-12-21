@@ -178,7 +178,18 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		// terminal): complete with the real error and kind so the journal
 		// reads failed(empty_response) and the client gets the real cause
 		// instead of an attempt-cap envelope.
-		if out.AnswerlessTerminal && d.Reason == errorsx.ReasonAnswerlessTerminal {
+		//
+		// ★ 2026-12-22（12h 审计轮 · F1）：**两个 reason 都要接**。
+		//   原先只判 `d.Reason == errorsx.ReasonAnswerlessTerminal`，但那个
+		//   reason 只有在中央策略自己走到 ActionFailTerminal 时才产生 ⇒
+		//   attempt cap 的早退（planner.go:300 `AttemptCount >= maxAttempts`
+		//   ⇒ reasonAttemptCap）会**抢先**命中 ⇒ answerless 请求在 attempt cap
+		//   上丢失 ErrAnswerlessTerminal 信封 ⇒ 执行器的
+		//   `errors.Is(err, dispatch.ErrAnswerlessTerminal)` 不命中 ⇒ 客户端
+		//   拿不到 400 + retryable=false + 可执行办法，被降级成 503/transient。
+		//   ⇒ answerless 形态（out.AnswerlessTerminal）无论 planner 给出哪个
+		//   终态 reason，都走 answerless 专属收官，保留真实 ErrorKind。
+		if out.AnswerlessTerminal && (d.Reason == errorsx.ReasonAnswerlessTerminal || d.Reason == reasonAttemptCap) {
 			p.terminateOnAnswerlessTerminal(qr, out)
 			return
 		}

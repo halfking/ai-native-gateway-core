@@ -217,29 +217,51 @@ print(json.dumps([sha, seq]))' <<<"$_body" 2>/dev/null || true)"
     _dns="$(getent ahostsv4 "$DD_DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
   fi
   if [[ "$_reason" == "connect_failed" ]]; then
+    # ★ 2026-12-22（审计修正）：扫描**全部链**，不只 INPUT。
+    #   真实的策略拦截形态是「自定义链里放 REJECT + INPUT 只加一条跳转」
+    #   （见 docs/测试/04-gateway-parallel-high-pressure-20261221/03-env-deploy/
+    #     firewall-allowlist.sh：add_rule 进 $CHAIN，add_jump INPUT ⇒ INPUT 里
+    #   只有 `-j GWLOAD_L0_…`，**没有 REJECT|DROP 字面量**）
+    #   ⇒ 只扫 INPUT 会让 _fw 为空 ⇒ 策略分支永不触发 ⇒ 每次部署都把
+    #   成功的切流报成失败（正是本段要修的问题）。
+    #   ⇒ `iptables -S`（不带链名）输出所有链；不截断（head 会切掉真正的规则）。
     _fw="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$VIA" \
-      "iptables -S INPUT 2>/dev/null | grep -E 'REJECT|DROP' | head -8" 2>/dev/null || true)"
+      "iptables -S 2>/dev/null | grep -E 'REJECT|DROP'" 2>/dev/null || true)"
     _src="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$VIA" 'printf "%s" "${SSH_CLIENT%% *}"' 2>/dev/null || true)"
+    # CIDR 归一前缀：部署机 IP 的 /24 网段（形如 192.168.31.0/24）。
+    # 策略规则常以 `-s 192.168.31.0/24` 写来源 ⇒ 只按 IP 字面量匹配会漏。
+    _src_prefix=""
+    if [[ -n "$_src" ]]; then
+      _src_prefix="$(printf '%s' "$_src" | awk -F. 'NF==4{printf "%s.%s.%s.0/24", $1, $2, $3}')"
+    fi
   fi
   warn "部署机侧公网入口不可用（${DD_DOMAIN}）：${_reason}"
   [[ -z "$_dns" ]] || warn "部署机 DNS 解析：${_dns}"
-  [[ -z "$_fw" ]] || warn "目标机 INPUT 拒绝规则摘要（只读）：$(printf '%s' "$_fw" | tr '\n' ';')"
+  [[ -z "$_fw" ]] || warn "目标机拒绝规则摘要（只读，含自定义链）：$(printf '%s' "$_fw" | tr '\n' ';')"
   # ★ 2026-12-22：目标机防火墙**明确**拒绝部署机访问 443（策略性隔离，例如压测
   #   活动留下的 GWLOAD 链）⇒ 站点在目标机内部验收里是健康的，部署本身没有失败
   #   ⇒ 只告警并写清规则，不把一次成功的切流判成失败（否则每次部署都“失败”）。
   #   强制口径：DD_STRICT_DEPLOYER_PUBLIC_CHECK=1（策略拦截也判失败）。
   if [[ "$_reason" == "connect_failed" && -n "$_fw" ]]; then
     while IFS= read -r _line; do
-      [[ -z "$_line" ]] && continue
+      [[ -z "$_line" ]] || [[ "$_line" == "-A "* ]] || continue
+      # 端口判据：真实链里 443 以 `--dport 443` 或 `--ctorigdstport 443` 出现
+      # （conntrack 形态），也接受裸 `443` 词元。
       [[ "$_line" == *443* ]] || continue
-      if [[ -n "$_src" && "$_line" == *"${_src}"* ]] || [[ "$_line" == *"0.0.0.0/0"* ]]; then
+      # 来源判据：接受 IP 字面量、**CIDR 归一前缀**（-s 192.168.31.0/24 形态）
+      # 以及 0.0.0.0/0 全放行形态。
+      # ★ 变量必须带 $ 且整体加引号（*"${_src_prefix}"*）：`*_src_prefix*` 里
+      #   没有 $ ⇒ bash 不会展开变量 ⇒ 匹配的是字面量 "_src_prefix"（永远不中）。
+      if [[ -n "$_src" && "$_line" == *"${_src}"* ]] \
+         || [[ "$_line" == *"0.0.0.0/0"* ]] \
+         || [[ -n "$_src_prefix" && "$_line" == *"${_src_prefix}"* ]]; then
         _policy="$_line"
         break
       fi
     done <<<"$_fw"
     if [[ -n "$_policy" && "${DD_STRICT_DEPLOYER_PUBLIC_CHECK:-0}" != "1" ]]; then
       warn "部署机侧被目标机防火墙策略拦截（规则：${_policy}）—— 目标机内部验收已绿 ⇒ 判定为策略性拦截，不判部署失败"
-      warn "  · 要让部署机恢复访问：ssh ${VIA} 'iptables -S INPUT | grep -E \"REJECT|DROP\"'，确认后由规则属主回滚"
+      warn "  · 要让部署机恢复访问：ssh ${VIA} 'iptables -S | grep -E \"REJECT|DROP\"'，确认后由规则属主回滚"
       warn "  · 强制判失败：DD_STRICT_DEPLOYER_PUBLIC_CHECK=1"
       return 0
     fi
@@ -4678,8 +4700,15 @@ DD_DUAL_ACTIVE_EXTRA="$(dd_dual_active_ports || true)"
 if [[ -n "$DD_DUAL_ACTIVE_EXTRA" ]]; then
   if [[ "$DD_AUTO_MANAGE_SECONDARY" == "1" ]]; then
     log "检测到双活形态（副节点端口：${DD_DUAL_ACTIVE_EXTRA}）⇒ 自动收副节点后部署，成功后自动重挂"
-    dd_stop_secondary
+    # ★ 2026-12-22（审计修正）：标志**必须在破坏性动作之前**置位。
+    #   原写法是 `dd_stop_secondary; DD_DUAL_ACTIVE_WAS_ACTIVE=1` ⇒ 若在两者之间
+    #   被中断（或 dd_stop_secondary 中途 die），标志仍为 0 ⇒ EXIT trap 的收尾
+    #   自愈**不会补挂副节点** ⇒ 站点静默退化为单活，而部署报失败。
+    #   ⇒ 先置位；dd_stop_secondary 若明确失败再清零（此时副节点多半还在）。
     DD_DUAL_ACTIVE_WAS_ACTIVE=1
+    if ! dd_stop_secondary; then
+      warn "收副节点未完全成功 —— 补挂标志保持置位（收尾自愈会尝试补挂）"
+    fi
     # 收副节点后 upstream 必须回到单活（只有 a/b 槽端口）；若仍有残留行，
     # 引擎的槽位判定照旧按第一条主行走，但这里如实提示。
     _dd_resid="$(dd_dual_active_ports || true)"

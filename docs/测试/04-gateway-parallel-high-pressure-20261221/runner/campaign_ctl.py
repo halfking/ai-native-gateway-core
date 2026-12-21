@@ -1071,7 +1071,12 @@ def warm_existing_ursm_views(
                         f"applied={details.get('ursm_v2_admin_applied')} covered={covered}/{model_count}"
                     )
                 views_written += covered
-    except Exception:
+    # ★ 2026-12-22（12h 审计轮 · F5）：KeyboardInterrupt **继承自
+    # BaseException 而非 Exception** ⇒ 修前的 `except Exception` 捕不到
+    # Ctrl-C ⇒ 预热中途被中断时 restore_tenants() 不会执行 ⇒ 12 条
+    # gwload-cred-* 的 tenant_id 永久停在 gwload-tenant-0X（把凭据留在
+    # 别人的租户下）。⇒ 改捕 BaseException（同时覆盖 SystemExit）。
+    except BaseException:
         restore_tenants()
         raise
     restore_tenants()
@@ -1291,10 +1296,56 @@ def psql_json(sql: str, timeout: int = 120) -> Any:
     # psql pretty-prints json/jsonb values with multiple elements across
     # several lines (e.g. json_agg over credentials); parse the whole output
     # first and fall back to the last line for multi-row legacy queries.
+    #
+    # ★ 2026-12-22（12h 审计轮 · F4）：修前兜底是 json.loads(lines[-1]) ——
+    # **只取最后一行** ⇒ ① 多行 JSON 的最后一行往往只是残片（"}" / "  \"b\": 2"）
+    #    ⇒ 抛 JSONDecodeError（报错形态误导：看着像「SQL 返回了坏 JSON」，
+    #    实际是解析器把多行值切碎）；② **多行结果时静默只保留最后一行**
+    #    （前几行无声丢弃，调用方拿到的是子集却以为拿到了全量）。
+    # ⇒ 改口径：整段输出先整体解析；整体解析失败则**扫描出全部 JSON 值**
+    #    （跳过 psql 的噪声行），恰好 1 个 ⇒ 返回它；多个 ⇒ **显式报错**
+    #    （不再静默截断）；0 个 ⇒ 报错并带原始输出片段。
     try:
         return json.loads(out.strip())
     except json.JSONDecodeError:
-        return json.loads(lines[-1])
+        pass
+    values = _scan_json_values(out)
+    if len(values) == 1:
+        return values[0]
+    if len(values) > 1:
+        raise RuntimeError(
+            f"psql query returned {len(values)} JSON values; refusing to silently "
+            f"truncate to the last one (a campaign query must return a single "
+            f"JSON value): {(err or out).strip()[:400]}"
+        )
+    raise RuntimeError(f"psql query returned no parsable JSON value: {(err or out).strip()[:400]}")
+
+
+def _scan_json_values(text: str) -> list[Any]:
+    """Parse every top-level JSON value in text, skipping non-JSON noise.
+
+    psql may emit notice lines around a value, and a pretty-printed value
+    spans several lines. Scanning with raw_decode handles both: a value that
+    starts at the next '{' or '[' is decoded in full (multi-line included),
+    and anything that is not JSON is skipped.
+    """
+    decoder = json.JSONDecoder()
+    values: list[Any] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char not in "{[":
+            index += 1
+            continue
+        try:
+            value, end = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            index += 1
+            continue
+        values.append(value)
+        index = end
+    return values
 
 
 def collect_wallet_snapshot() -> dict[str, Any]:

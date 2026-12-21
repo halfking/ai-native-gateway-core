@@ -367,15 +367,6 @@ func (qr *QueuedRequest) markTriedCredential(id int) {
 	qr.TriedCredentials[id] = struct{}{}
 }
 
-// unmarkTriedCredential rolls back a markTriedCredential made in the same
-// synchronous section (the mover owns qr meanwhile). Its only caller is
-// peekCapacitySwitch, which marks the failed credential to ask RouteFunc
-// "who else is there" and must restore the request's exclusion set when the
-// answer is "nobody" — the node then keeps its ordinary same-node retry.
-func (qr *QueuedRequest) unmarkTriedCredential(id int) {
-	delete(qr.TriedCredentials, id)
-}
-
 // markTriedModel records a model as exhausted for this request.
 func (qr *QueuedRequest) markTriedModel(model string) {
 	if model == "" {
@@ -406,17 +397,16 @@ func candidateKeyOf(ref CredentialRef) string {
 
 // markTriedCandidate records that this exact candidate failed for the current
 // model. It does NOT exclude sibling raw models under the same credential.
+//
+// ★ 2026-12-22（12h 审计轮 · FIX-8）：同期的 unmarkTriedCandidate（回滚
+// 候选标记）与 unmarkTriedCredential 已随 peekCapacitySwitch 的移除一起
+// 变成**无调用方的死代码** ⇒ 一并删除（Go 编译器不报未使用的私有方法，
+// 死代码只能靠调用方 grep 发现）。
 func (qr *QueuedRequest) markTriedCandidate(ref CredentialRef) {
 	if qr.TriedCandidates == nil {
 		qr.TriedCandidates = make(map[string]struct{})
 	}
 	qr.TriedCandidates[candidateKeyOf(ref)] = struct{}{}
-}
-
-// unmarkTriedCandidate rolls back a candidate mark made in the same
-// synchronous section (peek before falling back to a same-node retry).
-func (qr *QueuedRequest) unmarkTriedCandidate(ref CredentialRef) {
-	delete(qr.TriedCandidates, candidateKeyOf(ref))
 }
 
 // HasTriedCandidate reports whether the candidate is already exhausted under

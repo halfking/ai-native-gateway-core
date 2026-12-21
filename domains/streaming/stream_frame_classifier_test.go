@@ -78,9 +78,19 @@ func TestClassifyClientFrameTable(t *testing.T) {
 		{"responses text delta", ProtocolOpenAIResponses,
 			"event: response.output_text.delta\ndata: {}\n\n",
 			FrameClassContent},
+		// ★ 2026-12-22（12h 审计轮 · F3）：Responses 方言的思考帧归
+		// FrameClassReasoning（**不是** FrameClassContent）——旧契约下
+		// 它与 output_text.delta 同归 Content ⇒ attempt_commit_gate 的
+		// answerReached 闩锁把「纯思考回合」当成「已出答案」⇒ 终态帧
+		// 照旧 commit ⇒ 「无答案终态不误提交」在 /v1/responses 方言上
+		// 不成立（只在 chat 方言成立）。口径与 chat 方言的
+		// reasoning_content 一致（r1029 裁决 + r1207 钉测）。
 		{"responses reasoning delta", ProtocolOpenAIResponses,
 			"event: response.reasoning_text.delta\ndata: {}\n\n",
-			FrameClassContent},
+			FrameClassReasoning},
+		{"responses reasoning summary delta", ProtocolOpenAIResponses,
+			"event: response.reasoning_summary_text.delta\ndata: {}\n\n",
+			FrameClassReasoning},
 		{"responses function args delta", ProtocolOpenAIResponses,
 			"event: response.function_call_arguments.delta\ndata: {}\n\n",
 			FrameClassToolCall},
@@ -114,12 +124,20 @@ func TestClassifyClientFrameTable(t *testing.T) {
 		{"anthropic text delta", ProtocolAnthropic,
 			"event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}\n\n",
 			FrameClassContent},
+		// ★ 2026-12-22（12h 审计轮 · F3）：Anthropic 方言的 thinking_delta
+		// 是**思考**不是答案 ⇒ FrameClassReasoning（照发不 commit）。
+		// signature_delta 是 thinking 块的签名（必然紧跟 thinking_delta），
+		// 同样不是工具输出 ⇒ 一并归 reasoning；只改 thinking_delta 会被
+		// signature_delta（ToolCall ⇒ isAnswerClass）照旧焊死 answerReached。
+		{"anthropic thinking delta", ProtocolAnthropic,
+			"event: content_block_delta\ndata: {\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}\n\n",
+			FrameClassReasoning},
 		{"anthropic input_json delta", ProtocolAnthropic,
 			"event: content_block_delta\ndata: {\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\"}}\n\n",
 			FrameClassToolCall},
 		{"anthropic signature delta", ProtocolAnthropic,
 			"event: content_block_delta\ndata: {\"delta\":{\"type\":\"signature_delta\"}}\n\n",
-			FrameClassToolCall},
+			FrameClassReasoning},
 		{"anthropic block stop", ProtocolAnthropic,
 			"event: content_block_stop\ndata: {}\n\n",
 			FrameClassAttemptMetadata},

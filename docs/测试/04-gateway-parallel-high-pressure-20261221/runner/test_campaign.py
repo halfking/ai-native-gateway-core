@@ -24,6 +24,7 @@ sys.path.insert(0, str(RUNNER_DIR))
 
 import campaign_ctl  # noqa: E402
 import campaign_lib as lib  # noqa: E402
+import mock_pool  # noqa: E402
 import reconcile  # noqa: E402
 import seed_campaign  # noqa: E402
 
@@ -785,6 +786,99 @@ class Existing211Tests(unittest.TestCase):
                                   return_value=(0, 'ignored\n{"ok": true}\n', "")):
             value = campaign_ctl.psql_json("SELECT '{\"ok\": true}'")
         self.assertEqual(value, {"ok": True})
+
+    def test_psql_json_keeps_whole_multiline_value_not_last_line_fragment(self) -> None:
+        """★ F4：修前兜底 json.loads(lines[-1]) 只取**最后一行**。
+
+        多行 JSON 的最后一行往往只是残片（"}" / "  \\"b\\": 2"）⇒ 抛
+        JSONDecodeError（报错形态误导：像「SQL 返回了坏 JSON」，实际是
+        解析器把多行值切碎）。⇒ 整段扫描出唯一 JSON 值即返回它。
+        """
+        multiline = (
+            "notice: something\n"
+            "{\n"
+            '  "a": 1,\n'
+            '  "b": 2\n'
+            "}\n"
+        )
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                mock.patch.object(campaign_ctl, "ssh_run",
+                                  return_value=(0, multiline, "")):
+            value = campaign_ctl.psql_json("SELECT json_build_object('a',1,'b',2)")
+        self.assertEqual(value, {"a": 1, "b": 2})
+
+    def test_psql_json_refuses_to_silently_truncate_multiple_values(self) -> None:
+        """★ F4：多行结果时修前**静默只保留最后一行**（前面几行无声丢弃）。
+
+        ⇒ 修后：多个 JSON 值 ⇒ **显式报错**，不再静默截断。
+        """
+        two_rows = '{"id":1,"provider_code":"gwload-mock-00"}\n{"id":2,"provider_code":"gwload-mock-01"}\n'
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                mock.patch.object(campaign_ctl, "ssh_run",
+                                  return_value=(0, two_rows, "")):
+            with self.assertRaises(RuntimeError) as ctx:
+                campaign_ctl.psql_json("SELECT t FROM t")
+        self.assertIn("2 JSON values", str(ctx.exception))
+
+    def test_ursm_warmup_restores_tenants_on_keyboard_interrupt(self) -> None:
+        """★ F5：KeyboardInterrupt 继承自 BaseException ⇒ `except Exception`
+        捕不到 ⇒ Ctrl-C 后 12 条 gwload-cred-* 的 tenant_id 永久停在
+        gwload-tenant-0X。⇒ 改捕 BaseException 后**必须**先还原再抛。
+        """
+        creds = [
+            {"id": 99560 + index,
+             "provider_code": f"gwload-mock-{index:02d}",
+             "tenant_id": "default"}
+            for index in range(len(lib.MOCK_PORTS))
+        ]
+        executed: list[str] = []
+
+        def fake_query(sql: str):
+            return creds
+
+        def fake_execute(sql: str):
+            executed.append(sql)
+            return 0, "", ""
+
+        def fake_http(method: str, url: str, token: str, body: dict | None = None):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            campaign_ctl.warm_existing_ursm_views(
+                f"http://{lib.HOST_GATEWAY}:{lib.GATEWAY_PORT}",
+                "token",
+                query=fake_query,
+                execute=fake_execute,
+                http=fake_http,
+            )
+        # 还原语句必须已执行（tenant 复位），而不是把凭据留在别人的租户下。
+        restore_calls = [sql for sql in executed if "tenant_id = CASE id" in sql]
+        self.assertTrue(restore_calls, "tenant restore must run on KeyboardInterrupt")
+
+    def test_mock_start_command_applies_mock_models_when_already_running(self) -> None:
+        """★ F6：「already」分支修前**不应用 MOCK_MODELS** ⇒ 上一轮已起的
+        mock 仍按旧模型目录跑（仍暴露 gpt-4o / glm-4）。
+
+        ⇒ 修后：already 分支核对运行中进程的 MOCK_MODELS，不一致则按本脚本
+        自己的 pid 文件停掉并按当前环境重启；且**停之前先认领**（cmdline
+        仍是 server-v3.py 才停，避免 PID 复用误杀他人进程）。
+        """
+        cmd = mock_pool.mock_start_command(
+            18081, "tok", "/tmp/state.json", '{"role":"a"}', "model-a,model-b"
+        )
+        self.assertIn("MOCK_MODELS_EXPECT=", cmd)
+        self.assertIn('if [ "$_cur_models" = "$MOCK_MODELS_EXPECT" ]', cmd)
+        self.assertIn("/proc/", cmd)
+        self.assertIn("environ", cmd)
+        self.assertIn("cmdline", cmd)
+        self.assertIn("server-v3.py", cmd)
+        self.assertIn("restarted", cmd)
+        self.assertIn("MOCK_MODELS=model-a,model-b", cmd)
+        # ★ pid 文件名必须**按本实例插值**：写成普通字符串（非 f-string）⇒
+        #   字面量 "pid-{port}" 落到远端 ⇒ 读不到 /proc/.../environ ⇒
+        #   核对恒失效 ⇒ 已经分支永远不重启（修法本身成了空转）。
+        self.assertIn("pid-18081", cmd)
+        self.assertNotIn("pid-{port}", cmd)
 
     def test_existing_collect_live_checks(self) -> None:
         def runner(host: str, command: str):

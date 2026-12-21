@@ -254,3 +254,82 @@ func TestPipeline_AnswerlessTerminalSwitchesRawModelSameCredential(t *testing.T)
 		t.Fatalf("notice = %+v, want node_switch mentioning empty_response", n)
 	}
 }
+
+// TestPipeline_AnswerlessTerminalKeepsEnvelopeAtAttemptCap 钉测
+// 2026-12-22（12h 审计轮 · F1）：answerless 形态在 attempt cap 上**不能**
+// 退化成 attempt_cap 信封。
+//
+// ★ 缺陷形态：planner.go 的 attempt cap 早退（AttemptCount >= maxAttempts ⇒
+//   reasonAttemptCap）会**抢先**于中央策略命中 ⇒ failover 的 answerless
+//   分支（原先只判 d.Reason == ReasonAnswerlessTerminal）不命中 ⇒ 终态信封
+//   丢失 ErrAnswerlessTerminal ⇒ 执行器
+//   `errors.Is(err, dispatch.ErrAnswerlessTerminal)` 不命中 ⇒ 客户端拿不到
+//   400 + retryable=false + 可执行办法，被降级成 503/transient。
+//
+// ⇒ 修法（failover.go）：answerless 形态（out.AnswerlessTerminal）在
+//   attempt cap 的 reason 下也走 answerless 专属收官。
+//
+// ★ 负控：同一 cap 上**非** answerless 形态仍走 attempt_cap（不误判）。
+func TestPipeline_AnswerlessTerminalKeepsEnvelopeAtAttemptCap(t *testing.T) {
+	f := &fakeDeps{
+		refsByModel: map[string][]CredentialRef{"m": {cred(1, ModeConcurrency, 5)}},
+		forwardCalls: map[int]int{},
+	}
+	f.forwardFn = func(_ context.Context, _ *QueuedRequest, _ CredentialRef) ForwardOutcome {
+		return answerlessOutcome()
+	}
+	p := f.pipeline()
+	p.Start()
+	defer p.Stop()
+
+	qr := NewQueuedRequest("answerless-cap", "t", "m", context.Background(), nil)
+	qr.RetryPerCredential = 1
+	qr.AllowProviderChange = true
+	// 把总尝试数推到上限 ⇒ 下一次失败即命中 attempt cap 早退。
+	qr.AttemptCount = maxAttempts
+
+	res, err := p.Submit(context.Background(), qr)
+	if err == nil || res != nil {
+		t.Fatalf("answerless at the attempt cap must end the request, got res=%v err=%v", res, err)
+	}
+	if !errors.Is(err, ErrAnswerlessTerminal) {
+		t.Fatalf("terminal error lost the ErrAnswerlessTerminal envelope at the attempt cap: %v", err)
+	}
+	if errors.Is(err, ErrOverflow) {
+		t.Fatalf("an answerless terminal is not a queue overflow: %v", err)
+	}
+	// journal 尾读 failed(empty_response)，不是 attempt_cap 词汇。
+	entries := qr.JournalSnapshot()
+	if len(entries) == 0 {
+		t.Fatal("empty journal")
+	}
+	tail := entries[len(entries)-1]
+	if tail.Action != NextActionFailed || tail.ErrorKind != string(errorsx.KindEmptyResponse) {
+		t.Fatalf("journal tail = %+v, want failed(empty_response) — not the attempt_cap vocabulary", tail)
+	}
+
+	// 负控：同样的 cap，非 answerless 形态必须仍是 attempt_cap。
+	f2 := &fakeDeps{
+		refsByModel: map[string][]CredentialRef{"m": {cred(1, ModeConcurrency, 5)}},
+		forwardCalls: map[int]int{},
+	}
+	f2.forwardFn = func(_ context.Context, _ *QueuedRequest, _ CredentialRef) ForwardOutcome {
+		return ForwardOutcome{Err: errors.New("upstream 500"), ErrorKind: string(errorsx.KindTransient)}
+	}
+	p2 := f2.pipeline()
+	p2.Start()
+	defer p2.Stop()
+
+	qr2 := NewQueuedRequest("plain-cap", "t", "m", context.Background(), nil)
+	qr2.RetryPerCredential = 1
+	qr2.AllowProviderChange = true
+	qr2.AttemptCount = maxAttempts
+
+	_, err2 := p2.Submit(context.Background(), qr2)
+	if err2 == nil {
+		t.Fatal("non-answerless at the attempt cap must fail")
+	}
+	if errors.Is(err2, ErrAnswerlessTerminal) {
+		t.Fatalf("a non-answerless attempt-cap terminal must not carry the answerless envelope: %v", err2)
+	}
+}

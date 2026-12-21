@@ -132,6 +132,50 @@ def plan() -> dict[str, Any]:
     }
 
 
+def mock_start_command(
+    port: int,
+    token: str,
+    state_file: str,
+    profile_json: str,
+    mock_models: str,
+) -> str:
+    """Build the remote command that ensures one mock instance is running.
+
+    ★ 2026-12-22（12h 审计轮 · F6）：「already」分支**不应用 MOCK_MODELS**
+    ⇒ 上一轮已起的 mock 仍按**旧模型目录**跑（例如 350c68eed5 限制模型目录
+    之前起的进程仍暴露 gpt-4o / glm-4）⇒ 压测打到不该暴露的模型。
+    ⇒ already 分支改为**核对运行中进程的环境**：MOCK_MODELS 与当前目录不一致
+    ⇒ 按本脚本自己的 pid 文件停掉并按当前环境重启（echo restarted）。
+
+    ★ 停进程前先认领：只在 /proc/<pid>/cmdline 仍是 server-v3.py 时才停
+    （PID 被别的进程复用 ⇒ 不动它，echo already），避免误杀他人进程。
+    """
+    start = (
+        f"nohup env MOCK_PORT={port} MOCK_TOKEN={shlex.quote(token)} "
+        f"MOCK_MODELS={shlex.quote(mock_models)} "
+        f"MOCK_STATE_FILE={shlex.quote(state_file)} "
+        f"MOCK_PROFILE_JSON={shlex.quote(profile_json)} "
+        f"python3 server-v3.py > log-{port}.txt 2>&1 < /dev/null & "
+        f"echo $! > pid-{port}; "
+    )
+    return (
+        f"cd {shlex.quote(REMOTE_DIR)} && "
+        f"MOCK_MODELS_EXPECT={shlex.quote(mock_models)} && "
+        f"if [ -f pid-{port} ] && kill -0 \"$(cat pid-{port})\" 2>/dev/null; then "
+        # ★ 这两行必须带 f 前缀：pid 文件名要按本实例插值（写成普通字符串
+        #   ⇒ 字面量 "pid-{port}" 落到远端 ⇒ 读不到 environ ⇒ 核对恒失效）。
+        f"_cur_models=\"$(tr '\\0' '\\n' < /proc/$(cat pid-{port})/environ 2>/dev/null "
+        f"| sed -n 's/^MOCK_MODELS=//p')\"; "
+        f"_cur_cmd=\"$(tr '\\0' ' ' < /proc/$(cat pid-{port})/cmdline 2>/dev/null)\"; "
+        "if [ \"$_cur_models\" = \"$MOCK_MODELS_EXPECT\" ]; then echo already; "
+        "elif echo \"$_cur_cmd\" | grep -q 'server-v3.py'; then "
+        f"kill \"$(cat pid-{port})\" 2>/dev/null; sleep 1; "
+        f"{start}echo restarted; "
+        "else echo already; fi; "
+        f"else {start}echo started; fi"
+    )
+
+
 def action_up() -> dict[str, Any]:
     if not MOCK_SERVER.exists():
         raise lib.CampaignGuardError(f"mock server missing: {MOCK_SERVER}")
@@ -146,21 +190,13 @@ def action_up() -> dict[str, Any]:
     for item in instances():
         port = item["port"]
         profile_json = json.dumps(ROLE_PROFILES[item["role"]], separators=(",", ":"))
-        remote = (
-            f"cd {shlex.quote(REMOTE_DIR)} && "
-            f"if [ -f pid-{port} ] && kill -0 \"$(cat pid-{port})\" 2>/dev/null; then echo already; "
-            "else "
-            f"nohup env MOCK_PORT={port} MOCK_TOKEN={shlex.quote(item['token'])} "
-            f"MOCK_MODELS={shlex.quote(mock_models)} "
-            f"MOCK_STATE_FILE={shlex.quote(item['state_file'])} "
-            f"MOCK_PROFILE_JSON={shlex.quote(profile_json)} "
-            f"python3 server-v3.py > log-{port}.txt 2>&1 < /dev/null & "
-            f"echo $! > pid-{port}; echo started; fi"
+        remote = mock_start_command(
+            port, item["token"], item["state_file"], profile_json, mock_models
         )
         rc, out = ssh(lib.HOST_MOCK, remote)
         if rc != 0:
             raise RuntimeError(f"start mock {port} failed rc={rc}: {out}")
-        if out.strip() == "started":
+        if out.strip() in ("started", "restarted"):
             started.append(port)
     healthy = 0
     for item in instances():

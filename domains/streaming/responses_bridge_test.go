@@ -170,6 +170,20 @@ func TestStreamAnthropicSSEToResponses_MaxTokensMapsToIncomplete(t *testing.T) {
 	assert.Contains(t, body, `"output_tokens":100`)
 }
 
+// TestStreamAnthropicSSEToResponses_ReasoningAndTerminal pins the
+// **thinking-only** contract on the Anthropic→Responses leg.
+//
+// ★ 2026-12-22（12h 审计轮 · F3）口径订正：本用例原先钉的是「思考-only 的
+// 回合也要渲染终态信封」（require.False(out.Interrupted) +
+// response.reasoning_text.done）。那是 r1029 漏改处的行为 —— r1029
+// （2026-10-17）已把「思考不是答案」这条判据改到 anthropic_bridge.go 两处，
+// **Responses 桥是漏改处**：闸门（answerReached，思考帧归 FrameClassReasoning）
+// 与桥（emittedContent，思考仍算内容）持**两套答案定义** ⇒ 闸门 withhold
+// 终态帧、桥却判「有内容而成功」⇒ 客户端拿到半截流 + 网关记成功。
+//
+// ⇒ 现口径（与 chat 方言 r1207 同形）：思考-only ⇒ 判空
+//   （anthropic_empty_response / Resumable=true）⇒ 整次尝试可丢弃、可透明
+//   换候选 ⇒ **不渲染终态信封**；思考内容本身照旧写给客户端。
 func TestStreamAnthropicSSEToResponses_ReasoningAndTerminal(t *testing.T) {
 	upstreamBody := "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"plan\"}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, upstreamBody) }))
@@ -179,10 +193,57 @@ func TestStreamAnthropicSSEToResponses_ReasoningAndTerminal(t *testing.T) {
 	defer resp.Body.Close()
 	rec := httptest.NewRecorder()
 	out := StreamAnthropicSSEToResponses(context.Background(), rec, resp, "claude", "claude", "req-reasoning", nil, nil)
-	require.False(t, out.Interrupted)
+
+	// 思考-only ⇒ 判空、可恢复（可透明换候选）。
+	require.True(t, out.Interrupted, "thinking-only stream must be judged empty: out=%+v", out)
+	assert.Equal(t, "anthropic_empty_response", out.Reason)
+	assert.Equal(t, errorsx.KindEmptyResponse, out.Kind)
+	assert.True(t, out.Resumable, "thinking-only attempt must stay resumable: out=%+v", out)
+
+	body := rec.Body.String()
+	// 思考内容照旧写给客户端（thinking 通道是产品可见行为）。
+	assert.Contains(t, body, "event: response.reasoning_text.delta")
+	// 但**不得**渲染终态信封：没有答案的回合不能以「成功」收尾。
+	assert.NotContains(t, body, "event: response.reasoning_text.done",
+		"thinking-only stream must not render the reasoning terminal envelope")
+	assert.NotContains(t, body, "event: response.completed",
+		"thinking-only stream must not render a completed envelope")
+}
+
+// TestStreamAnthropicSSEToResponses_ReasoningThenAnswer pins the
+// **不回归**面：思考 + 答案的回合照旧成功、照旧渲染终态信封。
+func TestStreamAnthropicSSEToResponses_ReasoningThenAnswer(t *testing.T) {
+	upstreamBody := strings.Join([]string{
+		"event: content_block_delta\n",
+		`data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}` + "\n",
+		"\n",
+		"event: content_block_delta\n",
+		`data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"answer"}}` + "\n",
+		"\n",
+		"event: message_delta\n",
+		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}` + "\n",
+		"\n",
+		"event: message_stop\n",
+		`data: {"type":"message_stop"}` + "\n",
+		"\n",
+	}, "")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, upstreamBody)
+	}))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	rec := httptest.NewRecorder()
+	out := StreamAnthropicSSEToResponses(context.Background(), rec, resp, "claude", "claude", "req-reasoning-answer", nil, nil)
+
+	require.False(t, out.Interrupted, "thinking+answer stream must succeed: out=%+v", out)
 	body := rec.Body.String()
 	assert.Contains(t, body, "event: response.reasoning_text.delta")
 	assert.Contains(t, body, "event: response.reasoning_text.done")
+	assert.Contains(t, body, "event: response.completed")
+	assert.Contains(t, body, `"text":"answer"`)
 }
 
 // TestStreamAnthropicSSEToResponses_ToolUse verifies tool_use blocks

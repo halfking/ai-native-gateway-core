@@ -134,6 +134,15 @@ fi
 case "${STUB_MODE:-ok}" in
   connect_fail)
     printf '%s\n' "-A INPUT -s 192.168.31.32/32 -p tcp -m tcp --dport 443 -j REJECT --reject-with tcp-reset" ;;
+  connect_fail_custom_chain)
+    # ★ 真实形态（2026-12-22 审计修正）：REJECT 规则在**自定义链**里，
+    #   INPUT 只有一条跳转 ⇒ 只扫 INPUT 的旧实现永远匹配不到 ⇒
+    #   成功的切流被误报成失败。
+    printf '%s\n' "-A GWLOAD_L0_20261221 -s 192.168.31.32/32 -p tcp -m tcp -m conntrack --ctorigdst 192.168.31.211 --ctorigdstport 443 -j REJECT --reject-with tcp-reset" \
+                  "-A INPUT -m comment --comment gwload -j GWLOAD_L0_20261221" ;;
+  connect_fail_cidr)
+    # CIDR 来源形态：-s 192.168.31.0/24 ⇒ 只按 IP 字面量匹配会漏。
+    printf '%s\n' "-A GWLOAD_L0_20261221 -s 192.168.31.0/24 -p tcp -m tcp --dport 443 -j REJECT --reject-with tcp-reset" ;;
   connect_fail_unrelated)
     printf '%s\n' "-A INPUT -i wt0 -j DROP" ;;
 esac
@@ -191,10 +200,27 @@ fi
 # 2) 连接失败 + 目标机**无**匹配 443 的拒绝规则 ⇒ fail-closed + 诊断
 run_case connect_fail_unrelated
 if [[ ${RC} -ne 0 && "${OUT}" == *"connect_failed"* && "${OUT}" == *"部署机 DNS 解析：192.168.31.211"* &&
-      "${OUT}" == *"目标机 INPUT 拒绝规则摘要"* && "${OUT}" == *"DD_SKIP_DEPLOYER_PUBLIC_CHECK=1"* ]]; then
+      "${OUT}" == *"目标机拒绝规则摘要"* && "${OUT}" == *"DD_SKIP_DEPLOYER_PUBLIC_CHECK=1"* ]]; then
   ok "连接失败（无策略性拦截）⇒ rc=${RC}，输出含原因/DNS/目标机规则摘要/处置建议"
 else
   bad "连接失败场景不符（rc=${RC}）：${OUT}"
+fi
+
+# 2a-bis) ★ 2026-12-22（审计修正）：REJECT 规则在**自定义链**里（INPUT 只有跳转）
+#   ⇒ 扫描全部链才能匹配到 ⇒ 判策略性拦截 rc=0（旧实现只扫 INPUT ⇒ 误报失败）。
+run_case connect_fail_custom_chain
+if [[ ${RC} -eq 0 && "${OUT}" == *"策略性拦截"* && "${OUT}" == *"GWLOAD_L0_20261221"* ]]; then
+  ok "策略拦截规则在自定义链里 ⇒ 扫描全部链后判定策略性拦截，rc=0"
+else
+  bad "自定义链策略拦截场景不符（rc=${RC}）：${OUT}"
+fi
+
+# 2a-ter) ★ CIDR 来源形态（-s 192.168.31.0/24）⇒ 前缀归一后也能匹配。
+run_case connect_fail_cidr
+if [[ ${RC} -eq 0 && "${OUT}" == *"策略性拦截"* ]]; then
+  ok "策略拦截规则用 CIDR 来源 ⇒ 前缀归一后判定策略性拦截，rc=0"
+else
+  bad "CIDR 策略拦截场景不符（rc=${RC}）：${OUT}"
 fi
 
 # 2b) 连接失败 + 目标机防火墙**明确**拒绝部署机访问 443 ⇒ 策略性拦截，仅告警 rc=0
