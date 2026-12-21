@@ -149,6 +149,7 @@ run_case insync
 check "① 已一致：同步腿成功返回" "0" "$RC"
 check "① 已一致：未触发 dd_fail" "" "$(cat "$TMP/reason")"
 check "① 已一致：**零写**（没有发出 UPDATE）" "0" "$(count_in "$TMP/sql.log" 'UPDATE users')"
+check "① 已一致：也不写审计（零写路径不产生假审计行）" "0" "$(count_in "$TMP/sql.log" 'INSERT INTO routing_audit_log')"
 if has_in "$TMP/logs.log" '零写'; then ok "① 已一致：日志明说零写"; else bad "① 已一致：日志没写零写"; fi
 # ★ 请求体是 JSON：口令含 " ⇒ 原文被 json.dumps 转义，**不能**用字面 grep 判「带上了口令」
 #   ⇒ 解析 JSON 后逐字比对（同时证明 body 是合法 JSON）。
@@ -166,6 +167,12 @@ check "② 漂移：先做只读比对（SELECT）" "1" "$(count_in "$TMP/sql.lo
 if has_in "$TMP/sql.log" "gen_salt('bf', 10)"; then ok "② 漂移：bcrypt cost 10（与 154/245 同口径）"; else bad "② 漂移：gen_salt 形态不对"; fi
 if has_in "$TMP/sql.log" 'must_change_password = false'; then ok "② 漂移：清 must_change_password"; else bad "② 漂移：漏了 must_change_password"; fi
 if has_in "$TMP/sql.log" 'updated_at = now()'; then ok "② 漂移：更新 updated_at（留可审计痕迹）"; else bad "② 漂移：漏了 updated_at"; fi
+# ★ 2026-12-21 R1：漂移同步必须落 routing_audit_log（actor=deploy-sync），否则
+#   凭据漂移无法归因（03:03 事故）。变异：删掉 INSERT 语句 ⇒ 本断言红。
+if has_in "$TMP/sql.log" 'INSERT INTO routing_audit_log'; then ok "② 漂移：同步落 routing_audit_log 审计行"; else bad "② 漂移：漏了 routing_audit_log 审计"; fi
+if has_in "$TMP/sql.log" "'deploy-sync', 'user.reset_password'"; then ok "② 漂移：审计 actor=deploy-sync / action=user.reset_password"; else bad "② 漂移：审计 actor/action 形态不对"; fi
+audit_line="$(grep -F 'INSERT INTO routing_audit_log' "$TMP/sql.log" 2>/dev/null || true)"
+if [[ -n "$audit_line" ]] && ! grep -qF -- "$PW" <<<"$audit_line"; then ok "② 审计语句不含口令"; else bad "② ★ 审计语句意外带上了口令"; fi
 # dollar-quote 标签：SELECT（第 1 行）与 UPDATE（第 2 行）必须用同一个标签，
 # 且口令原样出现在标签之间
 tag_sel="$(sed -n '1s/.*crypt(\$\([a-zA-Z0-9_]*\)\$.*/\1/p' "$TMP/sql.log")"

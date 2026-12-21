@@ -98,18 +98,37 @@ func changePassword(ctx context.Context, pool *pgxpool.Pool, username, newPasswo
 		log.Fatalf("Failed to hash password: %v", err)
 	}
 
-	result, err := pool.Exec(ctx, `
-		UPDATE users 
+	// ★ 2026-12-21 R1（凭据漂移归因）：CLI 改密与 UPDATE 同事务写一条
+	//   routing_audit_log（actor=cli:user-admin-tool / action=user.reset_password），
+	//   让绕过管理面 API 的口令改动也可追溯。事务失败 ⇒ 两表都不落库。
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		log.Fatalf("Failed to begin transaction: %v", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var userID int
+	err = tx.QueryRow(ctx, `
+		UPDATE users
 		SET password_hash = $1, updated_at = NOW(), must_change_password = FALSE
 		WHERE username = $2
-	`, string(hash), username)
+		RETURNING id
+	`, string(hash), username).Scan(&userID)
 	if err != nil {
 		log.Fatalf("Failed to update password: %v", err)
 	}
 
-	rowsAffected := result.RowsAffected()
-	if rowsAffected == 0 {
-		log.Fatalf("User '%s' not found", username)
+	if _, err = tx.Exec(ctx, `
+		INSERT INTO routing_audit_log (actor, action, target_type, target_id, after_json, reason)
+		VALUES ('cli:user-admin-tool', 'user.reset_password', 'user', $1,
+		        jsonb_build_object('source', 'user-admin-tool change-password'),
+		        'cli password change')
+	`, userID); err != nil {
+		log.Fatalf("Failed to write audit log: %v", err)
+	}
+
+	if err = tx.Commit(ctx); err != nil {
+		log.Fatalf("Failed to commit password change: %v", err)
 	}
 
 	fmt.Printf("✓ Password changed successfully for user '%s'\n", username)

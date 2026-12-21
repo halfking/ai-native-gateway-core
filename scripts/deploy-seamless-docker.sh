@@ -4832,7 +4832,15 @@ dd_sync_admin_password() {
       log "admin 密码已与部署凭据一致（零写，未动 users.updated_at）"
       ;;
     f|false)
-      sql="UPDATE users SET password_hash = crypt(\$${tag}\$${pass}\$${tag}\$, gen_salt('bf', 10)), must_change_password = false, updated_at = now() WHERE username = \$${tag}\$${user}\$${tag}\$;"
+      # ★ 2026-12-21 R1（凭据漂移归因）：同一 psql 会话内补写 routing_audit_log，
+      #   让「谁在何时改了 admin 口令」可追溯。此前这一步只 UPDATE users、不写审计
+      #   ⇒ 03:03 的口令覆写只能靠登录序列反推。actor=deploy-sync、after_json 只记
+      #   来源不记口令；两语句都走 stdin（口令仍不进 argv）。
+      sql="UPDATE users SET password_hash = crypt(\$${tag}\$${pass}\$${tag}\$, gen_salt('bf', 10)), must_change_password = false, updated_at = now() WHERE username = \$${tag}\$${user}\$${tag}\$;
+INSERT INTO routing_audit_log (actor, action, target_type, target_id, after_json, reason)
+SELECT 'deploy-sync', 'user.reset_password', 'user', id,
+       jsonb_build_object('source', 'deploy-admin-password-sync'), 'deployment credential sync'
+FROM users WHERE username = \$${tag}\$${user}\$${tag}\$;"
       if ! dd_pg_run_sql "$DD_PG_DB" "$sql"; then
         dd_fail "admin 密码同步：写 users.password_hash 失败（$(dd_redact "$DD_PG_LAST_ERR")）——旧槽仍在服务"
       fi

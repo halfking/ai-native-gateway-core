@@ -153,6 +153,34 @@ func (h *Handler) tenantSettingsRouter(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// settingsSpecView is the single wire shape for a settings.Spec on the admin
+// API. ★ Why this exists (2026-12-21 R3 真机发现的契约缺陷): settings.Spec has
+// no json tags ⇒ handing the struct straight to WriteJSON emitted PascalCase
+// keys (Key/Type/Description/DangerLevel/...) while the admin SPA (web/src/
+// api/settings.ts) and settingsList use snake_case (key/type/description/
+// danger_level/...). The detail pane therefore rendered empty 类型/描述/默认值/
+// 危险级别 and fell back to a raw JSON textarea for every setting. One helper
+// for both list and get keeps the two endpoints from drifting again.
+func settingsSpecView(sp *settings.Spec) map[string]any {
+	return map[string]any{
+		"key":              sp.Key,
+		"env_name":         sp.EnvName,
+		"type":             sp.Type,
+		"scope":            sp.Scope,
+		"category":         sp.Category,
+		"default":          sp.Default,
+		"options":          sp.Options,
+		"min":              sp.Min,
+		"max":              sp.Max,
+		"description":      sp.Description,
+		"description_long": sp.DescriptionLong,
+		"unit":             sp.Unit,
+		"danger_level":     sp.DangerLevel,
+		"hot_reload":       sp.HotReload,
+		"observability":    sp.Observability,
+	}
+}
+
 // settingsList returns all registered Specs with their effective values.
 func (h *Handler) settingsList(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
@@ -176,23 +204,10 @@ func (h *Handler) settingsList(w http.ResponseWriter, r *http.Request) {
 			v = json.RawMessage(raw)
 			src = s
 		}
-		items = append(items, map[string]any{
-			"key":           sp.Key,
-			"env_name":      sp.EnvName,
-			"type":          sp.Type,
-			"scope":         sp.Scope,
-			"category":      sp.Category,
-			"default":       sp.Default,
-			"value":         v,
-			"source":        src,
-			"options":       sp.Options,
-			"min":           sp.Min,
-			"max":           sp.Max,
-			"description":   sp.Description,
-			"danger_level":  sp.DangerLevel,
-			"hot_reload":    sp.HotReload,
-			"observability": sp.Observability,
-		})
+		item := settingsSpecView(sp)
+		item["value"] = v
+		item["source"] = src
+		items = append(items, item)
 	}
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -221,7 +236,7 @@ func (h *Handler) settingsGet(w http.ResponseWriter, r *http.Request, key string
 			return
 		}
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-			"spec":   sp,
+			"spec":   settingsSpecView(sp),
 			"value":  json.RawMessage(def),
 			"source": "default",
 		})
@@ -237,7 +252,7 @@ func (h *Handler) settingsGet(w http.ResponseWriter, r *http.Request, key string
 		return
 	}
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-		"spec":   sp,
+		"spec":   settingsSpecView(sp),
 		"value":  json.RawMessage(raw),
 		"source": src,
 	})

@@ -454,6 +454,17 @@ for _dd_arg in ${ARGS[@]+"${ARGS[@]}"}; do
 done
 if [[ "$_DD_IS_DEPLOY" == "1" ]]; then
   _dd_resolve_admin_credentials
+  # ★ 2026-12-21 R1（凭据漂移预检）：构建之前先只读比对「部署凭据 vs 211
+  #   users.password_hash」。退出码 3 = 漂移（提示但**不阻断**——远端引擎的
+  #   admin 同步腿会覆写并写 routing_audit_log）；0 = 一致/无法判定；
+  #   任何失败 fail-open，不改变部署语义。
+  _dd_drift_rc=0
+  "${BASH:-bash}" "$SCRIPT_DIR/ops/check-admin-credential-drift-211.sh" >&2 || _dd_drift_rc=$?
+  if [[ "$_dd_drift_rc" == "3" ]]; then
+    echo "[deploy-211] ⚠ 预检：部署凭据 ≠ 库内 admin 口令（漂移）——远端同步腿将覆写并留审计" >&2
+  elif [[ "$_dd_drift_rc" != "0" ]]; then
+    echo "[deploy-211] 预检：admin 凭据漂移检查未完成（rc=${_dd_drift_rc}），继续部署" >&2
+  fi
 # ★ 2026-11-23（12h 修订审计轮）：D3 部署前置门禁（deploy-pre-gate.sh）此前
 #   **零调用方**（`grep -rln "deploy-pre-gate" scripts/ deploy/` 只命中它自己）
 #   ⇒ 它自述的「失败时阻止部署继续」**从来不会发生**。

@@ -12,6 +12,7 @@ package admin
 // 警告并回退默认值）；PUT 返回 400 并指向 tenant-settings 端点。
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,10 +54,60 @@ func TestSettingsGetTenantScopedOnPlatformRouteReturnsDefault(t *testing.T) {
 		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`"value":20`, `"source":"default"`, `"Scope":"tenant"`} {
+	for _, want := range []string{`"value":20`, `"source":"default"`, `"scope":"tenant"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %s; body: %s", want, body)
 		}
+	}
+}
+
+// GET /api/admin/settings/{key} 的 spec 必须与列表接口同口径（snake_case）：
+// 前端 SettingSpec 契约是 key/type/description/danger_level/hot_reload…
+// 2026-12-21 R3 真机实测：此前直接序列化 settings.Spec（无 json tag）⇒ PascalCase
+// （Key/Type/Description/DangerLevel…）⇒ 详情面板类型/描述/默认值/危险级别全空、
+// 编辑器退化成 JSON 文本框。变异：把 settingsSpecView 换回裸 sp ⇒ 本门红。
+func TestSettingsGetSpecUsesSnakeCaseContract(t *testing.T) {
+	withTenantScopedSpecRegistry(t)
+	_ = settings.Global.RegisterSpec(&settings.Spec{
+		Key:           "platform.named_key",
+		EnvName:       "LLM_GATEWAY_PLATFORM_NAMED_KEY",
+		Type:          settings.TypeString,
+		Scope:         settings.ScopePlatform,
+		Category:      settings.CategoryRateLimit,
+		Default:       "dflt",
+		Description:   "一句话描述",
+		DangerLevel:   settings.Warning,
+		HotReload:     true,
+		Observability: "/metrics",
+	})
+	h := &Handler{}
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/settings/platform.named_key", nil)
+	rec := httptest.NewRecorder()
+	h.settingsRouter(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Spec map[string]any `json:"spec"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("response is not valid JSON: %v; body: %s", err, rec.Body.String())
+	}
+	for _, k := range []string{"key", "env_name", "type", "scope", "category", "default", "description", "danger_level", "hot_reload", "observability"} {
+		if _, ok := resp.Spec[k]; !ok {
+			t.Errorf("spec missing snake_case key %q; spec=%v", k, resp.Spec)
+		}
+	}
+	for _, legacy := range []string{"Key", "Type", "Scope", "Default", "Description", "DangerLevel", "HotReload"} {
+		if _, ok := resp.Spec[legacy]; ok {
+			t.Errorf("spec leaked PascalCase key %q (frontend reads snake_case); spec=%v", legacy, resp.Spec)
+		}
+	}
+	if resp.Spec["description"] != "一句话描述" {
+		t.Errorf("description = %v, want 一句话描述", resp.Spec["description"])
+	}
+	if resp.Spec["type"] != "string" || resp.Spec["hot_reload"] != true {
+		t.Errorf("type/hot_reload shape = %v/%v", resp.Spec["type"], resp.Spec["hot_reload"])
 	}
 }
 
