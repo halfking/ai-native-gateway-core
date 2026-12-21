@@ -56,7 +56,7 @@
 
 <header class="hero">
   <h1>多级额度管控体系 · 批判式审计与修正总结（第二轮）</h1>
-  <p>台账轮次 L448／第 317 轮 · 2026-12-21 05:25–06:0x（+08）</p>
+  <p>台账轮次 L448／第 317 轮 · 2026-12-21 05:25–06:0x（+08）｜收尾轮 11:2x–12:xx（+08）</p>
   <p>审计对象：三级扣减验证脚本、上一轮审计结论、211 现态（凭据 / 账本 / 指标）</p>
   <div class="badge-row">
     <span class="pill">脚本判据修正 3 处</span>
@@ -67,6 +67,9 @@
     <span class="pill">收尾复核：在役已切 3505（另一车道）</span>
     <span class="pill">R2 指标样本已补齐</span>
     <span class="pill">台账两阶段归档 L439／L446</span>
+    <span class="pill">收尾轮：R3 设置页真机闭环全过</span>
+    <span class="pill">R1 口令变更三道上审计</span>
+    <span class="pill">R5 双活已复核；R7 无残留父表消费方</span>
   </div>
 </header>
 
@@ -164,14 +167,90 @@
 <div class="card">
   <table>
     <tr><th>编号</th><th>级别</th><th>遗留</th></tr>
-    <tr><td>R1</td><td><span class="tag t-p1">P1</span></td><td>凭据漂移来源未查明；建议给 users 口令变更加审计，并把「部署凭据 ≠ 库内口令」做成部署前预检</td></tr>
+    <tr><td>R1</td><td><span class="tag t-p1">已落实三治理</span></td><td>凭据漂移来源仍无法 100% 锁定机器（旧路径无审计）；已补：部署同步写路由审计、CLI 改密同事务审计、部署前只读漂移预检（fail-open）；未轮换生产凭据</td></tr>
     <tr><td>R2</td><td><span class="tag t-ok">已关闭</span></td><td>部署后受控请求实证：<code>deduction_total{result="success"}=1</code>、三层 credits 各 1、账本三层各 −1、临时 key 已吊销</td></tr>
-    <tr><td>R3</td><td><span class="tag t-p1">P1</span></td><td>三级扣减设置页的「改值 → 保存 → 刷新」交互仍未验证。另一车道 2026-12-21 对 211 实跑 Maestro 01–09：4 条过、5 条红，5 条红同一根因＝访客态被 <code>App.vue</code> 的 logout 分支弹到 <code>/maintain/home</code>（2026-12-03 已有记录 ⇒ 既有条件）</td></tr>
-    <tr><td>R4</td><td><span class="tag t-p2">P2</span></td><td>CodeUp 流水线状态未验证（无 OpenAPI 凭据）</td></tr>
-    <tr><td>R5</td><td><span class="tag t-p2">P2</span></td><td>副节点 <code>-s</code> 仍 Exited，双节点一致性未复测</td></tr>
-    <tr><td>R6</td><td><span class="tag t-p2">P2</span></td><td>并行车道共享 211 部署锁，两轮部署必须串行</td></tr>
-    <tr><td>R7</td><td><span class="tag t-p3">P3</span></td><td>promote 调度实测在役（05:31:52 那轮 <code>credit_ledger_hot migrated=0</code>，因 02:46 的行未过保留期）⇒ 保留期内父表不完整属设计使然；但只看父表的其它消费方仍可能读到不完整数据（本轮脚本已用两表合并兜住）</td></tr>
+    <tr><td>R3</td><td><span class="tag t-ok">已闭环</span></td><td>发现并修复 G1 后端 <code>spec</code> 大小写契约缺陷；真浏览器验证（构建 3509）改值→保存 200→刷新持久化→恢复逐字还原；<code>settings_audit</code> id 138/139</td></tr>
+    <tr><td>R4</td><td><span class="tag t-p2">P2</span></td><td>CodeUp 流水线状态未验证（无 OpenAPI 凭据）⇒ 需 Web 端确认</td></tr>
+    <tr><td>R5</td><td><span class="tag t-ok">已复核</span></td><td>211 双活恢复：<code>a@8781</code> ＋ 副节点 <code>s@8784</code>（traffic-only）均 healthy 同版本；nginx 双行 <code>least_conn</code></td></tr>
+    <tr><td>R6</td><td><span class="tag t-p2">P2</span></td><td>并行车道共享 211 部署锁，两轮部署必须串行（本轮等待并行部署 3509 完成后才部署）</td></tr>
+    <tr><td>R7</td><td><span class="tag t-ok">已排查</span></td><td>Go 生产代码直读父表 0 处；视图 <code>credit_ledger_with_current_month</code> 引用 10 处（实 SQL 6）／<code>credit_ledger_hot</code> 引用 16 处（实 SQL 5）；仅验证脚本读父表且已两表合并 ⇒ 无残留只看父表的消费方</td></tr>
   </table>
+</div>
+
+<h2>七、收尾轮：R1／R3／R5／R7 落实（11:2x–12:xx +08）</h2>
+<div class="grid g3">
+  <div class="card"><div class="kpi" style="color:var(--green)">R3 闭环</div><small>设置页详情恢复专用编辑器；改值→保存 200→刷新持久化→恢复逐字还原</small></div>
+  <div class="card"><div class="kpi" style="color:var(--blue)">R1 三治理</div><small>部署同步写审计 ＋ CLI 同事务审计 ＋ 部署前只读漂移预检（fail-open）</small></div>
+  <div class="card"><div class="kpi" style="color:var(--green)">R5 / R7</div><small>双节点 healthy 同版本；Go 生产代码直读父表 0 处</small></div>
+</div>
+<div class="card">
+  <strong>R1 —— 凭据漂移归因与治理</strong>
+  <table>
+    <tr><th>项</th><th>取证 / 处置</th></tr>
+    <tr><td>事实</td><td><code>users.admin</code>(id 41) <code>updated_at=05:32:03.936954+08</code>（与 03:03:58.936954 毫秒形态一致）；<code>routing_audit_log</code> 02:30–03:30 只有 9 条 <code>authentication.login</code>、无改密审计；<code>users</code> 无触发器、无 <code>password_changed_at</code> 列 ⇒ 03:03:58 是一次非登录 UPDATE</td></tr>
+    <tr><td>推断</td><td>仓内唯一不写审计的 <code>UPDATE users SET password_hash…</code> 路径＝部署同步腿 <code>dd_sync_admin_password</code>；疑似另一台主机部署时口令同步覆写（旧路径无审计，无法 100% 锁定具体机器）</td></tr>
+    <tr><td>治理 ①</td><td><code>scripts/deploy-seamless-docker.sh#dd_sync_admin_password</code>：漂移覆写同一 SQL 追加 <code>INSERT INTO routing_audit_log (actor='deploy-sync', action='user.reset_password', …)</code>；口令仍只走 stdin</td></tr>
+    <tr><td>治理 ②</td><td><code>cmd/user-admin-tool/main.go#changePassword</code>：事务内 <code>UPDATE … RETURNING id</code> ＋ 审计行（<code>actor='cli:user-admin-tool'</code>）</td></tr>
+    <tr><td>治理 ③</td><td>新增 <code>scripts/ops/check-admin-credential-drift-211.sh</code>：部署前只读 crypt 比对（口令经 stdin base64，不进 argv）；退出码 0/3，fail-open；<code>deploy-211.sh</code> 接入，rc=3 只警告</td></tr>
+    <tr><td>测试</td><td><code>deploy_211_admin_password_sync_test.sh</code> <span class="tag t-ok">38 通过 0 失败</span>；<code>admin_credential_drift_preflight_test.sh</code> <span class="tag t-ok">12 通过 0 失败</span>；实跑一致 OK ／ 错口令 <code>DRIFT rc=3</code></td></tr>
+  </table>
+</div>
+<div class="card">
+  <strong>R3 —— 三级扣减设置页真机闭环（新发现 G1 后端契约缺陷）</strong>
+  <div class="flow">
+    <div class="node"><strong>旧构建 3507（负控）</strong><div class="muted">editor=degraded · 类型／默认值／危险级别为空 · 退出码 1 · 保存前失败（零写）</div></div>
+    <div class="arrow">→</div>
+    <div class="node"><strong>G1 修复</strong><div class="muted"><code>settingsSpecView</code> 统一 list/get 输出 snake_case；新增 <code>TestSettingsGetSpecUsesSnakeCaseContract</code></div></div>
+    <div class="arrow">→</div>
+    <div class="node"><strong>新构建 3509（闭环）</strong><div class="muted">editor=string-input · 改值→保存 200→刷新持久化→恢复→逐字还原 · 退出码 0</div></div>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>环节</th><th>真机读数</th></tr>
+    <tr><td>列表</td><td>搜索 <code>three_tier</code> ⇒ 4 个三级扣减键全部渲染</td></tr>
+    <tr><td>详情面板</td><td>类型 <code>string</code> · 默认值 <code>""</code> · 危险级别 🟠 警告 · 热重载 是 · 当前值 <code>"quota-e2e-20261216"</code>（db）</td></tr>
+    <tr><td>改值 → 保存 → 刷新</td><td>保存 <strong>HTTP 200</strong> ⇒ <code>"quota-e2e-20261216,__r3_ui_probe__"</code> ⇒ 整页刷新后仍持久化</td></tr>
+    <tr><td>恢复 → 刷新</td><td>保存 <strong>HTTP 200</strong> ⇒ 逐字还原 <code>"quota-e2e-20261216"</code></td></tr>
+    <tr><td>真库与审计</td><td><code>settings_kv</code> 终值 <code>"quota-e2e-20261216"</code>；<code>settings_audit</code> id 138（写 probe）／139（恢复原值），operator=admin</td></tr>
+  </table>
+</div>
+<div class="grid g2">
+  <div class="card">
+    <strong>R5 —— 双节点复核（11:47 +08）</strong>
+    <table>
+      <tr><th>节点</th><th>状态</th><th>版本</th></tr>
+      <tr><td><code>llm-gateway-211-a</code> @8781</td><td><span class="tag t-ok">healthy</span></td><td>3507 / 6d0bd10d</td></tr>
+      <tr><td><code>llm-gateway-211-s</code> @8784（traffic-only）</td><td><span class="tag t-ok">healthy</span></td><td>3507 / 6d0bd10d</td></tr>
+    </table>
+    <p class="muted">nginx <code>least_conn</code> 双行（8781 max_fails=2 fail_timeout=10s ＋ 8784）；两侧 <code>/healthz</code> 同版本 ready=true。</p>
+    <p class="muted">部署后 12:16 复核：<code>a@8781</code> ＋ <code>s@8784</code> 均 healthy，版本 3511，nginx 双行保持。</p>
+  </div>
+  <div class="card">
+    <strong>R7 —— 父表 credit_ledger 其它消费方</strong>
+    <div class="bar-row"><span class="bar-label">Go 生产代码直读父表</span><div class="bar-track"><div class="bar-fill" style="width:2%;background:var(--green)"></div></div><span>0 处</span></div>
+    <div class="bar-row"><span class="bar-label">经视图 credit_ledger_with_current_month</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--blue)"></div></div><span>引用 10（实 SQL 6）</span></div>
+    <div class="bar-row"><span class="bar-label">直读/写 credit_ledger_hot</span><div class="bar-track"><div class="bar-fill" style="width:60%;background:var(--purple)"></div></div><span>引用 16（实 SQL 5）</span></div>
+    <p class="muted">视图 = hot ∪ 父表（含 source_arm）；仅验证脚本读父表且已两表合并 ⇒ 无残留只看父表的消费方，可关闭。</p>
+  </div>
+</div>
+<div class="card">
+  <strong>标准脚本部署（build 3511 / 1458ac7f）</strong>
+  <div class="flow">
+    <div class="node"><strong>预检</strong><div class="muted">admin-drift-check OK：部署凭据与库内口令一致（零漂移）</div></div>
+    <div class="arrow">→</div>
+    <div class="node"><strong>切流</strong><div class="muted">新槽 a@8781 接管（8783→8781）；旧槽 b 停且保留回滚；admin 口令同步零写</div></div>
+    <div class="arrow">→</div>
+    <div class="node"><strong>双活重挂</strong><div class="muted">副节点 s@8784（traffic-only，复用同镜像）＋ nginx 双行轮询</div></div>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>项</th><th>读数</th></tr>
+    <tr><td>版本</td><td><code>2.6.21-1458ac7f-dirty-20261221-3511</code>（<code>-dirty</code>＝部署时工作树带未提交文档改动，二进制源码仍为 1458ac7f）</td></tr>
+    <tr><td>公网与冒烟</td><td>公网身份 <code>["1458ac7f-dirty","3511"]</code> 探到第 2 次；入口 200；登录连登 6 次无 429</td></tr>
+    <tr><td>R3 终局复跑</td><td><code>RESULT ok=true</code>、退出码 0；<code>settings_audit</code> id 140（写 probe）／141（恢复）；<code>settings_kv</code> 终值 <code>"quota-e2e-20261216"</code></td></tr>
+    <tr><td>其它门</td><td>三级扣减脚本 PASS=18 FAIL=0 WARN=1（指标重启后无样本）；<code>TestSettings</code> ok 0.852s；两脚本门 38／12 通过；<code>deploy_211_contract_test.sh</code> 既有红 1 条未代改</td></tr>
+  </table>
+</div>
+<div class="card">
+  <strong>R4</strong>：仍无法命令行验证（无 CodeUp OpenAPI 凭据）⇒ 继续遗留，需 Web 端确认。
 </div>
 
 <footer>多级额度管控体系 · 批判式审计第二轮（L448／第 317 轮）· 2026-12-21</footer>
