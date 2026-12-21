@@ -68,6 +68,12 @@
 <body>
 <div class="wrap">
 
+<div style="margin:18px 0 0;padding:12px 16px;border:1px solid rgba(201,123,63,.45);background:rgba(201,123,63,.08);border-radius:12px;font-size:13px;color:#3a4256;line-height:1.6">
+  <b>续轮订正（L454／第 323 轮，2026-12-21 13:0x CST）</b>：本页「traffic-only 副节点不跑探针泵 / R5、R10 降级」的结论<b>已被推翻</b>——续轮实测副节点走 legacy 探针循环、完全绕开速率闸（R12），并由并行车道 <code>5a3d8c5cb8</code> 修复，build 3512 上线、build 3513 复核；同时 R11 执行面仍 &gt; cap（两进程各计一份预算 ＋ 队列重试乘数）。最新读数见
+  <a href="./2026-12-21-探针速率闸收尾复测轮总结.html">《探针速率闸收尾复测轮总结》</a> 与
+  <a href="./2026-12-21-G4半开与探针速率闸批判式审计报告.md">审计报告 §5.4／§六</a>。
+</div>
+
 <header>
   <div class="kicker">L450 ／ 第 319 轮 · 2026-12-21</div>
   <h1>G4 半开与探针速率闸 —— 批判式审计、根修与生产验证</h1>

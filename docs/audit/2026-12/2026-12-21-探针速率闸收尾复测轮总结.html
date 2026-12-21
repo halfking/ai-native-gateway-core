@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>探针速率闸收尾复测 · L454／第 323 轮</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(25px,3.6vw,35px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:82ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:29px;line-height:1.15;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .n.mute{color:var(--ink2)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  h2 .tag.acc{background:var(--accent)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  td.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right;white-space:nowrap}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .mute{color:var(--muted)}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .chart{margin-top:10px}
+  .chart .row{display:grid;grid-template-columns:118px 1fr 92px;gap:10px;align-items:center;margin:5px 0}
+  .chart .lab{font-size:12.5px;color:var(--ink2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .chart .track{background:var(--line-soft);border-radius:6px;height:20px;overflow:hidden}
+  .chart .track > span{display:block;height:100%;background:var(--primary)}
+  .chart .track > span.warn{background:var(--warn)}
+  .chart .track > span.acc{background:var(--accent)}
+  .chart .val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--ink2);text-align:right}
+  .axis{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:6px;border-top:1px dashed var(--line);padding-top:4px}
+  .pill{display:inline-block;font-size:11.5px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);background:#fff;color:var(--ink2)}
+  .pill.done{background:rgba(47,111,94,.10);border-color:rgba(47,111,94,.35);color:var(--primary)}
+  .pill.open{background:rgba(176,99,103,.10);border-color:rgba(176,99,103,.35);color:var(--warn)}
+  .pill.low{background:rgba(201,123,63,.10);border-color:rgba(201,123,63,.35);color:var(--accent)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  ul{margin:8px 0 8px 20px;color:var(--ink2)}
+  li{margin:4px 0}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13.5px;color:var(--ink2)}
+  .kv b{font-weight:600;color:var(--ink)}
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+  @media (max-width:720px){ .grid2{grid-template-columns:1fr} .chart .row{grid-template-columns:96px 1fr 72px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">L454 ／ 第 323 轮 · 2026-12-21</div>
+  <h1>半开兜底与探针速率闸 —— 续轮复测与 R12 闭合</h1>
+  <p class="lede">续轮目标：复核 R11（执行面是否回落到 ≤20/5min/凭据）／R2／R3（99023 冷却绑定与上游 429）／R1（<code>half_open_failed</code> 样本是否够收窄白名单）。核心发现：<b>traffic-only 副节点走 legacy 探针循环，完全绕开凭据级速率闸</b>（R12）——由并行车道 <code>5a3d8c5cb8</code> 修复，build 3512 首次上线，build 3513 复核闭合。</p>
+  <div class="meta">
+    <span class="chip">仓库 HEAD · 8a89122198（origin/main）</span>
+    <span class="chip">生产 build · 3513 / 8a891221</span>
+    <span class="chip">部署 · 标准脚本蓝绿（同 commit）</span>
+    <span class="chip">生产写 · 0</span>
+    <span class="chip">schema 变更 · 0</span>
+    <span class="chip">凭据轮换 · 0</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n ok">379 → 0</div><div class="t">42P01「半开兜底查询失败」<br>build 3507 回归 → 3509+ 归零</div></div>
+  <div class="kpi"><div class="n ok">111 → 0</div><div class="t">99023 <code>request_failure</code> 条/5min<br>12:35 峰值 → 12:40 起持续 0</div></div>
+  <div class="kpi"><div class="n">~278 → 40–48</div><div class="t">99023 入队 条/5min<br>修前 → 修后（两进程合计）</div></div>
+  <div class="kpi"><div class="n warn">100–148 → 43–82</div><div class="t">99023 执行 轮/5min<br>降 2–3×，<b>仍 &gt; cap 20</b></div></div>
+  <div class="kpi"><div class="n">311 → 49</div><div class="t"><code>probe_http_429</code> 冷却绑定<br>12:36 → 13:00（波动 49–171）</div></div>
+  <div class="kpi"><div class="n mute">66 条</div><div class="t">build 3512 窗 <code>half-open_failed</code><br>R1 样本（仍瞬时可自愈为主）</div></div>
+</div>
+
+<section>
+  <h2><span class="tag warn">一</span>结论：R12 根因链与修复</h2>
+  <div class="card">
+    <h3 style="margin:0 0 6px;font-size:16px;font-weight:600">traffic-only 副节点走 legacy 探针循环，完全绕闸</h3>
+    <div class="two">
+      <div>
+        <p class="mute" style="font-size:12.5px;margin-bottom:4px">修前（build 3509／3511，traffic-only 副节点）：</p>
+        <div class="card" style="margin:0;background:#fbfaf7">
+          <div class="kv">
+            <b>①</b><span><code>bgDataPlaneOnly</code> ⇒ 跳过 <code>probeQueue</code>／<code>probeQueueWorker</code> 创建</span>
+            <b>②</b><span>仍建 <code>nodeProbeWorker</code> 并 <code>Start()</code> ⇒ 走 <b>legacy 循环</b></span>
+            <b>③</b><span><code>SubmitWithSource</code> 在 <code>probeQueue==nil</code> 时回退 <code>Submit</code></span>
+            <b>④</b><span>legacy <code>runOne(triggerKind="")</code> 默认记 <code>request_failure</code> ⇒ <span class="bad">绕闸、误归因</span></span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="mute" style="font-size:12.5px;margin-bottom:4px">修后（<code>5a3d8c5cb8</code>，build 3512／3513）：</p>
+        <div class="card" style="margin:0;background:#fbfaf7">
+          <div class="kv">
+            <b>①</b><span>authoritative 分支补装 <code>probeQueue</code>／worker／service 并 <code>Start()</code></span>
+            <b>②</b><span>副节点启动日志 <code>durable probe queue constructed (authoritative v2)</code></span>
+            <b>③</b><span>统一队列 <code>unified-queue mode, legacy picker disabled</code></span>
+            <b>④</b><span>legacy picker 加 <code>legacyPickerCredentialRateOK</code> 闸；<code>runOne(...,"periodic")</code> ⇒ <span class="ok">不再误标</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="note"><b>现场证据：</b>修前 99023 的 <code>request_failure</code> 只在副节点存活时出现（06:00 档起；11:55–11:57 停槽 0 条/分，11:57:52 重启后 13 次/分）；修后自 12:40 CST 起持续 0，副节点 s@8784 日志 <code>unified-queue mode</code>=1、legacy <code>node_probe_worker: submit"</code>=0。</p>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">续轮复核结论（逐项）</h3>
+      <ul>
+        <li><b>R12（已闭合）</b>：traffic-only legacy 绕闸 → <code>5a3d8c5cb8</code> 修复，3512 上线、3513 复核</li>
+        <li><b>R13（已闭合）</b>：legacy 路径来源标签缺失 → 统一队列后 source 正确（<code>periodic</code>／<code>credential_recovery</code>）</li>
+        <li><b>R11（部分改善，仍开放）</b>：执行面 100–148 → 43–82/5min；仍 &gt; 20 因①两进程各计一份预算 ②队列重试乘数</li>
+        <li><b>R2（改善未清零）</b>：<code>probe_http_429</code> 绑定 311 → 49（13:00，波动 49–171）；上游 429 仍在</li>
+        <li><b>R3（未动）</b>：99023 <code>rpm_limit</code>/<code>tpm_limit</code> 仍为空 ⇒ 待 owner 拍板</li>
+        <li><b>R5／R10（重新成立）</b>：修后主槽 a ＋ 副节点 s 都跑队列 ⇒ 每进程 cap 20，合计 40/5min</li>
+        <li><b>R1（继续观察）</b>：<code>half_open_failed</code> 样本 66 条/14min，仍以 network／no_available_channel 为主 ⇒ <b>暂不收窄白名单</b></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">本轮卡点（部署闸门与锁竞争）</h3>
+      <ul>
+        <li><b>基线红</b>：<code>5a3d8c5cb8</code> 注释引用 canonical 视图名 ⇒ <code>TestCanonicalReadPointRegistryCoversEveryMentionedFile</code> 红，test-gate 拒部署</li>
+        <li><b>本车道补豁免</b> <code>d0a2331ab9</code>：登记簿加 <code>cmd/gateway/main.go</code> 仅注释提及条目（pre-commit PASS=6 FAIL=0，FF 推送）</li>
+        <li><b>并列车道改注释</b> <code>1ba2c9dd8f</code>：视图名不再出现 ⇒ 本车道条目变<b>陈旧登记</b> ⇒ 3 条登记簿测红</li>
+        <li><b>并行车道移除</b> <code>8a89122198</code>：删陈旧条目、三测转绿；本车道 FF 跟随</li>
+        <li><b>锁竞争</b>：本车道 12:16 与 12:36 两次排队；12:42 test-gate 启动期间，04:45:39Z 并行车道（同 commit）先取锁部署 3513 ⇒ 本车道取消排队避免重复重启</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">二</span>部署轨迹：3507 → 3513</h2>
+  <div class="card">
+    <table>
+      <tr><th>build</th><th>commit</th><th>部署方</th><th>关键读数</th></tr>
+      <tr><td>3507</td><td><code>6d0bd10d</code></td><td>本车道（09:0x CST）</td><td class="bad">42P01 回归：旧槽 a 379 次（03:34:48Z–03:56:33Z）；修复 <code>6d0826fd</code></td></tr>
+      <tr><td>3509</td><td><code>6d0826fd</code></td><td>并行车道</td><td><span class="ok">42P01 = 0</span>；<code>半开兜底</code> 30；<code>half-open attempt failed</code> 13（可观测性上线）</td></tr>
+      <tr><td>3510</td><td><code>51cc0b42</code></td><td>并行车道（<b>154</b>）</td><td>211 未动；本车道当时被目标机锁拒</td></tr>
+      <tr><td>3511</td><td><code>1458ac7f</code>（dirty）</td><td>并行车道（211）</td><td class="bad">未含 <code>5a3d8c5cb8</code> ⇒ traffic-only 仍 legacy 绕闸</td></tr>
+      <tr><td>3512</td><td><code>1ba2c9dd</code></td><td>并行车道（211）</td><td class="ok">04:41:20Z 切 b@8783、04:42:14Z 重挂 s@8784 ⇒ <code>5a3d8c5cb8</code> 首次上线</td></tr>
+      <tr><td><b>3513</b></td><td><code>8a891221</code></td><td>并行车道（211，<code>llm-gateway-go</code> 树）</td><td class="ok">04:56:4xZ 切 a@8781、04:57:4xZ 重挂 s@8784、04:58:0xZ 锁释放 ⇒ 终态（= origin/main）</td></tr>
+    </table>
+    <p class="note">终态：<b>a@8781 active</b> ＋ <b>s@8784 traffic-only</b>，均为 <code>2.6.21-8a891221-20261221-3513</code>（<code>git_sha=8a891221</code>、<code>build_seq=3513</code>、<code>ready=true</code>）；nginx upstream <code>least_conn</code> 双行（8781 ＋ 8784）；旧槽 b 已停并保留 <code>--rollback b</code>。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">三</span>99023 指标：修前 vs 修后</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px;font-weight:600">执行量（真库 <code>node_probe_runs</code>，5 分钟桶）</h3>
+      <div class="chart">
+        <div class="row"><div class="lab">12:25 修前</div><div class="track"><span class="warn" style="width:64.4%"></span></div><div class="val">96</div></div>
+        <div class="row"><div class="lab">12:30 修前</div><div class="track"><span class="warn" style="width:55.0%"></span></div><div class="val">82</div></div>
+        <div class="row"><div class="lab">12:35 修前</div><div class="track"><span class="warn" style="width:100%"></span></div><div class="val">149</div></div>
+        <div class="row"><div class="lab">12:40 修后</div><div class="track"><span class="acc" style="width:55.0%"></span></div><div class="val">82</div></div>
+        <div class="row"><div class="lab">12:45 修后</div><div class="track"><span style="width:28.9%"></span></div><div class="val">43</div></div>
+        <div class="row"><div class="lab">12:50 修后</div><div class="track"><span style="width:40.9%"></span></div><div class="val">61</div></div>
+        <div class="row"><div class="lab">12:55 修后</div><div class="track"><span style="width:53.0%"></span></div><div class="val">79</div></div>
+        <div class="axis"><span>修前（legacy 绕闸）</span><span>12:41 切 3512 ／ 12:56 切 3513</span><span>修后</span></div>
+      </div>
+      <p class="note"><b>为什么仍 &gt; 20：</b>① 两进程（主槽＋副节点）各跑一份统一队列、各有一份内存窗口 ⇒ 上限于 2×20=40/5min；② 队列任务失败在同一任务内重试（<code>max_attempts</code> 5）；③ 切换窗 revived 既有队列任务。</p>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px;font-weight:600">入队量（真库 <code>credential_probe_queue</code>，5 分钟桶）</h3>
+      <div class="chart">
+        <div class="row"><div class="lab">修前峰值</div><div class="track"><span class="warn" style="width:100%"></span></div><div class="val">~278</div></div>
+        <div class="row"><div class="lab">12:40</div><div class="track"><span class="acc" style="width:15.8%"></span></div><div class="val">44</div></div>
+        <div class="row"><div class="lab">12:45</div><div class="track"><span style="width:8.6%"></span></div><div class="val">24</div></div>
+        <div class="row"><div class="lab">12:50</div><div class="track"><span style="width:9.7%"></span></div><div class="val">27</div></div>
+        <div class="row"><div class="lab">12:55</div><div class="track"><span style="width:12.6%"></span></div><div class="val">35</div></div>
+        <div class="axis"><span>0</span><span>全部 <code>credential_recovery</code>、<code>attempt=1</code></span><span>~278</span></div>
+      </div>
+      <table>
+        <tr><td>修前入队</td><td class="num bad">~278 /5min</td><td class="mute">1h 6448 次中该凭据 3334 次</td></tr>
+        <tr><td>修后入队</td><td class="num ok">40–48 /5min</td><td class="mute">≈ 2 × 20（两进程各一份 cap）</td></tr>
+        <tr><td>修后 <code>request_failure</code></td><td class="num ok">0</td><td class="mute">12:40 起持续</td></tr>
+        <tr><td>可用绑定</td><td class="num ok">884 → 1208</td><td class="mute">12:36 → 13:00</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">分小时 <code>trigger_kind</code> 分解（修前，99023）</h3>
+    <table>
+      <tr><th>小时（CST）</th><th>request_failure</th><th>credential_recovery</th><th>periodic</th><th>合计</th></tr>
+      <tr><td>06:00</td><td class="num bad">309</td><td class="num">814</td><td class="num">68</td><td class="num">1192</td></tr>
+      <tr><td>07:00</td><td class="num bad">896</td><td class="num">812</td><td class="num">69</td><td class="num">1778</td></tr>
+      <tr><td>08:00</td><td class="num bad">530</td><td class="num">654</td><td class="num">71</td><td class="num">1256</td></tr>
+      <tr><td>09:00</td><td class="num bad">836</td><td class="num">619</td><td class="num">70</td><td class="num">1525</td></tr>
+      <tr><td>10:00</td><td class="num bad">1395</td><td class="num">337</td><td class="num">6</td><td class="num">1741</td></tr>
+      <tr><td>11:00</td><td class="num bad">842</td><td class="num">363</td><td class="num">9</td><td class="num">1216</td></tr>
+      <tr><td>12:00（前段）</td><td class="num bad">356</td><td class="num">303</td><td class="num">0</td><td class="num">660</td></tr>
+    </table>
+    <p class="note"><code>request_failure</code> 只在副节点存活期出现 ⇒ 归因 R12 闭合（停槽对照：11:55–11:57 为 0 条/分，11:57:52 重启后立刻 13 次/分）。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">四</span>R12 修复证据（build 3512 窗 + 3513 启动）</h2>
+  <div class="card">
+    <table>
+      <tr><th>指标（窗口）</th><th>主槽 b@8783（3512，14min）</th><th>副节点 s@8784（3512，13min）</th><th>build 3513 启动</th></tr>
+      <tr><td><code>半开兜底查询失败</code>（42P01）</td><td class="num ok">0</td><td class="num ok">0</td><td class="num ok">0</td></tr>
+      <tr><td><code>credential-level rate gate deferred row</code></td><td class="num">210</td><td class="num">379</td><td class="num">a 40 ／ s 150（3.7min/2.6min）</td></tr>
+      <tr><td><code>submit via queue</code></td><td class="num">89</td><td class="num">176</td><td class="num">—</td></tr>
+      <tr><td><code>unified-queue mode</code></td><td class="num ok">1</td><td class="num ok">1</td><td class="num ok">各 1</td></tr>
+      <tr><td><code>durable probe queue constructed</code></td><td class="num">0（authoritative 路径日志不同）</td><td class="num ok">1</td><td class="num">s 1</td></tr>
+      <tr><td>legacy <code>node_probe_worker: submit"</code></td><td class="num ok">0</td><td class="num ok">0</td><td class="num ok">0</td></tr>
+      <tr><td>legacy picker <code>credential-level rate gate</code></td><td class="num ok">0</td><td class="num ok">0</td><td class="num ok">0</td></tr>
+      <tr><td><code>半开兜底</code> 日志</td><td class="num">108</td><td class="num">82</td><td class="num">a 10 ／ s 1</td></tr>
+      <tr><td><code>half-open attempt failed</code></td><td class="num">37</td><td class="num">29</td><td class="num">a 2 ／ s 0</td></tr>
+    </table>
+    <p class="note"><b>R1 样本（build 3512 窗 66 条）：</b>error_kind <code>network</code> 22、<code>no_available_channel</code> 12、<code>model_unavailable</code> 3、<code>concurrent</code> 1、<code>upstream_down</code> 1；<code>半开兜底</code> 190 条的 <code>unavailable_reason</code>：<code>availability_unreachable</code> 63、<code>binding_unavailable</code> 45、<code>availability_cooling</code> 10 ⇒ 仍以瞬时可自愈为主，<b>暂不收窄白名单</b>。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag acc">五</span>遗留风险（R1–R13）</h2>
+  <div class="card">
+    <table>
+      <tr><th>编号</th><th>状态</th><th>说明</th></tr>
+      <tr><td><b>R1</b></td><td><span class="pill low">观察</span></td><td>半开兜底已非主路径；<code>half_open_failed</code> 样本 66 条/14min，仍瞬时可自愈为主 ⇒ 暂不收窄白名单</td></tr>
+      <tr><td><b>R2</b></td><td><span class="pill low">改善未清零</span></td><td><code>probe_http_429</code> 冷却绑定 311 → 49（13:00，波动 49–171）；上游 429 仍在</td></tr>
+      <tr><td><b>R3</b></td><td><span class="pill open">待 owner</span></td><td>99023 <code>rpm_limit</code>/<code>tpm_limit</code> 仍为空；上游 429 占 82–85%、success ≈0.3%</td></tr>
+      <tr><td><b>R4</b></td><td><span class="pill done">已消解</span></td><td>终态双活（a@8781 active ＋ s@8784 traffic-only，nginx 双行）</td></tr>
+      <tr><td><b>R5</b></td><td><span class="pill open">成立</span></td><td>修后两进程各跑队列 ⇒ 99023 合计上限 2×20=40/5min（实测 40–48）</td></tr>
+      <tr><td><b>R6</b></td><td><span class="pill low">保留</span></td><td>提交点闸为进程内内存，重启清零（窗口 5min，可接受）</td></tr>
+      <tr><td><b>R7</b></td><td><span class="pill low">保留</span></td><td>半开候选集中单一凭据；分散选取／失败熔断留后续</td></tr>
+      <tr><td><b>R8</b></td><td><span class="pill low">保留</span></td><td>取证统一走 <code>node_probe_runs</code> 落库面（跨容器稳定）</td></tr>
+      <tr><td><b>R9</b></td><td><span class="pill low">待接入</span></td><td>ZCode 客户端限流待团队接入 §F4 验证脚本后开灰度</td></tr>
+      <tr><td><b>R10</b></td><td><span class="pill open">成立</span></td><td>跨槽计数不共享：a 与 s 各一份 cap（同 R5）</td></tr>
+      <tr><td><b>R11</b></td><td><span class="pill open">部分改善</span></td><td>执行面 100–148 → 43–82/5min（仍 &gt;20）：两进程预算 ＋ 队列重试乘数</td></tr>
+      <tr><td><b>R12</b></td><td><span class="pill done">已闭合</span></td><td>traffic-only legacy 绕闸 → <code>5a3d8c5cb8</code> 修复；3512 上线、3513 复核</td></tr>
+      <tr><td><b>R13</b></td><td><span class="pill done">已闭合</span></td><td>legacy 来源标签缺失 → 统一队列按真实 source 记录</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">六</span>门禁、提交、台账与下一轮</h2>
+  <div class="card">
+    <div class="grid2">
+      <div>
+        <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">门禁与提交</h3>
+        <ul>
+          <li><code>go test ./admin/ -run TestCanonicalReadPointRegistryCoversEveryMentionedFile</code>：绿（登记簿修复时）</li>
+          <li><code>bash scripts/pre-commit-check.sh</code>：PASS=6 FAIL=0 WARN=0 SKIP=2（<code>d0a2331ab9</code> 前）</li>
+          <li><code>go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestDocsSnapshot' -count=1</code>：见报告 §7.3</li>
+          <li><code>python3 scripts/tools/docs_snapshot_ledger_gen.py --check scripts/ursmcheck/docs_snapshot_ledger.tsv</code>：见报告 §7.3</li>
+          <li>提交链：<code>d0a2331ab9</code>（本车道登记簿豁免）→ <code>8a89122198</code>（并行车道移除陈旧条目）→ 本轮文档／台账笔</li>
+          <li>推送：fast-forward（推前 fetch ＋ merge-base，推后 <code>git ls-remote</code> 对拍）</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="margin:0 0 6px;font-size:15px;font-weight:600">下一轮建议</h3>
+        <ul>
+          <li>① 24h 复读 <code>node_probe_runs</code> 执行面与 <code>llmgw_node_probe_credential_rate_gate_total</code>，判断 R11 是否稳定在 43–82/5min</li>
+          <li>② R5/R10 设计评审：共享计数（DB 侧）或把每进程 cap 下调为 10（两进程合计仍 20）</li>
+          <li>③ R2/R3：owner 拍板 99023 的 <code>rpm_limit</code>/<code>tpm_limit</code>；观察冷却绑定能否稳住 &lt;100</li>
+          <li>④ R1：待 <code>half_open_failed</code> 样本更充分后评估收窄半开白名单（先排除 404）</li>
+          <li>⑤ R7：半开候选按凭据分散选取或失败计数熔断</li>
+          <li>⑥ 部署纪律：部署前确认无陈旧登记簿条目（<code>go test ./admin/ -run CanonicalReadPointRegistry</code>）</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  数据来源：211 只读 <code>docker logs</code> ＋ <code>acc-pg17</code> 真库 SELECT（<code>node_probe_runs</code>／<code>credential_probe_queue</code>／<code>credential_model_bindings</code>）；门禁读数见审计报告 §7.2／§7.3。<br>
+  配套文档：<code>docs/audit/2026-12/2026-12-21-G4半开与探针速率闸批判式审计报告.md</code> §5.4／§六；上一轮总结 <code>2026-12-21-探针速率闸审计轮总结.html</code>（顶部已加续轮订正提示）。
+</footer>
+
+</div>
+</body>
+</html>
