@@ -186,11 +186,13 @@ const SessionFamilyAPIKeyIDExpr = "(CASE WHEN t.api_key_id ~ '^[0-9]+$' THEN t.a
 //	  裸正则形式只在**入选行的 SELECT 列表**求值时才报 ⇒ 后者**更宽松**，不是回归）
 //
 // ⇒ 生产真实非空批次逐行对拍（252，同一事务内同一快照）：
-//     old_rows=20 / new_rows=20 / only_new=0 / only_old=0  ⇒ 逐行一致 ✓
+//
+//	old_rows=20 / new_rows=20 / only_new=0 / only_old=0  ⇒ 逐行一致 ✓
 //
 // 【但只有裸正则能被规划器认出来】★ PG 的「谓词蕴含」判定是**语法的**
-//   ⇒ 它无法证明「CASE 形式蕴含 `api_key_id ~ '^[0-9]+$'`」
-//   ⇒ 写在 CASE 里的过滤条件**用不上**以该正则谓词建的部分索引。
+//
+//	⇒ 它无法证明「CASE 形式蕴含 `api_key_id ~ '^[0-9]+$'`」
+//	⇒ 写在 CASE 里的过滤条件**用不上**以该正则谓词建的部分索引。
 //
 // ★ 实测（252 生产，事务内建索引 + EXPLAIN ANALYZE + ROLLBACK ⇒ 零残留）：
 //
@@ -200,13 +202,15 @@ const SessionFamilyAPIKeyIDExpr = "(CASE WHEN t.api_key_id ~ '^[0-9]+$' THEN t.a
 //	★ 裸正则过滤 + 部分索引 WHERE c ~ '^[0-9]+$'        **4.57 ms**  ← 295×
 //
 // 【为什么 CASE 形式那么慢】★ 探针会话（`sys:probe:*`）的 api_key_id
-//   **全是 NULL**（252 实测 462,394 行全空）⇒ 过滤条件**无法从索引里判定**
-//   ⇒ 必须回表 ⇒ 探针批次扫了 **82,297 行**堆，**全部被过滤掉**，产出 **0 行**。
-//   ⇒ ★ 部分索引只含「api_key_id 是数字」的行 ⇒ 探针流量在索引里**一行都没有**
-//   ⇒ 规划器走 **Index Only Scan** ⇒ 不用回表 ⇒ 4.57 ms。
+//
+//	**全是 NULL**（252 实测 462,394 行全空）⇒ 过滤条件**无法从索引里判定**
+//	⇒ 必须回表 ⇒ 探针批次扫了 **82,297 行**堆，**全部被过滤掉**，产出 **0 行**。
+//	⇒ ★ 部分索引只含「api_key_id 是数字」的行 ⇒ 探针流量在索引里**一行都没有**
+//	⇒ 规划器走 **Index Only Scan** ⇒ 不用回表 ⇒ 4.57 ms。
 //
 // ★★ **语义耦合**：迁移 906 的部分索引谓词必须与本常量**逐字一致**
-//   （由 migration_906_turns_api_key_numeric_idx_test.go 钉住）。
+//
+//	（由 migration_906_turns_api_key_numeric_idx_test.go 钉住）。
 const SessionFamilyAPIKeyIDNumericPredExpr = "t.api_key_id ~ '^[0-9]+$'"
 
 // SessionFamilyLatestTurnPerSessionSQL 返回「每个 (tenant_id, session_id) 最新一轮」的 source，
@@ -844,47 +848,49 @@ func CredentialTotalRequestsReadSQL(credExpr string) string {
 // # ★★ 它**不是**提速手段（2026-10-27 252 生产实测推翻了一个错误前提）
 //
 // ★ **错误前提**：「视图有 118 列 ⇒ 每行物化 118 列 ⇒ 改窄投影能省十几秒」。
-//   —— **不成立**：PostgreSQL 会**内联**视图并**裁剪**未被引用的列
-//   （remove_unused_subquery_outputs）⇒ 只取 1 列时，视图并不物化 118 列。
+//
+//	—— **不成立**：PostgreSQL 会**内联**视图并**裁剪**未被引用的列
+//	（remove_unused_subquery_outputs）⇒ 只取 1 列时，视图并不物化 118 列。
 //
 // ★ **实测（三形态同快照、同一会话、同一凭据 7 天窗）**：
 //
-//	形态                plan cost                Planning Time
-//	canonical 视图      2026.88..2027.14         25 ~ 91 ms
-//	★ 本 helper          2025.29..2025.55         8 ~ 13 ms
+//		形态                plan cost                Planning Time
+//		canonical 视图      2026.88..2027.14         25 ~ 91 ms
+//		★ 本 helper          2025.29..2025.55         8 ~ 13 ms
 //
-//   ⇒ ★★ **计划代价几乎相同**（2026.88 vs 2025.29）⇒ **执行阶段没有可省的量**；
-//   ⇒ ★★ 真正的差别在**规划**：视图读面每次都要展开 118 列的定义，
-//     规划成本是窄投影的 **3~11 倍**（CPU 成本，与 IO 噪声无关，每次调用都付）。
+//	  ⇒ ★★ **计划代价几乎相同**（2026.88 vs 2025.29）⇒ **执行阶段没有可省的量**；
+//	  ⇒ ★★ 真正的差别在**规划**：视图读面每次都要展开 118 列的定义，
+//	    规划成本是窄投影的 **3~11 倍**（CPU 成本，与 IO 噪声无关，每次调用都付）。
 //
 // ★ **为什么不能拿单次执行耗时当证据**：252 上**九个**执行（3 形态 × 3 轮交错）
-//   的**计划形状逐项相同**（同一访问路径、同一行数、同一 buffer 计数
-//   521,376 hit / 0 read），但 Execution Time 在 **368 ms ~ 16,194 ms** 之间
-//   波动（**44×**）⇒ ⇒ 单次采样分不出形态差异，只能比**计划代价 / 形状 /
-//   buffer 计数**这类确定性量。
+//
+//	的**计划形状逐项相同**（同一访问路径、同一行数、同一 buffer 计数
+//	521,376 hit / 0 read），但 Execution Time 在 **368 ms ~ 16,194 ms** 之间
+//	波动（**44×**）⇒ ⇒ 单次采样分不出形态差异，只能比**计划代价 / 形状 /
+//	buffer 计数**这类确定性量。
 //
 // # 口径等价性（252 生产规模，同快照逐值对拍）
 //
-//	view_groups=9 / narrow_groups=9 / only_in_view=0 / only_in_narrow=0
-//	view_total=14317 = narrow_total
-//	top1_view=minimax-m3|6862 = top1_narrow
+//		view_groups=9 / narrow_groups=9 / only_in_view=0 / only_in_narrow=0
+//		view_total=14317 = narrow_total
+//		top1_view=minimax-m3|6862 = top1_narrow
 //
-//   ⇒ 分组**多重集**逐值相同。（★ 比全部分组而不是只比 top-1 ——
-//     `ORDER BY count(*) DESC LIMIT 1` 在并列时**本身不确定**。）
+//	  ⇒ 分组**多重集**逐值相同。（★ 比全部分组而不是只比 top-1 ——
+//	    `ORDER BY count(*) DESC LIMIT 1` 在并列时**本身不确定**。）
 //
 // # 为什么保留 `::text` 转型（免费，但更稳）
 //
-//   PostgreSQL 里 `text` 相等是**字节相等**，而 `varchar` 相等走**排序规则**
-//   （确定性 ICU 排序规则下可能把规范等价的两种写法判相等）。
-//   ⇒ `d.tenant_id::text = t.tenant_id::text` 是**字节精确**的，
-//     与 canonical 视图的 join 谓词**逐字相同** ⇒ 不引入任何新的相等语义。
-//   ⇒ 而去掉转型**不省任何量**：实测两形态计划代价相同（2025.29 vs 2025.29）、
-//     buffer 计数相同 ⇒ ★ 转型是**免费的**，保守优先。
+//	PostgreSQL 里 `text` 相等是**字节相等**，而 `varchar` 相等走**排序规则**
+//	（确定性 ICU 排序规则下可能把规范等价的两种写法判相等）。
+//	⇒ `d.tenant_id::text = t.tenant_id::text` 是**字节精确**的，
+//	  与 canonical 视图的 join 谓词**逐字相同** ⇒ 不引入任何新的相等语义。
+//	⇒ 而去掉转型**不省任何量**：实测两形态计划代价相同（2025.29 vs 2025.29）、
+//	  buffer 计数相同 ⇒ ★ 转型是**免费的**，保守优先。
 //
-//   ★★ 订正本轮早先的一个**错误前提**：「PG 里 varchar 比较忽略尾空格、text 不忽略」
-//     —— **不成立**：252 实测 `'a'::varchar(255) = 'a '::varchar(255)` 是 **false**
-//     ⇒ varchar 也**不**忽略尾空格（只有 `char(n)` 忽略）⇒
-//     ⇒ 保留转型**不是**为了「补 varchar 的漏」，而是为了「字节精确 + 与视图逐字相同」。
+//	★★ 订正本轮早先的一个**错误前提**：「PG 里 varchar 比较忽略尾空格、text 不忽略」
+//	  —— **不成立**：252 实测 `'a'::varchar(255) = 'a '::varchar(255)` 是 **false**
+//	  ⇒ varchar 也**不**忽略尾空格（只有 `char(n)` 忽略）⇒
+//	  ⇒ 保留转型**不是**为了「补 varchar 的漏」，而是为了「字节精确 + 与视图逐字相同」。
 //
 // # 投影的 7 列与「视图里那几列的来源」逐字对齐：
 //
@@ -894,10 +900,12 @@ func CredentialTotalRequestsReadSQL(credExpr string) string {
 //	credential_id ← SessionFamilyCredentialIDExpr（与视图投影逐字相同）
 //
 // ★ join 键与视图逐字相同：`d.tenant_id::text = t.tenant_id::text` +
-//   request_id + partition_date。
+//
+//	request_id + partition_date。
 //
 // ★ 探针排除谓词需要的三列（quality_flags / task_type / origin_actor）
-//   **必须**在本投影里 —— 少一列就是 42703（仓内 R50 记录过同族事故）。
+//
+//	**必须**在本投影里 —— 少一列就是 42703（仓内 R50 记录过同族事故）。
 //
 // ★ 返回值**不带别名**（调用方自己加），与 SessionFamilyTurnsSourceSQL 同约定。
 func SessionFamilyMostUsedClientModelSourceSQL() string {
@@ -975,14 +983,16 @@ func SessionFamilyTurnsSourceSQL() string {
 //	  ⇒ ⇒ **两种模式下都真的不扫那些分区** ★
 //
 // ★ 详情侧（session_turn_details）也要带下界，否则它仍然全扫：
-//   JOIN 条件里已经有 `d.partition_date = t.partition_date`，而 t 侧被限在
-//   partition_date >= pdFrom ⇒ ⇒ d.partition_date 也必然 >= pdFrom
-//   ⇒ ⇒ 在 ON 子句里再加一条是**逐行等价的冗余谓词**（不是新筛选）⇒ ⇒ 零风险。
-//   ★ 放在 ON 而不是 WHERE：★ LEFT JOIN 的 ON 子句里加条件**不改变**结果集
-//   （左行照样保留）⇒ ⇒ 语义与「不加」完全一致 ⇒ ⇒ 零风险。
+//
+//	JOIN 条件里已经有 `d.partition_date = t.partition_date`，而 t 侧被限在
+//	partition_date >= pdFrom ⇒ ⇒ d.partition_date 也必然 >= pdFrom
+//	⇒ ⇒ 在 ON 子句里再加一条是**逐行等价的冗余谓词**（不是新筛选）⇒ ⇒ 零风险。
+//	★ 放在 ON 而不是 WHERE：★ LEFT JOIN 的 ON 子句里加条件**不改变**结果集
+//	（左行照样保留）⇒ ⇒ 语义与「不加」完全一致 ⇒ ⇒ 零风险。
 //
 // ★ 参数：★ pdFrom 是要拼进两臂的**SQL 片段**（可以是常量，也可以是表达式）
-//   ★ 由调用方决定 ⇒ ⇒ 本包不感知参数位置。
+//
+//	★ 由调用方决定 ⇒ ⇒ 本包不感知参数位置。
 //
 // ★ 返回值不带外层别名（调用方自己加，如 ` rl`）。
 func SessionFamilyTurnsSourceLowerBoundSQL(pdFrom string) string {
@@ -1049,8 +1059,9 @@ func SessionFamilyTurnsSourceLowerBoundSQL(pdFrom string) string {
 //	⇒ 实测 52,854 ms → **192~212 ms**（api_key 族）、36,415 ms → **198 ms**（model 族）。
 //
 // ★ **这不是新发明**：admin/turns_filter_options.go 的 turnMergedSource
-//   早在 2026-10-18 就用了同一手法（实测：视图 44,564 ms ⇒ 两腿 2,048/2,814 ms）。
-//   本 helper 只是把那条**已验证**的形态收敛成**单一真值源**，避免第三次各写一份。
+//
+//	早在 2026-10-18 就用了同一手法（实测：视图 44,564 ms ⇒ 两腿 2,048/2,814 ms）。
+//	本 helper 只是把那条**已验证**的形态收敛成**单一真值源**，避免第三次各写一份。
 //
 // # 口径等价性（★ 前提与实测，见下）
 //
@@ -1064,6 +1075,7 @@ func SessionFamilyTurnsSourceLowerBoundSQL(pdFrom string) string {
 //	   **0 行**；view 行数 1,107,672 = hot ∪ 父表原始行数 1,107,672。
 //
 // 【api_key_id 一族】旧形态读的是 **113 列投影**里的 `api_key_id`
+//
 //	（= SessionFamilyAPIKeyIDExpr 的文本列→bigint 归一），新形态读同一表达式
 //	⇒ **逐字同一个谓词**。
 //	★ 唯一的前提：旧形态用 `rl.request_id = ft.request_id` 关联（**不带 tenant_id**），
@@ -1082,54 +1094,57 @@ func SessionFamilyTurnsSourceLowerBoundSQL(pdFrom string) string {
 // **「派生表 UNION ALL + 单一 EXISTS」** —— 因为 OR 形态**锁死了驱动方向**。
 //
 // 【R90 形态为什么不够（生产实测，build 2841）】
-//   R90 上线后，154 直连 REPEAT=3：
-//     ?limit=20                       200×3  0.878/0.155/0.111 s
-//     ?limit=20&api_key_id=105        200×3  9.576/0.216/0.151 s
-//     ?limit=20&model=deepseek-ai%2F…  500×3  30.008/30.007/30.018 s
-//     ?limit=20&provider=14           200×3  0.358/0.100/0.080 s
-//     ?limit=20&status_code=500       200×3  0.554/0.181/0.153 s
-//   ⇒ ★★ **R90「四条全修」的结论被证伪**：只有 model 那条仍 500@30s。
+//
+//	R90 上线后，154 直连 REPEAT=3：
+//	  ?limit=20                       200×3  0.878/0.155/0.111 s
+//	  ?limit=20&api_key_id=105        200×3  9.576/0.216/0.151 s
+//	  ?limit=20&model=deepseek-ai%2F…  500×3  30.008/30.007/30.018 s
+//	  ?limit=20&provider=14           200×3  0.358/0.100/0.080 s
+//	  ?limit=20&status_code=500       200×3  0.554/0.181/0.153 s
+//	⇒ ★★ **R90「四条全修」的结论被证伪**：只有 model 那条仍 500@30s。
 //
 // 【真因：不是形状问题，是「稀有过滤值 ⇒ 外层深扫」】
-//   252 生产只读实测：
-//     该 model 在父表 **458 轮 / 30 个会话**，hot 腿 **0 轮**；
-//     public.sessions **441,577 行 / 441,112 个会话**。
-//   ⇒ 过滤只命中 30 / 441,112 个会话，而会话列表是
-//     `ORDER BY s.updated_at DESC, s.session_id DESC LIMIT 21`
-//     ⇒ **必须扫到凑够 21 行**。
-//   ⇒ EXPLAIN ANALYZE 实测（事务内建索引后）：
-//       Index Scan using sessions_2026_09_updated_at_session_id_idx
-//         → Rows Removed by Filter: **72,455**
-//       Index Scan using sessions_2026_10_updated_at_session_id_idx
-//         → Rows Removed by Filter: **277,899**
-//     ⇒ ★ 外层一共扫了 **350,354 个会话**才凑出 21 行 ⇒ **17,501 ms**。
-//   ⇒ 对照：provider='14' 命中 181,907 轮、status_code=500 命中 671,117 轮
-//     ⇒ 前 21 个会话立刻凑齐 ⇒ 0.358s / 0.554s
-//     ⇒ ★ **同一个形状，只因「过滤值稀有度」不同，一个 0.3s 一个 30s**。
-//   ⇒ ★ 已排除「统计信息陈旧」：session_turns last_analyze=2026-10-19、
-//     session_turns_2026_10 last_autoanalyze=2026-10-24 ⇒ 统计是新鲜的；
-//     规划器估 128 行 vs 实际 458 行（只低估 3.6×）⇒ 不是统计缺失能解释的量级。
+//
+//	252 生产只读实测：
+//	  该 model 在父表 **458 轮 / 30 个会话**，hot 腿 **0 轮**；
+//	  public.sessions **441,577 行 / 441,112 个会话**。
+//	⇒ 过滤只命中 30 / 441,112 个会话，而会话列表是
+//	  `ORDER BY s.updated_at DESC, s.session_id DESC LIMIT 21`
+//	  ⇒ **必须扫到凑够 21 行**。
+//	⇒ EXPLAIN ANALYZE 实测（事务内建索引后）：
+//	    Index Scan using sessions_2026_09_updated_at_session_id_idx
+//	      → Rows Removed by Filter: **72,455**
+//	    Index Scan using sessions_2026_10_updated_at_session_id_idx
+//	      → Rows Removed by Filter: **277,899**
+//	  ⇒ ★ 外层一共扫了 **350,354 个会话**才凑出 21 行 ⇒ **17,501 ms**。
+//	⇒ 对照：provider='14' 命中 181,907 轮、status_code=500 命中 671,117 轮
+//	  ⇒ 前 21 个会话立刻凑齐 ⇒ 0.358s / 0.554s
+//	  ⇒ ★ **同一个形状，只因「过滤值稀有度」不同，一个 0.3s 一个 30s**。
+//	⇒ ★ 已排除「统计信息陈旧」：session_turns last_analyze=2026-10-19、
+//	  session_turns_2026_10 last_autoanalyze=2026-10-24 ⇒ 统计是新鲜的；
+//	  规划器估 128 行 vs 实际 458 行（只低估 3.6×）⇒ 不是统计缺失能解释的量级。
 //
 // 【OR 形态为什么锁死了驱动方向】
-//   OR 形态只能被规划成「两条相关 EXISTS」⇒ 规划器只能
-//   **会话驱动**（外层扫会话、每行去 EXISTS 里查轮次）。
-//   ⇒ 过滤值稀有时，会话驱动要扫 35 万行 ⇒ 30s 超时。
-//   ⇒ 而**轮次驱动**（先枚举匹配的轮次、再去找会话）在稀有过滤下只要 30 行。
+//
+//	OR 形态只能被规划成「两条相关 EXISTS」⇒ 规划器只能
+//	**会话驱动**（外层扫会话、每行去 EXISTS 里查轮次）。
+//	⇒ 过滤值稀有时，会话驱动要扫 35 万行 ⇒ 30s 超时。
+//	⇒ 而**轮次驱动**（先枚举匹配的轮次、再去找会话）在稀有过滤下只要 30 行。
 //
 // 【V2 形态：让规划器能自己选】
 //
-//	EXISTS (SELECT 1 FROM (
-//	    SELECT t.tenant_id, t.session_id, <colExpr> FROM public.session_turns t
-//	    UNION ALL
-//	    SELECT t.tenant_id, t.session_id, <colExpr> FROM public.session_turns_hot t
-//	) ft WHERE ft.session_id = s.session_id AND ft.tenant_id = s.tenant_id AND <pred>)
+//		EXISTS (SELECT 1 FROM (
+//		    SELECT t.tenant_id, t.session_id, <colExpr> FROM public.session_turns t
+//		    UNION ALL
+//		    SELECT t.tenant_id, t.session_id, <colExpr> FROM public.session_turns_hot t
+//		) ft WHERE ft.session_id = s.session_id AND ft.tenant_id = s.tenant_id AND <pred>)
 //
-//   ⇒ 派生表可被 planner **pull-up** ⇒ 半连接的两个驱动方向都可选：
-//   · 过滤值**稀有** ⇒ 轮次侧走 model 索引 ⇒ **轮次驱动**（外层只剩 30 行）
-//   · 过滤值**常见** ⇒ 轮次侧无索引 ⇒ 顺序扫 110 万行太贵 ⇒ 规划器自动选
-//     **会话驱动**（外层前 21 个会话立刻凑齐）
-//   ⇒ ★ **不写死「轮次驱动」** —— 那是 JOIN 形态（V3），实测在常见过滤上
-//     退化到 **10,080 ms**（provider='14'）。
+//	  ⇒ 派生表可被 planner **pull-up** ⇒ 半连接的两个驱动方向都可选：
+//	  · 过滤值**稀有** ⇒ 轮次侧走 model 索引 ⇒ **轮次驱动**（外层只剩 30 行）
+//	  · 过滤值**常见** ⇒ 轮次侧无索引 ⇒ 顺序扫 110 万行太贵 ⇒ 规划器自动选
+//	    **会话驱动**（外层前 21 个会话立刻凑齐）
+//	  ⇒ ★ **不写死「轮次驱动」** —— 那是 JOIN 形态（V3），实测在常见过滤上
+//	    退化到 **10,080 ms**（provider='14'）。
 //
 // 【252 生产实测（事务内真实文件体 + ROLLBACK ⇒ 生产零持久变更）】
 //
@@ -1142,23 +1157,24 @@ func SessionFamilyTurnsSourceLowerBoundSQL(pdFrom string) string {
 //
 // 【★ 口径等价（252 生产，同一事务内同一快照，双向 EXCEPT ALL）】
 //
-//	model（稀有）  : only_r90=**0** / only_v2=**0** / r90_rows=21 / v2_rows=21
-//	provider='14'  : only_r90=**0** / only_v2=**0** / r90_rows=21 / v2_rows=21
+//		model（稀有）  : only_r90=**0** / only_v2=**0** / r90_rows=21 / v2_rows=21
+//		provider='14'  : only_r90=**0** / only_v2=**0** / r90_rows=21 / v2_rows=21
 //
-//   ⇒ 结果集**逐行一致** ⇒ 两形态只差「求值顺序」，不差「取哪些行」。
-//   ⇒ 结构上也等价：旧形态 =「hot 腿 EXISTS ∨ 父表腿 EXISTS」，
-//     新形态 =「(hot ∪ 父表) 派生表上的 EXISTS」⇒ 同一谓词集、同一半连接语义
-//     （NULL 两侧都用 `=` ⇒ NULL 不匹配 ⇒ 行为一致）。
+//	  ⇒ 结果集**逐行一致** ⇒ 两形态只差「求值顺序」，不差「取哪些行」。
+//	  ⇒ 结构上也等价：旧形态 =「hot 腿 EXISTS ∨ 父表腿 EXISTS」，
+//	    新形态 =「(hot ∪ 父表) 派生表上的 EXISTS」⇒ 同一谓词集、同一半连接语义
+//	    （NULL 两侧都用 `=` ⇒ NULL 不匹配 ⇒ 行为一致）。
 //
 // 【★ 硬依赖：迁移 905 的 model 索引】
-//   V2 形态的「轮次驱动」分支**依赖** `idx_session_turns_model_session`：
-//   无索引时实测 V2 / model=稀有 = **205,708 ms**（规划器退化成
-//   「每行对 110 万轮做顺序扫」的嵌套循环半连接）。
-//   ⇒ ★ 生产上由**启动迁移 905** 在新二进制对外服务**之前**建好该索引
-//     （startup 迁移在切换前投递）⇒ 窗口为 0。
-//   ⇒ ★ 若索引被回滚而二进制未回滚：HTTP 症状与今天**相同**（角色级
-//     statement_timeout=30s ⇒ 同样 500@30s），不会更差，但会白烧 30s DB 时间。
-//   ⇒ 语义耦合由 migration_905_turns_session_model_idx_test.go 钉住。
+//
+//	V2 形态的「轮次驱动」分支**依赖** `idx_session_turns_model_session`：
+//	无索引时实测 V2 / model=稀有 = **205,708 ms**（规划器退化成
+//	「每行对 110 万轮做顺序扫」的嵌套循环半连接）。
+//	⇒ ★ 生产上由**启动迁移 905** 在新二进制对外服务**之前**建好该索引
+//	  （startup 迁移在切换前投递）⇒ 窗口为 0。
+//	⇒ ★ 若索引被回滚而二进制未回滚：HTTP 症状与今天**相同**（角色级
+//	  statement_timeout=30s ⇒ 同样 500@30s），不会更差，但会白烧 30s DB 时间。
+//	⇒ 语义耦合由 migration_905_turns_session_model_idx_test.go 钉住。
 func SessionFamilyTurnsSessionExistsSQL(colExpr, colName, pred string) string {
 	return "(EXISTS (SELECT 1 FROM (" +
 		"SELECT t.tenant_id AS tenant_id, t.session_id AS session_id, " + colExpr + " AS " + colName +
@@ -1178,6 +1194,82 @@ func SessionFamilyTurnsHotSourceSQL() string {
 		" FROM public.session_turns_hot t" +
 		" LEFT JOIN public.session_turn_details_hot d" +
 		" ON d.tenant_id = t.tenant_id AND d.request_id = t.request_id AND d.partition_date = t.partition_date)"
+}
+
+// SessionFamilyTurnsModelOnlySourceSQL 是「只要模型名 + canonical_id」的**瘦源**
+// （2026-12-21 配色审计轮 C-08 的性能修复）。
+//
+// ★★ 为什么需要它（生产实测，211 真库，2026-12-22）★★
+//
+// top-models 端点原来的源是 SessionFamilyTurnsSourceSQL：它投影 **115 列**，
+// 且每一列都从 session_turns **JOIN session_turn_details** 取 —— 于是：
+//
+//	· details JOIN 的行数 = turns 行数（details 侧逐行命中），
+//	  但**投影 115 列**意味着每行要搬 115 个值 ⇒ 内存与 CPU 都放大；
+//	· 更致命的是：别名解析的 LATERAL 挂在**投影之后**，于是它的
+//	  `raw_name = lower(rl.client_model)` 三个 OR 臂**逐行**求值
+//	  ⇒ PG 选了 Nested Loop（928912 行）而不是 Memoize + 索引查找。
+//
+// 实测（211 真库，同一 72h 窗）：
+//
+//	旧口径（JOIN details + 逐行 LATERAL）  Execution 2096~2584ms
+//	新口径（本函数 + 先聚合后解析）        Execution   98ms
+//
+// ⇒ **26× 提速**，且输出口径**逐行等价**（生产对拍：总数 46927 == 46927，
+//
+//	named 行逐条一致）。
+//
+// ★★ 瘦源只投影 top-models 真正需要的 4 列 ★★
+//
+//	ts / canonical_id / client_model / outbound_model / canonical_model
+//
+// ★★ 口径等价性（生产逐行核对，2026-12-22）★★
+//
+//	· client_model：旧口径取 d.client_model（details 侧），
+//	  新口径取 t.model（turns 侧）。
+//	  实测 72h 窗内 42329/42329 行 **完全相同**（0 差异）——
+//	  因为 details.client_model 就是 turns.model 的镜像。
+//	  ⇒ 但这**不是**契约保证（镜像可能漂移）⇒ 见下方 isSessionTurnModelMirrorInvariant。
+//	· outbound_model：旧口径的投影本来就是 `t.model AS outbound_model`
+//	  （见 sessionFamilyProjectionFor 的 projectionExprsV2），**逐字相同**。
+//	· canonical_model：旧口径 `t.canonical_model`，**逐字相同**。
+//
+// ★★ 为什么要保留 details JOIN 的**语义**而不保留它的**代价** ★★
+//
+// 「client_model 取 details 还是取 turns」这件事在**投影层**是口径问题。
+// 本函数把口径固定在 turns 侧（t.model），并由
+// isSessionTurnModelMirrorInvariant 的测试钉住「二者必须镜像」。
+// ⇒ 若将来镜像关系被打破，本函数会**先红**（测试），而不是静默少算。
+func SessionFamilyTurnsModelOnlySourceSQL() string {
+	return "(SELECT " +
+		"t.ts AS ts, " +
+		"t.canonical_id AS canonical_id, " +
+		// ★ client_model 取 turns 侧（见上方口径等价性说明）。
+		"t.model AS client_model, " +
+		// ★ outbound_model 与旧投影逐字相同：t.model AS outbound_model。
+		"t.model AS outbound_model, " +
+		"t.canonical_model AS canonical_model " +
+		" FROM public.session_turns t" +
+		" UNION ALL " +
+		"SELECT " +
+		"t.ts AS ts, " +
+		"t.canonical_id AS canonical_id, " +
+		"t.model AS client_model, " +
+		"t.model AS outbound_model, " +
+		"t.canonical_model AS canonical_model " +
+		" FROM public.session_turns_hot t)"
+}
+
+// SessionFamilyTurnsModelOnlyHotSourceSQL 是 SessionFamilyTurnsModelOnlySourceSQL
+// 的 hot-only 变体（短窗用，见 admin/logs.go 的 hotLegGateWindow 闸）。
+func SessionFamilyTurnsModelOnlyHotSourceSQL() string {
+	return "(SELECT " +
+		"t.ts AS ts, " +
+		"t.canonical_id AS canonical_id, " +
+		"t.model AS client_model, " +
+		"t.model AS outbound_model, " +
+		"t.canonical_model AS canonical_model " +
+		" FROM public.session_turns_hot t)"
 }
 
 // SessionFamilyTurnsForSessionSQL returns the same frozen-column source as

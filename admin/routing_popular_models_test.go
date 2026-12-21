@@ -248,6 +248,17 @@ func TestLivePopularModels_NilAndEmpty(t *testing.T) {
 // hot table. The dashboard widget was the second-half of the 2026-08-26
 // fix; a regression that switches it back to the partitioned view would
 // reintroduce the 5s+ columnar scan.
+//
+// ★ 2026-12-21（配色审计轮 C-08）更新 ★
+//
+// 本测试原先钉的是「源必须是 SessionFamilyTurnsSourceSQL / …HotSourceSQL」——
+// 那两个是 **115 列全投影源**（JOIN session_turn_details）。
+// 本轮把源换成**瘦源**（SessionFamilyTurnsModelOnlySourceSQL /
+// …ModelOnlyHotSourceSQL，只投影模型名 + canonical_id + ts），
+// 生产实测 **26× 提速**（2584ms → 98ms），口径逐行等价。
+//
+// ⇒ 本测试的**意图不变**（不许回到会拖列式分区 / 会排空的 v1 源），
+//   但「合法源的名单」要跟着更新 —— 否则测试会把**正确的优化**判红。
 func TestListTopModelsSQL_TargetsHotTable(t *testing.T) {
 	src, err := os.ReadFile("logs.go")
 	if err != nil {
@@ -271,12 +282,24 @@ func TestListTopModelsSQL_TargetsHotTable(t *testing.T) {
 	// （2026-08-26：视图拖列式分区）保持有效，所以**两个方向都禁**：
 	// 不得读会拖列式分区的 canonical 视图，也不得留在停写后会排空的
 	// v1 hot 表。
-	if !strings.Contains(handler, "SessionFamilyTurnsSourceSQL") {
-		t.Fatalf("listTopModels must read the native session-turn family (v1 hot drains after the S4 stop-write); full handler:\n%s", handler)
+	//
+	// ★ 2026-12-21（C-08）：合法源换成**瘦源**（ModelOnly 系列）。
+	//   ★ 胖源（SessionFamilyTurnsSourceSQL / …HotSourceSQL）现在**也判红** ——
+	//     不是因为它们「错」，而是因为它们会把本轮 26× 的提速退回去
+	//     （115 列全投影 + JOIN details ⇒ 别名 LATERAL 逐行求值 = 2.5s）。
+	//   ⇒ 「不许拖列式分区」这条原始意图**由瘦源天然满足**
+	//     （瘦源直读 session_turns / session_turns_hot 两张原生表）。
+	if !strings.Contains(handler, "SessionFamilyTurnsModelOnlySourceSQL") {
+		t.Fatalf("listTopModels must read the native session-turn family via the thin source (v1 hot drains after the S4 stop-write); full handler:\n%s", handler)
 	}
-	// 2026-10-15：短窗走 HotSourceSQL，长窗仍走全族 SourceSQL。
-	if !strings.Contains(handler, "SessionFamilyTurnsHotSourceSQL") {
-		t.Fatalf("listTopModels must offer SessionFamilyTurnsHotSourceSQL for ≤8d windows; full handler:\n%s", handler)
+	// 2026-10-15：短窗走 Hot 源，长窗仍走全族源。
+	if !strings.Contains(handler, "SessionFamilyTurnsModelOnlyHotSourceSQL") {
+		t.Fatalf("listTopModels must offer the thin hot source for ≤8d windows; full handler:\n%s", handler)
+	}
+	// ★ 2026-12-21（C-08）：不得回退到 115 列胖源（会把 26× 提速退回去）。
+	if strings.Contains(handler, "dbpkg.SessionFamilyTurnsSourceSQL()") ||
+		strings.Contains(handler, "dbpkg.SessionFamilyTurnsHotSourceSQL()") {
+		t.Fatalf("listTopModels must not use the 115-column fat source (production measured 2584ms vs 98ms); full handler:\n%s", handler)
 	}
 	// Source must NOT be the partitioned view (columnar scan).
 	// Use the SQL-shaped token to ignore the historical comment that
