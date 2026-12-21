@@ -21,6 +21,13 @@ func TestReviveExpiredReadySQLGuards(t *testing.T) {
 		"WHEN attempt < max_attempts THEN status",
 		// exhausted rows are terminal, not pending
 		"ELSE 'expired'",
+		// ★ 2026-12-21（L457／第 326 轮）：不可探凭据的僵尸行不再被复活 ★
+		// 与 Claim / Enqueue 同一契约（automaticProbeEligibilityExistsSQL）：
+		// 手工任务不受门约束；自动任务必须凭据当前可探才续 TTL。
+		"(automatic = FALSE OR EXISTS",
+		"c.id = credential_probe_queue.credential_id",
+		"COALESCE(c.manual_disabled, FALSE) = FALSE",
+		"COALESCE(c.quota_state, 'ok') NOT IN ('permanently_exhausted', 'balance_exhausted')",
 	}
 	for _, want := range mustContain {
 		if !strings.Contains(sql, want) {

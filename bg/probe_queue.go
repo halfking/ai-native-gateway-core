@@ -920,6 +920,22 @@ func (q *ProbeQueue) ReviveExpiredReady(ctx context.Context) (int64, error) {
 // hop (GREATEST(next_run_at, now()) + TTL — otherwise a 30s sweep rewrites a
 // deep-backoff row every few minutes for hours); rows at/over the cap are
 // marked expired so dashboards stop counting them as pending.
+//
+// ★★ 2026-12-21（L457／第 326 轮 · 99023 停用后复核）：**不可探凭据的僵尸行
+// 不再被复活** ★★
+//
+//	★ 211 实测（18:59:52 停用 99023 后）：ready 共 654 行，其中 **418 行**
+//	  的凭据已不满足自动探针资格（99023 manual_disabled 186 行 ＋
+//	  quota_state='permanently_exhausted' 232 行）；Claim 带资格门 ⇒ 它们
+//	  **永远取不走**，但本函数不看资格 ⇒ 每 5 分钟给它们续一次 TTL、
+//	  UPDATE 一次 ⇒ 10 分钟实测 **505 次复活写**（5 分钟窗口 243/263 ＝ **92%**
+//	  落在不可探行上）。
+//	  ⇒ 与 Claim / Enqueue 同一个契约（automaticProbeEligibilityExistsSQL）：
+//	    - 不可探行**留在原地不写**（expires_at 已过期 ⇒ 不计入在途/待办）；
+//	    - **不置 failed / 不删行** ⇒ 凭据恢复可探（重新启用 / 配额恢复）后
+//	      下一次 30s sweep 会重新给它们续 TTL、Claim 即可取走
+//	      ⇒ **恢复语义不变**（99023 回滚启用时 186 行自动恢复可探）。
+//	    - 手工任务（automatic=FALSE）不受此门约束（与 Claim 同口径）。
 func reviveExpiredReadySQL() string {
 	return `
 		UPDATE credential_probe_queue
@@ -933,7 +949,8 @@ func reviveExpiredReadySQL() string {
 			END,
 			finished_at=CASE WHEN attempt < max_attempts THEN finished_at ELSE now() END,
 			updated_at=now()
-		WHERE status='ready' AND expires_at <= now()`
+		WHERE status='ready' AND expires_at <= now()
+		  AND (automatic = FALSE OR ` + automaticProbeEligibilityExistsSQL("credential_probe_queue.credential_id") + `)`
 }
 
 func nilString(value string) any {
