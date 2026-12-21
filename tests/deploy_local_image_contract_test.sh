@@ -60,7 +60,12 @@ python3 - "$ENGINE" <<'PY' > "$TMP/remote_branch.txt"
 import re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
 i_fn = s.index("dd_load_prebuilt_image() {")
-i_branch = s.index('if [[ -n "${DD_PREBUILT_IMAGE_FILE:-}" ]]; then')
+# ★ 2026-12-22：分支条件新增「镜像已在目标机」（DD_PREBUILT_IMAGE_PRESENT=1）
+m = re.search(r'if \[\[ -n "\$\{DD_PREBUILT_IMAGE_FILE:-\}"[^\n]*\]\]; then\n  dd_load_prebuilt_image', s)
+if not m:
+    print("BAD")
+    sys.exit(0)
+i_branch = m.start()
 i_df = s.index('if [[ ! -f "$DD_REPO_ROOT/Dockerfile" ]]; then')
 i_ensure = s.index("dd_ensure_base_images\n# ── 2026-12-18", i_df)
 here = s.index("dd_publish_app_image\n", i_ensure)
@@ -68,7 +73,8 @@ here = s.index("dd_publish_app_image\n", i_ensure)
 # 含 dd_load_prebuilt_image 与 else，且 build_gateway_image 定义落在 else 侧。
 block = s[i_branch:here]
 ok = (i_fn < i_branch and i_branch < i_df and "dd_load_prebuilt_image" in block
-      and "\nelse\n" in block and "build_gateway_image()" in block)
+      and "\nelse\n" in block and "build_gateway_image()" in block
+      and 'DD_PREBUILT_IMAGE_PRESENT:-0}" == "1"' in s[i_branch:i_branch + 240])
 print("OK" if ok else "BAD")
 PY
 if grep -q '^OK$' "$TMP/remote_branch.txt"; then

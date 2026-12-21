@@ -172,7 +172,7 @@ die()  { printf '[%s] FATAL: %s\n' "$DD_TARGET" "$*" >&2; exit 1; }
 #     · 显式逃生舱 DD_SKIP_DEPLOYER_PUBLIC_CHECK=1 ⇒ 只告警不阻断
 dd_verify_deployer_public_entry() {
   local _tries="${DD_DEPLOYER_PUBLIC_TRIES:-3}" _i _code _body _identity="" _reason=""
-  local _dns="" _fw="" _expect
+  local _dns="" _fw="" _expect _src="" _line="" _policy=""
   _expect="[\"${DD_BUILD_SHA:-}\", \"${DD_BUILD_SEQ:-}\"]"
   for ((_i=1; _i<=_tries; _i++)); do
     _reason=""
@@ -218,11 +218,32 @@ print(json.dumps([sha, seq]))' <<<"$_body" 2>/dev/null || true)"
   fi
   if [[ "$_reason" == "connect_failed" ]]; then
     _fw="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$VIA" \
-      "iptables -S INPUT 2>/dev/null | grep -E 'REJECT|DROP' | head -5" 2>/dev/null || true)"
+      "iptables -S INPUT 2>/dev/null | grep -E 'REJECT|DROP' | head -8" 2>/dev/null || true)"
+    _src="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$VIA" 'printf "%s" "${SSH_CLIENT%% *}"' 2>/dev/null || true)"
   fi
   warn "部署机侧公网入口不可用（${DD_DOMAIN}）：${_reason}"
   [[ -z "$_dns" ]] || warn "部署机 DNS 解析：${_dns}"
   [[ -z "$_fw" ]] || warn "目标机 INPUT 拒绝规则摘要（只读）：$(printf '%s' "$_fw" | tr '\n' ';')"
+  # ★ 2026-12-22：目标机防火墙**明确**拒绝部署机访问 443（策略性隔离，例如压测
+  #   活动留下的 GWLOAD 链）⇒ 站点在目标机内部验收里是健康的，部署本身没有失败
+  #   ⇒ 只告警并写清规则，不把一次成功的切流判成失败（否则每次部署都“失败”）。
+  #   强制口径：DD_STRICT_DEPLOYER_PUBLIC_CHECK=1（策略拦截也判失败）。
+  if [[ "$_reason" == "connect_failed" && -n "$_fw" ]]; then
+    while IFS= read -r _line; do
+      [[ -z "$_line" ]] && continue
+      [[ "$_line" == *443* ]] || continue
+      if [[ -n "$_src" && "$_line" == *"${_src}"* ]] || [[ "$_line" == *"0.0.0.0/0"* ]]; then
+        _policy="$_line"
+        break
+      fi
+    done <<<"$_fw"
+    if [[ -n "$_policy" && "${DD_STRICT_DEPLOYER_PUBLIC_CHECK:-0}" != "1" ]]; then
+      warn "部署机侧被目标机防火墙策略拦截（规则：${_policy}）—— 目标机内部验收已绿 ⇒ 判定为策略性拦截，不判部署失败"
+      warn "  · 要让部署机恢复访问：ssh ${VIA} 'iptables -S INPUT | grep -E \"REJECT|DROP\"'，确认后由规则属主回滚"
+      warn "  · 强制判失败：DD_STRICT_DEPLOYER_PUBLIC_CHECK=1"
+      return 0
+    fi
+  fi
   if [[ "${DD_SKIP_DEPLOYER_PUBLIC_CHECK:-0}" == "1" ]]; then
     warn "DD_SKIP_DEPLOYER_PUBLIC_CHECK=1 ⇒ 跳过部署机侧公网入口门（仅告警）"
     return 0
@@ -289,9 +310,138 @@ dd_exit_guard_finalize() {
 # dd_install_exit_guard —— 装上完成标记守卫（只对 deploy 模式装）。
 # ★ 2026-11-05：守卫里**顺带释放目标机侧部署锁**（自己拿的才释放；
 #   继承自 --via 父进程的那把由父进程释放 ⇒ 不重复、不误删别人的锁）。
+# ★ 2026-12-22：守卫里**先做收尾自愈**（dd_recover_deploy_state）——
+#   任何没走到完成标记的退出（die / 隐式失败 / 被中断）都必须把现场收敛回
+#   「入口有人服务、副节点在位、候选槽不占端口」，否则下一次部署会被残留
+#   状态卡死（实测：一次部署在「副节点已停」后被中断 ⇒ 下一次部署
+#   FATAL「无法安全替换候选槽 b」）。
 dd_install_exit_guard() {
-  trap 'rc=$?; dd_release_target_lock || true; dd_exit_guard_finalize "$rc"' EXIT
+  trap 'rc=$?; dd_recover_deploy_state || true; dd_release_target_lock || true; dd_exit_guard_finalize "$rc"' EXIT
 }
+
+# =============================================================================
+# 收尾自愈（2026-12-22）：失败/中断时把现场收敛回可服务形态
+# =============================================================================
+# 口径（全部以**事实**为准，可重复执行）：
+#   ① 入口主行指着谁、它是否就绪 ⇒ 就绪就**保持服务**，绝不为了「回到旧版本」
+#      把流量切到未验证的槽（迁移已前滚，旧二进制对着新 schema 可能更糟）；
+#   ② 入口主行不就绪 ⇒ 拉起旧槽并切回（切不动就如实告警，不做破坏性动作）；
+#   ③ 本轮起的候选槽若**没在服务**且不在 upstream ⇒ 清掉（走在役槽保护）；
+#   ④ 本轮摘掉的副节点 ⇒ 补挂（子进程执行，避免它的 die 打断 trap 后续步骤）。
+# ⚠ 整个函数必须 `set +e`：trap 里任何 errexit 都会让**后续的放锁与完成判定
+#   不执行**（锁泄漏 ⇒ 后续部署全被挡住）。
+DD_RECOVERY_RAN=0
+dd_recover_deploy_state() {
+  set +e
+  [[ "${MODE:-}" == "deploy" ]] || return 0
+  [[ "${DD_DEPLOY_COMPLETED:-0}" == "1" ]] && return 0
+  [[ "$DD_RECOVERY_RAN" == "1" ]] && return 0
+  DD_RECOVERY_RAN=1
+  local _main _serving="" _cand_port _cand_name _old_port _old_name _old_id
+  _main="$(dd_upstream_port 2>/dev/null || true)"
+  if [[ -n "$_main" ]] && dd_slot_ready "$_main"; then
+    _serving="$_main"
+  fi
+  if [[ -z "$_serving" && -n "${DD_ACTIVE_SLOT:-}" ]]; then
+    _old_port="$(dd_slot_port "$DD_ACTIVE_SLOT" 2>/dev/null || true)"
+    _old_name="$(dd_container_name "$DD_ACTIVE_SLOT" 2>/dev/null || true)"
+    if [[ -n "$_old_port" && -n "$_old_name" ]]; then
+      docker start "$_old_name" >/dev/null 2>&1 || true
+      if _old_id="$(dd_wait_ready_identity "$_old_port" 30 2>/dev/null)" &&
+         dd_switch_upstream "$_old_port" "$_old_id" >/dev/null 2>&1; then
+        _serving="$_old_port"
+        warn "收尾自愈：入口主行不就绪 ⇒ 已拉起旧槽并切回 ${_old_port}"
+      fi
+    fi
+  fi
+  if [[ -n "$_serving" ]]; then
+    log "收尾自愈：入口主行 ${_serving} 在服务（保持不动）"
+  else
+    warn "收尾自愈：入口主行（${_main:-读不到}）不就绪且旧槽拉不起来 —— 需人工介入（现场仍有容器与配置可查）"
+  fi
+  if [[ "${DD_CANDIDATE_CREATED:-0}" == "1" && -n "${DD_CANDIDATE_SLOT:-}" ]]; then
+    _cand_port="$(dd_slot_port "$DD_CANDIDATE_SLOT" 2>/dev/null || true)"
+    _cand_name="$(dd_container_name "$DD_CANDIDATE_SLOT" 2>/dev/null || true)"
+    if [[ -n "$_cand_port" && "$_cand_port" == "$_serving" ]]; then
+      log "收尾自愈：候选槽 ${_cand_port} 正在服务 ⇒ 保留"
+    elif [[ -n "$_cand_name" ]] && dd_remove_inactive_slot "$_cand_name" "$_cand_port" >/dev/null 2>&1; then
+      log "收尾自愈：候选槽 ${_cand_name} 已清理"
+    else
+      warn "收尾自愈：候选槽 ${_cand_name:-?} 未清理（在役槽保护或端口仍被引用）—— 保留待人工确认"
+    fi
+  fi
+  if [[ "${DD_DUAL_ACTIVE_WAS_ACTIVE:-0}" == "1" ]]; then
+    if ( dd_start_secondary ) >/dev/null 2>&1; then
+      log "收尾自愈：副节点已补挂"
+    else
+      warn "收尾自愈：副节点补挂失败（主槽服务不受影响）—— 可手工 bash scripts/deploy-211.sh --start-secondary"
+    fi
+  fi
+  return 0
+}
+
+# =============================================================================
+# 入口自愈（2026-12-22）：部署前把 upstream 收敛回「单主行 + 主行就绪」
+# =============================================================================
+# 两种会被上一次**中断/失败**的部署留下的残留形态：
+#   ① 主行指着 a/b 槽但该槽**不就绪**、另一槽就绪 ⇒ 入口其实已经坏了
+#      ⇒ 切到就绪的那一槽（只做这一件事，不动容器、不动库）；
+#   ② 块里同时挂着两个槽端口（半切换残留）⇒ 下一次部署会在
+#      「无法安全替换候选槽」处 FATAL ⇒ 摘掉非主行的槽端口行。
+# 两者都以 nginx 为事实源，且都要求**主行/目标槽 readyz 就绪**才动手；
+# 拿不准就不动（只告警），绝不制造新的 502。
+dd_heal_upstream_slot_lines() {
+  local _ports _main _p _extra="" _p2 _bak _out _other
+  _ports="$(dd_upstream_servers 2>/dev/null || true)"
+  [[ -n "$_ports" ]] || return 0
+  _main="$(dd_upstream_port 2>/dev/null || true)"
+  case "$_main" in
+    "$DD_SLOT_A_PORT"|"$DD_SLOT_B_PORT") ;;
+    *) return 0 ;;
+  esac
+  # ① 主行不就绪 ⇒ 尝试切到另一槽（若它就绪）
+  if ! dd_slot_ready "$_main"; then
+    if [[ "$_main" == "$DD_SLOT_A_PORT" ]]; then _other="$DD_SLOT_B_PORT"; else _other="$DD_SLOT_A_PORT"; fi
+    if [[ "${DD_DISABLE_ENTRY_SELF_HEAL:-0}" == "1" ]]; then
+      warn "入口主行 ${_main} 不就绪（DD_DISABLE_ENTRY_SELF_HEAL=1 ⇒ 不自动切换）"
+      return 1
+    fi
+    if dd_slot_ready "$_other" && dd_switch_upstream "$_other" "" >/dev/null 2>&1; then
+      warn "入口自愈：主行 ${_main} 不就绪 ⇒ 已切到就绪的槽 ${_other}（仅改 nginx，未动容器与库）"
+      _main="$_other"
+      _ports="$(dd_upstream_servers 2>/dev/null || true)"
+    else
+      warn "入口自愈：主行 ${_main} 不就绪，另一槽 ${_other} 也不就绪或切流失败 —— 不动现场，请人工介入"
+      return 1
+    fi
+  fi
+  # ② 摘掉非主行的槽端口残留行
+  while IFS= read -r _p; do
+    [[ -z "$_p" ]] && continue
+    [[ "$_p" == "$_main" ]] && continue
+    case "$_p" in
+      "$DD_SLOT_A_PORT"|"$DD_SLOT_B_PORT") _extra="${_extra:+$_extra }$_p" ;;
+    esac
+  done <<<"$_ports"
+  [[ -n "$_extra" ]] || return 0
+  _bak="${DD_NGINX_CONF}.bak-dd-heal"
+  for _p2 in $_extra; do
+    if ! _out="$(python3 "$DD_UPSTREAM_PORT_HELPER" --conf "$DD_NGINX_CONF" \
+        --upstream "$DD_NGINX_UPSTREAM" --remove-server "$_p2" --backup "$_bak" 2>&1)"; then
+      warn "入口自愈：摘除残留槽端口行 ${_p2} 失败（判定=${_out:-empty}）—— 保持现场"
+      return 1
+    fi
+    if nginx -t >/dev/null 2>&1 && nginx -s reload >/dev/null 2>&1; then
+      warn "入口自愈：upstream 残留槽端口行 ${_p2} 已摘除并 reload（主行 ${_main} 继续服务）"
+    else
+      cp -f "$_bak" "$DD_NGINX_CONF" 2>/dev/null || true
+      warn "入口自愈：摘除 ${_p2} 后 nginx -t/reload 失败 ⇒ 已还原配置"
+      return 1
+    fi
+  done
+  return 0
+}
+
 
 # =============================================================================
 # 目标机侧部署锁（2026-11-05 · 蓝绿并发事故轮）★ ★ ★
@@ -956,7 +1106,15 @@ if [[ -n "$VIA" ]]; then
 
     # 上传镜像归档：ssh 重定向（不依赖 scp）；目标机侧再校验 sha256 → docker load
     # → 校验镜像 ID/平台（见远端 dd_load_prebuilt_image）。
+    # ★ 2026-12-22：镜像按内容寻址（ID 相同即同一份）⇒ 目标机已有同 ID 镜像时
+    #   **跳过 90M+ 上传与 docker load**，远端只做 ID/平台复核与 tag。
     _dd_img_remote="$DD_REMOTE_ROOT/.dd-prebuilt-image.tar.gz"
+    _dd_remote_img_id="$(ssh "$VIA" "docker image inspect '${_dd_prebuilt_ref}' --format '{{.Id}}' 2>/dev/null" || true)"
+    if [[ -n "$_dd_remote_img_id" && "$_dd_remote_img_id" == "$DD_LOCAL_IMAGE_ID" ]]; then
+      log "目标机已有同 ID 镜像（${DD_LOCAL_IMAGE_ID:0:19}…）⇒ 跳过上传与 docker load"
+      _dd_fwd+=" DD_PREBUILT_IMAGE_ID='${DD_LOCAL_IMAGE_ID}' DD_PREBUILT_IMAGE_REF='${_dd_prebuilt_ref}' DD_PREBUILT_IMAGE_PRESENT='1'"
+      log "预构建镜像就绪：ref=${_dd_prebuilt_ref} id=${DD_LOCAL_IMAGE_ID:0:19}…（远端复核 ID/平台后直接起槽）"
+    else
     log "上传预构建镜像归档到 $VIA:${_dd_img_remote}（$(du -h "$_dd_prebuilt_tar" | awk '{print $1}')）..."
     ssh "$VIA" "rm -f '$_dd_img_remote'" || die "清理远端旧预构建镜像归档失败"
     ssh "$VIA" "cat > '$_dd_img_remote'" < "$_dd_prebuilt_tar" || die "上传预构建镜像归档到 $VIA 失败"
@@ -966,6 +1124,7 @@ if [[ -n "$VIA" ]]; then
       || die "远端镜像归档 sha256 不一致（远端=${_dd_img_remote_sha:-空} 本地=${DD_LOCAL_IMAGE_SHA256}）⇒ 拒绝继续（不把半截/串包的镜像发上线）"
     _dd_fwd+=" DD_PREBUILT_IMAGE_FILE='$_dd_img_remote' DD_PREBUILT_IMAGE_SHA256='${DD_LOCAL_IMAGE_SHA256}' DD_PREBUILT_IMAGE_ID='${DD_LOCAL_IMAGE_ID}' DD_PREBUILT_IMAGE_REF='${_dd_prebuilt_ref}'"
     log "预构建镜像就绪：ref=${_dd_prebuilt_ref} id=${DD_LOCAL_IMAGE_ID:0:19}… sha256=${DD_LOCAL_IMAGE_SHA256:0:12}…（远端将 docker load 并校验后直接起槽）"
+    fi
   else
   log "同步仓库到 $VIA:${DD_HOST} ..."
   # 先在目标端把工作树整体清空——tar 解包不会删目标已有文件，旧部署残留的
@@ -1901,6 +2060,32 @@ dd_stop_container() {
   local _c="$1"
   [[ -n "$_c" ]] || return 0
   docker stop --time "$DD_STOP_TIMEOUT" "$_c"
+}
+
+# dd_wait_old_slot_drained <端口> —— 停旧槽**之前**等它的在途连接排空。
+# ★ 为什么不能直接停：网关自己的关停预算（最坏 36s）与 docker stop 的等待
+#   预算（60s）都远短于一条流式 / SSE 长连接 ⇒ 每次部署都会把在途请求硬切
+#   （实测：nginx error.log 里 llm.itestu.cn 今日 35 条
+#   `upstream prematurely closed connection`，全部落在部署时刻）。
+# ★ 切流之后 nginx 已不再给旧槽派新连接 ⇒ 旧槽上的连接只减不增 ⇒ 等它们
+#   自然结束是**零可用性代价**的；没有在途连接时本函数立即返回，不拖慢部署。
+# ★ 判据：`ss -Htn state established '( sport = :<端口> )'` 的行数（宿主视角，
+#   含 nginx 与直连客户端）。工具不在场 ⇒ 直接返回 0（退回旧行为）。
+dd_wait_old_slot_drained() {
+  local _port="$1" _budget="${DD_OLD_SLOT_DRAIN_WAIT:-90}" _t=0 _n=""
+  command -v ss >/dev/null 2>&1 || return 0
+  while :; do
+    _n="$(ss -Htn state established "( sport = :${_port} )" 2>/dev/null | wc -l | tr -d ' ')"
+    [[ "$_n" =~ ^[0-9]+$ ]] || return 0
+    if (( _n == 0 )); then
+      (( _t > 0 )) && log "旧槽 ${_port} 在途连接已排空（等待 ${_t}s）"
+      return 0
+    fi
+    (( _t == 0 )) && log "旧槽 ${_port} 仍有 ${_n} 条在途连接，等待自然结束（上限 ${_budget}s，不影响新槽服务）"
+    (( _t >= _budget )) && { warn "旧槽 ${_port} 在 ${_budget}s 内仍有 ${_n} 条在途连接 —— 继续停机，这些长连接将被切断"; return 0; }
+    sleep 3
+    _t=$(( _t + 3 ))
+  done
 }
 
 # ── 双活感知（2026-11-27 多节点轮）─────────────────────────────────────
@@ -3136,7 +3321,9 @@ dd_stop_secondary() {
   # goacos：注销副节点条目（按同 IP+端口反注册；失败只 warn）
   dd_deregister_goacos "$_port" || warn "goacos 副节点注销失败（端口 ${_port}）—— 消费方可能仍读到该端口"
   if dd_secondary_active; then
-    if dd_stop_container "$_c" >/dev/null 2>&1; then
+    # ★ 2026-12-22：nginx 行已摘 ⇒ 新流量不再来 ⇒ 先等在途连接自然结束再停，
+    #   避免把副节点上的流式长连接硬切（主槽不受影响）。
+    if { dd_wait_old_slot_drained "$_port"; dd_stop_container "$_c" >/dev/null 2>&1; }; then
       log "副节点已停：${_c}（容器保留，可 docker start 应急；常规重建走 --start-secondary）"
     else
       warn "副节点停止失败（${_c}）—— 仍占着 ${_port}，下次 --start-secondary 会先 rm -f"
@@ -3366,25 +3553,35 @@ dd_ensure_base_images() {
 #   DD_PREBUILT_IMAGE_REF     归档内的镜像引用（如 llm-gateway-local:<sha>）
 #   DD_PREBUILT_IMAGE_ID      期望镜像 ID（sha256:…；防同名 tag 串包/旧归档）
 dd_load_prebuilt_image() {
-  local f="$DD_PREBUILT_IMAGE_FILE"
+  local f="${DD_PREBUILT_IMAGE_FILE:-}"
   local want_sha="${DD_PREBUILT_IMAGE_SHA256:-}"
   local ref="${DD_PREBUILT_IMAGE_REF:-}"
   local want_id="${DD_PREBUILT_IMAGE_ID:-}"
-  [[ -f "$f" ]] || die "预构建镜像归档不在场：${f}"
-  [[ -n "$want_sha" && -n "$ref" && -n "$want_id" ]] \
-    || die "预构建镜像参数不全（需要 DD_PREBUILT_IMAGE_SHA256/REF/ID）⇒ 拒绝加载"
-  local got_sha
-  got_sha="$(sha256sum "$f" | awk '{print $1}')"
-  [[ "$got_sha" == "$want_sha" ]] \
-    || die "预构建镜像归档 sha256 不一致（got=${got_sha} want=${want_sha}）⇒ 拒绝加载"
-  log "加载预构建镜像归档 ${f}（$(du -h "$f" | awk '{print $1}')）…"
-  case "$f" in
-    *.gz) gunzip -c "$f" | docker load || die "docker load 失败（${f}）" ;;
-    *)    docker load -i "$f" || die "docker load 失败（${f}）" ;;
-  esac
-  docker image inspect "$ref" >/dev/null 2>&1 \
-    || die "docker load 后找不到镜像 ${ref}（归档内引用名与预期不符？）"
+  local present="${DD_PREBUILT_IMAGE_PRESENT:-0}"
   local got_id got_plat
+  [[ -n "$ref" && -n "$want_id" ]] \
+    || die "预构建镜像参数不全（需要 DD_PREBUILT_IMAGE_REF/ID）⇒ 拒绝加载"
+  if [[ "$present" == "1" ]]; then
+    # ★ 2026-12-22：部署机判定「目标机已有同 ID 镜像」⇒ 跳过归档上传与 load，
+    #   这里**仍然**复核 ID 与平台（fail-closed 不打折）。
+    docker image inspect "$ref" >/dev/null 2>&1 \
+      || die "部署机声明镜像已在场（DD_PREBUILT_IMAGE_PRESENT=1）但目标机找不到 ${ref} ⇒ 拒绝启动"
+  else
+    [[ -f "$f" ]] || die "预构建镜像归档不在场：${f}"
+    [[ -n "$want_sha" ]] \
+      || die "预构建镜像参数不全（需要 DD_PREBUILT_IMAGE_SHA256）⇒ 拒绝加载"
+    local got_sha
+    got_sha="$(sha256sum "$f" | awk '{print $1}')"
+    [[ "$got_sha" == "$want_sha" ]] \
+      || die "预构建镜像归档 sha256 不一致（got=${got_sha} want=${want_sha}）⇒ 拒绝加载"
+    log "加载预构建镜像归档 ${f}（$(du -h "$f" | awk '{print $1}')）…"
+    case "$f" in
+      *.gz) gunzip -c "$f" | docker load || die "docker load 失败（${f}）" ;;
+      *)    docker load -i "$f" || die "docker load 失败（${f}）" ;;
+    esac
+    docker image inspect "$ref" >/dev/null 2>&1 \
+      || die "docker load 后找不到镜像 ${ref}（归档内引用名与预期不符？）"
+  fi
   got_id="$(docker image inspect --format '{{.Id}}' "$ref")"
   [[ "$got_id" == "$want_id" ]] \
     || die "预构建镜像 ID 不一致（got=${got_id} want=${want_id}）⇒ 拒绝启动（串包/旧归档？）"
@@ -3392,11 +3589,15 @@ dd_load_prebuilt_image() {
   [[ "$got_plat" == "linux/amd64" ]] \
     || die "预构建镜像平台不是 linux/amd64（实得 ${got_plat}）⇒ 拒绝启动"
   docker tag "$ref" "$DD_GW_IMAGE" || die "预构建镜像 tag 失败：${ref} → ${DD_GW_IMAGE}"
-  rm -f "$f" 2>/dev/null || true
-  log "预构建镜像已加载并校验：${ref} → ${DD_GW_IMAGE}（id=${got_id:0:19}…, platform=${got_plat}）"
+  [[ "$present" == "1" ]] || rm -f "$f" 2>/dev/null || true
+  if [[ "$present" == "1" ]]; then
+    log "预构建镜像已在目标机（跳过上传与 load）：${ref} → ${DD_GW_IMAGE}（id=${got_id:0:19}…, platform=${got_plat}）"
+  else
+    log "预构建镜像已加载并校验：${ref} → ${DD_GW_IMAGE}（id=${got_id:0:19}…, platform=${got_plat}）"
+  fi
 }
 
-if [[ -n "${DD_PREBUILT_IMAGE_FILE:-}" ]]; then
+if [[ -n "${DD_PREBUILT_IMAGE_FILE:-}" || "${DD_PREBUILT_IMAGE_PRESENT:-0}" == "1" ]]; then
   dd_load_prebuilt_image
 else
 if [[ ! -f "$DD_REPO_ROOT/Dockerfile" ]]; then
@@ -4447,6 +4648,10 @@ log "PI 智能体开关：v2_pipeline=${LLM_GATEWAY_USE_V2_PIPELINE:-off} collec
 # 属主对齐容器内运行用户（uid 65532=llmgw）。
 DD_GW_DATA_ROOT="${DD_GW_DATA_ROOT:-/opt/kaixuan/data/llm-gateway}"
 # 挂载和替换网关候选槽之前，核对绑定并重新探测 211 的当前主槽。
+# ★ 2026-12-22：先做入口自愈（主行不就绪 ⇒ 切到就绪槽；块里残留另一个槽端口
+#   ⇒ 摘掉），再做绑定体检 —— 否则上一次被中断的部署会把这一次卡死在
+#   「无法安全替换候选槽」（实测形态）。
+dd_heal_upstream_slot_lines || warn "入口自愈未完成（见上方原因）—— 按现场形态继续"
 dd_check_slot_binding
 dd_require_211_live_primary
 
@@ -4659,6 +4864,9 @@ seed_web_dist() {
 
 seed_web_dist "$DD_WEB_DIST_SRC" "$DD_REPO_ROOT/web/src" "web" && GW_WEB_DIST_OK=1 || GW_WEB_DIST_OK=0
 seed_web_dist "$DD_MOBILE_DIST_SRC" "$DD_REPO_ROOT/web-mobile/src" "web-mobile" && GW_MOBILE_DIST_OK=1 || GW_MOBILE_DIST_OK=0
+# ★ 2026-12-22：替换候选槽前再自愈一次（幂等）——上一次中断留下的双槽残留行
+#   会让 dd_remove_inactive_slot 的「在役槽保护」拒绝，从而把部署卡死在这里。
+dd_heal_upstream_slot_lines || warn "替换候选槽前的入口自愈未完成（见上方原因）"
 dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT" || die "无法安全替换候选槽 ${DD_CANDIDATE_SLOT}"
 
 mkdir -p "$DD_GW_DATA_ROOT/web/$DD_CANDIDATE_SLOT" "$DD_GW_DATA_ROOT/web-mobile/$DD_CANDIDATE_SLOT"
@@ -5378,7 +5586,7 @@ if docker inspect --type container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
   if [[ "$DD_TARGET" == 211 && "$DD_SWITCH_REGISTRY_OK" != 1 ]] \
      || ! dd_slot_can_retire "$DD_ACTIVE_CONTAINER" "$DD_ACTIVE_PORT_NOW"; then
     warn "新槽已切流，原槽保留运行（需确认入口和注册表）"
-  elif dd_stop_container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
+  elif { dd_wait_old_slot_drained "$DD_ACTIVE_PORT_NOW"; dd_stop_container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; }; then
     DD_OLD_STOPPED=1
     log "旧槽已停：${DD_ACTIVE_CONTAINER}（保留供 --rollback ${DD_ACTIVE_SLOT}；排空等待预算 ${DD_STOP_TIMEOUT}s）"
   else

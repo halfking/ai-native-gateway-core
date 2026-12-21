@@ -126,9 +126,17 @@ SHIM
 cat > "$TMP/bin/ssh" <<'SHIM'
 #!/usr/bin/env bash
 printf 'ssh %s\n' "$*" >> "${STUB_LOG:?}"
-if [[ "${STUB_MODE:-ok}" == "connect_fail" ]]; then
-  printf '%s\n' "-A INPUT -s 192.168.31.32/32 -p tcp -m tcp --dport 443 -j REJECT --reject-with tcp-reset"
+# 源地址查询（部署机在目标机眼里的地址）
+if [[ "$*" == *SSH_CLIENT* ]]; then
+  printf '192.168.31.32'
+  exit 0
 fi
+case "${STUB_MODE:-ok}" in
+  connect_fail)
+    printf '%s\n' "-A INPUT -s 192.168.31.32/32 -p tcp -m tcp --dport 443 -j REJECT --reject-with tcp-reset" ;;
+  connect_fail_unrelated)
+    printf '%s\n' "-A INPUT -i wt0 -j DROP" ;;
+esac
 exit 0
 SHIM
 cat > "$TMP/bin/dig" <<'SHIM'
@@ -180,18 +188,29 @@ else
   bad "探针调用参数不符：${CALLS}"
 fi
 
-# 2) 连接失败：fail-closed + 诊断
-run_case connect_fail
+# 2) 连接失败 + 目标机**无**匹配 443 的拒绝规则 ⇒ fail-closed + 诊断
+run_case connect_fail_unrelated
 if [[ ${RC} -ne 0 && "${OUT}" == *"connect_failed"* && "${OUT}" == *"部署机 DNS 解析：192.168.31.211"* &&
-      "${OUT}" == *"目标机 INPUT 拒绝规则摘要"* && "${OUT}" == *"REJECT"* &&
-      "${OUT}" == *"DD_SKIP_DEPLOYER_PUBLIC_CHECK=1"* ]]; then
-  ok "连接失败 ⇒ rc=${RC}，输出含原因/DNS/目标机拒绝规则/处置建议"
+      "${OUT}" == *"目标机 INPUT 拒绝规则摘要"* && "${OUT}" == *"DD_SKIP_DEPLOYER_PUBLIC_CHECK=1"* ]]; then
+  ok "连接失败（无策略性拦截）⇒ rc=${RC}，输出含原因/DNS/目标机规则摘要/处置建议"
 else
   bad "连接失败场景不符（rc=${RC}）：${OUT}"
 fi
 
+# 2b) 连接失败 + 目标机防火墙**明确**拒绝部署机访问 443 ⇒ 策略性拦截，仅告警 rc=0
+run_case connect_fail
+if [[ ${RC} -eq 0 && "${OUT}" == *"策略性拦截"* && "${OUT}" == *"dport 443 -j REJECT"* ]]; then
+  ok "目标机防火墙策略拦截 443 ⇒ 判定策略性拦截，rc=0（不把成功的切流判成失败）"
+else
+  bad "策略拦截场景不符（rc=${RC}）：${OUT}"
+fi
+
+# 2c) 强制口径：策略拦截也判失败
+run_case connect_fail DD_STRICT_DEPLOYER_PUBLIC_CHECK=1
+[[ ${RC} -ne 0 && "${OUT}" == *"connect_failed"* ]] && ok "DD_STRICT_DEPLOYER_PUBLIC_CHECK=1 ⇒ 策略拦截也 fail-closed rc=${RC}" || bad "强制口径场景 rc=${RC} 输出=${OUT}"
+
 # 3) 逃生舱：连接失败 + 显式跳过 ⇒ rc=0 仅告警
-run_case connect_fail DD_SKIP_DEPLOYER_PUBLIC_CHECK=1
+run_case connect_fail_unrelated DD_SKIP_DEPLOYER_PUBLIC_CHECK=1
 [[ ${RC} -eq 0 && "${OUT}" == *"跳过部署机侧公网入口门"* ]] && ok "显式逃生舱 DD_SKIP_DEPLOYER_PUBLIC_CHECK=1 ⇒ 仅告警 rc=0" || bad "逃生舱场景 rc=${RC} 输出=${OUT}"
 
 # 4) HTTP 非 200 ⇒ rc=1 原因 http_502
