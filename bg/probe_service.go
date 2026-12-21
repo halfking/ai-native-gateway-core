@@ -518,7 +518,11 @@ func (s *ProbeService) Run(ctx context.Context, task ProbeQueueTask) (ProbeQueue
 		routable = s.worker.gatewayRoundRoutable(hbCtx, credID, model)
 		// 这条路径的网关轮用空的 raw modality 造 body（ProbeTarget 不带 Modality）
 		// ⇒ 模态参数与它一致（纯文本 ⇒ "text"；embedding 形状 ⇒ /v1/embeddings）。
-		planEmpty = s.worker.gatewayPlanEmpty(hbCtx, model, "")
+		// ★ 2026-12-21（半开兜底遗留闭合轮）：只在决策会消费 planEmpty 时才查
+		// （redundant / !routable 先短路；见 gatewayPlanLookupNeeded）。
+		if gatewayPlanLookupNeeded(direct, routable) {
+			planEmpty = s.worker.gatewayPlanEmpty(hbCtx, model, "")
+		}
 	}
 	runGateway, skipReason := probeGatewayRoundDecision(direct, routable, planEmpty)
 	gateway := gatewayProbeResult{round: nodeProbeRoundResult{rootCause: direct.rootCause}}

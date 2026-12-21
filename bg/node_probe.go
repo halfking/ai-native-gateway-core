@@ -3094,7 +3094,11 @@ func (w *NodeProbeWorker) runOne(ctx context.Context, credID int, model, trigger
 		routable = w.gatewayRoundRoutable(ctx, credID, model)
 		// 这条路径的网关轮用 DB 权威模态造 body（见 probeGateway）⇒ 模态参数
 		// 必须与它一致，否则「零候选」的结论不成立。
-		planEmpty = w.gatewayPlanEmpty(ctx, model, w.probeModalityFor(ctx, credID, model))
+		// ★ 2026-12-21（半开兜底遗留闭合轮）：只在决策会消费 planEmpty 时才查
+		// （redundant / !routable 先短路；见 gatewayPlanLookupNeeded）。
+		if gatewayPlanLookupNeeded(direct, routable) {
+			planEmpty = w.gatewayPlanEmpty(ctx, model, w.probeModalityFor(ctx, credID, model))
+		}
 	}
 	runGateway, skipReason := probeGatewayRoundDecision(direct, routable, planEmpty)
 	var gw nodeProbeRoundResult

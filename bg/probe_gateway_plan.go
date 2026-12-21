@@ -75,11 +75,12 @@ type gatewayPlanLookupFn func(ctx context.Context, model, tenantID, modality str
 // gatewayPlanModalityFor 推出**网关轮这一次请求**会带的模态。
 //
 // ★ 它必须与请求侧一致，否则「零候选」的结论不成立：
-//   · 端点：effectiveProbeModality 判成 embedding ⇒ 探针发 /v1/embeddings
-//     ⇒ 网关那一面固定用 "embedding" 查候选（embeddings.go:179）；
-//   · chat/messages 面：模态由**请求体**检出（domains/streaming/modality_detect.go）
-//     ⇒ 探针的 body 由 rawModality 决定：空 ⇒ 纯文本 ⇒ "text"；
-//     "audio" ⇒ 音频体 ⇒ "audio"。
+//
+//	· 端点：effectiveProbeModality 判成 embedding ⇒ 探针发 /v1/embeddings
+//	  ⇒ 网关那一面固定用 "embedding" 查候选（embeddings.go:179）；
+//	· chat/messages 面：模态由**请求体**检出（domains/streaming/modality_detect.go）
+//	  ⇒ 探针的 body 由 rawModality 决定：空 ⇒ 纯文本 ⇒ "text"；
+//	  "audio" ⇒ 音频体 ⇒ "audio"。
 //
 // rawModality 必须传**该条探针路径实际用的那个**（统一队列路径恒为 ""；
 // legacy 路径用 DB 权威模态）。
@@ -117,6 +118,33 @@ func (w *NodeProbeWorker) gatewayPlanEmpty(ctx context.Context, model, rawModali
 	return n == 0
 }
 
+// gatewayPlanLookupNeeded 报告这一次失败探针是否真的需要去问「模型级零候选」。
+//
+// ★ 2026-12-21（半开兜底遗留闭合轮 · R1 观测）★
+//
+//	211 只读日志实测（build 3506、约 3h 窗口）：`半开兜底` 日志 1800 条，其中
+//	仅 ~5% 在 ±3s 内存在同节点 routing_resolve（请求路径）⇒ 绝大多数来自探针的
+//	plan lookup（wireGatewayPlanLookup → provider.Client.GetCandidatesByModality
+//	→ loadCandidatesDB → loadHalfOpenFallback）—— 而 probe 提交数与半开日志数按
+//	节点同比例（s/b：2700/1176 ≈ 2.3× vs 1191/609 ≈ 2.0×；请求数却是 6.2×）。
+//
+//	但 planEmpty 的结论只在 probeGatewayRoundDecision 走到最后一步才被消费
+//	（direct.ok / redundant / !routable 都先短路）⇒ 在 routable=false 时仍去查
+//	纯属浪费：每次失败探针对半开候选池重跑一遍半开 SQL（含 GREATEST 恢复时间面）
+//	＋ 打一条 `半开兜底` 日志（噪音，且若将来给选择面加 SLO 会把探针噪声算进来）。
+//
+//	⇒ 只在决策确实会用到 planEmpty 时才查。本函数与 probeGatewayRoundDecision
+//	的前置条件同序（判据单源），结论不变。
+func gatewayPlanLookupNeeded(direct nodeProbeRoundResult, routable bool) bool {
+	if direct.ok {
+		return false
+	}
+	if probeGatewayRoundRedundant(direct) {
+		return false
+	}
+	return routable
+}
+
 // gatewayPlanLookupTimeout 是判据查询的独立时限（毫秒）。
 //
 // ★ 与 probeModalityFor 的 3s 同一量级：判据是旁路，超时就当「查不到」⇒ 照跑
@@ -126,9 +154,10 @@ const gatewayPlanLookupTimeout = 3 * time.Second
 // gatewayPlanTenant 是判据用的租户。
 //
 // ★ 探针的网关轮用**系统 Key**发请求 ⇒ 请求的租户就是系统 Key 的租户
-//   （keyInfo.TenantID）⇒ 211 实测探针请求的候选缓存键为
-//   `<model>|default|modality:text` ⇒ 租户恒为 default。
-//   ⇒ 传 "default" 还有一个附带好处：**与请求命中同一份候选缓存**
-//   （键逐字相同）⇒ 判据几乎不额外打数据库。
-//   ⇒口径与 admin/routing_plan_order.go 的「空租户回落 default」一致。
+//
+//	（keyInfo.TenantID）⇒ 211 实测探针请求的候选缓存键为
+//	`<model>|default|modality:text` ⇒ 租户恒为 default。
+//	⇒ 传 "default" 还有一个附带好处：**与请求命中同一份候选缓存**
+//	（键逐字相同）⇒ 判据几乎不额外打数据库。
+//	⇒口径与 admin/routing_plan_order.go 的「空租户回落 default」一致。
 const gatewayPlanTenant = "default"

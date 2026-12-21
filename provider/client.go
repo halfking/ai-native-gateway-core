@@ -2862,6 +2862,15 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 		} else if halfOpenCand != nil {
 			halfOpenCand.HalfOpen = true
 			out = []Candidate{*halfOpenCand}
+			// ★ 2026-12-21（半开兜底遗留闭合轮 · R1 观测补点）：记录「选择面」计数
+			// 按 unavailable_reason（词表值＝有限集合）。与 dispatch 侧的
+			// dispatch_failover_total{kind="half_open_failed"} 配对，
+			// 成功率 ≈ 1 − half_open_failed / llmgw_half_open_fallback_total。
+			halfOpenReason := ""
+			if halfOpenCand.BlockReason != nil {
+				halfOpenReason = *halfOpenCand.BlockReason
+			}
+			recordHalfOpenFallback(halfOpenReason)
 			slog.Info("半开兜底：从被冷却候选中取最早恢复的一个",
 				"model", clientModel,
 				"credential_id", halfOpenCand.CredentialID,
@@ -2967,6 +2976,9 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 		&blockReason,
 		&cand.CanonicalID,
 		&cand.StandardizedName,
+		&cand.Tier,
+		&cand.Weight,
+		&cand.SuccessRate,
 		&cand.PriceInPer1M,
 		&cand.PriceOutPer1M,
 		&cand.CacheReadPricePer1M,
@@ -2998,9 +3010,9 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 	cand.OfferRawModel = offerRawModel
 	cand.StreamMode = StreamMode(streamMode)
 	cand.BlockReason = &blockReason
-	cand.Tier = 2 // 半开候选降级到 tier 2
-	cand.Weight = 100
-	cand.SuccessRate = 0.5 // 保守估计
+	// ★ 2026-12-21（半开兜底遗留闭合轮 · R5）：Tier / Weight / SuccessRate
+	// 不再写死 2 / 100 / 0.5 —— 改由查询从绑定自身取数（默认值与正常路径
+	// 对齐：2 / 100 / 0.9，见 buildHalfOpenFallbackQuery 的 SELECT 注释）。
 	return &cand, nil
 }
 
@@ -3107,8 +3119,18 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			-- 这里与正常候选同源（model_offers 视图＝cmb ⋈ pm 的投影）。
 			v.canonical_id,
 			COALESCE(pm.standardized_name, '') AS standardized_name,
-			cmb.unit_price_in_per_1m::float8,
-			cmb.unit_price_out_per_1m::float8,
+			-- ★ 2026-12-21（半开兜底遗留闭合轮 · R5）：Tier／Weight／SuccessRate
+			-- 不再由 Go 侧写死 2／100／0.5 —— 改取绑定自身的真值（model_offers 视图
+			-- 就是 cmb ⋈ pm 的投影 ⇒ cmb.routing_tier == mo.routing_tier）；
+			-- 默认值与正常候选同款（2／100／0.9，见 candidateQuerySQLBaseTemplate）。
+			COALESCE(cmb.routing_tier, 2)::int,
+			COALESCE(cmb.weight, 100)::int,
+			COALESCE(cmb.success_rate, 0.9)::float8,
+			-- ★ 2026-12-21（半开兜底遗留闭合轮 · R2）：价格与正常路径同源 ——
+			-- 绑定级价缺失时回落到 pricing_plans 档位价（pp_fb LATERAL，优先级
+			-- 凭据级 > 供应商级 > 全局，作用域守卫逐字同款）。
+			COALESCE(cmb.unit_price_in_per_1m, pp_fb.plan_in)::float8,
+			COALESCE(cmb.unit_price_out_per_1m, pp_fb.plan_out)::float8,
 			cmb.cache_read_price_per_1m::float8,
 			cmb.cache_write_price_per_1m::float8,
 			COALESCE(cmb.currency, 'USD') AS currency,
@@ -3135,6 +3157,29 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 		JOIN credential_model_bindings cmb ON cmb.credential_id = v.credential_id
 			AND cmb.provider_model_id = v.provider_model_id
 		JOIN provider_models pm ON pm.id = cmb.provider_model_id
+		-- ★ 2026-12-21（L445 轮 · G4 半开兜底可达性根修 · 模型键匹配）：
+		--   经 model_offers 的**多臂匹配**把「客户端模型键」映射到供应商面的
+		--   raw_model_name。理由与实测见下方注释块。
+		-- ★ 2026-12-21（半开兜底遗留闭合轮）：JOIN 条件从
+		--   mo.raw_model_name = pm.raw_model_name 改为 mo.id = cmb.id
+		--   ——model_offers.id 就是 credential_model_bindings.id（视图定义），
+		--   按 raw_model_name 关联会把同名的**其它**绑定也乘进来
+		--   （211 真库实测：不可用绑定 4869 行 × raw_name join = 17835 行，3.7×
+		--   扇出），且匹配臂判的是别人的 offer 的 canonical/alias 字段。
+		-- ★★ JOIN 顺序：mo 必须先于 mnm/ma/mc ★★
+		--   12h 审计轮（07aab12dc9）把 mc 的 JOIN 挪到 mo 之前、而其 ON 条件
+		--   引用 mo.canonical_id / ma.canonical_id —— PostgreSQL 不允许
+		--   JOIN 引用其后才出现的 FROM 项（211 真库实测直接报
+		--   missing FROM-clause entry for table "mo"）⇒ 半开查询整条报错、
+		--   兜底静默归零。本处恢复与主候选查询同款的顺序：
+		--   mo → mnm → ma → mc。
+		JOIN model_offers mo
+			ON mo.id = cmb.id
+		LEFT JOIN model_name_mapping mnm
+		       ON mnm.raw_model_name = mo.canonical_raw_name
+		LEFT JOIN model_aliases ma
+		       ON ma.raw_name = mo.canonical_raw_name
+		      AND COALESCE(ma.status, 'active') = 'active'
 		LEFT JOIN models_canonical mc ON mc.id = COALESCE(
 			mo.canonical_id,
 			ma.canonical_id,
@@ -3148,16 +3193,28 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			    AND COALESCE(mc2.status, 'active') != 'disabled'
 			  ORDER BY mc2.id
 			  LIMIT 1))
-		-- ★ 2026-12-21（L445 轮 · G4 半开兜底可达性根修 · 模型键匹配）：
-		--   经 model_offers 的**多臂匹配**把「客户端模型键」映射到供应商面的
-		--   raw_model_name。理由与实测见下方注释块。
-		JOIN model_offers mo
-			ON mo.raw_model_name = pm.raw_model_name
-		LEFT JOIN model_name_mapping mnm
-		       ON mnm.raw_model_name = mo.canonical_raw_name
-		LEFT JOIN model_aliases ma
-		       ON ma.raw_name = mo.canonical_raw_name
-		      AND COALESCE(ma.status, 'active') = 'active'
+		-- ★ 2026-12-21（半开兜底遗留闭合轮 · R2）：pricing_plans 档位价兜底 ——
+		-- 与正常候选查询的 pp_fb LATERAL 同款（有效期内、凭据级 > 供应商级 > 全局、
+		-- 排除"其他供应商"的 provider 级行、provider_id IS NULL 的全局行放行）。
+		-- 211 真库实测（2026-12-21）：半开池当时 ~1.2k 条绑定的 unit_price_in_per_1m
+		-- 为 NULL（多数是 freellm-unified 的 1279 条）⇒ 旧形态按「无价」结算。
+		LEFT JOIN LATERAL (
+			SELECT
+				NULLIF(pp.plan_json->>'input_per_1m', '')::float8 AS plan_in,
+				NULLIF(pp.plan_json->>'output_per_1m', '')::float8 AS plan_out
+			FROM pricing_plans pp
+			WHERE pp.model_canonical_id = mc.id
+			  AND pp.effective_to IS NULL
+			  AND (pp.credential_id = c.id OR pp.credential_id IS NULL)
+			  AND NOT (pp.scope = 'provider' AND pp.provider_id IS NOT NULL AND pp.provider_id <> p.id)
+			ORDER BY CASE
+			           WHEN pp.credential_id = c.id THEN 0
+			           WHEN pp.provider_id = p.id THEN 1
+			           ELSE 2
+			         END,
+			         pp.effective_from DESC
+			LIMIT 1
+		) pp_fb ON TRUE
 		WHERE (
 		      mo.canonical_raw_name = $1
 		      OR mo.standardized_name = $1

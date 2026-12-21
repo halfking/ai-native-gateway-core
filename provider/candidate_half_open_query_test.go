@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -369,4 +370,133 @@ func TestHalfOpenFallbackQuery_ModelKeyNegativeControl(t *testing.T) {
 	realQuery, _ := buildHalfOpenFallbackQuery("glm-5.3-flash", "default", "text")
 	assert.NotRegexp(t, `(?m)^\s*WHERE v\.raw_model_name = \$1`, realQuery,
 		"★ 正对照失败：真实查询仍按裸 raw_model_name 匹配")
+}
+
+// ── 2026-12-21（半开兜底遗留闭合轮 · R2／R5／精确关联）门 ────────────────
+
+// TestHalfOpenFallbackQuery_PricingPlanFallbackMatchesNormalPath —— R2：
+// 半开候选的价格必须与正常路径同源：绑定级价缺失时回落到 pricing_plans 档位价。
+//
+// ★ 211 真库实测（2026-12-21）：半开池 ~1384 条可命中绑定里 1272 条的
+// cmb.unit_price_in_per_1m 为 NULL（主力是 freellm-unified 的 1279 条）⇒
+// 旧形态只取 cmb 列 ⇒ 半开请求按「无价」结算。
+func TestHalfOpenFallbackQuery_PricingPlanFallbackMatchesNormalPath(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	// ★ 价格列必须带 pp_fb 兜底（与 candidateQuerySQLBaseTemplate 同款）。
+	assert.Contains(t, query, "COALESCE(cmb.unit_price_in_per_1m, pp_fb.plan_in)",
+		"R2：半开候选的 input 价缺 pricing_plans 档位价兜底")
+	assert.Contains(t, query, "COALESCE(cmb.unit_price_out_per_1m, pp_fb.plan_out)",
+		"R2：半开候选的 output 价缺 pricing_plans 档位价兜底")
+
+	for _, fragment := range []string{
+		"LEFT JOIN LATERAL (",
+		"FROM pricing_plans pp",
+		"pp.model_canonical_id = mc.id",
+		"pp.effective_to IS NULL",
+		"AND (pp.credential_id = c.id OR pp.credential_id IS NULL)",
+		"AND NOT (pp.scope = 'provider' AND pp.provider_id IS NOT NULL AND pp.provider_id <> p.id)",
+		"WHEN pp.credential_id = c.id THEN 0",
+		"WHEN pp.provider_id = p.id THEN 1",
+		"ELSE 2",
+		"pp.effective_from DESC",
+	} {
+		assert.Contains(t, query, fragment,
+			"R2：半开查询的价格 plan 兜底缺 %q（优先级/作用域守卫须与正常路径同款）", fragment)
+	}
+
+	// ★ 负控：旧形态（裸 cmb 价格列、无 pp_fb LATERAL）必须被上面同一组断言判红。
+	oldForm := `
+		SELECT cmb.unit_price_in_per_1m::float8, cmb.unit_price_out_per_1m::float8
+		FROM credential_model_bindings cmb
+	`
+	assert.NotContains(t, oldForm, "COALESCE(cmb.unit_price_in_per_1m, pp_fb.plan_in)",
+		"R2 负控样本本身不得含 pp_fb 兜底，否则负控无意义")
+	assert.NotContains(t, oldForm, "FROM pricing_plans pp")
+}
+
+// TestHalfOpenFallbackQuery_CarriesBindingTierWeightSuccessRate —— R5：
+// Tier／Weight／SuccessRate 必须取绑定真值（cmb.routing_tier / weight /
+// success_rate），默认值与正常路径对齐（2／100／0.9），不得在 Go 侧写死
+// 2／100／0.5。
+func TestHalfOpenFallbackQuery_CarriesBindingTierWeightSuccessRate(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	for _, fragment := range []string{
+		"COALESCE(cmb.routing_tier, 2)::int",
+		"COALESCE(cmb.weight, 100)::int",
+		"COALESCE(cmb.success_rate, 0.9)::float8",
+	} {
+		assert.Contains(t, query, fragment,
+			"R5：半开查询缺绑定真值字段 %q（默认值须与正常候选同款）", fragment)
+	}
+
+	// ★ 负控：旧形态只取 cmb 价格，不取 tier/weight/success_rate。
+	oldForm := `SELECT cmb.unit_price_in_per_1m::float8 FROM credential_model_bindings cmb`
+	assert.NotContains(t, oldForm, "routing_tier")
+	assert.NotContains(t, oldForm, "success_rate")
+}
+
+// TestHalfOpenFallbackQuery_JoinsExactOfferRow —— model_offers 必须按 id 精确
+// 关联到当前绑定（model_offers.id == credential_model_bindings.id）。
+//
+// ★ 根因（211 真库 2026-12-21 实测）★：旧形态
+// `JOIN model_offers mo ON mo.raw_model_name = pm.raw_model_name` 会把**同名**
+// 的其它凭据/供应商的 offer 也乘进来 ⇒ 4869 条不可用绑定被扩成 17835 行
+// （3.7× 扇出），且 WHERE 的 canonical/alias 匹配臂判的是别的绑定的 offer 字段。
+// 正常路径的等价形态是「先按 offer 匹配、再 cmb_mode.id = mo.id」⇒ 对半开查询
+// 就是 mo.id = cmb.id。
+func TestHalfOpenFallbackQuery_JoinsExactOfferRow(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	assert.Regexp(t, `JOIN model_offers mo\s+ON mo\.id = cmb\.id`, query,
+		"半开查询的 model_offers 必须按绑定 id 精确关联（否则同名 offer 扇出）")
+	assert.NotContains(t, query, "ON mo.raw_model_name = pm.raw_model_name",
+		"半开查询不得再按 raw_model_name 关联 model_offers（会扇出且匹配臂判到别人的 offer）")
+
+	// 负控：旧关联形态必须命中上面的反向判据。
+	oldForm := `JOIN model_offers mo ON mo.raw_model_name = pm.raw_model_name`
+	assert.Contains(t, oldForm, "ON mo.raw_model_name = pm.raw_model_name")
+}
+
+// TestHalfOpenFallbackQuery_JoinOrderIsValidPostgres —— FROM 项顺序必须满足
+// 「JOIN 条件只能引用其前面已出现的表」。
+//
+// ★ 为什么必须有这道门（2026-12-21 半开兜底遗留闭合轮）★：
+//
+//	12h 审计轮（07aab12dc9 · F4）把 `LEFT JOIN models_canonical mc ON mc.id =
+//	COALESCE(mo.canonical_id, ma.canonical_id, ...)` 放在 `JOIN model_offers mo`
+//	**之前** —— 纯文本/纯函数门全绿，但 211 真库执行直接报
+//	`ERROR: missing FROM-clause entry for table "mo"` ⇒ 半开查询整条报错、
+//	兜底静默归零。本门钉住 mo → mnm → ma → mc → pp_fb 的顺序。
+func TestHalfOpenFallbackQuery_JoinOrderIsValidPostgres(t *testing.T) {
+	query, _ := buildHalfOpenFallbackQuery("gpt-5", "default", "text")
+
+	idxMo := strings.Index(query, "JOIN model_offers mo")
+	idxMnm := strings.Index(query, "LEFT JOIN model_name_mapping mnm")
+	idxMa := strings.Index(query, "LEFT JOIN model_aliases ma")
+	idxMc := strings.Index(query, "LEFT JOIN models_canonical mc ON mc.id = COALESCE(")
+	idxPp := strings.Index(query, ") pp_fb ON TRUE")
+	require.NotEqual(t, -1, idxMo, "缺 JOIN model_offers mo")
+	require.NotEqual(t, -1, idxMnm, "缺 model_name_mapping JOIN")
+	require.NotEqual(t, -1, idxMa, "缺 model_aliases JOIN")
+	require.NotEqual(t, -1, idxMc, "缺 models_canonical JOIN")
+	require.NotEqual(t, -1, idxPp, "缺 pp_fb LATERAL")
+
+	assert.Less(t, idxMo, idxMnm, "mo 必须先于 mnm（mnm 的 ON 引用 mo.canonical_raw_name）")
+	assert.Less(t, idxMnm, idxMa, "mnm 必须先于 ma（ma 的 ON 引用 mo.canonical_raw_name）")
+	assert.Less(t, idxMa, idxMc, "ma 必须先于 mc（mc 的 ON 引用 ma.canonical_id）")
+	assert.Less(t, idxMc, idxPp, "mc 必须先于 pp_fb（pp_fb 的 WHERE 引用 mc.id）")
+
+	// ★ 负控：F4 原形态（mc 在 mo 之前）必须被顺序判据抓到。
+	broken := `
+		LEFT JOIN models_canonical mc ON mc.id = COALESCE(mo.canonical_id, ma.canonical_id)
+		JOIN model_offers mo ON mo.id = cmb.id
+	`
+	brokenMc := strings.Index(broken, "LEFT JOIN models_canonical mc")
+	brokenMo := strings.Index(broken, "JOIN model_offers mo")
+	require.NotEqual(t, -1, brokenMc)
+	require.NotEqual(t, -1, brokenMo)
+	assert.Less(t, brokenMc, brokenMo,
+		"负控样本：mc 出现于 mo 之前 ⇒ 上面 idxMo<idxMc 的顺序判据对它必红")
 }

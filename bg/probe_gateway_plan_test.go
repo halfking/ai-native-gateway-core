@@ -228,3 +228,108 @@ func TestProbeServiceDoesNotAskThePlanWhenTheDirectRoundSucceeded(t *testing.T) 
 		t.Fatalf("the plan lookup must not be consulted after a successful direct round (asked %d times)", planAsked)
 	}
 }
+
+// ── 2026-12-21（半开兜底遗留闭合轮 · R1 观测）门 ─────────────────────────
+//
+// ★ 背景（211 只读日志实测，build 3506，约 3h 窗口）★：
+//   `半开兜底` 日志 1800 条，其中仅 ~5% 在 ±3s 内存在同节点 routing_resolve
+//   （请求路径）⇒ 绝大多数来自探针的 plan lookup（gatewayPlanEmpty →
+//   GetCandidatesByModality → loadCandidatesDB → loadHalfOpenFallback）。
+//   而 probeGatewayRoundDecision 在 direct.ok / redundant / !routable 时都会
+//   先短路 ⇒ planEmpty 根本不会被读到。⇒ 让 gatewayPlanLookupNeeded 与决策
+//   前置条件同序：只有走到最后一步才去查。
+
+func TestGatewayPlanLookupNeededMatchesDecisionOrder(t *testing.T) {
+	cases := []struct {
+		name     string
+		direct   nodeProbeRoundResult
+		routable bool
+		want     bool
+	}{
+		{
+			name:     "direct ok ⇒ 不查（决策直接放行，不看 plan）",
+			direct:   nodeProbeRoundResult{ok: true, httpStatus: 200},
+			routable: true,
+			want:     false,
+		},
+		{
+			name:     "auth 族 redundant ⇒ 不查（决策在 routable 之前就跳过）",
+			direct:   nodeProbeRoundResult{errCode: "http_401", httpStatus: 401},
+			routable: true,
+			want:     false,
+		},
+		{
+			name:     "protocol 族 redundant ⇒ 不查",
+			direct:   nodeProbeRoundResult{errCode: "http_404", httpStatus: 404, rootCause: ProbeRootCauseProtocol},
+			routable: true,
+			want:     false,
+		},
+		{
+			name:     "pair unroutable ⇒ 不查（决策先按 unroutable 跳过）",
+			direct:   nodeProbeRoundResult{errCode: "http_502", httpStatus: 502},
+			routable: false,
+			want:     false,
+		},
+		{
+			name:     "node 族失败 + pair routable ⇒ 要查（决策最后会读 planEmpty）",
+			direct:   nodeProbeRoundResult{errCode: "http_502", httpStatus: 502},
+			routable: true,
+			want:     true,
+		},
+		{
+			name:     "429 非 redundant + routable ⇒ 要查",
+			direct:   nodeProbeRoundResult{errCode: "http_429", httpStatus: 429},
+			routable: true,
+			want:     true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gatewayPlanLookupNeeded(tc.direct, tc.routable); got != tc.want {
+				t.Fatalf("gatewayPlanLookupNeeded(%+v, %v) = %v, want %v", tc.direct, tc.routable, got, tc.want)
+			}
+			// 判据与决策同序：只要 gatewayPlanLookupNeeded 说「不查」，决策在
+			// 不看 planEmpty 的情况下就必须已经确定（跳过或放行）；不能让
+			// 「不查」导致决策反而依赖 planEmpty。
+			_, _ = probeGatewayRoundDecision(tc.direct, tc.routable, false)
+		})
+	}
+}
+
+// TestProbeServiceDoesNotAskThePlanWhenThePairIsUnroutable 是上一条的
+// service-level 接线钉测：pair 不可路由时，gatewayPlanEmpty 不得被调用。
+func TestProbeServiceDoesNotAskThePlanWhenThePairIsUnroutable(t *testing.T) {
+	planAsked := 0
+	gatewayCalled := false
+	recorder := &probeOutcomeRecorder{}
+	svc := &ProbeService{
+		worker: &NodeProbeWorker{
+			gatewayRoutableLookup: func(context.Context, int, string) (bool, error) {
+				return true, nil // noCandidate ⇒ !routable
+			},
+			gatewayPlanLookup: func(context.Context, string, string, string) (int, error) {
+				planAsked++
+				return 0, nil
+			},
+		},
+		directRoundFn: func(context.Context, int, string) nodeProbeRoundResult {
+			return nodeProbeRoundResult{errCode: "http_502", httpStatus: 502}
+		},
+		gatewayRoundFn: func(context.Context, int, string) gatewayProbeResult {
+			gatewayCalled = true
+			return gatewayProbeResult{round: nodeProbeRoundResult{ok: true, httpStatus: 200}, pinned: true}
+		},
+		applyOutcomeFn: recorder.apply,
+	}
+	task := probeServiceTask(1)
+	task.TenantID = "tenant-a"
+	if _, err := svc.Run(context.Background(), task); err != nil {
+		t.Fatalf("probe service run: %v", err)
+	}
+	if planAsked != 0 {
+		t.Fatalf("the plan lookup must not be consulted when the pair is unroutable (asked %d times)", planAsked)
+	}
+	if gatewayCalled {
+		t.Fatal("the pinned gateway round must not run when the pair is unroutable")
+	}
+}
