@@ -95,10 +95,33 @@ const probeExecutionRateGateTimeout = 5 * time.Second
 //
 // ★ 为什么必须带上队列侧 ★
 //
-//	一条已入队、还没执行的行**占着这个凭据的上游配额**
+//	一条**已入队、且到期可取**的行占着这个凭据的上游配额
 //	（上游限额按 API key 计，覆盖它名下所有模型）
 //	⇒ 只数已执行的 ⇒ 窗口内可以「先放 20 个、它们还没跑完、再放 20 个」
 //	⇒ 闸不是硬上限（这正是 L445 轮第二版修掉的同一个形状）。
+//
+//	★★ 2026-12-21（L455 轮 · 真机复核后的**关键订正**）★★
+//
+//	★ 队列侧**必须**再扣一道 `next_run_at <= now()` ★
+//
+//	—— 为什么：★ `ReviveExpiredReady`（bg/probe_queue.go）把
+//	  `attempt < max_attempts` 的 'ready' 行**无限复活**（只续 TTL、不置 expired）
+//	  ⇒ 211 真机实测（凭据 99023）：★ **813 行** ready、★ 其中 **779 行**在
+//	    **深度退避中**（`next_run_at` 在未来几十分钟到几小时后）
+//	  ⇒ ★ 若把它们全算成「占用」⇒ 占用读数 **922**（实测）
+//	    ⇒ ★ 而闸值是 20 ⇒ ★ **该凭据的闸被永久压成假**
+//	    ⇒ ★ **它一个探针都再也探不了** ⇒ ★ 该凭据的绑定永远回不来
+//	      （永久不可路由）—— ★ 这正是 L445 轮「僵尸行把闸永久压成假」的**同族缺陷**
+//	        在**新一层**上的复现（那一轮修的是泵侧与恢复侧，本层是新面）。
+//	  ⇒ ★ 加 `next_run_at <= now()`（只算**到期可取**的行）后
+//	    ⇒ ★ 占用读数 **922 → 72**（★ 同一次实测 ★）
+//	    ⇒ ★ 剩下的 72 ＝ **57 轮已执行** ＋ 1 行到期可取 ＋ 14 行在飞
+//	      ⇒ ★ 主体仍是**已执行的轮数** ⇒ ★ 这才是闸真正要钳的那个量 ★
+//	★ ⇒ ★ 一句话：**「已发 ＋ 已排（到期可取）」才是占用；
+//	  「已发 ＋ 已排（含深度退避中的僵尸）」是 backlog，不是占用** ★
+//	★ ⇒ ★ 排期面（`node_probe_state`）**绝不能**算进来
+//	  —— 它只记「排过」，★ 而一个凭据的 backlog 可以是几千行
+//	  ⇒ ★ 把 backlog 当占用 ⇒ ★ 闸会把自己锁死。
 const probeExecutionRateSQL = `
 	SELECT
 	    (SELECT COUNT(*) FROM node_probe_runs
@@ -107,7 +130,8 @@ const probeExecutionRateSQL = `
 	  + (SELECT COUNT(*) FROM credential_probe_queue
 	     WHERE credential_id = $1
 	       AND status IN ('ready', 'running')
-	       AND expires_at > now())`
+	       AND expires_at > now()
+	       AND next_run_at <= now())`
 
 // probeExecutionRateGateTotal 统计被**执行面**凭据级速率闸挡下的探针。
 //
