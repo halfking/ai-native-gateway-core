@@ -19,12 +19,15 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +54,25 @@ EXIT_UNKNOWN = 3
 L0_INVENTORY_SCRIPT = RUNNER_DIR / "l0_inventory.py"
 L0_GATE_SCRIPT = RUNNER_DIR / "l0_gate.py"
 GATEWAY_IMAGE = "gw-loadtest-gateway:20261221"
+EXISTING_ADMIN_ENV = Path.home() / ".llm-gateway-211.env"
+EXISTING_REQUIRED_OBJECTS = (
+    "tenants",
+    "organizations",
+    "users",
+    "api_keys",
+    "providers",
+    "provider_models",
+    "tenant_credit_wallets",
+    "org_credit_wallets",
+    "user_credit_wallets",
+    "credit_ledger",
+    "credit_ledger_hot",
+    "billing_retry_queue",
+    "settings_kv",
+    "tenant_settings_kv",
+    "request_logs_with_current_month",
+    "session_turns_with_current_month",
+)
 MOCK_ROLES = lib.MOCK_ROLES
 HEALTHY_PROFILE = {
     "mode": "healthy",
@@ -174,6 +196,120 @@ def resolve_env_file(args: argparse.Namespace) -> Path:
     return Path(raw)
 
 
+def read_existing_admin_password(path: Path | None = None) -> str:
+    """Read DD_ADMIN_PASSWORD from the protected 211 env file without logging it."""
+    path = path or EXISTING_ADMIN_ENV
+    if path.is_symlink():
+        raise lib.CampaignGuardError(f"admin env file must not be a symlink: {path}")
+    if not path.is_file():
+        raise lib.CampaignGuardError(f"admin env file missing: {path}")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise lib.CampaignGuardError(f"admin env file permissions too broad: {oct(mode)} (want 0600)")
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    password = values.get("DD_ADMIN_PASSWORD", "")
+    if not password:
+        raise lib.CampaignGuardError("DD_ADMIN_PASSWORD missing in admin env file")
+    if "<" in password or password.lower() in ("changeme", "replace"):
+        raise lib.CampaignGuardError("DD_ADMIN_PASSWORD placeholder not replaced")
+    return password
+
+
+def login_admin_token(base_url: str, password: str, timeout: int = 15) -> str:
+    """Exchange the admin password for a JWT; never prints or returns it to callers."""
+    url = lib.validate_gateway_url(base_url).rstrip("/") + "/api/auth/token"
+    body = json.dumps({"username": "admin", "password": password}).encode("utf-8")
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            status = resp.status
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"admin login failed status={exc.code}") from exc
+    except OSError as exc:
+        raise RuntimeError(f"admin login request failed: {type(exc).__name__}") from exc
+    if status != 200:
+        raise RuntimeError(f"admin login failed status={status}")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("admin login response invalid JSON") from exc
+    token = ""
+    if isinstance(data, dict):
+        token = str(data.get("access_token") or "")
+        if not token and isinstance(data.get("data"), dict):
+            token = str(data["data"].get("access_token") or "")
+    if not token:
+        raise RuntimeError("admin login response missing access_token")
+    return token
+
+
+def discover_existing_gateway_url(runner: Any = None) -> str:
+    """Detect the active 211 gateway port (8781/8783/8784) without hardcoding it."""
+    runner = runner or ssh_run
+    configured: list[int] = []
+    rc, out, err = runner(
+        lib.HOST_GATEWAY,
+        "grep -n -A6 'upstream ns_llm_gateway_upstream' "
+        "/etc/nginx/conf.d/ns-gateway-211.conf || true",
+    )
+    if rc == 0 and out:
+        for match in re.finditer(r"server\s+(?:127\.0\.0\.1|localhost):(\d+)", out):
+            port = int(match.group(1))
+            if port in lib.EXISTING_211_GATEWAY_PORTS and port not in configured:
+                configured.append(port)
+    candidates = configured + [
+        port for port in (8783, 8781, 8784) if port not in configured
+    ]
+    checked: list[str] = []
+    for port in candidates:
+        url = f"http://{lib.HOST_GATEWAY}:{port}"
+        rc, out, err = runner(
+            lib.HOST_CLIENT,
+            f"curl -fsS --max-time 3 {url}/healthz",
+        )
+        checked.append(f"{port}:{rc}")
+        if rc == 0:
+            return lib.validate_gateway_url(url)
+    raise lib.CampaignGuardError(
+        "no healthy existing 211 gateway port among 8781/8783/8784 "
+        f"(checked={','.join(checked)})"
+    )
+
+
+def existing_schema_check(runner: Any = None) -> tuple[bool, str]:
+    """Read-only check that the live llm_gateway database has all campaign tables/views."""
+    runner = runner or ssh_run
+    names = ",".join(f"'{name}'" for name in EXISTING_REQUIRED_OBJECTS)
+    sql = (
+        "SELECT count(*) FROM information_schema.tables "
+        f"WHERE table_schema = 'public' AND table_name IN ({names})"
+    )
+    command = (
+        f"docker exec {lib.EXISTING_211_PG_CONTAINER} psql -U {lib.EXISTING_211_PG_USER} "
+        f"-d {lib.EXISTING_211_DB_NAME} -Atc \"{sql}\""
+    )
+    rc, out, err = runner(lib.HOST_GATEWAY, command)
+    if rc != 0:
+        return False, (err or out).strip()[:200]
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    try:
+        found = int(lines[-1]) if lines else -1
+    except ValueError:
+        return False, f"unexpected psql output: {out.strip()[:120]}"
+    expected = len(EXISTING_REQUIRED_OBJECTS)
+    if found != expected:
+        return False, f"schema objects {found}/{expected} on {lib.EXISTING_211_DB_NAME}"
+    return True, f"schema objects {found}/{expected} on {lib.EXISTING_211_DB_NAME}"
+
+
 def mock_pool(*args: str) -> dict[str, Any]:
     rc, out, err = run_cmd(
         [sys.executable, "-B", str(RUNNER_DIR / "mock_pool.py"), *args],
@@ -233,9 +369,34 @@ def _reset_mock_profiles() -> None:
     mock_pool("profile", "--role", "all", "--profile-json", profile_json)
 
 
+def _collect_existing_live_checks(runner: Any) -> list[dict[str, Any]]:
+    """Read-only prerequisite checks for the live 211 gateway (no writes)."""
+    checks: list[dict[str, Any]] = []
+
+    def add(check_id: str, ok: bool, detail: str) -> None:
+        checks.append({"id": check_id, "ok": ok, "detail": detail})
+
+    try:
+        url = discover_existing_gateway_url(runner)
+        add("EXISTING-211-GATEWAY", True, f"active gateway {url} healthz=200 via {lib.HOST_CLIENT}")
+    except Exception as exc:
+        add("EXISTING-211-GATEWAY", False, f"{type(exc).__name__}: {str(exc)[:160]}")
+    ok, detail = existing_schema_check(runner)
+    add("EXISTING-211-DB", ok, detail)
+    rc, out, err = runner(lib.HOST_MOCK, "python3 --version")
+    add("LIVE-30-PYTHON", rc == 0 and "Python 3" in out, (out or err).strip()[:120])
+    rc, out, err = runner(lib.HOST_CLIENT, "python3 --version")
+    add("LIVE-32-PYTHON", rc == 0 and "Python 3" in out, (out or err).strip()[:120])
+    rc, out, err = runner(lib.HOST_CLIENT, "curl --version | head -1")
+    add("LIVE-32-CURL", rc == 0 and "curl" in out, (out or err).strip()[:120])
+    return checks
+
+
 def collect_live_checks(runner: Any = None) -> list[dict[str, Any]]:
     """Read-only environment prerequisite checks (no service is started)."""
     runner = runner or ssh_run
+    if lib.is_existing_211():
+        return _collect_existing_live_checks(runner)
     checks: list[dict[str, Any]] = []
 
     def add(check_id: str, ok: bool, detail: str) -> None:
@@ -312,18 +473,27 @@ def preflight(write_evidence: bool, live: bool = False,
     def add(check_id: str, ok: bool, detail: str) -> None:
         checks.append({"id": check_id, "ok": ok, "detail": detail})
 
-    gate: dict[str, Any] = {}
-    if L0_GATE.exists():
+    existing = lib.is_existing_211()
+    if existing:
+        add("TARGET-MODE", True, "target=existing211 (211 existing test gateway; no isolated stack)")
         try:
-            gate = json.loads(L0_GATE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            gate = {}
-    add(
-        "L0-GATE",
-        bool(gate) and gate.get("status") == "PASS" and gate.get("blocker_count") == 0
-        and gate.get("campaign_id") == lib.CAMPAIGN_ID,
-        f"status={gate.get('status')} blockers={gate.get('blocker_count')}",
-    )
+            read_existing_admin_password()
+            add("ADMIN-ENV", True, f"{EXISTING_ADMIN_ENV.name} has DD_ADMIN_PASSWORD (value not displayed)")
+        except Exception as exc:
+            add("ADMIN-ENV", False, str(exc))
+    else:
+        gate: dict[str, Any] = {}
+        if L0_GATE.exists():
+            try:
+                gate = json.loads(L0_GATE.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                gate = {}
+        add(
+            "L0-GATE",
+            bool(gate) and gate.get("status") == "PASS" and gate.get("blocker_count") == 0
+            and gate.get("campaign_id") == lib.CAMPAIGN_ID,
+            f"status={gate.get('status')} blockers={gate.get('blocker_count')}",
+        )
     try:
         lib.load_model_registry(MODEL_REGISTRY)
         add("MODEL-MANIFEST", True, "6 unique campaign models")
@@ -341,39 +511,40 @@ def preflight(write_evidence: bool, live: bool = False,
             f"users={seed_plan['users']} keys={seed_plan['api_keys']}")
     except Exception as exc:
         add("IDENTITY-MATRIX", False, str(exc))
-    compose_text = COMPOSE_FILE.read_text(encoding="utf-8") if COMPOSE_FILE.exists() else ""
-    compose_ok = all(token in compose_text for token in (
-        "gw-loadtest-core-20261221",
-        "gw-loadtest-egress-20261221",
-        "gw-loadtest-pg-20261221",
-        "gw-loadtest-redis-20261221",
-        "gw-loadtest-gateway-20261221",
-        "gw-loadtest-egress-proxy-20261221",
-    ))
-    forbidden_prod = [name for name in ("acc-pg17", "llm-gateway-211-a", "llm-gateway-211-b") if name in compose_text]
-    add("COMPOSE-ISOLATION", compose_ok and not forbidden_prod,
-        f"expected_names={compose_ok} prod_refs={forbidden_prod}")
-    compose_rc, compose_out, compose_err = run_cmd(
-        [
-            "docker",
-            "compose",
-            "--env-file",
-            str(COMPOSE_DIR / "isolated-stack.env.example"),
-            "-f",
-            str(COMPOSE_FILE),
-            "config",
-        ],
-        timeout=60,
-    )
-    add(
-        "COMPOSE-CONFIG",
-        compose_rc == 0,
-        "docker compose config passed" if compose_rc == 0 else (compose_err or compose_out)[-300:],
-    )
-    env_example = (COMPOSE_DIR / "isolated-stack.env.example").read_text(encoding="utf-8")
-    secret_leak = any(marker in env_example for marker in ("sk-", "Bearer "))
-    add("ENV-EXAMPLE", "GENERATE_IN_SECRET_STORE" in env_example and not secret_leak,
-        "placeholders only" if not secret_leak else "secret-like value found")
+    if not existing:
+        compose_text = COMPOSE_FILE.read_text(encoding="utf-8") if COMPOSE_FILE.exists() else ""
+        compose_ok = all(token in compose_text for token in (
+            "gw-loadtest-core-20261221",
+            "gw-loadtest-egress-20261221",
+            "gw-loadtest-pg-20261221",
+            "gw-loadtest-redis-20261221",
+            "gw-loadtest-gateway-20261221",
+            "gw-loadtest-egress-proxy-20261221",
+        ))
+        forbidden_prod = [name for name in ("acc-pg17", "llm-gateway-211-a", "llm-gateway-211-b") if name in compose_text]
+        add("COMPOSE-ISOLATION", compose_ok and not forbidden_prod,
+            f"expected_names={compose_ok} prod_refs={forbidden_prod}")
+        compose_rc, compose_out, compose_err = run_cmd(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                str(COMPOSE_DIR / "isolated-stack.env.example"),
+                "-f",
+                str(COMPOSE_FILE),
+                "config",
+            ],
+            timeout=60,
+        )
+        add(
+            "COMPOSE-CONFIG",
+            compose_rc == 0,
+            "docker compose config passed" if compose_rc == 0 else (compose_err or compose_out)[-300:],
+        )
+        env_example = (COMPOSE_DIR / "isolated-stack.env.example").read_text(encoding="utf-8")
+        secret_leak = any(marker in env_example for marker in ("sk-", "Bearer "))
+        add("ENV-EXAMPLE", "GENERATE_IN_SECRET_STORE" in env_example and not secret_leak,
+            "placeholders only" if not secret_leak else "secret-like value found")
     try:
         mp = mock_pool("plan")
         add("MOCK-POOL-PLAN", len(mp.get("instances", [])) == 12, f"instances={len(mp.get('instances', []))}")
@@ -402,12 +573,16 @@ def preflight(write_evidence: bool, live: bool = False,
 
 def plan_mode(mode: str) -> dict[str, Any]:
     steps = lib.load_phase_plan(mode)
+    existing = lib.is_existing_211()
     return {
         "campaign_id": lib.CAMPAIGN_ID,
         "mode": mode,
+        "target": lib.campaign_target(),
         "description": lib.MODE_PHASES[mode]["description"],
         "approval_env": f"{lib.APPROVAL_ENV}=1",
-        "gateway_url": lib.GATEWAY_URL,
+        "gateway_url": (
+            "auto:http://192.168.31.211:<8781|8783|8784>" if existing else lib.GATEWAY_URL
+        ),
         "mock_ports": lib.MOCK_PORTS,
         "models": list(lib.ALL_MODEL_IDS),
         "endpoints": lib.ENDPOINTS,
@@ -437,8 +612,13 @@ def cleanup_environment(
     remove_source: bool = True,
 ) -> tuple[int, dict[str, Any]]:
     """Stop every campaign component and remove campaign-only secret files."""
-    result: dict[str, Any] = {}
+    result: dict[str, Any] = {"target": lib.campaign_target()}
     cleanup_codes: list[int] = []
+    if lib.is_existing_211():
+        # existing211 mode never owns 211 compose/config/source or the live DB.
+        stop_compose = False
+        remove_config = False
+        remove_source = False
     if stop_compose:
         down_cmd = "down -v" if volumes else "down"
         compose_path = f"{REMOTE_CONFIG_DIR}/03-env-deploy/compose.gateway-isolated.yml"
@@ -497,7 +677,80 @@ def cleanup_environment(
     return cleanup_rc, result
 
 
+def _action_env_up_existing(args: argparse.Namespace) -> int:
+    """Start only the mock pool on 30 for the existing 211 gateway target."""
+    lib.require_env_approval()
+    evidence: dict[str, Any] = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "target": lib.TARGET_EXISTING_211,
+        "started_at_utc": now_utc(),
+    }
+    ownership = {"mock": False, "compose": False, "config": False, "source": False}
+    setattr(args, "_env_up_ownership", ownership)
+    owned_mock = False
+    try:
+        gateway_url = discover_existing_gateway_url()
+        evidence["gateway_url"] = gateway_url
+        admin_password = read_existing_admin_password()
+        login_admin_token(gateway_url, admin_password)
+        evidence["admin_login"] = True
+        schema_ok, schema_detail = existing_schema_check()
+        if not schema_ok:
+            raise lib.CampaignGuardError(f"existing 211 schema prerequisite failed: {schema_detail}")
+        evidence["db"] = {"ok": True, "detail": schema_detail}
+        for host, label in ((lib.HOST_MOCK, "mock host 30"), (lib.HOST_CLIENT, "client host 32")):
+            rc, out, err = ssh_run(host, "python3 --version")
+            if rc != 0 or "Python 3" not in out:
+                raise lib.CampaignGuardError(
+                    f"python3 unavailable on {label}: {(err or out).strip()[:200]}"
+                )
+        rc, out, err = ssh_run(lib.HOST_CLIENT, "curl --version | head -1")
+        if rc != 0 or "curl" not in out:
+            raise lib.CampaignGuardError(
+                f"curl unavailable on client host 32: {(err or out).strip()[:200]}"
+            )
+        existing_mock = mock_pool("status")
+        if int(existing_mock.get("up_count", 0)) > 0:
+            raise lib.CampaignGuardError("campaign mock ports are already in use")
+        owned_mock = True
+        ownership["mock"] = True
+        evidence["mock"] = mock_pool("up")
+        if evidence["mock"].get("status") != "up":
+            raise RuntimeError("mock pool did not reach healthy state")
+        _reset_mock_profiles()
+        evidence.update(
+            {
+                "gateway_health": True,
+                "gateway_health_detail": f"{gateway_url}/healthz ok via {lib.HOST_CLIENT}",
+                "finished_at_utc": now_utc(),
+            }
+        )
+        write_json(REPORTS_DIR / "env-up.json", evidence)
+        print(json.dumps({k: v for k, v in evidence.items() if k != "mock"} | {
+            "mock_status": evidence["mock"].get("status"),
+            "mock_healthy_ports": evidence["mock"].get("healthy_ports"),
+        }, ensure_ascii=False, indent=2))
+        return 0
+    except Exception as exc:
+        cleanup_rc, cleanup = cleanup_environment(
+            args,
+            stop_compose=False,
+            stop_mock=owned_mock,
+            remove_keys=False,
+            remove_config=False,
+            remove_source=False,
+        )
+        evidence["error"] = str(exc)[:600]
+        evidence["cleanup"] = cleanup
+        write_json(REPORTS_DIR / "env-up.json", evidence)
+        if cleanup_rc != 0:
+            raise RuntimeError(f"{exc}; cleanup failed: {json.dumps(cleanup, ensure_ascii=False)[:500]}") from exc
+        raise
+
+
 def action_env_up(args: argparse.Namespace) -> int:
+    if lib.is_existing_211():
+        return _action_env_up_existing(args)
     lib.require_env_approval()
     env_path = resolve_env_file(args)
     values = parse_env_file(env_path)
@@ -675,7 +928,53 @@ def action_env_down(args: argparse.Namespace) -> int:
     return 0 if rc == 0 else 1
 
 
+def _existing_psql(sql: str, timeout: int = 120) -> tuple[int, str, str]:
+    command = (
+        f"docker exec -i {lib.EXISTING_211_PG_CONTAINER} psql -X -q -t -A "
+        f"-v ON_ERROR_STOP=1 -U {lib.EXISTING_211_PG_USER} -d {lib.EXISTING_211_DB_NAME}"
+    )
+    return ssh_run(lib.HOST_GATEWAY, command, input_text=sql, timeout=timeout)
+
+
+def _action_seed_existing(args: argparse.Namespace) -> int:
+    lib.require_env_approval()
+    sql = seed_campaign.identity_sql(seed_campaign.load_identity_matrix(IDENTITY_MATRIX))
+    rc, out, err = _existing_psql(sql)
+    if rc != 0:
+        raise RuntimeError(f"identity SQL apply failed rc={rc}: {(err or out)[:400]}")
+    copy_runner_to_client()
+    gateway_url = discover_existing_gateway_url()
+    token = login_admin_token(gateway_url, read_existing_admin_password())
+    payload = json.dumps({"admin_token": token})
+    rc, out, err = ssh_run(
+        lib.HOST_CLIENT,
+        f"cd {REMOTE_RUNNER_DIR} && GWLOAD_ENV_APPROVED=1 GWLOAD_TARGET=existing211 "
+        f"python3 seed_campaign.py admin-seed --gateway-url {gateway_url} "
+        f"--identity-matrix {REMOTE_RUNNER_DIR}/identity-matrix.json "
+        f"--keys-out {REMOTE_RUNNER_DIR}/api_keys.json --reuse-existing-keys",
+        input_text=payload,
+        timeout=600,
+    )
+    if rc != 0:
+        raise RuntimeError(f"admin seed failed rc={rc}: {(err or out)[-400:]}")
+    lines = [line for line in out.strip().splitlines() if line.strip()]
+    result = json.loads(lines[-1]) if lines else {}
+    evidence = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "target": lib.TARGET_EXISTING_211,
+        "gateway_url": gateway_url,
+        "finished_at_utc": now_utc(),
+        "identity_sql_sha256": hashlib.sha256(sql.encode("utf-8")).hexdigest()[:16],
+        "admin_seed": result,
+    }
+    write_json(REPORTS_DIR / "seed.json", evidence)
+    print(json.dumps(evidence, ensure_ascii=False, indent=2))
+    return 0
+
+
 def action_seed(args: argparse.Namespace) -> int:
+    if lib.is_existing_211():
+        return _action_seed_existing(args)
     lib.require_env_approval()
     env_path = resolve_env_file(args)
     values = parse_env_file(env_path)
@@ -813,19 +1112,22 @@ def wait_reconcile_window(duration_seconds: int) -> None:
 
 
 def psql_json(sql: str, timeout: int = 120) -> Any:
-    """Run a read-only SQL query inside the isolated PG container on 211."""
-    compose_ctl = (
-        f"cd {REMOTE_CONFIG_DIR}/03-env-deploy && "
-        "docker compose --env-file ../isolated-stack.env "
-        "-f compose.gateway-isolated.yml"
-    )
-    rc, out, err = ssh_run(
-        lib.HOST_GATEWAY,
-        f"{compose_ctl} exec -T gw-loadtest-pg sh -c "
-        "'psql -X -q -t -A -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"'",
-        input_text=sql,
-        timeout=timeout,
-    )
+    """Run a read-only SQL query against the target gateway database on 211."""
+    if lib.is_existing_211():
+        rc, out, err = _existing_psql(sql, timeout=timeout)
+    else:
+        compose_ctl = (
+            f"cd {REMOTE_CONFIG_DIR}/03-env-deploy && "
+            "docker compose --env-file ../isolated-stack.env "
+            "-f compose.gateway-isolated.yml"
+        )
+        rc, out, err = ssh_run(
+            lib.HOST_GATEWAY,
+            f"{compose_ctl} exec -T gw-loadtest-pg sh -c "
+            "'psql -X -q -t -A -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"'",
+            input_text=sql,
+            timeout=timeout,
+        )
     if rc != 0:
         raise RuntimeError(f"psql query failed rc={rc}: {(err or out).strip()[:400]}")
     lines = [line for line in out.splitlines() if line.strip()]
@@ -885,6 +1187,7 @@ def run_reconciliation(context: dict[str, Any], write: bool = True) -> dict[str,
         context.get("runner_totals"),
     )
     result["campaign_id"] = lib.CAMPAIGN_ID
+    result["target"] = lib.campaign_target()
     result["generated_at_utc"] = now_utc()
     result["run"] = {key: context.get(key) for key in ("run_id", "mode", "started_at_utc", "until_utc")}
     result["inputs"] = {
@@ -1002,10 +1305,29 @@ def action_run(args: argparse.Namespace) -> int:
         allow_args: list[str] = []
         for cls in step.get("allow_error_classes", []):
             allow_args += ["--allow-error-class", cls]
+        gateway_url = lib.GATEWAY_URL
+        if lib.is_existing_211():
+            try:
+                gateway_url = discover_existing_gateway_url()
+            except Exception as exc:
+                if rotation_runner is not None:
+                    rotation_runner.stop()
+                entry["status"] = "FAIL"
+                entry["infra_error"] = (
+                    f"gateway discovery failed: {type(exc).__name__}: {str(exc)[:300]}"
+                )
+                entry["finished_at_utc"] = now_utc()
+                results.append(entry)
+                failed = True
+                break
+        entry["gateway_url"] = gateway_url
+        remote_env = f"PYTHONDONTWRITEBYTECODE=1 GWLOAD_GATEWAY_URL={gateway_url}"
+        if lib.is_existing_211():
+            remote_env = f"GWLOAD_TARGET=existing211 {remote_env}"
         remote_out = f"{REMOTE_RUNNER_DIR}/results/{run_id}/{step_id}"
         command = (
             f"mkdir -p {remote_out} && cd {REMOTE_RUNNER_DIR} && "
-            f"GWLOAD_GATEWAY_URL={lib.GATEWAY_URL} python3 load_runner.py "
+            f"{remote_env} python3 load_runner.py "
             f"--model-manifest {REMOTE_RUNNER_DIR}/model-registry.json "
             f"--clients {clients} --duration-seconds {duration} "
             f"--tiers {','.join(step.get('tiers', ['short', 'medium', 'long']))} "
@@ -1106,6 +1428,7 @@ def action_run(args: argparse.Namespace) -> int:
         overall = "PASS"
     run_summary = {
         "campaign_id": lib.CAMPAIGN_ID,
+        "target": lib.campaign_target(),
         "mode": mode,
         "run_id": run_id,
         "status": overall,
@@ -1182,6 +1505,7 @@ def action_report(_args: argparse.Namespace) -> int:
         "# 网关并行高压 campaign 摘要（自动生成）",
         "",
         f"- 生成时间：{now_utc()}",
+        f"- 目标环境：`{run_summary.get('target', lib.campaign_target())}`",
         f"- mode：`{run_summary.get('mode')}`",
         f"- run_id：`{run_summary.get('run_id')}`",
         f"- 总体：**{overall}**",
@@ -1238,9 +1562,15 @@ def action_report(_args: argparse.Namespace) -> int:
         "",
         "## 结论边界",
         "",
-        "- 流量结论来自 runner 侧汇总；账务/会话结论来自隔离库只读对账（PASS/FAIL/UNKNOWN 分开签署）。",
+        "- 流量结论来自 runner 侧汇总；账务/会话结论来自目标网关库只读对账（PASS/FAIL/UNKNOWN 分开签署）。",
         "- mock-v3 只提供聚合计数器，不能逐 request ID 对账；J4 容量/资源曲线不在本 runner 采集范围。",
     ]
+    if str(run_summary.get("target", lib.campaign_target())) == lib.TARGET_EXISTING_211:
+        lines += [
+            "- 测试数据保留：现有 211 网关库中保留 campaign 前缀数据"
+            "（`gwload-*` 租户/组织/用户/钱包、`gwload-mock-*` provider/credential/model offer、"
+            "60 把 campaign API key）；本轮未删除。",
+        ]
     report_path = REPORTS_DIR / "campaign-summary.md"
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(json.dumps({

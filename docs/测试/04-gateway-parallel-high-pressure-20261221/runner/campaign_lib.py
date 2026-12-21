@@ -27,6 +27,13 @@ FORBIDDEN_GATEWAY_PORTS = (443, 8781, 8783, 8784)
 LEGACY_MOCK_PORTS = (8086, 8090, 8899)
 TEST_DB_NAME = "llm_gateway_loadtest_20261221_test"
 APPROVAL_ENV = "GWLOAD_ENV_APPROVED"
+TARGET_ENV = "GWLOAD_TARGET"
+TARGET_ISOLATED = "isolated"
+TARGET_EXISTING_211 = "existing211"
+EXISTING_211_GATEWAY_PORTS = (8781, 8783, 8784)
+EXISTING_211_DB_NAME = "llm_gateway"
+EXISTING_211_PG_CONTAINER = "acc-pg17"
+EXISTING_211_PG_USER = "postgres"
 
 MODEL_ALIASES = {
     "mini": f"{MODEL_PREFIX}mini-alpha",
@@ -325,16 +332,42 @@ def guard_model(model: str, allowed: Iterable[str]) -> None:
         raise CampaignGuardError(f"model outside campaign namespace: {model!r}")
 
 
+def campaign_target() -> str:
+    """Return the campaign target mode: isolated (default) or existing211."""
+    raw = os.environ.get(TARGET_ENV, "").strip()
+    if not raw:
+        return TARGET_ISOLATED
+    if raw not in (TARGET_ISOLATED, TARGET_EXISTING_211):
+        raise CampaignGuardError(f"unknown {TARGET_ENV}: {raw!r}")
+    return raw
+
+
+def is_existing_211() -> bool:
+    return campaign_target() == TARGET_EXISTING_211
+
+
 def validate_gateway_url(url: str) -> str:
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "http" or parsed.username or parsed.password:
         raise CampaignGuardError("gateway URL must be plain http without credentials")
-    if parsed.hostname != HOST_GATEWAY or parsed.port != GATEWAY_PORT:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise CampaignGuardError("gateway URL has invalid port") from exc
+    if parsed.hostname != HOST_GATEWAY:
+        raise CampaignGuardError(f"gateway URL must target {HOST_GATEWAY}")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise CampaignGuardError("gateway URL must not carry path, query or fragment")
+    if is_existing_211():
+        if port not in EXISTING_211_GATEWAY_PORTS:
+            raise CampaignGuardError(
+                f"existing211 gateway URL must target {HOST_GATEWAY}:8781|8783|8784"
+            )
+        return f"http://{HOST_GATEWAY}:{port}"
+    if port != GATEWAY_PORT:
         raise CampaignGuardError(
             f"gateway URL must target {HOST_GATEWAY}:{GATEWAY_PORT}"
         )
-    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
-        raise CampaignGuardError("gateway URL must not carry path, query or fragment")
     return f"http://{HOST_GATEWAY}:{GATEWAY_PORT}"
 
 
@@ -359,6 +392,14 @@ def validate_mock_port(port: int) -> int:
     if port in LEGACY_MOCK_PORTS:
         raise CampaignGuardError(f"mock port {port} is a legacy service port")
     return port
+
+
+def mock_base_url(port: int) -> str:
+    """Base URL the gateway uses to reach a campaign mock upstream."""
+    validate_mock_port(port)
+    if is_existing_211():
+        return f"http://{HOST_MOCK}:{port}"
+    return f"http://gw-loadtest-egress-proxy:{port}"
 
 
 def validate_identities(identities: list[dict[str, Any]]) -> None:

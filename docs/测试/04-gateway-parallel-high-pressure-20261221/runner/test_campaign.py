@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -652,6 +653,326 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(wallet_fail["status"], "FAIL")
         by_id = {a["id"]: a for a in wallet_fail["assertions"]}
         self.assertEqual(by_id["wallet_delta_reconciles"]["status"], "FAIL")
+
+
+class Existing211Tests(unittest.TestCase):
+    def test_target_guards_and_mock_base(self) -> None:
+        self.assertEqual(lib.mock_base_url(19080), "http://gw-loadtest-egress-proxy:19080")
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}):
+            self.assertTrue(lib.is_existing_211())
+            for port in (8781, 8783, 8784):
+                url = f"http://{lib.HOST_GATEWAY}:{port}"
+                self.assertEqual(lib.validate_gateway_url(url), url)
+            for bad in (
+                "http://192.168.31.211:18881",
+                "http://192.168.31.211:443",
+                "https://192.168.31.211:8783",
+                "http://192.168.31.211:8783/v1",
+                "http://example.com:8783",
+            ):
+                with self.assertRaises(lib.CampaignGuardError, msg=bad):
+                    lib.validate_gateway_url(bad)
+            self.assertEqual(lib.mock_base_url(19080), "http://192.168.31.30:19080")
+            self.assertEqual(
+                seed_campaign.expected_provider(19091)["base_url"],
+                "http://192.168.31.30:19091",
+            )
+            expected = {
+                "id": 1,
+                "code": "gwload-mock-00",
+                "base_url": "http://192.168.31.30:19080",
+                "protocol": "openai-completions",
+            }
+            seed_campaign.validate_existing_provider(expected, 19080)
+            with self.assertRaises(lib.CampaignGuardError):
+                seed_campaign.validate_existing_provider(
+                    {**expected, "base_url": "http://gw-loadtest-egress-proxy:19080"},
+                    19080,
+                )
+        self.assertFalse(lib.is_existing_211())
+
+    def test_existing_admin_env_reader(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-admin-env-") as tmp:
+            path = Path(tmp) / ".llm-gateway-211.env"
+            path.write_text("DD_ADMIN_PASSWORD=test-secret-value\n", encoding="utf-8")
+            os.chmod(path, 0o600)
+            self.assertEqual(campaign_ctl.read_existing_admin_password(path), "test-secret-value")
+            os.chmod(path, 0o644)
+            with self.assertRaises(lib.CampaignGuardError) as broad:
+                campaign_ctl.read_existing_admin_password(path)
+            self.assertNotIn("test-secret-value", str(broad.exception))
+            os.chmod(path, 0o600)
+            path.write_text("OTHER=1\n", encoding="utf-8")
+            with self.assertRaises(lib.CampaignGuardError):
+                campaign_ctl.read_existing_admin_password(path)
+            link = Path(tmp) / "link.env"
+            link.symlink_to(path)
+            with self.assertRaises(lib.CampaignGuardError):
+                campaign_ctl.read_existing_admin_password(link)
+
+    def test_existing_discover_gateway_url_uses_nginx_upstream(self) -> None:
+        def runner(host: str, command: str):
+            if host == lib.HOST_GATEWAY and "upstream" in command:
+                return 0, (
+                    "upstream ns_llm_gateway_upstream {\n"
+                    "    server 127.0.0.1:8784;\n"
+                    "}\n"
+                ), ""
+            if host == lib.HOST_CLIENT and "8784/healthz" in command:
+                return 0, "ok", ""
+            return 1, "", "unexpected"
+
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}):
+            url = campaign_ctl.discover_existing_gateway_url(runner)
+        self.assertEqual(url, "http://192.168.31.211:8784")
+
+    def test_existing_discover_gateway_url_fallback_and_failure(self) -> None:
+        seen: list[str] = []
+
+        def runner(host: str, command: str):
+            if host == lib.HOST_GATEWAY and "upstream" in command:
+                return 1, "", "missing"
+            if host == lib.HOST_CLIENT and "healthz" in command:
+                seen.append(command)
+                if "8781/healthz" in command:
+                    return 0, "ok", ""
+                return 7, "", "refused"
+            return 1, "", "unexpected"
+
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}):
+            self.assertEqual(
+                campaign_ctl.discover_existing_gateway_url(runner),
+                "http://192.168.31.211:8781",
+            )
+            self.assertEqual(len(seen), 2)
+            with self.assertRaises(lib.CampaignGuardError):
+                campaign_ctl.discover_existing_gateway_url(lambda *_: (7, "", "down"))
+
+    def test_existing_schema_check(self) -> None:
+        expected = len(campaign_ctl.EXISTING_REQUIRED_OBJECTS)
+        ok, detail = campaign_ctl.existing_schema_check(
+            lambda *_: (0, f"{expected}\n", "")
+        )
+        self.assertTrue(ok, detail)
+        self.assertIn(f"{expected}/{expected}", detail)
+        bad, bad_detail = campaign_ctl.existing_schema_check(lambda *_: (0, "3\n", ""))
+        self.assertFalse(bad)
+        self.assertIn(f"3/{expected}", bad_detail)
+
+    def test_existing_collect_live_checks(self) -> None:
+        def runner(host: str, command: str):
+            if host == lib.HOST_GATEWAY and "upstream" in command:
+                return 0, "server 127.0.0.1:8783;", ""
+            if host == lib.HOST_GATEWAY and "information_schema" in command:
+                return 0, f"{len(campaign_ctl.EXISTING_REQUIRED_OBJECTS)}\n", ""
+            if host == lib.HOST_CLIENT and "8783/healthz" in command:
+                return 0, "ok", ""
+            if host in (lib.HOST_MOCK, lib.HOST_CLIENT) and "python3" in command:
+                return 0, "Python 3.12.0", ""
+            if host == lib.HOST_CLIENT and "curl" in command:
+                return 0, "curl 8.7.1", ""
+            return 1, "", f"unexpected: {host} {command}"
+
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}):
+            checks = campaign_ctl.collect_live_checks(runner)
+        self.assertEqual(
+            [c["id"] for c in checks],
+            [
+                "EXISTING-211-GATEWAY",
+                "EXISTING-211-DB",
+                "LIVE-30-PYTHON",
+                "LIVE-32-PYTHON",
+                "LIVE-32-CURL",
+            ],
+        )
+        self.assertTrue(all(c["ok"] for c in checks), checks)
+
+    def test_existing_preflight_offline(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-admin-env-") as tmp:
+            path = Path(tmp) / ".llm-gateway-211.env"
+            path.write_text("DD_ADMIN_PASSWORD=fake-password\n", encoding="utf-8")
+            os.chmod(path, 0o600)
+            with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                    mock.patch.object(campaign_ctl, "EXISTING_ADMIN_ENV", path):
+                rc, result = campaign_ctl.preflight(write_evidence=False)
+        self.assertEqual(rc, 0, result)
+        ids = {c["id"] for c in result["checks"]}
+        self.assertIn("TARGET-MODE", ids)
+        self.assertIn("ADMIN-ENV", ids)
+        self.assertNotIn("L0-GATE", ids)
+        self.assertNotIn("COMPOSE-ISOLATION", ids)
+        self.assertTrue(all(c["ok"] for c in result["checks"]), result["checks"])
+
+    def test_existing_cleanup_skips_compose_and_keeps_data(self) -> None:
+        ssh_calls: list[tuple[str, str]] = []
+
+        def fake_ssh(host: str, command: str, input_text: str | None = None,
+                     timeout: int = 60):
+            ssh_calls.append((host, command))
+            return 0, "", ""
+
+        def fake_mock(*args: str):
+            return {"status": "down", "stopped_ports": []}
+
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock):
+            rc, result = campaign_ctl.cleanup_environment(argparse.Namespace(volumes=False))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["target"], lib.TARGET_EXISTING_211)
+        self.assertEqual(result["compose_down"], {"skipped": True})
+        self.assertEqual(result["remote_config_skipped"], True)
+        self.assertEqual(result["remote_source_skipped"], True)
+        self.assertTrue(all(host == lib.HOST_CLIENT for host, _ in ssh_calls), ssh_calls)
+        self.assertTrue(any("api_keys.json" in cmd for _, cmd in ssh_calls))
+
+    def test_existing_action_env_up_starts_only_mock(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-envup-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            mock_calls: list[tuple[str, ...]] = []
+
+            def fake_mock(*args: str):
+                mock_calls.append(args)
+                if args and args[0] == "status":
+                    return {"up_count": 0}
+                if args and args[0] == "up":
+                    return {"status": "up", "healthy_ports": 12}
+                return {"status": "reset"}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                if "python3" in command:
+                    return 0, "Python 3.12.0", ""
+                if "curl" in command:
+                    return 0, "curl 8.7.1", ""
+                return 1, "", f"unexpected: {host} {command}"
+
+            args = argparse.Namespace(env_file="")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8783"), \
+                    mock.patch.object(campaign_ctl, "read_existing_admin_password",
+                                      return_value="fake-password"), \
+                    mock.patch.object(campaign_ctl, "login_admin_token",
+                                      return_value="fake-token"), \
+                    mock.patch.object(campaign_ctl, "existing_schema_check",
+                                      return_value=(True, "schema objects 16/16")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_env_up(args)
+            self.assertEqual(rc, 0)
+            self.assertIn(("up",), mock_calls)
+            self.assertEqual(args._env_up_ownership,
+                             {"mock": True, "compose": False, "config": False, "source": False})
+            evidence_text = (reports / "env-up.json").read_text(encoding="utf-8")
+            evidence = json.loads(evidence_text)
+            self.assertEqual(evidence["target"], lib.TARGET_EXISTING_211)
+            self.assertEqual(evidence["gateway_url"], "http://192.168.31.211:8783")
+            self.assertTrue(evidence["admin_login"])
+            self.assertNotIn("fake-password", evidence_text)
+            self.assertNotIn("fake-token", evidence_text)
+
+    def test_existing_action_seed_uses_live_psql_and_32_admin_seed(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-seed-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            ssh_calls: list[tuple[str, str, str | None]] = []
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                ssh_calls.append((host, command, input_text))
+                if host == lib.HOST_GATEWAY and "acc-pg17" in command:
+                    return 0, "", ""
+                if host == lib.HOST_CLIENT and "seed_campaign.py admin-seed" in command:
+                    return 0, json.dumps({
+                        "status": "seeded", "providers": 12, "credentials": 12,
+                        "model_offers": 72, "api_keys": 60,
+                    }) + "\n", ""
+                return 1, "", f"unexpected: {host} {command}"
+
+            args = argparse.Namespace(env_file="")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8783"), \
+                    mock.patch.object(campaign_ctl, "read_existing_admin_password",
+                                      return_value="fake-password"), \
+                    mock.patch.object(campaign_ctl, "login_admin_token",
+                                      return_value="fake-token"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_seed(args)
+            self.assertEqual(rc, 0)
+            psql_call = [c for c in ssh_calls if c[0] == lib.HOST_GATEWAY][0]
+            self.assertIn("docker exec -i acc-pg17 psql", psql_call[1])
+            self.assertIn("-d llm_gateway", psql_call[1])
+            self.assertIn("INSERT INTO tenants", psql_call[2] or "")
+            seed_call = [c for c in ssh_calls if "seed_campaign.py admin-seed" in c[1]][0]
+            self.assertEqual(seed_call[0], lib.HOST_CLIENT)
+            self.assertIn("GWLOAD_TARGET=existing211", seed_call[1])
+            self.assertIn("--gateway-url http://192.168.31.211:8783", seed_call[1])
+            self.assertIn("fake-token", seed_call[2] or "")
+            evidence_text = (reports / "seed.json").read_text(encoding="utf-8")
+            evidence = json.loads(evidence_text)
+            self.assertEqual(evidence["identity_sql_sha256"],
+                             hashlib.sha256(
+                                 seed_campaign.identity_sql(
+                                     seed_campaign.load_identity_matrix(IDENTITY_MATRIX)
+                                 ).encode("utf-8")
+                             ).hexdigest()[:16])
+            self.assertNotIn("fake-token", evidence_text)
+            self.assertNotIn("fake-password", evidence_text)
+
+    def test_existing_action_run_remote_command_targets_active_port(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-run-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            rounds = reports / "rounds"
+            ssh_commands: list[str] = []
+
+            def fake_mock(*args: str):
+                if args and args[0] == "snapshot":
+                    return {"ports": {"19080": {"metrics": {"counters": {
+                        "requests_total": 1, "requests_success": 1, "requests_error": 0,
+                    }}}}}
+                return {}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                ssh_commands.append(command)
+                scenario = command.split("--scenario ")[1].split()[0]
+                return 0, json.dumps({
+                    "total": 5, "ok": 5, "fail": 0, "exit_code": 0, "scenario": scenario,
+                }), ""
+
+            args = argparse.Namespace(mode="smoke")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
+                    mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
+                    mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8783"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_run(args)
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(ssh_commands), 3)
+            for command in ssh_commands:
+                self.assertIn("GWLOAD_TARGET=existing211", command)
+                self.assertIn("GWLOAD_GATEWAY_URL=http://192.168.31.211:8783", command)
+            summary = json.loads((reports / "run-summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["target"], lib.TARGET_EXISTING_211)
+            for step in summary["steps"]:
+                self.assertEqual(step["gateway_url"], "http://192.168.31.211:8783")
 
 
 class CliOfflineTests(unittest.TestCase):

@@ -1,18 +1,25 @@
 # L1–L7 可重复执行 campaign 与 CI 模式
 
 本文件描述已落地的可重复 runner（`runner/campaign.sh`）如何承载方案 F/I/J 阶段的 L1–L7，
-以及如何作为「大版本更新后的交付最终验证」在 CI 式流程中调用。当前仓库内只完成了离线校验，
-**尚未启动任何服务或发送模型请求**；真正执行需要独立环境层审批。
+以及如何作为「大版本更新后的交付最终验证」在 CI 式流程中调用。
+
+> **2026-12-22 06:00 起执行口径（覆盖旧隔离口径）**：用户明确不要 gwload 环境隔离，直接使用 211
+> 现有测试网关与现有 `llm_gateway` 库；隔离模式（18881、独立 PG/Redis）保留为默认代码兼容路径，
+> 但不用于 06:00 定时任务。
 
 ## 固定口径
 
 - campaign：`gateway-parallel-high-pressure-20261221`
 - 模型前缀：`__gwload_20261221__`（仅 6 个，见 `02-test-data/seeds/model-registry.json`）
 - 拓扑：`192.168.31.32` 客户端、`192.168.31.30` mock 池（19080–19091）、
-  `192.168.31.211:18881` 独立 gateway（独立 PG/Redis）
-- 数据库：`llm_gateway_loadtest_20261221_test`（必须以 `_test` 结尾）
-- 禁止目标：211 的 443/8781/8783/8784、30 的 8086/8090/8899、任何真实域名或真实 provider
-- 凭据：只从受保护的 env 文件/标准输入进入进程，不进入 argv、日志、JSONL 或报告
+  `192.168.31.211:<活跃端口>` 现有 gateway（`GWLOAD_TARGET=existing211`；端口自动探测 8781/8783/8784）
+- 数据库：existing211 使用 211 容器 `acc-pg17` 的 `llm_gateway` 库（所有对账 SQL 按 `gwload-tenant-` 过滤）；
+  隔离模式仍用 `llm_gateway_loadtest_20261221_test`（`_test` 后缀）
+- 测试数据前缀：`gwload-*` 租户/组织/用户/钱包、`gwload-mock-*` provider/credential/model offer、
+  60 把 campaign API key；测试结束后保留在库中并在报告列出
+- 禁止目标：30 的 8086/8090/8899、任何真实域名或真实 provider；existing211 只允许测试 mock 流量
+- 凭据：只从受保护 env 文件（`~/.llm-gateway-211.env` 的 `DD_ADMIN_PASSWORD`，0600）与标准输入
+  进入进程，不进入 argv、日志、JSONL 或报告；管理面 JWT 不打印、不落盘
 
 ## 阶段矩阵
 
@@ -51,8 +58,8 @@
 
 ### L7 只读对账
 
-- full 模式在 L7 等待 60s 后自动执行只读对账（`reconcile.py` + `campaign_ctl.py` 的隔离 compose
-  `psql` 路径）；也可单独运行 `campaign_ctl.py reconcile`。
+- full 模式在 L7 等待 60s 后自动执行只读对账（`reconcile.py` + `campaign_ctl.py`；existing211 走
+  `acc-pg17` 的 `llm_gateway`，隔离模式走 compose `gw-loadtest-pg`）；也可单独运行 `campaign_ctl.py reconcile`。
 - 11 条断言：`request_log_presence`、`request_log_key_coverage`、
   `request_log_runner_accounting`、`session_turn_complete`、`idempotency_no_duplicate_consume`、
   `tenant_ledger_matches_credits`、`three_tier_ledger_consistency`、`no_ghost_bills`、
@@ -99,10 +106,17 @@ bash scripts/gateway-parallel-verify.sh preflight --write-evidence
 bash scripts/gateway-parallel-verify.sh plan --mode smoke
 python3 -m unittest docs/测试/04-gateway-parallel-high-pressure-20261221/runner/test_campaign.py
 
-# 环境层（需 owner 明确批准后，按受保护 env 文件执行）
-export GWLOAD_ENV_APPROVED=1
-export GWLOAD_ENV_FILE=/path/to/isolated-stack.env   # chmod 0600，不含占位符
-python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
+# 环境层：existing211（2026-12-22 06:00 起使用的路径；每条命令内联变量）
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode smoke
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode full
+
+# 隔离模式（默认路径，保持兼容；需 GWLOAD_ENV_FILE 指向 0600 受保护 env 文件）
+GWLOAD_ENV_APPROVED=1 GWLOAD_ENV_FILE=/path/to/isolated-stack.env \
+  python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
 bash scripts/gateway-parallel-verify.sh env-up
 bash scripts/gateway-parallel-verify.sh seed
 bash scripts/gateway-parallel-verify.sh run --mode full
@@ -128,9 +142,11 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 ## 当前未验证（诚实边界）
 
-- 本文件的脚本已完成离线单测（38 条）与 `py_compile`，但 **env-up / seed / run / reconcile
-  尚未对真实 211/30/32 执行**（用户本轮明确选择「先补齐可重复测试脚本」，不启动服务）。
-- `seed` 对当前 schema 的字段假设（`users.username` 唯一、三类钱包列名、admin API 契约）
-  在首次真实执行时仍需按 211 实际库校验。
-- L7 对账 SQL 已按仓库源码契约构造并通过纯函数单测，但真实隔离库视图/表列仍待首次执行校验；
+- 本文件的脚本已完成离线单测（49 条）、`py_compile`、existing211 离线/实时只读 `preflight`，以及
+  只读的 211 活跃端口/库 schema/管理员登录/30/32 工具链实跑校验；但 **existing211 下的 env-up（启动 mock）/
+  seed 写入 / smoke / full 压测尚未在 06:00 定时任务前执行**。
+- 隔离模式下的 env-up / seed / run / reconcile 仍未对真实 211/30/32 执行。
+- `seed` 对 211 现有库的字段假设（`users.username` 唯一、三类钱包列名、admin API 契约）已用只读
+  查询核对约束与 9 条对账 SQL，但真实写入仍需首次执行验证。
+- L7 对账 SQL 已按现有库 schema 只读试跑通过，但真实跑量后的断言结果待 06:00 执行；
   J4 容量签署仍不在本 runner 采集范围（保持 `UNKNOWN`）。

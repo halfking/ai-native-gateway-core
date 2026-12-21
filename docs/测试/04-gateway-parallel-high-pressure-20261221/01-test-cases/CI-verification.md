@@ -3,32 +3,42 @@
 目标：每次大版本更新后，用同一套命令完成「预检 → 环境层（需审批）→ 校准/压测 → 对账 → 报告」，
 把结果作为交付的最终验证证据。当前 L0 已 PASS；任何环境层动作仍需要 owner 审批。
 
+> **2026-12-22 06:00 起执行口径**：设置 `GWLOAD_TARGET=existing211` 直接使用 211 现有测试网关与
+> 现有 `llm_gateway` 库（不搭建隔离 compose 栈、不需要 `GWLOAD_ENV_FILE`；管理员口令取自
+> `~/.llm-gateway-211.env`，mock provider 直连 `http://192.168.31.30:<port>`）。
+> 未设置 `GWLOAD_TARGET` 时保持原隔离模式行为，本文件旧隔离描述仅作历史保留。
+
 ## 模式
 
 | 模式 | 命令 | 是否触达远端 | 用途 |
 |---|---|---|---|
-| preflight | `bash scripts/gateway-parallel-verify.sh preflight --write-evidence` | 否 | 校验 L0 gate、模型/身份/隔离 compose 及 Compose 语法、无占位符；8 项本地检查；产出 `05-reports/preflight.json` |
-| preflight --live | `... campaign_ctl.py preflight --live [--write-evidence]` | 只读 SSH | 在本地 8 项之外检查 211 镜像/Compose、30 python3、32 python3/curl；不启动任何服务、不写库 |
-| plan | `bash scripts/gateway-parallel-verify.sh plan --mode smoke` | 否 | 输出阶段计划 JSON（含 `inject`/`allow_error_classes`/`rotation`/`reconcile`，不执行） |
-| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 38 条离线单测（含 1 条「未审批 ci 不写文件」、1 条钱包 delta 键名对拍） |
+| preflight | `bash scripts/gateway-parallel-verify.sh preflight --write-evidence` | 否 | 隔离模式校验 L0 gate、模型/身份/隔离 compose 及 Compose 语法、无占位符（8 项）；`GWLOAD_TARGET=existing211` 校验目标模式、管理员 env 文件、模型/身份/mock 计划（6 项）；产出 `05-reports/preflight.json` |
+| preflight --live | `... campaign_ctl.py preflight --live [--write-evidence]` | 只读 SSH | 隔离模式检查 211 镜像/Compose、30 python3、32 python3/curl；existing211 检查 211 活跃端口 `/healthz`、`acc-pg17/llm_gateway` 16 个 schema 对象、30/32 python3、32 curl；不启动任何服务、不写库 |
+| plan | `bash scripts/gateway-parallel-verify.sh plan --mode smoke` | 否 | 输出阶段计划 JSON（含 `target`、`gateway_url`、`inject`/`allow_error_classes`/`rotation`/`reconcile`，不执行） |
+| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 49 条离线单测（含 1 条「未审批 ci 不写文件」、1 条钱包 delta 键名对拍、11 条 existing211 分支） |
 | smoke / verify | `bash scripts/gateway-parallel-verify.sh verify` | 需审批 | `preflight` + 120s 压缩校准（healthy → 500 故障 → 恢复）→ `report` |
 | full | `... campaign_ctl.py run --mode full`（前置 env-up/seed） | 需审批 | 方案 L1–L7：L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言） |
-| reconcile | `... campaign_ctl.py reconcile`（前置 run 或 `--input/--since/--until`） | 需审批 | 只读查询隔离 PG（211 compose 容器内 `psql`），产出/刷新 `05-reports/reconciliation.json`；退出码 0/1/3 |
+| reconcile | `... campaign_ctl.py reconcile`（前置 run 或 `--input/--since/--until`） | 需审批 | 只读查询目标网关库（隔离模式走 compose `gw-loadtest-pg`；existing211 走 `acc-pg17` 的 `llm_gateway`，SQL 均按 `gwload-tenant-` 过滤），产出/刷新 `05-reports/reconciliation.json`；退出码 0/1/3 |
 | report | `bash scripts/gateway-parallel-verify.sh report` | 否 | 汇总 `run-summary.json` 与 `reconciliation.json`（若有）生成 `05-reports/campaign-summary.md` |
 
 ## 审批闸门
 
-- 环境层统一要求 `GWLOAD_ENV_APPROVED=1` 与 `GWLOAD_ENV_FILE`（受保护文件，权限 0600）。
+- 环境层统一要求 `GWLOAD_ENV_APPROVED=1`；隔离模式另需 `GWLOAD_ENV_FILE`（受保护文件，权限 0600），
+  `GWLOAD_TARGET=existing211` 不需要 env 文件（管理员口令从 `~/.llm-gateway-211.env` 读取，0600、非 symlink）。
+  所有环境变量必须在每条命令内联携带（不能依赖跨 shell 的 `export`）。
 - 未设置审批时：
   - `campaign.sh verify` 在内存中执行 preflight 与 plan（**不写任何文件**，包括
     `preflight.json` / `plan-*.json` / `run-summary.json`），输出 `PENDING_ENV_APPROVAL`
     （含 `evidence_written: false`）并以退出码 **10** 结束。
   - `env-up / seed / run / env-down / reconcile` 直接以 10 退出。
   - `mock_pool.py up|profile|reset` 以 3 退出。
-- 审批通过后 `ci` 流程在 `finally` 中执行 `env-down`（停容器、停 mock、删除 `.32` 上的 key 文件），
+- 审批通过后 `ci` 流程在 `finally` 中执行 `env-down`：隔离模式停容器/停 mock/删除 `.32` key 文件；
+  existing211 模式**只**停 mock 并删除 `.32` key 文件（不执行 compose down、不触碰 211 配置/源码/库数据），
   并传播 `run`/`report` 的退出码（含 `3 = UNKNOWN`，不折叠成 1）。
-- `env-up` 在启动 mock 前先刷新只读 L0 inventory/gate，再做环境前置检查
-  （211 compose、镜像或 `GWLOAD_SYNC_SOURCE=1`、30/32 python3、32 curl）；任一失败即拒绝启动并清理。
+- 隔离模式 `env-up` 在启动 mock 前先刷新只读 L0 inventory/gate，再做环境前置检查
+  （211 compose、镜像或 `GWLOAD_SYNC_SOURCE=1`、30/32 python3、32 curl）；existing211 模式 `env-up` 检查
+  211 活跃端口健康、`llm_gateway` 16 个 schema 对象、管理员登录、30/32 python3、32 curl，mock 空闲后才启动 mock 池；
+  任一失败即拒绝启动并只清理本次已启动的 mock。
 
 ## 退出码
 
@@ -44,9 +54,13 @@
 ## 建议的大版本发布链路
 
 1. 合并/构建完成，在控制机执行 `preflight` + `plan`（永远可跑，无副作用）。
-2. 取得环境层审批后，配置受保护 env 文件，执行 `verify`（smoke，约 2–4 分钟）。
+2. 取得环境层审批后，隔离模式配置受保护 env 文件、existing211 模式内联
+   `GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`，执行 `verify`（smoke，约 2–4 分钟）。
 3. 发布候选需要容量/账务结论时，执行 `env-up → seed → run --mode full → report → env-down`；
    `run --mode full` 的 L7 会自动等待并执行只读对账，也可单独跑 `reconcile`。
+   existing211 模式一条命令示例：
+   `GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 python3 .../campaign_ctl.py ci --mode smoke`，
+   通过后再执行 `... ci --mode full`。
 4. 把 `05-reports/preflight.json`、`run-summary.json`、`reconciliation.json`、
    `reconciliation-input.json`、`campaign-summary.md` 与各 round 的 `summary.json` 作为交付证据归档。
 
@@ -67,17 +81,22 @@
 
 已执行：
 - `python3 -m py_compile .../runner/*.py`
-- 38 条 `unittest` 全绿（guard、会话计划、payload/header、错误分类、汇总/退出码、种子计划与
-  credential 模型 offer 路由/409 key 恢复、L5 注入/L6 轮换计划、mock 控制、live preflight、
-  L7 对账断言与 PASS/FAIL/UNKNOWN、report、离线 CLI 与审批闸门、未审批 ci 零文件写入）
-- `campaign_ctl.py preflight --write-evidence`：`PASS`（8 项本地检查全部通过，无远端操作）
+- 49 条 `unittest` 全绿（含 original 38 条 + existing211 11 条：目标守卫/mock 基址、管理员 env 读取、
+  活跃端口探测/回退、schema 检查、live 检查、离线 preflight、清理边界、env-up 仅启 mock、seed 路径、
+  run 远程命令目标端口）
+- `campaign_ctl.py preflight --write-evidence`：隔离模式 `PASS`（8 项本地检查）；
+  `GWLOAD_TARGET=existing211 ... preflight`：`PASS`（6 项）
+- `GWLOAD_TARGET=existing211 ... preflight --live`：2026-12-21 实跑 `PASS`（11 项：活跃端口 8783 健康、
+  `llm_gateway` 16/16 schema 对象、30/32 Python 3.9.6、32 curl 8.7.1；只读）
+- 管理面登录函数实跑 `admin_login_ok=true`（不打印 token）；32 `aiohttp=3.13.5`；mock 池当前 `up_count=0`；
+  网关容器到 `192.168.31.30:19080` 返回连接拒绝（网络路径可达、端口尚未监听）
 - `campaign_ctl.py plan --mode smoke`：3 步 / 120s；`--mode full`：16 步 / 42060s
 - `seed_campaign.py plan`：3 租户 / 6 组织 / 30 用户 / 60 key / 72 模型 offer
 
-未执行（需环境层审批）：
-- 启动 mock 池、211 独立 compose 栈、SQL 种子、admin API 种子、真实 smoke/full 压测
-- `preflight --live` 对真实 211/30/32 的 SSH 检查（单测用 fake runner 覆盖）
-- L7 SQL 对真实隔离库 schema 的执行（当前仅离线构造与纯函数单测）
+未执行（待 2026-12-22 06:00 CST 定时任务或环境层实际执行）：
+- 启动 mock 池、existing211 下的身份 SQL/管理面种子、真实 smoke/full 压测与 L7 对账
+- existing211 下的真实数据写入（预计保留 `gwload-*` 租户/组织/用户/钱包、`gwload-mock-*` provider/
+  credential/model offer 与 60 把 campaign API key）
 
-`env-up` 在启动 mock 前会重新运行只读 L0 inventory/gate。如果生产端口或旧 mock/provider
-路径重新可达，环境层启动会被拒绝，不会启动 campaign 服务。
+隔离模式 `env-up` 在启动 mock 前会重新运行只读 L0 inventory/gate；existing211 模式不运行隔离 L0，
+但启动前会重新探测 211 活跃端口/库 schema/管理员登录，任一失败即拒绝启动。

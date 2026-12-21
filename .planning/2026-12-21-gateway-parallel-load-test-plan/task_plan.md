@@ -4,10 +4,12 @@
 Produce an approval-ready Markdown and HTML plan for a long-duration, high-pressure gateway campaign that uses mock clients and mock providers, isolates all state from 211 production, and proves routing, sessions, and three-tier billing attribution before any execution.
 
 ## Next Step
-L0 已通过。等待独立环境层审批后再启动 mock、独立 gateway、PG 或 Redis。没有该审批，不启动任何服务或压力流量。
+2026-12-22 06:00 CST 一次性定时任务：以 `GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1` 直接使用
+211 现有测试网关与 `llm_gateway` 库，先跑 smoke 门禁，通过后跑 full L1–L7，发现问题修复验证后重跑；
+不搭建 gwload 隔离栈。06:00 前不启动 mock、不写测试数据。
 
 ## Current Phase
-Phase 6
+Phase 8
 
 ## Phases
 
@@ -57,6 +59,15 @@ Phase 6
 - [x] Make unapproved `ci` return 10 without writing any files
 - [ ] Execute environment layer (requires owner approval)
 - **Status:** harness complete offline (38 tests); execution approval-gated
+
+### Phase 8: existing211 target (no env isolation)
+- [x] Add `GWLOAD_TARGET=existing211` guards, mock base URL and target-aware helpers
+- [x] Adapt preflight/live checks, env-up, seed, run, reconcile, env-down and report
+- [x] Add 11 existing211 offline unit tests (49 total, all pass)
+- [x] Validate read-only against live 211 (port 8783, schema 16/16, admin login, 30/32 tools)
+- [x] Update docs and 06:00 cron prompt to existing211 path
+- [ ] Execute smoke→full on 2026-12-22 06:00 CST via scheduled task
+- **Status:** ready for 06:00 scheduled execution; no test data written yet
 
 ## Decisions Made
 | Decision | Rationale |

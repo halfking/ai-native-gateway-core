@@ -106,3 +106,21 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   non-symlink checks; smoke `fault_500_recovery` also maps to the single_provider_500 runtime.
 - Environment layer (env-up/seed/run/reconcile against real 211/30/32) remains unexecuted:
   requires explicit owner approval and the 0600 protected env file.
+
+### Phase 8: existing211 target (no gwload env isolation)
+
+- 用户明确要求不做 gwload 环境隔离，直接使用 211 现有测试网关与现有 `llm_gateway` 库；定时任务
+  `2026-12-22 06:00 CST` 先跑 smoke 门禁，通过后跑 full L1–L7，发现问题修复验证后重跑。
+- `GWLOAD_TARGET=existing211` 分支：`validate_gateway_url` 接受 8781/8783/8784；`mock_base_url`
+  改为 `http://192.168.31.30:<port>`；`preflight` 6 项本地检查；`preflight --live` 只读检查
+  活跃端口 `/healthz`、`acc-pg17/llm_gateway` 16 个 schema 对象、30/32 Python、32 curl；
+  `env-up` 只启动 mock 池并校验管理员登录；`seed` 经 `acc-pg17` 写身份 SQL 后在 32 走管理面
+  创建/校验 provider/credential/model offer/key；`psql_json` 走现有库只读查询；`run` 每步动态探测
+  211 活跃端口并内联 `GWLOAD_TARGET=existing211`；`env-down` 只停 mock 并删 32 `api_keys.json`。
+- 管理面认证改为 `POST /api/auth/token`（密码来自 `~/.llm-gateway-211.env` 的 `DD_ADMIN_PASSWORD`，0600），
+  密码/JWT 不打印、不落盘。
+- 离线单测新增 11 条 existing211 用例，合计 49 条全绿；`py_compile` 通过。
+- 实时只读验证：`existing211 preflight --live` PASS（活跃端口 8783 健康、schema 16/16、Python 3.9.6、
+  curl 8.7.1）；管理员登录函数实跑 true；32 `aiohttp=3.13.5`；mock 池 `up_count=0`；网关容器到
+  `192.168.31.30:19080` 连接拒绝（网络路径可达）。
+- 尚未执行：existing211 下 mock 启动、种子写入、真实 smoke/full 压测（由 06:00 定时任务执行）。

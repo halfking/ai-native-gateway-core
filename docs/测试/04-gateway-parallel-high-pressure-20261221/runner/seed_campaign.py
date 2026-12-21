@@ -182,7 +182,7 @@ def http_json(method: str, url: str, token: str, body: dict[str, Any] | None = N
 def expected_provider(port: int) -> dict[str, str]:
     lib.validate_mock_port(port)
     return {
-        "base_url": f"http://gw-loadtest-egress-proxy:{port}",
+        "base_url": lib.mock_base_url(port),
         "protocol": "openai-completions",
     }
 
@@ -362,6 +362,7 @@ def admin_seed(
     for index, port in enumerate(lib.MOCK_PORTS):
         code = f"gwload-mock-{index:02d}"
         if code not in provider_rows:
+            expected = expected_provider(port)
             status, body = http(
                 "POST",
                 f"{base}/api/providers",
@@ -369,8 +370,8 @@ def admin_seed(
                 {
                     "code": code,
                     "display_name": f"Gwload Mock {port}",
-                    "base_url": f"http://gw-loadtest-egress-proxy:{port}",
-                    "protocol": "openai-completions",
+                    "base_url": expected["base_url"],
+                    "protocol": expected["protocol"],
                 },
             )
             if status in (200, 201) and isinstance(body, dict) and body.get("id"):

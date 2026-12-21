@@ -1,5 +1,12 @@
 # 网关并行高压压测 campaign
 
+> **2026-12-22 06:00 CST 定时任务执行口径（最新，覆盖旧的隔离方案）**：不搭建 `gw-loadtest-*` 隔离栈、
+> 不使用隔离 PG/Redis/egress proxy、不新增隔离防火墙；直接使用 211 现有测试网关（活跃槽端口自动探测
+> 8781/8783/8784，当前 8783）和现有 `llm_gateway` 库（容器 `acc-pg17`），写入 campaign 前缀测试数据后压测。
+> 运行 env：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`；管理面用 `~/.llm-gateway-211.env` 的
+> `DD_ADMIN_PASSWORD` 走 `POST /api/auth/token` 取 JWT（不打印、不落盘）；mock provider 基址直连
+> `http://192.168.31.30:<19080..19091>`。隔离方案文档与 L0 证据仅作历史保留，不用于本次执行。
+
 - campaign_id: `gateway-parallel-high-pressure-20261221`
 - status: `L0_PASS_READY_FOR_ENVIRONMENT`
 - source_plan: `../../../.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval-plan.md`
@@ -41,13 +48,18 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 ## 可重复测试 harness（离线已校验）
 
 - 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|env-up|seed|run|reconcile|report|env-down`
-- 离线模式：`preflight`（8 项本地检查 PASS）、`preflight --live`（只读追加 211 镜像/Compose、30/32 前置检查）、
-  `plan --mode smoke|full`、38 条 `unittest`
+- 离线模式：`preflight`（默认隔离模式 8 项本地检查；`GWLOAD_TARGET=existing211` 时为 6 项本地检查 PASS）、
+  `preflight --live`（只读追加检查；existing211 下探测活跃端口、16 个 schema 对象、30/32 python3、32 curl）、
+  `plan --mode smoke|full`、49 条 `unittest`
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
-- 环境层动作（env-up/seed/run/reconcile/env-down）需 `GWLOAD_ENV_APPROVED=1` 与受保护 `GWLOAD_ENV_FILE`（0600）；
-  未审批 `ci/verify` 返回 10 且不写任何文件
-- 每次 run 为每个阶段生成独立的请求种子；env-up 在失败时只清理由本次调用取得的 mock、compose、配置和源码目录所有权
+- 环境层动作（env-up/seed/run/reconcile/env-down）需 `GWLOAD_ENV_APPROVED=1`：
+  - 默认隔离模式另需受保护 `GWLOAD_ENV_FILE`（0600）；未审批 `ci/verify` 返回 10 且不写任何文件
+  - `GWLOAD_TARGET=existing211`：无需 env 文件；env-up 只启动 30 的 mock 池并校验 211 健康/库/管理员登录，
+    seed 通过 `acc-pg17` 写身份 SQL 再在 32 调管理面创建 provider/credential/model offer/key，env-down 只停 mock
+    并删 32 上的 `api_keys.json`，不触碰 211 compose/配置/源码/库数据
+- 每次 run 为每个阶段生成独立的请求种子；existing211 下每步重新探测 211 活跃端口并内联
+  `GWLOAD_TARGET=existing211 GWLOAD_GATEWAY_URL=...`；env-up 失败时只清理由本次调用取得的 mock 等所有权
 - 已落地脚本：`runner/campaign_lib.py`、`runner/load_runner.py`、`runner/mock_pool.py`、
   `runner/seed_campaign.py`、`runner/reconcile.py`、`runner/campaign_ctl.py`、`runner/campaign.sh`、
   `runner/test_campaign.py`

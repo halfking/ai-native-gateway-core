@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Campaign load runner for the isolated 211 gateway (executed on .32).
+"""Campaign load runner for the target 211 gateway (isolated or existing211; executed on .32).
 
 Design constraints from the plan:
 - API keys only via stdin (--keys-stdin) or environment; never argv/output/records.
@@ -93,7 +93,7 @@ def build_plan(args: argparse.Namespace, allowed: set[str]) -> dict[str, Any]:
     sample_tier = tiers[0]
     return {
         "campaign_id": lib.CAMPAIGN_ID,
-        "gateway_url": lib.GATEWAY_URL,
+        "gateway_url": lib.validate_gateway_url(args.gateway_url),
         "scenario": args.scenario,
         "clients": args.clients,
         "duration_seconds": args.duration_seconds,

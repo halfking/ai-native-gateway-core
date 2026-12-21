@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Repo-level entrypoint for the gateway parallel high-pressure campaign harness.
+# Set GWLOAD_TARGET=existing211 to run against the existing 211 test gateway
+# (otherwise the isolated compose target is used).
 #
 #   bash scripts/gateway-parallel-verify.sh preflight
 #   bash scripts/gateway-parallel-verify.sh plan --mode smoke

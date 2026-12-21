@@ -1,5 +1,25 @@
 # L0 环境记录
 
+## 当前执行模式：existing211（2026-12-22 06:00 起）
+
+用户明确取消 gwload 环境隔离：直接使用 211 现有测试网关与现有 `llm_gateway` 数据库，在库中写入
+campaign 前缀测试数据后压测。本文件下方的 `18881` 隔离栈、独立 PG/Redis、egress proxy 与防火墙
+说明仅作 L0 历史证据保留，**不用于 06:00 定时任务**。
+
+- 目标网关：`http://192.168.31.211:<活跃端口>`，活跃端口**动态探测** nginx
+  `/etc/nginx/conf.d/ns-gateway-211.conf` 的 `upstream ns_llm_gateway_upstream`（仅接受
+  8781/8783/8784）并从 32 做 `/healthz` 复核，不写死端口。
+- 数据库：211 容器 `acc-pg17`，库 `llm_gateway`，SQL 用户 `postgres`（经
+  `ssh 211 docker exec -i acc-pg17 psql ...` 写入/只读查询）。
+- 管理面认证：读取本地 `~/.llm-gateway-211.env`（0600、非 symlink）的 `DD_ADMIN_PASSWORD`，
+  `POST /api/auth/token` 换 JWT；密码/token 不打印、不写入证据文件。
+- mock provider：`gwload-mock-00..11` 的 `base_url` 为 `http://192.168.31.30:<19080..19091>`，
+  凭据与 6 个 campaign 模型 offer 继续通过管理面创建/复用校验。
+- `env-up` 只启动 30 的 mock 池（19080–19091），并校验 211 健康、16 个 schema 对象、管理员登录、
+  30/32 python3 与 32 curl；`env-down` 只停 mock 并删除 32 的 `/tmp/gwload-runner-20261221/api_keys.json`，
+  不执行 compose down、不删除 211 配置/源码、不删除库内 `gwload-*` 测试数据。
+- `preflight --live` 只读检查上述 211 活跃端口/schema、30/32 前置；不启动服务、不写库。
+
 ## Fixed endpoints
 
 - client host `192.168.31.32`
