@@ -13,25 +13,13 @@ import (
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
-// handleRoutingBalanceQueue serves GET /api/routing/balance-queue.
+// routingBalanceQueueQuery 读取全部凭据×模型绑定并归一化排入余额队列。
 //
-// It is a read-only operator view: every credential×model binding is normalized
-// with the same balancenorm math the router uses, then ordered by
-// balancenorm.BuildQueue (priority level first — balance NEVER crosses a
-// priority level — then non-exhausted, penalty, urgency, estimated requests).
-func (h *Handler) handleRoutingBalanceQueue(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
-		return
-	}
-	if h.db == nil {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-
-	rows, err := h.db.Query(ctx, `
+// 注意：providers 表没有 name 列（展示列是 display_name，回退 code）。
+// 2026-12-21 211 真机验证：首版写 p.name 导致 GET /api/routing/balance-queue
+// 直接 500（column p.name does not exist）—— 与 domains/metrics/query.go
+// 里记录过的同款陷阱一致。改列名请同步 TestRoutingBalanceQueueQueryPinsProviderColumns。
+const routingBalanceQueueQuery = `
 		WITH spend AS (
 			SELECT (CASE WHEN credential_id ~ '^[0-9]+$' THEN credential_id::bigint ELSE NULL::bigint END) AS cid,
 			       AVG(cost_usd) FILTER (WHERE cost_usd > 0)::float8 AS avg_cost,
@@ -44,7 +32,7 @@ func (h *Handler) handleRoutingBalanceQueue(w http.ResponseWriter, r *http.Reque
 		)
 		SELECT c.id,
 		       p.id,
-		       COALESCE(p.name, ''),
+		       COALESCE(NULLIF(p.display_name, ''), p.code, ''),
 		       COALESCE(c.label, ''),
 		       pm.canonical_id,
 		       COALESCE(pm.raw_model_name, ''),
@@ -72,7 +60,27 @@ func (h *Handler) handleRoutingBalanceQueue(w http.ResponseWriter, r *http.Reque
 		   AND COALESCE(p.manual_disabled, FALSE) = FALSE
 		 ORDER BY c.id, pm.id
 		 LIMIT 5000
-	`)
+	`
+
+// handleRoutingBalanceQueue serves GET /api/routing/balance-queue.
+//
+// It is a read-only operator view: every credential×model binding is normalized
+// with the same balancenorm math the router uses, then ordered by
+// balancenorm.BuildQueue (priority level first — balance NEVER crosses a
+// priority level — then non-exhausted, penalty, urgency, estimated requests).
+func (h *Handler) handleRoutingBalanceQueue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
+		return
+	}
+	if h.db == nil {
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	rows, err := h.db.Query(ctx, routingBalanceQueueQuery)
 	if err != nil {
 		writeInternalErr(w, "balance queue query failed", err)
 		return
