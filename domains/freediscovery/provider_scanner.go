@@ -137,6 +137,14 @@ func (s *HTTPScanner) ScanModels(ctx context.Context, tpl *ProviderTemplate, api
 	if tpl == nil {
 		return nil, fmt.Errorf("freediscovery: nil template")
 	}
+	if strings.EqualFold(strings.TrimSpace(tpl.ProviderCode), "ollama") {
+		if apiKey != "" {
+			return nil, fmt.Errorf("freediscovery: Ollama preset is keyless and only supports local endpoints")
+		}
+		if !ollamaLocalEndpointAllowed(tpl.BaseURL) {
+			return nil, fmt.Errorf("freediscovery: Ollama preset only supports local endpoints; use localhost, host.docker.internal, or an explicit private allowlist host")
+		}
+	}
 	endpoint := tpl.ModelsEndpoint
 	if endpoint == "" {
 		endpoint = "/models"

@@ -131,6 +131,87 @@ func TestHTTPScanner_ScanModels_KeylessOmitsAuthHeader(t *testing.T) {
 	}
 }
 
+func TestHTTPScanner_ScanModels_OllamaPreset(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_FD_PRIVATE_ALLOWLIST", "127.0.0.1")
+	var sawAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		sawAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"llama3.2:3b","name":"Llama 3.2 3B"},
+			{"id":"qwen3:8b","name":"Qwen3 8B"},
+			{"id":"gemma4:cloud","name":"Gemma 4 Cloud"}
+		]}`))
+	}))
+	defer srv.Close()
+
+	tpl := &ProviderTemplate{
+		ProviderCode:   "ollama",
+		BaseURL:        srv.URL + "/v1",
+		APIType:        APITypeOpenAICompletions,
+		ModelsEndpoint: "/models",
+	}
+	engine := NewDiscoveryEngine(nil, nil)
+	scanner, ok := engine.scannerFor(tpl).(*HTTPScanner)
+	if !ok {
+		t.Fatal("ollama preset must use the OpenAI-compatible HTTP scanner")
+	}
+	scanner.doer = scannerForTest(t, tpl.BaseURL).doer
+	models, err := scanner.ScanModels(context.Background(), tpl, "")
+	if err != nil {
+		t.Fatalf("ScanModels: %v", err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("want 2 local models, got %d", len(models))
+	}
+	if sawAuth != "" {
+		t.Fatalf("keyless Ollama scan sent auth header %q", sawAuth)
+	}
+	if models[0].FreeType != string(FreeTypeRecurringUncapped) {
+		t.Fatalf("free type = %q, want recurring-uncapped", models[0].FreeType)
+	}
+	if models[0].PoolKey != "ollama-local-pool" {
+		t.Fatalf("pool key = %q, want ollama-local-pool", models[0].PoolKey)
+	}
+}
+
+func TestHTTPScanner_ScanModels_OllamaRejectsCloudEndpoint(t *testing.T) {
+	s := &HTTPScanner{doer: func(*http.Request) (*http.Response, error) {
+		t.Fatal("cloud Ollama endpoint must be rejected before making a request")
+		return nil, nil
+	}}
+	tpl := &ProviderTemplate{
+		ProviderCode:   "ollama",
+		BaseURL:        "https://ollama.com/v1",
+		APIType:        APITypeOpenAICompletions,
+		ModelsEndpoint: "/models",
+	}
+	_, err := s.ScanModels(context.Background(), tpl, "")
+	if err == nil || !strings.Contains(err.Error(), "local") {
+		t.Fatalf("cloud Ollama endpoint must fail with local-only error, got %v", err)
+	}
+}
+
+func TestHTTPScanner_ScanModels_OllamaRejectsAPIKey(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_FD_PRIVATE_ALLOWLIST", "localhost")
+	s := &HTTPScanner{doer: func(*http.Request) (*http.Response, error) {
+		t.Fatal("keyed Ollama scan must be rejected before making a request")
+		return nil, nil
+	}}
+	tpl := &ProviderTemplate{
+		ProviderCode:   "ollama",
+		BaseURL:        "http://localhost:11434/v1",
+		APIType:        APITypeOpenAICompletions,
+		ModelsEndpoint: "/models",
+	}
+	_, err := s.ScanModels(context.Background(), tpl, "unexpected-key")
+	if err == nil || !strings.Contains(err.Error(), "keyless") {
+		t.Fatalf("keyed Ollama scan must fail with keyless error, got %v", err)
+	}
+}
+
 func TestHTTPScanner_ScanModels_UpstreamError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
