@@ -9,9 +9,11 @@ import (
 
 // Hard limits that bound a single request's lifetime in the pipeline.
 const (
-	// MaxNodeFailures is the maximum number of failed upstream calls allowed on
-	// one node for one request before dispatch switches to a sibling node.
-	MaxNodeFailures = 3
+	// MaxNodeFailures is the number of upstream calls allowed on one node for
+	// one request: the initial attempt plus one retry (2026-12-22 policy —
+	// each node is tried twice, 5s apart, before dispatch switches to a
+	// sibling; auth/quota-fatal failures still switch immediately).
+	MaxNodeFailures = 2
 	// maxAttempts is the absolute ceiling on total forward attempts across all
 	// credentials/models. Prevents a pathological request from churning the
 	// whole candidate set; well above any realistic candidate count × retry.
@@ -26,8 +28,10 @@ const (
 	DefaultOverflowRetryAfter = 1 * time.Second
 
 	// Retry scheduling backoff ladder (R2.4 / T3-8), aligned with the
-	// five-second minimum retry policy. Upstream Retry-After hints, when supplied via
-	// ForwardOutcome.RetryAfter, take priority over the ladder.
+	// five-second minimum retry policy: every retry is scheduled at least
+	// retryBaseDelay (5s) after the failure. Upstream Retry-After hints, when
+	// supplied via ForwardOutcome.RetryAfter, take priority over the ladder
+	// but remain clamped to [retryBaseDelay, retryMaxDelay].
 	retryBaseDelay = 5 * time.Second
 	retryMaxDelay  = 120 * time.Second
 

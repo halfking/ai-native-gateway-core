@@ -16,12 +16,16 @@ import (
 // parked 项瞬间到期 —— 堆积永远不出现，预算永远不咬合（量具伪影：首版
 // 验收探针就是这么得出 600=600 假读数的）。
 //
-// 读数锚点（2026-10-28 验收轮，-count=3 稳定）：
+// 读数锚点（2026-12-22 每节点 2 次尝试策略下重新校准）：
 //
-//	off     = 600（storm × 2 同 provider 凭据 × 3 次尝试，全员走满梯子）
-//	shadow  = 600（与 off 逐行为一致 —— shadow 只计数不拒绝的契约）
-//	enforce ≈ 241-251（超预算重试落换凭据梯子 ⇒ 总尝试 −58%；parked 峰值
-//	          被压到 floor(10)+ε，等待人群有界 —— 这才是「治同相位重试风暴」）
+//	off     = 400（storm × 2 同 provider 凭据 × 2 次尝试 = 每请求 4 次）
+//	shadow  = 400（与 off 逐行为一致 —— shadow 只计数不拒绝的契约）
+//	enforce ≈ 220（基础 200 = 每请求每凭据首试一次；超预算同节点重试被拒 ⇒
+//	          额外重试仅余 ~20；parked 峰值 10 = floor，等待人群有界）
+//
+// 结构性下界：每请求至少对两个凭据各首试一次 = storm×2。预算压低的是「额外
+// 重试」，因此断言改看 retries = total - storm×2，而不是会被下界卡死的
+// total < off/2。
 //
 // ★ 修复前读数（同一 harness、仅 failover.go 预算拒绝分支一行之差）：
 // enforce 也是 600 —— 首版拒绝后 return p.tryEnqueueCred(cred, qr) 同凭据
@@ -128,8 +132,8 @@ func TestP0CSamePhaseRetryStormBudgetOnOff(t *testing.T) {
 	shadowTotal, _ := run(t, "shadow", func(c *Config) {})
 	enforceTotal, enforceParked := run(t, "enforce", func(c *Config) { c.RetryBudgetEnforce = true })
 
-	// off 的结构化读数：storm × 2 凭据 ×（1 次首试 + 2 次 same-cred 重试）。
-	if want := storm * 6; offTotal != want {
+	// off 的结构化读数：storm × 2 凭据 ×（1 次首试 + 1 次 same-cred 重试）。
+	if want := storm * 4; offTotal != want {
 		t.Errorf("off 臂总尝试次数 = %d, want %d（结构性读数漂移 ⇒ 量具前提变了）", offTotal, want)
 	}
 	if offParked != storm {
@@ -139,9 +143,13 @@ func TestP0CSamePhaseRetryStormBudgetOnOff(t *testing.T) {
 	if shadowTotal != offTotal {
 		t.Errorf("shadow 臂总尝试次数 = %d, want %d（shadow 不得改变行为）", shadowTotal, offTotal)
 	}
-	// 方案原文的验收主张：预算 on 时总上游尝试次数显著低于 off。
-	if enforceTotal >= offTotal/2 {
-		t.Errorf("enforce 臂总尝试次数 = %d, want < %d（预算 enforce 必须压低同相位风暴的总尝试）", enforceTotal, offTotal/2)
+	// 方案原文的验收主张：预算 on 时超预算重试被拒、总上游尝试次数显著
+	// 低于 off。基础首试 storm×2 是结构性下界，故压低量看额外重试。
+	base := storm * 2
+	offRetries := offTotal - base
+	enforceRetries := enforceTotal - base
+	if enforceRetries >= offRetries/2 {
+		t.Errorf("enforce 臂额外重试 = %d, want < %d（预算 enforce 必须压低同相位风暴的额外重试）", enforceRetries, offRetries/2)
 	}
 	// 风暴形态主张：等待人群有界（≈floor），而不是全员堆 park。
 	if enforceParked >= offParked/5 {

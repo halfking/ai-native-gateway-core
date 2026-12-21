@@ -66,10 +66,11 @@ func RealRetrySleeper(ctx context.Context, d time.Duration, wake <-chan struct{}
 }
 
 // NextRetryDelay computes the backoff for the retrySeq-th (1-based) retry
-// following the R2.4 ladder: 2s base, exponential ×2, clamped at 120s. An
-// upstream Retry-After hint (retryAfter > 0) takes priority, still clamped
-// to the same [2s, 120s] window (survival parity: the 2s→120s hard clamp of
-// survival_coordinator.go).
+// following the dispatch ladder: retryBaseDelay=5s base, exponential ×2,
+// clamped at 120s. An upstream Retry-After hint (retryAfter > 0) takes
+// priority, still clamped to the same [5s, 120s] window. The 5s floor is a
+// hard product contract: callers that apply jitter must clamp the final
+// scheduled delay back to at least retryBaseDelay (see scheduleSameCredRetry).
 //
 // Jitter is intentionally NOT applied here: NextRetryDelay stays a pure
 // ladder (the timeline contract TestNextRetryDelayLadder pins); callers

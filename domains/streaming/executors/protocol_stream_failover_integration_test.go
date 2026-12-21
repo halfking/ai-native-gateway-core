@@ -131,8 +131,8 @@ data: {"type":"response.completed","response":{"status":"completed"}}
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(auth) != 4 || auth[0] != "Bearer native-a" || auth[1] != "Bearer native-a" || auth[2] != "Bearer native-a" || auth[3] != "Bearer native-b" {
-		t.Fatalf("Authorization sequence = %v, want A,A,A,B", auth)
+	if len(auth) != 4 || auth[0] != "Bearer native-a" || auth[1] != "Bearer native-a" || auth[2] != "Bearer native-b" || auth[3] != "Bearer native-b" {
+		t.Fatalf("Authorization sequence = %v, want A,A,B,B", auth)
 	}
 }
 
@@ -238,8 +238,8 @@ func TestExecuteAnthropicMessages_PreCommitFailoverUsesSecondProvider(t *testing
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(auth) != 4 || auth[0] != "anthropic-a" || auth[1] != "anthropic-a" || auth[2] != "anthropic-a" || auth[3] != "anthropic-b" {
-		t.Fatalf("x-api-key sequence = %v, want A,A,A,B", auth)
+	if len(auth) != 4 || auth[0] != "anthropic-a" || auth[1] != "anthropic-a" || auth[2] != "anthropic-b" || auth[3] != "anthropic-b" {
+		t.Fatalf("x-api-key sequence = %v, want A,A,B,B", auth)
 	}
 	for _, path := range paths {
 		if path != "/v1/messages" {
@@ -305,8 +305,8 @@ func TestExecuteResponses_OpenAIPreCommitFailoverUsesResponsesBridge(t *testing.
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(auth) != 4 || auth[0] != "Bearer responses-a" || auth[1] != "Bearer responses-a" || auth[2] != "Bearer responses-a" || auth[3] != "Bearer responses-b" {
-		t.Fatalf("Authorization sequence = %v, want A,A,A,B", auth)
+	if len(auth) != 4 || auth[0] != "Bearer responses-a" || auth[1] != "Bearer responses-a" || auth[2] != "Bearer responses-b" || auth[3] != "Bearer responses-b" {
+		t.Fatalf("Authorization sequence = %v, want A,A,B,B", auth)
 	}
 }
 
@@ -365,8 +365,8 @@ func TestExecuteResponses_AnthropicPreCommitFailoverUsesResponsesBridge(t *testi
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(keys) != 4 || keys[0] != "anthropic-responses-a" || keys[1] != "anthropic-responses-a" || keys[2] != "anthropic-responses-a" || keys[3] != "anthropic-responses-b" {
-		t.Fatalf("x-api-key sequence = %v, want A,A,A,B", keys)
+	if len(keys) != 4 || keys[0] != "anthropic-responses-a" || keys[1] != "anthropic-responses-a" || keys[2] != "anthropic-responses-b" || keys[3] != "anthropic-responses-b" {
+		t.Fatalf("x-api-key sequence = %v, want A,A,B,B", keys)
 	}
 }
 

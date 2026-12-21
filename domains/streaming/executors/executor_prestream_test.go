@@ -593,7 +593,7 @@ func TestExecuteOpenAI_GLM52NetworkFailureFailsOverWithoutClientError(t *testing
 		t.Fatal("expected successful failover result")
 	}
 	if got := streamCalls.Load(); got != 4 {
-		t.Fatalf("stream calls = %d, want three same-node attempts plus provider failover", got)
+		t.Fatalf("stream calls = %d, want 2 attempts per node across 2 nodes", got)
 	}
 	if strings.Contains(rec.Body.String(), "upstream") || strings.Contains(rec.Body.String(), "network_error") {
 		t.Fatalf("client received an upstream failure before failover: %q", rec.Body.String())
@@ -608,8 +608,8 @@ func TestExecuteOpenAI_GLM52NetworkFailureFailsOverWithoutClientError(t *testing
 			t.Fatalf("outbound models = %v, want candidate model on every attempt", outboundModels)
 		}
 	}
-	if len(outboundAuth) != 4 || outboundAuth[0] != outboundAuth[1] || outboundAuth[1] != outboundAuth[2] || outboundAuth[2] == outboundAuth[3] {
-		t.Fatalf("authorization sequence = %v, want A,A,A,B", outboundAuth)
+	if len(outboundAuth) != 4 || outboundAuth[0] != outboundAuth[1] || outboundAuth[1] == outboundAuth[2] || outboundAuth[2] != outboundAuth[3] {
+		t.Fatalf("authorization sequence = %v, want A,A,B,B", outboundAuth)
 	}
 	wantAuth := "Bearer " + result.Candidate.APIKey
 	if outboundAuth[3] != wantAuth {

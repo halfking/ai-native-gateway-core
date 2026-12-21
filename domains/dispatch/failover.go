@@ -138,24 +138,13 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 			"http_status", out.HTTPStatus,
 			"attempts", qr.AttemptCount)
 	}
-	// ★ 2026-11-29（节点无感切换轮）：容量类信号（上游 429/503「并发 / TPM
-	//   超限」）在规划层落在「同节点重试」族 ⇒ 梯子先在**同一个满载节点**上
-	//   再等两轮（5s、10s 档）才切走。211 实证（9.5h）：同节点重试 20 次里
-	//   17 次再次失败，每次白等 6~17 秒；而换节点的 40 次中位只需 0.16 秒。
-	//   节点说「我此刻满了」不等于请求有错 —— 有空闲兄弟就先切过去，
-	//   没有兄弟才回到同节点重试（单节点模型的恢复能力不变）。
-	capacityFirst, peekedRefs := p.peekCapacitySwitch(qr, out, d)
-	// C-#12 recheck（peek 里的 routeFunc 是跨包长回调）：期间赢得终态竞争的
-	// 取消必须胜出 —— 输掉竞争的 mover 不得再碰 qr。
-	if qr.completed.Load() || qr.abandoned.Load() {
-		return
-	}
+	// ★ 2026-12-22（节点重试/循环轮）：统一重试阶梯为「每个节点先重试一次
+	//   （共 2 次请求，间隔 ≥5s）→ 再切下一个可用节点 → 走完一个循环或成功」。
+	//   旧版对容量信号 / answerless 终端走 peekCapacitySwitch「优先切兄弟」，
+	//   会跳过同节点的唯一一次重试，与新策略不一致；现在所有可重试失败都先
+	//   走完本节点的重试预算（plan 层决定），预算耗尽才进入 (2/3) 切换。
 	switch d.Action {
 	case NextActionRetrySameCred:
-		if capacityFirst {
-			// 兄弟能马上接手 ⇒ 跳过同节点重试，直接进 (2/3)；路由结果复用 peek。
-			break
-		}
 		qr.CredRetryCount++
 		metricFailover.WithLabelValues("cred_retry").Inc()
 		// v6 G-Ⅴ (回队打标) + W1.6 R9 (执行轨迹): journal the previous
@@ -201,28 +190,23 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	// (2/3) Switch credential under the current model, honoring provider scope.
 	fromCredID := cred.CredentialID
 	fromProviderID := cred.ProviderID
-	refs := peekedRefs
-	if !capacityFirst {
-		// 2026-12-22（answerless 无感切换轮）：先只标记「失败的候选」
-		// （凭据 + raw model 对）。同一凭据可能还有别的 raw model 候选
-		// （211 minimax-m3.1-flash：同一凭据 42 下的 Flash 与 Flash-Preview）
-		// ——整体标记凭据会把它们一并排除，切换就永远不会发生。
-		qr.markTriedCandidate(cred)
-	}
+	// 2026-12-22（answerless 无感切换轮）：先只标记「失败的候选」
+	// （凭据 + raw model 对）。同一凭据可能还有别的 raw model 候选
+	// （211 minimax-m3.1-flash：同一凭据 42 下的 Flash 与 Flash-Preview）
+	// ——整体标记凭据会把它们一并排除，切换就永远不会发生。
+	qr.markTriedCandidate(cred)
 	p.invalidateSessionAffinity(qr, fromCredID)
 	qr.CredRetryCount = 0
 
-	if !capacityFirst {
-		// 2026-09-01 P0 fix: plan the switch BEFORE journaling so we can record
-		// complete from/to endpoints in one entry. This preserves the journal
-		// contract that recordDecision updates LastFailover to the tail entry.
-		refs, _ = p.routeFunc(ctxOf(qr), qr)
-		// C-#12 recheck: the entry guard predates routeFunc, a long cross-package
-		// callback (Router.PlanCandidatesPinned). A cancel that won the terminal
-		// CAS while it ran must win here too.
-		if qr.completed.Load() || qr.abandoned.Load() {
-			return
-		}
+	// 2026-09-01 P0 fix: plan the switch BEFORE journaling so we can record
+	// complete from/to endpoints in one entry. This preserves the journal
+	// contract that recordDecision updates LastFailover to the tail entry.
+	refs, _ := p.routeFunc(ctxOf(qr), qr)
+	// C-#12 recheck: the entry guard predates routeFunc, a long cross-package
+	// callback (Router.PlanCandidatesPinned). A cancel that won the terminal
+	// CAS while it ran must win here too.
+	if qr.completed.Load() || qr.abandoned.Load() {
+		return
 	}
 	next, scoped := PlanSwitchCred(qr, refs)
 	for _, id := range scoped {
@@ -327,7 +311,18 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 			qr.deliverNotice(switchNotice)
 			return
 		}
-		qr.markTriedCandidate(ref)
+		// 2026-12-22（节点重试/循环轮）：入队被拒（队列满）不得把该候选标成
+		// 已试 —— 否则这个可用节点一次都没试就被跳过，违背「所有可用节点都
+		// 要试过」。改为原地等待容量（5s 一轮，预算耗尽才升级换模型/终态），
+		// 候选保持未试状态供下一轮路由再次选中。
+		if p.shutdown.Load() {
+			p.complete(qr, ForwardOutcome{Err: ErrShutdown})
+			return
+		}
+		slog.Info("dispatch: credential queue full during switch, parking capacity wait",
+			"request_id", qr.ID, "credential_id", ref.CredentialID, "model", qr.resolvedModel())
+		p.scheduleCapacityRetry(qr)
+		return
 	}
 
 	// (4) All credentials under this model exhausted → model-change.
@@ -335,93 +330,6 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		"request_id", qr.ID, "model", qr.resolvedModel(),
 		"tried_creds", len(qr.TriedCredentials))
 	p.tryModelChangeOutcome(qr, out)
-}
-
-// capacitySignalKind reports whether the error kind is the upstream's
-// "I am at capacity right now" signal (429/503/529 concurrent-limit,
-// overload-shaped 5xx): the node is not broken and the request is not wrong —
-// this node simply has no room at this moment, which says nothing about a
-// sibling.
-func capacitySignalKind(kind errorsx.ErrorKind) bool {
-	switch kind {
-	case errorsx.KindConcurrent, errorsx.KindUpstreamOverloaded:
-		return true
-	default:
-		return false
-	}
-}
-
-// answerlessSwitchSignal reports whether the failure is an answerless upstream
-// terminal (the stream reached its own terminal without an assistant answer).
-// 2026-12-22（answerless 无感切换轮）：与容量信号同款优先切兄弟 —— 同一请求
-// 在另一个候选上可能给出答案（如另一 raw model / 另一凭据），先在原节点上
-// 重试只会再烧一轮生成。
-func answerlessSwitchSignal(out ForwardOutcome) bool {
-	return out.AnswerlessTerminal && errorsx.ErrorKind(out.ErrorKind) == errorsx.KindEmptyResponse
-}
-
-// peekCapacitySwitch reports whether a capacity-signal failure should skip the
-// planner's same-node retry because a sibling can take over right now, and
-// returns the routed refs for the switch stage to reuse.
-//
-// ★ 2026-11-29（节点无感切换轮）：errorsx 把 concurrent / upstream_overloaded
-//
-//	归入「可同节点重试」族（瞬断类通用口径），于是上游回「并发 / TPM 超限」
-//	时梯子先在同一个满载节点上再排两轮队才切走。有兄弟时这是纯等待。
-//
-// 实现约束（两条都是为了「切换的代价与修前完全一样」）：
-//   - RouteFunc 只过滤「已试」凭据 ⇒ 要问「还有谁」，必须先把失败凭据标记
-//     为已试再路由。没有兄弟就把标记撤回（同一同步段内、mover 独占 qr），
-//     调用方照旧走同节点重试 —— 容量信号不是放弃唯一节点的理由。
-//   - 路由结果原样交给 (2/3) 复用 ⇒ 一次切换仍然只有一次 routeFunc 调用、
-//     一条 credential_selected 事件。
-//
-// 返回 true 且 refs 非空时调用方必须直接进入切换阶段；期间若请求已终态
-// （取消赢了竞争），同样返回 true 让调用方的 recheck 立即退出。
-func (p *Pipeline) peekCapacitySwitch(qr *QueuedRequest, out ForwardOutcome, d Decision) (bool, []CredentialRef) {
-	if qr == nil || d.Action != NextActionRetrySameCred {
-		return false, nil
-	}
-	if !capacitySignalKind(errorsx.ErrorKind(out.ErrorKind)) && !answerlessSwitchSignal(out) {
-		return false, nil
-	}
-	cred := qr.selectedCredential()
-	_, hadCandidate := qr.TriedCandidates[candidateKeyOf(cred)]
-	qr.markTriedCandidate(cred)
-	refs, _ := p.routeFunc(ctxOf(qr), qr)
-	if qr.completed.Load() || qr.abandoned.Load() {
-		return true, refs
-	}
-	ready := make([]CredentialRef, 0, len(refs))
-	for i := range refs {
-		// 与 PlanSwitchCred 同一判据：未试过 + 供应商域允许。候选级比较让
-		// 同凭据下的其它 raw model 候选仍可接手（RouteFunc 可能未按候选过滤）。
-		if qr.hasTriedCandidate(refs[i]) {
-			continue
-		}
-		if !providerSwitchAllowed(qr, refs[i].ProviderID) {
-			continue
-		}
-		// 「马上接手」还得排得进它的队列：兄弟的 Tier-2 队列也满了 ⇒ 视同没有
-		// 兄弟，留在原节点重试（与修前一致）—— 否则切过去以后入队失败，请求
-		// 会一路落到换模型/终态，反而比修前更差。判据与 selectAndEnqueue 同款。
-		if f := p.getForwarderIfExists(refs[i].CredentialID); f != nil && !f.HasCapacity() {
-			continue
-		}
-		ready = append(ready, refs[i])
-	}
-	if len(ready) == 0 {
-		if !hadCandidate { // 只撤回自己刚打的那一刀（同节点重试后该候选仍可路由）
-			qr.unmarkTriedCandidate(cred)
-		}
-		return false, nil
-	}
-	// 真正要离开这把凭据时才整体标记旧凭据（跨凭据切换保持旧语义）；同凭据
-	// 换 raw model 时只保留候选级标记，不排除同凭据兄弟候选。
-	if ready[0].CredentialID != cred.CredentialID {
-		qr.markTriedCredential(cred.CredentialID)
-	}
-	return true, ready
 }
 
 func failoverSummary(errorKind string, status int, action string) string {
@@ -473,7 +381,12 @@ func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, 
 		RetryReason:   firstNonEmpty(out.ErrorKind, classifyError(err)),
 	}
 	errorKind := observation.RetryReason
-	if p.retryScheduler != nil && ctxOf(qr).Err() == nil {
+	if p.retryScheduler != nil {
+		// 2026-12-22：客户端已取消/断开 ⇒ 不再出站有限等待或切换。
+		if ctxOf(qr).Err() != nil {
+			p.complete(qr, ForwardOutcome{Err: ctxOf(qr).Err()})
+			return true
+		}
 		// P0-C retry budget runs BEFORE any event emission: in enforce mode an
 		// over-budget refusal falls through to the sibling ladder without
 		// emitting retry_scheduled at all (nothing was scheduled).
@@ -494,7 +407,13 @@ func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, 
 		// P0-C (audit 2026-10-28 §4): ±20% jitter desynchronizes parked
 		// cohorts so a same-instant upstream outage cannot re-fire as a
 		// synchronized retry wave (thundering herd).
-		retryAt := time.Now().Add(ApplyRetryJitter(NextRetryDelay(qr.CredRetryCount, out.RetryAfter), nil))
+		// 2026-12-22 硬下限：抖动可能把 5s 首档压到 4s，违背「重试间隔至少
+		// 5 秒」的产品口径 ⇒ 抖动后再次钳到 retryBaseDelay 之下不落。
+		delay := ApplyRetryJitter(NextRetryDelay(qr.CredRetryCount, out.RetryAfter), nil)
+		if delay < retryBaseDelay {
+			delay = retryBaseDelay
+		}
+		retryAt := time.Now().Add(delay)
 		at := retryAt
 		observation.RetryAt = &at
 		qr.emitObservation(observation)
@@ -506,14 +425,27 @@ func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, 
 			qr.notifyDispatch(p.retryNotice(qr, out, err, retryAt, errorKind))
 			return true
 		}
-		// Scheduler refused (closed) → fall back to the immediate enqueue
-		// without re-emitting the event above.
+		// 2026-12-22：调度器拒绝（已关闭 / 堆满）时**不得**退化为立即重试
+		// （旧实现直接 tryEnqueueCred ⇒ 0s 间隔）。返回 false 让调用方进入
+		// 兄弟切换/终态梯子，保证任何重试都不小于 5s。
 		qr.notifyDispatch(p.retryNotice(qr, out, err, time.Time{}, errorKind))
-		return p.tryEnqueueCred(cred, qr)
+		return false
 	}
+	// Legacy composition without a RetryScheduler (unit tests only): keep the
+	// historical immediate re-enqueue so dependency-free pipelines still work.
+	// Production always wires NewDefaultRetryScheduler in main_dispatch_pipeline.
 	qr.emitObservation(observation)
 	qr.notifyDispatch(p.retryNotice(qr, out, err, time.Time{}, errorKind))
-	return p.tryEnqueueCred(cred, qr)
+	if p.tryEnqueueCred(cred, qr) {
+		return true
+	}
+	if p.shutdown.Load() {
+		p.complete(qr, ForwardOutcome{Err: ErrShutdown})
+		return true
+	}
+	// Queue full: park the capacity wait instead of skipping the node.
+	p.scheduleCapacityRetry(qr)
+	return true
 }
 
 // observeRetryBudget is the P0-C retry-budget counter (shadow first): when a
@@ -596,8 +528,13 @@ func (p *Pipeline) onRetryDue(qr *QueuedRequest, retryAt time.Time) {
 	} else {
 		// Error retry → re-enqueue to the same credential
 		if !p.tryEnqueueCred(qr.selectedCredential(), qr) {
-			// R1.3: admission refused at re-enqueue → immediate overflow.
-			p.complete(qr, ForwardOutcome{Err: &OverflowError{Reason: "cred_queue_full", RetryAfter: DefaultOverflowRetryAfter}})
+			if p.shutdown.Load() {
+				p.complete(qr, ForwardOutcome{Err: ErrShutdown})
+				return
+			}
+			// 2026-12-22：重试到期时队列刚好满 ⇒ 不再直接失败（OverflowError
+			// 会终结请求），改为容量等待 5s 后再路由，保留候选与重试机会。
+			p.scheduleCapacityRetry(qr)
 		}
 	}
 }

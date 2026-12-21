@@ -26,9 +26,9 @@ import (
 // openai_empty_response 11,496 次尝试 / 5,371 个请求 / 0 救回 —— 同节点重试
 // 与兄弟切换一次都没有把思考变成答案，每个请求却多花 74~188 秒。
 //
-// 本文件钉住修后的契约（2026-12-22 answerless 无感切换轮订正）：
-// answerless 不再首现即终态 —— 首个候选无答案先无感切到兄弟候选，兄弟也
-// 无答案且同节点重试预算耗尽后才落终态；错误带 dispatch.ErrAnswerlessTerminal
+// 本文件钉住修后的契约（2026-12-22 节点重试/循环轮订正）：
+// answerless 不再首现即终态 —— 每个候选先同节点重试一次（共 2 次请求，
+// 间隔 ≥5s），全部候选走完一轮仍无答案后才落终态；错误带 dispatch.ErrAnswerlessTerminal
 // 与真实 kind empty_response、客户端文案带可执行的处理办法。每个候选尝试
 // 都不向客户端泄漏未提交的 terminal 帧（见 durable_gate_checkpoint_test /
 // stream_eof_test 的 gate 钉测）。同时用阴性对照保护回归面（没有终态的空流
@@ -122,15 +122,14 @@ func TestExecuteChat_AnswerlessTerminalRetriesAndSwitchesThenEnds(t *testing.T) 
 		t.Errorf("detail.Hint = %q, want it to name the output budget", ee.Answerless.Hint)
 	}
 
-	// 2026-12-22 新契约：首个候选 a 无答案 ⇒ 先无感切到兄弟 b（不空耗 a 的
-	// 同节点重试）；b 也无答案 ⇒ 同节点重试到 MaxNodeFailures 预算耗尽后才
-	// 以 answerless 专属终态结束。a 只打一次、b 打初始 + 2 次重试 = 3 次。
+	// 2026-12-22 新契约：每个节点先同节点重试一次（共 2 次请求）再切下一
+	// 个可用节点；a、b 各 2 次尝试全部无答案后才以 answerless 专属终态结束。
 	mu.Lock()
 	got := append([]string(nil), auth...)
 	mu.Unlock()
-	want := []string{"Bearer answerless-a", "Bearer answerless-b", "Bearer answerless-b", "Bearer answerless-b"}
+	want := []string{"Bearer answerless-a", "Bearer answerless-a", "Bearer answerless-b", "Bearer answerless-b"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("upstream Authorization sequence = %v, want %v (sibling switch first, then same-node retries to exhaustion)", got, want)
+		t.Fatalf("upstream Authorization sequence = %v, want %v (each node retried once before switching)", got, want)
 	}
 	var ex *dispatch.ExhaustedError
 	if !errors.As(err, &ex) || len(ex.Attempts) != len(want) {
@@ -195,8 +194,8 @@ func TestExecuteChat_AnswerlessTerminalSwitchesToSiblingWithAnswer(t *testing.T)
 	mu.Lock()
 	got := append([]string(nil), auth...)
 	mu.Unlock()
-	if len(got) != 2 || got[0] != "Bearer answerless-a" || got[1] != "Bearer answerless-b" {
-		t.Fatalf("upstream Authorization sequence = %v, want [Bearer answerless-a Bearer answerless-b]", got)
+	if len(got) != 3 || got[0] != "Bearer answerless-a" || got[1] != "Bearer answerless-a" || got[2] != "Bearer answerless-b" {
+		t.Fatalf("upstream Authorization sequence = %v, want [Bearer answerless-a ×2 Bearer answerless-b]", got)
 	}
 	wire := rec.Body.String()
 	if !strings.Contains(wire, "the answer") {

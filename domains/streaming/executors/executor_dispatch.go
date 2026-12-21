@@ -747,6 +747,9 @@ func (e *Executor) executeViaDispatch(
 		// dispatch error would fall through to the generic 502 path.
 		// Still attach T0–T9 so failure _request_logs rows keep queue latency.
 		ee := dispatchErrToExecuteError(err)
+		// 2026-12-22（节点重试/循环轮）：dispatch 已完成「每节点 2 次、5s 间隔、
+		// 走完一轮候选」的重试阶梯；外层 handler 的重试循环不得再开第二轮。
+		ee.DispatchRetryHandled = true
 		if ee.AnswerlessTerminal {
 			// The capture is still the one this request streamed through:
 			// read the finish reason / token counts before anything resets it.
@@ -1205,6 +1208,11 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 			return
 		}
 		if out.Err != nil {
+			// 2026-12-22（错误审计）：把上游 Retry-After / X-RateLimit-Reset
+			// 解析出的提示传给 dispatch。此前 ForwardOutcome.RetryAfter 在
+			// 整个生产路径从未被赋值（管道已通、水源未接）⇒ 429 重试只能落
+			// 固定的 5s 档。现在调度层在 [5s,120s] 内优先尊重上游提示。
+			out.RetryAfter = retryAfterFromExecError(out.Err)
 			kind := classifyExecError(out.Err)
 			// ★ 2026-11-29（节点无感切换轮）：预检分支已经带出的精确 kind 必须活过
 			//   这个 defer。修前这里无条件按错误消息重新分类 ⇒ 熔断哨兵
@@ -1699,6 +1707,17 @@ func (e *Executor) recordDispatchSuccess(params *ExecParams, cand provider.Candi
 
 // recordDispatchError classifies the error and retains model-not-found audit
 // and streak tracking. Node-health state and circuit writes are reducer-owned.
+// retryAfterFromExecError extracts the upstream's requested wait hint from the
+// error chain (0 when absent). dispatch.NextRetryDelay clamps it to [5s,120s]
+// and applies jitter with a hard 5s floor.
+func retryAfterFromExecError(err error) time.Duration {
+	var ue *upstreampkg.Error
+	if errors.As(err, &ue) && ue != nil && ue.RetryAfter > 0 {
+		return ue.RetryAfter
+	}
+	return 0
+}
+
 func (e *Executor) recordDispatchError(params *ExecParams, cand provider.Candidate, err error) errorsx.ErrorKind {
 	// Stream converters return a typed interruption without wrapping an
 	// *upstream.Error. Preserve that kind (including an output-policy block)

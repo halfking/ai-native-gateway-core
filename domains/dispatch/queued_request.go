@@ -82,7 +82,7 @@ type ForwardOutcome struct {
 	// executor adapter. Dispatch falls back to a coarse local classification.
 	ErrorKind string
 	// RetryAfter is the upstream Retry-After hint (R2.4: upstream hints take
-	// priority over the dispatch backoff ladder, clamped to [2s, 120s]).
+	// priority over the dispatch backoff ladder, clamped to [5s, 120s]).
 	// 0 = no hint. Populated by the executor adapter when the upstream
 	// supplies one; dispatch never parses headers itself.
 	RetryAfter time.Duration

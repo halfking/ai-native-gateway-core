@@ -135,8 +135,8 @@ func TestGLM52PrematureEOFFailsOverThroughRealStreamBridge(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(authSeen) != 4 || authSeen[0] != authSeen[1] || authSeen[1] != authSeen[2] || authSeen[2] == authSeen[3] {
-		t.Fatalf("authorization attempts = %v, want A,A,A,B", authSeen)
+	if len(authSeen) != 4 || authSeen[0] != authSeen[1] || authSeen[1] == authSeen[2] || authSeen[2] != authSeen[3] {
+		t.Fatalf("authorization attempts = %v, want A,A,B,B", authSeen)
 	}
 	if len(models) != 4 {
 		t.Fatalf("upstream models = %v, want four attempts", models)

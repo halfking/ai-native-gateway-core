@@ -186,6 +186,20 @@ func isCentralPolicyKind(kind errorsx.ErrorKind) bool {
 	}
 }
 
+// waitRecoveryRetryableKind reports whether an ActionWaitRecovery kind is an
+// upstream transient that deserves one same-node retry (≥5s later) before the
+// ladder switches to a sibling. quota 族在到达这里前已被 FatalCredential 短路
+// （凭据级确定性失败，直接切）；no_available_channel 是通道级「无后端」，同样
+// 直接切。
+func waitRecoveryRetryableKind(kind errorsx.ErrorKind) bool {
+	switch kind {
+	case errorsx.KindRateLimit, errorsx.KindUpstreamDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // switchSiblingOnTerminal reports whether a fail-terminal kind still owes the
 // request a sibling switch before the ladder may give up.
 //
@@ -336,9 +350,19 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 	case errorsx.ActionRetrySameNode:
 		return Decision{Action: NextActionRetrySameCred, Reason: action.ReasonCode}
 	case errorsx.ActionWaitRecovery:
-		// The dispatch executor owns the clock and converts the central delay
-		// into RetryAt when it parks the request; the pure planner only carries
-		// the stable reason here.
+		// 2026-12-22（节点重试/循环轮）：429 / 5xx 类上游瞬态（rate_limit /
+		// upstream_down）此前在 dispatch 里直接落入换兄弟，一次同节点重试都
+		// 不做 ⇒ 不符合「每个节点先重试一次（共 2 次请求，间隔 ≥5s）再切下
+		// 一个节点」的统一策略。这里把可重试的等待族接回同节点重试预算：
+		//   - 有预算 ⇒ RetrySameCred（由 scheduleSameCredRetry 按 ≥5s 退避，
+		//     上游 Retry-After 更长时优先采用）；
+		//   - 预算耗尽 ⇒ 落空回到兄弟切换；
+		//   - no_available_channel 是「整条通道没有可用后端」的确定性信号，
+		//     重试同一节点无意义 ⇒ 仍然直接切兄弟。
+		if waitRecoveryRetryableKind(kind) && !action.LoopDetected &&
+			qr.CredRetryCount < retryBudgetOf(qr, cfg) && AttemptBudgetLeft(qr) > 0 {
+			return Decision{Action: NextActionRetrySameCred, Reason: action.ReasonCode}
+		}
 		return Decision{Reason: action.ReasonCode}
 	case errorsx.ActionClientCanceled:
 		return Decision{Action: NextActionFailed, Reason: "client_canceled"}

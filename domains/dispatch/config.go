@@ -72,8 +72,10 @@ type Config struct {
 	// adaptive default as DispatcherWorkers).
 	FailoverWorkers int
 	// RetryPerCredential is the same-credential retry budget before a
-	// credential is marked tried and the mover switches credentials. 0 = no
-	// same-cred retry (switch immediately on pre-firstbyte failure).
+	// credential is marked tried and the mover switches credentials. Default
+	// MaxNodeFailures-1 = 1 (one initial attempt + one retry = two requests
+	// per node, each retry at least retryBaseDelay=5s later). 0 = no same-cred
+	// retry (switch immediately on pre-firstbyte failure).
 	RetryPerCredential int
 	// RegistryCapacity bounds the request lifecycle registry's total
 	// entries. NOT a rejection threshold: pressure evicts the oldest

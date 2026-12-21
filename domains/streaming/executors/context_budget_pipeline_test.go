@@ -124,10 +124,10 @@ func TestContextBudgetPipelineRateLimitThenSmallerBucket(t *testing.T) {
 	}
 	seen.mu.Lock()
 	defer seen.mu.Unlock()
-	if len(seen.bodies) != 2 || seen.auth[0] != "Bearer bucket-a" || seen.auth[1] != "Bearer bucket-b" {
-		t.Fatalf("physical call sequence=%v", seen.auth)
+	if len(seen.bodies) != 3 || seen.auth[0] != "Bearer bucket-a" || seen.auth[1] != "Bearer bucket-a" || seen.auth[2] != "Bearer bucket-b" {
+		t.Fatalf("physical call sequence=%v, want bucket-a twice (initial + one retry) then bucket-b", seen.auth)
 	}
-	for i, window := range []int{1000000, 128000} {
+	for i, window := range []int{1000000, 1000000, 128000} {
 		if _, err := contextbudget.Check(seen.bodies[i], contextbudget.Spec{ContextWindow: window}); err != nil {
 			t.Fatalf("bucket %d actual wire budget: %v", i, err)
 		}
@@ -137,8 +137,8 @@ func TestContextBudgetPipelineRateLimitThenSmallerBucket(t *testing.T) {
 			}
 		}
 	}
-	if len(seen.bodies[1]) >= len(seen.bodies[0]) || !bytes.Equal(body, before) || !bytes.Equal(params.BodyBytes, before) || params.UpstreamAttempts.Used() != 2 {
-		t.Fatal("smaller-bucket fit must shrink its own body, preserve the source, and meter exactly two physical calls")
+	if len(seen.bodies[2]) >= len(seen.bodies[0]) || !bytes.Equal(body, before) || !bytes.Equal(params.BodyBytes, before) || params.UpstreamAttempts.Used() != 3 {
+		t.Fatal("smaller-bucket fit must shrink its own body, preserve the source, and meter exactly three physical calls")
 	}
 }
 

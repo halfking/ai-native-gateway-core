@@ -1978,6 +1978,12 @@ type ExecuteError struct {
 	// 空 = 熔断器没有可归因的失败记录。
 	CircuitOpenCause string
 
+	// DispatchRetryHandled marks an ExecuteError returned by executeViaDispatch:
+	// the dispatch pipeline already owns the per-node retry ladder (2 requests
+	// per node, >=5s apart) and the full candidate cycle. The handler's outer
+	// streaming retry loop must not replay the request and start a second cycle.
+	DispatchRetryHandled bool
+
 	// AnswerlessTerminal marks the terminal of a request whose upstream stream
 	// ended with its own terminal but produced no assistant answer
 	// (dispatch.ErrAnswerlessTerminal, 2026-12-20). LastKind is KindEmptyResponse

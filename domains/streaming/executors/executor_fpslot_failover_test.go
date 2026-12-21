@@ -284,8 +284,8 @@ func TestExecuteDemotedCandidateTakesOverAfterPrimary429(t *testing.T) {
 	if result == nil || result.Candidate.CredentialID != tailCredential {
 		t.Fatalf("request must be served by the demoted candidate %d, got %+v", tailCredential, result)
 	}
-	if primaryCalls.Load() != 1 || tailCalls.Load() != 1 {
-		t.Fatalf("upstream calls = primary:%d tail:%d, want 1 each", primaryCalls.Load(), tailCalls.Load())
+	if primaryCalls.Load() != 2 || tailCalls.Load() != 1 {
+		t.Fatalf("upstream calls = primary:%d tail:%d, want primary twice (initial + one retry) then tail once", primaryCalls.Load(), tailCalls.Load())
 	}
 	// Degraded-continue, not preemption: the pool is held by an ACTIVE holder,
 	// so the request ran without a slot and that holder keeps it.
@@ -327,8 +327,8 @@ func TestExecutePreemptableTailRotatesCallerOntoTheCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute must fail over to the preemptable candidate, got: %v", err)
 	}
-	if result.Candidate.CredentialID != 57 || primaryCalls.Load() != 1 {
-		t.Fatalf("served by %d after %d primary calls, want credential 57 after exactly 1 primary attempt", result.Candidate.CredentialID, primaryCalls.Load())
+	if result.Candidate.CredentialID != 57 || primaryCalls.Load() != 2 {
+		t.Fatalf("served by %d after %d primary calls, want credential 57 after exactly 2 primary attempts (initial + one retry)", result.Candidate.CredentialID, primaryCalls.Load())
 	}
 
 	// The caller now holds the slot on 57 ⇒ primary on the next request.

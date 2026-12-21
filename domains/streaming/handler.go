@@ -146,6 +146,12 @@ func isRetriableError(err error) bool {
 
 	// Check ExecuteError type for error kind classification
 	if execErr, ok := err.(*executors.ExecuteError); ok {
+		// 2026-12-22（节点重试/循环轮）：dispatch 已完成「每节点 2 次、5s 间隔、
+		// 一轮候选」的重试阶梯 ⇒ 外层循环不得再开第二轮（否则变成多轮循环且
+		// 退避从 1s 起，违背「一个循环 / 重试间隔 ≥5s」）。
+		if execErr.DispatchRetryHandled {
+			return false
+		}
 		kind := execErr.LastKind
 
 		// Network-related errors (transient)
@@ -5204,6 +5210,10 @@ func (h *ChatHandler) serveWithExecutor(
 
 		// Calculate exponential backoff delay with jitter
 		delay := calculateRetryDelay(attempt, baseDelayMs, maxDelayMs)
+		// 2026-12-22：网关重试间隔下限 5 秒（抖动不得把首档压到 5 秒以下）。
+		if delay < 5*time.Second {
+			delay = 5 * time.Second
+		}
 
 		slog.Info("goal_retry_scheduled",
 			"request_id", requestID,
