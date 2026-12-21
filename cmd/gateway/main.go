@@ -5333,7 +5333,7 @@ func main() {
 			//   · 其中 trigger_kind=request_failure **160 轮**、
 			//     credential_recovery 81 轮、periodic 0 轮；
 			//   · ★ 而**业务侧对该凭据的真实请求是 0**：
-			//     同窗口 request_logs_with_current_month 共 120 行、
+			//     同窗口的 canonical 请求日志视图共 120 行、
 			//     credential_id=99023 的 **0 行**
 			//     ⇒ 「request_failure」这个名字与事实不符 ⇒ 坐实误标；
 			//   · ★ 时间相关 join 佐证：这 160 轮**没有对应的队列行**
