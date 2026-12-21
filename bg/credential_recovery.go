@@ -202,8 +202,7 @@ func (r *CredentialRecovery) SetProbeSubmitter(fn func(credID int, model string)
 // recoverySubmitBudgetFor 返回恢复路径的凭据级入队预算（惰性初始化）。
 //
 // ★ 惰性 ⇒ 零值 CredentialRecovery（测试里直接 &CredentialRecovery{db: mock}）
-//
-//	也安全：预算按需创建，语义不变 ★。
+// 也安全：预算按需创建，语义不变 ★。
 func (r *CredentialRecovery) recoverySubmitBudgetFor() *recoverySubmitBudget {
 	if r == nil {
 		return nil
