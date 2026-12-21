@@ -138,6 +138,35 @@ def identity_sql(matrix: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def cleanup_probe_pollution_sql() -> str:
+    """Remove probe state left over for non-campaign models on campaign creds.
+
+    In-product credential auto-discovery once enrolled generic model names
+    (gpt-4o, gpt-4o-mini, glm-4-flash, ...) onto gwload-mock credentials and
+    the probe workers kept state/queue rows for them. The bindings are removed
+    through the admin API; these rows live in runtime tables that the admin
+    API does not clear. Every statement is confined to credentials labelled
+    `gwload-cred-%` and rows whose model is outside the campaign prefix.
+    """
+    cred_scope = (
+        "SELECT id FROM credentials WHERE label LIKE 'gwload-cred-%'"
+    )
+    prefix = lib.MODEL_PREFIX.replace("'", "''")
+    return "\n".join([
+        "BEGIN;",
+        "DELETE FROM credential_probe_queue",
+        f" WHERE credential_id IN ({cred_scope})",
+        f"   AND COALESCE(raw_model, '') NOT LIKE '{prefix}%';",
+        "DELETE FROM node_probe_state",
+        f" WHERE credential_id IN ({cred_scope})",
+        f"   AND raw_model_name NOT LIKE '{prefix}%';",
+        "DELETE FROM model_probe_state",
+        f" WHERE credential_id IN ({cred_scope})",
+        f"   AND raw_model_name NOT LIKE '{prefix}%';",
+        "COMMIT;",
+    ]) + "\n"
+
+
 def plan(matrix_path: Path) -> dict[str, Any]:
     matrix = load_identity_matrix(matrix_path)
     users = expand_users(matrix)
@@ -359,6 +388,8 @@ def admin_seed(
     provider_count = 0
     credential_count = 0
     model_offer_count = 0
+    credential_models_cleared = 0
+    extra_models_removed = 0
     for index, port in enumerate(lib.MOCK_PORTS):
         code = f"gwload-mock-{index:02d}"
         if code not in provider_rows:
@@ -422,6 +453,34 @@ def admin_seed(
             else:
                 raise RuntimeError(f"create credential {label} failed status={status}")
         credential_count += 1
+
+        # Campaign credentials must advertise ONLY the six campaign models.
+        # Credential health checks run auto-discovery against the mock
+        # /v1/models endpoint and enroll every advertised id as a model offer;
+        # historical mock builds returned generic production names (gpt-4o,
+        # glm-4, ...), which pulled shared-pool traffic onto the campaign
+        # mocks. Clear any non-campaign bindings before (re)creating the six
+        # offers so a rerun also heals pre-existing pollution.
+        models_url = f"{base}/api/providers/{provider_id}/credentials/{credential_id}/models"
+        status, existing_models = http("GET", models_url, token)
+        if status != 200 or not isinstance(existing_models, list):
+            raise RuntimeError(f"list credential models failed status={status}")
+        allowed_models = set(lib.ALL_MODEL_IDS)
+        present_models = {
+            str(item.get("raw_model_name") or "")
+            for item in existing_models
+            if isinstance(item, dict)
+        }
+        extras = sorted(
+            name for name in present_models
+            if name and name not in allowed_models
+        )
+        if extras:
+            status, cleared = http("DELETE", models_url + "?include_protected=1", token)
+            if status != 200 or not isinstance(cleared, dict):
+                raise RuntimeError(f"clear credential models failed status={status}")
+            credential_models_cleared += 1
+            extra_models_removed += len(extras)
 
         # Credential-scoped model offer route.  POST /api/providers/{id}/models/
         # is NOT a create endpoint: the dispatcher routes it to the offer
@@ -502,6 +561,8 @@ def admin_seed(
         "providers": provider_count,
         "credentials": credential_count,
         "model_offers": model_offer_count,
+        "credential_models_cleared": credential_models_cleared,
+        "extra_models_removed": extra_models_removed,
         "api_keys": len(keys),
         "keys_reused": reused,
         "keys_recovered": recovered,

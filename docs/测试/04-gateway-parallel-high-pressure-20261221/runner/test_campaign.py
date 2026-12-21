@@ -265,6 +265,12 @@ class SeedTests(unittest.TestCase):
                 return 200, []
             if method == "POST" and url.endswith("/credentials"):
                 return 200, {"id": int(body["label"].split("-")[-1]) - 19079}
+            if method == "GET" and "/credentials/" in url and parsed.path.endswith("/models"):
+                # Simulate an auto-discovery polluted credential: one generic
+                # production model was enrolled alongside the campaign catalog.
+                return 200, [{"raw_model_name": "gpt-4o", "available": True}]
+            if method == "DELETE" and "/credentials/" in url and parsed.path.endswith("/models"):
+                return 200, {"message": "ok", "deleted": 1, "include_protected": True}
             if method == "POST" and "/credentials/" in url and url.endswith("/models"):
                 return 201, {"id": 1}
             if method == "POST" and url.endswith("/api/keys"):
@@ -311,12 +317,17 @@ class SeedTests(unittest.TestCase):
             self.assertEqual(result["providers"], 12)
             self.assertEqual(result["credentials"], 12)
             self.assertEqual(result["model_offers"], 72)
+            self.assertEqual(result["credential_models_cleared"], 12)
+            self.assertEqual(result["extra_models_removed"], 12)
             self.assertEqual(result["api_keys"], 60)
             self.assertEqual(result["keys_recovered"], 60)
             self.assertEqual(stat.S_IMODE(keys_out.stat().st_mode), 0o600)
             stored = json.loads(keys_out.read_text(encoding="utf-8"))
             self.assertEqual(len(stored), 60)
             self.assertTrue(all(int(item.get("api_key_id", 0)) >= 100 for item in stored))
+        clear_calls = [c for c in calls if c[0] == "DELETE" and "/models?" in c[1]]
+        self.assertEqual(len(clear_calls), 12)
+        self.assertTrue(all("include_protected=1" in c[1] for c in clear_calls))
         model_calls = [c for c in calls if c[0] == "POST" and c[1].endswith("/models")]
         self.assertEqual(len(model_calls), 72)
         key_posts = [c for c in calls if c[0] == "POST" and c[1].endswith("/api/keys")]
@@ -880,18 +891,38 @@ class Existing211Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="gwload-seed-test-") as tmp:
             reports = Path(tmp) / "reports"
             ssh_calls: list[tuple[str, str, str | None]] = []
+            http_calls: list[tuple[str, str, dict | None]] = []
+            cred_rows = [
+                {"id": 99563 + i, "provider_id": 115070 + i,
+                 "provider_code": f"gwload-mock-{i:02d}", "tenant_id": "default"}
+                for i in range(12)
+            ]
 
             def fake_ssh(host: str, command: str, input_text: str | None = None,
                          timeout: int = 60):
                 ssh_calls.append((host, command, input_text))
                 if host == lib.HOST_GATEWAY and "acc-pg17" in command:
+                    sql = input_text or ""
+                    if "json_agg" in sql and "gwload-cred-%" in sql:
+                        return 0, json.dumps(cred_rows) + "\n", ""
                     return 0, "", ""
                 if host == lib.HOST_CLIENT and "seed_campaign.py admin-seed" in command:
                     return 0, json.dumps({
                         "status": "seeded", "providers": 12, "credentials": 12,
-                        "model_offers": 72, "api_keys": 60,
+                        "model_offers": 72, "credential_models_cleared": 0,
+                        "extra_models_removed": 0, "api_keys": 60,
                     }) + "\n", ""
                 return 1, "", f"unexpected: {host} {command}"
+
+            def fake_http(method: str, url: str, token: str, body: dict | None = None):
+                http_calls.append((method, url, body))
+                return 200, {
+                    "message": "credential state reset",
+                    "details": {
+                        "ursm_v2_admin_applied": True,
+                        "ursm_v2_models_covered": len(lib.ALL_MODEL_IDS),
+                    },
+                }
 
             args = argparse.Namespace(env_file="")
             with mock.patch.dict(os.environ, {
@@ -899,6 +930,7 @@ class Existing211Tests(unittest.TestCase):
                 lib.APPROVAL_ENV: "1",
             }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
                     mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "_existing_http_json", side_effect=fake_http), \
                     mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None), \
                     mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
                                       return_value="http://192.168.31.211:8783"), \
@@ -909,15 +941,30 @@ class Existing211Tests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 rc = campaign_ctl.action_seed(args)
             self.assertEqual(rc, 0)
-            psql_call = [c for c in ssh_calls if c[0] == lib.HOST_GATEWAY][0]
-            self.assertIn("docker exec -i acc-pg17 psql", psql_call[1])
-            self.assertIn("-d llm_gateway", psql_call[1])
-            self.assertIn("INSERT INTO tenants", psql_call[2] or "")
+            psql_calls = [c for c in ssh_calls if c[0] == lib.HOST_GATEWAY]
+            identity_call = [c for c in psql_calls if "INSERT INTO tenants" in (c[2] or "")][0]
+            self.assertIn("docker exec -i acc-pg17 psql", identity_call[1])
+            self.assertIn("-d llm_gateway", identity_call[1])
+            self.assertIn("DELETE FROM credential_probe_queue", identity_call[2] or "")
             seed_call = [c for c in ssh_calls if "seed_campaign.py admin-seed" in c[1]][0]
             self.assertEqual(seed_call[0], lib.HOST_CLIENT)
             self.assertIn("GWLOAD_TARGET=existing211", seed_call[1])
             self.assertIn("--gateway-url http://192.168.31.211:8783", seed_call[1])
             self.assertIn("fake-token", seed_call[2] or "")
+            psql_sql = [c[2] or "" for c in psql_calls]
+            tenant_switches = [s for s in psql_sql if "UPDATE credentials SET tenant_id = 'gwload-tenant-" in s]
+            restores = [s for s in psql_sql if "CASE id" in s and "tenant_id" in s]
+            self.assertEqual(len(tenant_switches), 3)
+            self.assertEqual(len(restores), 1)
+            self.assertEqual(len(http_calls), 36)
+            self.assertTrue(all(
+                call[0] == "POST"
+                and call[1].endswith("/api/routing/credentials/%d/reset-state" % int(
+                    call[1].split("/credentials/")[1].split("/")[0]
+                ))
+                for call in http_calls
+            ))
+            self.assertEqual(len({call[1] for call in http_calls}), 12)
             evidence_text = (reports / "seed.json").read_text(encoding="utf-8")
             evidence = json.loads(evidence_text)
             self.assertEqual(evidence["identity_sql_sha256"],
@@ -926,8 +973,54 @@ class Existing211Tests(unittest.TestCase):
                                      seed_campaign.load_identity_matrix(IDENTITY_MATRIX)
                                  ).encode("utf-8")
                              ).hexdigest()[:16])
+            self.assertEqual(evidence["ursm_warmup"]["views_written"], 216)
+            self.assertEqual(evidence["ursm_warmup"]["tenants"], 3)
+            self.assertEqual(evidence["ursm_warmup"]["credentials"], 12)
+            self.assertTrue(evidence["ursm_warmup"]["tenant_restored"])
             self.assertNotIn("fake-token", evidence_text)
             self.assertNotIn("fake-password", evidence_text)
+
+    def test_warm_existing_ursm_views_restores_tenant_on_failure(self) -> None:
+        creds = [
+            {"id": 99563 + i, "provider_id": 115070 + i,
+             "provider_code": f"gwload-mock-{i:02d}", "tenant_id": "default"}
+            for i in range(12)
+        ]
+        executed: list[str] = []
+
+        def fake_query(sql: str):
+            self.assertIn("json_agg", sql)
+            return creds
+
+        def fake_execute(sql: str):
+            executed.append(sql)
+            return 0, "", ""
+
+        calls = {"n": 0}
+
+        def failing_http(method: str, url: str, token: str, body: dict | None = None):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                return 500, {"error": "boom"}
+            return 200, {"details": {"ursm_v2_admin_applied": True, "ursm_v2_models_covered": 6}}
+
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}):
+            with self.assertRaisesRegex(RuntimeError, "reset-state failed"):
+                campaign_ctl.warm_existing_ursm_views(
+                    "http://192.168.31.211:8783", "tok",
+                    query=fake_query, execute=fake_execute, http=failing_http,
+                )
+        self.assertTrue(executed[-1].startswith("UPDATE credentials SET tenant_id = CASE id"))
+        self.assertIn("'default'", executed[-1])
+
+    def test_cleanup_probe_pollution_sql_scope(self) -> None:
+        sql = seed_campaign.cleanup_probe_pollution_sql()
+        for table in ("credential_probe_queue", "node_probe_state", "model_probe_state"):
+            self.assertIn(f"DELETE FROM {table}", sql)
+        self.assertIn("label LIKE 'gwload-cred-%'", sql)
+        self.assertIn("NOT LIKE '__gwload_20261221__%'", sql)
+        self.assertNotIn("DELETE FROM credentials", sql)
+        self.assertNotIn("DELETE FROM providers", sql)
 
     def test_existing_action_run_remote_command_targets_active_port(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gwload-run-test-") as tmp:
@@ -992,6 +1085,7 @@ class CliOfflineTests(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertEqual(len(data["instances"]), 12)
         self.assertEqual(data["ports"], list(range(19080, 19092)))
+        self.assertEqual(data["models"], list(lib.ALL_MODEL_IDS))
         self.assertTrue(data["plan_only"])
 
     def test_mock_pool_up_requires_approval(self) -> None:
