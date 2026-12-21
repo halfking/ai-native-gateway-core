@@ -97,6 +97,9 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   bytecode writes on that path. Approved `ci` propagates run/report exit codes including 3.
 - Expanded offline suite to 37 tests (all pass); refreshed `preflight.json` (8 local checks)
   and `plan-smoke.json` (steps carry inject/allow_error_classes/rotation/reconcile).
+- Verifier follow-up fixed: `reconcile.py` wallet delta SQL now emits plural keys
+  (`tenants_delta`/`orgs_delta`/`users_delta`) matching `evaluate()`'s `tier + "_delta"` reads;
+  added regression test `test_wallet_delta_sql_keys_match_evaluate` (suite now 38 tests).
 - Seed hardening integrated on top: existing provider/credential metadata and credential
   secret are validated before reuse, recovered/new API keys are normalized to
   `rpm=600 / concurrent=100 / tpm=0`, and the keys file stores `api_key_id` with 0600 /

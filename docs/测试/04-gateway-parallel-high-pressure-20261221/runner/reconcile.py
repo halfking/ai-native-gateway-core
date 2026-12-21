@@ -313,18 +313,18 @@ WITH led AS (
     AND entry_type = 'consume'
 )
 SELECT json_build_object(
-  'tenant_delta', COALESCE((
+  'tenants_delta', COALESCE((
       SELECT json_object_agg(tenant_id, total::text) FROM (
         SELECT tenant_id, sum(amount) AS total FROM led
         WHERE pool IN ('subscription_quota', 'granted', 'purchased')
         GROUP BY tenant_id) s), '{}'::json),
-  'org_delta', COALESCE((
+  'orgs_delta', COALESCE((
       SELECT json_object_agg(org_id, total::text) FROM (
         SELECT substring(note FROM 'org_id:([0-9]+)') AS org_id, sum(amount) AS total
         FROM led WHERE pool = 'org_wallet' AND note ~ 'org_id:[0-9]+'
         GROUP BY 1) s
       WHERE org_id IS NOT NULL), '{}'::json),
-  'user_delta', COALESCE((
+  'users_delta', COALESCE((
       SELECT json_object_agg(user_id, total::text) FROM (
         SELECT substring(note FROM 'user_id:([0-9]+)') AS user_id, sum(amount) AS total
         FROM led WHERE pool = 'user_wallet' AND note ~ 'user_id:[0-9]+'

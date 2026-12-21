@@ -42,7 +42,7 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 
 - 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|env-up|seed|run|reconcile|report|env-down`
 - 离线模式：`preflight`（8 项本地检查 PASS）、`preflight --live`（只读追加 211 镜像/Compose、30/32 前置检查）、
-  `plan --mode smoke|full`、37 条 `unittest`
+  `plan --mode smoke|full`、38 条 `unittest`
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
 - 环境层动作（env-up/seed/run/reconcile/env-down）需 `GWLOAD_ENV_APPROVED=1` 与受保护 `GWLOAD_ENV_FILE`（0600）；

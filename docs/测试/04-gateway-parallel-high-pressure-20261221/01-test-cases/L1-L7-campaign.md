@@ -128,7 +128,7 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 ## 当前未验证（诚实边界）
 
-- 本文件的脚本已完成离线单测（37 条）与 `py_compile`，但 **env-up / seed / run / reconcile
+- 本文件的脚本已完成离线单测（38 条）与 `py_compile`，但 **env-up / seed / run / reconcile
   尚未对真实 211/30/32 执行**（用户本轮明确选择「先补齐可重复测试脚本」，不启动服务）。
 - `seed` 对当前 schema 的字段假设（`users.username` 唯一、三类钱包列名、admin API 契约）
   在首次真实执行时仍需按 211 实际库校验。

@@ -612,6 +612,15 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(len(snapshot["errors"]), len(reconcile.plan()["queries"]))
         self.assertEqual(snapshot["data"], {})
 
+    def test_wallet_delta_sql_keys_match_evaluate(self) -> None:
+        sql = reconcile.build_queries(
+            "2026-12-21T00:00:00Z", "2026-12-21T01:00:00Z"
+        )["ledger_wallet_deltas"]
+        for key in ("tenants_delta", "orgs_delta", "users_delta"):
+            self.assertIn(f"'{key}'", sql)
+        for stale in ("'tenant_delta'", "'org_delta'", "'user_delta'"):
+            self.assertNotIn(stale, sql)
+
     def test_evaluate_pass_fail_unknown(self) -> None:
         wallet_before = {"tenants": {"gwload-tenant-01": "180"}, "orgs": {}, "users": {}}
         mock_totals = {"requests_total": 12, "requests_success": 9}
