@@ -1288,7 +1288,13 @@ def psql_json(sql: str, timeout: int = 120) -> Any:
     lines = [line for line in out.splitlines() if line.strip()]
     if not lines:
         raise RuntimeError("psql query returned empty output")
-    return json.loads(lines[-1])
+    # psql pretty-prints json/jsonb values with multiple elements across
+    # several lines (e.g. json_agg over credentials); parse the whole output
+    # first and fall back to the last line for multi-row legacy queries.
+    try:
+        return json.loads(out.strip())
+    except json.JSONDecodeError:
+        return json.loads(lines[-1])
 
 
 def collect_wallet_snapshot() -> dict[str, Any]:

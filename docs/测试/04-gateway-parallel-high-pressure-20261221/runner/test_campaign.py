@@ -770,6 +770,22 @@ class Existing211Tests(unittest.TestCase):
         self.assertFalse(bad)
         self.assertIn(f"3/{expected}", bad_detail)
 
+    def test_psql_json_parses_pretty_printed_multiline_json(self) -> None:
+        pretty = (
+            '[{"id":99563,"provider_code":"gwload-mock-00"}, \n'
+            ' {"id":99564,"provider_code":"gwload-mock-01"}]\n'
+        )
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                mock.patch.object(campaign_ctl, "ssh_run",
+                                  return_value=(0, pretty, "")):
+            rows = campaign_ctl.psql_json("SELECT json_agg(t) FROM t")
+        self.assertEqual([row["id"] for row in rows], [99563, 99564])
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                mock.patch.object(campaign_ctl, "ssh_run",
+                                  return_value=(0, 'ignored\n{"ok": true}\n', "")):
+            value = campaign_ctl.psql_json("SELECT '{\"ok\": true}'")
+        self.assertEqual(value, {"ok": True})
+
     def test_existing_collect_live_checks(self) -> None:
         def runner(host: str, command: str):
             if host == lib.HOST_GATEWAY and "upstream" in command:
@@ -904,7 +920,7 @@ class Existing211Tests(unittest.TestCase):
                 if host == lib.HOST_GATEWAY and "acc-pg17" in command:
                     sql = input_text or ""
                     if "json_agg" in sql and "gwload-cred-%" in sql:
-                        return 0, json.dumps(cred_rows) + "\n", ""
+                        return 0, json.dumps(cred_rows, indent=2) + "\n", ""
                     return 0, "", ""
                 if host == lib.HOST_CLIENT and "seed_campaign.py admin-seed" in command:
                     return 0, json.dumps({
