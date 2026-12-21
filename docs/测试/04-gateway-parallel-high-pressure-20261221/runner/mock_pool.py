@@ -210,11 +210,13 @@ def _post_profile(ports: list[int], profile: dict[str, Any]) -> dict[str, Any]:
 def action_profile(role: str, profile_json: str) -> dict[str, Any]:
     if role == "reset_all":
         return action_reset()
-    if role not in ROLE_PORTS:
+    if role != "all" and role not in ROLE_PORTS:
         raise lib.CampaignGuardError(f"unknown mock role: {role}")
     if role == "all":
+        ports = list(lib.MOCK_PORTS)
         base: dict[str, Any] = {}
     elif role in ROLE_PROFILES:
+        ports = ROLE_PORTS[role]
         base = dict(ROLE_PROFILES[role])
     else:
         raise lib.CampaignGuardError(f"role has no ports: {role}")
@@ -224,7 +226,7 @@ def action_profile(role: str, profile_json: str) -> dict[str, Any]:
         if not isinstance(override, dict):
             raise lib.CampaignGuardError("profile override must be a JSON object")
         profile.update(override)
-    return {"role": role, "profile": profile, "results": _post_profile(ROLE_PORTS[role], profile)}
+    return {"role": role, "profile": profile, "results": _post_profile(ports, profile)}
 
 
 def action_reset() -> dict[str, Any]:

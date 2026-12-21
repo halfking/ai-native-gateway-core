@@ -195,6 +195,8 @@ def validate_existing_provider(provider: dict[str, Any], port: int) -> None:
         raise lib.CampaignGuardError(
             f"existing provider {provider.get('code', '')!r} does not match campaign endpoint"
         )
+    if provider.get("enabled") is False or provider.get("manual_disabled") is True:
+        raise lib.CampaignGuardError(f"existing provider {provider.get('code', '')!r} is disabled")
 
 
 def validate_existing_credential(
@@ -205,6 +207,14 @@ def validate_existing_credential(
         raise lib.CampaignGuardError(f"credential {label} belongs to another provider")
     if str(credential.get("status") or "").lower() != "active":
         raise lib.CampaignGuardError(f"existing credential {label} is not active")
+    if credential.get("manual_disabled") is True:
+        raise lib.CampaignGuardError(f"existing credential {label} is manually disabled")
+    if str(credential.get("lifecycle_status") or "active").lower() not in ("", "active"):
+        raise lib.CampaignGuardError(f"existing credential {label} is not in active lifecycle")
+    if str(credential.get("availability_state") or "ready").lower() not in ("", "ready"):
+        raise lib.CampaignGuardError(f"existing credential {label} is not route-ready")
+    if str(credential.get("quota_state") or "ok").lower() in ("permanently_exhausted", "exhausted"):
+        raise lib.CampaignGuardError(f"existing credential {label} has exhausted quota")
     concurrency = credential.get("concurrency_limit")
     fp_slots = credential.get("fp_slot_limit")
     if int(concurrency or 0) != CAMPAIGN_CREDENTIAL_CONCURRENCY or int(fp_slots or 0) != CAMPAIGN_CREDENTIAL_FP_SLOTS:
@@ -216,13 +226,18 @@ def ensure_key_limits(
     token: str,
     key_id: int,
     http: Callable[..., tuple[int, Any]] = http_json,
+    expected_tenant: str = "",
+    expected_alias: str = "",
 ) -> dict[str, Any]:
     """Verify and, when needed, normalize limits on a campaign-owned key."""
     status, detail = http("GET", f"{base}/api/keys/detail/{key_id}", token)
     if status != 200 or not isinstance(detail, dict):
         raise RuntimeError(f"load key {key_id} detail failed status={status}")
-    if str(detail.get("tenant_id") or "") and not str(detail.get("tenant_id")).startswith("gwload-"):
+    tenant_id = str(detail.get("tenant_id") or "")
+    if not tenant_id.startswith("gwload-") or (expected_tenant and tenant_id != expected_tenant):
         raise lib.CampaignGuardError(f"key {key_id} is outside the campaign tenant namespace")
+    if expected_alias and str(detail.get("key_alias") or "") != expected_alias:
+        raise lib.CampaignGuardError(f"key {key_id} alias does not match the campaign identity")
     if str(detail.get("status") or "active") in ("revoked", "disabled") or detail.get("enabled") is False:
         raise lib.CampaignGuardError(f"key {key_id} is disabled or revoked")
     desired = {
@@ -270,8 +285,8 @@ def recover_existing_key(
     matched_item = matched[0]
     if matched_item.get("enabled") is False or str(matched_item.get("status") or "active") in ("revoked", "disabled"):
         raise lib.CampaignGuardError(f"existing key {item['alias']} is disabled or revoked")
-    ensure_key_limits(base, token, key_id, http)
-    status, revealed = http("POST", f"{base}/api/keys/{key_id}/reveal", token)
+    ensure_key_limits(base, token, key_id, http, item["tenant"], item["alias"])
+    status, revealed = http("GET", f"{base}/api/keys/{key_id}/reveal", token)
     if status != 200 or not isinstance(revealed, dict) or not revealed.get("api_key"):
         raise RuntimeError(f"reveal existing key {item['alias']} failed status={status}")
     return str(revealed["api_key"]), key_id
@@ -364,6 +379,8 @@ def admin_seed(
                     "code": code,
                     "base_url": expected_provider(port)["base_url"],
                     "protocol": expected_provider(port)["protocol"],
+                    "enabled": True,
+                    "manual_disabled": False,
                 }
             else:
                 raise RuntimeError(f"create provider {code} failed status={status}")
@@ -432,10 +449,10 @@ def admin_seed(
         if existing:
             for item in existing:
                 key_id = int(item["api_key_id"])
-                detail = ensure_key_limits(base, token, key_id, http)
+                detail = ensure_key_limits(base, token, key_id, http, item["tenant"], item["alias"])
                 if str(detail.get("key_alias") or "") != item["alias"] or str(detail.get("tenant_id") or "") != item["tenant"]:
                     raise lib.CampaignGuardError(f"reused key {item['alias']} metadata mismatch")
-                status, revealed = http("POST", f"{base}/api/keys/{key_id}/reveal", token)
+                status, revealed = http("GET", f"{base}/api/keys/{key_id}/reveal", token)
                 if status != 200 or not isinstance(revealed, dict) or str(revealed.get("api_key") or "") != item["key"]:
                     raise lib.CampaignGuardError(f"reused key {item['alias']} secret mismatch")
             keys = existing
@@ -475,7 +492,7 @@ def admin_seed(
                     "device_seed": item["device_seed"],
                 }
             )
-            ensure_key_limits(base, token, key_id, http)
+            ensure_key_limits(base, token, key_id, http, item["tenant"], item["alias"])
     lib.validate_identities(keys)
     if keys_out:
         _write_keys_file(keys_out, keys)

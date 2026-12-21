@@ -434,6 +434,7 @@ def cleanup_environment(
     stop_mock: bool = True,
     remove_keys: bool = True,
     remove_config: bool = True,
+    remove_source: bool = True,
 ) -> tuple[int, dict[str, Any]]:
     """Stop every campaign component and remove campaign-only secret files."""
     result: dict[str, Any] = {}
@@ -471,16 +472,26 @@ def cleanup_environment(
     else:
         result["keys_file_removed"] = False
         result["keys_file_skipped"] = True
+    remove_paths = []
     if remove_config:
+        remove_paths.append(REMOTE_CONFIG_DIR)
+    if remove_source:
+        remove_paths.append(REMOTE_SRC_DIR)
+    if remove_paths:
         config_rc, config_out, config_err = ssh_run(
-            lib.HOST_GATEWAY, f"rm -rf {REMOTE_CONFIG_DIR} {REMOTE_SRC_DIR}"
+            lib.HOST_GATEWAY, f"rm -rf {' '.join(remove_paths)}"
         )
-        result["remote_config_removed"] = config_rc == 0
-        result["remote_config_detail"] = (config_err or config_out)[:200]
+        detail = (config_err or config_out)[:200]
+        result["remote_config_removed"] = remove_config and config_rc == 0
+        result["remote_config_detail"] = detail if remove_config else "not owned"
+        result["remote_source_removed"] = remove_source and config_rc == 0
+        result["remote_source_detail"] = detail if remove_source else "not owned"
         cleanup_codes.append(config_rc)
     else:
         result["remote_config_removed"] = False
         result["remote_config_skipped"] = True
+        result["remote_source_removed"] = False
+        result["remote_source_skipped"] = True
     result["finished_at_utc"] = now_utc()
     cleanup_rc = 0 if all(rc == 0 for rc in cleanup_codes) else 1
     return cleanup_rc, result
@@ -499,7 +510,10 @@ def action_env_up(args: argparse.Namespace) -> int:
     owned_mock = False
     owned_compose = False
     owned_config = False
+    owned_source = False
     sync_source = os.environ.get("GWLOAD_SYNC_SOURCE") == "1"
+    ownership = {"mock": False, "compose": False, "config": False, "source": False}
+    setattr(args, "_env_up_ownership", ownership)
     try:
         evidence["l0_gate"] = refresh_l0_gate()
         precheck_ok, precheck_detail = env_up_precheck(sync_source)
@@ -512,21 +526,29 @@ def action_env_up(args: argparse.Namespace) -> int:
         probe_rc, probe_out, probe_err = ssh_run(
             lib.HOST_GATEWAY,
             "if [ -e /tmp/gwload-config-20261221 ]; then echo config-present; fi; "
+            "if [ -e /tmp/gwload-src-20261221 ]; then echo source-present; fi; "
             "docker ps --format '{{.Names}}' | grep '^gw-loadtest-' || true",
         )
         if probe_rc != 0:
             raise RuntimeError(f"campaign ownership probe failed: {probe_err or probe_out}")
         if probe_out.strip():
-            raise lib.CampaignGuardError("campaign gateway config or containers are already in use")
+            raise lib.CampaignGuardError("campaign gateway config/source or containers are already in use")
+        # From this point onward any partial start belongs to this invocation
+        # and must be cleaned up if a later port or health check fails.
+        owned_mock = True
+        ownership["mock"] = True
         evidence["mock"] = mock_pool("up")
         if evidence["mock"].get("status") != "up":
             raise RuntimeError("mock pool did not reach healthy state")
-        owned_mock = True
         _reset_mock_profiles()
 
         rc, out, err = ssh_run(lib.HOST_GATEWAY, f"mkdir -p {REMOTE_CONFIG_DIR}/03-env-deploy")
         if rc != 0:
             raise RuntimeError(f"mkdir on gateway host failed: {err or out}")
+        # The pre-start ownership probe established that this path was absent.
+        # Claim it before SCP so partial copies are removed on failure.
+        owned_config = True
+        ownership["config"] = True
         scp_file(lib.HOST_GATEWAY, COMPOSE_FILE, f"{REMOTE_CONFIG_DIR}/03-env-deploy/compose.gateway-isolated.yml")
         scp_file(lib.HOST_GATEWAY, COMPOSE_DIR / "nginx.stream.conf",
                  f"{REMOTE_CONFIG_DIR}/03-env-deploy/nginx.stream.conf")
@@ -537,9 +559,14 @@ def action_env_up(args: argparse.Namespace) -> int:
         )
         if rc != 0:
             raise RuntimeError(f"copy env file to gateway host failed: {err or out}")
-        owned_config = True
-
+        # Compose can create a partial stack before returning a build or
+        # health error. The pre-start ownership probe established that these
+        # campaign names were absent, so claim cleanup before invoking it.
+        owned_compose = True
+        ownership["compose"] = True
         if sync_source:
+            owned_source = True
+            ownership["source"] = True
             rc, out, err = ssh_run(lib.HOST_GATEWAY, f"mkdir -p {REMOTE_SRC_DIR}")
             if rc != 0:
                 raise RuntimeError(f"mkdir sync source failed: {err or out}")
@@ -586,8 +613,6 @@ def action_env_up(args: argparse.Namespace) -> int:
             rc, out, err = ssh_run(lib.HOST_GATEWAY, compose_remote_cmd("up -d --no-build"), timeout=300)
         if rc != 0:
             raise RuntimeError(f"compose up failed rc={rc}: {(err or out)[:400]}")
-        owned_compose = True
-
         gateway_ok = False
         last_health = ""
         for _ in range(30):
@@ -629,6 +654,7 @@ def action_env_up(args: argparse.Namespace) -> int:
             stop_mock=owned_mock,
             remove_keys=False,
             remove_config=owned_config,
+            remove_source=owned_source,
         )
         evidence["error"] = str(exc)[:600]
         evidence["cleanup"] = cleanup
@@ -842,6 +868,12 @@ def _to_int(value: Any) -> int:
         return 0
 
 
+def step_run_seed(run_id: str, step_id: str) -> int:
+    """Derive a stable, per-step request namespace from one campaign run."""
+    digest = hashlib.sha256(f"{lib.CAMPAIGN_ID}:{run_id}:{step_id}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") % 2_000_000_000 or 1
+
+
 def run_reconciliation(context: dict[str, Any], write: bool = True) -> dict[str, Any]:
     since = str(context.get("started_at_utc") or "")
     until = str(context.get("until_utc") or now_utc())
@@ -880,7 +912,7 @@ def action_run(args: argparse.Namespace) -> int:
     steps = lib.load_phase_plan(mode)
     keys_json = read_keys_from_client()
     copy_runner_to_client()
-    run_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
     ROUNDS_DIR.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     failed = False
@@ -916,6 +948,8 @@ def action_run(args: argparse.Namespace) -> int:
             "tiers": step.get("tiers", []),
             "started_at_utc": now_utc(),
         }
+        run_seed = step_run_seed(run_id, step_id)
+        entry["run_seed"] = run_seed
         try:
             if rotation:
                 _reset_mock_profiles()
@@ -975,7 +1009,8 @@ def action_run(args: argparse.Namespace) -> int:
             f"--model-manifest {REMOTE_RUNNER_DIR}/model-registry.json "
             f"--clients {clients} --duration-seconds {duration} "
             f"--tiers {','.join(step.get('tiers', ['short', 'medium', 'long']))} "
-            f"--scenario {step['scenario']} --out-dir {remote_out} --keys-stdin "
+            f"--scenario {step['scenario']} --run-seed {run_seed} "
+            f"--out-dir {remote_out} --keys-stdin "
             + " ".join(allow_args)
         )
         try:
@@ -1237,18 +1272,38 @@ def action_ci(args: argparse.Namespace) -> int:
         }, ensure_ascii=False))
         return EXIT_APPROVAL
     workflow_rc = 1
+    env_started = False
+    ownership: dict[str, bool] = {}
     try:
         up_rc = action_env_up(args)
+        ownership = dict(getattr(args, "_env_up_ownership", {}))
         if up_rc != 0:
             workflow_rc = up_rc
-        elif action_seed(args) != 0:
-            workflow_rc = 1
         else:
-            run_rc = action_run(args)
-            report_rc = action_report(args)
-            workflow_rc = run_rc if run_rc != 0 else report_rc
+            env_started = True
+            if action_seed(args) != 0:
+                workflow_rc = 1
+            else:
+                run_rc = action_run(args)
+                report_rc = action_report(args)
+                workflow_rc = run_rc if run_rc != 0 else report_rc
     finally:
-        cleanup_rc, cleanup = cleanup_environment(argparse.Namespace(volumes=False))
+        ownership = dict(getattr(args, "_env_up_ownership", ownership))
+        if env_started or any(ownership.values()):
+            cleanup_rc, cleanup = cleanup_environment(
+                argparse.Namespace(volumes=False),
+                stop_compose=bool(ownership.get("compose", env_started)),
+                stop_mock=bool(ownership.get("mock", env_started)),
+                remove_keys=env_started,
+                remove_config=bool(ownership.get("config", env_started)),
+                remove_source=bool(ownership.get("source", False)),
+            )
+        else:
+            cleanup_rc, cleanup = 0, {
+                "skipped": True,
+                "reason": "env-up did not acquire cleanup ownership",
+                "finished_at_utc": now_utc(),
+            }
         write_json(REPORTS_DIR / "env-down.json", {
             "campaign_id": lib.CAMPAIGN_ID,
             "started_at_utc": now_utc(),

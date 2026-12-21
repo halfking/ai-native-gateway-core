@@ -95,7 +95,7 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - Gap 5 fixed: unapproved `ci` performs preflight/plan only in memory, returns 10 and writes
   no files (verified by a unit test snapshotting `05-reports/`); local modules disable
   bytecode writes on that path. Approved `ci` propagates run/report exit codes including 3.
-- Expanded offline suite to 35 tests (all pass); refreshed `preflight.json` (8 local checks)
+- Expanded offline suite to 37 tests (all pass); refreshed `preflight.json` (8 local checks)
   and `plan-smoke.json` (steps carry inject/allow_error_classes/rotation/reconcile).
 - Seed hardening integrated on top: existing provider/credential metadata and credential
   secret are validated before reuse, recovered/new API keys are normalized to

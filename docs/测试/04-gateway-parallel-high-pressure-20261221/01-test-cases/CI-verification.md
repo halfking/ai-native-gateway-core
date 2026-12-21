@@ -10,7 +10,7 @@
 | preflight | `bash scripts/gateway-parallel-verify.sh preflight --write-evidence` | 否 | 校验 L0 gate、模型/身份/隔离 compose 及 Compose 语法、无占位符；8 项本地检查；产出 `05-reports/preflight.json` |
 | preflight --live | `... campaign_ctl.py preflight --live [--write-evidence]` | 只读 SSH | 在本地 8 项之外检查 211 镜像/Compose、30 python3、32 python3/curl；不启动任何服务、不写库 |
 | plan | `bash scripts/gateway-parallel-verify.sh plan --mode smoke` | 否 | 输出阶段计划 JSON（含 `inject`/`allow_error_classes`/`rotation`/`reconcile`，不执行） |
-| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 35 条离线单测（含 1 条「未审批 ci 不写文件」） |
+| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 37 条离线单测（含 1 条「未审批 ci 不写文件」） |
 | smoke / verify | `bash scripts/gateway-parallel-verify.sh verify` | 需审批 | `preflight` + 120s 压缩校准（healthy → 500 故障 → 恢复）→ `report` |
 | full | `... campaign_ctl.py run --mode full`（前置 env-up/seed） | 需审批 | 方案 L1–L7：L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言） |
 | reconcile | `... campaign_ctl.py reconcile`（前置 run 或 `--input/--since/--until`） | 需审批 | 只读查询隔离 PG（211 compose 容器内 `psql`），产出/刷新 `05-reports/reconciliation.json`；退出码 0/1/3 |
@@ -67,7 +67,7 @@
 
 已执行：
 - `python3 -m py_compile .../runner/*.py`
-- 35 条 `unittest` 全绿（guard、会话计划、payload/header、错误分类、汇总/退出码、种子计划与
+- 37 条 `unittest` 全绿（guard、会话计划、payload/header、错误分类、汇总/退出码、种子计划与
   credential 模型 offer 路由/409 key 恢复、L5 注入/L6 轮换计划、mock 控制、live preflight、
   L7 对账断言与 PASS/FAIL/UNKNOWN、report、离线 CLI 与审批闸门、未审批 ci 零文件写入）
 - `campaign_ctl.py preflight --write-evidence`：`PASS`（8 项本地检查全部通过，无远端操作）

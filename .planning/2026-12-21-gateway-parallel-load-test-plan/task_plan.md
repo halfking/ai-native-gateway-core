@@ -56,7 +56,7 @@ Phase 6
 - [x] Add live preflight prerequisites and env-up prechecks
 - [x] Make unapproved `ci` return 10 without writing any files
 - [ ] Execute environment layer (requires owner approval)
-- **Status:** harness complete offline (35 tests); execution approval-gated
+- **Status:** harness complete offline (37 tests); execution approval-gated
 
 ## Decisions Made
 | Decision | Rationale |

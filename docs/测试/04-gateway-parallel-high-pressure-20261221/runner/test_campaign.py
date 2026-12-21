@@ -209,6 +209,28 @@ class SummaryTests(unittest.TestCase):
 
 
 class SeedTests(unittest.TestCase):
+    def test_existing_provider_and_credential_must_match_campaign(self) -> None:
+        port = lib.MOCK_PORTS[0]
+        expected = {
+            "id": 1,
+            "code": "gwload-mock-00",
+            "base_url": f"http://gw-loadtest-egress-proxy:{port}",
+            "protocol": "openai-completions",
+        }
+        seed_campaign.validate_existing_provider(expected, port)
+        with self.assertRaises(lib.CampaignGuardError):
+            seed_campaign.validate_existing_provider({**expected, "base_url": "http://untrusted:9000"}, port)
+        credential = {
+            "id": 2,
+            "provider_id": 1,
+            "status": "active",
+            "concurrency_limit": seed_campaign.CAMPAIGN_CREDENTIAL_CONCURRENCY,
+            "fp_slot_limit": seed_campaign.CAMPAIGN_CREDENTIAL_FP_SLOTS,
+        }
+        seed_campaign.validate_existing_credential(credential, 1, port)
+        with self.assertRaises(lib.CampaignGuardError):
+            seed_campaign.validate_existing_credential({**credential, "status": "disabled"}, 1, port)
+
     def test_plan_counts_and_sql(self) -> None:
         result = seed_campaign.plan(IDENTITY_MATRIX)
         self.assertEqual((result["tenants"], result["organizations"], result["users"]), (3, 6, 30))
@@ -275,7 +297,7 @@ class SeedTests(unittest.TestCase):
                 key_id = int(parsed.path.split("/")[-2])
                 key_rows[key_id].update(body or {})
                 return 200, {"status": "ok", "id": key_id}
-            if method == "POST" and parsed.path.endswith("/reveal"):
+            if method == "GET" and parsed.path.endswith("/reveal"):
                 key_id = int(parsed.path.split("/")[-2])
                 return 200, {"key_id": key_id, "api_key": f"sk-recovered-{key_id}"}
             raise AssertionError(f"unexpected http call {method} {url}")
@@ -296,6 +318,9 @@ class SeedTests(unittest.TestCase):
             self.assertTrue(all(int(item.get("api_key_id", 0)) >= 100 for item in stored))
         model_calls = [c for c in calls if c[0] == "POST" and c[1].endswith("/models")]
         self.assertEqual(len(model_calls), 72)
+        key_posts = [c for c in calls if c[0] == "POST" and c[1].endswith("/api/keys")]
+        self.assertEqual(len(key_posts), 60)
+        self.assertTrue(all(c[2]["rate_limit_rpm"] == seed_campaign.CAMPAIGN_KEY_RPM for c in key_posts))
         for method, url, body in model_calls:
             self.assertRegex(url, r"/api/providers/\d+/credentials/\d+/models$")
             self.assertNotIn("/models/", url)
@@ -516,6 +541,8 @@ class RunWiringTests(unittest.TestCase):
             self.assertTrue(any("connection_refused" in c[-1] for c in profile_calls))
             self.assertGreaterEqual(len([c for c in calls if c and c[0] == "reset"]), 16)
             self.assertGreaterEqual(summary["mock_totals"]["requests_total"], 100)
+            seeds = [step["run_seed"] for step in summary["steps"]]
+            self.assertEqual(len(seeds), len(set(seeds)))
 
 
 class ReconcileTests(unittest.TestCase):
@@ -687,6 +714,42 @@ class CliOfflineTests(unittest.TestCase):
         self.assertEqual(data["status"], "PENDING_ENV_APPROVAL")
         self.assertFalse(data["evidence_written"])
         self.assertEqual(before, snapshot())
+
+    def test_approved_ci_retries_owned_cleanup_after_env_up_error(self) -> None:
+        cleanup_calls: list[dict[str, object]] = []
+
+        def failing_env_up(args: argparse.Namespace) -> int:
+            args._env_up_ownership = {
+                "mock": True,
+                "compose": True,
+                "config": True,
+                "source": True,
+            }
+            raise RuntimeError("health check failed after partial start")
+
+        def fake_cleanup(_args: argparse.Namespace, **kwargs: object) -> tuple[int, dict[str, object]]:
+            cleanup_calls.append(kwargs)
+            return 0, {"retried": True}
+
+        args = argparse.Namespace(mode="smoke")
+        with mock.patch.dict(os.environ, {lib.APPROVAL_ENV: "1"}), \
+                mock.patch.object(campaign_ctl, "preflight", return_value=(0, {"status": "PASS"})), \
+                mock.patch.object(campaign_ctl, "action_env_up", side_effect=failing_env_up), \
+                mock.patch.object(campaign_ctl, "cleanup_environment", side_effect=fake_cleanup), \
+                mock.patch.object(campaign_ctl, "write_json"):
+            with self.assertRaisesRegex(RuntimeError, "partial start"):
+                campaign_ctl.action_ci(args)
+        self.assertEqual(len(cleanup_calls), 1)
+        self.assertEqual(
+            cleanup_calls[0],
+            {
+                "stop_compose": True,
+                "stop_mock": True,
+                "remove_keys": False,
+                "remove_config": True,
+                "remove_source": True,
+            },
+        )
 
     def test_report_with_and_without_reconciliation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gwload-report-test-") as tmp:
