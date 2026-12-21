@@ -246,8 +246,7 @@
     <tr><td>版本</td><td><code>2.6.21-1458ac7f-dirty-20261221-3511</code>（<code>-dirty</code>＝部署时工作树带未提交文档改动，二进制源码仍为 1458ac7f）</td></tr>
     <tr><td>公网与冒烟</td><td>公网身份 <code>["1458ac7f-dirty","3511"]</code> 探到第 2 次；入口 200；登录连登 6 次无 429</td></tr>
     <tr><td>R3 终局复跑</td><td><code>RESULT ok=true</code>、退出码 0；<code>settings_audit</code> id 140（写 probe）／141（恢复）；<code>settings_kv</code> 终值 <code>"quota-e2e-20261216"</code></td></tr>
-    <tr><td>其它门</td><td>三级扣减脚本 PASS=18 FAIL=0 WARN=1（指标重启后无样本）；<code>TestSettings</code> ok 0.852s；两脚本门 38／12 通过；<code>deploy_211_contract_test.sh</code> <strong>141 通过 0 失败</strong>（续轮收口既有红：同步引擎 6 参数 argv＋override 两条断言＋版本串末段断言；两条变异负控命中）</td></tr>
-    <tr><td>后续部署</td><td>并行车道已部署 build <strong>3513</strong>／<code>8a891221</code>（含本轮全部提交），<code>-dirty</code> 版本戳随之消失；现在役 a@8781＋s@8784 双活</td></tr>
+    <tr><td>其它门</td><td>三级扣减脚本 PASS=18 FAIL=0 WARN=1（指标重启后无样本）；<code>TestSettings</code> ok 0.852s；两脚本门 38／12 通过；<code>deploy_211_contract_test.sh</code> 既有红 1 条未代改</td></tr>
   </table>
 </div>
 <div class="card">

@@ -808,10 +808,9 @@ if command -v python3 >/dev/null 2>&1; then
   #      里加了 os ⇒ 旧锚点 `^import json, sys, time$` **一行都抽不出来** ⇒
   #      python 拿空脚本空跑（rc=0）⇒ 断言拿**没被改写**的种子去比 ⇒
   #      报出来的是「版本戳没改写」，而真因是「门没测到东西」。
-  #   ② argv 契约漂移：引擎现在收 6 个参数
-  #      （path / sha / target / 对侧槽版本戳 / 机器级 build_seq floor / DD_BUILD_SEQ override）
-  #      —— cdd5deae76（2026-12-16 build_seq 全局统一取号）加了第 6 个 override；
-  #      旧调用只传 5 个 ⇒ 即便抽出来也是 ValueError（不是断言红，是空跑）。
+  #   ② argv 契约漂移：引擎现在收 5 个参数
+  #      （path / sha / target / 对侧槽版本戳 / 机器级 build_seq floor）⇒
+  #      旧调用只传 3 个 ⇒ 即便抽出来也是 ValueError（不是断言红，是空跑）。
   # ⇒ 只修锚点仍是红；两条都修才真正测到「版本戳按构建提交号改写」。
   sed -n '/^import json, os, sys, time$/,/^json.dump(v, open(path, "w"), indent=2)$/p' "$SCRIPT" > "$TMP/vstamp.py"
   # ★★★ 量具自证：抽取为空 ⇒ 锚点又漂了 ⇒ **响亮报红并说清根因**，
@@ -819,27 +818,16 @@ if command -v python3 >/dev/null 2>&1; then
   #   argv 契约不一致 ⇒ 同样响亮（引擎改了参数个数/顺序，门没跟上）。
   if [[ ! -s "$TMP/vstamp.py" ]]; then
     bad "版本戳改写脚本抽取为空 —— 引擎 python 块的 sed 锚点漂移（门测不到东西）"
-  elif ! grep -qE '^path, sha, target, other, floor_file, override = sys\.argv\[1:7\]$' "$TMP/vstamp.py"; then
+  elif ! grep -qE '^path, sha, target, other, floor_file = sys\.argv\[1:6\]$' "$TMP/vstamp.py"; then
     bad "版本戳改写脚本的 argv 契约与门不一致（引擎改过参数个数/顺序，门没跟上）"
   else
     printf '{"version":"2.5.8-76e185e7-20261015-2661","git_tag":"2.5.8","git_sha":"76e185e7","build_seq":2661}\n' > "$TMP/v.json"
-    # ★ 六个参数：路径 / sha / target / 对侧槽版本戳 / 机器级 build_seq floor / override。
+    # ★ 五个参数：路径 / sha / target / 对侧槽版本戳 / 机器级 build_seq floor。
     #   floor 必须指向临时目录 —— 门不得写真实的 ~/.llm-gateway-go/build_seq.floor
     #   （它只增不减，门去写会污染部署机的计数器）。
-    #   override 传空 ⇒ 回落本机 base+1（2661→2662）。
-    python3 "$TMP/vstamp.py" "$TMP/v.json" "75bf327a" "211" "$TMP/v_other.json" "$TMP/build_seq.floor" "" >/dev/null 2>&1
-    _vs="$(python3 -c 'import json,sys;v=json.load(open(sys.argv[1]));print(v["git_sha"], v["version"].split("-")[1], v["version"].split("-")[-1], v.get("target"), v.get("build_seq"))' "$TMP/v.json" 2>/dev/null)"
-    check "种子 version.json 按构建提交号改写（sha/日期/末段序号=build_seq，target=211）" "75bf327a 75bf327a 2662 211 2662" "$_vs"
-    #   override 传数字 ⇒ 号以部署机全局下发为准（override=3100 压过 base+1）。
-    printf '{"version":"2.5.8-76e185e7-20261015-2661","git_tag":"2.5.8","git_sha":"76e185e7","build_seq":2661}\n' > "$TMP/v2.json"
-    python3 "$TMP/vstamp.py" "$TMP/v2.json" "75bf327a" "211" "$TMP/v_other.json" "$TMP/build_seq.floor" "3100" >/dev/null 2>&1
-    _ov="$(python3 -c 'import json,sys;v=json.load(open(sys.argv[1]));print(v.get("build_seq"), v["version"].split("-")[-1])' "$TMP/v2.json" 2>/dev/null)"
-    check "override 下发号生效（build_seq/版本末段=3100）" "3100 3100" "$_ov"
-    #   floor 只增不减：override=3000 低于 floor=3100 时，号用 3000，但 floor 不回落。
-    printf '{"version":"2.5.8-76e185e7-20261015-2661","git_tag":"2.5.8","git_sha":"76e185e7","build_seq":2661}\n' > "$TMP/v3.json"
-    python3 "$TMP/vstamp.py" "$TMP/v3.json" "75bf327a" "211" "$TMP/v_other.json" "$TMP/build_seq.floor" "3000" >/dev/null 2>&1
-    _fl="$(python3 -c 'import json,sys;v=json.load(open(sys.argv[1]));print(v.get("build_seq"), open(sys.argv[2]).read().strip())' "$TMP/v3.json" "$TMP/build_seq.floor" 2>/dev/null)"
-    check "override 低于 floor 时号取 override、floor 只增不减" "3000 3100" "$_fl"
+    python3 "$TMP/vstamp.py" "$TMP/v.json" "75bf327a" "211" "$TMP/v_other.json" "$TMP/build_seq.floor" >/dev/null 2>&1
+    _vs="$(python3 -c 'import json,sys;v=json.load(open(sys.argv[1]));print(v["git_sha"], v["version"].split("-")[1], v["version"].endswith("-211"), v.get("target"))' "$TMP/v.json" 2>/dev/null)"
+    check "种子 version.json 按构建提交号改写（sha/version 后缀 -211）" "75bf327a 75bf327a True 211" "$_vs"
   fi
 else
   printf '  SKIP 版本戳改写行为（本机无 python3）\n'
