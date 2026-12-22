@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -79,6 +81,8 @@ func (c *ControlPlane) tenantOf(r *http.Request) string {
 //	GET    /routes            路由清单（适配器 + 工具）（需 mcp.analyze）
 //	GET    /capabilities      能力目录与分层统计（需 mcp.analyze）
 //	GET    /recommend         工具检索推荐（需 mcp.analyze）
+//	GET    /catalog           面向智能体的 MCP 服务目录（需 mcp.analyze）
+//	GET    /analysis          多维使用与安全分析（需 mcp.analyze）
 //	GET    /stats             MCP 网关指标快照（需 mcp.analyze）
 //	GET    /adapters          列出适配器（需 mcp.register）
 //	POST   /adapters          注册适配器（需 mcp.register）
@@ -120,6 +124,8 @@ func (c *ControlPlane) Handler() http.Handler {
 	mux.HandleFunc("GET /routes", c.scoped(ScopeAnalyze, c.handleRoutes))
 	mux.HandleFunc("GET /capabilities", c.scoped(ScopeAnalyze, c.handleCapabilities))
 	mux.HandleFunc("GET /recommend", c.scoped(ScopeAnalyze, c.handleRecommend))
+	mux.HandleFunc("GET /catalog", c.scoped(ScopeAnalyze, c.handleCatalog))
+	mux.HandleFunc("GET /analysis", c.scoped(ScopeAnalyze, c.handleAnalysis))
 	mux.HandleFunc("GET /stats", c.scoped(ScopeAnalyze, c.handleStats))
 
 	// registry 联邦只读视图（ADR 2026-11-27 §4 D2b；需 mcp.analyze）。
@@ -188,6 +194,9 @@ func (c *ControlPlane) bootstrapOrAdmin(h http.HandlerFunc) http.HandlerFunc {
 // ---------------------------------------------------------------------------
 
 func (c *ControlPlane) handleKeyApply(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	if c.bootstrap == nil {
 		_ = httpx.WriteJSON(w, http.StatusServiceUnavailable, "application/json", map[string]any{
 			"ok": false, "error": "bootstrap disabled",
@@ -209,6 +218,9 @@ func (c *ControlPlane) handleKeyApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleKeyStatus(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	if c.bootstrap == nil {
 		_ = httpx.WriteJSON(w, http.StatusServiceUnavailable, "application/json", map[string]any{
 			"ok": false, "error": "bootstrap disabled",
@@ -220,6 +232,9 @@ func (c *ControlPlane) handleKeyStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleKeyClaim(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	if c.bootstrap == nil {
 		_ = httpx.WriteJSON(w, http.StatusServiceUnavailable, "application/json", map[string]any{
 			"ok": false, "error": "bootstrap disabled",
@@ -241,6 +256,9 @@ func (c *ControlPlane) handleKeyClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleKeyApprove(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	if c.bootstrap == nil {
 		_ = httpx.WriteJSON(w, http.StatusServiceUnavailable, "application/json", map[string]any{
 			"ok": false, "error": "bootstrap disabled",
@@ -265,13 +283,19 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, 0, len(adapters))
 	healthy := 0
 	for _, a := range adapters {
+		if id := controlIdentity(r); id != nil && !serviceVisible(&a, id) {
+			continue
+		}
+		if id := controlIdentity(r); id != nil && !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), a.Name) {
+			continue
+		}
 		ok := a.Enabled
 		if ok {
 			healthy++
 		}
 		items = append(items, map[string]any{
 			"name":       a.Name,
-			"endpoint":   a.Endpoint,
+			"endpoint":   safeEndpoint(a.Endpoint),
 			"enabled":    a.Enabled,
 			"healthy":    ok,
 			"circuit":    c.gateway.breaker.State(a.Name),
@@ -287,7 +311,7 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version":          Version,
 		"uptime_seconds":   uptime,
 		"adapters":         items,
-		"adapters_total":   len(adapters),
+		"adapters_total":   len(items),
 		"adapters_healthy": healthy,
 	})
 }
@@ -316,6 +340,12 @@ func (c *ControlPlane) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	routes := make([]map[string]any, 0, len(adapters))
 	for _, a := range adapters {
+		if id := controlIdentity(r); id != nil && !serviceVisible(&a, id) {
+			continue
+		}
+		if id := controlIdentity(r); id != nil && !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), a.Name) {
+			continue
+		}
 		route := map[string]any{
 			"path":       "/mcp/adapters/" + a.Name + "/mcp",
 			"adapter":    a.Name,
@@ -323,12 +353,29 @@ func (c *ControlPlane) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			"capability": a.Capability,
 		}
 		if id := controlIdentity(r); id != nil && id.HasScope(ScopeTopology) {
-			route["endpoint"] = a.Endpoint
+			route["endpoint"] = safeEndpoint(a.Endpoint)
 		}
 		routes = append(routes, route)
 	}
 	toolList := make([]map[string]any, 0, len(tools))
 	for _, t := range tools {
+		adapter, err := c.gateway.adapterForTool(r.Context(), tenant, t)
+		if err != nil {
+			_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
+			return
+		}
+		if adapter == nil || !adapter.Enabled {
+			continue
+		}
+		id := controlIdentity(r)
+		if id != nil && (!serviceVisible(adapter, id) || !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name)) {
+			continue
+		}
+		if id != nil && !id.Admin {
+			if !toolVisible(&t, id) || !keyAllowsToolWithKernel(r.Context(), c.gateway.keyOf(id), t.Name) {
+				continue
+			}
+		}
 		toolList = append(toolList, map[string]any{
 			"name":        t.Name,
 			"raw_name":    t.RawName,
@@ -361,6 +408,87 @@ func (c *ControlPlane) handleRecommend(w http.ResponseWriter, r *http.Request) {
 		"query":           query,
 		"recommendations": c.gateway.capability.RecommendTools(query, topK),
 	})
+}
+
+// handleCatalog returns a tenant-scoped, identity-filtered agent directory.
+// The catalog DTO deliberately excludes upstream endpoint, headers, auth
+// secrets, and service ACL lists even for management identities.
+func (c *ControlPlane) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	id := controlIdentity(r)
+	services, err := c.gateway.ServiceCatalog(r.Context(), id, c.tenantOf(r))
+	if err != nil {
+		if errors.Is(err, ErrUnauthorized) {
+			_ = httpx.WriteJSON(w, http.StatusUnauthorized, "application/json", map[string]any{"error": "unauthorized"})
+			return
+		}
+		c.gateway.logger.Warn("mcp: catalog query failed", "error", err)
+		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": "catalog unavailable"})
+		return
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{
+		"services": services,
+		"count":    len(services),
+	})
+}
+
+// handleAnalysis returns bounded, tenant-scoped usage and safety aggregates.
+// The report is derived from the currently retained audit ring and states its
+// source explicitly. Business keys are pinned to their authenticated tenant
+// by auditTenant, while an administrator may select a tenant with X-Tenant-Id
+// or the tenant query parameter.
+func (c *ControlPlane) handleAnalysis(w http.ResponseWriter, r *http.Request) {
+	filter, err := analysisFilterFromRequest(r, c.auditTenant(r))
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	report := c.gateway.audit.Analyze(filter)
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", report)
+}
+
+func analysisFilterFromRequest(r *http.Request, tenant string) (AuditFilter, error) {
+	q := r.URL.Query()
+	filter := AuditFilter{
+		TenantID:        tenant,
+		UserID:          strings.TrimSpace(q.Get("user_id")),
+		OrgID:           strings.TrimSpace(q.Get("org_id")),
+		Department:      strings.TrimSpace(q.Get("department")),
+		KeyID:           strings.TrimSpace(q.Get("key_id")),
+		Tool:            strings.TrimSpace(q.Get("tool")),
+		Adapter:         strings.TrimSpace(q.Get("adapter")),
+		Kind:            strings.TrimSpace(q.Get("kind")),
+		ApplicationCode: strings.TrimSpace(q.Get("application_code")),
+		ClientProfile:   strings.TrimSpace(q.Get("client_profile")),
+		WorkloadID:      strings.TrimSpace(q.Get("workload_id")),
+		Team:            strings.TrimSpace(q.Get("team")),
+		Capability:      strings.TrimSpace(q.Get("capability")),
+		Work:            strings.TrimSpace(q.Get("work")),
+		Outcome:         strings.TrimSpace(q.Get("outcome")),
+	}
+	if v := strings.TrimSpace(q.Get("sensitivity")); v != "" {
+		filter.Sensitivity = Sensitivity(v)
+		if !filter.Sensitivity.ValidSensitivity() {
+			return AuditFilter{}, fmt.Errorf("invalid sensitivity %q", v)
+		}
+	}
+	if v := strings.TrimSpace(q.Get("since")); v != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return AuditFilter{}, fmt.Errorf("invalid since %q", v)
+		}
+		filter.Since = parsed
+	}
+	if v := strings.TrimSpace(q.Get("until")); v != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return AuditFilter{}, fmt.Errorf("invalid until %q", v)
+		}
+		filter.Until = parsed
+	}
+	if !filter.Since.IsZero() && !filter.Until.IsZero() && filter.Until.Before(filter.Since) {
+		return AuditFilter{}, errors.New("until must not be before since")
+	}
+	return filter, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -414,7 +542,17 @@ func (c *ControlPlane) handleRegistryStatus(w http.ResponseWriter, r *http.Reque
 		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"enabled": false})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", st)
+	view := *st
+	view.Entries = c.registryEntriesFor(r, st.Entries)
+	view.SnapshotCount = len(view.Entries)
+	if id := controlIdentity(r); id != nil && !id.Admin {
+		// Sync errors can include the configured registry URL, query parameters,
+		// or transport details. Business analyze keys receive only the filtered
+		// snapshot and a generic status, while administrators retain diagnostics.
+		view.LastError = ""
+		view.NextRetryAfter = time.Time{}
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", view)
 }
 
 // handleRegistryServers 联邦条目视图（ADR §4 D2b）。未启用时空清单。
@@ -424,11 +562,38 @@ func (c *ControlPlane) handleRegistryServers(w http.ResponseWriter, r *http.Requ
 		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"servers": []any{}, "count": 0, "enabled": false})
 		return
 	}
+	entries := c.registryEntriesFor(r, st.Entries)
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{
-		"servers": st.Entries,
-		"count":   len(st.Entries),
+		"servers": entries,
+		"count":   len(entries),
 		"enabled": true,
 	})
+}
+
+func (c *ControlPlane) registryEntriesFor(r *http.Request, entries []RegistryEntryView) []RegistryEntryView {
+	id := controlIdentity(r)
+	if id == nil || id.Admin {
+		return append([]RegistryEntryView(nil), entries...)
+	}
+	filtered := make([]RegistryEntryView, 0, len(entries))
+	for _, entry := range entries {
+		// Registry snapshots are tenant-owned. Unknown/empty tenant entries
+		// are not safe to expose to a business identity.
+		if entry.TenantID != id.TenantID || entry.AdapterName == "" {
+			continue
+		}
+		adapter, err := c.gateway.store.GetAdapter(r.Context(), id.TenantID, entry.AdapterName)
+		if err != nil || adapter == nil || !serviceVisible(adapter, id) || !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) {
+			continue
+		}
+		if !id.HasScope(ScopeTopology) {
+			entry.Endpoint = ""
+		} else {
+			entry.Endpoint = safeEndpoint(entry.Endpoint)
+		}
+		filtered = append(filtered, entry)
+	}
+	return filtered
 }
 
 func (c *ControlPlane) handleStats(w http.ResponseWriter, r *http.Request) {
@@ -511,7 +676,18 @@ func (c *ControlPlane) handleListAdapters(w http.ResponseWriter, r *http.Request
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"adapters": adapters})
+	id := controlIdentity(r)
+	visible := make([]any, 0, len(adapters))
+	for _, adapter := range adapters {
+		if id != nil && !serviceVisible(&adapter, id) {
+			continue
+		}
+		if id != nil && !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) {
+			continue
+		}
+		visible = append(visible, controlAdapterView(adapter, id))
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"adapters": visible})
 }
 
 func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Request) {
@@ -524,6 +700,10 @@ func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Reques
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
 			"error": "name and endpoint are required",
 		})
+		return
+	}
+	if err := validateAdapterPolicy(in); err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
 	if !c.bindControlTenant(w, r, &in.TenantID) {
@@ -557,7 +737,7 @@ func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Reques
 		Adapter:  in.Name,
 		Reason:   "adapter_created",
 	})
-	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
+	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", controlAdapterView(in, controlIdentity(r)))
 }
 
 func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) {
@@ -571,7 +751,76 @@ func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) 
 		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", adapter)
+	if id := controlIdentity(r); id != nil {
+		if !serviceVisible(adapter, id) || (!id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name)) {
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+			return
+		}
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(*adapter, controlIdentity(r)))
+}
+
+// controlAdapterView keeps registration identities from receiving upstream
+// routing credentials. Endpoint visibility requires the stricter topology
+// scope, while static forwarding headers are reserved for the management
+// token because they may contain credentials even when AuthSecret is empty.
+func controlAdapterView(adapter Adapter, id *Identity) any {
+	if id == nil || id.Admin {
+		return adapter
+	}
+	view := map[string]any{
+		"name":               adapter.Name,
+		"tenant_id":          adapter.TenantID,
+		"display_name":       adapter.DisplayName,
+		"description":        adapter.Description,
+		"instructions":       adapter.Instructions,
+		"use_cases":          adapter.UseCases,
+		"tags":               adapter.Tags,
+		"work":               adapter.Work,
+		"protocol_version":   adapter.ProtocolVersion,
+		"auth_mode":          adapter.AuthMode,
+		"labels":             adapter.Labels,
+		"manual":             adapter.Manual,
+		"capability":         adapter.Capability,
+		"visibility":         adapter.Visibility,
+		"teams":              adapter.Teams,
+		"org_id":             adapter.OrgID,
+		"sensitivity":        adapter.Sensitivity,
+		"enabled":            adapter.Enabled,
+		"timeout_ms":         adapter.TimeoutMS,
+		"max_concurrent":     adapter.MaxConcurrent,
+		"rate_limit_per_min": adapter.RateLimitPerMin,
+		"created_at":         adapter.CreatedAt,
+		"updated_at":         adapter.UpdatedAt,
+	}
+	if id.HasScope(ScopeTopology) {
+		view["endpoint"] = safeEndpoint(adapter.Endpoint)
+	}
+	return view
+}
+
+// safeEndpoint is used only for human/agent-facing control responses. Query
+// strings and URL userinfo are common places for bearer tokens and API keys,
+// so topology views intentionally keep only the scheme, host and path.
+func safeEndpoint(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
+}
+
+func validateAdapterPolicy(adapter Adapter) error {
+	if adapter.Visibility != "" && !adapter.Visibility.ValidVisibility() {
+		return fmt.Errorf("visibility must be one of private/team/public")
+	}
+	if adapter.Sensitivity != "" && !adapter.Sensitivity.ValidSensitivity() {
+		return fmt.Errorf("sensitivity must be one of read/write/high")
+	}
+	return nil
 }
 
 func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Request) {
@@ -601,12 +850,16 @@ func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Reques
 	if in.AuthSecret == "" {
 		in.AuthSecret = existing.AuthSecret
 	}
+	if err := validateAdapterPolicy(in); err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
 	if err := c.gateway.store.PutAdapter(r.Context(), in); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
 	c.gateway.invalidateToolCache(name)
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", in)
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(in, controlIdentity(r)))
 }
 
 func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Request) {
@@ -649,7 +902,25 @@ func (c *ControlPlane) handleListTools(w http.ResponseWriter, r *http.Request) {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"tools": tools})
+	id := controlIdentity(r)
+	visible := make([]Tool, 0, len(tools))
+	for _, tool := range tools {
+		if id == nil || id.Admin {
+			visible = append(visible, tool)
+			continue
+		}
+		adapter, err := c.gateway.adapterForTool(r.Context(), tenant, tool)
+		if err != nil {
+			_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
+			return
+		}
+		if adapter == nil || !serviceVisible(adapter, id) || !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) ||
+			!tool.Enabled || !toolVisible(&tool, id) || !keyAllowsToolWithKernel(r.Context(), c.gateway.keyOf(id), tool.Name) {
+			continue
+		}
+		visible = append(visible, tool)
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"tools": visible})
 }
 
 func (c *ControlPlane) handleCreateTool(w http.ResponseWriter, r *http.Request) {
@@ -716,6 +987,18 @@ func (c *ControlPlane) handleGetTool(w http.ResponseWriter, r *http.Request) {
 	if tool == nil {
 		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "tool not found"})
 		return
+	}
+	if id := controlIdentity(r); id != nil && !id.Admin {
+		adapter, err := c.gateway.adapterForTool(r.Context(), tenant, *tool)
+		if err != nil {
+			_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
+			return
+		}
+		if adapter == nil || !serviceVisible(adapter, id) || !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) ||
+			!tool.Enabled || !toolVisible(tool, id) || !keyAllowsToolWithKernel(r.Context(), c.gateway.keyOf(id), tool.Name) {
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "tool not found"})
+			return
+		}
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", tool)
 }
@@ -892,6 +1175,9 @@ func (c *ControlPlane) handleDeleteSkill(w http.ResponseWriter, r *http.Request)
 // ---------------------------------------------------------------------------
 
 func (c *ControlPlane) handleListKeys(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	keys, err := c.gateway.store.ListKeys(r.Context(), c.tenantOf(r))
 	if err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
@@ -905,6 +1191,9 @@ func (c *ControlPlane) handleListKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	var spec KeySpec
 	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
@@ -956,6 +1245,9 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	if err := c.gateway.RevokeKey(r.Context(), c.tenantOf(r), r.PathValue("id")); err != nil {
 		status := StatusError(err)
 		_ = httpx.WriteJSON(w, status, "application/json", map[string]any{"error": err.Error()})
@@ -965,6 +1257,9 @@ func (c *ControlPlane) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleRotateKey(w http.ResponseWriter, r *http.Request) {
+	if !c.localKeyManagementAllowed(w) {
+		return
+	}
 	// ★ 轮换会返回**新 key 的明文** ⇒ 若目标 key 的权限高于轮换者，轮换者
 	//   等于拿到了一把更 powerful 的凭证 ⇒ 业务 key 只能轮换「不超出自身
 	//   权限」的凭证（权限放大防护）。
@@ -1133,6 +1428,20 @@ func parseInt(s string) (int, error) {
 		return 0, err
 	}
 	return n, nil
+}
+
+// localKeyManagementAllowed prevents a configured host verifier from being
+// undermined by issuing MCP-local keys that the authoritative verifier will
+// never accept. Standalone mcp-gateway deployments without a shared verifier
+// retain the existing local key lifecycle.
+func (c *ControlPlane) localKeyManagementAllowed(w http.ResponseWriter) bool {
+	if c != nil && c.gateway != nil && c.gateway.sharedCredentialVerifier() != nil {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{
+			"error": "local MCP key management is disabled when the shared API-key verifier is configured",
+		})
+		return false
+	}
+	return true
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/mcp"
 )
 
@@ -41,7 +42,7 @@ import (
 //
 //	「语义召回长期记忆」暴露成 MCP 数据面可列出、可调用的工具。
 //	nil ⇒ 没有任何本地工具 ⇒ 行为与引入该参数前完全一致。
-func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp.LocalToolRegistry) *mcp.Gateway {
+func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp.LocalToolRegistry, keyVerifiers ...*authentication.KeyVerifier) *mcp.Gateway {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -60,6 +61,14 @@ func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp
 	if err != nil {
 		logger.Error("mcp gateway: init failed, gateway not mounted", "error", err)
 		return nil
+	}
+	// A KeyVerifier object is constructed in lite deployments too, but it is
+	// unusable until a secret plus DB/snapshot is configured. Keep the MCP
+	// gateway's local ledger path in that mode instead of injecting a verifier
+	// that rejects every request with "key verifier not configured".
+	if len(keyVerifiers) > 0 && keyVerifiers[0] != nil && keyVerifiers[0].Enabled() {
+		gateway.SetSharedCredentialVerifier(newMCPSharedCredentialVerifier(keyVerifiers[0]))
+		logger.Info("mcp gateway shared API-key verifier enabled")
 	}
 
 	mount := mcp.NewMount(gateway)

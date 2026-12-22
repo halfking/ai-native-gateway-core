@@ -158,6 +158,30 @@ func TestToolsCallHappyPathAndAudit(t *testing.T) {
 	}
 }
 
+func TestAdminTokenCanUseDataPlaneAllowlistPath(t *testing.T) {
+	up := newFakeUpstream(t, []map[string]any{{"name": "search_memory"}})
+	_, srv := newTestGateway(t, up)
+	status, body := rpcCall(t, srv, "/mcp", "admin-token", map[string]any{
+		"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+		"params": map[string]any{"name": "memora__search_memory", "arguments": map[string]any{}},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("admin data-plane call status=%d body=%v", status, body)
+	}
+}
+
+func TestResourceForwardRequiresDataPlaneReadScope(t *testing.T) {
+	up := newFakeUpstream(t, nil)
+	g, srv := newTestGateway(t, up)
+	secret := issueKey(t, g, KeySpec{TenantID: "default", Scopes: []string{ScopeAnalyze}})
+	status, _ := rpcCall(t, srv, "/mcp", secret, map[string]any{
+		"jsonrpc": "2.0", "id": 5, "method": "resources/list",
+	})
+	if status != http.StatusForbidden {
+		t.Fatalf("resources/list with analyze-only key status=%d, want 403", status)
+	}
+}
+
 func TestToolNotFoundReturns404(t *testing.T) {
 	up := newFakeUpstream(t, []map[string]any{{"name": "search_memory"}})
 	g, srv := newTestGateway(t, up)
@@ -441,6 +465,14 @@ func TestUpstreamErrorSurfaces502(t *testing.T) {
 	})
 	if status != http.StatusBadGateway {
 		t.Fatalf("status=%d, want 502 (body=%v)", status, body)
+	}
+	if events := g.Audit().Query(AuditFilter{Kind: AuditKindCall, Outcome: OutcomeError}); len(events) != 1 {
+		t.Fatalf("upstream failure call audit = %#v, want one error call", events)
+	} else if events[0].Adapter != "memora" || events[0].Capability != "memory" || events[0].Sensitivity != SensitivityRead {
+		t.Fatalf("upstream failure call dimensions = %#v, want memora/memory/read", events[0])
+	}
+	if report := g.Audit().Analyze(AuditFilter{TenantID: "default"}); report.Calls != 1 || report.Errors != 1 {
+		t.Fatalf("upstream failure missing from analysis: %#v", report)
 	}
 }
 
