@@ -158,6 +158,43 @@ var (
 		Help: "Terminal journal snapshots dropped before JournalSink delivery.",
 	}, []string{"reason"}) // reason: queue_full|stopped
 
+	// ===== 限速准入闸（2026-12-22 · 限速准入闸轮）=====
+	//
+	// metricThrottleHit counts upstream rate-limit evidences that opened or
+	// extended a credential's throttle window.
+	metricThrottleHit = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "dispatch_rate_limit_throttle_hit_total",
+		Help: "Upstream rate-limit evidences that opened/extended a credential's throttle window.",
+	}, []string{"credential"})
+
+	// metricThrottleWait counts admission waits parked by the throttle gate,
+	// by outcome (released|timeout|canceled).
+	metricThrottleWait = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "dispatch_rate_limit_throttle_wait_total",
+		Help: "Admission waits parked by the rate-limit throttle gate, by outcome.",
+	}, []string{"credential", "outcome"}) // outcome: released|timeout|canceled
+
+	// metricThrottleWaitDuration observes how long a parked admission waited.
+	metricThrottleWaitDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "dispatch_rate_limit_throttle_wait_seconds",
+		Help:    "Seconds a request waited at the rate-limit throttle gate.",
+		Buckets: []float64{0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 120},
+	}, []string{"credential"})
+
+	// metricThrottleEffectiveCap exposes the adaptive in-flight cap per
+	// credential (0 = unlimited / not shrunk).
+	metricThrottleEffectiveCap = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "dispatch_rate_limit_throttle_effective_cap",
+		Help: "Effective in-flight cap after the rate-limit adaptive budget (0 = unlimited).",
+	}, []string{"credential"})
+
+	// metricThrottleSiblingPreferred counts routing decisions that skipped a
+	// throttled credential in favour of an available sibling.
+	metricThrottleSiblingPreferred = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "dispatch_rate_limit_sibling_preferred_total",
+		Help: "Routing decisions that preferred an available sibling over a throttled credential.",
+	}, []string{"credential"})
+
 	// ===== v6 G-Ⅳ: per-dimension membership index (分维队列) counters =====
 	metricDimensionTracked = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "dispatch_dimension_tracked_total",

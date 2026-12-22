@@ -116,6 +116,15 @@ type Pipeline struct {
 	credMu     sync.Mutex
 	forwarders map[int]*credForwarder
 
+	// throttle is the shared rate-limit admission gate (2026-12-22 · 限速
+	// 准入闸轮). One entry per credential; process-local by construction
+	// (same lifetime as the in-process concurrency governor).
+	//
+	// ★ 为什么放在 Pipeline 上而不是全局单例：★ 它必须与「同一批凭据的
+	//   forwarder」同生命周期 ★ ⇒ 换 Pipeline（测试/多实例）就换一套闸 ★
+	//   ⇒ 不会跨实例串味 ★。
+	throttle *ThrottleRegistry
+
 	// ③ failover channel.
 	failoverCh chan failoverItem
 
@@ -352,6 +361,7 @@ func NewPipeline(deps Deps) *Pipeline {
 	p.registry = NewLifecycleRegistry(cfg.RegistryCapacity, cfg.CompletedWatermark, 0)
 	p.totalQueue = newTotalExecutionQueue(cfg.TotalQueueCapacity)
 	p.registry.SetEvictHook(p.emitRegistryEviction)
+	p.throttle = NewThrottleRegistry(throttleConfigFrom(cfg), nil, nil)
 	p.dimensionIndex = NewDimensionIndex(DimensionIndexConfig{
 		TTL:            time.Duration(cfg.DimensionTTLSeconds) * time.Second,
 		PerKeyCapacity: cfg.DimensionCapacity,
@@ -837,7 +847,12 @@ func (p *Pipeline) snapshotForCredForwarderLocked(cf *credForwarder) GovernorSna
 		QueueDepth:   int(cf.depth.Load()),
 		State:        SnapshotStateReady,
 	}
-	if !cf.HasCapacity() {
+	// ★ 2026-12-22（限速准入闸轮 · 部件 C）：★ 限速窗内的凭据报
+	//   rate_limited ★ —— ★ 优先级高于 queue_full / governor_saturated ★
+	//   （★ 上游**明确拒绝**是最强的信号 ★）★。
+	if p.throttle != nil && p.throttle.IsThrottled(cf.cred.CredentialID) {
+		snap.State = SnapshotStateRateLimited
+	} else if !cf.HasCapacity() {
 		snap.State = SnapshotStateQueueFull
 	}
 	// Pull governor-specific "Used" counters without changing the
@@ -921,6 +936,51 @@ func (p *Pipeline) Reload(cfg Config) {
 	if p.registry != nil {
 		p.registry.UpdateLimits(cfg.RegistryCapacity, cfg.CompletedWatermark, 0)
 	}
+	// 2026-12-22 · 限速准入闸轮：热更节流闸的旋钮（窗口时长 / 收缩比例 /
+	// 恢复步长 / 总开关）。★ 已开着的窗口与已收缩的预算**保留** ★
+	//（★ 关掉闸门只是不再开新窗口、不再排队，★ 不是抹掉历史 ★）。
+	if p.throttle != nil {
+		p.throttle.SetConfig(throttleConfigFrom(cfg))
+	}
+}
+
+// ThrottleRegistry exposes the rate-limit admission gate (read-only for
+// observers; the gate itself is owned by the pipeline).
+func (p *Pipeline) ThrottleRegistry() *ThrottleRegistry {
+	if p == nil {
+		return nil
+	}
+	return p.throttle
+}
+
+// noteRateLimit records one upstream rate-limit evidence for a credential
+// and opens/extends its throttle window.
+//
+// ★ 调用点口径（★ 2026-12-22 ★）：★ 只有 errorsx.KindRateLimit（★ 「上游
+//
+//	限流了、且该节点应被惩罚」★）才开窗；★ KindRateLimitObserved（★ 上游
+//	确实在说限流、★ 但**明确不惩罚节点**★）**不开窗** ★ —— ★ 否则会把
+//	「不罚节点」的口径反转成「罚节点」★。
+func (p *Pipeline) noteRateLimit(credID int, configuredCap int, retryAfter time.Duration) {
+	if p == nil || p.throttle == nil || credID <= 0 {
+		return
+	}
+	p.throttle.Throttle(credID, configuredCap, retryAfter)
+	metricThrottleHit.WithLabelValues(strconv.Itoa(credID)).Inc()
+	slog.Info("dispatch: upstream rate limit, throttling credential",
+		"credential_id", credID,
+		"retry_after_ms", retryAfter.Milliseconds(),
+		"consecutive_hits", p.throttle.ConsecutiveHits(credID),
+		"hold_until", p.throttle.HoldUntil(credID))
+}
+
+// noteSuccess records one upstream success for a credential: the adaptive
+// budget recovers and the escalation counter resets.
+func (p *Pipeline) noteSuccess(credID int, configuredCap int) {
+	if p == nil || p.throttle == nil || credID <= 0 {
+		return
+	}
+	p.throttle.NoteSuccess(credID, configuredCap)
 }
 
 func (p *Pipeline) config() Config {

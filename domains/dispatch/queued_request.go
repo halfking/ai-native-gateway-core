@@ -31,6 +31,18 @@ type CredentialRef struct {
 	MaxQueueWaitMS   int    // 0 = use global Config.MaxQueueWaitMS
 	Vendor           string // 原厂/供应商, for stats labels
 
+	// FpSlotLimit is the credential's fingerprint-slot pool size (how many
+	// DISTINCT user identities the credential may serve at once).
+	//
+	// ★ 语义提醒（★ 审计 2026-12-22 · F-1 ★）：★ 指纹槽位是**身份池**、
+	//   **不是并发闸** ★（★ credentialfpslot/slot.go 的注释原文：
+	//   「fp_slot_limit = max distinct USER IDENTITIES」★）⇒ ★ 默认**不**
+	//   把它当并发上限用 ★。
+	//
+	// ★ 它只在 Config.RateLimitIdentityCapEnabled 为真时才参与并发上限
+	//   计算（★ 默认关闭 ⇒ owner 显式拍板 ★）。
+	FpSlotLimit int
+
 	// Routing metadata is carried through the final ordering and copied into
 	// the decision log. Governor admission uses the fields above.
 	RawModel     string

@@ -48,6 +48,9 @@ func TestGovernorMetricsLabelAllowlistEnforced(t *testing.T) {
 			string(SnapshotStateQueueFull):         true,
 			string(SnapshotStateGovernorSaturated): true,
 			string(SnapshotStateUnknown):           true,
+			// 2026-12-22（限速准入闸轮 · 部件 C）：限速节流窗内的凭据。
+			// ★ 闭集只增不改；★ 本行与 governor_snapshot.go 的常量一一对应 ★。
+			string(SnapshotStateRateLimited): true,
 		},
 	}
 

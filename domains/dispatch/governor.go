@@ -65,6 +65,26 @@ type LeaseRenewer interface {
 	Renew(ctx context.Context, qr *QueuedRequest) error
 }
 
+// DynamicCapper is the optional Governor capability for a runtime-adjustable
+// in-flight cap.
+//
+// ★ 为什么需要它（★ 2026-12-22 · 限速准入闸轮 · 部件 B ★）★：
+//
+//	★ 上游限流 ⇒ 降低该凭据并发上限 ★ 这条回路在生产主路径上一直是**断的**
+//	  （★ 凭据级信号量被 AcquireAllNoCredLayer 刻意跳过 ★）★。
+//	★ 本能力让节流闸把「自适应预算」直接喂给**真正执行并发控制的那个对象**
+//	  —— ★ concurrencyGovernor ★ —— ★ 而不是再改一个没人消费的信号量 ★。
+//
+// ★ 语义：★ 只能**下调**（★ SetDynamicCap(n) 里 n >= 生效上限时无操作 ★），
+//
+//	n <= 0 ⇒ 清除覆盖、回到配置值 ★。
+type DynamicCapper interface {
+	// SetDynamicCap sets the runtime cap override (n <= 0 clears it).
+	SetDynamicCap(n int)
+	// EffectiveCap returns the cap currently in force.
+	EffectiveCap() int
+}
+
 // extraCallMeterFor adapts the optional ExtraCallRecorder capability into the
 // per-request meter callback carried on the QueuedRequest. Governors without
 // the capability leave the meter nil and the executor skips charging.
@@ -104,6 +124,10 @@ func newGovernor(ref CredentialRef) Governor {
 type concurrencyGovernor struct {
 	cap  int64
 	used atomic.Int64
+	// dyn is the runtime cap override (0 = none). It is lowered by the
+	// rate-limit throttle gate's adaptive budget. Only ever LOWERS the
+	// effective cap — never raises it.
+	dyn  atomic.Int64
 	mode string
 }
 
@@ -112,14 +136,44 @@ func newConcurrencyGovernor(capacity int) *concurrencyGovernor {
 	return g
 }
 func (g *concurrencyGovernor) Mode() string { return g.mode }
+
+// EffectiveCap returns the cap currently in force: the configured cap, or
+// the runtime override when that is lower.
+func (g *concurrencyGovernor) EffectiveCap() int {
+	return int(g.effectiveCap())
+}
+
+func (g *concurrencyGovernor) effectiveCap() int64 {
+	c := g.cap
+	if d := g.dyn.Load(); d > 0 && d < c {
+		c = d
+	}
+	return c
+}
+
+// SetDynamicCap lowers the runtime cap override. Values >= the configured
+// cap are ignored (the override can only lower), and n <= 0 clears it.
+func (g *concurrencyGovernor) SetDynamicCap(n int) {
+	if n <= 0 {
+		g.dyn.Store(0)
+		return
+	}
+	if int64(n) >= g.cap {
+		g.dyn.Store(0)
+		return
+	}
+	g.dyn.Store(int64(n))
+}
+
 func (g *concurrencyGovernor) Acquire(ctx context.Context, _ *QueuedRequest, giveUp time.Time) error {
 	// giveUp.IsZero() means "no pace deadline": wait until a slot frees or
 	// ctx cancels. Forwarder uses this when MaxQueueWaitMS=0 so a request
 	// already admitted to the Tier-2 queue parks for a concurrency slot
 	// instead of instantly pace_timeout → failover (v4 wait-room semantics).
 	for {
+		limit := g.effectiveCap()
 		used := g.used.Load()
-		if used < g.cap && g.used.CompareAndSwap(used, used+1) {
+		if used < limit && g.used.CompareAndSwap(used, used+1) {
 			return nil
 		}
 		if err := ctx.Err(); err != nil {

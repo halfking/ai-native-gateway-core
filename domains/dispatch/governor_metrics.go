@@ -60,6 +60,9 @@ var (
 		string(SnapshotStateQueueFull),
 		string(SnapshotStateGovernorSaturated),
 		string(SnapshotStateUnknown),
+		// 2026-12-22（限速准入闸轮 · 部件 C）：限速节流窗内的凭据。
+		// ★ 闭集只增不改（★ 见 governor_snapshot.go 的坐标兼容性说明 ★）。
+		string(SnapshotStateRateLimited),
 	}
 )
 

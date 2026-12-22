@@ -25,6 +25,17 @@ const (
 	// forwarder to surface ErrGovernorUnavailable to the capacity-wait
 	// ladder.
 	SnapshotStateUnknown SnapshotState = "unknown"
+	// SnapshotStateRateLimited indicates the credential is inside a
+	// rate-limit throttle window (upstream returned 429 / too many
+	// requests recently). It is NOT a capacity signal: the queue may
+	// have room and the governor may have tokens, but the upstream has
+	// explicitly asked us to stop hitting this node for a while.
+	//
+	// ★ 2026-12-22（限速准入闸轮 · 部件 C）新增：★ Stage D 的软降权
+	//   把它排到队尾 ⇒ 「有其它可用节点时优先路由到可用节点」（P-5）。
+	//   它与 SnapshotStateGovernorSaturated 的区别：★ 后者是**额度**用尽、
+	//   等一会儿就好；★ 本状态是**上游明确拒绝**、等窗口结束才行 ★。
+	SnapshotStateRateLimited SnapshotState = "rate_limited"
 )
 
 // GovernorSnapshot is a read-only, point-in-time projection of a single

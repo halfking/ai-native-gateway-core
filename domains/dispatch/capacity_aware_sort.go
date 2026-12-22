@@ -78,9 +78,16 @@ func ApplySoftPenalty(candidates []CredentialRef, snapFn func(credID int) (Snaps
 // backend faults via errCapacitySaturated — we must not compound the
 // penalty by demoting an unknown-state candidate that might still
 // succeed at the forwarder layer.
+//
+// ★ 2026-12-22（限速准入闸轮 · 部件 C）★：★ SnapshotStateRateLimited 也被
+//
+//	降权 ★ —— ★ 语义：★ 上游明确说了「这个节点现在别打」（429/too many
+//	requests）★ ⇒ ★ 在节流窗内把它排到队尾 ⇒ ★ 「有其它可用节点时优先
+//	路由到可用节点」（P-5）；★ 等窗口过去、或没有别的节点可用时，★ 它
+//	仍在候选面内（★ 软降权不丢候选 ★）★。
 func shouldKeep(state SnapshotState) bool {
 	switch state {
-	case SnapshotStateQueueFull, SnapshotStateGovernorSaturated:
+	case SnapshotStateQueueFull, SnapshotStateGovernorSaturated, SnapshotStateRateLimited:
 		return false
 	default:
 		// Ready, Unknown (fail-open), and any future state land in keep.

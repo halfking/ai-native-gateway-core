@@ -641,6 +641,12 @@ func candidateToRef(c provider.Candidate) dispatch.CredentialRef {
 	if c.MaxQueueWaitMS != nil {
 		r.MaxQueueWaitMS = *c.MaxQueueWaitMS
 	}
+	// ★ 2026-12-22（限速准入闸轮 · P-3）：★ 透传指纹槽上限 ★ —— ★ 但它
+	//   **默认不参与**并发上限计算（★ 指纹槽是身份池、★ 不是并发闸 ★），
+	//   只有 Config.RateLimitIdentityCapEnabled 打开时才生效（★ owner 拍板 ★）。
+	if c.FpSlotLimit != nil {
+		r.FpSlotLimit = *c.FpSlotLimit
+	}
 	return r
 }
 

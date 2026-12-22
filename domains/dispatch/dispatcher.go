@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"time"
 
@@ -159,7 +160,10 @@ func (p *Pipeline) selectAndEnqueue(qr *QueuedRequest) ([]CredentialRef, bool) {
 	if err != nil || len(refs) == 0 {
 		return refs, false
 	}
-	for _, ref := range refs {
+	// ★ 2026-12-22（限速准入闸轮 · 部件 C · P-5）：★ 把处于限速窗的候选排到
+	//   队尾 ⇒ ★ 「有其它可用节点时优先路由到可用节点」★。
+	ordered := p.prioritizeThrottleCandidates(refs)
+	for _, ref := range ordered {
 		if qr.hasTriedCandidate(ref) {
 			continue
 		}
@@ -366,6 +370,59 @@ func (p *Pipeline) modelChangeCandidates(qr *QueuedRequest) []string {
 	return alts
 }
 
+// prioritizeThrottleCandidates reorders the candidate list so that
+// credentials inside a rate-limit throttle window come last.
+//
+// ★ 口径（★ 2026-12-22 · 限速准入闸轮 · 部件 C · P-5 ★）★：
+//
+//	① **未处于限速窗**的候选排在前面（★ 保持原顺序 ★）⇒ ★ 「有其它可用的
+//	   节点时优先路由到可用节点」★；
+//	② 候选全都在限速窗内 ⇒ ★ 按**节流窗结束时刻**升序（★ 等最早恢复的那
+//	   一个 ★）⇒ ★ 「没有可用的则排队等待槽位」★，★ 且排的是**最短的队** ★。
+//
+// ★ 这个重排**不丢候选**（★ 软降权语义 ★）★：★ 被限流的节点仍在候选面内 ★
+//
+//	⇒ ★ 节流窗过去后它会被重新选中 ★。
+//
+// ★ 为什么放在 dispatch 层而不是只靠 Stage D 的软降权：★ Stage D 的
+//
+//	capacity-aware 软降权由 env 开关控制（★ 默认关 ★）且经 100ms 的观察者
+//	tick 传播 ⇒ ★ 在默认配置下「优先可用节点」根本不会生效 ★ ⇒ ★ 本函数
+//	是**默认生效**的那条路 ★。
+func (p *Pipeline) prioritizeThrottleCandidates(refs []CredentialRef) []CredentialRef {
+	if p == nil || p.throttle == nil || len(refs) <= 1 {
+		return refs
+	}
+	healthy := make([]CredentialRef, 0, len(refs))
+	limited := make([]CredentialRef, 0, len(refs))
+	for _, ref := range refs {
+		if p.throttle.IsThrottled(ref.CredentialID) {
+			limited = append(limited, ref)
+			continue
+		}
+		healthy = append(healthy, ref)
+	}
+	if len(limited) == 0 {
+		return refs
+	}
+	if len(healthy) > 0 {
+		for _, ref := range limited {
+			metricThrottleSiblingPreferred.WithLabelValues(strconv.Itoa(ref.CredentialID)).Inc()
+		}
+	}
+	// 全部被限流 ⇒ 等最早恢复的那个。
+	sort.SliceStable(limited, func(i, j int) bool {
+		hi := p.throttle.HoldUntil(limited[i].CredentialID)
+		hj := p.throttle.HoldUntil(limited[j].CredentialID)
+		return hi.Before(hj)
+	})
+	out := make([]CredentialRef, 0, len(refs))
+	out = append(out, healthy...)
+	out = append(out, limited...)
+	return out
+}
+
+// selectCredential records the routing decision for a request.
 func (p *Pipeline) selectCredential(qr *QueuedRequest, ref CredentialRef) {
 	qr.setSelectedCredential(ref)
 	qr.setVendor(ref.Vendor)

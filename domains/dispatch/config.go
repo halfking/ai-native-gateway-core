@@ -122,6 +122,39 @@ type Config struct {
 	// Default 120000 (120s). 0 disables the budget (legacy unbounded ladder).
 	// Hotconfig: llmgw_dispatch_failover_deadline_ms.
 	FailoverDeadlineMS int
+
+	// ── 限速准入闸（2026-12-22 · 限速准入闸轮）──
+	//
+	// RateLimitThrottleEnabled turns the whole admission gate on. Default
+	// true: the gate only *adds* a shared throttle window + an adaptive cap
+	// that can only lower an already-configured cap, so it cannot raise the
+	// upstream concurrency. Hotconfig:
+	// llmgw_dispatch_rate_limit_throttle_enabled.
+	RateLimitThrottleEnabled bool
+	// RateLimitThrottleShrinkPercent is the adaptive-budget shrink factor in
+	// percent (70 = cut 30% per rate-limit evidence). Clamped to [1,100].
+	// Hotconfig: llmgw_dispatch_rate_limit_throttle_shrink_percent.
+	RateLimitThrottleShrinkPercent int
+	// RateLimitThrottleHoldBaseMS is the minimum throttle window in ms
+	// (default 1000). Clamped to [100, 600000].
+	// Hotconfig: llmgw_dispatch_rate_limit_throttle_hold_base_ms.
+	RateLimitThrottleHoldBaseMS int
+	// RateLimitThrottleHoldMaxMS caps the throttle window in ms
+	// (default 60000). Clamped to [HoldBase, 600000].
+	// Hotconfig: llmgw_dispatch_rate_limit_throttle_hold_max_ms.
+	RateLimitThrottleHoldMaxMS int
+	// RateLimitThrottleRecoverStep is how much adaptive budget one upstream
+	// success restores (default 1). Clamped to >= 1.
+	// Hotconfig: llmgw_dispatch_rate_limit_throttle_recover_step.
+	RateLimitThrottleRecoverStep int
+	// RateLimitIdentityCapEnabled turns the **identity-dimension** cap on.
+	//
+	// ★ 默认 false（★ owner 取舍 ★）：★ 指纹槽位是**身份池**（★ 审计 F-1：
+	//   credentialfpslot/slot.go 的注释原文「fp_slot_limit = max distinct
+	//   USER IDENTITIES」★）⇒ ★ 把它当并发闸用会**改变既有并发语义** ★
+	//   （★ 一个身份可以占多个并发槽 ★）⇒ ★ 必须由 owner 显式拍板 ★。
+	// Hotconfig: llmgw_dispatch_rate_limit_identity_cap_enabled.
+	RateLimitIdentityCapEnabled bool
 }
 
 // DefaultFailoverDeadlineMS is the default wall-clock budget of one failover
@@ -154,24 +187,30 @@ func AdaptiveWorkerCount() int {
 func DefaultConfig() Config {
 	workers := AdaptiveWorkerCount()
 	return Config{
-		TotalQueueCapacity:   1000,
-		MaxQueueDepth:        300,
-		MaxModelLanes:        4096,
-		ModelLaneIdleSeconds: 600,
-		MaxQueueWaitMS:       0,
-		StatsBuffer:          256,
-		DispatcherWorkers:    workers,
-		FailoverWorkers:      workers,
-		RetryPerCredential:   MaxNodeFailures - 1,
-		RegistryCapacity:     DefaultRegistryCapacity,
-		CompletedWatermark:   DefaultCompletedWatermark,
-		DimensionTTLSeconds:  DefaultDimensionTTLSeconds,
-		DimensionCapacity:    DefaultDimensionCapacity,
-		RetryBudgetPercent:   25,
-		RetryBudgetFloor:     10,
-		RetryBudgetEnforce:   false,
-		RetryJitterEnabled:   true,
-		FailoverDeadlineMS:   DefaultFailoverDeadlineMS,
+		TotalQueueCapacity:             1000,
+		MaxQueueDepth:                  300,
+		MaxModelLanes:                  4096,
+		ModelLaneIdleSeconds:           600,
+		MaxQueueWaitMS:                 0,
+		StatsBuffer:                    256,
+		DispatcherWorkers:              workers,
+		FailoverWorkers:                workers,
+		RetryPerCredential:             MaxNodeFailures - 1,
+		RegistryCapacity:               DefaultRegistryCapacity,
+		CompletedWatermark:             DefaultCompletedWatermark,
+		DimensionTTLSeconds:            DefaultDimensionTTLSeconds,
+		DimensionCapacity:              DefaultDimensionCapacity,
+		RetryBudgetPercent:             25,
+		RetryBudgetFloor:               10,
+		RetryBudgetEnforce:             false,
+		RetryJitterEnabled:             true,
+		FailoverDeadlineMS:             DefaultFailoverDeadlineMS,
+		RateLimitThrottleEnabled:       true,
+		RateLimitThrottleShrinkPercent: DefaultThrottleShrinkPercent,
+		RateLimitThrottleHoldBaseMS:    DefaultThrottleHoldBaseMS,
+		RateLimitThrottleHoldMaxMS:     DefaultThrottleHoldMaxMS,
+		RateLimitThrottleRecoverStep:   DefaultThrottleRecoverStep,
+		RateLimitIdentityCapEnabled:    false,
 	}
 }
 
@@ -202,7 +241,13 @@ func LoadConfig(hotCfg *hotconfig.Config) Config {
 		RetryBudgetEnforce:   hotCfg.GetBool("llmgw_dispatch_retry_budget_enforce", false),
 		RetryJitterEnabled:   hotCfg.GetBool("llmgw_dispatch_retry_jitter_enabled", true),
 		// 0 = disabled; upper bound 1h keeps a typo from disabling the gate by accident.
-		FailoverDeadlineMS: clampInt(hotCfg.GetInt("llmgw_dispatch_failover_deadline_ms", DefaultFailoverDeadlineMS), 0, 3600000),
+		FailoverDeadlineMS:             clampInt(hotCfg.GetInt("llmgw_dispatch_failover_deadline_ms", DefaultFailoverDeadlineMS), 0, 3600000),
+		RateLimitThrottleEnabled:       hotCfg.GetBool("llmgw_dispatch_rate_limit_throttle_enabled", true),
+		RateLimitThrottleShrinkPercent: clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_shrink_percent", DefaultThrottleShrinkPercent), 1, 100),
+		RateLimitThrottleHoldBaseMS:    clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_hold_base_ms", DefaultThrottleHoldBaseMS), 100, 600000),
+		RateLimitThrottleHoldMaxMS:     clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_hold_max_ms", DefaultThrottleHoldMaxMS), 100, 600000),
+		RateLimitThrottleRecoverStep:   clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_recover_step", DefaultThrottleRecoverStep), 1, 1000),
+		RateLimitIdentityCapEnabled:    hotCfg.GetBool("llmgw_dispatch_rate_limit_identity_cap_enabled", false),
 	}
 }
 

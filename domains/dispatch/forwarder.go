@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
 )
 
@@ -393,6 +394,96 @@ func acquireMetricResult(err error) string {
 	}
 }
 
+// applyThrottleCap feeds the rate-limit adaptive budget into the governor
+// that actually enforces the credential's in-flight cap.
+//
+// ★ 只有实现了 DynamicCapper 的 governor 会被影响 ★（★ 目前是进程内的
+//
+//	concurrencyGovernor ★）⇒ ★ redis_enforce 后端的共享预算本轮不覆盖 ★
+//	（★ 登记为遗留 L-3 ★）。
+func (cf *credForwarder) applyThrottleCap(gov Governor) {
+	reg := cf.pipe.ThrottleRegistry()
+	if reg == nil {
+		return
+	}
+	dc, ok := gov.(DynamicCapper)
+	if !ok {
+		return
+	}
+	eff := reg.EffectiveCap(cf.cred.CredentialID, cf.cred.ConcurrencyLimit)
+	// ★ P-3（身份维度上限，★ 默认关闭 ★）：★ 指纹槽位是**身份池**、★ 不是
+	//   并发闸 ★（★ 审计 F-1 ★）⇒ ★ 只有 owner 显式打开开关 ★，★ 才让它
+	//   参与并发上限计算（★ 取更小者 ★）★。★ 它只能**压低**并发、★ 不会
+	//   抬高 ⇒ ★ 风险是欠用、★ 不是超用 ★。
+	if cf.pipe.config().RateLimitIdentityCapEnabled && cf.cred.FpSlotLimit > 0 {
+		if cf.cred.FpSlotLimit < eff {
+			eff = cf.cred.FpSlotLimit
+		}
+	}
+	dc.SetDynamicCap(eff)
+	metricThrottleEffectiveCap.WithLabelValues(strconv.Itoa(cf.cred.CredentialID)).Set(float64(eff))
+}
+
+// waitThrottle parks the request at the rate-limit admission gate until the
+// credential's throttle window expires, the admission deadline passes, or the
+// request context is cancelled.
+//
+// ★ 与既有停泊堆的差别（★ 审计 F-7 ★）：★ 本等待自带 ctx 取消 ⇒ ★ 客户端
+//
+//	断开 / 管道停机时**不留悬挂条目** ★（★ HeapRetryScheduler 没有取消 API
+//	⇒ 条目会滞留 ★）。
+func (cf *credForwarder) waitThrottle(ctx context.Context, qr *QueuedRequest) error {
+	reg := cf.pipe.ThrottleRegistry()
+	if reg == nil || !reg.IsThrottled(cf.cred.CredentialID) {
+		return nil
+	}
+	giveUp := cf.throttleGiveUp(qr)
+	start := time.Now()
+	err := reg.Wait(ctx, cf.cred.CredentialID, giveUp)
+	outcome := "released"
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrThrottleTimeout):
+		outcome = "timeout"
+	default:
+		outcome = "canceled"
+	}
+	metricThrottleWait.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), outcome).Inc()
+	metricThrottleWaitDuration.WithLabelValues(strconv.Itoa(cf.cred.CredentialID)).Observe(time.Since(start).Seconds())
+	if err != nil {
+		slog.Warn("dispatch: rate-limit throttle wait ended without admission",
+			"credential_id", cf.cred.CredentialID,
+			"request_id", qr.ID,
+			"outcome", outcome,
+			"waited_ms", time.Since(start).Milliseconds())
+	}
+	return err
+}
+
+// throttleGiveUp computes the admission deadline for the throttle wait.
+//
+// ★ 上界取「整轮 failover 预算」（★ failover_deadline.go ★）★：★ 排队时间
+//
+//	计入整轮预算 ⇒ ★ 排队不会把请求拖成无界等待 ★。
+//
+// ★ 若该预算被配置成 0（关闭）★ ⇒ 退化为「等节流窗结束」★（★ 窗口本身有
+//
+//	HoldMax 封顶 ★ ⇒ 仍然有界 ★）。
+//
+// ★ 另外叠加「队列等待预算」（★ MaxQueueWaitMS ★）★：★ 若运维显式配了它
+//
+//	⇒ ★ 等待不得超过它 ★（★ 与既有准入语义一致 ★）。
+func (cf *credForwarder) throttleGiveUp(qr *QueuedRequest) time.Time {
+	giveUp := cf.pipe.failoverDeadlineFor(qr)
+	if budget := cf.pipe.queueWaitBudget(qr); budget > 0 {
+		queueDeadline := time.Now().Add(budget)
+		if giveUp.IsZero() || queueDeadline.Before(giveUp) {
+			giveUp = queueDeadline
+		}
+	}
+	return giveUp
+}
+
 func (cf *credForwarder) acquire(qr *QueuedRequest) (Governor, bool) {
 	// Keep this Governor for the entire admission/attempt lifetime. ApplyPolicy
 	// may swap cf.gov after admission, but only this instance owns the acquired
@@ -411,6 +502,38 @@ func (cf *credForwarder) acquire(qr *QueuedRequest) (Governor, bool) {
 	}()
 
 	acquireStart := time.Now()
+
+	// ★ 2026-12-22（限速准入闸轮 · 部件 B/D）★★：
+	//   ① 把节流闸的**自适应并发帽**喂给真正执行并发控制的 governor；
+	//   ② 若该凭据处于**限速窗**内 ⇒ ★ 在准入处**排队等待** ★
+	//      （★ 自带 ctx 取消 ★ ⇒ 客户端断开 / 管道停机不留悬挂项 ★）。
+	// ★ 顺序很重要：★ 排队在 Acquire **之前** ⇒ ★ 等待期间**不占**并发额度 ★
+	//   ⇒ ★ 不会把「本来就不该打上游」的请求算进在飞水位 ★。
+	cf.applyThrottleCap(gov)
+	if err := cf.waitThrottle(ctx, qr); err != nil {
+		qr.abandonReservedAttempt(attempt.AttemptID)
+		depth := cf.depth.Add(-1)
+		metricCredQueueDepth.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
+		cf.pipe.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cf.cred.CredentialID, Mode: cf.cred.ConcurrencyMode, Depth: depth, Delta: -1, AbsoluteDepth: true})
+		if ctxOf(qr).Err() != nil {
+			cf.pipe.complete(qr, ForwardOutcome{Err: ctxOf(qr).Err()})
+			return nil, false
+		}
+		if cf.ctx.Err() != nil {
+			cf.pipe.complete(qr, ForwardOutcome{Err: ErrShutdown})
+			return nil, false
+		}
+		// ★ 准入截止期到了 ⇒ 交给 failover（★ 可以切到兄弟节点 ★）。
+		//   与 pace_timeout 同口径：★ 把该凭据标记为已试 ★ ⇒ ★ 逼着 mover
+		//   换节点而不是在同一个被限流的节点上再排一次 ★。
+		qr.markTriedCredential(cf.cred.CredentialID)
+		qr.CredRetryCount = maxRetryBudget
+		metricOverflow.WithLabelValues("throttle_timeout").Inc()
+		cf.pipe.observeOverflow("throttle_timeout")
+		cf.pipe.routeFailover(qr, ForwardOutcome{Err: err, ErrorKind: string(errorsx.KindRateLimit)})
+		return nil, false
+	}
+
 	if err := gov.Acquire(ctx, qr, giveUp); err != nil {
 		RecordAcquisitionResult(cf.pipe.governorBackendKind(), gov.Mode(),
 			acquireMetricResult(err), time.Since(acquireStart).Seconds())
@@ -585,6 +708,14 @@ func (cf *credForwarder) attempt(qr *QueuedRequest, gov Governor) {
 	}
 	out := cf.pipe.forwardFunc(fwdCtx, qr, fwdRef)
 
+	// ★ 2026-12-22（限速准入闸轮）：★ 上游限流证据落账 ★ ——
+	//   ★ 只有 errorsx.KindRateLimit（★ 「上游限流、且该节点应被惩罚」★）才
+	//   开节流窗 ★；★ KindRateLimitObserved（★ 上游确实在说限流、★ 但**明确
+	//   不惩罚节点** ★）**不开窗** ★ ⇒ ★ 否则会把「不罚节点」反转成「罚节点」★。
+	if out.ErrorKind == string(errorsx.KindRateLimit) {
+		cf.pipe.noteRateLimit(fwdRef.CredentialID, fwdRef.ConcurrencyLimit, out.RetryAfter)
+	}
+
 	// P1 fix: Release capacity based on first-byte boundary
 	// - Pre-first-byte failure → release immediately (allow fast retry)
 	// - Post-first-byte or success → delay release until after complete
@@ -596,6 +727,9 @@ func (cf *credForwarder) attempt(qr *QueuedRequest, gov Governor) {
 
 	if out.Err == nil {
 		metricForwarded.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), "success").Inc()
+		// ★ 2026-12-22（限速准入闸轮）：★ 上游成功 ⇒ 自适应预算回补 ★
+		//   （★ 这是节流闸不会变成单调棘轮的唯一恢复路径 ★）。
+		cf.pipe.noteSuccess(fwdRef.CredentialID, fwdRef.ConcurrencyLimit)
 		releaseResources() // Publish in-flight zero before waking Submit.
 		cf.pipe.complete(qr, out)
 		return
