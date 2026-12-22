@@ -105,6 +105,16 @@ if grep -q 'DD_CLEAN_WORKTREE=1' "$WRAPPER"; then
 else
   bad "缺少 DD_CLEAN_WORKTREE=1 的用法说明"
 fi
+# ★ 2026-12-22（中断演练后补）：部署**被中断**时，「跑完再清理」没机会执行 ⇒
+#   临时工作树与 git worktree 登记双双残留（实测两次演练留下 2 目录 + 2 登记）
+#   ⇒ 必须有 EXIT/TERM/INT trap 清理。
+if grep -q "_dd_cwt_cleanup" "$WRAPPER" \
+   && grep -q "trap '_dd_cwt_cleanup' EXIT" "$WRAPPER" \
+   && grep -q "trap 'trap - TERM INT; _dd_cwt_cleanup; exit 143' TERM INT" "$WRAPPER"; then
+  ok "中断时也会清理工作树（EXIT/TERM/INT trap）"
+else
+  bad "缺少中断时的清理 trap（工作树与 git 登记会残留）"
+fi
 
 echo "=========================================="
 if [[ $FAIL -eq 0 ]]; then

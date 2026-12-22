@@ -195,6 +195,21 @@ if [[ "${DD_CLEAN_WORKTREE:-0}" == "1" && -z "${DD_CLEAN_WORKTREE_ACTIVE:-}" ]];
         fi
       done
       echo "[deploy-211] 复用主仓：${_dd_cwt_linked:-<无>}（node_modules **不链** ⇒ 干净树自装，不改写主仓依赖）" >&2
+      # ── 清理函数 + trap（★ 2026-12-22 中断演练后补）────────────────────
+      #   实测：部署被中断（kill 进程树）时，下面那段「跑完再清理」**根本没机会
+      #   执行** ⇒ 临时工作树与 `git worktree` 登记双双残留（实测两次演练留下
+      #   2 个目录 + 2 条登记）。⇒ 装 EXIT/TERM/INT trap ⇒ 被中断也清理。
+      #   （SIGKILL 仍会残留 ⇒ 那时靠 `git worktree prune` + 人工清临时目录。）
+      _dd_cwt_cleanup() {
+        [[ -n "${_dd_cwt_dir:-}" ]] || return 0
+        git -C "${_dd_cwt_repo:-.}" worktree remove --force "$_dd_cwt_dir" >/dev/null 2>&1 || true
+        git -C "${_dd_cwt_repo:-.}" worktree prune >/dev/null 2>&1 || true
+        if [[ -d "$_dd_cwt_dir" ]]; then
+          rm -rf "$_dd_cwt_dir" 2>/dev/null || true
+        fi
+      }
+      trap '_dd_cwt_cleanup' EXIT
+      trap 'trap - TERM INT; _dd_cwt_cleanup; exit 143' TERM INT
       # ── 在干净树里跑本脚本（子 shell 而非 exec：exec 会替换进程 ⇒ 无法清理）──
       # ★ 子 shell 的非 0 返回码必须用 `|| _dd_cwt_rc=$?` 兜住：set -e 下裸写
       #   `(...); _dd_cwt_rc=$?` 会在子 shell 返回非 0 时**直接退出整个脚本**，
@@ -207,6 +222,8 @@ if [[ "${DD_CLEAN_WORKTREE:-0}" == "1" && -z "${DD_CLEAN_WORKTREE_ACTIVE:-}" ]];
         DD_CLEAN_WORKTREE_REPO="$_dd_cwt_repo" \
           "${BASH:-bash}" scripts/deploy-211.sh "$@"
       ) || _dd_cwt_rc=$?
+      _dd_cwt_cleanup
+      trap - EXIT TERM INT
       # ── 清理：worktree remove 失败时（目录已被系统清理等）再 prune 一次登记 ──
       git -C "$_dd_cwt_repo" worktree remove --force "$_dd_cwt_dir" >/dev/null 2>&1 || true
       git -C "$_dd_cwt_repo" worktree prune >/dev/null 2>&1 || true
