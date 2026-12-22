@@ -115,7 +115,19 @@ type Config struct {
 	// exact pre-P0-C deterministic ladder. Hotconfig:
 	// llmgw_dispatch_retry_jitter_enabled.
 	RetryJitterEnabled bool
+	// FailoverDeadlineMS is the wall-clock budget of one whole failover round
+	// (from request arrival, across same-node retries, credential switches,
+	// capacity waits and model changes). When the budget is exhausted the
+	// request terminates with the REAL upstream error kind preserved.
+	// Default 120000 (120s). 0 disables the budget (legacy unbounded ladder).
+	// Hotconfig: llmgw_dispatch_failover_deadline_ms.
+	FailoverDeadlineMS int
 }
+
+// DefaultFailoverDeadlineMS is the default wall-clock budget of one failover
+// round: 120 seconds (2026-12-22 R-1 owner ruling; measured worst case before
+// the gate was ~190s).
+const DefaultFailoverDeadlineMS = 120000
 
 // adaptiveWorkerBounds clamp AdaptiveWorkerCount.
 const (
@@ -159,6 +171,7 @@ func DefaultConfig() Config {
 		RetryBudgetFloor:     10,
 		RetryBudgetEnforce:   false,
 		RetryJitterEnabled:   true,
+		FailoverDeadlineMS:   DefaultFailoverDeadlineMS,
 	}
 }
 
@@ -188,6 +201,8 @@ func LoadConfig(hotCfg *hotconfig.Config) Config {
 		RetryBudgetFloor:     clampInt(hotCfg.GetInt("llmgw_dispatch_retry_budget_floor", 10), 0, 100000),
 		RetryBudgetEnforce:   hotCfg.GetBool("llmgw_dispatch_retry_budget_enforce", false),
 		RetryJitterEnabled:   hotCfg.GetBool("llmgw_dispatch_retry_jitter_enabled", true),
+		// 0 = disabled; upper bound 1h keeps a typo from disabling the gate by accident.
+		FailoverDeadlineMS: clampInt(hotCfg.GetInt("llmgw_dispatch_failover_deadline_ms", DefaultFailoverDeadlineMS), 0, 3600000),
 	}
 }
 

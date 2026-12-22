@@ -98,6 +98,13 @@ func (p *Pipeline) dispatch(qr *QueuedRequest) {
 	if qr == nil || qr.completed.Load() || qr.abandoned.Load() {
 		return
 	}
+	// ★ 2026-12-22（L460／第 329 轮 · R-1）：整轮 failover 总时长预算闸 ——
+	//   容量等待/重试到期重新入场时预算已耗尽 ⇒ 不再选节点出站，按真实
+	//   kind 终态（无历史失败时落 no_route 哨兵）。
+	if p.failoverDeadlineExceeded(qr, time.Now()) {
+		p.terminateOnFailoverDeadline(qr, lastFailureOutcome(qr))
+		return
+	}
 	// V3.1: Record T4 timestamp (model queue dequeued - start model resolution)
 	// Note: In current architecture, dispatchIn acts as the model queue.
 	// T3 (model enqueue) is set in runModelDrainer when feeding dispatchIn.
@@ -130,7 +137,11 @@ func (p *Pipeline) dispatch(qr *QueuedRequest) {
 	refs, hasCredentials := p.selectAndEnqueue(qr)
 	if !hasCredentials {
 		// No routable credential under this model → model-change or reject.
-		p.tryModelChange(qr, ErrNoRoute)
+		// ★ 2026-12-22（L460／第 329 轮 · R-2 全局一轮）：换模型后新模型的
+		//   节点可能全部已试过/预算已满（不再清空）⇒ 此时用最近一次真实
+		//   失败 outcome，避免把真实上游错误塌成 ErrNoRoute 哨兵；从未出站
+		//   过的请求仍是 ErrNoRoute（零尝试不加 ExhaustedError 摘要）。
+		p.tryModelChangeOutcome(qr, lastFailureOutcome(qr))
 	} else if len(refs) > 0 {
 		// Has credentials but all queues full → capacity wait
 		p.scheduleCapacityRetry(qr)
@@ -228,7 +239,14 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 	qr.markTriedModel(qr.resolvedModel())
 	d := PlanModelChange(qr, p.modelChangeCandidates(qr))
 	if d.Action != NextActionSwitchModel {
-		p.emitNoRouteIfCause(qr, cause)
+		if d.Reason == "no_alternative" {
+			// ★ 2026-12-22（L460／第 329 轮 · R-2 全局一轮）：全模型耗尽
+			//   时终态 cause 可能是**最近一次真实上游错误**（不再是 ErrNoRoute
+			//   哨兵）⇒ no_route 终态事件仍必须恰好发一次（事件链与旧版一致）。
+			p.emitNoRoute(qr, qr.resolvedModel(), "all_credentials_exhausted")
+		} else {
+			p.emitNoRouteIfCause(qr, cause)
+		}
 		completeCause()
 		return
 	}
@@ -238,6 +256,12 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 	// this is the R2.4 priority: 组合穷尽 > 预算. )
 	if AttemptBudgetLeft(qr) <= 0 {
 		p.terminateOnAttemptCap(qr, outcome)
+		return
+	}
+	// ★ 2026-12-22（L460／第 329 轮 · R-1）：模型级兜底是**同一条请求**的
+	//   继续 ⇒ 同样受整轮总时长预算约束；预算耗尽即按真实 kind 终态。
+	if p.failoverDeadlineExceeded(qr, time.Now()) {
+		p.terminateOnFailoverDeadline(qr, outcome)
 		return
 	}
 	// V3.3-OBS OBS-B1 (2026-08-15): model_switch 动作事件（24 号 §2：
@@ -287,11 +311,12 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 		Attempt:   qr.AttemptCount,
 	})
 	qr.setResolvedModel(chosen)
-	qr.TriedCredentials = make(map[int]struct{})
-	qr.TriedCandidates = make(map[string]struct{})
-	// ★ 2026-12-22（审计轮 · F2）：换模型 = 换一套节点 ⇒ 节点级尝试预算
-	//   一并清零（否则新模型的节点会带着旧模型的额度进路由面）。
-	qr.CredAttempts = make(map[int]int)
+	// ★ 2026-12-22（L460／第 329 轮 · R-2 裁决：全局一轮）：换模型**不**
+	//   清空已试集合与节点尝试预算 —— 「一轮」按整个请求计，不按模型各走
+	//   一轮。旧模型试过的节点（TriedCredentials / TriedCandidates）与已用满
+	//   预算的节点（CredAttempts）在新模型下仍然退出路由面；只有「当前
+	//   节点的同节点重试序号」CredRetryCount 随换节点从 0 起算（新模型选中
+	//   的必然是未试过的节点）。TriedModels 仍按模型记账（PlanModelChange）。
 	qr.CredRetryCount = 0
 	qr.InitialProviderID = 0
 	metricFailover.WithLabelValues("model_change").Inc()
@@ -401,6 +426,12 @@ func (p *Pipeline) scheduleCapacityRetry(qr *QueuedRequest) {
 
 	qr.CapacityRetryCount++
 	retryAt := d.RetryAt
+	// ★ 2026-12-22（L460／第 329 轮 · R-1）：容量等待的唤醒时刻已越过
+	//   整轮总预算 ⇒ 不再等待，按最后一次失败的真实 kind 终态。
+	if p.failoverDeadlineBlocks(qr, retryAt) {
+		p.terminateOnFailoverDeadline(qr, lastFailureOutcome(qr))
+		return
+	}
 
 	// Use existing HeapRetryScheduler infrastructure
 	if p.retryScheduler != nil && ctxOf(qr).Err() == nil {

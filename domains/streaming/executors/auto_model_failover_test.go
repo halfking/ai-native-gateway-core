@@ -51,8 +51,16 @@ func (p *autoFailoverProvider) ModelKnown(context.Context, string) bool { return
 
 func (p *autoFailoverProvider) GetCandidates(_ context.Context, model, _, _ string) ([]provider.Candidate, *provider.Policy, error) {
 	candidates := make([]provider.Candidate, 0, 2)
+	// ★ 2026-12-22（L460／第 329 轮 · R-2 全局一轮）：回退模型必须带**独立
+	//   凭据**（旧夹具两个模型共用凭据 1/2 ⇒ 全局一轮下 model-a 失败后
+	//   model-b 无未试节点、永远打不到）。真实语义：已试节点不因换模型而
+	//   重置，但回退模型有自己未试过的节点时仍应被尝试并完成请求。
+	base := 1
+	if model == "auto-model-b" {
+		base = 3
+	}
 	for i := 0; i < 2; i++ {
-		id := i + 1
+		id := base + i
 		candidate := overloadTestCandidate(p.baseURL)
 		candidate.ProviderID = id
 		candidate.CredentialID = id

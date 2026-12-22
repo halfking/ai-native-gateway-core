@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -158,7 +159,26 @@ func (p *attemptCapProvider) Enabled() bool { return true }
 func (p *attemptCapProvider) ModelKnown(context.Context, string) bool { return true }
 
 func (p *attemptCapProvider) GetCandidates(_ context.Context, model, _, _ string) ([]provider.Candidate, *provider.Policy, error) {
-	return attemptCapCandidates(p.baseURL, model, 1000), &provider.Policy{TierFallbackMax: DefaultUpstreamAttemptLimit, RetryPerCredential: dispatch.MaxNodeFailures - 1}, nil
+	// ★ 2026-12-22（L460／第 329 轮 · R-2 全局一轮）：每个回退模型分配
+	//   **独立凭据段**（model-b ⇒ 1001–1012、model-c ⇒ 2001–2012 …）⇒ 已试
+	//   节点是整请求全局的，若所有模型共用同一批凭据 ID，第二个模型之后
+	//   就无未试节点、永远命中不了 100 次尝试上限。本测试钉住的仍是
+	//   「总尝试精确停在 100 次」这一不变量。
+	return attemptCapCandidates(p.baseURL, model, attemptCapModelOffset(model)), &provider.Policy{TierFallbackMax: DefaultUpstreamAttemptLimit, RetryPerCredential: dispatch.MaxNodeFailures - 1}, nil
+}
+
+// attemptCapModelOffset maps a fallback model suffix to its own credential ID
+// segment: attempt-cap-model-b ⇒ 1000, -c ⇒ 2000, … -j ⇒ 9000.
+func attemptCapModelOffset(model string) int {
+	const prefix = "attempt-cap-model"
+	if model == prefix {
+		return 0
+	}
+	suffix := strings.TrimPrefix(model, prefix+"-")
+	if len(suffix) == 1 && suffix[0] >= 'b' && suffix[0] <= 'j' {
+		return int(suffix[0]-'a') * 1000
+	}
+	return 1000
 }
 
 func attemptCapCandidates(baseURL, model string, offset int) []provider.Candidate {

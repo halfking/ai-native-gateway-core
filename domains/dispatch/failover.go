@@ -113,6 +113,7 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		return
 	}
 	err := out.Err
+	qr.lastFailure = out
 	cred := qr.selectedCredential()
 	model := qr.resolvedModel()
 	// ★ 2026-12-22（审计轮 · F2）：这次失败消耗该**节点**（凭据）的一次上游
@@ -121,6 +122,12 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	//   准入拒绝（熔断打开 / 指纹槽饱和）**没有出站**，不消耗额度。
 	if !errorsx.IsGatewayAdmissionRejection(errorsx.ErrorKind(out.ErrorKind)) {
 		qr.recordCredAttempt(cred.CredentialID)
+	}
+	// ★ 2026-12-22（L460／第 329 轮 · R-1）：整轮 failover 总时长预算闸。
+	//   预算耗尽后不再重试/切凭据/换模型，直接用**真实错误 kind** 终态。
+	if p.failoverDeadlineExceeded(qr, time.Now()) {
+		p.terminateOnFailoverDeadline(qr, out)
+		return
 	}
 	// (1) Same-credential retry — planner decision: skipped for
 	// credential-fatal errors (retrying a quota-exhausted / auth-revoked
@@ -305,6 +312,12 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		ref := *next
 		next = nil // consume the planned switch
 
+		// ★ 2026-12-22（L460／第 329 轮 · R-1）：总时长预算耗尽 ⇒ 不再开
+		//   新的上游尝试（保留真实 kind 终态）。
+		if p.failoverDeadlineExceeded(qr, time.Now()) {
+			p.terminateOnFailoverDeadline(qr, out)
+			return
+		}
 		// Continuation step: the attempt budget guards it (R12).
 		if AttemptBudgetLeft(qr) <= 0 {
 			p.terminateOnAttemptCap(qr, out)
@@ -454,6 +467,12 @@ func isQuotaErrorKind(errorKind string) bool {
 // re-enqueues immediately (legacy behavior). Returns true when the request
 // left the mover (scheduled or enqueued).
 func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, err error) bool {
+	// ★ 2026-12-22（L460／第 329 轮 · R-1）：总时长预算已耗尽 ⇒ 不再等
+	//   退避（保留真实 kind 终态）。
+	if p.failoverDeadlineExceeded(qr, time.Now()) {
+		p.terminateOnFailoverDeadline(qr, out)
+		return true
+	}
 	cred := qr.selectedCredential()
 	observation := Observation{
 		Type:          ObservationRetryScheduled,
@@ -500,6 +519,12 @@ func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, 
 			delay = retryBaseDelay
 		}
 		retryAt := time.Now().Add(delay)
+		// ★ 2026-12-22（L460／第 329 轮 · R-1）：唤醒时刻已越过总预算 ⇒
+		//   不等一轮必然超时的退避，直接按真实 kind 终态。
+		if p.failoverDeadlineBlocks(qr, retryAt) {
+			p.terminateOnFailoverDeadline(qr, out)
+			return true
+		}
 		at := retryAt
 		observation.RetryAt = &at
 		qr.emitObservation(observation)
@@ -602,6 +627,12 @@ func (p *Pipeline) onRetryDue(qr *QueuedRequest, retryAt time.Time) {
 	}
 	if ctxOf(qr).Err() != nil {
 		p.complete(qr, ForwardOutcome{Err: ctxOf(qr).Err()})
+		return
+	}
+	// ★ 2026-12-22（L460／第 329 轮 · R-1）：热配置把预算调小后，已停泊的
+	//   重试到期时可能已越过总预算 ⇒ 不再出站，按真实 kind 终态。
+	if p.failoverDeadlineExceeded(qr, time.Now()) {
+		p.terminateOnFailoverDeadline(qr, lastFailureOutcome(qr))
 		return
 	}
 	p.registry.MarkInFlight(qr.ID, time.Now())

@@ -94,6 +94,19 @@ Tier-3: Metrics & Snapshot (可观测层)
 | 可重试族 | transient / timeout / network / stream / concurrent / upstream_down / empty_response / **rate_limit(429)** | `planner.go` |
 | 直接切兄弟（不重试） | 凭据级致命错误（auth / auth_revoked / quota*）、半开候选、`no_available_channel`、网关准入拒绝（熔断 / 指纹槽饱和） | `planner.go` / `errorsx` |
 | 外层 handler | dispatch 已走完一轮 ⇒ 外层**不得**再开第二轮（`DispatchRetryHandled`） | `domains/streaming/handler.go` |
+| 一轮口径 | **全局一轮**：换模型（模型级兜底）**不清空**已试节点与节点尝试预算，整个请求只走一轮候选 | `dispatcher.go`（`tryModelChangeOutcome`） |
+| 整轮总时长预算 | `llmgw_dispatch_failover_deadline_ms`（默认 **120000 = 120s**，`0` = 关闭，热配置即时生效）；从请求到达起算，覆盖重试等待/切凭据/容量等待/换模型；超预算即终态并**保留真实错误 kind** | `config.go` / `failover_deadline.go` |
+
+### 全局一轮与整轮总时长预算（2026-12-22 裁决）
+
+- **全局一轮**：模型级兜底换模型时**不**清空 `TriedCredentials` / `TriedCandidates` /
+  `CredAttempts`。旧模型已试过或预算用满的节点在新模型下仍然退出路由面；若新模型的
+  候选全部已试过，终态保留最近一次真实上游 kind/cause（不塌成 `ErrNoRoute` 哨兵）。
+- **整轮总时长预算**：`llmgw_dispatch_failover_deadline_ms` 默认 120000（120 秒），
+  `0` 关闭。预算从请求到达（`ReqStageArrived`）起算，覆盖同节点重试等待、凭据切换、
+  容量等待与模型级兜底；预算耗尽（或下一次唤醒时刻将越过预算）即终态，**保留真实
+  上游错误 kind**（不合成 deadline kind），并在 `dispatch_failover_total{kind="failover_deadline"}`
+  计数与 Warn 日志留痕。
 
 ### 节点级预算为什么不是候选级
 
@@ -143,7 +156,7 @@ go test -v ./domains/dispatch/
 - `dispatch_dequeued_total` - 出队计数
 - `dispatch_forwarded_total{result}` - 转发结果 (success/fail_prefirstbyte/fail_postfirstbyte)
 - `dispatch_overflow_total{reason}` - 溢出计数 (cred_queue_full/pace_timeout 等)
-- `dispatch_failover_total{kind}` - 故障转移计数 (cred_retry/cred_switch/model_switch)
+- `dispatch_failover_total{kind}` - 故障转移计数 (cred_retry/cred_switch/model_change/half_open_failed/failover_deadline)
 
 ### Admin API
 
@@ -203,6 +216,7 @@ llmgw_dispatch_max_queue_wait_ms=5000        -- 默认最长等待
 llmgw_dispatch_dispatcher_workers=8          -- Model Dispatcher 工作池
 llmgw_dispatch_failover_workers=8            -- Failover Mover 工作池
 llmgw_dispatch_retry_per_credential=1        -- 同凭据重试次数
+llmgw_dispatch_failover_deadline_ms=120000   -- 整轮 failover 总时长预算（毫秒，0=关闭）
 ```
 
 ### 凭据级配置 (credentials 表)

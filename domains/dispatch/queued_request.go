@@ -196,6 +196,17 @@ type QueuedRequest struct {
 	// recordDecision — the journal is the authority.
 	LastFailover FailoverMarker
 
+	// lastFailure is the concrete outcome of the most recent upstream
+	// failure (real err + bounded diagnostics such as ErrorKind / HTTPStatus /
+	// AnswerlessTerminal). Single-owner like LastFailover: written by the
+	// failover mover when it takes ownership and read by the dispatcher when
+	// it owns the request again. It exists because LastFailover only carries
+	// bounded diagnostics, not the concrete error — terminal sites reached
+	// without the triggering outcome (deadline expiry after a wait, model
+	// change landing on a model whose nodes were all tried in the global
+	// round) still need to preserve the REAL kind and cause.
+	lastFailure ForwardOutcome
+
 	// AttemptJournal is the per-request execution trace (V6-W1.6 R9):
 	// one entry per requeue/terminal decision, bounded at journalCapacity.
 	// Written only via recordDecision under the single-owner invariant.
