@@ -37,6 +37,8 @@
   p { margin: 8px 0; }
   table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 14px; }
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  /* ★ 首列不许逐字竖排（★ 中文窄列会一字一行、★ 可读性极差 ★）★ */
+  th:first-child, td:first-child { white-space: nowrap; }
   th { color: var(--ink2); font-weight: 600; font-size: 13px; background: var(--fill); }
   code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--fill); padding: 1px 5px; border-radius: 5px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
