@@ -348,6 +348,12 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 	// PlanModelChange, attempt-cap terminal) handle the fall-through cases.
 	switch action.Action {
 	case errorsx.ActionRetrySameNode:
+		// ★ 2026-12-22（审计轮 · F2）：节点级尝试预算用满 ⇒ 不得再在同节点
+		//   重试（哪怕中央策略还在说 retry）⇒ 落空进兄弟切换。同凭据多
+		//   raw model 时，这一条才是「每节点最多 2 次请求」的最后一道闸。
+		if qr.credAttemptBudgetLeft(cred.CredentialID) <= 0 {
+			return Decision{Reason: action.ReasonCode}
+		}
 		return Decision{Action: NextActionRetrySameCred, Reason: action.ReasonCode}
 	case errorsx.ActionWaitRecovery:
 		// 2026-12-22（节点重试/循环轮）：429 / 5xx 类上游瞬态（rate_limit /
@@ -360,7 +366,9 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 		//   - no_available_channel 是「整条通道没有可用后端」的确定性信号，
 		//     重试同一节点无意义 ⇒ 仍然直接切兄弟。
 		if waitRecoveryRetryableKind(kind) && !action.LoopDetected &&
-			qr.CredRetryCount < retryBudgetOf(qr, cfg) && AttemptBudgetLeft(qr) > 0 {
+			qr.CredRetryCount < retryBudgetOf(qr, cfg) &&
+			qr.credAttemptBudgetLeft(cred.CredentialID) > 0 &&
+			AttemptBudgetLeft(qr) > 0 {
 			return Decision{Action: NextActionRetrySameCred, Reason: action.ReasonCode}
 		}
 		return Decision{Reason: action.ReasonCode}

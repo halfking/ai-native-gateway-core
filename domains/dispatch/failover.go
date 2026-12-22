@@ -115,6 +115,13 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	err := out.Err
 	cred := qr.selectedCredential()
 	model := qr.resolvedModel()
+	// ★ 2026-12-22（审计轮 · F2）：这次失败消耗该**节点**（凭据）的一次上游
+	//   额度 —— 节点预算用满 ⇒ 该节点的全部 raw model 候选一并退出路由面
+	//   （否则同凭据多 raw model 时，同一节点会被请求 2×raw model 数次）。
+	//   准入拒绝（熔断打开 / 指纹槽饱和）**没有出站**，不消耗额度。
+	if !errorsx.IsGatewayAdmissionRejection(errorsx.ErrorKind(out.ErrorKind)) {
+		qr.recordCredAttempt(cred.CredentialID)
+	}
 	// (1) Same-credential retry — planner decision: skipped for
 	// credential-fatal errors (retrying a quota-exhausted / auth-revoked
 	// credential deterministically re-yields the same upstream rejection,
@@ -145,6 +152,31 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 	//   走完本节点的重试预算（plan 层决定），预算耗尽才进入 (2/3) 切换。
 	switch d.Action {
 	case NextActionRetrySameCred:
+		// ★ 2026-12-22（审计轮 · F2）：同节点的第 2 次请求优先投给**同凭据的
+		//   兄弟 raw model**（仅 answerless 形态）。生产证据：211 上凭据 42 同时
+		//   服务 MiniMax-M3.1-Flash 与 MiniMax-M3.1-Flash-Preview，而对同一个
+		//   空答案调用重复请求必然再失败一次（211 21 天 0 次救回）⇒ 与其把节点
+		//   的最后一次额度烧在同一个必然失败的调用上，不如换一把同节点的钥匙。
+		//   节点总次数不变（仍是「每节点 2 次请求」），只是这两次不必是同一
+		//   个 raw model。
+		if sibling, ok := p.siblingRawModelCandidate(qr, cred, out); ok {
+			qr.markTriedCandidate(cred)
+			p.selectCredential(qr, sibling)
+			// thinking 通道告知客户端「换目标了」——与历史上的同凭据换 raw
+			// model 切换同款口径（node_switch，From/To 凭据相同）。
+			qr.notifyDispatch(DispatchNotice{
+				Kind:             NoticeKindNodeSwitch,
+				Message:          fmt.Sprintf("上游未返回答案（empty_response），正在切换到同一节点的另一个模型（%s → %s）重试...", cred.RawModel, sibling.RawModel),
+				ErrorKind:        firstNonEmpty(out.ErrorKind, classifyError(err)),
+				FromCredentialID: cred.CredentialID,
+				ToCredentialID:   sibling.CredentialID,
+				FromModel:        qr.resolvedModel(),
+				ToModel:          qr.resolvedModel(),
+				Vendor:           sibling.Vendor,
+				Attempt:          qr.CredRetryCount + 1,
+			})
+			cred = sibling
+		}
 		qr.CredRetryCount++
 		metricFailover.WithLabelValues("cred_retry").Inc()
 		// v6 G-Ⅴ (回队打标) + W1.6 R9 (执行轨迹): journal the previous
@@ -341,6 +373,49 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 		"request_id", qr.ID, "model", qr.resolvedModel(),
 		"tried_creds", len(qr.TriedCredentials))
 	p.tryModelChangeOutcome(qr, out)
+}
+
+// siblingRawModelCandidate returns an untried sibling raw model served by the
+// same credential, when the upstream returned an answerless terminal and the
+// credential still has node budget left.
+//
+// ★ 2026-12-22（审计轮 · F2）：「每节点最多 2 次请求」是节点级约束，而
+//
+//	候选级排除只覆盖 (凭据, raw model) 对 —— 生产上同一凭据可服务多个 raw
+//	model（211：凭据 42 ⇒ Flash + Flash-Preview）⇒ 若不显式分配，节点的第 2
+//	次额度会被烧在同一个必然重复失败的调用上。空答案形态尤其明显：211 21 天
+//	11,496 次空答案尝试里，同节点重试与兄弟切换 0 次救回 ⇒ 同一 raw model
+//	的重复调用是纯浪费，把这次额度交给同节点的兄弟 raw model 才有信息增益。
+//
+// 只在「answerless 终端」形态启用：其它形态（网络/5xx）的第 2 次请求应当
+// 原样重试同一个 raw model（上游瞬态与具体模型无关）。
+func (p *Pipeline) siblingRawModelCandidate(qr *QueuedRequest, cred CredentialRef, out ForwardOutcome) (CredentialRef, bool) {
+	if qr == nil || p == nil {
+		return CredentialRef{}, false
+	}
+	if !out.AnswerlessTerminal || errorsx.ErrorKind(out.ErrorKind) != errorsx.KindEmptyResponse {
+		return CredentialRef{}, false
+	}
+	if qr.credAttemptBudgetLeft(cred.CredentialID) <= 0 {
+		return CredentialRef{}, false
+	}
+	refs, err := p.routeFunc(ctxOf(qr), qr)
+	if err != nil {
+		return CredentialRef{}, false
+	}
+	for _, ref := range refs {
+		if ref.CredentialID != cred.CredentialID {
+			continue
+		}
+		if ref.RawModel == cred.RawModel {
+			continue
+		}
+		if qr.hasTriedCandidate(ref) {
+			continue
+		}
+		return ref, true
+	}
+	return CredentialRef{}, false
 }
 
 func failoverSummary(errorKind string, status int, action string) string {

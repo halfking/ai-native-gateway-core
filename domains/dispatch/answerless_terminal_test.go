@@ -238,8 +238,11 @@ func TestPipeline_AnswerlessTerminalSwitchesRawModelSameCredential(t *testing.T)
 	if err != nil || res == nil {
 		t.Fatalf("answerless Flash must switch to Flash-Preview on the same credential, got res=%v err=%v", res, err)
 	}
-	if calls[flash.RawModel] != 2 || calls[preview.RawModel] != 1 {
-		t.Fatalf("calls = %v, want Flash=2 (initial + one retry) Preview=1", calls)
+	// ★ 2026-12-22（审计轮 · F3）：同节点的第 2 次请求改投**兄弟 raw model**
+	//   —— 不再重复那个必然再失败一次的空答案调用。节点总请求数仍是 2 次
+	//   （每节点 2 次的口径不变），只是这两次落在同凭据的两个 raw model 上。
+	if calls[flash.RawModel] != 1 || calls[preview.RawModel] != 1 {
+		t.Fatalf("calls = %v, want Flash=1 (no repeated answerless call) Preview=1 (the node's second attempt)", calls)
 	}
 	// The switch notice rides the thinking channel even when the credential ID
 	// does not change; the message still names the empty_response cause.

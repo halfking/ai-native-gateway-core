@@ -80,6 +80,36 @@ Tier-3: Metrics & Snapshot (可观测层)
 5. **Projection 独立**：admin/SSE 仅消费 `QueueProjection` 的深拷贝快照，不持有 `*Pipeline`
 6. **ctx 取消贯穿**：客户端断开立即传播到所有执行器
 
+## 重试与节点切换策略（2026-12-22 口径）
+
+> 产品口径：**每个节点最多请求 2 次（首次 + 1 次同节点重试，间隔 ≥5 秒）**；
+> 同节点重试耗尽后切到下一个可用节点；所有可用节点走完一轮仍失败 ⇒ 终态。
+
+| 维度 | 口径 | 代码位置 |
+| --- | --- | --- |
+| 每节点请求数 | `MaxNodeFailures = 2`（首次 + 1 次重试） | `errors.go` |
+| 同节点重试预算 | `llmgw_dispatch_retry_per_credential`（默认 1，热配置即时生效） | `config.go` |
+| 重试间隔 | 硬下限 5 秒（抖动后再次钳回；上游 `Retry-After` 更长时优先） | `failover.go` / `retry_schedule.go` |
+| 节点（凭据）级预算 | 任一凭据的**全部 raw model 合计** ≤ 预算；用满即整节点退出路由面 | `queued_request.go`（`CredAttempts`） |
+| 可重试族 | transient / timeout / network / stream / concurrent / upstream_down / empty_response / **rate_limit(429)** | `planner.go` |
+| 直接切兄弟（不重试） | 凭据级致命错误（auth / auth_revoked / quota*）、半开候选、`no_available_channel`、网关准入拒绝（熔断 / 指纹槽饱和） | `planner.go` / `errorsx` |
+| 外层 handler | dispatch 已走完一轮 ⇒ 外层**不得**再开第二轮（`DispatchRetryHandled`） | `domains/streaming/handler.go` |
+
+### 节点级预算为什么不是候选级
+
+生产上同一凭据可同时服务多个 raw model（211：凭据 42 ⇒ `MiniMax-M3.1-Flash` +
+`MiniMax-M3.1-Flash-Preview`）。若预算只按 (凭据, raw model) 计算，同一节点最多会被
+请求 `2 × raw model 数` 次 —— 与「每节点 2 次」口径不符。因此 `QueuedRequest.CredAttempts`
+按**凭据**记账，预算用满时该节点的全部 raw model 一并退出路由面
+（`HasTriedCandidate` 统一裁决，dispatch 侧与执行器 Router 侧同源）。
+
+### 空答案（answerless）形态的例外
+
+上游「有终态无答案」时，重复同一个 raw model 的调用必然再失败一次（211 实证：21 天
+11,496 次尝试、0 次救回）。因此节点的**第 2 次请求**改投**同节点的兄弟 raw model**
+（若存在）：节点总请求数仍是 2 次，但不浪费在必然重复的调用上。其它失败形态
+（网络 / 5xx / 429）的第 2 次请求仍是**原样重试同一个 raw model**。
+
 ## ADR 决策记录
 
 - **ADR-Disp-001**: 凭据队列按 `credentialID` 建制（厂商限流账户级）

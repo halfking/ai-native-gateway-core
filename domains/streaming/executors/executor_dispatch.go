@@ -728,7 +728,13 @@ func (e *Executor) executeViaDispatch(
 	qr.EstimatedTokens = estimatePromptTokens(params)
 	qr.AllowModelChange = params.DispatchAllowModelChange
 	qr.AllowProviderChange = params.DispatchAllowProviderChange
-	qr.RetryPerCredential = dispatch.MaxNodeFailures - 1
+	// ★ 2026-12-22（审计轮 · F1）：**不再**在这里硬编码每节点重试次数。
+	// 原来写死 `dispatch.MaxNodeFailures-1` ⇒ 请求级覆盖永远 ≥0 ⇒
+	// planner 的 retryBudgetOf 永远走请求值 ⇒ 管线配置里的热配置
+	// llmgw_dispatch_retry_per_credential（README 有文档）在生产**从未生效**
+	// （死配置）。现在留 -1（= 用管线配置）：默认值仍是 MaxNodeFailures-1，
+	// 但运维改热配置即刻生效（cmd/gateway/main_dispatch.go 的 Reload 同步）。
+	qr.RetryPerCredential = -1
 	qr.ModelAlternatives = append([]string(nil), params.DispatchModelAlternatives...)
 	// v6 G-Ⅱ: 定时请求 due time flows into the pipeline's due heap.
 	qr.DueAt = params.DispatchDueAt

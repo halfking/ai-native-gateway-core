@@ -103,6 +103,12 @@ func (p *Pipeline) dispatch(qr *QueuedRequest) {
 	// T3 (model enqueue) is set in runModelDrainer when feeding dispatchIn.
 	qr.SetT4_ModelDequeued()
 
+	// ★ 2026-12-22（审计轮 · F2）：把「每节点最多 N 次上游请求」的预算落到
+	//   请求上（N = 同凭据重试预算 + 1，默认 MaxNodeFailures=2）。热配置
+	//   llmgw_dispatch_retry_per_credential 与节点级预算必须同源，否则调小
+	//   重试次数时节点预算仍是旧值。
+	qr.NodeAttemptBudget = retryBudgetOf(qr, p.config()) + 1
+
 	// Resolve model (auto / empty → concrete).
 	if qr.resolvedModel() == "" {
 		resolved, alts, err := p.modelResolveFunc(qr.Ctx, qr.RequestedModel, nil)
@@ -283,6 +289,9 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 	qr.setResolvedModel(chosen)
 	qr.TriedCredentials = make(map[int]struct{})
 	qr.TriedCandidates = make(map[string]struct{})
+	// ★ 2026-12-22（审计轮 · F2）：换模型 = 换一套节点 ⇒ 节点级尝试预算
+	//   一并清零（否则新模型的节点会带着旧模型的额度进路由面）。
+	qr.CredAttempts = make(map[int]int)
 	qr.CredRetryCount = 0
 	qr.InitialProviderID = 0
 	metricFailover.WithLabelValues("model_change").Inc()

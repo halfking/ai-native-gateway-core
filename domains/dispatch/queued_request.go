@@ -133,6 +133,23 @@ type QueuedRequest struct {
 	ModelAlternatives  []string
 	InitialProviderID  int
 
+	// CredAttempts counts the upstream attempts already spent on each
+	// credential (node) for this request, keyed by credential id.
+	//
+	// ★ 2026-12-22（审计轮 · F2）：「每个节点最多 2 次请求」是**节点级**
+	//   约束，而候选级排除（TriedCandidates）只覆盖 (凭据, raw model) 对 ——
+	//   生产上同一个凭据可同时服务多个 raw model（211：凭据 42 同时服务
+	//   MiniMax-M3.1-Flash 与 MiniMax-M3.1-Flash-Preview）⇒ 候选级预算会让
+	//   同一节点被请求 4 次。CredAttempts 把预算落到凭据粒度：节点预算用满
+	//   ⇒ 该节点的全部候选（所有 raw model）一并退出路由面。
+	CredAttempts map[int]int
+
+	// NodeAttemptBudget is the maximum number of upstream attempts one
+	// credential (node) may receive for this request. 0 = use the package
+	// default (MaxNodeFailures). Set by the dispatcher from the effective
+	// retry budget so the hot-config knob and the per-node cap stay coherent.
+	NodeAttemptBudget int
+
 	// EstimatedTokens is the pre-send token estimate used by the tpm
 	// governor. 0 = unknown (the tpm governor uses a conservative fixed cost).
 	EstimatedTokens int
@@ -416,8 +433,60 @@ func (qr *QueuedRequest) HasTriedCandidate(ref CredentialRef) bool {
 	if qr.hasTriedCredential(ref.CredentialID) {
 		return true
 	}
+	// ★ 2026-12-22（审计轮 · F2）：节点级预算用满 ⇒ 该节点的所有 raw model
+	//   候选一并退出（否则同一凭据可被请求 2×raw model 数次）。
+	if qr.credBudgetExhausted(ref.CredentialID) {
+		return true
+	}
 	_, ok := qr.TriedCandidates[candidateKeyOf(ref)]
 	return ok
+}
+
+// recordCredAttempt books one upstream attempt against the credential's node
+// budget. Called by the mover for every failed attempt on that credential.
+//
+// ★ 准入拒绝（熔断打开 / 指纹槽饱和）**没有出站**，不消耗节点预算 —— 它们
+//   在 errorsx 里是终态族，梯子本来就会立刻切走。
+func (qr *QueuedRequest) recordCredAttempt(credID int) {
+	if qr == nil || credID == 0 {
+		return
+	}
+	if qr.CredAttempts == nil {
+		qr.CredAttempts = make(map[int]int)
+	}
+	qr.CredAttempts[credID]++
+}
+
+// credAttemptCount returns how many upstream attempts the credential already
+// received for this request.
+func (qr *QueuedRequest) credAttemptCount(credID int) int {
+	if qr == nil || qr.CredAttempts == nil {
+		return 0
+	}
+	return qr.CredAttempts[credID]
+}
+
+// nodeAttemptBudget returns the effective per-node attempt budget.
+func (qr *QueuedRequest) nodeAttemptBudget() int {
+	if qr == nil || qr.NodeAttemptBudget <= 0 {
+		return MaxNodeFailures
+	}
+	return qr.NodeAttemptBudget
+}
+
+// credAttemptBudgetLeft returns how many more upstream attempts the
+// credential may receive (0 = exhausted).
+func (qr *QueuedRequest) credAttemptBudgetLeft(credID int) int {
+	left := qr.nodeAttemptBudget() - qr.credAttemptCount(credID)
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// credBudgetExhausted reports whether the credential's node budget is used up.
+func (qr *QueuedRequest) credBudgetExhausted(credID int) bool {
+	return qr.credAttemptBudgetLeft(credID) <= 0
 }
 
 // hasTriedCandidate is the internal alias.
