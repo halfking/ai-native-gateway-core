@@ -372,6 +372,12 @@ func (s *Service) DeductCreditsThreeTier(
 	if err != nil {
 		slog.Warn("three-tier deduction: resolve user/org failed, degrade to tenant-only",
 			"tenant_id", tenantID, "owner_user", ownerUser, "error", err)
+		// ★ 2026-12-22（L462／第 331 轮）：这条降级此前**只有 slog、没有任何指标**
+		//   ⇒ 「白名单内租户的组织/用户层没扣」在监控面上完全不可见（211 实测：
+		//   quota-e2e-20261216 在 12-21 11:23–17:34 的 7 笔 owner 为空的请求只落了
+		//   granted 一行，Prometheus 里该租户零 degradation 样本）。
+		//   metrics_three_tier.go 早就把 resolve_failed 列为 reason 之一，但全仓无调用点。
+		recordThreeTierDegradation(tenantID, "resolve_failed")
 		userID, orgID = 0, 0
 	}
 
@@ -591,6 +597,8 @@ func (s *Service) deductThreeTier(
 			// 因缺 org_credit_wallets 行导致整笔扣费回滚（漏扣租户层）。
 			slog.Warn("org wallet not found, skip org-level deduction (graceful degradation)",
 				"tenant_id", tenantID, "org_id", orgID, "credits", credits)
+			// ★ 2026-12-22（L462）：补指标 —— 此前只有 slog ⇒ 组织层没扣不可观测。
+			recordThreeTierDegradation(tenantID, "no_org_wallet")
 		} else if err != nil {
 			// 组织钱包扣费失败（真 DB 错误）：整体回滚（通过返回 error）
 			return 0, fmt.Errorf("deduct org wallet (org_id=%d): %w", orgID, err)
@@ -612,6 +620,8 @@ func (s *Service) deductThreeTier(
 		}
 	} else {
 		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
+		// ★ 不在这里记指标：生产路径上「orgID=0」只来自 resolve 失败，而那一支
+		//   已在 DeductCreditsThreeTier 里记了 resolve_failed ⇒ 这里再记会重复计数。
 		slog.Warn("org wallet skipped (org_id=0, should not happen with default org mechanism)",
 			"tenant_id", tenantID,
 			"owner_user", ownerUser)
@@ -623,9 +633,11 @@ func (s *Service) deductThreeTier(
 
 	if userID > 0 {
 		userBalance, err := s.deductUserWallet(ctx, tx, userID, credits)
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			// 用户钱包不存在：已在 deductUserWallet 中记录 Warn，这里跳过写 ledger
 			// 不返回错误，优雅降级
+			// ★ 2026-12-22（L462）：补指标 —— 此前只有 slog ⇒ 用户层没扣不可观测。
+			recordThreeTierDegradation(tenantID, "no_user_wallet")
 		} else if err == nil {
 			// 用户钱包扣费成功：写 ledger
 			if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -credits,
@@ -646,6 +658,7 @@ func (s *Service) deductThreeTier(
 		}
 	} else {
 		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
+		// ★ 同上：不记指标（生产路径已由 resolve_failed 覆盖）。
 		slog.Warn("user wallet skipped (user_id=0, user not resolved)",
 			"tenant_id", tenantID,
 			"owner_user", ownerUser)

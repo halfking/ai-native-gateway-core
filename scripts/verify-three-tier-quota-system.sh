@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
-# 多级额度管控体系验证脚本（2026-12-21 批判式审计修订版）
+# 多级额度管控体系验证脚本（2026-12-22 第三轮批判式审计修订版）
 #
-# 修订要点（相对 2026-12-19 初版）：
+# 修订要点（相对 2026-12-21 第二轮）：
+#   7. 指标面改为**全活槽都读**（211 双活，副槽同样承载流量；旧版只读 nginx
+#      upstream 第一行对应的容器 ⇒ 副槽的扣减/降级指标完全漏检）。
+#   8. 降级判据重写：**被测白名单租户自身降级 = FAIL**；其它租户按 reason 分类，
+#      设计内回落（not_whitelisted / observe_only / switch_off / org_blacklisted）
+#      只 WARN（旧版把 not_whitelisted 判成 FAIL ⇒ 灰度期必假失败；
+#      而进程内无样本时又判 PASS ⇒ 20 万次回落也看不见）。
+#   9. 新增 §4b：证据新鲜度（最近三层流水 > 24h ⇒ WARN）与生产覆盖
+#      （近 24h org/user 层零流水 ⇒ WARN「生产流量 100% 走租户单层」）。
+#  10. 新增 §5b：Prometheus（211:9091）24h 历史判据 —— 进程内计数器重启即清零，
+#      长窗口只能靠 Prometheus（L459 起已抓三槽 /metrics）。
+#
+# 修订要点（2026-12-21 第二轮）：
 #   1. 入口统一走 SSH 到 211（默认 192.168.31.211），本地起端口转发访问网关；
 #      不再使用本机不可达的 ns.itestu.cn:12112。
 #   2. 指标名对齐代码真实定义：maas_three_tier_*（旧版漏了 three_tier_ 前缀）；
@@ -88,7 +100,11 @@ cleanup() {
 trap cleanup EXIT
 
 remote() {
-  ssh -o BatchMode=yes -o ConnectTimeout=10 "${SSH_TARGET}" "$@"
+  # ★ -n：把 ssh 的 stdin 接到 /dev/null。
+  #   2026-12-22 实测缺陷：collect_slot_metrics 在 `while read` 循环里调 remote()，
+  #   不加 -n 时 ssh 会把循环的 here-string 剩余行吃掉 ⇒ 只检查到第 1 个活槽
+  #   （211 双活，副槽 s@8784 被静默漏检）。本函数的所有调用点都不需要 stdin。
+  ssh -n -o BatchMode=yes -o ConnectTimeout=10 "${SSH_TARGET}" "$@"
 }
 
 # ---------------------------------------------------------------------------
@@ -514,77 +530,250 @@ SELECT tier, pool, balance_after FROM (
 }
 
 # ---------------------------------------------------------------------------
-# 5. 监控指标（maas_three_tier_*，需 Admin API Key）
+# 4b. 证据新鲜度与生产覆盖（2026-12-22 L462 新增）
+#
+# ★ 为什么加这两项：
+#   - 新鲜度：旧版只要「找到一笔三层齐全流水」就 PASS，哪怕它是 40 小时前的
+#     （211 实测：quota-e2e-20261216 最近一笔三层流水停在 12-21 06:02）⇒ 旧证据当新证据。
+#   - 生产覆盖：旧版只看被测白名单租户，看不到「生产流量 100% 回落租户单层」
+#     （211 实测：近 24h 37.3 万笔计费请求全部来自三个不在白名单的压测租户，
+#      账本里 org_wallet / user_wallet 零流水）⇒ 「体系已验证」会被读成「生产已生效」。
 # ---------------------------------------------------------------------------
-verify_metrics() {
-  log_section "5. 监控指标（/metrics，maas_three_tier_*）"
+verify_coverage_freshness() {
+  log_section "4b. 证据新鲜度与生产覆盖（近 24h）"
 
-  local container started
-  container=$(remote "docker ps --format '{{.Names}} {{.Ports}}' | grep ':${GATEWAY_PORT}->' | head -1 | awk '{print \$1}'" 2>/dev/null | tr -d '\r\n') || true
-  if [[ -z "${container}" ]]; then
-    fail "未找到映射端口 ${GATEWAY_PORT} 的运行容器"
-    return 0
-  fi
-  started=$(remote "docker inspect --format '{{.State.StartedAt}}' ${container}" 2>/dev/null | tr -d '\r\n') || true
-  log_info "活动容器：${container}（端口 ${GATEWAY_PORT}），StartedAt=${started}"
-
-  local lines
-  lines=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "${SSH_TARGET}" "C='${container}' P='${GATEWAY_PORT}' bash -s" <<'REMOTE' 2>/dev/null || true
-KEY=$(docker exec "$C" printenv LLM_GATEWAY_ADMIN_API_KEY | tr -d '\r\n')
-if [ -z "$KEY" ]; then echo "__NO_KEY__"; exit 0; fi
-curl -s -H "Authorization: Bearer $KEY" "http://127.0.0.1:${P}/metrics" | grep -E '^(# (HELP|TYPE) )?maas_three_tier'
-REMOTE
+  local age_sql age
+  age_sql="WITH a AS (
+  SELECT ref_id, pool, created_at FROM credit_ledger
+    WHERE tenant_id = '${TENANT}' AND entry_type = 'consume' AND ref_id IS NOT NULL
+  UNION ALL
+  SELECT ref_id, pool, created_at FROM credit_ledger_hot
+    WHERE tenant_id = '${TENANT}' AND entry_type = 'consume' AND ref_id IS NOT NULL
+), three AS (
+  SELECT ref_id, MAX(created_at) AS ts FROM a GROUP BY ref_id
+  HAVING SUM(CASE WHEN pool = 'org_wallet' THEN 1 ELSE 0 END) > 0
+     AND SUM(CASE WHEN pool = 'user_wallet' THEN 1 ELSE 0 END) > 0
 )
-  if [[ -z "${lines}" ]]; then
-    fail "未取到 maas_three_tier_* 指标（可能 Admin API Key 缺失或 /metrics 鉴权失败）"
+SELECT COALESCE(round(EXTRACT(EPOCH FROM (now() - MAX(ts))) / 3600.0, 1)::text, '') FROM three;"
+  age=$(run_sql "${age_sql}" | tr -d '\r\n') || true
+
+  if [[ -z "${age}" ]]; then
+    warn "被测租户 ${TENANT} 没有任何「三层齐全」流水 ⇒ 三层扣减从未在该租户上发生"
+  elif awk "BEGIN{exit !(${age} > 24)}"; then
+    warn "最近一笔三层齐全流水距今 ${age} 小时（> 24h）⇒ 账本证据已陈旧，不能当作「当前仍在工作」的证明"
+  else
+    pass "最近一笔三层齐全流水距今 ${age} 小时（≤ 24h，证据新鲜）"
+  fi
+
+  local cov_sql cov t_rows o_rows u_rows
+  cov_sql="WITH a AS (
+  SELECT pool FROM credit_ledger WHERE created_at > now() - interval '24 hours' AND entry_type = 'consume'
+  UNION ALL
+  SELECT pool FROM credit_ledger_hot WHERE created_at > now() - interval '24 hours' AND entry_type = 'consume'
+)
+SELECT count(*) FILTER (WHERE pool IN ('subscription_quota','granted','purchased')),
+       count(*) FILTER (WHERE pool = 'org_wallet'),
+       count(*) FILTER (WHERE pool = 'user_wallet')
+FROM a;"
+  cov=$(run_sql "${cov_sql}" | tr -d '\r') || true
+  if [[ -z "${cov}" ]]; then
+    warn "生产覆盖 SQL 执行失败"
     return 0
   fi
-  if [[ "${lines}" == "__NO_KEY__" ]]; then
-    fail "容器 ${container} 未配置 LLM_GATEWAY_ADMIN_API_KEY，/metrics 返回 401"
+  IFS='|' read -r t_rows o_rows u_rows <<< "${cov}"
+
+  if [[ "${t_rows}" == "0" ]]; then
+    log_info "近 24h 无任何 consume 流水"
+  elif [[ "${o_rows}" == "0" && "${u_rows}" == "0" ]]; then
+    warn "近 24h 生产流量 100% 走租户单层（租户层 ${t_rows} 笔 / 组织 0 / 用户 0）⇒ 白名单未覆盖生产租户，组织层与用户层在生产流量上未生效"
+  elif [[ "${o_rows}" != "0" && "${u_rows}" != "0" ]]; then
+    pass "近 24h 三层均有流水（租户 ${t_rows} / 组织 ${o_rows} / 用户 ${u_rows}）"
+  else
+    warn "近 24h 三层流水不齐（租户 ${t_rows} / 组织 ${o_rows} / 用户 ${u_rows}）⇒ 存在某一层整体未扣"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# 5. 监控指标（maas_three_tier_*，需 Admin API Key）
+#
+# ★ 2026-12-22（L462／第 331 轮）第三轮修订：
+#   ① **双槽都读**：211 是双活（nginx least_conn 双行），副槽同样承载流量；
+#      旧版只按 nginx upstream 第一行找容器 ⇒ 副槽的扣减/降级指标完全漏检。
+#   ② **降级判据重写**：旧版把 `degradation_total(reason≠observe_only) > 0` 一律判 FAIL
+#      ⇒ 灰度期白名单外流量（not_whitelisted）会被判成故障（过严）；
+#      而进程内无样本时又判 PASS（过松，Prometheus 里 20 万次回落也看不见）。
+#      新判据：**被测白名单租户自身发生降级 = FAIL**；其它租户按 reason 分类，
+#      设计内回落（not_whitelisted/observe_only/switch_off/org_blacklisted）只 WARN/INFO。
+#   ③ 计数器仍是进程内内存（重启清零）⇒ 历史判据见 §5b（Prometheus）。
+# ---------------------------------------------------------------------------
+METRICS_SLOTS=""
+
+collect_slot_metrics() {
+  # 输出：<容器名>|<host端口>|<指标行数>|<指标文本文件>
+  local names name port file
+  names=$(remote "docker ps --format '{{.Names}}' | grep -E '^llm-gateway-' | sort" 2>/dev/null | tr -d '\r') || true
+  if [[ -z "${names}" ]]; then
+    return 1
+  fi
+  while IFS= read -r name; do
+    [[ -z "${name}" ]] && continue
+    port=$(remote "docker inspect --format '{{range \$k,\$v := .NetworkSettings.Ports}}{{range \$v}}{{.HostPort}} {{end}}{{end}}' ${name} 2>/dev/null | tr ' ' '\n' | grep -E '^87[0-9]+\$' | head -1" 2>/dev/null | tr -d '\r\n') || true
+    [[ -z "${port}" ]] && continue
+    file="${TMP_DIR}/metrics-${name}.txt"
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "${SSH_TARGET}" "C='${name}' P='${port}' bash -s" > "${file}" 2>/dev/null <<'REMOTE' || true
+KEY=$(docker exec "$C" printenv LLM_GATEWAY_ADMIN_API_KEY 2>/dev/null | tr -d '\r\n')
+if [ -z "$KEY" ]; then echo "__NO_KEY__"; exit 0; fi
+curl -s -m 10 -H "Authorization: Bearer $KEY" "http://127.0.0.1:${P}/metrics" | grep -E '^(# (HELP|TYPE) )?maas_three_tier'
+REMOTE
+    METRICS_SLOTS="${METRICS_SLOTS}${name}|${port}|${file}"$'\n'
+  done <<< "${names}"
+  return 0
+}
+
+verify_metrics() {
+  log_section "5. 监控指标（/metrics，maas_three_tier_*，全活槽）"
+
+  if ! collect_slot_metrics || [[ -z "${METRICS_SLOTS}" ]]; then
+    fail "未找到任何运行中的 llm-gateway 容器"
     return 0
   fi
 
-  local observe
-  observe=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_observe_mode_hits_total /{print $2; exit}')
-  if [[ -z "${observe}" ]]; then
-    fail "指标输出缺少 maas_three_tier_observe_mode_hits_total"
-  elif [[ "${observe}" == "0" ]]; then
-    pass "maas_three_tier_observe_mode_hits_total = 0（observe_only=false 下无观测模式命中）"
-  else
-    fail "maas_three_tier_observe_mode_hits_total = ${observe}（预期 0）"
-  fi
+  local all_lines="" slot name port file lines
+  local observe_total=0
+  local succ_total=0 fail_total=0 skip_total=0
+  local cr_t=0 cr_o=0 cr_u=0
+  local deg_self=0 deg_self_reasons="" deg_other_notwl=0 deg_other_other=0
+  local no_sample_slots="" slot_count=0
 
-  local has_deduction
-  has_deduction=$(printf '%s\n' "${lines}" | grep -c '^maas_three_tier_deduction_total{' || true)
-  if [[ "${has_deduction}" == "0" ]]; then
-    warn "maas_three_tier_deduction_total 尚无样本（容器自 ${started} 启动后无白名单租户流量；Counter 是进程内内存计数、容器重启即清零）⇒ 不是失败，但也不能据此声称「指标已验证采集」；扣减是否发生以账本（credit_ledger_hot + credit_ledger）为准"
-  else
-    local succ failc credits_t credits_o credits_u
-    succ=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="success"/{s+=$NF} END{print s+0}')
-    failc=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="failure"/{s+=$NF} END{print s+0}')
-    credits_t=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="tenant"/{s+=$NF} END{print s+0}')
-    credits_o=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="org"/{s+=$NF} END{print s+0}')
-    credits_u=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="user"/{s+=$NF} END{print s+0}')
-    if [[ "${failc}" == "0" ]]; then
-      pass "three_tier_deduction failure = 0（success=${succ}）"
-    else
-      fail "three_tier_deduction failure = ${failc}（success=${succ}）"
+  while IFS='|' read -r name port file; do
+    [[ -z "${name}" ]] && continue
+    slot_count=$((slot_count + 1))
+    lines=$(cat "${file}" 2>/dev/null || true)
+    if [[ "${lines}" == "__NO_KEY__" ]]; then
+      fail "容器 ${name} 未配置 LLM_GATEWAY_ADMIN_API_KEY，/metrics 返回 401"
+      continue
     fi
-    pass "three_tier_deduction_credits_total：tenant=${credits_t} org=${credits_o} user=${credits_u}"
-  fi
+    if [[ -z "${lines}" ]]; then
+      fail "容器 ${name}（:${port}）未取到 maas_three_tier_* 指标"
+      continue
+    fi
+    log_info "槽 ${name}（:${port}）指标行 $(printf '%s\n' "${lines}" | grep -c '^maas_three_tier')"
+    all_lines="${all_lines}${lines}"$'\n'
 
-  local degr_nonobserve
-  degr_nonobserve=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_degradation_total\{/ && !/reason="observe_only"/{s+=$NF} END{print s+0}')
-  if [[ "${degr_nonobserve}" == "0" ]]; then
-    pass "maas_three_tier_degradation_total（reason≠observe_only）合计 = 0"
+    local o
+    o=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_observe_mode_hits_total /{s+=$NF} END{print s+0}')
+    observe_total=$((observe_total + o))
+
+    local has_ded
+    has_ded=$(printf '%s\n' "${lines}" | grep -c '^maas_three_tier_deduction_total{' || true)
+    if [[ "${has_ded}" == "0" ]]; then
+      no_sample_slots="${no_sample_slots}${name} "
+    fi
+    succ_total=$((succ_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="success"/{s+=$NF} END{print s+0}')))
+    fail_total=$((fail_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="failure"/{s+=$NF} END{print s+0}')))
+    skip_total=$((skip_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="skipped"/{s+=$NF} END{print s+0}')))
+    cr_t=$((cr_t + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="tenant"/{s+=$NF} END{print s+0}')))
+    cr_o=$((cr_o + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="org"/{s+=$NF} END{print s+0}')))
+    cr_u=$((cr_u + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="user"/{s+=$NF} END{print s+0}')))
+
+    # 降级：按「是否被测白名单租户」分流
+    local self_lines other_lines
+    self_lines=$(printf '%s\n' "${lines}" | grep "^maas_three_tier_degradation_total{" | grep "tenant_id=\"${TENANT}\"" || true)
+    other_lines=$(printf '%s\n' "${lines}" | grep "^maas_three_tier_degradation_total{" | grep -v "tenant_id=\"${TENANT}\"" || true)
+    if [[ -n "${self_lines}" ]]; then
+      local v
+      v=$(printf '%s\n' "${self_lines}" | awk '{s+=$NF} END{print s+0}')
+      deg_self=$((deg_self + v))
+      deg_self_reasons="${deg_self_reasons}$(printf '%s\n' "${self_lines}" | sed -E 's/.*reason="([^"]+)".* ([0-9.eE+-]+)$/\1=\2/' | tr '\n' ' ')"
+    fi
+    if [[ -n "${other_lines}" ]]; then
+      deg_other_notwl=$((deg_other_notwl + $(printf '%s\n' "${other_lines}" | awk '/reason="not_whitelisted"/{s+=$NF} END{print s+0}')))
+      deg_other_other=$((deg_other_other + $(printf '%s\n' "${other_lines}" | awk '!/reason="not_whitelisted"/{s+=$NF} END{print s+0}')))
+    fi
+  done <<< "${METRICS_SLOTS}"
+
+  log_info "已检查 ${slot_count} 个活槽"
+
+  if [[ "${observe_total}" == "0" ]]; then
+    pass "maas_three_tier_observe_mode_hits_total = 0（全槽合计；observe_only=false 下无观测模式命中）"
   else
-    fail "maas_three_tier_degradation_total（reason≠observe_only）合计 = ${degr_nonobserve}（触发 L3 暂停扩围阈值）"
+    fail "maas_three_tier_observe_mode_hits_total = ${observe_total}（预期 0）"
   fi
 
-  local wl bl
-  wl=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_whitelist_skip_total\{/{s+=$NF} END{print s+0}')
-  bl=$(printf '%s\n' "${lines}" | awk '/^maas_three_tier_blacklist_skip_total\{/{s+=$NF} END{print s+0}')
-  log_info "  whitelist_skip_total=${wl} blacklist_skip_total=${bl}"
+  if [[ -n "${no_sample_slots}" ]]; then
+    warn "以下槽的 maas_three_tier_deduction_total 尚无样本：${no_sample_slots}（Counter 是进程内内存计数、容器重启即清零）⇒ 不是失败，但也不能据此声称「指标已验证采集」；跨重启历史见 §5b，扣减是否发生以账本为准"
+  fi
+
+  if [[ "${fail_total}" == "0" ]]; then
+    pass "three_tier_deduction failure = 0（success=${succ_total} skipped=${skip_total}，全槽合计）"
+  else
+    fail "three_tier_deduction failure = ${fail_total}（success=${succ_total} skipped=${skip_total}）"
+  fi
+  log_info "  three_tier_deduction_credits_total：tenant=${cr_t} org=${cr_o} user=${cr_u}"
+
+  # ★ 被测白名单租户自身降级 = FAIL（三层扣减没按预期发生）
+  if [[ "${deg_self}" == "0" ]]; then
+    pass "被测租户 ${TENANT} 的 degradation = 0（该租户未发生任何降级）"
+  else
+    fail "被测租户 ${TENANT} 发生降级 ${deg_self} 次（${deg_self_reasons}）⇒ 白名单内租户的组织/用户层未按预期扣减"
+  fi
+
+  # ★ 其它租户：设计内回落只 WARN（灰度未扩围），不判 FAIL
+  if [[ "${deg_other_notwl}" == "0" && "${deg_other_other}" == "0" ]]; then
+    log_info "  其它租户 degradation = 0"
+  else
+    warn "其它租户降级：not_whitelisted=${deg_other_notwl}（灰度未扩围，白名单外流量回落租户单层，属设计内）｜其它 reason=${deg_other_other}"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# 5b. Prometheus 历史指标（可选；211:9091，L459 起已抓三槽 /metrics）
+#     ★ 进程内计数器重启即清零 ⇒ 长窗口只能靠 Prometheus。
+# ---------------------------------------------------------------------------
+verify_prometheus_history() {
+  log_section "5b. Prometheus 历史指标（24h，跨重启可回捞）"
+
+  local healthy
+  healthy=$(remote 'curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:9091/-/healthy' 2>/dev/null | tr -d '\r\n') || true
+  if [[ "${healthy}" != "200" ]]; then
+    log_info "Prometheus(211:9091) 不可达（HTTP ${healthy:-none}）⇒ 跳过历史判据"
+    return 0
+  fi
+
+  local q out
+  for q in 'sum by (result) (increase(maas_three_tier_deduction_total[24h]))' \
+           'sum by (reason) (increase(maas_three_tier_degradation_total[24h]))'; do
+    out=$(remote "curl -s -m 10 -G http://127.0.0.1:9091/api/v1/query --data-urlencode 'query=${q}'" 2>/dev/null || true)
+    if [[ -z "${out}" ]]; then
+      warn "Prometheus 查询无响应：${q}"
+      continue
+    fi
+    printf '%s' "${out}" | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception as e:
+    print("__ERR__:%s" % e); sys.exit(0)
+rs = d.get("data", {}).get("result", [])
+if not rs:
+    print("  (无序列)")
+for r in rs:
+    m = {k: v for k, v in r["metric"].items() if k != "__name__"}
+    print("  %s = %.0f" % (m, float(r["value"][1])))
+' || true
+  done
+
+  local succ skip
+  succ=$(remote "curl -s -m 10 -G http://127.0.0.1:9091/api/v1/query --data-urlencode 'query=sum(increase(maas_three_tier_deduction_total{result=\"success\"}[24h]))'" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d.get("data",{}).get("result",[]); print(int(float(r[0]["value"][1])) if r else 0)' 2>/dev/null || echo 0)
+  skip=$(remote "curl -s -m 10 -G http://127.0.0.1:9091/api/v1/query --data-urlencode 'query=sum(increase(maas_three_tier_deduction_total{result=\"skipped\"}[24h]))'" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d.get("data",{}).get("result",[]); print(int(float(r[0]["value"][1])) if r else 0)' 2>/dev/null || echo 0)
+
+  if [[ "${succ}" == "0" && "${skip}" != "0" ]]; then
+    warn "24h 内三级扣减 success = 0、skipped = ${skip} ⇒ 生产流量没有一笔走成三层（白名单未扩围）；进程内计数器看不到这段历史，只有 Prometheus 能看到"
+  elif [[ "${succ}" != "0" ]]; then
+    pass "24h 内三级扣减 success = ${succ}（skipped = ${skip}）"
+  else
+    log_info "24h 内无三级扣减调用记录（success=0 skipped=0）"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -611,7 +800,7 @@ verify_version() {
 }
 
 main() {
-  log_section "多级额度管控体系验证（2026-12-21 修订版）"
+  log_section "多级额度管控体系验证（2026-12-22 第三轮修订版）"
   log_info "SSH 目标：${SSH_TARGET}｜租户：${TENANT}｜org=${ORG_ID}｜user=${USER_ID}"
 
   if ! remote 'echo ok' >/dev/null 2>&1; then
@@ -636,7 +825,9 @@ main() {
   verify_config
   verify_wallets
   verify_ledger_queue
+  verify_coverage_freshness
   verify_metrics
+  verify_prometheus_history
   verify_version
 
   log_section "验证汇总"

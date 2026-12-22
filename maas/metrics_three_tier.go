@@ -73,13 +73,25 @@ var (
 	)
 
 	// threeTierDegradation 降级次数（钱包不存在等）
+	//
+	// ★ 2026-12-22（L462／第 331 轮）订正：此前本注释只列
+	//   no_org_wallet|no_user_wallet|resolve_failed，而**这三条从未被任何代码写入**
+	//   （全仓 recordThreeTierDegradation 只有 switch_read_failed / route.Reason /
+	//   org_blacklisted 四类调用点）⇒ 组织/用户层「没扣」在监控面上完全不可见。
+	//   现已补齐三个调用点，下面这份清单与实现一致：
 	threeTierDegradation = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: "maas",
 			Name:      "three_tier_degradation_total",
 			Help:      "Total number of three-tier deduction degradations",
 		},
-		[]string{"tenant_id", "reason"}, // reason: no_org_wallet|no_user_wallet|resolve_failed
+		// reason 取值（与 deduct_three_tier.go 的调用点一一对应）：
+		//   switch_off | observe_only | not_whitelisted  —— 路由回落（decideThreeTierRoute）
+		//   org_blacklisted                            —— 组织黑名单闸
+		//   switch_read_failed                         —— 开关读失败
+		//   resolve_failed                             —— owner 解析失败（用户不存在/无组织）
+		//   no_org_wallet | no_user_wallet             —— 该层钱包行不存在
+		[]string{"tenant_id", "reason"},
 	)
 )
 
