@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>failover 总时长预算与全局一轮 · 落地总结（L460／第 329 轮）</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --paper: #ffffff; --ink: #16181d; --ink2: #4b5260; --ink3: #8b929e;
+    --line: #dfe3ea; --fill: #f3f5f8; --accent: #1d5fbf; --accent-bg: #e4ecf8;
+    --ok: #1b7f4b; --ok-bg: #e6f4ec; --warn: #a8620a; --warn-bg: #fdf3e2; --err: #c62828; --err-bg: #fbeaea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1220; --paper: #111a2c; --ink: #e6edf7; --ink2: #a9b8cc; --ink3: #6b7f99;
+      --line: #23385a; --fill: #16233a; --accent: #6ea8ff; --accent-bg: #16305a;
+      --ok: #4ade80; --ok-bg: #103223; --warn: #f0b14a; --warn-bg: #3a2a10; --err: #ff7070; --err-bg: #3b1620;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  header.hero { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 26px 28px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; color: var(--accent); font-weight: 700; text-transform: uppercase; }
+  h1 { font-size: 26px; margin: 8px 0 10px; letter-spacing: -.01em; }
+  .lede { color: var(--ink2); margin: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--fill); color: var(--ink2); border: 1px solid var(--line); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  section { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; margin-top: 18px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  p { margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink2); font-weight: 600; font-size: 13px; background: var(--fill); }
+  code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--fill); }
+  .card h3 { margin: 0 0 6px; }
+  .kpi { font-size: 24px; font-weight: 700; color: var(--accent); }
+  .muted { color: var(--ink2); }
+  ul { margin: 8px 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  .callout { border-left: 3px solid var(--warn); background: var(--warn-bg); padding: 12px 14px; border-radius: 8px; margin: 12px 0; }
+  .okbox { border-left: 3px solid var(--ok); background: var(--ok-bg); padding: 12px 14px; border-radius: 8px; margin: 12px 0; }
+  footer { color: var(--ink3); font-size: 12px; margin-top: 20px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div class="eyebrow">llm-gateway-go · L460／第 329 轮</div>
+    <h1>failover 总时长预算与「全局一轮」落地总结</h1>
+    <p class="lede">承接上一轮节点重试预算审计登记的 R-1／R-2：新增整轮 failover 总时长预算（默认 120s，可热配置），并把模型级兜底的「一轮」改为全局一轮口径。</p>
+    <div class="badges">
+      <span class="badge ok">go build / vet / gofmt 全绿</span>
+      <span class="badge ok">7 条新增回归测试</span>
+      <span class="badge ok">2 组负控当场红—恢复绿</span>
+      <span class="badge warn">211 未部署（裁决为超时自动选中，非显式确认）</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>一、裁决来源与边界</h2>
+    <p>问卷以 60 秒超时自动选中两项：<strong>R-1</strong> 新增总预算默认 120s；<strong>R-2</strong> 换模型按全局一轮。自动选中<strong>不构成生产授权</strong>（沿用 L426／L427 先例）：本轮只落代码、测试、文档并推送 main，<strong>不部署 211</strong>，待 owner 明确点头后再执行蓝绿部署与真机验收。</p>
+  </section>
+
+  <section>
+    <h2>二、R-1 · 整轮 failover 总时长预算</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>热配置</h3>
+        <div class="kpi">120s</div>
+        <p class="muted"><code>llmgw_dispatch_failover_deadline_ms</code>，默认 <code>120000</code>；<code>0</code> = 关闭；clamp <code>[0, 3600000]</code>。</p>
+      </div>
+      <div class="card">
+        <h3>起算与范围</h3>
+        <p class="muted">从请求到达 <code>ReqStageArrived</code>（回退 <code>EnqueuedAt</code>）起算，覆盖同节点重试等待、凭据切换、容量等待与模型级兜底。</p>
+      </div>
+      <div class="card">
+        <h3>终态语义</h3>
+        <p class="muted">预算耗尽即终态，<strong>保留真实上游错误 kind 与 cause</strong>；answerless 保留 <code>ErrAnswerlessTerminal</code> 信封。</p>
+      </div>
+      <div class="card">
+        <h3>观测</h3>
+        <p class="muted"><code>dispatch_failover_total{kind="failover_deadline"}</code> + WARN 日志（带 <code>elapsed_ms</code>／<code>deadline_ms</code>／真实 <code>error_kind</code>）。</p>
+      </div>
+    </div>
+    <h3>闸点（全部 continuation 出口）</h3>
+    <table>
+      <tr><th>位置</th><th>行为</th></tr>
+      <tr><td><code>move()</code> 入口</td><td>失败回来后预算已耗尽 ⇒ 直接终态，不再规划重试/切换</td></tr>
+      <tr><td>凭据切换循环</td><td>切换入队前再检，避免预算耗尽后开新的上游尝试</td></tr>
+      <tr><td><code>tryModelChangeOutcome</code></td><td>换模型前设闸（模型兜底同属一条请求的继续）</td></tr>
+      <tr><td><code>scheduleSameCredRetry</code> / <code>onRetryDue</code></td><td>入口检查 + 唤醒时刻越过预算即拒；到期再检（覆盖热配置调小）</td></tr>
+      <tr><td><code>dispatch()</code> / <code>scheduleCapacityRetry</code></td><td>重新入场与容量等待同样受预算约束</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>三、R-2 · 模型级兜底「全局一轮」</h2>
+    <ul>
+      <li><code>tryModelChangeOutcome</code> 换模型时<strong>不再清空</strong> <code>TriedCredentials</code>／<code>TriedCandidates</code>／<code>CredAttempts</code>：旧模型已试或预算用满的节点在新模型下仍退出路由面。</li>
+      <li><code>CredRetryCount</code> 随新模型选中新节点从 0 起算；<code>InitialProviderID</code> 维持既有语义。</li>
+      <li>新模型候选全部已试过时，终态保留最近一次真实失败 outcome（新增请求级 <code>lastFailure</code>），不再塌成 <code>ErrNoRoute</code> 哨兵。</li>
+      <li>全模型耗尽（<code>no_alternative</code>）仍<strong>恰好发一次</strong> <code>no_route</code> 终态事件，保住既有 9 步事件链。</li>
+      <li><code>domains/dispatch/README.md</code> 口径表与热配置示例同步更新。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>四、回归测试与负控</h2>
+    <table>
+      <tr><th>测试</th><th>钉住的不变量</th></tr>
+      <tr><td><code>TestFailoverDeadlineTerminatesWithRealKind</code></td><td>首次尝试越过预算 ⇒ 终态保留真实 <code>transient</code> cause/kind，兄弟节点 0 调用</td></tr>
+      <tr><td><code>TestFailoverDeadlineBlocksRetryParking</code></td><td>5s 退避唤醒越过 200ms 预算 ⇒ 不等退避立即终态</td></tr>
+      <tr><td><code>TestFailoverDeadlineBlocksModelChange</code></td><td>换模型前越预算 ⇒ 不切模型、不尝试模型 b、保留真实 kind</td></tr>
+      <tr><td><code>TestFailoverDeadlineZeroDisablesGate</code></td><td><code>0</code> = 关闭预算，保留旧无界梯子</td></tr>
+      <tr><td><code>TestFailoverDeadlineDefaultIs120s</code></td><td>默认值钉死 <code>120000</code> ms</td></tr>
+      <tr><td><code>TestGlobalOneRoundSkipsTriedNodeUnderFallbackModel</code></td><td>换模型跳过已试节点，cred1 仅 1 次，直接选新模型未试凭据成功</td></tr>
+      <tr><td><code>TestGlobalOneRoundNoRetryWhenFallbackSharesOnlyTriedNode</code></td><td>新模型只剩已试节点 ⇒ 不重打，终态保留真实 cause/kind</td></tr>
+    </table>
+    <div class="okbox"><strong>负控 1（R-1）</strong>：让 <code>failoverDeadlineBlocks</code> 恒 false ⇒ 3 条 deadline 测试当场变红（got success／waited 10.004s／models [a b]）；恢复全绿。</div>
+    <div class="okbox"><strong>负控 2（R-2）</strong>：恢复三张 map 清零 ⇒ 2 条全局一轮测试当场变红（<code>cred1 calls = 2, want 1</code>）；恢复全绿。</div>
+    <div class="callout"><strong>回归修正</strong>：全量门禁发现 <code>TestPipelineEmitsFailoverActions</code> 超时（期望 9 步事件链）——全局一轮改用真实失败 outcome 后 <code>emitNoRouteIfCause</code> 不再匹配 <code>ErrNoRoute</code> 而漏发 <code>no_route</code>；已改为 <code>no_alternative</code> 时无条件发一次，测试转绿。</div>
+    <div class="callout"><strong>夹具适配（口径变化）</strong>：executors 两条既有测试原按「每模型一轮」共用凭据 ID。已改为回退模型使用独立凭据段（auto-model-b ⇒ 3/4；attempt-cap-model-b..j ⇒ 1001/2001/…），保留原测试意图。产品语义提示：回退模型若与已失败模型共用同一凭据，全局一轮下不会重试该节点——需变更时由 owner 重新拍板。</div>
+  </section>
+
+  <section>
+    <h2>五、门禁与改动面</h2>
+    <table>
+      <tr><th>门禁</th><th>读数</th></tr>
+      <tr><td><code>go build ./...</code></td><td>EXIT=0</td></tr>
+      <tr><td><code>go vet ./domains/dispatch/</code></td><td>零输出</td></tr>
+      <tr><td><code>gofmt -l</code>（改动/新增文件）</td><td>零输出</td></tr>
+      <tr><td><code>go test ./errorsx/</code></td><td>ok 1.300s</td></tr>
+      <tr><td><code>go test ./domains/dispatch/</code></td><td>ok 29.346s</td></tr>
+      <tr><td><code>go test ./domains/streaming/executors/</code></td><td>ok 30.439s</td></tr>
+      <tr><td><code>go test ./domains/streaming/</code></td><td>ok 129.873s</td></tr>
+    </table>
+    <p class="muted">改动面：Go 代码 6 文件（<code>config.go</code>／<code>failover_deadline.go</code> 新／<code>queued_request.go</code>／<code>failover.go</code>／<code>dispatcher.go</code>／<code>metrics.go</code>）＋ 测试 2 新文件 ＋ 2 既有测试夹具适配 ＋ <code>README.md</code> ＋ 报告/HTML 2 份 ＋ 台账 2 文件（主档块 ＋ 完整性基线）。零 schema／迁移／生产配置／凭据改动。</p>
+  </section>
+
+  <section>
+    <h2>六、边界与接班</h2>
+    <ul>
+      <li><strong>未部署 211</strong>：裁决为超时自动选中 ⇒ 非生产授权；待 owner 明确确认后按 <code>scripts/deploy-211.sh</code> 蓝绿部署并做只读验收。</li>
+      <li>R-3（策略面 <code>RetryPerCredential</code> 优先级）、R-4（无调度器组合 0 秒重排门禁）、R-5（上游空答案治理）、R-6（并行车道 gofmt 债）维持登记未代改。</li>
+      <li>真机观测口径：部署后看 <code>dispatch_failover_total{kind="failover_deadline"}</code> 与 WARN 日志，以及换模型轨迹中不再重复已试节点。</li>
+    </ul>
+  </section>
+
+  <footer>2026-12-22 · L460／第 329 轮 · 自动生成摘要，完整证据见同目录 Markdown 报告</footer>
+</main>
+</body>
+</html>
