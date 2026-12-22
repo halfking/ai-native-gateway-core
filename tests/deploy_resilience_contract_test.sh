@@ -43,7 +43,7 @@ import sys
 s = open(sys.argv[1], encoding="utf-8").read()
 res = {}
 # 守卫里必须先自愈再放锁
-guard = s[s.index("dd_install_exit_guard() {"): s.index("dd_install_exit_guard() {") + 400]
+guard = s[s.index("dd_install_exit_guard() {"): s.index("dd_install_exit_guard() {") + 1200]
 res["guard_order"] = ("dd_recover_deploy_state" in guard
                       and guard.index("dd_recover_deploy_state") < guard.index("dd_release_target_lock"))
 # 入口自愈必须在绑定体检前、候选槽替换前各挂一次
@@ -60,10 +60,15 @@ res["present_branch"] = ('DD_PREBUILT_IMAGE_PRESENT:-0}" == "1"' in s
                          and "DD_PREBUILT_IMAGE_PRESENT='1'" in s)
 # 部署机侧公网门：策略性拦截不判失败
 res["policy_block"] = ("策略性拦截" in s and "DD_STRICT_DEPLOYER_PUBLIC_CHECK" in s)
+# ★ 2026-12-22（中断演练轮）：收尾自愈**不能依赖 stdout** ——
+#   真机死法：本地 ssh 客户端被 TERM ⇒ 远端 stdout 管道断开 ⇒ trap 里第一次
+#   log() 写 stdout 触发 SIGPIPE ⇒ 进程当场死 ⇒ 副节点没补挂、候选槽没清理。
+#   ⇒ 判据：收尾块必须被重定向到**远端文件**（动作与输出都不走断掉的管道）。
+res["guard_redirect"] = ("deploy-recover-" in guard and '>>"$_dlog"' in guard)
 for k, v in res.items():
     print(f"{k}={'OK' if v else 'BAD'}")
 PY
-for key in guard_order heal_hooks drain_before_old_stop drain_before_secondary_stop present_branch policy_block; do
+for key in guard_order heal_hooks drain_before_old_stop drain_before_secondary_stop present_branch policy_block guard_redirect; do
   grep -qx "${key}=OK" "$TMP/static.txt" && ok "静态：${key}" || bad "静态：${key}"
 done
 
@@ -231,6 +236,57 @@ fi
 # H4 单主行且就绪 ⇒ 无动作
 run_heal STUB_PORTS=8781 STUB_MAIN_PORT=8781 STUB_READY_PORT=8781
 [[ ${RC} -eq 0 && -z "$CALLS" ]] && ok "单主行且就绪 ⇒ 无动作" || bad "H4 不符（rc=${RC}）：calls=$CALLS"
+
+echo "== E. stdout 断开时收尾自愈仍执行（真机死法回归） =="
+# ★ 真机死法（2026-12-22 中断演练）：本地 ssh 客户端被 TERM ⇒ 远端 stdout 管道
+#   断开 ⇒ trap 里第一次 log() 写 stdout 触发 SIGPIPE ⇒ 进程当场死 ⇒
+#   副节点没补挂、候选槽没清理（现场：upstream 缺 8784 行、候选槽仍占端口）。
+#   ⇒ 修法：整段收尾重定向到**远端文件**。本段用「stdout 已关闭」模拟死法，
+#   断言两件事：① 收尾动作（recover / 放锁）**照做**；② 收尾输出**落到远端文件**
+#   （负控：去掉重定向 ⇒ 输出随 stdout 一起丢失 ⇒ 判红）。
+_trap_stmt="$(sed -n '/^dd_install_exit_guard() {/,/^}/p' "$ENGINE" | grep -m1 "trap '")"
+if [[ -z "$_trap_stmt" ]]; then
+  bad "抽不出 dd_install_exit_guard 的 trap 语句"
+else
+  ok "已抽取真实 trap 语句"
+  : > "$TMP/trace"
+  rm -rf "$TMP/state"; mkdir -p "$TMP/state"
+  cat > "$TMP/guard-test.sh" <<'EOF'
+DD_STATE_DIR="$GUARD_STATE"
+mkdir -p "$DD_STATE_DIR"
+log()  { printf 'LOG %s\n' "$*" >> "$GUARD_TRACE"; }
+warn() { printf 'WARN %s\n' "$*" >> "$GUARD_TRACE"; }
+dd_kill_secondary_drain_bg() { printf 'KILLBG\n' >> "$GUARD_TRACE"; }
+# ★ recover 的替身要**写 stdout**（真实实现里 log() 就是写 stdout）：
+#   重定向生效 ⇒ 这行落进远端 recover 日志文件；重定向没生效 ⇒ stdout 已断 ⇒ 丢失。
+dd_recover_deploy_state()    { printf 'RECOVER\n' >> "$GUARD_TRACE"; printf '收尾自愈：正在恢复现场\n'; }
+dd_release_target_lock()     { printf 'UNLOCK\n' >> "$GUARD_TRACE"; }
+dd_exit_guard_finalize()     { exit "${1:-0}"; }
+# ★ 模拟死法：stdout 已断（ssh 客户端被杀）
+exec 1>&-
+eval "$GUARD_TRAP_STMT"
+exit 3
+EOF
+  GUARD_STATE="$TMP/state" GUARD_TRACE="$TMP/trace" GUARD_TRAP_STMT="$_trap_stmt" \
+    bash "$TMP/guard-test.sh" >/dev/null 2>&1
+  rc=$?
+  if grep -q 'RECOVER' "$TMP/trace" && grep -q 'UNLOCK' "$TMP/trace"; then
+    ok "stdout 断开时收尾自愈与放锁**仍然执行**"
+  else
+    bad "stdout 断开时收尾没执行（trace=$(tr '\n' ';' < "$TMP/trace") rc=${rc}）"
+  fi
+  if grep -q 'KILLBG' "$TMP/trace"; then
+    ok "收尾先收后台排空子进程"
+  else
+    bad "收尾没收后台排空子进程"
+  fi
+  _rlog="$(ls "$TMP/state"/deploy-recover-*.log 2>/dev/null | head -1)"
+  if [[ -n "$_rlog" && -s "$_rlog" ]] && grep -q '收尾自愈' "$_rlog"; then
+    ok "收尾输出落到远端文件（断管道也不丢证据）"
+  else
+    bad "收尾输出没落到远端文件（文件=${_rlog:-<无>}）"
+  fi
+fi
 
 echo "== D. 停机前等在途连接排空 =="
 cat > "$TMP/bin/ss" <<'SHIM'

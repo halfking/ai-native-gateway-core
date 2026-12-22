@@ -352,7 +352,16 @@ dd_kill_secondary_drain_bg() {
 }
 
 dd_install_exit_guard() {
-  trap 'rc=$?; dd_kill_secondary_drain_bg || true; dd_recover_deploy_state || true; dd_release_target_lock || true; dd_exit_guard_finalize "$rc"' EXIT
+  # ★★ 2026-12-22（中断演练轮，真机实测）：**收尾自愈绝不能依赖 stdout**。
+  #   实测死法：本地 ssh 客户端被 TERM ⇒ 远端引擎的 stdout 管道随之断开 ⇒
+  #   trap 里第一次 `log()` 写 stdout ⇒ bash 收到 **SIGPIPE 当场死** ⇒
+  #   收尾自愈**只跑了一半**：副节点**没有**补挂（upstream 缺 8784 行）、
+  #   候选槽**没有**清理（仍占着 8781）⇒ 现场降级为「单活 + 残留候选槽」。
+  #   （入口主行一直在服务 ⇒ 站点没挂；但双活与候选槽都没收拾干净。）
+  #   ⇒ 修法：整段收尾**重定向到远端文件**（输出与动作都不再走断掉的管道）；
+  #     写不了文件时退回 /dev/null 重跑一次（recover 有 DD_RECOVERY_RAN 幂等守卫）。
+  #   ⇒ 顺序不变：收子进程 → 收尾自愈 → 放锁（既有契约门钉住这个顺序）。
+  trap 'rc=$?; _dlog="${DD_STATE_DIR:-/var/lib/llm-gateway-go}/deploy-recover-$(date +%s).log"; if ! { dd_kill_secondary_drain_bg || true; dd_recover_deploy_state || true; dd_release_target_lock || true; } >>"$_dlog" 2>&1; then { dd_kill_secondary_drain_bg || true; dd_recover_deploy_state || true; dd_release_target_lock || true; } >/dev/null 2>&1; fi; dd_exit_guard_finalize "$rc"' EXIT
 }
 
 # =============================================================================
