@@ -7279,7 +7279,7 @@ func main() {
 	// ★ 必须排在 /metrics 注册**之前**：下面的 /metrics 端点要在这个网关上
 	//   挂「抓取前刷新抓取时刻求值指标」的包装（mcp_gateway_uptime_seconds
 	//   只有抓取时刻才有意义），拿不到网关实例就没法挂。
-	mcpGateway := registerMCPGateway(mux, slog.Default(), ctxAgentLocalTools)
+	mcpGateway := registerMCPGateway(mux, slog.Default(), ctxAgentLocalTools, keyVerifier)
 	wireSecurityKernelMCP(securityKernel) // S-W2: MCP allowlist P4 (no-op when off)
 
 	// NET-008 fix: /metrics 必须 admin 鉴权（暴露所有 prometheus 注册

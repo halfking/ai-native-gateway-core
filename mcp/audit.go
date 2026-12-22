@@ -88,35 +88,14 @@ func (l *AuditLog) Recent(n int) []AuditEvent {
 	return out
 }
 
-// Query 按条件过滤审计事件（user/tool/key/adapter/kind），按时间倒序。
+// Query 按条件过滤审计事件，按时间倒序。
 func (l *AuditLog) Query(filter AuditFilter) []AuditEvent {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	out := make([]AuditEvent, 0, len(l.ring))
 	for i := len(l.ring) - 1; i >= 0; i-- {
 		ev := l.ring[i]
-		if filter.TenantID != "" && ev.TenantID != filter.TenantID {
-			continue
-		}
-		if filter.UserID != "" && ev.UserID != filter.UserID {
-			continue
-		}
-		if filter.KeyID != "" && ev.KeyID != filter.KeyID {
-			continue
-		}
-		if filter.Tool != "" && ev.Tool != filter.Tool {
-			continue
-		}
-		if filter.Adapter != "" && ev.Adapter != filter.Adapter {
-			continue
-		}
-		if filter.Kind != "" && ev.Kind != filter.Kind {
-			continue
-		}
-		if filter.Outcome != "" && ev.Outcome != filter.Outcome {
-			continue
-		}
-		if !filter.Since.IsZero() && ev.At.Before(filter.Since) {
+		if !matchesAuditFilter(ev, filter) {
 			continue
 		}
 		out = append(out, ev)
@@ -127,17 +106,59 @@ func (l *AuditLog) Query(filter AuditFilter) []AuditEvent {
 	return out
 }
 
+func matchesAuditFilter(ev AuditEvent, filter AuditFilter) bool {
+	if filter.TenantID != "" && ev.TenantID != filter.TenantID ||
+		filter.UserID != "" && ev.UserID != filter.UserID ||
+		filter.OrgID != "" && ev.OrgID != filter.OrgID ||
+		filter.Department != "" && ev.OrgID != filter.Department ||
+		filter.KeyID != "" && ev.KeyID != filter.KeyID ||
+		filter.Tool != "" && ev.Tool != filter.Tool ||
+		filter.Adapter != "" && ev.Adapter != filter.Adapter ||
+		filter.Kind != "" && ev.Kind != filter.Kind ||
+		filter.Outcome != "" && ev.Outcome != filter.Outcome ||
+		filter.ApplicationCode != "" && ev.ApplicationCode != filter.ApplicationCode ||
+		filter.ClientProfile != "" && ev.ClientProfile != filter.ClientProfile ||
+		filter.WorkloadID != "" && ev.WorkloadID != filter.WorkloadID ||
+		filter.Team != "" && ev.Team != filter.Team ||
+		filter.Capability != "" && ev.Capability != filter.Capability ||
+		filter.Work != "" && ev.Work != filter.Work ||
+		filter.Sensitivity != "" && ev.Sensitivity != filter.Sensitivity {
+		return false
+	}
+	if !filter.Since.IsZero() && ev.At.Before(filter.Since) {
+		return false
+	}
+	if !filter.Until.IsZero() && ev.At.After(filter.Until) {
+		return false
+	}
+	if !filter.Before.IsZero() && !ev.At.Before(filter.Before) {
+		return false
+	}
+	return true
+}
+
 // AuditFilter 是审计查询条件。
 type AuditFilter struct {
-	TenantID string
-	UserID   string
-	KeyID    string
-	Tool     string
-	Adapter  string
-	Kind     string
-	Outcome  string
-	Since    time.Time
-	Limit    int
+	TenantID        string
+	UserID          string
+	OrgID           string
+	Department      string
+	KeyID           string
+	Tool            string
+	Adapter         string
+	Kind            string
+	Outcome         string
+	ApplicationCode string
+	ClientProfile   string
+	WorkloadID      string
+	Team            string
+	Capability      string
+	Work            string
+	Sensitivity     Sensitivity
+	Since           time.Time
+	Until           time.Time
+	Before          time.Time
+	Limit           int
 }
 
 // ExportJSONL 导出审计为 JSONL（SIEM 兼容），返回导出条数与字节数。

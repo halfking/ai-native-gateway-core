@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"sync"
+	"time"
 )
 
 // LocalTool 是**由网关自己执行**的工具，不由上游适配器执行。
@@ -162,7 +163,7 @@ func (g *Gateway) handleLocalToolCall(
 	}
 	if !toolVisible(tool, id) {
 		authzDeniedTotal.WithLabelValues("visibility").Inc()
-		g.auditToolDenied(id, tool.Name, "visibility")
+		g.auditLocalToolDenied(id, tool, "visibility")
 		return nil, Errorf(CodeToolNotAllowed, "tool is not visible to this principal"), http.StatusForbidden
 	}
 	toolAllowChecksTotal.Inc()
@@ -173,7 +174,7 @@ func (g *Gateway) handleLocalToolCall(
 		authzDeniedTotal.WithLabelValues("tool_allow").Inc()
 		toolAllowResultTotal.WithLabelValues("denied").Inc()
 		toolAllowDeniedTotal.Inc()
-		g.auditToolDenied(id, tool.Name, "tool_allow")
+		g.auditLocalToolDenied(id, tool, "tool_allow")
 		return nil, Errorf(CodeToolNotAllowed, "tool is not in the allowed list"), http.StatusForbidden
 	}
 	toolAllowResultTotal.WithLabelValues("allowed").Inc()
@@ -181,49 +182,60 @@ func (g *Gateway) handleLocalToolCall(
 	if tool.RequireApproval || tool.Sensitivity == SensitivityHigh {
 		if err := g.checkApproval(r, id, tool); err != nil {
 			approvalsRequiredTotal.Inc()
-			g.auditToolDenied(id, tool.Name, "approval_required")
+			g.auditLocalToolDenied(id, tool, "approval_required")
 			return nil, Errorf(CodeApprovalRequired, "%s", err.Error()), http.StatusForbidden
 		}
 	}
 
 	if err := validateParams(tool, args); err != nil {
 		authzDeniedTotal.WithLabelValues("params").Inc()
-		g.auditToolDenied(id, tool.Name, "invalid_params")
+		g.auditLocalToolDenied(id, tool, "invalid_params")
 		return nil, RPCErrorOf(err), http.StatusForbidden
 	}
 
 	// ── 执行 ──
+	started := time.Now()
 	result, err := lt.Handler(ctx, id, args)
+	latency := time.Since(started).Milliseconds()
 	if err != nil {
-		g.audit.Record(AuditEvent{
-			Kind:     AuditKindUpstream,
-			Outcome:  OutcomeError,
-			TenantID: id.TenantID,
-			OrgID:    id.OrgID,
-			UserID:   id.UserID,
-			KeyID:    id.KeyID,
-			Tool:     lt.Name,
-			Reason:   "local_tool_error",
-		})
-		return nil, Errorf(CodeUpstreamError, "local tool %q failed: %s", lt.Name, err.Error()), http.StatusInternalServerError
+		// HandleMCP records the canonical call/error event after dispatch. Do
+		// not emit a second call row here, otherwise one local failure is counted
+		// twice by the audit analysis. The central event owns the response status.
+		g.logger.Warn("mcp: local tool failed", "tool", lt.Name)
+		return nil, Errorf(CodeUpstreamError, "local tool %q failed", lt.Name), http.StatusInternalServerError
 	}
 
 	text := renderLocalToolResult(result)
-	g.audit.Record(AuditEvent{
-		Kind:     AuditKindUpstream,
-		Outcome:  OutcomeAllowed,
-		TenantID: id.TenantID,
-		OrgID:    id.OrgID,
-		UserID:   id.UserID,
-		KeyID:    id.KeyID,
-		Tool:     lt.Name,
-		Reason:   "local_tool",
-	})
+	g.audit.Record(auditEventForLocalTool(id, tool, AuditEvent{
+		Kind:      AuditKindCall,
+		Outcome:   OutcomeAllowed,
+		Tool:      lt.Name,
+		Method:    "tools/call",
+		Reason:    "local_tool",
+		LatencyMS: latency,
+	}))
 	raw, _ := json.Marshal(map[string]any{
 		"content": []any{map[string]any{"type": "text", "text": text}},
 		"isError": false,
 	})
 	return raw, nil, http.StatusOK
+}
+
+func auditEventForLocalTool(id *Identity, tool *Tool, event AuditEvent) AuditEvent {
+	event = auditEventForIdentity(id, event)
+	if tool != nil && event.Sensitivity == "" {
+		event.Sensitivity = tool.Sensitivity
+	}
+	return event
+}
+
+func (g *Gateway) auditLocalToolDenied(id *Identity, tool *Tool, reason string) {
+	g.audit.Record(auditEventForLocalTool(id, tool, AuditEvent{
+		Kind:    AuditKindAuthz,
+		Outcome: OutcomeDenied,
+		Tool:    toolNameOf(tool, ""),
+		Reason:  reason,
+	}))
 }
 
 // renderLocalToolResult 把本地工具返回值渲染成 MCP 文本内容。

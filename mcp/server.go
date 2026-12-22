@@ -24,6 +24,11 @@ type Config struct {
 	Store Store
 	// Ledger 凭证账本；为空时按 Store 自动构造本地账本。
 	Ledger Ledger
+	// SharedCredentialVerifier is the host application's authoritative API-key
+	// verifier. When configured, data/control-plane authentication uses it in
+	// preference to Ledger. SharedVerifier is a shorter compatibility alias.
+	SharedCredentialVerifier SharedCredentialVerifier
+	SharedVerifier           SharedCredentialVerifier
 	// Audit 审计日志；为空时创建内存审计。
 	Audit *AuditLog
 	// Capability 能力路由器；为空时创建默认实现。
@@ -75,16 +80,17 @@ type Config struct {
 
 // Gateway 是 MCP 网关。
 type Gateway struct {
-	cfg        Config
-	store      Store
-	ledger     Ledger
-	audit      *AuditLog
-	capability *CapabilityRouter
-	limiter    *Limiter
-	breaker    *CircuitBreaker
-	redactor   *Redactor
-	upstream   *UpstreamClient
-	bootstrap  *BootstrapService
+	cfg            Config
+	store          Store
+	ledger         Ledger
+	sharedVerifier SharedCredentialVerifier
+	audit          *AuditLog
+	capability     *CapabilityRouter
+	limiter        *Limiter
+	breaker        *CircuitBreaker
+	redactor       *Redactor
+	upstream       *UpstreamClient
+	bootstrap      *BootstrapService
 	// registrySync 联邦同步器（ADR 2026-11-27 §3；env 未启用时为 nil）。
 	registrySync *RegistrySyncer
 	logger       *slog.Logger
@@ -180,20 +186,21 @@ func NewGateway(cfg Config) (*Gateway, error) {
 	}
 
 	g := &Gateway{
-		cfg:        cfg,
-		store:      cfg.Store,
-		ledger:     cfg.Ledger,
-		audit:      cfg.Audit,
-		capability: cfg.Capability,
-		limiter:    cfg.Limiter,
-		breaker:    cfg.Breaker,
-		redactor:   cfg.Redactor,
-		upstream:   cfg.Upstream,
-		logger:     cfg.Logger,
-		now:        cfg.Now,
-		startedAt:  cfg.Now(),
-		catalog:    map[string]*Tool{},
-		toolCache:  map[toolCacheKey]toolCacheEntry{},
+		cfg:            cfg,
+		store:          cfg.Store,
+		ledger:         cfg.Ledger,
+		sharedVerifier: cfg.SharedCredentialVerifier,
+		audit:          cfg.Audit,
+		capability:     cfg.Capability,
+		limiter:        cfg.Limiter,
+		breaker:        cfg.Breaker,
+		redactor:       cfg.Redactor,
+		upstream:       cfg.Upstream,
+		logger:         cfg.Logger,
+		now:            cfg.Now,
+		startedAt:      cfg.Now(),
+		catalog:        map[string]*Tool{},
+		toolCache:      map[toolCacheKey]toolCacheEntry{},
 	}
 	g.bootstrap = NewBootstrapService(g, cfg.Bootstrap)
 	// ★ 运行时长指标落一个初值：只声明不 Set ⇒ 它在 /metrics 上**恒为 0**
@@ -203,6 +210,18 @@ func NewGateway(cfg Config) (*Gateway, error) {
 	//   健康端点刷新（/healthz 是探针端点，部署里被周期性打 ⇒ 值不会长期陈旧）。
 	uptimeSeconds.Set(float64(g.UptimeSeconds()))
 	return g, nil
+}
+
+// SetSharedCredentialVerifier attaches the host application's API-key
+// verifier after environment-based gateway construction. This keeps
+// EnvConfig.Build and standalone cmd/mcp-gateway compatible while allowing
+// cmd/gateway to inject its already-initialized verifier.
+func (g *Gateway) SetSharedCredentialVerifier(verifier SharedCredentialVerifier) {
+	if g == nil {
+		return
+	}
+	g.sharedVerifier = verifier
+	g.cfg.SharedCredentialVerifier = verifier
 }
 
 // Store 返回注册面（供控制面与测试使用）。
@@ -302,18 +321,32 @@ func (g *Gateway) HandleMCP(w http.ResponseWriter, r *http.Request) {
 
 	result, rpcErr, status := g.dispatch(ctx, id, r, req)
 	if rpcErr != nil {
-		g.audit.Record(AuditEvent{
-			Kind:     AuditKindCall,
-			Outcome:  OutcomeDenied,
-			TenantID: id.TenantID,
-			OrgID:    id.OrgID,
-			UserID:   id.UserID,
-			KeyID:    id.KeyID,
-			AgentID:  id.AgentID,
-			Method:   req.Method,
-			Reason:   rpcErr.Message,
-			Status:   status,
-		})
+		outcome := OutcomeDenied
+		if rpcErr.Code == CodeUpstreamError || status >= http.StatusInternalServerError {
+			outcome = OutcomeError
+		}
+		event := AuditEvent{
+			Kind:    AuditKindCall,
+			Outcome: outcome,
+			Method:  req.Method,
+			Reason:  rpcErr.Message,
+			Status:  status,
+		}
+		if req.Method == "tools/call" {
+			var params struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(req.Params, &params) == nil {
+				event.Tool = params.Name
+				if local, ok := g.localTool(params.Name); ok {
+					localTool := local.asTool(id.TenantID)
+					event = auditEventForLocalTool(id, localTool, event)
+				} else if tool, adapter, resolveErr := g.resolveTool(ctx, id.TenantID, params.Name); resolveErr == nil {
+					event = auditEventForTool(ctx, id, adapter, tool, event)
+				}
+			}
+		}
+		g.audit.Record(auditEventForIdentity(id, event))
 		writeRPCErrorWithHeaders(w, status, req.ID, rpcErr, errorHeaders(rpcErr))
 		return
 	}
@@ -370,6 +403,9 @@ func (g *Gateway) handleToolsList(ctx context.Context, id *Identity, r *http.Req
 	views = append(views, g.localToolViews(id, group)...)
 	for _, a := range adapters {
 		if !a.Enabled {
+			continue
+		}
+		if !serviceVisible(&a, id) {
 			continue
 		}
 		if !keyAllowsAdapter(g.keyOf(id), a.Name) {
@@ -443,6 +479,12 @@ func (g *Gateway) keyOf(id *Identity) *Key {
 	if id == nil {
 		return nil
 	}
+	if id.Admin {
+		// The control/admin token has no ledger Record by design. Project it to
+		// an unrestricted key view so data-plane allowlist and binding helpers do
+		// not mistake the global operator for a missing credential.
+		return &Key{ID: id.KeyID, TenantID: id.TenantID, Scopes: id.Scopes}
+	}
 	if id.Record == nil {
 		return nil
 	}
@@ -503,6 +545,11 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if !adapter.Enabled || tool != nil && !tool.Enabled {
 		return nil, Errorf(CodeToolNotAllowed, "tool or backend is disabled"), http.StatusForbidden
 	}
+	if !serviceVisible(&adapter, id) {
+		authzDeniedTotal.WithLabelValues("service_visibility").Inc()
+		g.auditToolDeniedForTool(ctx, id, adapter, tool, toolNameOf(tool, params.Name), "service_visibility")
+		return nil, Errorf(CodeToolNotAllowed, "service is not visible to this principal"), http.StatusForbidden
+	}
 
 	// ── 授权链（顺序固定，便于验收与审计）──
 	if !id.HasScope(ScopeExecute) {
@@ -512,7 +559,7 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if meta := tool; meta != nil {
 		if !toolVisible(meta, id) {
 			authzDeniedTotal.WithLabelValues("visibility").Inc()
-			g.auditToolDenied(id, meta.Name, "visibility")
+			g.auditToolDeniedForTool(ctx, id, adapter, meta, meta.Name, "visibility")
 			return nil, Errorf(CodeToolNotAllowed, "tool is not visible to this principal"), http.StatusForbidden
 		}
 		// ★ 遗留旧名计数器：既有 tool-allow.js 每次判定都记 checks_total，
@@ -526,20 +573,20 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 			authzDeniedTotal.WithLabelValues("tool_allow").Inc()
 			toolAllowResultTotal.WithLabelValues("denied").Inc()
 			toolAllowDeniedTotal.Inc() // 遗留旧名计数器
-			g.auditToolDenied(id, meta.Name, "tool_allow")
+			g.auditToolDeniedForTool(ctx, id, adapter, meta, meta.Name, "tool_allow")
 			return nil, Errorf(CodeToolNotAllowed, "tool is not in the allowed list"), http.StatusForbidden
 		}
 	}
 	bindingsChecksTotal.Inc() // 遗留旧名计数器（既有 bindings.js 同名）
 	if !keyAllowsAdapter(g.keyOf(id), adapter.Name) {
 		authzDeniedTotal.WithLabelValues("adapter_allow").Inc()
-		g.auditToolDenied(id, toolNameOf(tool, params.Name), "adapter_allow")
+		g.auditToolDeniedForTool(ctx, id, adapter, tool, toolNameOf(tool, params.Name), "adapter_allow")
 		return nil, Errorf(CodeToolNotAllowed, "backend %q is not in the allowed list for this credential", adapter.Name), http.StatusForbidden
 	}
 	if !bindingEnabled(g.keyOf(id), adapter.Name) {
 		bindingsResultTotal.WithLabelValues("denied").Inc()
 		bindingsDeniedTotal.Inc() // 遗留旧名计数器
-		g.auditToolDenied(id, toolNameOf(tool, params.Name), "binding_disabled")
+		g.auditToolDeniedForTool(ctx, id, adapter, tool, toolNameOf(tool, params.Name), "binding_disabled")
 		return nil, Errorf(CodeBindingDenied, "backend %q is disabled for this credential", adapter.Name), http.StatusForbidden
 	}
 	bindingsResultTotal.WithLabelValues("allowed").Inc()
@@ -549,7 +596,7 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if tool != nil && (tool.RequireApproval || tool.Sensitivity == SensitivityHigh) {
 		if err := g.checkApproval(r, id, tool); err != nil {
 			approvalsRequiredTotal.Inc()
-			g.auditToolDenied(id, params.Name, "approval_required")
+			g.auditToolDeniedForTool(ctx, id, adapter, tool, params.Name, "approval_required")
 			// ★ 审批缺失有专属码（-32007，新增、既有未使用）⇒ 不再借用
 			//   -32003（既有语义是 tool-allow 拒绝）：审批闸与允许表闸是
 			//   两件事，客户端要能分开分支。
@@ -561,7 +608,7 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if tool != nil {
 		if err := validateParams(tool, args); err != nil {
 			authzDeniedTotal.WithLabelValues("params").Inc()
-			g.auditToolDenied(id, params.Name, "invalid_params")
+			g.auditToolDeniedForTool(ctx, id, adapter, tool, params.Name, "invalid_params")
 			return nil, RPCErrorOf(err), http.StatusForbidden
 		}
 	}
@@ -571,25 +618,27 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if ok, wait := g.limiter.Allow("key:"+id.KeyID+":class:"+string(classOf(tool)), limit); !ok {
 		rateLimitedTotal.Inc()
 		retryMS := retryAfterMillis(wait)
-		g.audit.Record(AuditEvent{
-			Kind:     AuditKindRate,
-			Outcome:  OutcomeDenied,
-			TenantID: id.TenantID,
-			OrgID:    id.OrgID,
-			UserID:   id.UserID,
-			KeyID:    id.KeyID,
-			AgentID:  id.AgentID,
-			Tool:     params.Name,
-			Adapter:  adapter.Name,
-			Reason:   "rate_limited",
-			Detail:   map[string]any{"limit_per_min": limit, "retry_after_sec": int(math.Ceil(wait.Seconds()))},
-		})
+		g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
+			Kind:    AuditKindRate,
+			Outcome: OutcomeDenied,
+			Tool:    params.Name,
+			Adapter: adapter.Name,
+			Reason:  "rate_limited",
+			Detail:  map[string]any{"limit_per_min": limit, "retry_after_sec": int(math.Ceil(wait.Seconds()))},
+		}))
 		return nil, Errorf(CodeRateLimited, "Rate limit exceeded").
 			WithData(map[string]any{"retry_after_ms": retryMS, "limit": limit}), http.StatusTooManyRequests
 	}
 	if adapter.RateLimitPerMin > 0 {
 		if ok, wait := g.limiter.Allow("adapter:"+adapter.Name, adapter.RateLimitPerMin); !ok {
 			rateLimitedTotal.Inc()
+			g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
+				Kind:    AuditKindRate,
+				Outcome: OutcomeDenied,
+				Tool:    params.Name,
+				Reason:  "adapter_rate_limited",
+				Detail:  map[string]any{"limit_per_min": adapter.RateLimitPerMin, "retry_after_sec": int(math.Ceil(wait.Seconds()))},
+			}))
 			return nil, Errorf(CodeRateLimited, "Rate limit exceeded").
 				WithData(map[string]any{
 					"retry_after_ms": retryAfterMillis(wait),
@@ -602,17 +651,13 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	// ── 熔断 ──
 	if !g.breaker.Allow(adapter.Name) {
 		circuitOpenTotal.Inc()
-		g.audit.Record(AuditEvent{
-			Kind:     AuditKindUpstream,
-			Outcome:  OutcomeDenied,
-			TenantID: id.TenantID,
-			OrgID:    id.OrgID,
-			UserID:   id.UserID,
-			KeyID:    id.KeyID,
-			Tool:     params.Name,
-			Adapter:  adapter.Name,
-			Reason:   "circuit_open",
-		})
+		g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
+			Kind:    AuditKindUpstream,
+			Outcome: OutcomeDenied,
+			Tool:    params.Name,
+			Adapter: adapter.Name,
+			Reason:  "circuit_open",
+		}))
 		return nil, Errorf(CodeCircuitOpen, "upstream %q circuit is open", adapter.Name), http.StatusServiceUnavailable
 	}
 
@@ -644,20 +689,15 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if err != nil {
 		g.breaker.Failure(adapter.Name)
 		upstreamErrorsTotal.Inc()
-		g.audit.Record(AuditEvent{
+		g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
 			Kind:      AuditKindUpstream,
 			Outcome:   OutcomeError,
-			TenantID:  id.TenantID,
-			OrgID:     id.OrgID,
-			UserID:    id.UserID,
-			KeyID:     id.KeyID,
-			AgentID:   id.AgentID,
 			Tool:      params.Name,
 			Adapter:   adapter.Name,
 			RequestID: callID,
 			Reason:    "upstream_error",
 			Detail:    map[string]any{"error": err.Error()},
-		})
+		}))
 		// ★ 超时**不单列错误码**：既有的上游错误（含超时）统一是 -32000 ⇒
 		//   拆码会打断既有客户端的 -32000 分支。超时用 data.timeout 区分。
 		if isTimeout(err) {
@@ -686,20 +726,15 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	latency := res.Latency.Milliseconds()
 	toolCallsTotal.WithLabelValues(params.Name, "ok").Inc()
 	toolLatency.WithLabelValues(params.Name).Observe(res.Latency.Seconds())
-	g.audit.Record(AuditEvent{
+	g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
 		Kind:      AuditKindCall,
 		Outcome:   OutcomeAllowed,
-		TenantID:  id.TenantID,
-		OrgID:     id.OrgID,
-		UserID:    id.UserID,
-		KeyID:     id.KeyID,
-		AgentID:   id.AgentID,
 		Tool:      params.Name,
 		Adapter:   adapter.Name,
 		Method:    "tools/call",
 		RequestID: callID,
 		LatencyMS: latency,
-	})
+	}))
 	return out, nil, http.StatusOK
 }
 
@@ -712,7 +747,7 @@ func (g *Gateway) resolveTool(ctx context.Context, tenantID, name string) (*Tool
 		return nil, Adapter{}, err
 	}
 	if tool != nil {
-		adapter, err := g.store.GetAdapter(ctx, tenantID, tool.Adapter)
+		adapter, err := g.adapterForTool(ctx, tenantID, *tool)
 		if err != nil {
 			return nil, Adapter{}, err
 		}
@@ -741,6 +776,27 @@ func (g *Gateway) resolveTool(ctx context.Context, tenantID, name string) (*Tool
 		}
 	}
 	return nil, Adapter{}, fmt.Errorf("%w: tool %q", ErrNotFound, name)
+}
+
+// adapterForTool preserves registration ownership when shared and tenant-local
+// adapters reuse the same name. A shared tool must resolve to a shared adapter,
+// while a tenant-owned tool must resolve to that tenant's adapter.
+func (g *Gateway) adapterForTool(ctx context.Context, tenantID string, tool Tool) (*Adapter, error) {
+	owner := tenantID
+	if tool.TenantID == "" {
+		owner = ""
+	}
+	adapter, err := g.store.GetAdapter(ctx, owner, tool.Adapter)
+	if err != nil || adapter == nil {
+		return adapter, err
+	}
+	// A tenant-owned tool may intentionally use a shared adapter. A non-empty
+	// adapter owner, however, must match the tool owner so a same-name tenant
+	// adapter cannot be substituted for a shared/other-tenant registration.
+	if adapter.TenantID != "" && adapter.TenantID != tool.TenantID {
+		return nil, nil
+	}
+	return adapter, nil
 }
 
 // adapterTools 取某个适配器的工具清单（带短缓存）。
@@ -848,13 +904,16 @@ func NormalizeToolName(adapter, raw string) string {
 
 // handleForward 把 resources/prompts 类只读方法广播到各适配器并合并。
 func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRequest) (json.RawMessage, *RPCError, int) {
+	if !id.HasScope(ScopeRead) && !id.HasScope(ScopeExecute) {
+		return nil, Errorf(CodeToolNotAllowed, "missing scope %s", ScopeRead), http.StatusForbidden
+	}
 	adapters, err := g.store.ListAdapters(ctx, id.TenantID)
 	if err != nil {
 		return nil, Errorf(CodeInternalError, "list adapters: %s", err.Error()), http.StatusInternalServerError
 	}
 	merged := map[string]any{}
 	for _, a := range adapters {
-		if !a.Enabled || !keyAllowsAdapter(g.keyOf(id), a.Name) {
+		if !a.Enabled || !serviceVisible(&a, id) || !keyAllowsAdapter(g.keyOf(id), a.Name) {
 			continue
 		}
 		res, err := g.upstream.Call(ctx, CallContext{
@@ -985,17 +1044,82 @@ func toolNameOf(tool *Tool, fallback string) string {
 
 // auditToolDenied 记录一次授权拒绝。
 func (g *Gateway) auditToolDenied(id *Identity, tool, reason string) {
-	g.audit.Record(AuditEvent{
-		Kind:     AuditKindAuthz,
-		Outcome:  OutcomeDenied,
-		TenantID: id.TenantID,
-		OrgID:    id.OrgID,
-		UserID:   id.UserID,
-		KeyID:    id.KeyID,
-		AgentID:  id.AgentID,
-		Tool:     tool,
-		Reason:   reason,
-	})
+	g.audit.Record(auditEventForIdentity(id, AuditEvent{
+		Kind:    AuditKindAuthz,
+		Outcome: OutcomeDenied,
+		Tool:    tool,
+		Reason:  reason,
+	}))
+}
+
+func (g *Gateway) auditToolDeniedForTool(ctx context.Context, id *Identity, adapter Adapter, tool *Tool, name, reason string) {
+	g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
+		Kind:    AuditKindAuthz,
+		Outcome: OutcomeDenied,
+		Tool:    name,
+		Reason:  reason,
+	}))
+}
+
+func auditEventForIdentity(id *Identity, event AuditEvent) AuditEvent {
+	if id == nil {
+		return event
+	}
+	if event.TenantID == "" {
+		event.TenantID = id.TenantID
+	}
+	if event.OrgID == "" {
+		event.OrgID = id.OrgID
+	}
+	if event.UserID == "" {
+		event.UserID = id.UserID
+	}
+	if event.KeyID == "" {
+		event.KeyID = id.KeyID
+	}
+	if event.AgentID == "" {
+		event.AgentID = id.AgentID
+	}
+	if event.ApplicationCode == "" {
+		event.ApplicationCode = id.ApplicationCode
+	}
+	if event.ClientProfile == "" {
+		event.ClientProfile = id.ClientProfile
+		if event.ClientProfile == "" {
+			event.ClientProfile = id.DefaultClientProfile
+		}
+	}
+	if event.WorkloadID == "" {
+		event.WorkloadID = id.WorkloadID
+		if event.WorkloadID == "" {
+			event.WorkloadID = event.ClientProfile
+		}
+	}
+	if event.Team == "" {
+		event.Team = id.OrgID
+	}
+	return event
+}
+
+func auditEventForTool(ctx context.Context, id *Identity, adapter Adapter, tool *Tool, event AuditEvent) AuditEvent {
+	event = auditEventForIdentity(id, event)
+	if event.Adapter == "" {
+		event.Adapter = adapter.Name
+	}
+	if event.Capability == "" {
+		event.Capability = effectiveCapability(ctx, adapter.Capability)
+	}
+	if event.Work == "" && len(adapter.Work) > 0 {
+		event.Work = adapter.Work[0]
+	}
+	if event.Sensitivity == "" {
+		if tool != nil && tool.Sensitivity != "" {
+			event.Sensitivity = tool.Sensitivity
+		} else {
+			event.Sensitivity = adapter.Sensitivity
+		}
+	}
+	return event
 }
 
 // ---------------------------------------------------------------------------

@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -154,6 +156,44 @@ func TestLocalTool_CallExecutesLocally(t *testing.T) {
 	text, _ := blk["text"].(string)
 	if !strings.Contains(text, "internal/auth/client.go") {
 		t.Fatalf("content missing the tool result: %q", text)
+	}
+	events := g.Audit().Query(AuditFilter{Kind: AuditKindCall, Tool: "load_step_detail"})
+	if len(events) != 1 || events[0].Outcome != OutcomeAllowed {
+		t.Fatalf("local call audit = %#v, want one allowed call", events)
+	}
+	if report := g.Audit().Analyze(AuditFilter{TenantID: "default"}); report.Calls != 1 || report.Allowed != 1 {
+		t.Fatalf("local call missing from analysis: %#v", report)
+	}
+}
+
+func TestLocalTool_HandlerErrorProducesOneCallAuditEvent(t *testing.T) {
+	reg := NewLocalToolRegistry()
+	reg.Register(LocalTool{
+		Name:        "failing_local_tool",
+		Sensitivity: SensitivityWrite,
+		Handler: func(context.Context, *Identity, map[string]any) (any, error) {
+			return nil, errors.New("local failure")
+		},
+	})
+
+	g, srv := newTestGateway(t, nil, func(c *Config) { c.LocalTools = reg })
+	secret := issueKey(t, g, KeySpec{TenantID: "default", Scopes: []string{ScopeRead, ScopeExecute}})
+	status, body := rpcCall(t, srv, "/mcp", secret, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "failing_local_tool", "arguments": map[string]any{}},
+	})
+	if status != http.StatusInternalServerError {
+		t.Fatalf("local handler error status=%d, want %d", status, http.StatusInternalServerError)
+	}
+	if strings.Contains(fmt.Sprint(body), "local failure") {
+		t.Fatalf("local handler error leaked internal detail: %v", body)
+	}
+	callEvents := g.Audit().Query(AuditFilter{Kind: AuditKindCall, Tool: "failing_local_tool"})
+	if len(callEvents) != 1 || callEvents[0].Outcome != OutcomeError || callEvents[0].Sensitivity != SensitivityWrite {
+		t.Fatalf("local handler error call audit=%#v, want one error event with sensitivity", callEvents)
+	}
+	if report := g.Audit().Analyze(AuditFilter{TenantID: "default"}); report.Calls != 1 || report.Errors != 1 {
+		t.Fatalf("local handler error analysis=%#v, want one call/error", report)
 	}
 }
 

@@ -49,6 +49,12 @@ func matchAny(patterns []string, name string) bool {
 //   - team：命中 key 的组织/团队即可见。
 //   - public：所有已认证主体可见。
 func toolVisible(t *Tool, id *Identity) bool {
+	if t == nil || id == nil {
+		return false
+	}
+	if id.Admin {
+		return true
+	}
 	switch t.Visibility {
 	case "", VisibilityPublic:
 		return true
@@ -63,11 +69,86 @@ func toolVisible(t *Tool, id *Identity) bool {
 		}
 		return false
 	case VisibilityPrivate:
-		if t.AgentID != "" && id.AgentID != "" && t.AgentID == id.AgentID {
+		if t.AgentID != "" {
+			return id.AgentID != "" && t.AgentID == id.AgentID
+		}
+		// A private tool without an agent owner must name its tenant. Treat an
+		// ownerless global tool as hidden instead of projecting the caller's
+		// tenant onto it (which would expose one copy to every tenant).
+		return t.TenantID != "" && t.TenantID == id.TenantID
+	default:
+		return false
+	}
+}
+
+// serviceVisible reports whether an adapter may be discovered or used by an
+// identity. It is deliberately separate from toolVisible because an adapter
+// can contain several tools and resources. Every adapter-facing path must call
+// this predicate before fetching from or forwarding to the upstream service.
+//
+// Evaluation order is security-significant. Tenant isolation runs first,
+// followed by deny lists, explicit allow lists, and finally visibility. An
+// empty visibility preserves the pre-governance public behavior.
+func serviceVisible(a *Adapter, id *Identity) bool {
+	if a == nil || id == nil {
+		return false
+	}
+	// The control-plane management token is the explicit global operator. Its
+	// requested tenant has already been selected by tenantOf, so it must not be
+	// rejected because the synthetic identity carries the default tenant or no
+	// user/org selectors.
+	if id.Admin {
+		return true
+	}
+	// Store.ListAdapters already applies this boundary, but keep it here too so
+	// callers that obtained an adapter directly cannot bypass tenant isolation.
+	if a.TenantID != "" && a.TenantID != id.TenantID {
+		return false
+	}
+	if matchAny(a.DeniedUsers, id.UserID) ||
+		matchAny(a.DeniedOrgs, id.OrgID) ||
+		matchAny(a.DeniedTenants, id.TenantID) {
+		return false
+	}
+
+	hasAllowList := len(a.AllowedUsers) > 0 || len(a.AllowedOrgs) > 0 || len(a.AllowedTenants) > 0
+	if hasAllowList {
+		// Every configured dimension is a constraint. This prevents a broad
+		// tenant allow list from bypassing a narrower user or org restriction.
+		if len(a.AllowedUsers) > 0 && !matchAny(a.AllowedUsers, id.UserID) {
+			return false
+		}
+		if len(a.AllowedOrgs) > 0 && !matchAny(a.AllowedOrgs, id.OrgID) {
+			return false
+		}
+		if len(a.AllowedTenants) > 0 && !matchAny(a.AllowedTenants, id.TenantID) {
+			return false
+		}
+	}
+
+	switch a.Visibility {
+	case "", VisibilityPublic:
+		return true
+	case VisibilityPrivate:
+		// A tenant-owned private service is visible within that tenant. A shared
+		// private service must name an explicit user/org/tenant allow selector.
+		if a.TenantID != "" && a.TenantID == id.TenantID {
 			return true
 		}
-		// 私有工具默认只对同租户可见（同租户即同治理域）。
-		return t.TenantID == "" || t.TenantID == id.TenantID
+		if hasAllowList {
+			return true
+		}
+		return a.OrgID != "" && a.OrgID == id.OrgID
+	case VisibilityTeam:
+		if a.OrgID != "" && a.OrgID == id.OrgID {
+			return true
+		}
+		// Explicit user/tenant allows are valid team selectors too. The
+		// allow-list prechecks above still require every configured dimension to
+		// match, and deny lists have already taken precedence.
+		return matchAny(a.Teams, id.OrgID) || matchAny(a.Teams, id.TenantID) ||
+			matchAny(a.AllowedOrgs, id.OrgID) || matchAny(a.AllowedUsers, id.UserID) ||
+			matchAny(a.AllowedTenants, id.TenantID)
 	default:
 		return false
 	}

@@ -21,6 +21,51 @@ func HashSecret(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// SharedCredentialVerifier is the narrow authentication seam used by the MCP
+// gateway when the host application already owns API-key verification.
+//
+// The MCP package deliberately depends on this small contract instead of the
+// gateway's authentication implementation. A verifier must return nil for an
+// unknown key and an error for an unavailable verifier. Both outcomes are
+// rejected by authenticate when this seam is configured.
+type SharedCredentialVerifier interface {
+	Verify(ctx context.Context, rawKey string) (*SharedCredential, error)
+}
+
+// SharedCredential is the identity and authorization projection returned by a
+// host application's API-key verifier. It intentionally contains no verifier
+// implementation details, so cmd/gateway can adapt its KeyInfo without making
+// the mcp package depend on domains/authentication.
+type SharedCredential struct {
+	ID       string
+	TenantID string
+	OrgID    string
+	UserID   string
+	AgentID  string
+
+	// ApplicationCode and ClientProfile identify the application/workload that
+	// owns the key. DefaultClientProfile is accepted as an explicit alias for
+	// adapters that preserve the source field name.
+	ApplicationCode      string
+	ClientProfile        string
+	DefaultClientProfile string
+
+	// Scopes must contain explicit mcp.* capabilities. Unknown capabilities are
+	// ignored by the MCP authentication path and never grant access.
+	Scopes []string
+
+	// Optional key-level restrictions remain part of the identity projection so
+	// shared keys receive the same tool/adapter enforcement as local MCP keys.
+	AllowedTools     []string
+	DeniedTools      []string
+	AllowedAdapters  []string
+	Bindings         map[string]bool
+	ToolAllowEnforce bool
+
+	ExpiresAt *time.Time
+	Status    string
+}
+
 // GenerateSecret 生成一条新的 key 明文。
 func GenerateSecret() (string, error) {
 	buf := make([]byte, 24)
@@ -39,6 +84,20 @@ type Identity struct {
 	OrgID    string
 	UserID   string
 	AgentID  string
+	// Application/workload identity from the shared API-key verifier.
+	ApplicationCode      string
+	ClientProfile        string
+	DefaultClientProfile string
+	WorkloadID           string
+	// Shared key restrictions. Record remains the ledger-compatible source used
+	// by existing policy helpers, while these fields make the authenticated
+	// identity self-describing to callers and tests.
+	AllowedTools     []string
+	DeniedTools      []string
+	AllowedAdapters  []string
+	Bindings         map[string]bool
+	ToolAllowEnforce bool
+	ExpiresAt        *time.Time
 	// Scopes 角色位。
 	Scopes []string
 	// Record 账本记录。
@@ -100,6 +159,25 @@ func (g *Gateway) authenticate(ctx context.Context, r *http.Request) (*Identity,
 		}, nil
 	}
 
+	// The host verifier is authoritative when configured. In particular, do not
+	// fall back to the MCP ledger on a verifier error or miss. Falling back would
+	// let a key rejected by the shared authentication plane use a stale/local
+	// ledger entry, defeating revocation and tenant boundaries.
+	if verifier := g.sharedCredentialVerifier(); verifier != nil {
+		credential, err := verifier.Verify(ctx, token)
+		if err != nil {
+			keyChecksTotal.WithLabelValues("shared_error").Inc()
+			return nil, ErrUnauthorized
+		}
+		id, err := identityFromSharedCredential(credential, g.cfg.DefaultTenantID, g.now())
+		if err != nil {
+			keyChecksTotal.WithLabelValues("shared_rejected").Inc()
+			return nil, err
+		}
+		keyChecksTotal.WithLabelValues("shared_ok").Inc()
+		return id, nil
+	}
+
 	rec, err := g.ledger.Lookup(ctx, token)
 	if err != nil {
 		// 远端账本不可达 ⇒ fail-open（放行），但要留下审计痕迹。
@@ -142,14 +220,138 @@ func (g *Gateway) authenticate(ctx context.Context, r *http.Request) (*Identity,
 		tenant = g.cfg.DefaultTenantID
 	}
 	return &Identity{
-		KeyID:    rec.ID,
-		TenantID: tenant,
-		OrgID:    rec.OrgID,
-		UserID:   rec.UserID,
-		AgentID:  rec.AgentID,
-		Scopes:   rec.Scopes,
-		Record:   rec,
+		KeyID:            rec.ID,
+		TenantID:         tenant,
+		OrgID:            rec.OrgID,
+		UserID:           rec.UserID,
+		AgentID:          rec.AgentID,
+		Scopes:           rec.Scopes,
+		Record:           rec,
+		AllowedTools:     rec.AllowedTools,
+		DeniedTools:      rec.DeniedTools,
+		AllowedAdapters:  rec.AllowedAdapters,
+		Bindings:         rec.Bindings,
+		ToolAllowEnforce: rec.Enforce,
+		ExpiresAt:        rec.ExpiresAt,
 	}, nil
+}
+
+// sharedCredentialVerifier returns the configured host verifier. SharedVerifier
+// is a compatibility alias for embedders that used the shorter name.
+func (g *Gateway) sharedCredentialVerifier() SharedCredentialVerifier {
+	if g == nil {
+		return nil
+	}
+	if g.sharedVerifier != nil {
+		return g.sharedVerifier
+	}
+	if g.cfg.SharedCredentialVerifier != nil {
+		return g.cfg.SharedCredentialVerifier
+	}
+	return g.cfg.SharedVerifier
+}
+
+// identityFromSharedCredential converts the host projection into the identity
+// shape used by the existing MCP authorization chain.
+func identityFromSharedCredential(credential *SharedCredential, defaultTenant string, now time.Time) (*Identity, error) {
+	if credential == nil || strings.TrimSpace(credential.ID) == "" {
+		return nil, ErrUnauthorized
+	}
+	if credential.Status != "" && credential.Status != StatusActive {
+		return nil, ErrUnauthorized
+	}
+	if credential.ExpiresAt != nil && !now.Before(*credential.ExpiresAt) {
+		return nil, ErrUnauthorized
+	}
+
+	scopes := normalizeSharedScopes(credential.Scopes)
+	if len(scopes) == 0 {
+		// A valid host API key without an explicit MCP capability is not an MCP
+		// credential. Keep this fail-closed and avoid default read/execute scopes.
+		return nil, ErrUnauthorized
+	}
+	tenant := strings.TrimSpace(credential.TenantID)
+	if tenant == "" {
+		tenant = defaultTenant
+	}
+	clientProfile := credential.ClientProfile
+	if clientProfile == "" {
+		clientProfile = credential.DefaultClientProfile
+	}
+	record := &KeyRecord{
+		Found:           true,
+		Active:          true,
+		ID:              credential.ID,
+		TenantID:        tenant,
+		OrgID:           credential.OrgID,
+		UserID:          credential.UserID,
+		AgentID:         credential.AgentID,
+		Scopes:          scopes,
+		Bindings:        cloneBoolMap(credential.Bindings),
+		AllowedTools:    cloneStrings(credential.AllowedTools),
+		DeniedTools:     cloneStrings(credential.DeniedTools),
+		AllowedAdapters: cloneStrings(credential.AllowedAdapters),
+		Enforce:         credential.ToolAllowEnforce,
+		ExpiresAt:       credential.ExpiresAt,
+	}
+	return &Identity{
+		KeyID:                credential.ID,
+		TenantID:             tenant,
+		OrgID:                credential.OrgID,
+		UserID:               credential.UserID,
+		AgentID:              credential.AgentID,
+		ApplicationCode:      credential.ApplicationCode,
+		ClientProfile:        clientProfile,
+		DefaultClientProfile: clientProfile,
+		WorkloadID:           clientProfile,
+		Scopes:               scopes,
+		Record:               record,
+		AllowedTools:         record.AllowedTools,
+		DeniedTools:          record.DeniedTools,
+		AllowedAdapters:      record.AllowedAdapters,
+		Bindings:             record.Bindings,
+		ToolAllowEnforce:     record.Enforce,
+		ExpiresAt:            record.ExpiresAt,
+	}, nil
+}
+
+func normalizeSharedScopes(scopes []string) []string {
+	allowed := map[string]struct{}{
+		ScopeRead: {}, ScopeExecute: {}, ScopeAdmin: {}, ScopeRegister: {},
+		ScopeManage: {}, ScopeAnalyze: {}, ScopeTopology: {},
+	}
+	out := make([]string, 0, len(scopes))
+	seen := make(map[string]struct{}, len(scopes))
+	for _, scope := range scopes {
+		scope = strings.TrimSpace(scope)
+		if _, ok := allowed[scope]; !ok {
+			continue
+		}
+		if _, ok := seen[scope]; ok {
+			continue
+		}
+		seen[scope] = struct{}{}
+		out = append(out, scope)
+	}
+	return out
+}
+
+func cloneStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	return append([]string(nil), values...)
+}
+
+func cloneBoolMap(values map[string]bool) map[string]bool {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(values))
+	for key, value := range values {
+		out[key] = value
+	}
+	return out
 }
 
 // touchKey 更新凭证最后使用时间（best-effort，不阻断调用）。

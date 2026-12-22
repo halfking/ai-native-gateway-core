@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 )
 
 // newMCPTestMux 起一个只挂了 MCP 网关的 mux（不牵动主流程的其它依赖）。
@@ -103,4 +105,12 @@ func TestRegisterMCPGatewayControlPlaneRejectsWrongToken(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /mcp/control/tools with right token = %d, want 200", rec.Code)
 	}
+}
+
+func TestRegisterMCPGatewayAcceptsOptionalSharedVerifier(t *testing.T) {
+	t.Setenv("MCP_GATEWAY_ENABLED", "false")
+	mux := http.NewServeMux()
+	// A nil verifier keeps the standalone/test path on the existing ledger
+	// behavior while proving the production registration seam is optional.
+	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, (*authentication.KeyVerifier)(nil))
 }

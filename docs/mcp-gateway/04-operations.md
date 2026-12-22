@@ -89,6 +89,16 @@ curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters \
 （`mcp.manage` 的 key 签不出 `mcp.analyze` 的 key），且**不能跨租户**操作。
 逐条口径见 `03-legacy-merge-map.md` §6.7。
 
+主网关注入共享 API-key verifier 后，共享 verifier 是 MCP 数据面与控制面的唯一凭证源。此时本地 MCP `keys`/bootstrap 生命周期端点返回 409，避免签发无法被共享 verifier 接受的孤立凭证。独立 `cmd/mcp-gateway` 未配置共享 verifier 时仍使用本地凭证账本。
+
+### 2.1.2 多维使用与安全分析
+
+`GET /mcp/control/analysis` 需要 `mcp.analyze`。返回内容按租户、MCP 服务/适配器、工具、用户、组织/部门、应用、工作负载、客户端画像、工作类型、能力域和敏感度聚合，并包含调用成功率、拒绝/错误数、P50/P95 延迟和达到最小样本门槛后的风险提示。
+
+业务 key 的分析始终固定在该 key 的租户，`tenant` 查询参数不能跨租户。管理令牌可用 `X-Tenant-Id` 或 `tenant` 选择租户，省略时查看当前进程保留的全部租户事件。可选过滤参数包括 `user_id`、`org_id`、`department`、`key_id`、`adapter`、`tool`、`application_code`、`client_profile`、`workload_id`、`team`、`capability`、`work`、`sensitivity`、`outcome`、`since` 和 `until`。当前凭证模型把 `department` 归入 `org_id` 维度，时间参数使用 RFC3339。
+
+分析明确标注 `source`、`retained_events` 和 `matched_events`。默认审计只有最近 200 条内存环，重启后不会保留历史数据。配置 `MCP_GATEWAY_AUDIT_FILE` 时会同时标注 JSONL 落盘，但分析接口仍以当前进程环为聚合边界，长期历史应由外部日志或 SIEM 查询。
+
 ### 2.2 独立进程（边缘 / 工具面专用）
 
 ```bash
@@ -120,6 +130,8 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
    （账本不可达 ⇒ 503）；只有**数据面**保留既有的 fail-open。
 9. **控制面权限放大防护**：业务 key 只能签出/轮换出不超出自身 scope 的凭证，
    且只能操作自己所属租户 ⇒「拿到凭证即可提权」的口被堵住。
+10. **分析安全边界**：分析维度保留在 JSON 响应中，不写入 Prometheus 标签，避免用户、应用和工作负载造成高基数；风险提示仅在达到最小样本数后生成，不能替代人工安全判断。
+11. **注册权限边界**：`mcp.register` 允许登记上游地址和转发头，应只授予受信任的控制方。当前网关不替调用方定义网络出口 allowlist，生产环境需在网络层或部署配置中限制可访问的上游范围。
 
 ## 4. 排障
 

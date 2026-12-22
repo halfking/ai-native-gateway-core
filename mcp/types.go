@@ -95,6 +95,14 @@ type Adapter struct {
 	DisplayName string `json:"display_name,omitempty"`
 	// Description 说明。
 	Description string `json:"description,omitempty"`
+	// Instructions 面向智能体的使用说明。
+	Instructions string `json:"instructions,omitempty"`
+	// UseCases 面向智能体的典型工作场景。
+	UseCases []string `json:"use_cases,omitempty"`
+	// Tags 面向智能体的检索标签。
+	Tags []string `json:"tags,omitempty"`
+	// Work 面向智能体的工作类型/能力摘要。
+	Work []string `json:"work,omitempty"`
 	// Endpoint 上游 MCP 服务基址（http/https）。
 	Endpoint string `json:"endpoint"`
 	// ProtocolVersion 上游 MCP 协议版本，默认 "2026-07-28"。
@@ -114,6 +122,21 @@ type Adapter struct {
 	AuthSecret string `json:"-"`
 	// Capability 该适配器所属能力域（memory / code / agent ...），用于能力路由。
 	Capability string `json:"capability,omitempty"`
+	// Visibility 服务级可见性。空值按 public 处理以保持旧注册项兼容。
+	Visibility Visibility `json:"visibility,omitempty"`
+	// Teams 服务级团队可见范围（Visibility=team 时生效）。
+	Teams []string `json:"teams,omitempty"`
+	// OrgID 服务级组织归属，可作为 team 可见性的组织约束。
+	OrgID string `json:"org_id,omitempty"`
+	// AllowedUsers / AllowedOrgs / AllowedTenants 服务级显式允许列表。
+	// 每个非空维度都是一道约束，配置多维时必须全部命中。
+	AllowedUsers   []string `json:"allowed_users,omitempty"`
+	AllowedOrgs    []string `json:"allowed_orgs,omitempty"`
+	AllowedTenants []string `json:"allowed_tenants,omitempty"`
+	// DeniedUsers / DeniedOrgs / DeniedTenants 服务级拒绝列表，优先于所有允许条件。
+	DeniedUsers   []string `json:"denied_users,omitempty"`
+	DeniedOrgs    []string `json:"denied_orgs,omitempty"`
+	DeniedTenants []string `json:"denied_tenants,omitempty"`
 	// Sensitivity 该适配器整体敏感度（工具可单独覆盖）。
 	Sensitivity Sensitivity `json:"sensitivity,omitempty"`
 	// Enabled 是否启用。
@@ -361,6 +384,17 @@ type AuditEvent struct {
 	UserID   string `json:"user_id,omitempty"`
 	KeyID    string `json:"key_id,omitempty"`
 	AgentID  string `json:"agent_id,omitempty"`
+	// ApplicationCode / ClientProfile identify a low-cardinality application
+	// or workload. Team defaults to the authenticated organization when the
+	// caller does not provide a distinct team identifier.
+	ApplicationCode string `json:"application_code,omitempty"`
+	ClientProfile   string `json:"client_profile,omitempty"`
+	WorkloadID      string `json:"workload_id,omitempty"`
+	Team            string `json:"team,omitempty"`
+	// Capability, Work, and Sensitivity are bounded service/tool dimensions.
+	Capability  string      `json:"capability,omitempty"`
+	Work        string      `json:"work,omitempty"`
+	Sensitivity Sensitivity `json:"sensitivity,omitempty"`
 	// Tool 工具名（规范化后）。
 	Tool string `json:"tool,omitempty"`
 	// Adapter 上游适配器。

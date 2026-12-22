@@ -74,6 +74,9 @@ func TestToolVisibleByVisibility(t *testing.T) {
 	if !toolVisible(priv, &Identity{TenantID: "tenant-a"}) {
 		t.Fatalf("private tool should be visible in own tenant")
 	}
+	if toolVisible(&Tool{Visibility: VisibilityPrivate}, &Identity{TenantID: "tenant-a"}) {
+		t.Fatalf("private tool without an owner must fail closed")
+	}
 }
 
 func TestValidateParamsWhitelistAndSchema(t *testing.T) {
