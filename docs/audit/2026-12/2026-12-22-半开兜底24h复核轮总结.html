@@ -175,8 +175,36 @@
   </div>
 </section>
 
+<section>
+  <h2><span class="tag">补记</span>owner 裁决落地：Prometheus 正式接入（2026-12-22 12:4x）</h2>
+  <div class="two">
+    <div class="card">
+      <b>落点与改动（只动抓取端）</b>
+      <table>
+        <tr><th>项</th><th>值</th></tr>
+        <tr><td>抓取端</td><td><code>salesdecorate-prometheus</code>（211 <code>:9091</code>，30d 保留）</td></tr>
+        <tr><td>job</td><td><code>llm-gateway-211</code>（15s；slot=a 8781 / b 8783 / s 8784）</td></tr>
+        <tr><td>鉴权</td><td>Bearer，<code>credentials_file</code> 只读挂载 <code>/etc/llm-gateway/llmgw_admin_api_key</code>（640 root:nogroup，值不入仓）</td></tr>
+        <tr><td>为什么选它</td><td><code>salesdecorate/monitoring/</code> 与 211 逐字同一份（可随仓库持久化）；casdoor-prometheus 的源与远端已漂移且部署脚本会覆盖</td></tr>
+        <tr><td>仓库提交</td><td><code>salesdecorate</code> 仓 <code>32d0d84</code>（两文件 +29 行，FF 推送）</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <b>验证读数</b>
+      <table>
+        <tr><th>项</th><th>结果</th></tr>
+        <tr><td><code>/api/v1/targets</code></td><td>a／b／s 三槽全部 <span class="ok">up</span>；原 redis／salesdecorate-backend 仍 up</td></tr>
+        <tr><td>已摄入指标</td><td>169 个 <code>llmgw_*</code> 指标名（3 槽）</td></tr>
+        <tr><td>半开两指标</td><td>当前无样本（build 3534 刚重启、计数未累加；首次选择即出现）</td></tr>
+        <tr><td>重建</td><td>promtool 校验通过 → compose 重建（同镜像 id、数据卷保留、备份 <code>.bak-20261222</code>）</td></tr>
+      </table>
+      <p class="note">下一轮 24h 复核直接查：<code>sum by (slot)(increase(llmgw_half_open_fallback_total[24h]))</code> / <code>sum by (slot)(increase(dispatch_failover_total{kind="half_open_failed"}[24h]))</code>（increase 自动处理重启归零）。</p>
+    </div>
+  </div>
+</section>
+
 <footer>
-  LLM Gateway · 半开兜底 24h 复核轮（L459／第 328 轮） · 2026-12-22 · 仓库起点 f6bd1fdfcd · 在役 build 3530／ca8f885d-dirty · 报告全文见 <code>docs/audit/2026-12/2026-12-22-半开兜底24h复核轮报告.md</code>
+  LLM Gateway · 半开兜底 24h 复核轮（L459／第 328 轮） · 2026-12-22 · 仓库起点 f6bd1fdfcd · 在役 build 3530／ca8f885d-dirty（补记时 3534） · 报告全文见 <code>docs/audit/2026-12/2026-12-22-半开兜底24h复核轮报告.md</code>
 </footer>
 </div>
 </body>
