@@ -1,4 +1,4 @@
-# 2026-12-22 full 第 3 轮 —— L2 150 clients 单条 503 `concurrent`（dispatch 零候选，未修复）
+# 2026-12-22 full 第 3 轮 —— L2 150 clients 单条 503 `concurrent`（dispatch 零候选）
 
 本文件记录 full 第 3 轮（`run_id=20261222T012619-920596000`）在 `03-L2-healthy`（150 clients / 600s）
 出现的唯一失败。所有 211 查询均为只读；未删除任何历史测试数据。本轮 full 重试预算（初始 + 2 次重跑）
@@ -86,7 +86,24 @@
   不能给出当时的精确 Redis/PG 错误字符串。
 - 同一时段 s 槽的日志只保留了后台任务与监控探针日志（未出现该 request_id，主流量在 b 槽）。
 
-## 处置与建议（未修复，待 owner 决策）
+
+## 后续修复（owner 授权后，full #4 前完成）
+
+- owner 授权后已修复并部署：提交 `2a1ff40106`（`fix(routing): URSM v2 authoritative 读取瞬时失败有界重试 + 闸关/读失败区分`）。
+  - 新增 `domains/streaming/executors/router_ursm_read.go`：`ReadyWithError` 与
+    `FilterAndScoreReadyWithSource` 瞬时读失败有界重试（3 次，单次预算 50/100/150ms，退避 20/40ms）；
+    闸门显式关闭（`ready=false, err=nil`）不重试；新增指标
+    `llmgw_ursm_v2_authoritative_read_total{phase,event}`。
+  - `domains/streaming/executors/router.go` 接入 helper；新增 `router_ursm_read_retry_test.go` 6 条测试。
+  - 验证：`go build ./...`、`go vet ./domains/streaming/executors/`、
+    `go test ./domains/streaming/executors/ -count=1`（ok 30.6s）、runner 56 单测、preflight --live 均通过；
+    负控撤掉重试后 2 条测试当场红、恢复即绿。
+  - 部署：标准脚本部署 build 3531（`2a1ff401`），部署后 smoke 回归 PASS
+    （`20261222T042220-614208000`，1503/1503/0）。
+- 上述修复针对**瞬时读失败**；full #4 暴露的**并行部署启动无条件关共享闸**属于另一缺陷，
+  见 `20261222-full-r4-L1-startup-gate-close.md`（已由提交 `5834557083` 修复）。
+
+## 处置与建议（full #4 前已完成修复）
 
 - **本轮未修改任何代码**：该失败落在 URSM v2 authoritative 的 fail-closed 设计路径上，修复涉及路由可用性
   语义（放宽/重试/降级），且 full 重试预算（初始 + 2 次重跑）已用尽，改动无法在本轮再做端到端验证，
