@@ -17,7 +17,8 @@ import (
 //   - maas_three_tier_blacklist_skip_total：黑名单过滤次数（紧急关闭）
 //
 // 告警规则：
-//   - 失败率 > 1%（5 分钟窗口）
+//   - 失败率 > 1%（5 分钟窗口；★ 2026-12-23 L466 起 success 只含三层齐全，
+//     降级提交记 degraded ⇒ 失败率分母应取 success+degraded+failure）
 //   - 负余额深度 < -10000（10 分钟窗口）
 
 var (
