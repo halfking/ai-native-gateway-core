@@ -354,9 +354,7 @@ func (r *Router) planCandidates(
 	// filtering and backend selection below.
 	var readySnapshot *bool
 	if r.URSMv2 != nil && (r.URSMv2.Mode() == ursmv2api.ModeAuthoritative || r.URSMv2.Mode() == ursmv2api.ModeCanary) {
-		readyCtx, readyCancel := context.WithTimeout(requestCtx, 50*time.Millisecond)
-		ready := r.URSMv2.Ready(readyCtx)
-		readyCancel()
+		ready := r.readURSMV2ReadySnapshot(requestCtx, requestID, canonical)
 		readySnapshot = &ready
 	}
 
@@ -403,13 +401,12 @@ func (r *Router) planCandidates(
 		}
 
 		if readySnapshot != nil && *readySnapshot {
-			ctx, cancel := context.WithTimeout(requestCtx, 50*time.Millisecond)
 			// Use the S-3 variant so the inner NodeMirror source is
 			// recorded into the shared counter. The returned enum is
 			// intentionally not consulted here — the router records the
-			// OUTER label, not the inner one.
-			views, _, err := r.URSMv2.FilterAndScoreReadyWithSource(ctx, seeds, *readySnapshot)
-			cancel()
+			// OUTER label, not the inner one. Bounded retry for transient
+			// read failures (2026-12-22 full #3 root fix).
+			views, err := r.filterAndScoreURSMV2Authoritative(requestCtx, seeds, *readySnapshot, requestID, canonical)
 			if err != nil {
 				slog.Warn("router: URSM v2 FilterAndScore failed, rejecting authoritative route",
 					"error", err,
