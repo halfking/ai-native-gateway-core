@@ -59,3 +59,26 @@ func TestQuotaFetcherAdapterPreservesWindowEvidence(t *testing.T) {
 		t.Fatalf("quota scope evidence was dropped: %+v", got.Extra)
 	}
 }
+
+func TestQuotaFetcherAdapterPreservesPrimaryEvidenceForFractionalBalance(t *testing.T) {
+	mgr := quotafetcher.NewManager(nil)
+	mgr.Register("deepseek", staticQuotaFetcher{quota: &quotafetcher.QuotaInfo{
+		Total:           0.5,
+		PercentUsed:     0,
+		Fresh:           true,
+		HealthyEvidence: true,
+		PrimaryKnown:    true,
+	}})
+
+	got, err := NewQuotaFetcherFromManager(mgr).FetchQuota(
+		context.Background(), "deepseek", 42, 9, "https://api.deepseek.com", "sk-test", "deepseek-chat", "tenant-a")
+	if err != nil {
+		t.Fatalf("FetchQuota returned error: %v", err)
+	}
+	if got == nil || !got.PrimaryKnown || !got.HealthyEvidence || !got.Fresh {
+		t.Fatalf("fractional primary evidence was lost: %+v", got)
+	}
+	if got.Total != 0 {
+		t.Fatalf("fractional balance should remain an integer-safe zero projection, got %d", got.Total)
+	}
+}

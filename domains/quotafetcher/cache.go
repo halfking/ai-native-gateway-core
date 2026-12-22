@@ -50,7 +50,12 @@ func (c *quotaCache) Get(credID int64) (*QuotaInfo, bool) {
 	if time.Since(e.fetchedAt) > cacheTTL {
 		return nil, false
 	}
-	return e.value, true
+	// Return a shallow copy so the caller can observe that this is cached
+	// evidence without mutating the value retained by the cache. Windows and
+	// Extra are treated as immutable projections by the fetchers.
+	value := *e.value
+	value.Fresh = false
+	return &value, true
 }
 
 // Set stores a fetched QuotaInfo.

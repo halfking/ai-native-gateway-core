@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -182,6 +183,283 @@ func TestVirtualFactory_PreflightQuota_FilterDropsExhausted(t *testing.T) {
 	}
 }
 
+func TestVirtualFactory_PreflightQuota_AllQuotaWindows(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	vf.quotaFetcher = staticFetchedQuotaFetcher{quota: &fetchedQuota{
+		Total:       100,
+		PercentUsed: 0.25,
+		Windows: map[string]fetchedQuotaWindow{
+			"requests_per_day":  {Total: 100, PercentUsed: 0.25},
+			"tokens_per_minute": {Total: 1000, PercentUsed: 1, LimitReached: true},
+		},
+	}}
+	candidates := []provider.Candidate{
+		cand(12, "groq", "llama-3.3-70b", "free", 100, 0, 0.95),
+	}
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 0 {
+		t.Fatalf("an exhausted finite secondary window must drop the candidate, got %+v", got)
+	}
+	if tracker.calls != 0 {
+		t.Fatalf("secondary-window exhaustion should short-circuit before DB preflight, got %d calls", tracker.calls)
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_PersistsExplicitExhaustion(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	vf.quotaFetcher = staticFetchedQuotaFetcher{quota: &fetchedQuota{LimitReached: true}}
+	candidates := []provider.Candidate{
+		cand(14, "groq", "llama-3.3-70b", "free", 100, 0, 0.95),
+	}
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 0 {
+		t.Fatalf("an explicitly exhausted candidate must be dropped, got %+v", got)
+	}
+	if len(tracker.applied) != 1 || !tracker.applied[0].LimitReached {
+		t.Fatalf("explicit exhaustion was not persisted for fallback preflight: %+v", tracker.applied)
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_TokenOnlyExhaustionDoesNotPersistDayQuota(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	vf.quotaFetcher = staticFetchedQuotaFetcher{quota: &fetchedQuota{
+		Windows: map[string]fetchedQuotaWindow{
+			"tokens_per_minute": {Total: 1000, PercentUsed: 1, LimitReached: true},
+		},
+	}}
+	candidates := []provider.Candidate{
+		cand(15, "groq", "llama-3.3-70b", "free", 100, 0, 0.95),
+	}
+
+	got, _ := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 0 {
+		t.Fatalf("an exhausted token window must drop the candidate, got %+v", got)
+	}
+	if len(tracker.applied) != 1 {
+		t.Fatalf("expected one reconciliation attempt, got %+v", tracker.applied)
+	}
+	if tracker.applied[0].LimitReached || tracker.applied[0].KnownHealthy {
+		t.Fatalf("token-only exhaustion must not become day-1 durable state: %+v", tracker.applied[0])
+	}
+}
+
+func TestVirtualFactory_PreflightQuota_WorstQuotaWindowSnapshot(t *testing.T) {
+	tracker := &fakeQuotaTracker{}
+	vf := NewVirtualFactoryWith(nil, tracker)
+	now := time.Now().UTC()
+	requestReset := now.Add(24 * time.Hour)
+	tokenReset := now.Add(5 * time.Minute)
+	vf.quotaFetcher = staticFetchedQuotaFetcher{quota: &fetchedQuota{
+		Total:       100,
+		PercentUsed: 0.2,
+		ResetAt:     &requestReset,
+		Windows: map[string]fetchedQuotaWindow{
+			"requests_per_day":  {Total: 100, PercentUsed: 0.2, ResetAt: &requestReset},
+			"tokens_per_minute": {Total: 1000, PercentUsed: 0.7, ResetAt: &tokenReset},
+		},
+	}}
+	candidates := []provider.Candidate{
+		cand(13, "groq", "llama-3.3-70b", "free", 100, 0, 0.95),
+	}
+
+	got, snap := vf.preflightQuota(context.Background(), candidates, "default")
+	if len(got) != 1 {
+		t.Fatalf("healthy finite windows should retain the candidate, got %+v", got)
+	}
+	fq, ok := snap[13]
+	if !ok {
+		t.Fatal("missing normalized quota snapshot")
+	}
+	if fq.PercentUsed != 0.7 {
+		t.Fatalf("worst window percent used = %v, want 0.7", fq.PercentUsed)
+	}
+	if fq.ResetAt == nil || !fq.ResetAt.Equal(tokenReset) {
+		t.Fatalf("snapshot reset = %v, want earliest reset %v", fq.ResetAt, tokenReset)
+	}
+	if len(tracker.applied) != 1 || tracker.applied[0].ResetAt == nil || !tracker.applied[0].ResetAt.Equal(requestReset) {
+		t.Fatalf("durable primary reset = %+v, want %v", tracker.applied, requestReset)
+	}
+}
+
+func TestNormalizeFetchedQuota_RejectsNonFinitePrimary(t *testing.T) {
+	if _, ok := normalizeFetchedQuota(fetchedQuota{Total: 100, PercentUsed: math.NaN()}); ok {
+		t.Fatal("a finite primary total with NaN usage must not be admitted")
+	}
+	if _, ok := normalizeFetchedQuota(fetchedQuota{Total: 100, PercentUsed: math.Inf(1)}); ok {
+		t.Fatal("a finite primary total with infinite usage must not be admitted")
+	}
+}
+
+func TestNormalizeFetchedQuota_RejectsExplicitlyExhaustedWindowWithoutPercent(t *testing.T) {
+	_, ok := normalizeFetchedQuota(fetchedQuota{
+		Total:       100,
+		PercentUsed: 0.2,
+		Windows: map[string]fetchedQuotaWindow{
+			"tokens_per_minute": {Total: 1000, LimitReached: true, PercentUsed: math.NaN()},
+		},
+	})
+	if ok {
+		t.Fatal("an explicitly exhausted finite window must not be admitted even when usage is unknown")
+	}
+}
+
+func TestNormalizeFetchedQuota_RejectsExplicitlyExhaustedUnknownWindow(t *testing.T) {
+	_, ok := normalizeFetchedQuota(fetchedQuota{
+		Total:       100,
+		PercentUsed: 0.2,
+		Windows: map[string]fetchedQuotaWindow{
+			"tokens_per_minute": {LimitReached: true},
+		},
+	})
+	if ok {
+		t.Fatal("an explicit exhausted signal must block even when the window total is unknown")
+	}
+}
+
+func TestNormalizeFetchedQuota_PreservesExplicitExhaustionAfterOtherCutoff(t *testing.T) {
+	got, ok := normalizeFetchedQuota(fetchedQuota{
+		Total:       100,
+		PercentUsed: 0.95,
+		Windows: map[string]fetchedQuotaWindow{
+			"requests_per_day":  {Total: 100, PercentUsed: 0.95},
+			"tokens_per_minute": {LimitReached: true},
+		},
+	})
+	if ok || !got.LimitReached {
+		t.Fatalf("explicit exhaustion must win over another cutoff, got %+v allowed=%v", got, ok)
+	}
+}
+
+func TestNormalizeFetchedQuota_ScansSecondaryAfterPrimaryExhaustion(t *testing.T) {
+	primaryReset := time.Now().UTC().Add(24 * time.Hour)
+	secondaryReset := time.Now().UTC().Add(5 * time.Minute)
+	got, ok := normalizeFetchedQuota(fetchedQuota{
+		Total:        100,
+		PercentUsed:  1,
+		LimitReached: true,
+		ResetAt:      &primaryReset,
+		Windows: map[string]fetchedQuotaWindow{
+			"tokens_per_minute": {Total: 1000, PercentUsed: 1, LimitReached: true, ResetAt: &secondaryReset},
+		},
+	})
+	if ok || !got.LimitReached {
+		t.Fatalf("primary exhaustion must remain authoritative, got %+v allowed=%v", got, ok)
+	}
+	if got.ResetAt == nil || !got.ResetAt.Equal(secondaryReset) {
+		t.Fatalf("secondary reset was not scanned, got %v want %v", got.ResetAt, secondaryReset)
+	}
+}
+
+func TestNormalizeFetchedQuota_IgnoresUnknownSecondaryWindow(t *testing.T) {
+	reset := time.Now().UTC().Add(time.Minute)
+	got, ok := normalizeFetchedQuota(fetchedQuota{
+		PercentUsed: 0.5,
+		ResetAt:     &reset,
+		Windows: map[string]fetchedQuotaWindow{
+			"tokens_per_minute": {Total: 1000, PercentUsed: math.NaN(), ResetAt: &reset},
+		},
+	})
+	if !ok {
+		t.Fatal("an unknown optional window should remain fail-open")
+	}
+	if got.Known || got.ResetAt != nil || got.PercentUsed != 0 {
+		t.Fatalf("unknown secondary window leaked into normalized snapshot: %+v", got)
+	}
+}
+
+func TestNormalizeFetchedQuota_AllowsExactMinimumRemaining(t *testing.T) {
+	got, ok := normalizeFetchedQuota(fetchedQuota{Total: 100, PercentUsed: 0.9})
+	if !ok {
+		t.Fatal("exactly ten percent remaining should satisfy the minimum")
+	}
+	if got.PercentUsed != 0.9 {
+		t.Fatalf("normalized exact-threshold percent = %v, want 0.9", got.PercentUsed)
+	}
+}
+
+func TestNormalizeFetchedQuota_RejectsBelowMinimumRemaining(t *testing.T) {
+	if _, ok := normalizeFetchedQuota(fetchedQuota{Total: 100, PercentUsed: 0.9000000005}); ok {
+		t.Fatal("less than ten percent remaining must be rejected")
+	}
+}
+
+func TestNormalizeFetchedQuota_IgnoresNonFiniteTotals(t *testing.T) {
+	reset := time.Now().UTC().Add(time.Minute)
+	secondary, ok := normalizeFetchedQuota(fetchedQuota{
+		Total:       100,
+		PercentUsed: 0.5,
+		Windows: map[string]fetchedQuotaWindow{
+			"tokens_per_minute": {Total: math.Inf(1), PercentUsed: 0, ResetAt: &reset},
+		},
+	})
+	if !ok || secondary.PercentUsed != 0.5 || secondary.ResetAt != nil {
+		t.Fatalf("non-finite secondary total should be ignored, got %+v allowed=%v", secondary, ok)
+	}
+}
+
+func TestKnownHealthyFetchedQuotaRequiresEvidence(t *testing.T) {
+	if knownHealthyFetchedQuota(fetchedQuota{}) {
+		t.Fatal("an empty fail-open snapshot must not clear a cooldown")
+	}
+	if !knownHealthyFetchedQuota(fetchedQuota{Total: 100, PercentUsed: 0, HealthyEvidence: true}) {
+		t.Fatal("a finite primary window is explicit health evidence")
+	}
+	if knownHealthyFetchedQuota(fetchedQuota{Total: 100, PercentUsed: 0.1}) {
+		t.Fatal("a direct 429 sample must not clear a cooldown")
+	}
+	if knownHealthyFetchedQuota(fetchedQuota{Windows: map[string]fetchedQuotaWindow{
+		"tokens_per_minute": {Total: 1000, PercentUsed: 0},
+	}}) {
+		t.Fatal("a token-only window must not clear the primary request cooldown")
+	}
+	if knownHealthyFetchedQuota(fetchedQuota{Windows: map[string]fetchedQuotaWindow{
+		"tokens_per_minute": {Total: 1000, PercentUsed: math.NaN()},
+	}}) {
+		t.Fatal("malformed secondary evidence should remain unknown")
+	}
+	if !knownHealthyFetchedQuota(fetchedQuota{
+		PrimaryKnown:    true,
+		PercentUsed:     0,
+		HealthyEvidence: true,
+	}) {
+		t.Fatal("fractional primary balance evidence should clear a cooldown")
+	}
+	got, allowed := normalizeFetchedQuota(fetchedQuota{
+		PrimaryKnown: true,
+		PercentUsed:  0,
+	})
+	if !allowed || !got.Known || got.PercentUsed != 0 {
+		t.Fatalf("fractional primary evidence should be known headroom: %+v allowed=%v", got, allowed)
+	}
+}
+
+func TestEngine_SortCandidates_KnownTokenOnlyZeroQuotaGetsFullHeadroom(t *testing.T) {
+	weights, err := json.Marshal(ScoringWeights{QuotaRemaining: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := NewEngine(weights)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := []provider.Candidate{
+		cand(2, "groq", "llama-3.3-70b", "free", 100, 0, 0.9),
+		cand(1, "groq", "llama-3.3-70b", "free", 100, 0, 0.9),
+	}
+	sorted := engine.sortCandidates(pool, map[int]fetchedQuota{
+		1: {Known: true, PercentUsed: 0},
+		2: {Known: true, PercentUsed: 0.4},
+	})
+	if len(sorted) != 2 || sorted[0].CredentialID != 1 {
+		t.Fatalf("known token-only zero-use credential should rank first, got %+v", sorted)
+	}
+}
+
 func TestVirtualFactory_PreflightQuota_NilPreflighterPassesThrough(t *testing.T) {
 	vf := NewVirtualFactoryWith(nil, nil)
 	candidates := []provider.Candidate{cand(1, "openrouter", "openai/gpt-3.5-turbo:free", "free", 300, 0, 0.9)}
@@ -290,6 +568,28 @@ func TestVirtualFactory_PreflightQuota_SkipsNonFree(t *testing.T) {
 	}
 	if tracker.calls != 0 {
 		t.Errorf("preflight should not be called for non-free billing, got %d calls", tracker.calls)
+	}
+}
+
+func TestEngine_SortCandidates_KnownZeroQuotaGetsFullHeadroom(t *testing.T) {
+	weights, err := json.Marshal(ScoringWeights{QuotaRemaining: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := NewEngine(weights)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := []provider.Candidate{
+		cand(2, "groq", "llama-3.3-70b", "free", 100, 0, 0.9),
+		cand(1, "groq", "llama-3.3-70b", "free", 100, 0, 0.9),
+	}
+	sorted := engine.sortCandidates(pool, map[int]fetchedQuota{
+		1: {Total: 100, PercentUsed: 0},
+		2: {Total: 100, PercentUsed: 0.4},
+	})
+	if len(sorted) != 2 || sorted[0].CredentialID != 1 {
+		t.Fatalf("known zero-use credential should rank first, got %+v", sorted)
 	}
 }
 
@@ -537,6 +837,15 @@ type fakeQuotaTracker struct {
 	calls   int
 	limits  []int64
 	err     error
+	applied []freeresource.ApplyRequest
+}
+
+type staticFetchedQuotaFetcher struct {
+	quota *fetchedQuota
+}
+
+func (f staticFetchedQuotaFetcher) FetchQuota(context.Context, string, int64, int, string, string, string, string) (*fetchedQuota, error) {
+	return f.quota, nil
 }
 
 func (f *fakeQuotaTracker) Preflight(ctx context.Context, req freeresource.PreflightRequest) (bool, error) {
@@ -553,6 +862,11 @@ func (f *fakeQuotaTracker) Preflight(ctx context.Context, req freeresource.Prefl
 		return true, nil
 	}
 	return ok, nil
+}
+
+func (f *fakeQuotaTracker) ApplyFetchedQuota(_ context.Context, req freeresource.ApplyRequest) error {
+	f.applied = append(f.applied, req)
+	return nil
 }
 
 func preflightKeyInt64(credID int64, code, model string) string {

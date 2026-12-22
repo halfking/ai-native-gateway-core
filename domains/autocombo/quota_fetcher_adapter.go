@@ -49,10 +49,13 @@ func (a quotaFetcherAdapter) FetchQuota(
 		return nil, nil // fail-open
 	}
 	out := &fetchedQuota{
-		LimitReached: qi.LimitReached,
-		ResetAt:      qi.ResetAt,
-		PercentUsed:  qi.PercentUsed,
-		Extra:        qi.Extra,
+		LimitReached:    qi.LimitReached,
+		ResetAt:         qi.ResetAt,
+		PercentUsed:     qi.PercentUsed,
+		Extra:           qi.Extra,
+		Fresh:           qi.Fresh,
+		HealthyEvidence: qi.HealthyEvidence,
+		PrimaryKnown:    qi.PrimaryKnown,
 	}
 	if len(qi.Windows) > 0 {
 		out.Windows = make(map[string]fetchedQuotaWindow, len(qi.Windows))

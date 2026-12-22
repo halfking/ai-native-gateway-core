@@ -98,6 +98,8 @@ func (f *balanceFetcher) Fetch(ctx context.Context, req FetchRequest) (*QuotaInf
 	}
 
 	qi := balanceToQuota(balance)
+	qi.Fresh = true
+	qi.HealthyEvidence = true
 	f.cache.Set(req.CredentialID, qi)
 	return qi, nil
 }
@@ -109,6 +111,7 @@ func (f *balanceFetcher) Fetch(ctx context.Context, req FetchRequest) (*QuotaInf
 func balanceToQuota(balance float64) *QuotaInfo {
 	qi := &QuotaInfo{
 		Total:        balance,
+		PrimaryKnown: true,
 		Extra:        map[string]any{"balance_usd": balance},
 		LimitReached: balance <= 0,
 	}

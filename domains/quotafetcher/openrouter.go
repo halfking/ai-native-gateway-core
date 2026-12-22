@@ -160,6 +160,8 @@ func (f *openrouterFetcher) Fetch(ctx context.Context, req FetchRequest) (*Quota
 	}
 
 	qi := f.buildQuota(keyRes, creditsRes, req.Model)
+	qi.Fresh = true
+	qi.HealthyEvidence = true
 	f.cache.Set(cacheKey, qi)
 	return qi, nil
 }
@@ -209,6 +211,7 @@ func (f *openrouterFetcher) buildQuota(keyRes orKeyResponse, creditsRes orCredit
 		}
 	}
 	if hasCap {
+		qi.PrimaryKnown = true
 		qi.Windows["key_cap"] = Window{
 			Used:         qi.Used,
 			Total:        qi.Total,
@@ -230,6 +233,7 @@ func (f *openrouterFetcher) buildQuota(keyRes orKeyResponse, creditsRes orCredit
 	}
 	// Credit balance as a fallback signal when no cap is set.
 	if !hasCap && creditsRes.Data.TotalCredits != nil && creditsRes.Data.TotalUsage != nil {
+		qi.PrimaryKnown = true
 		bal := *creditsRes.Data.TotalCredits - *creditsRes.Data.TotalUsage
 		qi.Extra["credit_balance"] = bal
 		if bal <= 0 {
@@ -286,6 +290,7 @@ func (f *openrouterFetcher) buildQuota(keyRes orKeyResponse, creditsRes orCredit
 			usdCapReached := qi.LimitReached
 			qi.Used = used
 			qi.Total = daily.Limit
+			qi.PrimaryKnown = true
 			qi.PercentUsed = percentUsed
 			qi.ResetAt = &reset
 			qi.LimitReached = usdCapReached || remaining <= 0 || used >= daily.Limit

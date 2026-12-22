@@ -302,3 +302,32 @@ func TestRecordOmniFreeQuota_CorrectOn429(t *testing.T) {
 		t.Errorf("expected X-RateLimit-Limit=1000, got %q", c.Headers["X-RateLimit-Limit"])
 	}
 }
+
+func TestRecordOmniFreeQuota_MarksCooldownBeforeQueue(t *testing.T) {
+	fake := &fakeQuotaRecorder{}
+	h := &ChatHandler{}
+	h.SetOmniFree(nil, nil, fake)
+	defer h.ShutdownOmniFree()
+
+	result := &executors.ExecuteResult{
+		Candidate: provider.Candidate{
+			CredentialID:     8,
+			CatalogCode:      "groq",
+			StandardizedName: "llama-3.3-70b",
+		},
+		Response: &http.Response{
+			StatusCode: http.StatusTooManyRequests,
+			Header:     http.Header{"Retry-After": []string{"60"}},
+		},
+	}
+	h.recordOmniFreeQuota(context.Background(), "auto/free", "default", result, nil)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.cooldowns) != 1 {
+		t.Fatalf("expected synchronous cooldown marker before queue flush, got %d", len(fake.cooldowns))
+	}
+	if fake.cooldowns[0].CredentialID != 8 || fake.cooldowns[0].ProviderCode != "groq" {
+		t.Fatalf("cooldown marker = %+v", fake.cooldowns[0])
+	}
+}

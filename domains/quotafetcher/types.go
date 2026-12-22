@@ -38,6 +38,18 @@ type QuotaInfo struct {
 	// Extra carries vendor-specific fields for observability (balance_usd,
 	// is_free_tier, etc.). Not consumed by preflight.
 	Extra map[string]any `json:"extra,omitempty"`
+	// Fresh is true only for a response obtained from the upstream during this
+	// call. Cache hits deliberately return false so a stale healthy snapshot
+	// cannot clear a newer local 429 cooldown or overwrite durable state.
+	Fresh bool `json:"-"`
+	// HealthyEvidence is true only when the direct response itself indicates a
+	// usable upstream health sample. A direct 429 may include positive window
+	// headers, but it must not be used to clear an inference-path cooldown.
+	HealthyEvidence bool `json:"-"`
+	// PrimaryKnown distinguishes a usable primary balance/request sample from
+	// secondary-only evidence. It remains true for a positive fractional
+	// balance that cannot be represented by the adapter's integer limit field.
+	PrimaryKnown bool `json:"-"`
 }
 
 // Window is a single quota window's usage (multi-window fetchers only).

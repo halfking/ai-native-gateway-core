@@ -88,8 +88,11 @@ func TestCacheSetGetInvalidate(t *testing.T) {
 	c.Set(42, qi)
 
 	got, ok := c.Get(42)
-	if !ok || got != qi {
-		t.Fatalf("expected cache hit, got ok=%v qi=%+v", ok, got)
+	if !ok || got == qi {
+		t.Fatalf("expected cache hit copy, got ok=%v qi=%+v", ok, got)
+	}
+	if got.Total != qi.Total || got.PercentUsed != qi.PercentUsed || got.Fresh {
+		t.Fatalf("cached quota metadata = %+v, want same values with Fresh=false", got)
 	}
 
 	c.Invalidate(42)
@@ -136,10 +139,10 @@ func TestRegistryCaseInsensitive(t *testing.T) {
 // TestBalanceToQuota verifies the USD-balance → QuotaInfo projection: positive
 // balance is usable (LimitReached=false), zero/negative is exhausted.
 func TestBalanceToQuota(t *testing.T) {
-	if q := balanceToQuota(10.5); q.LimitReached || q.PercentUsed != 0 {
+	if q := balanceToQuota(10.5); q.LimitReached || q.PercentUsed != 0 || !q.PrimaryKnown {
 		t.Fatalf("positive balance should be usable, got %+v", q)
 	}
-	if q := balanceToQuota(0); !q.LimitReached || q.PercentUsed != 1 {
+	if q := balanceToQuota(0); !q.LimitReached || q.PercentUsed != 1 || !q.PrimaryKnown {
 		t.Fatalf("zero balance should be exhausted, got %+v", q)
 	}
 	if q := balanceToQuota(-1); !q.LimitReached {
@@ -228,6 +231,9 @@ func TestOpenrouterFetchJoinsBaseAPIPathOnce(t *testing.T) {
 	if qi == nil {
 		t.Fatal("Fetch returned nil quota")
 	}
+	if !qi.Fresh {
+		t.Fatal("the first upstream fetch must be marked fresh")
+	}
 	if want := []string{"/api/v1/key", "/api/v1/credits"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("request paths = %v, want %v", paths, want)
 	}
@@ -254,6 +260,23 @@ func TestOpenrouterFetchJoinsBaseAPIPathOnce(t *testing.T) {
 	wantTwice := []string{"/api/v1/key", "/api/v1/credits", "/api/v1/key", "/api/v1/credits"}
 	if !reflect.DeepEqual(paths, wantTwice) {
 		t.Fatalf("request paths after paid lookup = %v, want %v", paths, wantTwice)
+	}
+
+	cached, err := f.Fetch(context.Background(), FetchRequest{
+		CredentialID: 1,
+		ProviderCode: "openrouter",
+		BaseURL:      server.URL + "/api/v1",
+		APIKey:       "sk-test",
+		Model:        "qwen/qwen-2.5-7b-instruct:free",
+	})
+	if err != nil || cached == nil {
+		t.Fatalf("cached free Fetch = (%+v, %v)", cached, err)
+	}
+	if cached.Fresh {
+		t.Fatal("a cache hit must not be treated as fresh upstream evidence")
+	}
+	if !reflect.DeepEqual(paths, wantTwice) {
+		t.Fatalf("cache hit unexpectedly fetched upstream: %v", paths)
 	}
 }
 

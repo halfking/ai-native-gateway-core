@@ -1590,6 +1590,14 @@ type QuotaRecorder interface {
 	CorrectFromHeaders(ctx context.Context, req freeresource.CorrectionRequest) error
 }
 
+// quotaCooldownMarker is an optional fast path for transient quota failures.
+// QuotaTracker implements it to close the selected credential synchronously,
+// before the durable correction is processed by the bounded worker queue.
+// Keeping it optional preserves compatibility with lightweight recorders.
+type quotaCooldownMarker interface {
+	MarkCooldown(req freeresource.CorrectionRequest) uint64
+}
+
 // ServeHTTP handles /v1/chat/completions and /v1/completions.
 //
 // 2026-08-07 (SmartSaniGuard): the request-side input middleware (when set)
@@ -2529,7 +2537,6 @@ func (h *ChatHandler) serveWithExecutor(
 
 	// ========== Phase 2 P1#3: Budget-aware model selection ==========
 	modelBeforeBudget := reqBody.Model
-	println("MB-DEBUG hit, MaxCostPerTask=", reqBody.MaxCostPerTask)
 	if reqBody.MaxCostPerTask > 0 {
 		// Estimate tokens for cost calculation
 		inputTokens := estimateInputTokensFromMessages(reqBody.Messages)

@@ -1,6 +1,6 @@
 # OmniFree 外部免费额度池接入说明
 
-本轮把外部额度信号接入现有的 `quotafetcher.Manager → autocombo.VirtualFactory → freeresource.QuotaTracker` 路径。配额读取按凭据缓存，候选排序继续使用 `PercentUsed` 和 `ResetAt`，上游 429 继续走异步 `CorrectFromHeaders` 冷却。
+本轮把外部额度信号接入现有的 `quotafetcher.Manager → autocombo.VirtualFactory → freeresource.QuotaTracker` 路径。配额读取按凭据缓存，候选排序继续使用 `PercentUsed` 和 `ResetAt`，上游 429 会先同步关闭当前凭据，再由异步 `CorrectFromHeaders` 持久化。
 
 ## Provider 行为
 
@@ -20,7 +20,10 @@ Groq 的 token/minute 窗口保存在 `QuotaInfo.Windows` 和 `Extra`，不会�
 - Groq 使用请求日窗口作为主排序信号，token 窗口保留作观测。缺少 request/day header 时保持 unknown。
 - `QuotaInfo.Windows` 和 `Extra` 会经过 autocombo adapter 保留。现有 tracker 仍只应用主窗口到 day-1，后续多窗口 tracker 可以直接消费保留证据。
 - 外部读取沿用 45 秒缓存与 250ms 共享节流。所有网络、解析、401/403 和无额度字段情况都 fail-open。
+- 只有直接取得的上游样本可以更新持久化配额或清除本地 429 冷却。缓存命中仍可参与本次路由排序，但不会覆盖较新的状态。
+- 429 在进入持久化队列前就写入进程内冷却索引。数据库提交按凭据代际排序，旧的异步修正不能覆盖较新的 429 或健康回调。
 - 配额 URL 经过 `providercap.EgressBlocked`，云元数据 IP 不会收到凭据。
+- 明确的上游 `LimitReached` 会写入现有 day-1 tracker 作为故障回退证据。仅因本次路由的 10% 剩余阈值而淘汰的候选保持为本次读取的准入结果，不把未知/软阈值伪装成持久化耗尽。
 
 ## Google 429 口径
 
@@ -40,3 +43,9 @@ Google AI Studio 的活动限额以 project 为单位，具体数值在 AI Studi
 1. Google 没有可供普通 AI Studio key 使用的实时 remaining-quota REST endpoint，本轮不读取 dashboard，也不把 Cloud Service Usage quota 当成 AI Studio free-tier 实时用量。
 2. Groq 的 organization/project 共享桶尚未做跨凭据共享计数。部署后应观察 429 correction 与本地 tracker 的差额。
 3. 本地 tracker 的异步记录队列仍可能在极端压力下丢弃记录，压测时必须同时检查 `omnifree_quota_record_errors_total` 和数据库 `free_quota_tracker`。
+
+## OmniRoute 源码审计
+
+本轮下载并审计了 [TribAI-LLC/omniroute](https://github.com/TribAI-LLC/omniroute) 的公开 MIT 源码，固定提交为 `e654fde47f851fadd799fc40e006b4ab841afe90`。审计记录见 [`docs/research/omnifree-source-2026-12-22.md`](../research/omnifree-source-2026-12-22.md)。
+
+采用的设计包括按连接隔离缓存、任意有限窗口触发准入拦截、共享额度抓取节流、按剩余量和重置时间排序，以及只等待短暂 429 冷却。Go 网关把这些语义映射到每凭据的 `QuotaInfo`、`VirtualFactory` 和 `QuotaTracker`，没有复制 TypeScript 的连接存储或 SQLite 实现。

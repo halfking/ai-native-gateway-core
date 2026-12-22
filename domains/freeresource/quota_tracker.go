@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/textproto"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/errorsx"
@@ -20,11 +22,30 @@ import (
 type QuotaTracker struct {
 	db   *sql.DB
 	sink QuotaEventSink // optional SSE sink; nil = no real-time push
+
+	cooldownMu sync.Mutex
+	cooldowns  map[quotaCooldownKey]quotaCooldownEntry
+	// cooldownLocks serializes durable operations per credential key. The map
+	// itself is protected by cooldownMu, while each returned mutex is held only
+	// for that key's transaction. A slow database write cannot stall unrelated
+	// credentials.
+	cooldownLocks map[quotaCooldownKey]*sync.Mutex
+	// cooldownGeneration orders marks and healthy clears. It distinguishes
+	// explicit reconciliation from natural expiry for queued corrections.
+	cooldownGeneration        uint64
+	cooldownClearedGeneration map[quotaCooldownKey]uint64
+	cooldownLatestGeneration  map[quotaCooldownKey]uint64
 }
 
 // NewQuotaTracker 创建配额追踪器
 func NewQuotaTracker(db *sql.DB) *QuotaTracker {
-	return &QuotaTracker{db: db}
+	return &QuotaTracker{
+		db:                        db,
+		cooldowns:                 make(map[quotaCooldownKey]quotaCooldownEntry),
+		cooldownLocks:             make(map[quotaCooldownKey]*sync.Mutex),
+		cooldownClearedGeneration: make(map[quotaCooldownKey]uint64),
+		cooldownLatestGeneration:  make(map[quotaCooldownKey]uint64),
+	}
 }
 
 // SetQuotaSink wires an SSE sink so credential quota state changes are pushed
@@ -87,7 +108,7 @@ func (qt *QuotaTracker) Record(ctx context.Context, req RecordRequest) error {
 		// 在 lib/pq 驱动 prepared-statement 路径下 GUC 不生效 (已验证).
 		if _, err := tx.ExecContext(ctx,
 			fmt.Sprintf("SET LOCAL app.current_tenant = '%s'", escapeTenant(req.TenantID))); err != nil {
-			fmt.Printf("omnifree: failed to set app.current_tenant in Record: %v\n", err)
+			slog.Warn("omnifree: failed to set app.current_tenant in Record", "error", err)
 		}
 	}
 
@@ -176,30 +197,32 @@ func (qt *QuotaTracker) CorrectFromHeaders(ctx context.Context, req CorrectionRe
 		req.TenantID = "default"
 	}
 
+	if !req.CooldownMarked {
+		req.CooldownGeneration = qt.MarkCooldown(req)
+		req.CooldownMarked = true
+	}
+	unlockGeneration, current := qt.lockCorrectionGeneration(req)
+	if !current {
+		// A newer 429 or proactive healthy fetch superseded this queued
+		// correction. Do not resurrect its durable exhaustion row. Natural
+		// expiry alone does not discard the durable evidence.
+		return nil
+	}
+	defer unlockGeneration()
+
 	now := time.Now().UTC()
+	classification := errorsx.ClassifyQuota429Body(req.Body)
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	dayEnd := dayStart.Add(24 * time.Hour)
 
-	retryAfterSec, resetAt := parseRetryAfter(now, req.Headers)
-	headerHadReset := !resetAt.Equal(now) // parseRetryAfter fallback returns now when no header
-
-	// body 关键词甄别: 当 header 没有给出 reset 时间时, 从 body 推断.
-	classification := errorsx.ClassifyQuota429Body(req.Body)
-	if !headerHadReset && len(req.Body) > 0 {
-		if googleReset, ok := googleQuotaResetFromBody(req.Body, now); ok {
-			resetAt = googleReset
-		} else {
-			switch classification {
-			case errorsx.KindQuotaPeriodic:
-				resetAt = errorsx.NextQuotaReset(string(req.Body), now)
-			case errorsx.KindQuotaPermanent:
-				// Permanent exhaustion has no known auto-recovery time; keep it
-				// exhausted until an explicit operator/provider state change.
-				resetAt = time.Time{}
-			}
+	resetAt, _ := quotaCooldownResetAt(now, req)
+	retryAfterSec := 0
+	if !resetAt.IsZero() {
+		retryAfterSec = int(resetAt.Sub(now).Seconds())
+		if retryAfterSec < 1 {
+			retryAfterSec = 1
 		}
 	}
-
 	var autoReset any
 	if !resetAt.IsZero() {
 		autoReset = resetAt
@@ -219,7 +242,7 @@ func (qt *QuotaTracker) CorrectFromHeaders(ctx context.Context, req CorrectionRe
 
 	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("SET LOCAL app.current_tenant = '%s'", escapeTenant(req.TenantID))); err != nil {
-		fmt.Printf("omnifree: failed to set app.current_tenant in CorrectFromHeaders: %v\n", err)
+		slog.Warn("omnifree: failed to set app.current_tenant in CorrectFromHeaders", "error", err)
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -454,6 +477,9 @@ func (qt *QuotaTracker) Preflight(ctx context.Context, req PreflightRequest) (bo
 	if req.TenantID == "" {
 		req.TenantID = "default"
 	}
+	if qt.cooldownActive(req) {
+		return false, nil
+	}
 
 	tx, err := qt.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: false})
 	if err != nil {
@@ -463,7 +489,7 @@ func (qt *QuotaTracker) Preflight(ctx context.Context, req PreflightRequest) (bo
 
 	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("SET LOCAL app.current_tenant = '%s'", escapeTenant(req.TenantID))); err != nil {
-		fmt.Printf("omnifree: failed to set app.current_tenant in Preflight: %v\n", err)
+		slog.Warn("omnifree: failed to set app.current_tenant in Preflight", "error", err)
 	}
 
 	var limit, used int64
@@ -548,8 +574,10 @@ func escapeTenant(id string) string {
 //     balance-only fetch where we only know exhausted/not).
 //   - LimitReached → is_exhausted = TRUE, exhausted_at = now, auto_reset_at =
 //     ResetAt (or keep existing when ResetAt is nil).
-//   - !LimitReached → is_exhausted = FALSE (clear a stale exhaustion when the
-//     upstream now reports healthy), leaving auto_reset_at intact.
+//   - !LimitReached + KnownHealthy → is_exhausted = FALSE (clear a stale
+//     exhaustion when the upstream now reports healthy), leaving auto_reset_at
+//     intact. Unknown fail-open samples are ignored so they cannot erase a
+//     durable 429 state.
 //
 // RLS: transaction-scoped SET LOCAL app.current_tenant (same pattern as
 // Record / CorrectFromHeaders / Preflight). Failures are logged + returned
@@ -558,9 +586,24 @@ func (qt *QuotaTracker) ApplyFetchedQuota(ctx context.Context, req ApplyRequest)
 	if qt == nil || qt.db == nil {
 		return nil
 	}
+	if !req.Fresh {
+		// Cache hits remain useful for routing admission, but repeating their
+		// write could resurrect stale state after a newer 429 or recovery.
+		return nil
+	}
+	if !req.LimitReached && !req.KnownHealthy {
+		// A fail-open fetch with no finite quota evidence must not erase a
+		// durable 429 exhaustion row or its corrected limit.
+		return nil
+	}
 	if req.TenantID == "" {
 		req.TenantID = "default"
 	}
+	unlockGeneration, stale := qt.lockApplyGeneration(req)
+	if stale {
+		return nil
+	}
+	defer unlockGeneration()
 
 	now := time.Now().UTC()
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
@@ -580,7 +623,7 @@ func (qt *QuotaTracker) ApplyFetchedQuota(ctx context.Context, req ApplyRequest)
 
 	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("SET LOCAL app.current_tenant = '%s'", escapeTenant(req.TenantID))); err != nil {
-		fmt.Printf("omnifree: failed to set app.current_tenant in ApplyFetchedQuota: %v\n", err)
+		slog.Warn("omnifree: failed to set app.current_tenant in ApplyFetchedQuota", "error", err)
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -614,7 +657,16 @@ func (qt *QuotaTracker) ApplyFetchedQuota(ctx context.Context, req ApplyRequest)
 		return fmt.Errorf("upsert fetched quota: %w", err)
 	}
 
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if req.KnownHealthy && !req.LimitReached {
+		key := quotaCooldownKeyFor(req.TenantID, req.CredentialID, req.ProviderCode, req.ModelID)
+		qt.cooldownMu.Lock()
+		qt.clearCooldownLocked(key)
+		qt.cooldownMu.Unlock()
+	}
+	return nil
 }
 
 // computeWindows 计算给定时间点的所有窗口起止.

@@ -190,6 +190,9 @@ func TestGroqFetcherUsesModelsURLAndBearerAuth(t *testing.T) {
 	if qi == nil {
 		t.Fatal("Fetch returned nil quota despite complete headers")
 	}
+	if !qi.HealthyEvidence || !qi.Fresh {
+		t.Fatalf("successful Groq sample metadata = %+v, want fresh healthy evidence", qi)
+	}
 	if gotPath != "/openai/v1/models" {
 		t.Fatalf("request path = %q, want /openai/v1/models", gotPath)
 	}
@@ -270,5 +273,8 @@ func TestGroqFetcher429UsesHeaderSample(t *testing.T) {
 	}
 	if qi == nil || !qi.LimitReached {
 		t.Fatalf("Fetch returned %+v for 429 exhausted request window, want LimitReached", qi)
+	}
+	if qi.HealthyEvidence {
+		t.Fatal("a Groq 429 header sample must not be treated as healthy evidence")
 	}
 }

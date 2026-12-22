@@ -94,6 +94,8 @@ func (f *groqFetcher) Fetch(ctx context.Context, req FetchRequest) (*QuotaInfo, 
 	if !ok {
 		return nil, nil
 	}
+	qi.Fresh = true
+	qi.HealthyEvidence = resp.StatusCode == http.StatusOK
 	f.cache.Set(req.CredentialID, qi)
 	return qi, nil
 }
@@ -214,6 +216,7 @@ func buildGroqQuota(headers http.Header, now time.Time) (*QuotaInfo, bool) {
 		},
 	}
 	if hasRequests {
+		qi.PrimaryKnown = true
 		qi.Windows["requests_per_day"] = requests
 		qi.Total = requestLimit
 		qi.Used = requestLimit - requestRemaining

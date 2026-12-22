@@ -69,6 +69,13 @@ type CorrectionRequest struct {
 	Headers      map[string]string // HTTP响应头
 	Body         []byte            // HTTP响应体（可选，用于 body 关键词甄别 rate_limit vs quota_exhausted）
 	TenantID     string
+	// CooldownMarked is set by the request path after it updates the local
+	// cooldown before queueing durable correction. It prevents a delayed worker
+	// from re-marking a cooldown that a newer healthy fetch already cleared.
+	CooldownMarked bool
+	// CooldownGeneration identifies the synchronous mark so a delayed correction
+	// can be ordered against newer 429s and healthy reconciliation.
+	CooldownGeneration uint64
 }
 
 // PreflightRequest 配额预检请求参数
@@ -93,6 +100,13 @@ type ApplyRequest struct {
 	Total        int64      // corrected_limit (0 = unknown, keep existing)
 	LimitReached bool       // mark is_exhausted = TRUE when upstream says exhausted
 	ResetAt      *time.Time // auto_reset_at (nil = keep existing / unknown)
+	KnownHealthy bool       // clear a local 429 cooldown only when health is evidenced
+	// Fresh is true only for a direct upstream response. Cached samples are
+	// admission hints and must not reconcile durable or process-local state.
+	Fresh bool
+	// CooldownGeneration is captured before the upstream fetch. A newer local
+	// event makes this snapshot stale and prevents it from changing state.
+	CooldownGeneration uint64
 }
 
 // FreeResourceEntry 免费资源目录条目

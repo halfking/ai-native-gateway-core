@@ -55,9 +55,11 @@ var ErrOmniFreeInfraFailure = errors.New("omnifree: infrastructure failure")
 // CorrectFromHeaders 的参数. 真实 QuotaTracker 隐式实现 QuotaRecorder
 // (定义在 handler.go); fake 直接实现 QuotaRecorder 接口即可.
 type fakeQuotaRecorder struct {
-	mu      sync.Mutex
-	records []recordedCall
-	correct []correctedCall
+	mu                 sync.Mutex
+	records            []recordedCall
+	correct            []correctedCall
+	cooldowns          []correctedCall
+	cooldownGeneration uint64
 }
 
 type recordedCall struct {
@@ -106,6 +108,21 @@ func (f *fakeQuotaRecorder) CorrectFromHeaders(_ context.Context, req freeresour
 		TenantID:     req.TenantID,
 	})
 	return nil
+}
+
+func (f *fakeQuotaRecorder) MarkCooldown(req freeresource.CorrectionRequest) uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cooldownGeneration++
+	f.cooldowns = append(f.cooldowns, correctedCall{
+		CredentialID: req.CredentialID,
+		ProviderCode: req.ProviderCode,
+		ModelID:      req.ModelID,
+		Headers:      req.Headers,
+		Body:         req.Body,
+		TenantID:     req.TenantID,
+	})
+	return f.cooldownGeneration
 }
 
 // shouldTryOmniFree reports whether the request model name should be
@@ -411,20 +428,25 @@ func (h *ChatHandler) recordOmniFreeQuota(
 		metrics.OmniFreeQuotaClassifyTotal.WithLabelValues(string(classification)).Inc()
 		headers := flattenHeaders(captured.Header)
 		correctCtx, cancelCorrect := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		correctionReq := freeresource.CorrectionRequest{
+			CredentialID: int64(captured.CredentialID),
+			ProviderCode: captured.CatalogCode,
+			ModelID:      captured.StdName,
+			Headers:      headers,
+			Body:         captured.Body,
+			TenantID:     tenantID,
+		}
+		if marker, ok := tracker.(quotaCooldownMarker); ok {
+			correctionReq.CooldownGeneration = marker.MarkCooldown(correctionReq)
+			correctionReq.CooldownMarked = true
+		}
 
 		correctTask := quotaRecordTask{
-			ctx:      correctCtx,
-			cancel:   cancelCorrect,
-			recorder: tracker,
-			isRecord: false,
-			correctReq: freeresource.CorrectionRequest{
-				CredentialID: int64(captured.CredentialID),
-				ProviderCode: captured.CatalogCode,
-				ModelID:      captured.StdName,
-				Headers:      headers,
-				Body:         captured.Body,
-				TenantID:     tenantID,
-			},
+			ctx:        correctCtx,
+			cancel:     cancelCorrect,
+			recorder:   tracker,
+			isRecord:   false,
+			correctReq: correctionReq,
 		}
 
 		if !h.enqueueQuotaTask(correctTask) {

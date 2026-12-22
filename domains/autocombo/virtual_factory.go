@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"strings"
@@ -43,6 +44,14 @@ type QuotaApplicator interface {
 	ApplyFetchedQuota(ctx context.Context, req freeresource.ApplyRequest) error
 }
 
+// QuotaGenerationReader lets a fetch capture the local ordering point before
+// it goes to the network. A newer 429 or healthy reconciliation that occurs
+// while the fetch is in flight then prevents the stale snapshot from changing
+// durable state.
+type QuotaGenerationReader interface {
+	CurrentCooldownGeneration(tenantID string, credentialID int64, providerCode, modelID string) uint64
+}
+
 // QuotaFetcher proactively reads a provider's remaining quota from its
 // upstream usage API (cached), used in preflightQuota to feed the tracker.
 // Implemented by an adapter wrapping *quotafetcher.Manager. nil keeps the
@@ -61,6 +70,21 @@ type fetchedQuota struct {
 	Total        int64
 	LimitReached bool
 	ResetAt      *time.Time
+	// Known is set by normalizeFetchedQuota when at least one finite quota
+	// window was accepted. It lets scoring distinguish a real zero-percent
+	// sample from an unknown zero value.
+	Known bool
+	// Fresh is true only for a direct upstream response. Cached evidence is
+	// still useful for admission and scoring, but must not reconcile local or
+	// durable cooldown state.
+	Fresh bool
+	// HealthyEvidence is false for direct 429 header samples. Such samples can
+	// reject this request but cannot clear an inference-path cooldown.
+	HealthyEvidence bool
+	// PrimaryKnown distinguishes a primary balance/request sample from a
+	// secondary-only window. It is needed for positive fractional balances,
+	// which the integer Total projection cannot represent without rounding.
+	PrimaryKnown bool
 	// PercentUsed (P3 2026-08-11) is the fraction of the quota window used,
 	// 0..1 (0 = full, 1 = exhausted). Feeds the QuotaRemaining scoring term
 	// so the free-tier's highest-weighted dimension (default 0.25) actually
@@ -495,23 +519,63 @@ func (vf *VirtualFactory) preflightQuota(
 		// Fail-open: any error or nil result skips this step and falls
 		// through to the existing Preflight (no worse than before).
 		if vf.quotaFetcher != nil {
+			cooldownGeneration := uint64(0)
+			if reader, ok := vf.quotaTracker.(QuotaGenerationReader); ok {
+				cooldownGeneration = reader.CurrentCooldownGeneration(
+					tenantID, int64(c.CredentialID), c.CatalogCode, c.StandardizedName)
+			}
 			fq, ferr := vf.quotaFetcher.FetchQuota(ctx, c.CatalogCode,
 				int64(c.CredentialID), c.ProviderID, c.BaseURL, c.APIKey,
 				c.StandardizedName, tenantID)
 			if ferr == nil && fq != nil {
+				rawQuota := *fq
+				applyFetched := func(snapshot fetchedQuota) {
+					if ap, ok := vf.quotaTracker.(QuotaApplicator); ok {
+						if err := ap.ApplyFetchedQuota(ctx, freeresource.ApplyRequest{
+							CredentialID: int64(c.CredentialID),
+							ProviderCode: c.CatalogCode,
+							ModelID:      c.StandardizedName,
+							TenantID:     tenantID,
+							Total:        snapshot.Total,
+							// Only the primary upstream signal belongs in the
+							// legacy day-1 row. Secondary token exhaustion still
+							// rejects this request but must not become a daily block.
+							LimitReached: rawQuota.LimitReached,
+							// ApplyFetchedQuota writes the legacy primary day-1
+							// row. Keep its reset evidence separate from the
+							// normalized worst-window value used for scoring.
+							ResetAt:            rawQuota.ResetAt,
+							KnownHealthy:       knownHealthyFetchedQuota(snapshot),
+							Fresh:              snapshot.Fresh,
+							CooldownGeneration: cooldownGeneration,
+						}); err != nil {
+							slog.Warn("omnifree: failed to apply fetched quota",
+								"provider_code", c.CatalogCode,
+								"credential_id", c.CredentialID,
+								"error", err)
+						}
+					}
+				}
+				normalized, allowed := normalizeFetchedQuota(*fq)
+				if !allowed {
+					if normalized.LimitReached {
+						// Preserve authoritative exhaustion for the fallback DB
+						// preflight even though this candidate is dropped now.
+						applyFetched(normalized)
+					}
+					// A finite window below the routing cutoff is a per-fetch
+					// admission decision. It is intentionally not written as a
+					// durable exhausted row unless the provider said exhausted.
+					slog.Debug("omnifree: preflight dropped by fetched quota window",
+						"provider_code", c.CatalogCode,
+						"credential_id", c.CredentialID,
+						"model", c.StandardizedName)
+					continue
+				}
+				fq = &normalized
 				// Write back if the tracker supports it (concrete
 				// *freeresource.QuotaTracker does; test fakes may not).
-				if ap, ok := vf.quotaTracker.(QuotaApplicator); ok {
-					_ = ap.ApplyFetchedQuota(ctx, freeresource.ApplyRequest{
-						CredentialID: int64(c.CredentialID),
-						ProviderCode: c.CatalogCode,
-						ModelID:      c.StandardizedName,
-						TenantID:     tenantID,
-						Total:        fq.Total,
-						LimitReached: fq.LimitReached,
-						ResetAt:      fq.ResetAt,
-					})
-				}
+				applyFetched(*fq)
 				// Stash the quota signal for sortCandidates (P3). Even when
 				// not LimitReached, PercentUsed drives the QuotaRemaining
 				// scoring term and ResetAt drives resetWindowAffinity.
@@ -564,6 +628,129 @@ func (vf *VirtualFactory) preflightQuota(
 		out = append(out, c)
 	}
 	return out, quotaSnap
+}
+
+const fetchedQuotaMinRemaining = 0.1
+
+// normalizeFetchedQuota turns a provider snapshot into the routing view. Every
+// finite window is an admission constraint. Unknown windows (Total <= 0) are
+// ignored so a failed optional signal remains fail-open, while an explicit
+// LimitReached signal remains authoritative even without a reported total. The
+// primary fields retain their request-count meaning, while PercentUsed and
+// ResetAt become the worst finite window for candidate scoring.
+func normalizeFetchedQuota(in fetchedQuota) (fetchedQuota, bool) {
+	out := in
+	out.Known = false
+	out.PercentUsed = 0
+	out.ResetAt = nil
+	worstPercent := 0.0
+	finiteWindow := false
+	primaryMalformed := false
+	cutoff := false
+	explicitExhausted := in.LimitReached
+	var earliestReset *time.Time
+
+	if in.Total > 0 {
+		if !finitePercent(in.PercentUsed) {
+			primaryMalformed = true
+		} else {
+			finiteWindow = true
+			worstPercent = clampPercent(in.PercentUsed)
+			earliestReset = earlierReset(earliestReset, in.ResetAt)
+			if belowFetchedQuotaMinimum(worstPercent) {
+				cutoff = true
+			}
+		}
+		if in.LimitReached {
+			earliestReset = earlierReset(earliestReset, in.ResetAt)
+		}
+	}
+
+	for _, window := range in.Windows {
+		if window.LimitReached {
+			explicitExhausted = true
+			earliestReset = earlierReset(earliestReset, window.ResetAt)
+			continue
+		}
+		if window.Total <= 0 || !finitePercent(window.Total) {
+			continue
+		}
+		if !finitePercent(window.PercentUsed) {
+			continue
+		}
+		finiteWindow = true
+		percent := clampPercent(window.PercentUsed)
+		if belowFetchedQuotaMinimum(percent) {
+			cutoff = true
+		}
+		if percent > worstPercent {
+			worstPercent = percent
+		}
+		earliestReset = earlierReset(earliestReset, window.ResetAt)
+	}
+	if explicitExhausted {
+		out.LimitReached = true
+		out.PercentUsed = 1
+		out.ResetAt = earliestReset
+		return out, false
+	}
+	if primaryMalformed || cutoff {
+		return in, false
+	}
+
+	if in.PrimaryKnown && !finiteWindow && finitePercent(in.PercentUsed) {
+		finiteWindow = true
+		worstPercent = clampPercent(in.PercentUsed)
+	}
+	if finiteWindow {
+		out.Known = true
+		out.PercentUsed = worstPercent
+		out.ResetAt = earliestReset
+	}
+	return out, true
+}
+
+func finitePercent(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func clampPercent(value float64) float64 {
+	if value < 0 {
+		return 0
+	}
+	if value > 1 {
+		return 1
+	}
+	return value
+}
+
+func belowFetchedQuotaMinimum(percentUsed float64) bool {
+	return clampPercent(percentUsed) > 1-fetchedQuotaMinRemaining
+}
+
+// knownHealthyFetchedQuota distinguishes an explicit healthy primary quota
+// sample from an otherwise fail-open response. Secondary windows remain useful
+// for routing admission, but they cannot clear or rewrite the primary day-1
+// tracker row. Unknown snapshots must not erase an immediate 429 cooldown.
+func knownHealthyFetchedQuota(in fetchedQuota) bool {
+	// Only the primary request/balance signal can reconcile the durable day-1
+	// row. A token-only secondary window is valid routing evidence, but it must
+	// not clear a request-quota exhaustion or be persisted as day-1 health.
+	if !in.HealthyEvidence || in.LimitReached || !finitePercent(in.PercentUsed) {
+		return false
+	}
+	return in.PrimaryKnown || in.Total > 0
+}
+
+func earlierReset(current, candidate *time.Time) *time.Time {
+	if candidate == nil {
+		return current
+	}
+	if current == nil || candidate.Before(*current) {
+		copy := candidate.UTC()
+		return &copy
+	}
+	return current
 }
 
 // freeTierDefaultLimit 返回 Preflight 的 fallback 上限 (RPD, requests/day).

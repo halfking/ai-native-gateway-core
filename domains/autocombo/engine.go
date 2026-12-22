@@ -321,13 +321,19 @@ func (e *Engine) sortCandidates(pool []provider.Candidate, quotaSnap map[int]fet
 		quotaRemaining := 0.5
 		resetWindow := 0.5
 		if fq, ok := quotaSnap[c.CredentialID]; ok {
-			if fq.PercentUsed > 0 {
-				quotaRemaining = 1 - fq.PercentUsed
+			// Total > 0 proves that a zero-percent snapshot is real rather than
+			// an unknown zero value. Known is also true for token-only snapshots
+			// whose primary request window has no total.
+			known := fq.Known || fq.Total > 0 || fq.PercentUsed > 0
+			if known && finitePercent(fq.PercentUsed) {
+				quotaRemaining = 1 - clampPercent(fq.PercentUsed)
 				if quotaRemaining < 0 {
 					quotaRemaining = 0
 				}
 			}
-			resetWindow = computeResetWindowAffinity(fq.ResetAt, resetWindowHorizon)
+			if known {
+				resetWindow = computeResetWindowAffinity(fq.ResetAt, resetWindowHorizon)
+			}
 		}
 		score := e.weights.HealthScore*health +
 			e.weights.LatencyP95*(1-normLatency) +
