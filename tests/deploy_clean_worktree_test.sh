@@ -61,11 +61,21 @@ else
 fi
 for rel in web/node_modules web-mobile/node_modules .build-local; do
   if grep -q "$rel" "$WRAPPER"; then
-    ok "复用主仓资源含 ${rel}"
+    ok "文件内提到了 ${rel}（说明该路径的处置有据可查）"
   else
-    bad "复用主仓资源缺少 ${rel}"
+    bad "文件内完全没提 ${rel}"
   fi
 done
+# ★ **链接清单只允许 .build-local**：node_modules 若链过去，干净树里的
+#   `pnpm install` 会穿透符号链接去**改写主仓**的 node_modules
+#   （真机实测 2026-12-22：`Recreating /Users/.../web/node_modules`）⇒ 必须不链。
+_link_list="$(grep -n 'for _dd_cwt_rel in' "$WRAPPER" | head -1 | cut -d: -f1)"
+_link_line="$(sed -n "${_link_list}p" "$WRAPPER")"
+if [[ "$_link_line" == *".build-local"* && "$_link_line" != *"node_modules"* ]]; then
+  ok "链接清单只含 .build-local（不链 node_modules ⇒ 不改写主仓依赖）"
+else
+  bad "链接清单不对（应为 .build-local 且不含 node_modules）：${_link_line:-<空>}"
+fi
 
 echo "== D. 清理与失败路径 =="
 if grep -q 'worktree remove --force' "$WRAPPER" && grep -q 'worktree prune' "$WRAPPER"; then

@@ -172,9 +172,16 @@ if [[ "${DD_CLEAN_WORKTREE:-0}" == "1" && -z "${DD_CLEAN_WORKTREE_ACTIVE:-}" ]];
     if ! git -C "$_dd_cwt_repo" worktree add --detach "$_dd_cwt_dir" HEAD >/dev/null 2>&1; then
       echo "[deploy-211] 建干净工作树失败（${_dd_cwt_dir}）⇒ 回退主树部署" >&2
     else
-      # ── 复用主仓的重资产（编译缓存 / node_modules），但**只做单向链接** ──
+      # ── 复用主仓的重资产，但**只做单向链接** ──
+      # ★ 只链 `.build-local`（Go 编译缓存 + 产物目录）——**不链 node_modules**。
+      #   真机实测（2026-12-22 12:23:39）：node_modules 链过去之后，干净树里的
+      #   `pnpm install` 会**穿透符号链接**去改写**主仓**的 node_modules
+      #   （日志原话：`Recreating /Users/.../llm-gateway-go/web/node_modules`）
+      #   ⇒ 部署动到了别的会话正在用的依赖目录（虽然内容等价、git 也看不到）。
+      #   不链的代价很小：pnpm store 命中时安装只要 1~2s（实测），
+      #   换来「部署不碰主仓依赖目录」。⇒ 依赖让干净树自己装，缓存才共享。
       _dd_cwt_linked=""
-      for _dd_cwt_rel in web/node_modules web-mobile/node_modules .build-local; do
+      for _dd_cwt_rel in .build-local; do
         _dd_cwt_src="$_dd_cwt_repo/$_dd_cwt_rel"
         [[ -e "$_dd_cwt_src" ]] || continue
         # 目标位置若已存在（上次残留）⇒ 先清掉再链，避免链接失败
@@ -187,7 +194,7 @@ if [[ "${DD_CLEAN_WORKTREE:-0}" == "1" && -z "${DD_CLEAN_WORKTREE_ACTIVE:-}" ]];
           echo "[deploy-211] ⚠ 链接 ${_dd_cwt_rel} 失败（继续：该资源会在干净树里重建）" >&2
         fi
       done
-      echo "[deploy-211] 复用主仓：${_dd_cwt_linked:-<无>}" >&2
+      echo "[deploy-211] 复用主仓：${_dd_cwt_linked:-<无>}（node_modules **不链** ⇒ 干净树自装，不改写主仓依赖）" >&2
       # ── 在干净树里跑本脚本（子 shell 而非 exec：exec 会替换进程 ⇒ 无法清理）──
       # ★ 子 shell 的非 0 返回码必须用 `|| _dd_cwt_rc=$?` 兜住：set -e 下裸写
       #   `(...); _dd_cwt_rc=$?` 会在子 shell 返回非 0 时**直接退出整个脚本**，
