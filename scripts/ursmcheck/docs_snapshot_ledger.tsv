@@ -1911,3 +1911,5 @@ docs/架构优化v6/08-dispatch-executor-loop.md	dc8b968837cc91c4d81fbd0e253a193
 docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
+docs/audit/2026-12/2026-12-22-路由记忆与回切审计报告.md	3b3403b9cb0a2443ef6761e1721341289261f4a8	2026-12-22	15	0	★ L461／第 330 轮「路由记忆与回切」批判式审计报告（★ 随交付物一并入库 ★）
+docs/audit/2026-12/2026-12-22-路由记忆与回切-测试方案.md	3b3403b9cb0a2443ef6761e1721341289261f4a8	2026-12-22	9	0	★ L461／第 330 轮「路由记忆与回切」测试方案（★ 先方案后执行 ★）
