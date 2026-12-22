@@ -38,7 +38,10 @@ extract_fn() {
 }
 
 echo "== A. 静态结构 =="
-python3 - "$ENGINE" <<'PY' > "$TMP/static.txt"
+# ⚠ python 判据段若崩（例如某个 s.index(...) 找不到 ⇒ ValueError），
+#   static.txt 会是空的 ⇒ **所有**静态判据一起红（看不出真因）⇒
+#   这里显式把 python 的 stderr 留下来并在失败时提示。
+python3 - "$ENGINE" <<'PY' > "$TMP/static.txt" 2> "$TMP/static.err"
 import sys
 s = open(sys.argv[1], encoding="utf-8").read()
 res = {}
@@ -50,7 +53,7 @@ res["guard_order"] = ("dd_recover_deploy_state" in guard
 i_heal1 = s.index("dd_heal_upstream_slot_lines || warn \"入口自愈未完成")
 i_bind = s.index("dd_check_slot_binding\ndd_require_211_live_primary")
 i_heal2 = s.index("dd_heal_upstream_slot_lines || warn \"替换候选槽前的入口自愈未完成")
-i_rm = s.index('dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT" || die')
+i_rm = s.index('dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"')
 res["heal_hooks"] = (i_heal1 < i_bind < i_heal2 < i_rm)
 # 停旧槽 / 停副节点前必须先等排空
 res["drain_before_old_stop"] = ('dd_wait_old_slot_drained "$DD_ACTIVE_PORT_NOW"; dd_stop_container "$DD_ACTIVE_CONTAINER"' in s)
@@ -70,12 +73,22 @@ res["guard_redirect"] = ("deploy-recover-" in guard and '>>"$_dlog"' in guard)
 res["orphan_secondary"] = ("_dd_secondary_orphan" in s
                             and "dd_secondary_active" in s
                             and 'DD_DUAL_ACTIVE_EXTRA" || "$_dd_secondary_orphan" == "1"' in s)
+# ★ 2026-12-22（中断演练轮）：候选槽与在役槽**同构建**时，严判据的「版本身份
+#   不同」永远不成立 ⇒ 候选槽退役被拒 ⇒ 残留占端口 ⇒ 下一次部署 FATAL
+#   「无法安全替换候选槽 b」。⇒ 必须有**候选槽专用退役**（判据：不在 upstream
+#   + 不是主槽端口），且**两处**都要用它（部署前替换候选槽 / 收尾自愈）。
+res["force_retire_candidate"] = (s.count("dd_force_retire_candidate_slot") >= 3
+                                  and 'dd_force_retire_candidate_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"' in s
+                                  and 'dd_force_retire_candidate_slot "$_cand_name" "$_cand_port"' in s)
 for k, v in res.items():
     print(f"{k}={'OK' if v else 'BAD'}")
 PY
-for key in guard_order heal_hooks drain_before_old_stop drain_before_secondary_stop present_branch policy_block guard_redirect orphan_secondary; do
+for key in guard_order heal_hooks drain_before_old_stop drain_before_secondary_stop present_branch policy_block guard_redirect orphan_secondary force_retire_candidate; do
   grep -qx "${key}=OK" "$TMP/static.txt" && ok "静态：${key}" || bad "静态：${key}"
 done
+if [[ -s "$TMP/static.err" ]]; then
+  bad "静态判据段（python）报错：$(head -n 3 "$TMP/static.err" | tr '\n' ' ')"
+fi
 
 echo "== B. 收尾自愈（真函数 + 替身） =="
 mkdir -p "$TMP/bin"
@@ -290,6 +303,65 @@ EOF
     ok "收尾输出落到远端文件（断管道也不丢证据）"
   else
     bad "收尾输出没落到远端文件（文件=${_rlog:-<无>}）"
+  fi
+fi
+
+echo "== F. 候选槽专用退役（同构建时严判据不适用） =="
+extract_fn dd_force_retire_candidate_slot >> "$TMP/lib_force.sh" 2>/dev/null \
+  || { bad "抽取不到 dd_force_retire_candidate_slot"; }
+if [[ -s "$TMP/lib_force.sh" ]]; then
+  ok "已抽取 dd_force_retire_candidate_slot"
+  cat > "$TMP/lib_force_shim.sh" <<'SHIM'
+log()  { printf '[%s] %s\n' "$DD_TARGET" "$*" >&2; }
+warn() { printf '[%s] WARN: %s\n' "$DD_TARGET" "$*" >&2; }
+dd_single_slot_port() { printf '%s\n' "$STUB_MAIN_PORT"; }
+dd_upstream_servers() { printf '%s\n' "$STUB_UPSTREAM_PORTS"; }
+dd_stop_container() { printf 'STOP %s\n' "$1" >> "$STUB_TRACE"; return 0; }
+docker() {
+  case "${1:-}" in
+    inspect) [[ "${STUB_CONTAINER_EXISTS:-1}" == "1" ]] && return 0; return 1 ;;
+    rm) printf 'RM %s\n' "$*" >> "$STUB_TRACE"; return 0 ;;
+    *) return 0 ;;
+  esac
+}
+SHIM
+  run_force() { # run_force <主槽端口> <upstream端口列表> <待退役端口>
+    local _main="$1" _ports="$2" _p="$3"
+    (
+      set -uo pipefail
+      export STUB_MAIN_PORT="$_main" STUB_UPSTREAM_PORTS="$_ports" STUB_TRACE="$TMP/force.trace"
+      export STUB_CONTAINER_EXISTS=1 DD_TARGET=211
+      # shellcheck source=/dev/null
+      source "$TMP/lib_force_shim.sh"
+      # shellcheck source=/dev/null
+      source "$TMP/lib_force.sh"
+      dd_force_retire_candidate_slot "llm-gateway-211-x" "$_p"
+    ) >/dev/null 2>&1
+  }
+  # F1 端口不在 upstream 且不是主槽 ⇒ 退役
+  : > "$TMP/force.trace"
+  run_force 8781 "8781" 8783
+  if grep -q '^STOP llm-gateway-211-x$' "$TMP/force.trace"; then
+    ok "候选槽不在 upstream 且不是主槽 ⇒ 退役（停+删）"
+  else
+    bad "候选槽该退役却没退役（trace=$(tr '\n' ';' < "$TMP/force.trace")）"
+  fi
+  # F2 端口就是主槽 ⇒ 拒绝
+  : > "$TMP/force.trace"
+  run_force 8781 "8781" 8781
+  if [[ ! -s "$TMP/force.trace" ]]; then
+    ok "待退役端口就是主槽 ⇒ 拒绝（在役槽保护）"
+  else
+    bad "主槽被当成候选槽退役了（trace=$(tr '\n' ';' < "$TMP/force.trace")）"
+  fi
+  # F3 端口仍在 upstream ⇒ 拒绝
+  : > "$TMP/force.trace"
+  run_force 8781 "8781
+8783" 8783
+  if [[ ! -s "$TMP/force.trace" ]]; then
+    ok "待退役端口仍在 upstream ⇒ 拒绝（还有流量会过去）"
+  else
+    bad "upstream 里的端口被退役了（trace=$(tr '\n' ';' < "$TMP/force.trace")）"
   fi
 fi
 

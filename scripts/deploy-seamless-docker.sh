@@ -220,7 +220,7 @@ print(json.dumps([sha, seq]))' <<<"$_body" 2>/dev/null || true)"
     # ★ 2026-12-22（审计修正）：扫描**全部链**，不只 INPUT。
     #   真实的策略拦截形态是「自定义链里放 REJECT + INPUT 只加一条跳转」
     #   （见 docs/测试/04-gateway-parallel-high-pressure-20261221/03-env-deploy/
-    #     firewall-allowlist.sh：add_rule 进 $CHAIN，add_jump INPUT ⇒ INPUT 里
+    #     firewall-allowlist.sh：add_rule 进 ${CHAIN}，add_jump INPUT ⇒ INPUT 里
     #   只有 `-j GWLOAD_L0_…`，**没有 REJECT|DROP 字面量**）
     #   ⇒ 只扫 INPUT 会让 _fw 为空 ⇒ 策略分支永不触发 ⇒ 每次部署都把
     #   成功的切流报成失败（正是本段要修的问题）。
@@ -409,10 +409,16 @@ dd_recover_deploy_state() {
     _cand_name="$(dd_container_name "$DD_CANDIDATE_SLOT" 2>/dev/null || true)"
     if [[ -n "$_cand_port" && "$_cand_port" == "$_serving" ]]; then
       log "收尾自愈：候选槽 ${_cand_port} 正在服务 ⇒ 保留"
-    elif [[ -n "$_cand_name" ]] && dd_remove_inactive_slot "$_cand_name" "$_cand_port" >/dev/null 2>&1; then
-      log "收尾自愈：候选槽 ${_cand_name} 已清理"
-    else
-      warn "收尾自愈：候选槽 ${_cand_name:-?} 未清理（在役槽保护或端口仍被引用）—— 保留待人工确认"
+    elif [[ -n "$_cand_name" ]]; then
+      if dd_remove_inactive_slot "$_cand_name" "$_cand_port" >/dev/null 2>&1; then
+        log "收尾自愈：候选槽 ${_cand_name} 已清理"
+      elif dd_force_retire_candidate_slot "$_cand_name" "$_cand_port" >/dev/null 2>&1; then
+        # ★ 2026-12-22：严判据的「版本身份不同」在**同构建**时不成立 ⇒ 走候选槽
+        #   专用退役（判据：不在 upstream + 不是主槽端口）。
+        log "收尾自愈：候选槽 ${_cand_name} 已清理（与在役槽同构建 ⇒ 走候选槽专用退役）"
+      else
+        warn "收尾自愈：候选槽 ${_cand_name:-?} 未清理（在役槽保护或端口仍被引用）—— 保留待人工确认"
+      fi
     fi
   fi
   if [[ "${DD_DUAL_ACTIVE_WAS_ACTIVE:-0}" == "1" ]]; then
@@ -2809,6 +2815,43 @@ dd_remove_inactive_slot() {
   fi
 }
 
+# dd_force_retire_candidate_slot <容器> <端口> —— 退役**候选槽**（放宽判据版）。
+# ★ 为什么需要它（2026-12-22 中断演练实测）：dd_slot_can_retire 用「入口版本
+#   身份与待退役槽**不同**」来证明"流量已离开待退役槽"⇒ ★**候选槽与在役槽是
+#   同一构建时这条判据永远不成立**（实测：演练中断后候选槽 b 与在役槽 a 同为
+#   3534/aad96728 ⇒ 退役被拒 ⇒ 候选槽一直占着 8783 ⇒ ★**下一次部署就在
+#   「无法安全替换候选槽 b」处 FATAL** —— 正是上一轮记录的卡死形态）。
+#   ⇒ 对「候选槽」这一个角色，用**可判定的三件事**替代版本身份判据：
+#     ① 该端口**不在** upstream 里（不会有流量过去）；
+#     ② 该端口**不是**当前主槽端口（不是在役槽）；
+#     ③ 调用方已确认它的角色是候选槽（本轮创建 / 部署前要替换的那个）。
+#   ⇒ 三条都成立 ⇒ 可安全停+删。其它角色（停旧槽、删任意容器）仍走严判据。
+dd_force_retire_candidate_slot() {
+  local _c="$1" _p="$2" _main _ports
+  [[ -n "$_p" ]] || return 1
+  _main="$(dd_single_slot_port 2>/dev/null || true)"
+  if [[ -z "$_main" ]]; then
+    warn "候选槽退役：主槽端口读不出来 ⇒ 不动现场"
+    return 1
+  fi
+  if [[ "$_p" == "$_main" ]]; then
+    warn "候选槽退役：端口 ${_p} 就是当前主槽 ⇒ 拒绝"
+    return 1
+  fi
+  _ports="$(dd_upstream_servers 2>/dev/null || true)"
+  if printf '%s\n' "$_ports" | grep -qx "$_p"; then
+    warn "候选槽退役：端口 ${_p} 仍在 upstream 里 ⇒ 拒绝"
+    return 1
+  fi
+  if ! docker inspect --type container "$_c" >/dev/null 2>&1; then
+    return 0
+  fi
+  dd_stop_container "$_c" >/dev/null 2>&1 || true
+  docker rm "$_c" >/dev/null 2>&1 || true
+  log "候选槽 ${_c}（端口 ${_p}）已退役：不在 upstream、不是主槽端口（与在役槽同构建 ⇒ 版本身份判据不适用）"
+  return 0
+}
+
 # nginx reload 是异步的。切回后先从入口确认旧槽身份，再允许停候选。
 dd_restore_old_upstream() {
   local _port="$1" _candidate_port="$2" _old _candidate
@@ -5015,7 +5058,14 @@ seed_web_dist "$DD_MOBILE_DIST_SRC" "$DD_REPO_ROOT/web-mobile/src" "web-mobile" 
 # ★ 2026-12-22：替换候选槽前再自愈一次（幂等）——上一次中断留下的双槽残留行
 #   会让 dd_remove_inactive_slot 的「在役槽保护」拒绝，从而把部署卡死在这里。
 dd_heal_upstream_slot_lines || warn "替换候选槽前的入口自愈未完成（见上方原因）"
-dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT" || die "无法安全替换候选槽 ${DD_CANDIDATE_SLOT}"
+# ★ 2026-12-22：候选槽退役先用严判据；★ **候选槽与在役槽同构建**时严判据的
+#   「版本身份不同」永远不成立（实测：中断演练后候选槽 b 与在役槽 a 同构建 ⇒
+#   被拒 ⇒ 残留占着 8783 ⇒ 下一次部署就在这里 FATAL「无法安全替换候选槽 b」）
+#   ⇒ 严判据不适用时改走**候选槽专用退役**（判据：不在 upstream + 不是主槽端口）。
+if ! dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"; then
+  dd_force_retire_candidate_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT" \
+    || die "无法安全替换候选槽 ${DD_CANDIDATE_SLOT}"
+fi
 
 mkdir -p "$DD_GW_DATA_ROOT/web/$DD_CANDIDATE_SLOT" "$DD_GW_DATA_ROOT/web-mobile/$DD_CANDIDATE_SLOT"
 GW_MOUNTS=(
