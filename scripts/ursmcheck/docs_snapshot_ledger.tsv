@@ -76,6 +76,7 @@ docs/12小时内修订审计-2026-12-19-2310.md	d8f1eaec120e98338c7399c87510e3c3
 docs/12小时内修订审计-2026-12-20-0710.md	1c2af5df8b3865bee269abeb8b840654a6ce9e32	2026-12-20	8	0	12h 审计轮 0710 档新增登记（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
 docs/12小时内修订审计-2026-12-20-0730.md	6ec9baafdf4b478d6f9cf133fabb27b9f0486396	2026-12-20	10	0	12h 审计轮 0730 档新增登记（★ 独立复验轮：并行车道 D-1~D-6 六项缺陷修复独立复验；★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
 docs/12小时内修订审计-2026-12-21-0659.md	e7330fe952c02718a4871a3afa67ffd863e88eb5	2026-12-21	1	0	12h 审计轮 0659 档新增登记（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
+docs/12小时内修订审计-20261222-0730.md	dbaed686ea3527904fcb38e184432c426dc7dcde	2026-12-22	22	0	★ 2026-12-22 owner 指令补登（★ 12h 修订审计轮文档；★ 此前未登记 ⇒ 快照门红 ★）★
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
@@ -1207,6 +1208,9 @@ docs/audit/2026-12/2026-12-21-G4半开与探针速率闸批判式审计报告.md
 docs/audit/2026-12/2026-12-21-L452-探针速率闸漏网面与访客跳运维台两面分裂-根修报告.md	b9ac6c1c182997ff2d546859cf68400995735113	2026-12-21	9	0	★ 最后修改提交不可寻址（★ 需人工核 ★）
 docs/audit/2026-12/2026-12-21-L455-探针速率闸续轮-执行面速率闸根修报告.md	5799e69680fce1b37553b01dad2bed406f45d1ee	2026-12-21	3	0	
 docs/audit/2026-12/2026-12-21-L458-探针速率闸续轮-业务回声归因与401升凭据面根修报告.md	8fa55a7050ac34c0ff85af0f8fd349f9ff51cdd0	2026-12-21	3	0	★ 最后修改提交不可寻址（★ 需人工核 ★）
+docs/audit/2026-12/2026-12-22-节点重试预算批判式审计报告.md	f3b45ae1f2d202c0c201eee02470f0f9e80f0926	2026-12-22	4	0	★ 2026-12-22 owner 指令补登（★ L460／第 329 轮交付文档；★ 此前未登记 ⇒ 快照门红 ★）★
+docs/audit/2026-12/2026-12-22-路由记忆与回切-测试方案.md	3b3403b9cb0a2443ef6761e1721341289261f4a8	2026-12-22	9	0	★ L461／第 330 轮「路由记忆与回切」测试方案（★ 先方案后执行 ★）
+docs/audit/2026-12/2026-12-22-路由记忆与回切审计报告.md	848165b72a95c0c7a0849bc2355d048a152e9340	2026-12-22	15	0	★ L461／第 330 轮「路由记忆与回切」批判式审计报告（★ 随交付物一并入库；★ snapshot_sha 重钉到内容一致的提交 848165b72a ★）
 docs/audit/2026-12/patches/README-L432-落地方案.md	4c68e21b5b42a19cefec77522b8c6141145aa8cd	2026-12-15	1	0	
 docs/audit/245-154-chase-blockers-2026-11-28.md	20ab493a5f71e8d76ee1772ae471ed1a75280d3a	2026-11-30	1	0	
 docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	1f5f4445890bb4f04dcf51ef7cb50e2524aa57c7	2026-10-29	5	0	
@@ -1911,5 +1915,4 @@ docs/架构优化v6/08-dispatch-executor-loop.md	dc8b968837cc91c4d81fbd0e253a193
 docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
-docs/audit/2026-12/2026-12-22-路由记忆与回切审计报告.md	848165b72a95c0c7a0849bc2355d048a152e9340	2026-12-22	15	0	★ L461／第 330 轮「路由记忆与回切」批判式审计报告（★ 随交付物一并入库；★ snapshot_sha 重钉到内容一致的提交 848165b72a ★）
-docs/audit/2026-12/2026-12-22-路由记忆与回切-测试方案.md	3b3403b9cb0a2443ef6761e1721341289261f4a8	2026-12-22	9	0	★ L461／第 330 轮「路由记忆与回切」测试方案（★ 先方案后执行 ★）
+docs/测试/04-gateway-parallel-high-pressure-20261221/06-defects/20261222-full-r3-L2-concurrent-no-candidates.md	4756779c019f39b001a8c993c86ef029baeb74f3	2026-12-22	3	0	★ 2026-12-22 owner 指令补登（★ 并行车道缺陷文档；★ 此前未登记 ⇒ 快照门红 ★）★

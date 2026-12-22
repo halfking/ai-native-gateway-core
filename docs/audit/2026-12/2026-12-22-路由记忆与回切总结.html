@@ -68,7 +68,7 @@
       <span class="badge ok">200 并发 × 4 波可靠性腿</span>
       <span class="badge ok">2 组负控实测变红</span>
       <span class="badge warn">未部署 211（owner 未要求）</span>
-      <span class="badge warn">快照门：3 份既有未登记文档</span>
+      <span class="badge ok">台账/归档/快照门全绿</span>
     </div>
   </header>
 
@@ -148,7 +148,7 @@
         <tr><td>格式</td><td><code>gofmt -l</code>（本轮文件）</td><td><span class="badge ok">零输出</span></td></tr>
         <tr><td>回归</td><td><code>go test ./errorsx/ ./domains/dispatch/ ./domains/streaming/executors/ ./domains/streaming/ ./domains/session/ ./autoroute/ ./settings/</code></td><td><span class="badge ok">全 ok</span> errorsx 2.601s／dispatch 29.926s／executors 30.496s／streaming 129.315s／session 4.186s／autoroute 4.534s／settings 0.509s</td></tr>
         <tr><td>竞态</td><td><code>go test -race</code>（dispatch／streaming／executors／session）</td><td><span class="badge ok">全 ok</span> 1.193s／1.375s／2.563s／1.132s</td></tr>
-        <tr><td>台账/归档/快照</td><td><code>go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestArchiveBlock|TestDocsSnapshot'</code></td><td><span class="badge warn">除 3 份既有未登记文档外全绿</span>（台账／归档块／行号锚／体积／完整性门 ok）</td></tr>
+        <tr><td>台账/归档/快照</td><td><code>go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestArchiveBlock|TestDocsSnapshot'</code></td><td><span class="badge ok">终态全绿</span>（台账／归档块／行号锚／体积／完整性／快照册／快照新鲜度／note 保全 ok）</td></tr>
         <tr><td>大并发腿</td><td><code>domains/dispatch/route_memory_concurrency_test.go</code></td><td><span class="badge ok">200 并发 × 4 波全绿</span> 成功率 100%／节点预算不破／降级记忆逐会话落账／无 goroutine 泄漏</td></tr>
       </tbody>
     </table>
@@ -197,7 +197,7 @@
         <tr><td>R-6</td><td>降级记忆 TTL 默认 2h <strong>未经真实流量分布校准</strong></td><td>P3</td></tr>
         <tr><td>R-7</td><td>模型级记忆只服务 auto 请求（显式模型请求由客户端指定模型，本无「换模型」语义）</td><td>—</td></tr>
         <tr><td>R-8</td><td><strong>回切守卫的边界</strong>：决策器自行改选第三方模型时本轮<strong>不</strong>强制回切 ⇒ 该形态下会话不会自动回到原模型（取舍，不是完备）</td><td>P2</td></tr>
-        <tr><td>R-9</td><td>快照门仍有 <strong>3 份既有未登记文档</strong>（上轮/并行车道，非本轮引入）⇒ 本轮不代登、如实登记</td><td>P2</td></tr>
+        <tr><td>R-9</td><td><strong>已闭合</strong>：3 份既有未登记文档已按 owner 21:2x 指令、以生成器口径补登 ⇒ 快照门转绿</td><td>—</td></tr>
       </tbody>
     </table>
     <h3>接班清单</h3>
