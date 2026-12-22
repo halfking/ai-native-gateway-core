@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>半开兜底 24h 复核轮总结 · 2026-12-22</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(26px,4vw,36px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:78ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:28px;line-height:1.15;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  pre{background:#1c222e;color:#e8edf6;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.55}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .bar{height:10px;border-radius:6px;background:var(--line-soft);overflow:hidden;margin-top:4px}
+  .bar > span{display:block;height:100%;background:var(--primary)}
+  .bar > span.warn{background:var(--warn)}
+  .tl{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;margin-top:10px;font-size:13.5px}
+  .tl .t{font-family:ui-monospace,Menlo,monospace;color:var(--muted);font-size:12px}
+  footer{margin-top:44px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">LLM Gateway · 半开兜底 G4 · 24h 复核轮</div>
+  <h1>24h 单窗口读数不可得，维持「暂不收窄词表」</h1>
+  <p class="lede">L451 设置的 24h 定时复核：要在当前在役 build 上读 <code>dispatch_failover_total{kind="half_open_failed"}</code>、<code>llmgw_half_open_fallback_total{reason}</code> 与 <code>half-open attempt failed</code> / <code>半开兜底</code> 日志。实测发现夜间两次重部署清零了进程内计数器、日志被轮转只剩 ~1.5–2h，且无 Prometheus 抓取、无 DB 持久化 ⇒ 24h 窗口物理不可得。本轮给出在役 build 3530 的可得读数，并把「观测缺口」登记为待 owner 拍板项。</p>
+  <div class="meta">
+    <span class="chip">日期 2026-12-22</span>
+    <span class="chip">台账 L459／第 328 轮</span>
+    <span class="chip">211 build 3530／ca8f885d-dirty</span>
+    <span class="chip">在役窗口 ~2h52m</span>
+    <span class="chip">无代码改动 ／ 无部署</span>
+    <span class="chip">零生产写 ／ 零 schema 变更 ／ 零凭据轮换</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n warn">不可得</div><div class="t">24h 单窗口计数<br>夜间两次重部署 + 日志轮转 + 无抓取</div></div>
+  <div class="kpi"><div class="n">无样本</div><div class="t"><code>half_open_failed</code>（b/s 均无样本）<br>无样本 ≠ 0</div></div>
+  <div class="kpi"><div class="n">2</div><div class="t"><code>llmgw_half_open_fallback_total</code><br>s 槽 <code>availability_unreachable</code>=2，b 槽无样本</div></div>
+  <div class="kpi"><div class="n">0</div><div class="t">保留窗内日志条数<br><code>half-open attempt failed</code> / <code>半开兜底</code> / <code>半开兜底查询失败</code></div></div>
+</div>
+
+<section>
+  <h2><span class="tag warn">24h</span>为什么 24h 窗口不可得</h2>
+  <div class="card">
+    <b>夜间重部署时间线（docker inspect 只读）</b>
+    <div class="tl">
+      <div class="t">a（已退出）</div><div><code>73c707e2-dirty</code>／build 3529：2026-12-21T23:21:11Z → 2026-12-22T01:19:23Z（CST 07:21 → 09:19）</div>
+      <div class="t">b@8783</div><div><code>ca8f885d-dirty</code>／build 3530：2026-12-22T01:18:36Z 起（CST 09:18 起，运行中）</div>
+      <div class="t">s@8784</div><div><code>ca8f885d-dirty</code>／build 3530：2026-12-22T01:20:01Z 起（CST 09:20 起，traffic-only）</div>
+    </div>
+    <p class="note">复核时点 12:0x–12:1x CST ⇒ 在役 build 3530 最长连续窗口 ~2h52m；L458 在 12-21 21:5x 部署的 build 3522 已被 3529→3530 覆盖。</p>
+  </div>
+  <div class="two">
+    <div class="card">
+      <b>四条堵死回捞的约束</b>
+      <table>
+        <tr><th>约束</th><th>实测</th></tr>
+        <tr><td>计数器性质</td><td>进程内 Prometheus 计数器，重启清零</td></tr>
+        <tr><td>docker 日志轮转</td><td><code>json-file</code>，<code>max-size=10m</code>、<code>max-file=3</code>；b 只剩 02:32–04:10Z，s 只剩 01:57–04:10Z（01:20–01:57Z 已丢）</td></tr>
+        <tr><td>无外置抓取</td><td>211 上 9090／9091 两个 Prometheus 均未抓 llm-gateway</td></tr>
+        <tr><td>DB 无持久化</td><td>24h <code>routing_decision_log</code> 33,307 行，<code>decision_trace</code> 含 half 命中 0</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <b>24h 失败码分布（背景，不是半开口径）</b>
+      <table>
+        <tr><th>failure_detail_code</th><th>24h 行数</th></tr>
+        <tr><td><code>no_candidate</code></td><td>19238</td></tr>
+        <tr><td>（空）</td><td>6812</td></tr>
+        <tr><td><code>model_not_found</code></td><td>4625</td></tr>
+        <tr><td><code>provider_circuit_open</code></td><td>1677</td></tr>
+        <tr><td><code>rate_limit</code></td><td>418</td></tr>
+        <tr><td>其余（empty_response / provider_error / quota 族 等）</td><td>合计 ~480</td></tr>
+      </table>
+      <p class="note">半开失败后若兜底成功不会落最终失败码；若兜底失败会被下游归成上述某一类 ⇒ 不能用它替代半开窗口读数。</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">3530</span>在役 build 3530 实测读数（12:06–12:11 CST 只读）</h2>
+  <div class="card">
+    <table>
+      <tr><th>指标 / 容器</th><th>b@8783</th><th>s@8784</th></tr>
+      <tr><td><code>dispatch_failover_total{kind="half_open_failed"}</code></td><td class="bad">无样本</td><td class="bad">无样本</td></tr>
+      <tr><td><code>llmgw_half_open_fallback_total{reason="availability_unreachable"}</code></td><td>无样本</td><td><b>2</b></td></tr>
+      <tr><td><code>dispatch_failover_total{kind="cred_retry"}</code></td><td>18</td><td>无样本</td></tr>
+      <tr><td><code>dispatch_failover_total{kind="cred_switch"}</code></td><td>11</td><td>无样本</td></tr>
+      <tr><td><code>llmgw_node_probe_credential_rate_gate_total{reason="credential_rate_cap",source="credential_recovery"}</code></td><td>7</td><td>无样本</td></tr>
+    </table>
+    <p class="note"><b>口径：</b>「无样本」= Prometheus 文本格式不输出尚未写入的序列，≠ 0。</p>
+  </div>
+  <div class="card">
+    <b>日志条数（docker logs，保留窗）</b>
+    <table>
+      <tr><th>容器</th><th>保留窗口（UTC）</th><th>half-open attempt failed</th><th>半开兜底</th><th>半开兜底查询失败</th></tr>
+      <tr><td>b</td><td>02:32:09 – 04:10:52</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td>s</td><td>01:57:07 – 04:10:55</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td>a（已退出）</td><td>00:56:09 – 01:19:23</td><td>0</td><td>0</td><td>0</td></tr>
+    </table>
+    <p class="note">s 槽 2 次半开选择很可能发生在被轮转掉的 01:20–01:57Z 段（推断）。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">决定</span>是否收窄原因词表 ⇒ 暂不收窄</h2>
+  <div class="two">
+    <div class="card">
+      <b>支持收窄 / 支持不动 的证据</b>
+      <table>
+        <tr><th>证据</th><th>读数</th></tr>
+        <tr><td>L451 部署后 8 分钟选择面</td><td>41（cooling 4／unreachable 16／binding 21）</td></tr>
+        <tr><td>L451 失败 18</td><td>network 8、timeout 3、no_available_channel 4、model_unavailable 404 2、concurrent 1</td></tr>
+        <tr><td>估算成功率</td><td>≈56%（样本小）</td></tr>
+        <tr><td>build 3530 保留窗</td><td>选择 2、失败 0</td></tr>
+        <tr><td>24h 单窗口</td><td class="bad">不可得</td></tr>
+      </table>
+      <p class="note">404 只 2 例；总样本量不足以移除任何 reason。</p>
+    </div>
+    <div class="card">
+      <b>结论与登记</b>
+      <p><span class="ok">维持「暂不收窄原因词表」</span>：本轮<b>不改代码、不改指标标签、不改日志文案</b>。</p>
+      <p><b>R-半开-24h（P2，待 owner 拍板）</b>：半开观测只有进程内指标 + slog 两条出口 ⇒ 任何重部署或日志轮转都会让 24h 复核物理不可得。建议二选一：</p>
+      <table>
+        <tr><th>方案</th><th>动作</th></tr>
+        <tr><td>A</td><td>允许 Prometheus 抓取 211 的 <code>:8783/:8784/metrics</code>（只动抓取端）</td></tr>
+        <tr><td>B</td><td>半开选择/失败加轻量周期落账（如 5 分钟桶写入观测表）</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">订正</span>轮号与边界</h2>
+  <div class="card">
+    <table>
+      <tr><th>项</th><th>说明</th></tr>
+      <tr><td>定时任务原文的「L452 轮」</td><td>四查不通过：归档档已有 L452 段头、提交信息命中、主档已有 L458/L456 ⇒ 按「后登者让号」改取 <b>L459／第 328 轮</b>（四查全 0）</td></tr>
+      <tr><td>生产侧动作</td><td><b>无</b>：零代码改动 ⇒ 无新构建可部署；零生产写、零 schema 变更、零凭据轮换</td></tr>
+      <tr><td>211 取证</td><td>一律只读（docker ps/inspect/logs、/healthz、/metrics）；凭据值不打印</td></tr>
+      <tr><td>未做</td><td>24h 单窗口复核（物理不可得）、词表收窄、业务侧回声 24h 监控</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>
+  LLM Gateway · 半开兜底 24h 复核轮（L459／第 328 轮） · 2026-12-22 · 仓库起点 f6bd1fdfcd · 在役 build 3530／ca8f885d-dirty · 报告全文见 <code>docs/audit/2026-12/2026-12-22-半开兜底24h复核轮报告.md</code>
+</footer>
+</div>
+</body>
+</html>
