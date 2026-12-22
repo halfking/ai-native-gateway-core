@@ -10,16 +10,21 @@ Modes:
   run        execute smoke or full campaign phases (approval)
   report     aggregate round summaries into campaign report (offline)
   ci         preflight -> plan -> [requires approval] env-up/seed/run/teardown/report
+  pipeline   [requires approval] smoke gate -> full, retrying infra failures only
+             (bounded attempts; archives per-run summaries under 05-reports/runs/)
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import os
 import re
+import socket
 import stat
 import subprocess
 import sys
@@ -61,6 +66,7 @@ EXISTING_REQUIRED_OBJECTS = (
     "users",
     "api_keys",
     "providers",
+    "credentials",
     "provider_models",
     "tenant_credit_wallets",
     "org_credit_wallets",
@@ -72,6 +78,11 @@ EXISTING_REQUIRED_OBJECTS = (
     "tenant_settings_kv",
     "request_logs_with_current_month",
     "session_turns_with_current_month",
+    # Tables touched by seed cleanup / URSM view warmup; missing any of these
+    # would fail later in seed instead of failing fast at preflight/env-up.
+    "credential_probe_queue",
+    "node_probe_state",
+    "model_probe_state",
 )
 MOCK_ROLES = lib.MOCK_ROLES
 HEALTHY_PROFILE = {
@@ -139,7 +150,17 @@ def run_cmd(args: list[str], input_text: str | None = None, timeout: int = 60,
 def ssh_run(host: str, command: str, input_text: str | None = None,
             timeout: int = 60) -> tuple[int, str, str]:
     return run_cmd(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, command],
+        [
+            "ssh",
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=8",
+            # Keep long L4 (2h) / L6 (6h) runner invocations alive across idle
+            # periods and transient packet loss on the LAN.
+            "-o", "ServerAliveInterval=30",
+            "-o", "ServerAliveCountMax=6",
+            host,
+            command,
+        ],
         input_text=input_text,
         timeout=timeout,
     )
@@ -310,15 +331,126 @@ def existing_schema_check(runner: Any = None) -> tuple[bool, str]:
     return True, f"schema objects {found}/{expected} on {lib.EXISTING_211_DB_NAME}"
 
 
-def mock_pool(*args: str) -> dict[str, Any]:
-    rc, out, err = run_cmd(
-        [sys.executable, "-B", str(RUNNER_DIR / "mock_pool.py"), *args],
-        timeout=180,
-        env=os.environ.copy(),
-    )
+def mock_pool(*args: str, timeout: int = 180, attempts: int = 2) -> dict[str, Any]:
+    """Invoke mock_pool.py with bounded retry on transient transport failures.
+
+    Guard failures (rc=2) and approval failures (rc=3) are deterministic and
+    are never retried. Timeouts, rc=1 mock/SSH errors and malformed JSON are
+    retried once; all mock operations are idempotent or read-only.
+    """
+    last_error = ""
+    for attempt in range(1, max(1, attempts) + 1):
+        try:
+            rc, out, err = run_cmd(
+                [sys.executable, "-B", str(RUNNER_DIR / "mock_pool.py"), *args],
+                timeout=timeout,
+                env=os.environ.copy(),
+            )
+        except subprocess.TimeoutExpired as exc:
+            last_error = f"timed out after {timeout}s"
+            if attempt < attempts:
+                time.sleep(1.0)
+                continue
+            raise RuntimeError(
+                f"mock_pool {' '.join(args)} failed: {last_error}"
+            ) from exc
+        if rc == 0:
+            try:
+                return json.loads(out)
+            except json.JSONDecodeError as exc:
+                last_error = f"invalid JSON: {str(exc)[:200]}"
+                if attempt < attempts:
+                    time.sleep(1.0)
+                    continue
+                raise RuntimeError(
+                    f"mock_pool {' '.join(args)} failed: {last_error}"
+                ) from exc
+        last_error = f"rc={rc}: {err.strip() or out.strip()}"
+        if rc == 1 and attempt < attempts:
+            time.sleep(1.0)
+            continue
+        raise RuntimeError(f"mock_pool {' '.join(args)} failed {last_error}")
+    raise RuntimeError(f"mock_pool {' '.join(args)} failed: {last_error}")
+
+
+_LOCK_STATE: dict[str, Any] = {"depth": 0, "fh": None}
+
+
+@contextlib.contextmanager
+def campaign_lock():
+    """Prevent two campaign workflows from overlapping on the control host.
+
+    The lock lives in the temp directory (not 05-reports) so unapproved CI
+    still writes nothing inside the repository. Nested acquisitions inside the
+    same process (pipeline -> ci) reuse the outer lock.
+    """
+    if _LOCK_STATE["depth"] > 0:
+        _LOCK_STATE["depth"] += 1
+        try:
+            yield
+        finally:
+            _LOCK_STATE["depth"] -= 1
+        return
+    lock_path = Path(tempfile.gettempdir()) / f"gwload-{lib.CAMPAIGN_ID}.lock"
+    fh = open(lock_path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        fh.seek(0)
+        holder = fh.read().strip()
+        fh.close()
+        raise lib.CampaignGuardError(
+            f"another campaign workflow is already running ({holder or lock_path})"
+        ) from exc
+    fh.seek(0)
+    fh.truncate()
+    fh.write(f"pid={os.getpid()} host={socket.gethostname()} at={now_utc()}\n")
+    fh.flush()
+    _LOCK_STATE.update(depth=1, fh=fh)
+    try:
+        yield
+    finally:
+        _LOCK_STATE.update(depth=0, fh=None)
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
+
+
+def _ensure_mock_pool_free(evidence: dict[str, Any]) -> None:
+    """Reclaim a stale campaign-owned mock pool; fail if ports belong to others.
+
+    mock_pool.down only kills PIDs recorded in this campaign's pid files after
+    checking the command line still contains server-v3.py, so cleaning a
+    leftover pool from an interrupted run is safe. If ports remain occupied
+    afterwards they are not ours and env-up must fail closed.
+    """
+    existing_mock = mock_pool("status")
+    up_count = int(existing_mock.get("up_count", 0))
+    if up_count <= 0:
+        return
+    rc, out, err = ssh_run(lib.HOST_CLIENT, "pgrep -f '[l]oad_runner.py' || true")
     if rc != 0:
-        raise RuntimeError(f"mock_pool {' '.join(args)} failed rc={rc}: {err.strip() or out.strip()}")
-    return json.loads(out)
+        raise lib.CampaignGuardError(
+            "cannot verify whether a load_runner is active on "
+            f"{lib.HOST_CLIENT}: {(err or out).strip()[:200]}"
+        )
+    if out.strip():
+        raise lib.CampaignGuardError(
+            f"active load_runner detected on {lib.HOST_CLIENT}; refusing to reclaim mock pool"
+        )
+    reclaimed = mock_pool("down")
+    after = mock_pool("status")
+    if int(after.get("up_count", 0)) > 0:
+        raise lib.CampaignGuardError(
+            "campaign mock ports are already in use by non-campaign processes "
+            f"(up_count={after.get('up_count')})"
+        )
+    evidence["stale_mock_cleanup"] = {
+        "initial_up_count": up_count,
+        "stopped_ports": reclaimed.get("stopped_ports", []),
+        "still_up_ports": reclaimed.get("still_up_ports", []),
+    }
 
 
 def refresh_l0_gate() -> dict[str, Any]:
@@ -635,8 +767,9 @@ def cleanup_environment(
         result["compose_down"] = {"skipped": True}
     if stop_mock:
         try:
-            result["mock"] = mock_pool("down")
-            cleanup_codes.append(0)
+            mock_result = mock_pool("down")
+            result["mock"] = mock_result
+            cleanup_codes.append(0 if mock_result.get("status") == "down" else 1)
         except Exception as exc:
             result["mock"] = {"error": str(exc)}
             cleanup_codes.append(1)
@@ -709,14 +842,17 @@ def _action_env_up_existing(args: argparse.Namespace) -> int:
             raise lib.CampaignGuardError(
                 f"curl unavailable on client host 32: {(err or out).strip()[:200]}"
             )
-        existing_mock = mock_pool("status")
-        if int(existing_mock.get("up_count", 0)) > 0:
-            raise lib.CampaignGuardError("campaign mock ports are already in use")
+        _ensure_mock_pool_free(evidence)
         owned_mock = True
         ownership["mock"] = True
         evidence["mock"] = mock_pool("up")
         if evidence["mock"].get("status") != "up":
-            raise RuntimeError("mock pool did not reach healthy state")
+            raise RuntimeError(
+                "mock pool did not reach healthy state "
+                f"(healthy={evidence['mock'].get('healthy_ports')}/"
+                f"{evidence['mock'].get('expected_ports')} "
+                f"unhealthy={evidence['mock'].get('unhealthy_ports')})"
+            )
         _reset_mock_profiles()
         evidence.update(
             {
@@ -773,9 +909,6 @@ def action_env_up(args: argparse.Namespace) -> int:
         if not precheck_ok:
             raise lib.CampaignGuardError(f"environment prerequisite failed: {precheck_detail}")
         evidence["precheck"] = {"ok": True, "sync_source": sync_source}
-        existing_mock = mock_pool("status")
-        if int(existing_mock.get("up_count", 0)) > 0:
-            raise lib.CampaignGuardError("campaign mock ports are already in use")
         probe_rc, probe_out, probe_err = ssh_run(
             lib.HOST_GATEWAY,
             "if [ -e /tmp/gwload-config-20261221 ]; then echo config-present; fi; "
@@ -786,13 +919,19 @@ def action_env_up(args: argparse.Namespace) -> int:
             raise RuntimeError(f"campaign ownership probe failed: {probe_err or probe_out}")
         if probe_out.strip():
             raise lib.CampaignGuardError("campaign gateway config/source or containers are already in use")
+        _ensure_mock_pool_free(evidence)
         # From this point onward any partial start belongs to this invocation
         # and must be cleaned up if a later port or health check fails.
         owned_mock = True
         ownership["mock"] = True
         evidence["mock"] = mock_pool("up")
         if evidence["mock"].get("status") != "up":
-            raise RuntimeError("mock pool did not reach healthy state")
+            raise RuntimeError(
+                "mock pool did not reach healthy state "
+                f"(healthy={evidence['mock'].get('healthy_ports')}/"
+                f"{evidence['mock'].get('expected_ports')} "
+                f"unhealthy={evidence['mock'].get('unhealthy_ports')})"
+            )
         _reset_mock_profiles()
 
         rc, out, err = ssh_run(lib.HOST_GATEWAY, f"mkdir -p {REMOTE_CONFIG_DIR}/03-env-deploy")
@@ -1445,6 +1584,53 @@ def action_run(args: argparse.Namespace) -> int:
     mock_totals = {"requests_total": 0, "requests_success": 0, "requests_error": 0}
     mock_last = {"requests_total": 0, "requests_success": 0, "requests_error": 0}
     reconciliation_status: str | None = None
+    partial_path = REPORTS_DIR / "run-summary.partial.json"
+    progress_path = REPORTS_DIR / "run-progress.json"
+    archive_dir = REPORTS_DIR / "runs" / run_id
+
+    def build_summary(status: str, finished: bool) -> dict[str, Any]:
+        return {
+            "campaign_id": lib.CAMPAIGN_ID,
+            "target": lib.campaign_target(),
+            "mode": mode,
+            "run_id": run_id,
+            "status": status,
+            "started_at_utc": run_started_at,
+            "runner_totals": dict(runner_totals),
+            "mock_totals": dict(mock_totals),
+            "reconciliation_status": reconciliation_status,
+            "wallet_before_error": wallet_before_error,
+            "steps": results,
+            "finished_at_utc": now_utc() if finished else None,
+        }
+
+    def save_progress(status: str, **extra: Any) -> None:
+        payload: dict[str, Any] = {
+            "campaign_id": lib.CAMPAIGN_ID,
+            "target": lib.campaign_target(),
+            "mode": mode,
+            "run_id": run_id,
+            "status": status,
+            "started_at_utc": run_started_at,
+            "total_steps": len(steps),
+            "completed_steps": len(results),
+            "updated_at_utc": now_utc(),
+        }
+        payload.update(extra)
+        write_json(progress_path, payload)
+
+    def record_step(entry: dict[str, Any], step_id: str, index: int) -> None:
+        results.append(entry)
+        write_json(partial_path, build_summary("RUNNING", finished=False))
+        save_progress(
+            "RUNNING",
+            current_step=step_id,
+            step_index=index,
+            last_step=step_id,
+            last_status=entry.get("status"),
+        )
+
+    save_progress("RUNNING", current_step=None)
     for index, step in enumerate(steps):
         step_id = f"{index:02d}-{step['phase']}-{step['scenario']}"
         step_dir = ROUNDS_DIR / step_id
@@ -1463,6 +1649,12 @@ def action_run(args: argparse.Namespace) -> int:
             "tiers": step.get("tiers", []),
             "started_at_utc": now_utc(),
         }
+        save_progress(
+            "RUNNING",
+            current_step=step_id,
+            step_index=index,
+            current_step_started_at_utc=entry["started_at_utc"],
+        )
         run_seed = step_run_seed(run_id, step_id)
         entry["run_seed"] = run_seed
         try:
@@ -1479,7 +1671,7 @@ def action_run(args: argparse.Namespace) -> int:
             entry["status"] = "FAIL"
             entry["infra_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
             entry["finished_at_utc"] = now_utc()
-            results.append(entry)
+            record_step(entry, step_id, index)
             failed = True
             break
         entry["mock_reset"] = reset_done
@@ -1510,7 +1702,7 @@ def action_run(args: argparse.Namespace) -> int:
                 entry["status"] = "WAITED_RECONCILE_WINDOW"
                 entry["note"] = "wait window completed; no reconciliation requested for this step"
             entry["finished_at_utc"] = now_utc()
-            results.append(entry)
+            record_step(entry, step_id, index)
             if failed or unknown:
                 break
             continue
@@ -1529,7 +1721,7 @@ def action_run(args: argparse.Namespace) -> int:
                     f"gateway discovery failed: {type(exc).__name__}: {str(exc)[:300]}"
                 )
                 entry["finished_at_utc"] = now_utc()
-                results.append(entry)
+                record_step(entry, step_id, index)
                 failed = True
                 break
         entry["gateway_url"] = gateway_url
@@ -1547,14 +1739,39 @@ def action_run(args: argparse.Namespace) -> int:
             f"--out-dir {remote_out} --keys-stdin "
             + " ".join(allow_args)
         )
+        invocation_error: str | None = None
+        recovered_summary: dict[str, Any] | None = None
         try:
             rc, out, err = ssh_run(
                 lib.HOST_CLIENT, command, input_text=keys_json,
                 timeout=max(120, duration + 120),
             )
         except Exception as exc:
-            rc, out = 1, ""
-            err = f"runner invocation failed: {type(exc).__name__}: {str(exc)[:300]}"
+            invocation_error = f"runner invocation failed: {type(exc).__name__}: {str(exc)[:300]}"
+            rc, out, err = 1, "", invocation_error
+            # The remote runner may have completed even though the local SSH
+            # channel Failed/expired; recover its summary before declaring an
+            # infra failure.
+            try:
+                rec_rc, rec_out, _rec_err = ssh_run(
+                    lib.HOST_CLIENT, f"cat {remote_out}/summary.json", timeout=30
+                )
+            except Exception:
+                rec_rc, rec_out = 1, ""
+            if rec_rc == 0 and rec_out.strip():
+                try:
+                    parsed = json.loads(rec_out)
+                except json.JSONDecodeError:
+                    try:
+                        parsed = json.loads(rec_out.strip().splitlines()[-1])
+                    except (json.JSONDecodeError, IndexError):
+                        parsed = None
+                if isinstance(parsed, dict) and "exit_code" in parsed:
+                    recovered_summary = parsed
+                    out = rec_out
+                    err = ""
+                    rc = int(parsed.get("exit_code", 1))
+                    entry["invocation_error"] = invocation_error
         rotation_error: str | None = None
         restore_error: str | None = None
         if rotation_runner is not None:
@@ -1568,11 +1785,15 @@ def action_run(args: argparse.Namespace) -> int:
             except Exception as exc:
                 restore_error = f"{type(exc).__name__}: {str(exc)[:200]}"
                 entry["restore_healthy_error"] = restore_error
-        summary: dict[str, Any] = {}
-        try:
-            summary = json.loads([line for line in out.splitlines() if line.strip()][-1])
-        except (json.JSONDecodeError, IndexError):
-            summary = {"error": (err or out)[-400:], "exit_code": rc}
+        if recovered_summary is not None:
+            summary = recovered_summary
+        else:
+            try:
+                summary = json.loads([line for line in out.splitlines() if line.strip()][-1])
+            except (json.JSONDecodeError, IndexError):
+                summary = {"error": (err or out)[-400:], "exit_code": rc}
+        if invocation_error and recovered_summary is None:
+            entry["infra_error"] = invocation_error
         write_json(step_dir / "summary.json", summary)
         entry["runner_rc"] = rc
         entry["summary"] = {
@@ -1592,8 +1813,33 @@ def action_run(args: argparse.Namespace) -> int:
         entry["status"] = "PASS" if rc == 0 and summary.get("exit_code", 1) == 0 else "FAIL"
         if rotation_error or restore_error:
             entry["status"] = "FAIL"
+        if lib.is_existing_211():
+            # A parallel blue-green deployment can retire the slot this step
+            # was pinned to. Record the switch and classify a transport-level
+            # failure as infrastructure so the pipeline may retry it safely.
+            try:
+                url_after = discover_existing_gateway_url()
+            except Exception as exc:
+                entry["gateway_url_after_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+                if entry["status"] != "PASS":
+                    entry.setdefault("failure_class", "infra_slot_switch")
+                    entry.setdefault(
+                        "infra_error",
+                        "active 211 gateway discovery failed after step: "
+                        f"{type(exc).__name__}: {str(exc)[:200]}",
+                    )
+            else:
+                entry["gateway_url_after"] = url_after
+                if url_after != gateway_url:
+                    entry["slot_switched"] = True
+                    if entry["status"] != "PASS":
+                        entry["failure_class"] = "infra_slot_switch"
+                        entry["infra_error"] = (
+                            "active 211 gateway slot changed during step: "
+                            f"{gateway_url} -> {url_after}"
+                        )
         try:
-            snapshot = mock_pool("snapshot", "--out", "")
+            snapshot = mock_pool("snapshot")
             write_json(step_dir / "mock-snapshot.json", snapshot)
             post = mock_totals_from_snapshot(snapshot)
             baseline = ({"requests_total": 0, "requests_success": 0, "requests_error": 0}
@@ -1609,7 +1855,7 @@ def action_run(args: argparse.Namespace) -> int:
         except Exception as exc:
             entry["mock_snapshot_error"] = str(exc)
         entry["finished_at_utc"] = now_utc()
-        results.append(entry)
+        record_step(entry, step_id, index)
         if entry["status"] != "PASS":
             failed = True
             break
@@ -1638,21 +1884,19 @@ def action_run(args: argparse.Namespace) -> int:
         overall = "UNKNOWN"
     else:
         overall = "PASS"
-    run_summary = {
-        "campaign_id": lib.CAMPAIGN_ID,
-        "target": lib.campaign_target(),
-        "mode": mode,
-        "run_id": run_id,
-        "status": overall,
-        "started_at_utc": run_started_at,
-        "runner_totals": runner_totals,
-        "mock_totals": mock_totals,
-        "reconciliation_status": reconciliation_status,
-        "wallet_before_error": wallet_before_error,
-        "steps": results,
-        "finished_at_utc": now_utc(),
-    }
+    run_summary = build_summary(overall, finished=True)
     write_json(REPORTS_DIR / "run-summary.json", run_summary)
+    write_json(archive_dir / "run-summary.json", run_summary)
+    try:
+        partial_path.unlink()
+    except OSError:
+        pass
+    save_progress(
+        overall,
+        current_step=None,
+        finished=True,
+        finished_at_utc=run_summary["finished_at_utc"],
+    )
     print(json.dumps(run_summary, ensure_ascii=False, indent=2))
     return reconciliation_rc(overall)
 
@@ -1713,6 +1957,9 @@ def action_report(_args: argparse.Namespace) -> int:
         overall = "UNKNOWN"
     else:
         overall = "PASS"
+    steps = run_summary.get("steps", [])
+    runner_totals = run_summary.get("runner_totals") or {}
+    mock_totals = run_summary.get("mock_totals") or {}
     lines = [
         "# 网关并行高压 campaign 摘要（自动生成）",
         "",
@@ -1723,12 +1970,17 @@ def action_report(_args: argparse.Namespace) -> int:
         f"- 总体：**{overall}**",
         f"- 流量 runner：`{run_status}`",
         f"- L7 对账：`{rec_status}`",
+        f"- runner 总计：total={runner_totals.get('total', 0)} "
+        f"ok={runner_totals.get('ok', 0)} fail={runner_totals.get('fail', 0)}",
+        f"- mock 总计：requests_total={mock_totals.get('requests_total', 0)} "
+        f"requests_success={mock_totals.get('requests_success', 0)} "
+        f"requests_error={mock_totals.get('requests_error', 0)}",
         "- J4 容量/资源曲线：`UNKNOWN`（本 runner 未采集 CPU/RSS/goroutine/FD/PG/Redis 曲线）",
         "",
         "| 步骤 | scenario | clients | duration_s | total | ok_rate | p95_ms | p99_ms | error_classes | 结论 |",
         "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
     ]
-    for step in run_summary.get("steps", []):
+    for step in steps:
         summary = step.get("summary", {})
         lines.append(
             "| {id} | {sc} | {cl} | {du} | {tot} | {rate} | {p95} | {p99} | {err} | {st} |".format(
@@ -1745,17 +1997,73 @@ def action_report(_args: argparse.Namespace) -> int:
                 st=step.get("status"),
             )
         )
+    problem_steps = [
+        step for step in steps
+        if step.get("infra_error") or step.get("failure_class") or step.get("slot_switched")
+    ]
+    if problem_steps:
+        lines += ["", "## 步骤失败/中断详情", ""]
+        for step in problem_steps:
+            detail = str(
+                step.get("infra_error")
+                or step.get("failure_class")
+                or ("active gateway slot switched during step")
+            )
+            suffix = f" [failure_class={step.get('failure_class')}]" if step.get("failure_class") else ""
+            lines.append(f"- `{step.get('step_id')}`: {detail[:300]}{suffix}")
+    if str(run_summary.get("mode")) == "full":
+        phase_steps: dict[str, list[dict[str, Any]]] = {}
+        for step in steps:
+            phase_steps.setdefault(str(step.get("phase")), []).append(step)
+        lines += [
+            "",
+            "## L1–L7 阶段判定",
+            "",
+            "| 阶段 | 状态 | 说明 |",
+            "|---|---|---|",
+        ]
+        for phase in ("L1", "L2", "L3", "L4", "L5", "L6", "L7"):
+            rows = phase_steps.get(phase, [])
+            if phase == "L7":
+                if reconciliation:
+                    detail = f"L7 对账状态 {rec_status}"
+                    status = rec_status
+                else:
+                    detail = "未执行（无 reconciliation.json）"
+                    status = "NOT_EXECUTED"
+            elif not rows:
+                detail = "未执行"
+                status = "NOT_EXECUTED"
+            else:
+                statuses = [str(row.get("status", "UNKNOWN")) for row in rows]
+                if any(item == "FAIL" for item in statuses):
+                    status = "FAIL"
+                elif any(item not in ("PASS",) for item in statuses):
+                    status = "UNKNOWN"
+                else:
+                    status = "PASS"
+                detail = ", ".join(
+                    f"{row.get('step_id')}={row.get('status')}" for row in rows
+                )
+            lines.append(f"| {phase} | {status} | {detail} |")
     lines += ["", "## L7 对账", ""]
     if reconciliation:
+        assertions = reconciliation.get("assertions", [])
+        counts = {"PASS": 0, "FAIL": 0, "UNKNOWN": 0}
+        for assertion in assertions:
+            key = str(assertion.get("status", "UNKNOWN"))
+            counts[key] = counts.get(key, 0) + 1
         lines += [
             f"- 对账状态：**{rec_status}**",
+            f"- 断言计数：`PASS={counts.get('PASS', 0)}` "
+            f"`FAIL={counts.get('FAIL', 0)}` `UNKNOWN={counts.get('UNKNOWN', 0)}`",
             f"- 窗口：`{reconciliation.get('window', {}).get('since_utc')}` → "
             f"`{reconciliation.get('window', {}).get('until_utc')}`",
             "",
             "| 断言 | 状态 | 证据 |",
             "|---|---|---|",
         ]
-        for assertion in reconciliation.get("assertions", []):
+        for assertion in assertions:
             detail = str(assertion.get("detail", "")).replace("|", "\\|")
             lines.append(f"| {assertion.get('id')} | {assertion.get('status')} | {detail} |")
         limitations = reconciliation.get("limitations") or []
@@ -1769,6 +2077,7 @@ def action_report(_args: argparse.Namespace) -> int:
     else:
         lines += [
             "- 未执行 L7 对账（`reconciliation.json` 不存在）；账务、session 完整性与容量结论保持 `UNKNOWN`。",
+            "- L7 断言计数：`PASS=0` `FAIL=0` `UNKNOWN=11`（未执行）。",
         ]
     lines += [
         "",
@@ -1783,8 +2092,16 @@ def action_report(_args: argparse.Namespace) -> int:
             "（`gwload-*` 租户/组织/用户/钱包、`gwload-mock-*` provider/credential/model offer、"
             "60 把 campaign API key）；本轮未删除。",
         ]
+    report_text = "\n".join(lines) + "\n"
     report_path = REPORTS_DIR / "campaign-summary.md"
-    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report_path.write_text(report_text, encoding="utf-8")
+    if current_run_id:
+        safe_run_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(current_run_id))
+        if safe_run_id:
+            write_json(REPORTS_DIR / "runs" / safe_run_id / "run-summary.json", run_summary)
+            archive_report = REPORTS_DIR / "runs" / safe_run_id / "campaign-summary.md"
+            archive_report.parent.mkdir(parents=True, exist_ok=True)
+            archive_report.write_text(report_text, encoding="utf-8")
     print(json.dumps({
         "report": str(report_path),
         "status": overall,
@@ -1796,14 +2113,13 @@ def action_report(_args: argparse.Namespace) -> int:
 
 def action_ci(args: argparse.Namespace) -> int:
     approved = os.environ.get(lib.APPROVAL_ENV) == "1"
-    rc, preflight_result = preflight(write_evidence=approved)
-    if rc != 0:
-        return rc
-    plan = plan_mode(args.mode)
-    if approved:
-        write_json(REPORTS_DIR / f"plan-{args.mode}.json", plan)
     if not approved:
-        # Unapproved CI must not write any files (including evidence JSON).
+        # Unapproved CI must not write any files (including evidence JSON) and
+        # stays offline: no live SSH checks.
+        rc, preflight_result = preflight(write_evidence=False, live=False)
+        if rc != 0:
+            return rc
+        plan = plan_mode(args.mode)
         print(json.dumps({
             "status": "PENDING_ENV_APPROVAL",
             "message": f"preflight PASS; set {lib.APPROVAL_ENV}=1 with protected env file to run",
@@ -1813,47 +2129,201 @@ def action_ci(args: argparse.Namespace) -> int:
             "evidence_written": False,
         }, ensure_ascii=False))
         return EXIT_APPROVAL
-    workflow_rc = 1
-    env_started = False
-    ownership: dict[str, bool] = {}
-    try:
-        up_rc = action_env_up(args)
-        ownership = dict(getattr(args, "_env_up_ownership", {}))
-        if up_rc != 0:
-            workflow_rc = up_rc
-        else:
-            env_started = True
-            if action_seed(args) != 0:
-                workflow_rc = 1
+    with campaign_lock():
+        rc, _preflight_result = preflight(write_evidence=True, live=True)
+        if rc != 0:
+            return rc
+        plan = plan_mode(args.mode)
+        write_json(REPORTS_DIR / f"plan-{args.mode}.json", plan)
+        workflow_rc = 1
+        env_started = False
+        ownership: dict[str, bool] = {}
+        try:
+            up_rc = action_env_up(args)
+            ownership = dict(getattr(args, "_env_up_ownership", {}))
+            if up_rc != 0:
+                workflow_rc = up_rc
             else:
-                run_rc = action_run(args)
-                report_rc = action_report(args)
-                workflow_rc = run_rc if run_rc != 0 else report_rc
-    finally:
-        ownership = dict(getattr(args, "_env_up_ownership", ownership))
-        if env_started or any(ownership.values()):
-            cleanup_rc, cleanup = cleanup_environment(
-                argparse.Namespace(volumes=False),
-                stop_compose=bool(ownership.get("compose", env_started)),
-                stop_mock=bool(ownership.get("mock", env_started)),
-                remove_keys=env_started,
-                remove_config=bool(ownership.get("config", env_started)),
-                remove_source=bool(ownership.get("source", False)),
+                env_started = True
+                if action_seed(args) != 0:
+                    workflow_rc = 1
+                else:
+                    run_rc = action_run(args)
+                    report_rc = action_report(args)
+                    workflow_rc = run_rc if run_rc != 0 else report_rc
+        finally:
+            ownership = dict(getattr(args, "_env_up_ownership", ownership))
+            if env_started or any(ownership.values()):
+                cleanup_rc, cleanup = cleanup_environment(
+                    argparse.Namespace(volumes=False),
+                    stop_compose=bool(ownership.get("compose", env_started)),
+                    stop_mock=bool(ownership.get("mock", env_started)),
+                    remove_keys=env_started,
+                    remove_config=bool(ownership.get("config", env_started)),
+                    remove_source=bool(ownership.get("source", False)),
+                )
+            else:
+                cleanup_rc, cleanup = 0, {
+                    "skipped": True,
+                    "reason": "env-up did not acquire cleanup ownership",
+                    "finished_at_utc": now_utc(),
+                }
+            write_json(REPORTS_DIR / "env-down.json", {
+                "campaign_id": lib.CAMPAIGN_ID,
+                "started_at_utc": now_utc(),
+                **cleanup,
+            })
+            if workflow_rc == 0 and cleanup_rc != 0:
+                workflow_rc = cleanup_rc
+        return workflow_rc
+
+
+def _read_json_object(path: Path) -> dict[str, Any] | None:
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return loaded if isinstance(loaded, dict) else None
+
+
+def _file_signature(path: Path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def classify_pipeline_failure(
+    rc: int,
+    run_summary: dict[str, Any] | None,
+    summary_changed: bool,
+) -> tuple[str, bool]:
+    """Classify one pipeline attempt as (classification, retryable).
+
+    Only infrastructure failures are retried automatically:
+      - a step carrying infra_error / failure_class=infra_slot_switch;
+      - an exception before run-summary was written (env-up/seed/SSH failure);
+      - cleanup failure after a PASS run-summary.
+    Traffic failures (unexplained gateway/upstream errors) and guard failures
+    are never retried so real defects cannot be masked by retries.
+    """
+    if rc == 0:
+        return "PASS", False
+    if run_summary is not None and summary_changed:
+        steps = run_summary.get("steps") or []
+        infra_steps = [
+            step for step in steps
+            if isinstance(step, dict) and (
+                step.get("infra_error")
+                or step.get("failure_class") == "infra_slot_switch"
             )
-        else:
-            cleanup_rc, cleanup = 0, {
-                "skipped": True,
-                "reason": "env-up did not acquire cleanup ownership",
-                "finished_at_utc": now_utc(),
+        ]
+        if infra_steps:
+            return "INFRA_RETRYABLE", True
+        status = str(run_summary.get("status") or "")
+        if status == "PASS":
+            return "CLEANUP_RETRYABLE", True
+        if status == "UNKNOWN" or rc == EXIT_UNKNOWN:
+            return "UNKNOWN", False
+        return "TRAFFIC_FAIL", False
+    if rc == EXIT_APPROVAL:
+        return "APPROVAL_REQUIRED", False
+    if rc == 2:
+        return "GUARD_FAIL", False
+    if rc == EXIT_UNKNOWN:
+        return "UNKNOWN", False
+    return "INFRA_RETRYABLE", True
+
+
+def action_pipeline(args: argparse.Namespace) -> int:
+    """Run smoke gate then full campaign with bounded infra-only retries."""
+    lib.require_env_approval()
+    smoke_attempts = max(1, int(getattr(args, "smoke_attempts", 3)))
+    full_attempts = max(1, int(getattr(args, "full_attempts", 3)))
+    retry_backoff = float(getattr(args, "retry_backoff_seconds", 5.0))
+    summary_path = REPORTS_DIR / "run-summary.json"
+    attempts_log: list[dict[str, Any]] = []
+    stages: dict[str, dict[str, Any]] = {}
+    overall = "FAIL"
+    final_rc = 1
+    with campaign_lock():
+        for mode, max_attempts in (("smoke", smoke_attempts), ("full", full_attempts)):
+            stage_status = "FAIL"
+            stage_rc = 1
+            for attempt in range(1, max_attempts + 1):
+                before_sig = _file_signature(summary_path)
+                stage_args = argparse.Namespace(**vars(args))
+                stage_args.mode = mode
+                started = now_utc()
+                attempt_error = ""
+                try:
+                    stage_rc = int(action_ci(stage_args))
+                except lib.ApprovalRequired as exc:
+                    stage_rc = EXIT_APPROVAL
+                    attempt_error = str(exc)
+                except lib.CampaignGuardError as exc:
+                    stage_rc = 2
+                    attempt_error = f"{type(exc).__name__}: {str(exc)[:400]}"
+                except Exception as exc:  # noqa: BLE001 - classified and recorded
+                    stage_rc = 1
+                    attempt_error = f"{type(exc).__name__}: {str(exc)[:400]}"
+                after_sig = _file_signature(summary_path)
+                changed = before_sig != after_sig
+                run_summary = _read_json_object(summary_path) if changed else None
+                classification, retryable = classify_pipeline_failure(
+                    stage_rc, run_summary, changed
+                )
+                if attempt_error and classification == "INFRA_RETRYABLE":
+                    retryable = True
+                record = {
+                    "mode": mode,
+                    "attempt": attempt,
+                    "max_attempts": max_attempts,
+                    "rc": stage_rc,
+                    "classification": classification,
+                    "retryable": retryable,
+                    "run_id": (run_summary or {}).get("run_id"),
+                    "run_status": (run_summary or {}).get("status"),
+                    "error": attempt_error,
+                    "started_at_utc": started,
+                    "finished_at_utc": now_utc(),
+                }
+                attempts_log.append(record)
+                if stage_rc == 0:
+                    stage_status = "PASS"
+                    break
+                stage_status = classification
+                if not retryable:
+                    break
+                if attempt < max_attempts:
+                    time.sleep(retry_backoff)
+            stages[mode] = {
+                "status": stage_status,
+                "rc": stage_rc,
+                "attempts": sum(1 for item in attempts_log if item["mode"] == mode),
             }
-        write_json(REPORTS_DIR / "env-down.json", {
-            "campaign_id": lib.CAMPAIGN_ID,
-            "started_at_utc": now_utc(),
-            **cleanup,
-        })
-        if workflow_rc == 0 and cleanup_rc != 0:
-            workflow_rc = cleanup_rc
-    return workflow_rc
+            if stage_rc != 0:
+                overall = "UNKNOWN" if stage_status == "UNKNOWN" else "FAIL"
+                final_rc = stage_rc
+                break
+        else:
+            overall = "PASS"
+            final_rc = 0
+    result = {
+        "campaign_id": lib.CAMPAIGN_ID,
+        "target": lib.campaign_target(),
+        "status": overall,
+        "rc": final_rc,
+        "smoke_attempts": smoke_attempts,
+        "full_attempts": full_attempts,
+        "stages": stages,
+        "attempts": attempts_log,
+        "finished_at_utc": now_utc(),
+    }
+    write_json(REPORTS_DIR / "pipeline-summary.json", result)
+    print(json.dumps(result, ensure_ascii=False))
+    return final_rc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1871,6 +2341,11 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--mode", choices=sorted(lib.MODE_PHASES.keys()), default=("smoke" if name == "run" else "ci"))
         if name == "env-down":
             p.add_argument("--volumes", action="store_true")
+    pipe = sub.add_parser("pipeline")
+    pipe.add_argument("--env-file", default="")
+    pipe.add_argument("--smoke-attempts", type=int, default=3)
+    pipe.add_argument("--full-attempts", type=int, default=3)
+    pipe.add_argument("--retry-backoff-seconds", type=float, default=5.0)
     rec = sub.add_parser("reconcile")
     rec.add_argument("--env-file", default="")
     rec.add_argument("--input", default="")
@@ -1900,6 +2375,8 @@ def main(argv: list[str] | None = None) -> int:
             return action_report(args)
         if args.command == "ci":
             return action_ci(args)
+        if args.command == "pipeline":
+            return action_pipeline(args)
     except lib.ApprovalRequired as exc:
         print(f"CAMPAIGN_APPROVAL_REQUIRED {exc}", file=sys.stderr)
         return EXIT_APPROVAL

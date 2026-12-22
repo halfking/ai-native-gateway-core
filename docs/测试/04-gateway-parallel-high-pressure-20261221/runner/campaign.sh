@@ -9,6 +9,7 @@
 #   campaign.sh preflight [--live]            # local/guards (--live is read-only SSH)
 #   campaign.sh plan --mode smoke|full|ci     # execution plan JSON (no network)
 #   campaign.sh verify                        # CI entry: preflight + smoke (needs approval to execute)
+#   campaign.sh pipeline                      # smoke gate then full, auto-retry infra only (needs approval)
 #   campaign.sh report                        # aggregate summary + reconciliation if present
 #
 # Environment layer (requires GWLOAD_ENV_APPROVED=1):

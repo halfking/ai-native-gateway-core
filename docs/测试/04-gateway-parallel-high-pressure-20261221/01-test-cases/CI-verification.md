@@ -13,10 +13,11 @@
 | 模式 | 命令 | 是否触达远端 | 用途 |
 |---|---|---|---|
 | preflight | `bash scripts/gateway-parallel-verify.sh preflight --write-evidence` | 否 | 隔离模式校验 L0 gate、模型/身份/隔离 compose 及 Compose 语法、无占位符（8 项）；`GWLOAD_TARGET=existing211` 校验目标模式、管理员 env 文件、模型/身份/mock 计划（6 项）；产出 `05-reports/preflight.json` |
-| preflight --live | `... campaign_ctl.py preflight --live [--write-evidence]` | 只读 SSH | 隔离模式检查 211 镜像/Compose、30 python3、32 python3/curl；existing211 检查 211 活跃端口 `/healthz`、`acc-pg17/llm_gateway` 16 个 schema 对象、30/32 python3、32 curl；不启动任何服务、不写库 |
+| preflight --live | `... campaign_ctl.py preflight --live [--write-evidence]` | 只读 SSH | 隔离模式检查 211 镜像/Compose、30 python3、32 python3/curl；existing211 检查 211 活跃端口 `/healthz`、`acc-pg17/llm_gateway` 20 个 schema 对象、30/32 python3、32 curl；不启动任何服务、不写库 |
 | plan | `bash scripts/gateway-parallel-verify.sh plan --mode smoke` | 否 | 输出阶段计划 JSON（含 `target`、`gateway_url`、`inject`/`allow_error_classes`/`rotation`/`reconcile`，不执行） |
-| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 49 条离线单测（含 1 条「未审批 ci 不写文件」、1 条钱包 delta 键名对拍、11 条 existing211 分支） |
-| smoke / verify | `bash scripts/gateway-parallel-verify.sh verify` | 需审批 | `preflight` + 120s 压缩校准（healthy → 500 故障 → 恢复）→ `report` |
+| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 77 条离线单测（含 existing211、mock 控制批量/重试/核验、换槽分类、SSH 摘要回捞、pipeline 重试门禁、报告阶段矩阵等） |
+| smoke / verify | `bash scripts/gateway-parallel-verify.sh verify` | 需审批 | `preflight --live` + 120s 压缩校准（healthy → 500 故障 → 恢复）→ `report`；全程持有 campaign 互斥锁 |
+| pipeline | `... campaign_ctl.py pipeline [--smoke-attempts 3] [--full-attempts 3]` | 需审批 | 先跑 smoke 门禁，通过后自动跑 full；仅对基础设施失败（mock/SSH 异常、211 换槽）做有界重试，流量/产品失败立即停止；产出 `pipeline-summary.json` |
 | full | `... campaign_ctl.py run --mode full`（前置 env-up/seed） | 需审批 | 方案 L1–L7：L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言） |
 | reconcile | `... campaign_ctl.py reconcile`（前置 run 或 `--input/--since/--until`） | 需审批 | 只读查询目标网关库（隔离模式走 compose `gw-loadtest-pg`；existing211 走 `acc-pg17` 的 `llm_gateway`，SQL 均按 `gwload-tenant-` 过滤），产出/刷新 `05-reports/reconciliation.json`；退出码 0/1/3 |
 | report | `bash scripts/gateway-parallel-verify.sh report` | 否 | 汇总 `run-summary.json` 与 `reconciliation.json`（若有）生成 `05-reports/campaign-summary.md` |
@@ -37,8 +38,35 @@
   并传播 `run`/`report` 的退出码（含 `3 = UNKNOWN`，不折叠成 1）。
 - 隔离模式 `env-up` 在启动 mock 前先刷新只读 L0 inventory/gate，再做环境前置检查
   （211 compose、镜像或 `GWLOAD_SYNC_SOURCE=1`、30/32 python3、32 curl）；existing211 模式 `env-up` 检查
-  211 活跃端口健康、`llm_gateway` 16 个 schema 对象、管理员登录、30/32 python3、32 curl，mock 空闲后才启动 mock 池；
+  211 活跃端口健康、`llm_gateway` 20 个 schema 对象、管理员登录、30/32 python3、32 curl，先回收 campaign
+  自有残留 mock（仅 pid 文件认领且命令行仍为 `server-v3.py` 的进程）并确认端口空闲后才启动 mock 池；
   任一失败即拒绝启动并只清理本次已启动的 mock。
+
+## 自动化运行与诊断（2026-12-22 实际测试后审计优化）
+
+- **单命令流水线**：`pipeline` = preflight --live → smoke 门禁 → full → report，每个阶段都走完整
+  `env-up → seed → run → report → env-down`（env-down 在 finally 执行）。只有被分类为
+  `INFRA_RETRYABLE`（步骤带 `infra_error` / `failure_class=infra_slot_switch`、env-up/seed 异常、清理失败）
+  的失败才在重试预算内重试；`TRAFFIC_FAIL`（网关/上游错误）、`GUARD_FAIL`、`UNKNOWN` 不重试，避免用重试掩盖缺陷。
+- **互斥锁**：批准后的 `ci`/`pipeline` 在控制机临时目录持有 `fcntl` 文件锁（`gwload-<campaign>.lock`），
+  另一个工作流同时启动会以 guard 失败退出；未审批 `ci` 不创建锁、不写仓库任何文件。
+- **长步骤可观测**：`run` 每步开始/结束刷新 `05-reports/run-progress.json` 与
+  `05-reports/run-summary.partial.json`；正常结束后删除 partial，并把最终摘要按 run_id 归档到
+  `05-reports/runs/<run_id>/run-summary.json`（`report` 同时归档 `campaign-summary.md`）。
+  长步骤 SSH 使用 `ServerAliveInterval=30 / ServerAliveCountMax=6`；SSH 通道异常时先回捞远端
+  `results/<run_id>/<step_id>/summary.json`，成功则按真实 summary 判定而非误报 infra 失败。
+- **并行部署换槽识别**：existing211 每步结束后重新探测活跃端口；若与步骤开始时不同则记录
+  `gateway_url_after`/`slot_switched=true`，步骤失败时归为 `failure_class=infra_slot_switch`，
+  `pipeline` 可据此自动重试该轮。步骤开始前仍按 nginx upstream + 32 `/healthz` 动态探测活跃端口。
+- **mock 控制加固**：`mock_pool.py` 批量单 SSH + SSH 级异常重试；`up` 先在 30 主机做 `server-v3.py`
+  模块导入自检（提前捕获 Python 3.9 运行时注解错误），`down` 后批量核验端口并报告 `still_up_ports`
+  （仍有存活则 cleanup rc=1）；批量 `status`/`profile`/`reset`/`snapshot` 均有界重试。
+- **schema 检查覆盖写路径**：required objects 从 16 增至 20，补上 `credentials`、
+  `credential_probe_queue`、`node_probe_state`、`model_probe_state`（seed 清理与 URSM 预热会访问）。
+- **报告自动完整**：`campaign-summary.md` 增加 runner/mock 总计、步骤失败/中断详情；full 模式输出
+  L1–L7 阶段判定表（未执行阶段明确 `NOT_EXECUTED`）；L7 输出断言计数；总体状态与退出码保持
+  `PASS/FAIL/UNKNOWN` 分开。
+- **审核取证**：`05-reports/harness-audit-20261222.md` 记录逐项「实际测试证据 → 优化 → 回归用例」。
 
 ## 退出码
 
@@ -81,13 +109,14 @@
 
 已执行：
 - `python3 -m py_compile .../runner/*.py`
-- 49 条 `unittest` 全绿（含 original 38 条 + existing211 11 条：目标守卫/mock 基址、管理员 env 读取、
-  活跃端口探测/回退、schema 检查、live 检查、离线 preflight、清理边界、env-up 仅启 mock、seed 路径、
-  run 远程命令目标端口）
+- `unittest` 77 条全绿（2026-12-22 测试后审计优化后复跑：含 mock 批量/重试/导入自检/down 核验、
+  env-up 残留 mock 回收、runner 活跃时拒绝回收、换槽分类、SSH 摘要回捞、pipeline 仅 infra 重试、报告阶段矩阵、
+  schema 20 对象等新增回归；原 61 条基线全保留）
 - `campaign_ctl.py preflight --write-evidence`：隔离模式 `PASS`（8 项本地检查）；
   `GWLOAD_TARGET=existing211 ... preflight`：`PASS`（6 项）
 - `GWLOAD_TARGET=existing211 ... preflight --live`：2026-12-21 实跑 `PASS`（11 项：活跃端口 8783 健康、
-  `llm_gateway` 16/16 schema 对象、30/32 Python 3.9.6、32 curl 8.7.1；只读）
+  `llm_gateway` 16/16 schema 对象（2026-12-22 已扩为 20 对象，4 张新增表在 211 只读确认存在）、
+  30/32 Python 3.9.6、32 curl 8.7.1；只读）
 - 管理面登录函数实跑 `admin_login_ok=true`（不打印 token）；32 `aiohttp=3.13.5`；mock 池当前 `up_count=0`；
   网关容器到 `192.168.31.30:19080` 返回连接拒绝（仅推断路由可达，实际 mock 连通性待 06:00 启动后实测）
 - `campaign_ctl.py plan --mode smoke`：3 步 / 120s；`--mode full`：16 步 / 42060s

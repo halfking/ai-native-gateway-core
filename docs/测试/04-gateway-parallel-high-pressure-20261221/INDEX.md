@@ -8,8 +8,10 @@
 > `http://192.168.31.30:<19080..19091>`。隔离方案文档与 L0 证据仅作历史保留，不用于本次执行。
 
 - campaign_id: `gateway-parallel-high-pressure-20261221`
-- status: `EXECUTED_20261222_SMOKE_PASS_FULL_FAIL`（smoke 第 3 轮 PASS；full 3 轮均 FAIL，重试预算用尽；
-  最终报告见 `05-reports/final-report-20261222.md`，缺陷见 `06-defects/`）
+- status: `EXECUTED_20261222_SMOKE_PASS_FULL_FAIL`（10:16 快照：smoke 第 3 轮 PASS；前 3 轮 full FAIL；
+  后续缺陷修复后 full #9 于 14:39 重跑，审计时（16:3x）已通过 00–05 步、L4 运行中，最终结果以
+  `05-reports/run-summary.json` 为准；历史报告见 `05-reports/final-report-20261222.md`，缺陷见 `06-defects/`）
+- harness 审计/自动化：`05-reports/harness-audit-20261222.md`（2026-12-22 实际测试后的脚本审计与优化）
 - source_plan: `../../../.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval-plan.md`
 - model_prefix: `__gwload_20261221__`
 - pressure_traffic_started: `false`
@@ -48,12 +50,16 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 
 ## 可重复测试 harness（离线已校验）
 
-- 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|env-up|seed|run|reconcile|report|env-down`
+- 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|pipeline|env-up|seed|run|reconcile|report|env-down`
 - 离线模式：`preflight`（默认隔离模式 8 项本地检查；`GWLOAD_TARGET=existing211` 时为 6 项本地检查 PASS）、
-  `preflight --live`（只读追加检查；existing211 下探测活跃端口、16 个 schema 对象、30/32 python3、32 curl）、
-  `plan --mode smoke|full`、49 条 `unittest`
+  `preflight --live`（只读追加检查；existing211 下探测活跃端口、20 个 schema 对象、30/32 python3、32 curl）、
+  `plan --mode smoke|full`、77 条 `unittest`
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
+- 自动化流水线：`pipeline` 先跑 smoke 门禁再跑 full，仅对基础设施失败（mock/SSH 异常、并行部署换槽）
+  做有界重试，流量/产品失败不重试；每轮进度写 `run-progress.json`/`run-summary.partial.json`，
+  最终摘要与报告按 run_id 归档到 `05-reports/runs/<run_id>/`；批准后的 `ci`/`pipeline` 持有
+  `fcntl` 互斥锁并先执行只读 `preflight --live`
 - 环境层动作（env-up/seed/run/reconcile/env-down）需 `GWLOAD_ENV_APPROVED=1`：
   - 默认隔离模式另需受保护 `GWLOAD_ENV_FILE`（0600）；未审批 `ci/verify` 返回 10 且不写任何文件
   - `GWLOAD_TARGET=existing211`：无需 env 文件；env-up 只启动 30 的 mock 池并校验 211 健康/库/管理员登录，

@@ -15,9 +15,12 @@ campaign 前缀测试数据后压测。本文件下方的 `18881` 隔离栈、�
   `POST /api/auth/token` 换 JWT；密码/token 不打印、不写入证据文件。
 - mock provider：`gwload-mock-00..11` 的 `base_url` 为 `http://192.168.31.30:<19080..19091>`，
   凭据与 6 个 campaign 模型 offer 继续通过管理面创建/复用校验。
-- `env-up` 只启动 30 的 mock 池（19080–19091），并校验 211 健康、16 个 schema 对象、管理员登录、
-  30/32 python3 与 32 curl；`env-down` 只停 mock 并删除 32 的 `/tmp/gwload-runner-20261221/api_keys.json`，
-  不执行 compose down、不删除 211 配置/源码、不删除库内 `gwload-*` 测试数据。
+- `env-up` 只启动 30 的 mock 池（19080–19091），并校验 211 健康、20 个 schema 对象、管理员登录、
+  30/32 python3 与 32 curl；启动 mock 前先在 30 做 `server-v3.py` 模块导入自检，并回收 campaign 自有
+  残留 mock（仅认领 pid 文件中命令行仍为 `server-v3.py` 的进程；端口仍被非 campaign 进程占用则 fail-closed）。
+  `env-down` 只停 mock（停后批量核验端口并报告 `still_up_ports`，有存活则 rc=1）并删除 32 的
+  `/tmp/gwload-runner-20261221/api_keys.json`，不执行 compose down、不删除 211 配置/源码、不删除库内
+  `gwload-*` 测试数据。
 - `preflight --live` 只读检查上述 211 活跃端口/schema、30/32 前置；不启动服务、不写库。
 
 ## Fixed endpoints

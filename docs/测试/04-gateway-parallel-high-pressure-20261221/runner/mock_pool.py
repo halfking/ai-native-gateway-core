@@ -188,6 +188,16 @@ def mock_start_command(
     )
 
 
+_REMOTE_IMPORT_PY = r'''
+import importlib.util, sys
+path = sys.argv[1]
+spec = importlib.util.spec_from_file_location("mock_server_v3_import_check", path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+print("import-ok")
+'''
+
+
 def action_up() -> dict[str, Any]:
     if not MOCK_SERVER.exists():
         raise lib.CampaignGuardError(f"mock server missing: {MOCK_SERVER}")
@@ -197,6 +207,20 @@ def action_up() -> dict[str, Any]:
     rc, out = scp_to(lib.HOST_MOCK, MOCK_SERVER, f"{REMOTE_DIR}/server-v3.py")
     if rc != 0:
         raise RuntimeError(f"scp failed rc={rc}: {out}")
+    # Import the server module on host 30 before starting any port. This runs
+    # module-level code (not __main__) and catches host-Python runtime errors
+    # such as Python 3.9 annotation evaluation failures that would otherwise
+    # surface only after all 12 nohup processes silently die.
+    rc, out = ssh(
+        lib.HOST_MOCK,
+        f"cd {shlex.quote(REMOTE_DIR)} && python3 -B -c "
+        f"{shlex.quote(_REMOTE_IMPORT_PY)} server-v3.py",
+        timeout=30,
+    )
+    if rc != 0 or "import-ok" not in out:
+        raise RuntimeError(
+            f"mock server import check failed rc={rc} on {lib.HOST_MOCK}: {out[:400]}"
+        )
     started: list[int] = []
     mock_models = ",".join(lib.ALL_MODEL_IDS)
     lines: list[str] = []
@@ -229,9 +253,19 @@ def action_up() -> dict[str, Any]:
         if healthy == len(lib.MOCK_PORTS):
             break
         time.sleep(0.5)
+    ports_status = last_status.get("ports")
+    if isinstance(ports_status, dict) and ports_status:
+        unhealthy = [
+            port for port in lib.MOCK_PORTS
+            if not (ports_status.get(str(port)) or {}).get("up")
+        ]
+    elif healthy < len(lib.MOCK_PORTS):
+        unhealthy = list(lib.MOCK_PORTS)
+    else:
+        unhealthy = []
     return {"status": "up" if healthy == len(lib.MOCK_PORTS) else "degraded",
             "started_ports": started, "healthy_ports": healthy,
-            "expected_ports": len(lib.MOCK_PORTS)}
+            "expected_ports": len(lib.MOCK_PORTS), "unhealthy_ports": unhealthy}
 
 
 def action_down() -> dict[str, Any]:
@@ -253,7 +287,28 @@ def action_down() -> dict[str, Any]:
     if rc != 0:
         raise RuntimeError(f"stop mock batch failed rc={rc}: {out[:300]}")
     stopped = [int(match.group(1)) for match in re.finditer(r"STOP:(\d+)\s+killed", out)]
-    return {"status": "down", "stopped_ports": stopped}
+    still_up: list[int] = []
+    verify_error = ""
+    try:
+        # After a deliberate stop, connection-refused is the expected answer;
+        # one verification attempt avoids retrying every port on a healthy stop.
+        after = action_status(attempts=1)
+        ports = after.get("ports") if isinstance(after.get("ports"), dict) else {}
+        still_up = [
+            port for port in lib.MOCK_PORTS
+            if (ports.get(str(port)) or {}).get("up")
+        ]
+    except Exception as exc:  # noqa: BLE001 - surfaced as degraded cleanup rc
+        verify_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+    status = "down" if not still_up and not verify_error else "degraded"
+    result: dict[str, Any] = {
+        "status": status,
+        "stopped_ports": stopped,
+        "still_up_ports": still_up,
+    }
+    if verify_error:
+        result["verify_error"] = verify_error
+    return result
 
 
 _REMOTE_HTTP_PY = r'''
@@ -336,7 +391,16 @@ def _http_batch_with_retry(
     tried = 0
     while pending and tried < attempts:
         tried += 1
-        batch = _remote_http_batch(pending)
+        try:
+            batch = _remote_http_batch(pending)
+        except Exception as exc:  # noqa: BLE001 - SSH/batch transport can fail transiently
+            if tried < attempts:
+                time.sleep(0.5 * tried)
+                continue
+            raise RuntimeError(
+                f"mock {label} batch failed after {tried} attempt(s): "
+                f"{type(exc).__name__}: {str(exc)[:600]}"
+            ) from exc
         by_key = {
             (int(item["port"]), str(item["path"]), str(item.get("name", ""))): item
             for item in batch
@@ -460,13 +524,13 @@ def action_snapshot(out_path: str) -> dict[str, Any]:
     return snapshot
 
 
-def action_status() -> dict[str, Any]:
+def action_status(attempts: int = 2) -> dict[str, Any]:
     items = [
         {"port": port, "path": "/healthz", "method": "GET"}
         for port in lib.MOCK_PORTS
     ]
     results = _http_batch_with_retry(
-        items, "status", attempts=2, response_limit=200, raise_on_failure=False
+        items, "status", attempts=attempts, response_limit=200, raise_on_failure=False
     )
     status: dict[str, Any] = {}
     for port in lib.MOCK_PORTS:

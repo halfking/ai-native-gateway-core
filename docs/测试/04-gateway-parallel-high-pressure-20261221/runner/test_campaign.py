@@ -1273,6 +1273,12 @@ class CliOfflineTests(unittest.TestCase):
 
         def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
             calls.append(command)
+            if "healthz" in command:
+                return 0, json.dumps([
+                    {"port": port, "path": "/healthz", "name": "", "rc": 1,
+                     "response": "connection refused"}
+                    for port in lib.MOCK_PORTS
+                ])
             lines = []
             for index, port in enumerate(lib.MOCK_PORTS):
                 lines.append(f"STOP:{port} {'killed' if index < 2 else 'skip'}")
@@ -1280,10 +1286,47 @@ class CliOfflineTests(unittest.TestCase):
 
         with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh):
             result = mock_pool.action_down()
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2)
         self.assertIn("pid-19080", calls[0])
+        self.assertIn("healthz", calls[1])
         self.assertEqual(result["status"], "down")
         self.assertEqual(result["stopped_ports"], list(lib.MOCK_PORTS[:2]))
+        self.assertEqual(result["still_up_ports"], [])
+
+    def test_mock_pool_down_reports_still_up_ports(self) -> None:
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            if "healthz" in command:
+                return 0, json.dumps([
+                    {"port": port, "path": "/healthz", "name": "",
+                     "rc": 0 if port == lib.MOCK_PORTS[0] else 1, "response": "{}"}
+                    for port in lib.MOCK_PORTS
+                ])
+            return 0, f"STOP:{lib.MOCK_PORTS[0]} killed\n"
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh):
+            result = mock_pool.action_down()
+        self.assertEqual(result["status"], "degraded")
+        self.assertEqual(result["still_up_ports"], [lib.MOCK_PORTS[0]])
+
+    def test_mock_pool_http_batch_retries_ssh_exception(self) -> None:
+        port = lib.MOCK_PORTS[0]
+        calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            calls.append(command)
+            if len(calls) == 1:
+                raise RuntimeError("ssh connect timeout")
+            return 0, json.dumps([
+                {"port": port, "path": "/admin/profile", "name": "", "rc": 0,
+                 "response": '{"status":"ok"}'}
+            ])
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
+                mock.patch.object(mock_pool.time, "sleep"):
+            result = mock_pool._post_profile([port], {"mode": "healthy"})
+        self.assertEqual(result[str(port)]["rc"], 0)
+        self.assertEqual(result[str(port)]["attempts"], 2)
+        self.assertEqual(len(calls), 2)
 
     def test_mock_pool_up_batches_start_and_parses_status(self) -> None:
         ssh_calls: list[str] = []
@@ -1292,6 +1335,8 @@ class CliOfflineTests(unittest.TestCase):
             ssh_calls.append(command)
             if "mkdir -p" in command:
                 return 0, ""
+            if "import-ok" in command:
+                return 0, "import-ok"
             lines = [
                 f"PORT:{port} {'started' if port == lib.MOCK_PORTS[0] else 'already'}"
                 for port in lib.MOCK_PORTS
@@ -1303,12 +1348,27 @@ class CliOfflineTests(unittest.TestCase):
                 mock.patch.object(mock_pool, "action_status",
                                   return_value={"up_count": len(lib.MOCK_PORTS)}):
             result = mock_pool.action_up()
-        self.assertEqual(len(ssh_calls), 2)
-        self.assertIn("PORT:19080", ssh_calls[1])
-        self.assertIn("ps eww", ssh_calls[1])
+        self.assertEqual(len(ssh_calls), 3)
+        self.assertIn("importlib.util", ssh_calls[1])
+        self.assertIn("PORT:19080", ssh_calls[2])
+        self.assertIn("ps eww", ssh_calls[2])
         self.assertEqual(result["status"], "up")
         self.assertEqual(result["started_ports"], [lib.MOCK_PORTS[0]])
         self.assertEqual(result["healthy_ports"], len(lib.MOCK_PORTS))
+        self.assertEqual(result["unhealthy_ports"], [])
+
+    def test_mock_pool_up_fails_fast_when_import_check_fails(self) -> None:
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            if "mkdir -p" in command:
+                return 0, ""
+            if "import-ok" in command:
+                return 1, "TypeError: unsupported operand type(s) for |"
+            raise AssertionError(f"start command must not run after failed import: {command}")
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
+                mock.patch.object(mock_pool, "scp_to", return_value=(0, "")):
+            with self.assertRaisesRegex(RuntimeError, "import check failed"):
+                mock_pool.action_up()
 
     def test_load_runner_plan_only_no_aiohttp(self) -> None:
         proc = self.run_cli(str(RUNNER_DIR / "load_runner.py"), "--plan-only", "--clients", "5")
@@ -1422,6 +1482,434 @@ class CliOfflineTests(unittest.TestCase):
                 self.assertIn("`PASS`", text)
                 self.assertIn("request_log_presence", text)
                 self.assertIn("aggregate only", text)
+
+
+class AutomationTests(unittest.TestCase):
+    def test_ssh_run_keepalive_options(self) -> None:
+        with mock.patch.object(campaign_ctl, "run_cmd", return_value=(0, "ok", "")) as run:
+            campaign_ctl.ssh_run("192.168.31.32", "echo ok")
+        argv = run.call_args[0][0]
+        self.assertIn("ServerAliveInterval=30", argv)
+        self.assertIn("ServerAliveCountMax=6", argv)
+
+    def test_campaign_ctl_mock_pool_retries_transient_and_not_guard(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(args, input_text=None, timeout=60, env=None):
+            calls.append(args)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired(args, timeout)
+            return 0, '{"up_count": 0}', ""
+
+        with mock.patch.object(campaign_ctl, "run_cmd", side_effect=fake_run), \
+                mock.patch.object(campaign_ctl.time, "sleep"):
+            result = campaign_ctl.mock_pool("status")
+        self.assertEqual(result, {"up_count": 0})
+        self.assertEqual(len(calls), 2)
+
+        guard_calls: list[int] = []
+
+        def fake_guard(args, input_text=None, timeout=60, env=None):
+            guard_calls.append(1)
+            return 2, "", "MOCK_POOL_GUARD_FAIL rejected"
+
+        with mock.patch.object(campaign_ctl, "run_cmd", side_effect=fake_guard):
+            with self.assertRaisesRegex(RuntimeError, "GUARD_FAIL"):
+                campaign_ctl.mock_pool("up")
+        self.assertEqual(len(guard_calls), 1)
+
+    def test_existing_required_objects_cover_seed_tables(self) -> None:
+        for table in ("credentials", "credential_probe_queue", "node_probe_state",
+                      "model_probe_state"):
+            self.assertIn(table, campaign_ctl.EXISTING_REQUIRED_OBJECTS)
+        self.assertEqual(len(campaign_ctl.EXISTING_REQUIRED_OBJECTS), 20)
+
+    def test_existing_env_up_reclaims_stale_campaign_mocks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-envup-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            mock_calls: list[tuple[str, ...]] = []
+            status_calls = {"n": 0}
+
+            def fake_mock(*args: str):
+                mock_calls.append(args)
+                if args and args[0] == "status":
+                    status_calls["n"] += 1
+                    return {"up_count": 12 if status_calls["n"] == 1 else 0}
+                if args and args[0] == "down":
+                    return {"status": "down", "stopped_ports": list(lib.MOCK_PORTS),
+                            "still_up_ports": []}
+                if args and args[0] == "up":
+                    return {"status": "up", "healthy_ports": 12, "expected_ports": 12,
+                            "unhealthy_ports": []}
+                return {"status": "reset"}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                if "pgrep -f" in command:
+                    return 0, "", ""
+                if "python3" in command:
+                    return 0, "Python 3.12.0", ""
+                if "curl" in command:
+                    return 0, "curl 8.7.1", ""
+                return 1, "", f"unexpected: {host} {command}"
+
+            args = argparse.Namespace(env_file="")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8781"), \
+                    mock.patch.object(campaign_ctl, "read_existing_admin_password",
+                                      return_value="fake-password"), \
+                    mock.patch.object(campaign_ctl, "login_admin_token",
+                                      return_value="fake-token"), \
+                    mock.patch.object(campaign_ctl, "existing_schema_check",
+                                      return_value=(True, "schema objects 20/20")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_env_up(args)
+            self.assertEqual(rc, 0)
+            self.assertIn(("down",), mock_calls)
+            self.assertEqual(mock_calls.count(("up",)), 1)
+            evidence = json.loads((reports / "env-up.json").read_text(encoding="utf-8"))
+            self.assertEqual(evidence["stale_mock_cleanup"]["initial_up_count"], 12)
+            self.assertEqual(len(evidence["stale_mock_cleanup"]["stopped_ports"]), 12)
+
+    def test_existing_env_up_refuses_reclaim_while_runner_active(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-envup-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            mock_calls: list[tuple[str, ...]] = []
+
+            def fake_mock(*args: str):
+                mock_calls.append(args)
+                return {"up_count": 12}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                if "pgrep -f" in command:
+                    return 0, "32123 python3 load_runner.py --scenario healthy\n", ""
+                if "python3" in command:
+                    return 0, "Python 3.12.0", ""
+                if "curl" in command:
+                    return 0, "curl 8.7.1", ""
+                return 1, "", f"unexpected: {host} {command}"
+
+            args = argparse.Namespace(env_file="")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8781"), \
+                    mock.patch.object(campaign_ctl, "read_existing_admin_password",
+                                      return_value="fake-password"), \
+                    mock.patch.object(campaign_ctl, "login_admin_token",
+                                      return_value="fake-token"), \
+                    mock.patch.object(campaign_ctl, "existing_schema_check",
+                                      return_value=(True, "schema objects 20/20")):
+                with self.assertRaisesRegex(lib.CampaignGuardError, "active load_runner"):
+                    campaign_ctl.action_env_up(args)
+            self.assertNotIn(("down",), mock_calls)
+            self.assertNotIn(("up",), mock_calls)
+
+    def test_existing_env_up_rejects_unowned_mock_occupancy(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-envup-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            mock_calls: list[tuple[str, ...]] = []
+
+            def fake_mock(*args: str):
+                mock_calls.append(args)
+                if args and args[0] == "status":
+                    return {"up_count": 12}
+                if args and args[0] == "down":
+                    return {"status": "down", "stopped_ports": [], "still_up_ports": []}
+                return {}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                if "pgrep -f" in command:
+                    return 0, "", ""
+                if "python3" in command:
+                    return 0, "Python 3.12.0", ""
+                if "curl" in command:
+                    return 0, "curl 8.7.1", ""
+                return 1, "", f"unexpected: {host} {command}"
+
+            args = argparse.Namespace(env_file="")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8781"), \
+                    mock.patch.object(campaign_ctl, "read_existing_admin_password",
+                                      return_value="fake-password"), \
+                    mock.patch.object(campaign_ctl, "login_admin_token",
+                                      return_value="fake-token"), \
+                    mock.patch.object(campaign_ctl, "existing_schema_check",
+                                      return_value=(True, "schema objects 20/20")):
+                with self.assertRaisesRegex(lib.CampaignGuardError, "non-campaign processes"):
+                    campaign_ctl.action_env_up(args)
+            self.assertNotIn(("up",), mock_calls)
+
+    def test_cleanup_environment_mock_degraded_sets_rc(self) -> None:
+        def fake_ssh(host: str, command: str, input_text: str | None = None,
+                     timeout: int = 60):
+            return 0, "", ""
+
+        def fake_mock(*args: str):
+            return {"status": "degraded", "stopped_ports": [],
+                    "still_up_ports": [lib.MOCK_PORTS[0]]}
+
+        with mock.patch.dict(os.environ, {lib.TARGET_ENV: lib.TARGET_EXISTING_211}), \
+                mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock):
+            rc, result = campaign_ctl.cleanup_environment(argparse.Namespace(volumes=False))
+        self.assertEqual(rc, 1)
+        self.assertEqual(result["mock"]["status"], "degraded")
+
+    def test_run_archives_summary_and_flags_slot_switch(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-run-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            rounds = reports / "rounds"
+
+            def fake_mock(*args: str):
+                if args and args[0] == "snapshot":
+                    return {"ports": {"19080": {"metrics": {"counters": {
+                        "requests_total": 1, "requests_success": 0, "requests_error": 1,
+                    }}}}}
+                return {}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                scenario = command.split("--scenario ")[1].split()[0]
+                return 1, json.dumps({
+                    "total": 3, "ok": 0, "fail": 3, "exit_code": 1, "scenario": scenario,
+                    "error_classes": {"network_error": 3},
+                }), ""
+
+            discovered = iter([
+                "http://192.168.31.211:8781",
+                "http://192.168.31.211:8784",
+            ])
+            args = argparse.Namespace(mode="smoke")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
+                    mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
+                    mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      side_effect=lambda: next(discovered)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_run(args)
+            self.assertEqual(rc, 1)
+            summary = json.loads((reports / "run-summary.json").read_text(encoding="utf-8"))
+            step = summary["steps"][0]
+            self.assertTrue(step["slot_switched"])
+            self.assertEqual(step["failure_class"], "infra_slot_switch")
+            self.assertEqual(step["gateway_url"], "http://192.168.31.211:8781")
+            self.assertEqual(step["gateway_url_after"], "http://192.168.31.211:8784")
+            run_id = summary["run_id"]
+            archive = reports / "runs" / run_id / "run-summary.json"
+            self.assertTrue(archive.exists())
+            self.assertEqual(json.loads(archive.read_text(encoding="utf-8"))["status"], "FAIL")
+            progress = json.loads((reports / "run-progress.json").read_text(encoding="utf-8"))
+            self.assertEqual(progress["status"], "FAIL")
+            self.assertTrue(progress["finished"])
+            self.assertFalse((reports / "run-summary.partial.json").exists())
+
+    def test_run_recovers_remote_summary_after_ssh_exception(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-run-test-") as tmp:
+            reports = Path(tmp) / "reports"
+            rounds = reports / "rounds"
+
+            def fake_mock(*args: str):
+                if args and args[0] == "snapshot":
+                    return {"ports": {}}
+                return {}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                if command.startswith("cat "):
+                    return 0, json.dumps({
+                        "total": 5, "ok": 5, "fail": 0, "exit_code": 0,
+                    }, indent=2), ""
+                if "load_runner.py" in command:
+                    raise RuntimeError("ssh channel closed mid-step")
+                return 1, "", f"unexpected: {host} {command}"
+
+            args = argparse.Namespace(mode="smoke")
+            with mock.patch.dict(os.environ, {
+                lib.TARGET_ENV: lib.TARGET_EXISTING_211,
+                lib.APPROVAL_ENV: "1",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
+                    mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
+                    mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
+                                      return_value="http://192.168.31.211:8781"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_run(args)
+            self.assertEqual(rc, 0)
+            summary = json.loads((reports / "run-summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "PASS")
+            self.assertEqual(len(summary["steps"]), 3)
+            for step in summary["steps"]:
+                self.assertIn("invocation_error", step)
+                self.assertEqual(step["summary"]["total"], 5)
+                self.assertEqual(step["status"], "PASS")
+
+    def test_classify_pipeline_failure_matrix(self) -> None:
+        self.assertEqual(campaign_ctl.classify_pipeline_failure(0, None, False),
+                         ("PASS", False))
+        self.assertEqual(
+            campaign_ctl.classify_pipeline_failure(
+                1, {"status": "FAIL", "steps": [{"infra_error": "mock timeout"}]}, True),
+            ("INFRA_RETRYABLE", True),
+        )
+        self.assertEqual(
+            campaign_ctl.classify_pipeline_failure(
+                1, {"status": "FAIL", "steps": [{"failure_class": "infra_slot_switch"}]}, True),
+            ("INFRA_RETRYABLE", True),
+        )
+        self.assertEqual(
+            campaign_ctl.classify_pipeline_failure(
+                1, {"status": "FAIL", "steps": [{"summary": {"error_classes": {"gateway_5xx": 1}}}]}, True),
+            ("TRAFFIC_FAIL", False),
+        )
+        self.assertEqual(
+            campaign_ctl.classify_pipeline_failure(1, {"status": "PASS", "steps": []}, True),
+            ("CLEANUP_RETRYABLE", True),
+        )
+        self.assertEqual(campaign_ctl.classify_pipeline_failure(2, None, False),
+                         ("GUARD_FAIL", False))
+        self.assertEqual(campaign_ctl.classify_pipeline_failure(3, None, False),
+                         ("UNKNOWN", False))
+        self.assertEqual(campaign_ctl.classify_pipeline_failure(1, None, False),
+                         ("INFRA_RETRYABLE", True))
+
+    def test_pipeline_retries_infra_then_runs_full(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-pipeline-test-") as tmp:
+            reports = Path(tmp)
+            calls: list[str] = []
+
+            def fake_ci(args: argparse.Namespace) -> int:
+                calls.append(args.mode)
+                index = len(calls)
+                if args.mode == "smoke" and calls.count("smoke") == 1:
+                    summary = {
+                        "run_id": "r" * index,
+                        "status": "FAIL",
+                        "steps": [{"step_id": "00-L1-healthy", "infra_error": "mock timeout"}],
+                    }
+                    (reports / "run-summary.json").write_text(
+                        json.dumps(summary), encoding="utf-8")
+                    return 1
+                summary = {"run_id": "r" * index, "status": "PASS", "steps": []}
+                (reports / "run-summary.json").write_text(
+                    json.dumps(summary), encoding="utf-8")
+                return 0
+
+            args = argparse.Namespace(
+                env_file="", smoke_attempts=2, full_attempts=1,
+                retry_backoff_seconds=0.0,
+            )
+            with mock.patch.dict(os.environ, {lib.APPROVAL_ENV: "1"}), \
+                    mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "action_ci", side_effect=fake_ci), \
+                    mock.patch.object(campaign_ctl.time, "sleep"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_pipeline(args)
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls, ["smoke", "smoke", "full"])
+            result = json.loads((reports / "pipeline-summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["stages"]["smoke"]["attempts"], 2)
+            self.assertEqual(result["stages"]["full"]["attempts"], 1)
+            self.assertEqual(result["attempts"][0]["classification"], "INFRA_RETRYABLE")
+
+    def test_pipeline_does_not_retry_traffic_failure(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-pipeline-test-") as tmp:
+            reports = Path(tmp)
+            calls: list[str] = []
+
+            def fake_ci(args: argparse.Namespace) -> int:
+                calls.append(args.mode)
+                summary = {
+                    "run_id": "traffic-fail-run",
+                    "status": "FAIL",
+                    "steps": [{"step_id": "00-L1-healthy",
+                               "summary": {"error_classes": {"gateway_5xx": 1}}}],
+                }
+                (reports / "run-summary.json").write_text(
+                    json.dumps(summary), encoding="utf-8")
+                return 1
+
+            args = argparse.Namespace(
+                env_file="", smoke_attempts=3, full_attempts=3,
+                retry_backoff_seconds=0.0,
+            )
+            with mock.patch.dict(os.environ, {lib.APPROVAL_ENV: "1"}), \
+                    mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "action_ci", side_effect=fake_ci), \
+                    mock.patch.object(campaign_ctl.time, "sleep"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_pipeline(args)
+            self.assertEqual(rc, 1)
+            self.assertEqual(calls, ["smoke"])
+            result = json.loads((reports / "pipeline-summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(result["attempts"][0]["classification"], "TRAFFIC_FAIL")
+            self.assertNotIn("full", result["stages"])
+
+    def test_report_full_mode_phase_matrix_and_failure_details(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-report-test-") as tmp:
+            reports = Path(tmp)
+            (reports / "run-summary.json").write_text(json.dumps({
+                "campaign_id": lib.CAMPAIGN_ID,
+                "target": lib.TARGET_EXISTING_211,
+                "mode": "full",
+                "run_id": "full-fail-run",
+                "status": "FAIL",
+                "runner_totals": {"total": 3, "ok": 3, "fail": 0},
+                "mock_totals": {"requests_total": 3, "requests_success": 3, "requests_error": 0},
+                "steps": [
+                    {"step_id": "00-L1-healthy", "phase": "L1", "scenario": "healthy",
+                     "clients": 20, "duration_seconds": 600, "status": "PASS",
+                     "summary": {"total": 3, "ok_rate": 1.0, "p95_ms": 1, "p99_ms": 2,
+                                 "error_classes": {}}},
+                    {"step_id": "01-L2-healthy", "phase": "L2", "scenario": "healthy",
+                     "clients": 20, "duration_seconds": 600, "status": "FAIL",
+                     "infra_error": "active 211 gateway slot changed during step",
+                     "failure_class": "infra_slot_switch",
+                     "summary": {"total": 0, "exit_code": 1, "error_classes": {}}},
+                ],
+            }), encoding="utf-8")
+            with mock.patch.object(campaign_ctl, "REPORTS_DIR", reports):
+                rc = campaign_ctl.action_report(mock.Mock())
+            self.assertEqual(rc, 1)
+            text = (reports / "campaign-summary.md").read_text(encoding="utf-8")
+            self.assertIn("## L1–L7 阶段判定", text)
+            self.assertIn("| L1 | PASS |", text)
+            self.assertIn("| L2 | FAIL |", text)
+            self.assertIn("| L3 | NOT_EXECUTED |", text)
+            self.assertIn("| L7 | NOT_EXECUTED |", text)
+            self.assertIn("## 步骤失败/中断详情", text)
+            self.assertIn("slot changed", text)
+            self.assertIn("UNKNOWN=11", text)
+            self.assertTrue((reports / "runs" / "full-fail-run" / "campaign-summary.md").exists())
 
 
 if __name__ == "__main__":

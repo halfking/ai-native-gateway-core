@@ -162,3 +162,26 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - 文档：`05-reports/final-report-20261222.md`；缺陷文档 `06-defects/20261222-full-r2-L3-routing_connection_error.md`
   与 `06-defects/20261222-full-r3-L2-concurrent-no-candidates.md`。
 - 待 owner 决策：是否授权修复 full #3 根因并追加 full 重跑轮次；或接受现状并保留遗留风险。
+
+### Phase 10: 2026-12-22 实际测试后 harness 审计与自动化优化
+
+- 依据 06:00 定时任务以来的真实轮次证据（full #1–#8 失败/修复记录、#9 在跑状态、mock 主机 30/32/211 只读核对）
+  逐项审计 harness；报告 `05-reports/harness-audit-20261222.md`。
+- 脚本优化（`runner/mock_pool.py`、`runner/campaign_ctl.py`、`runner/test_campaign.py`）：
+  - `mock_pool.py`：`up` 先在 30 主机做 `server-v3.py` 模块导入自检；`_http_batch_with_retry` 对 SSH/批量
+    传输异常有界重试；`down` 后 1 次健康核验并输出 `still_up_ports`（状态非 down 使 cleanup rc=1）；
+    `up` 返回 `unhealthy_ports`。
+  - `campaign_ctl.py`：`_ensure_mock_pool_free` 回收 campaign 自有残留 mock（非 campaign 占用 fail-closed）；
+    `mock_pool` 包装器对瞬时超时/rc=1 重试、guard 不重试；批准后的 `ci` 先跑 `preflight --live`；
+    `campaign_lock` 互斥锁；`action_run` 每步写 `run-progress.json`/`run-summary.partial.json`、按 run_id
+    归档 `runs/<run_id>/run-summary.json`、步骤后重新探测活跃槽并标记 `slot_switched`/`infra_slot_switch`、
+    SSH 异常回捞远端 summary；新增 `pipeline`（smoke 门禁→full，仅 infra 失败有界重试）与
+    `classify_pipeline_failure`；`action_report` 增加 L1–L7 阶段矩阵、失败详情、L7 断言计数与归档；
+    schema 必需对象 16→20（新增 4 张 seed/URSM 访问表，已在 211 只读确认）；`ssh_run` 增加 keepalive。
+  - 单测：77 条全绿（基线 61 + 新增 16）；`py_compile`、`bash -n`、离线 CLI（未审批 pipeline=10 不写文件、
+    existing211 离线 preflight PASS、plan）全部通过。
+- 文档：`01-test-cases/CI-verification.md`、`01-test-cases/L1-L7-campaign.md`、`INDEX.md`、
+  `03-env-deploy/ENV.md`、`runner/campaign.sh` 同步 pipeline/自动化/20 schema 对象口径。
+- 未改动：网关产品代码、211 数据/schema/凭据/配置；未将运行中 full #9 的 `05-reports/` 产物纳入本次提交。
+- 尚未验证：新 `pipeline`/归档/换槽自动重试尚未在真实 full 周期端到端执行（full #9 加载优化前脚本，
+  审计时正在 L4）；真实 full #9 最终结果以 `05-reports/run-summary.json` 为准。

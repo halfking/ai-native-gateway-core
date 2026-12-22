@@ -72,6 +72,16 @@ Phase 8
 - **Status:** executed — smoke PASS（第 3 轮 + 部署后回归）；full FAIL（3 轮均失败，重试预算用尽，
   停在 L2 150 clients）；缺陷 1/2 已修复部署，缺陷 3 未修复待 owner 决策；campaign 数据按要求保留在 211
 
+### Phase 10: 2026-12-22 harness audit and automation hardening
+- [x] Audit harness against actual full #1-#9 evidence and defects
+- [x] Harden mock_pool control (import check, batch HTTP retry, down verification)
+- [x] Add pipeline smoke->full automation with infra-only bounded retries and lock
+- [x] Add run progress/partial summary, per-run archive, slot-switch detection, SSH recovery
+- [x] Extend schema preflight to 20 objects; enhance report phase matrix and L7 counts
+- [x] Add 16 regression tests (77 total pass) and update docs (harness-audit-20261222.md)
+- **Status:** offline-verified; new pipeline/live end-to-end not yet executed (full #9 started before changes)
+
+
 ## Decisions Made
 | Decision | Rationale |
 |----------|-----------|

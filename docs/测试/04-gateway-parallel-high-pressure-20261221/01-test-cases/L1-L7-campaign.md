@@ -114,6 +114,12 @@ GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
 GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
   python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode full
 
+# 全自动流水线（推荐给后续定时/CI）：smoke 门禁通过后自动跑 full；
+# 仅重试 infra 失败（mock/SSH 异常、并行部署换槽），流量失败立即停止并保留证据
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py \
+  pipeline --smoke-attempts 3 --full-attempts 3
+
 # 隔离模式（默认路径，保持兼容；需 GWLOAD_ENV_FILE 指向 0600 受保护 env 文件）
 GWLOAD_ENV_APPROVED=1 GWLOAD_ENV_FILE=/path/to/isolated-stack.env \
   python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
@@ -142,11 +148,12 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 ## 当前未验证（诚实边界）
 
-- 本文件的脚本已完成离线单测（49 条）、`py_compile`、existing211 离线/实时只读 `preflight`，以及
-  只读的 211 活跃端口/库 schema/管理员登录/30/32 工具链实跑校验；但 **existing211 下的 env-up（启动 mock）/
-  seed 写入 / smoke / full 压测尚未在 06:00 定时任务前执行**。
+- 2026-12-22 06:00 定时任务已实际执行：smoke 经修复后 PASS；full 前几轮暴露并修复了 ingress 并发、候选
+  解析 DB 重试、URSM v2 读瞬时失败/部署关闸、mock 控制超时等问题；审计时（16:3x）修复后 full #9 正在
+  跑 L4（已通过 L1–L3），最终结果以 `05-reports/run-summary.json` 为准。
+- 2026-12-22 测试后新增的自动化能力（`pipeline`、按 run_id 归档/进度、换槽/SSH 回捞、mock 自愈与导入自检）
+  已通过 77 条离线单测、`py_compile` 与离线 CLI 校验；**尚未在真实 full 周期中端到端跑过**（full #9
+  启动时加载的是优化前脚本）。
 - 隔离模式下的 env-up / seed / run / reconcile 仍未对真实 211/30/32 执行。
-- `seed` 对 211 现有库的字段假设（`users.username` 唯一、三类钱包列名、admin API 契约）已用只读
-  查询核对约束与 9 条对账 SQL，但真实写入仍需首次执行验证。
-- L7 对账 SQL 已按现有库 schema 只读试跑通过，但真实跑量后的断言结果待 06:00 执行；
+- L7 对账 SQL 已按现有库 schema 只读试跑通过；修复后 full #9 的 L7 尚未执行，结果待其完成。
   J4 容量签署仍不在本 runner 采集范围（保持 `UNKNOWN`）。
