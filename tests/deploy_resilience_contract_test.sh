@@ -363,6 +363,15 @@ SHIM
   else
     bad "upstream 里的端口被退役了（trace=$(tr '\n' ';' < "$TMP/force.trace")）"
   fi
+  # F4 ★ upstream 列表**读不出来**（conf 不可读）⇒ 必须不动现场
+  #   （否则会把「读不到」误当成「不在 upstream」⇒ 误删在役槽）
+  : > "$TMP/force.trace"
+  run_force 8781 "" 8783
+  if [[ ! -s "$TMP/force.trace" ]]; then
+    ok "upstream 列表读不出来 ⇒ 拒绝退役（宁可不删，也不误删在役槽）"
+  else
+    bad "读不到 upstream 列表却仍退役了（trace=$(tr '\n' ';' < "$TMP/force.trace")）"
+  fi
 fi
 
 echo "== D. 停机前等在途连接排空 =="

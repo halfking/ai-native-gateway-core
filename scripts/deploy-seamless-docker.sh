@@ -2839,6 +2839,14 @@ dd_force_retire_candidate_slot() {
     return 1
   fi
   _ports="$(dd_upstream_servers 2>/dev/null || true)"
+  # ★ 2026-12-22（审阅指出）：**读不到 upstream 列表 ≠ 端口不在 upstream**。
+  #   nginx conf 读不出来时 dd_upstream_servers 返回空串 ⇒ 下面的 grep 不匹配
+  #   ⇒ 会被误判成「该端口不在 upstream」⇒ **可能误删在役槽**。
+  #   ⇒ 读不到就**不动现场**（宁可不删，也不误删）。
+  if [[ -z "$_ports" ]]; then
+    warn "候选槽退役：读不到 upstream 端口列表（conf 不可读？）⇒ 不动现场"
+    return 1
+  fi
   if printf '%s\n' "$_ports" | grep -qx "$_p"; then
     warn "候选槽退役：端口 ${_p} 仍在 upstream 里 ⇒ 拒绝"
     return 1
