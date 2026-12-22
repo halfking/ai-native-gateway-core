@@ -25,6 +25,7 @@ package streaming
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -37,6 +38,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/autoroute"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
+	"github.com/kaixuan/llm-gateway-go/domains/session"
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 )
 
@@ -657,6 +659,47 @@ func (h *ChatHandler) maybeResolveAuto(reqBody *chatRequestBody, rawBody []byte,
 		return nil, nil, true
 	}
 
+	// ★ 2026-12-22（L461／第 330 轮「路由记忆与回切」轮）：**模型级回切** ——
+	//   本会话此前因「原模型不可用」而降级（dispatch 换模时落账，见
+	//   domains/dispatch/priority_affinity.go）；若原模型现在已经恢复可路由
+	//   ⇒ 切回原模型，并清除降级记忆。
+	//
+	//   没有这一段时：会话一旦降级就**永久**留在降级模型上（auto 每次重新
+	//   选路也不会优先原模型），原模型恢复与否对会话毫无影响。
+	if h.sessionPref != nil && sessionID != "" {
+		if deg, ok := h.sessionPref.GetDegraded(reqCtx, sessionID); ok && deg.OriginModel != "" {
+			switch {
+			case deg.OriginModel == decision.ChosenModel:
+				// 原模型本身又被选中了 ⇒ 降级结束，清记忆。
+				_ = h.sessionPref.ClearDegraded(reqCtx, sessionID)
+			case deg.FallbackModel != "" && decision.ChosenModel == deg.FallbackModel:
+				// ★ 守卫（L461 补记 · 顾问复审发现）：只有「会话**仍停在**降级
+				// 目标模型上」才允许强制切回原模型。
+				//
+				// 为什么要有这道守卫：降级记录里**没有** task type / 请求意图，
+				// 若决策器此刻自行改选了**第三个**模型 C（那是它对本次请求的
+				// 当场判断），强行切回 origin 会覆盖决策器的判断 ⇒ 把会话
+				// 钉到一个与本次请求不匹配的模型上。
+				//
+				// 守卫只挡「决策落在第三方模型」这一种；降级路径上的会话
+				// （决策 = 记录的 fallback）照常回切。
+				if applyModelFailback(decision, deg, h.originalModelRoutable(reqCtx, decision, deg.OriginModel)) {
+					slog.Info("auto-route: switching back to the original model",
+						"session_id", sessionID,
+						"original_model", deg.OriginModel,
+						"fallback_model", deg.FallbackModel,
+						"degraded_at", deg.At,
+					)
+					_ = h.sessionPref.ClearDegraded(reqCtx, sessionID)
+				}
+			default:
+				// 决策落在了**第三个模型**上 ⇒ 会话已经不在降级路径上 ⇒
+				// 不强制回原模型；但**保留**降级记忆（原模型仍值得记住：
+				// 下次再降级时由 dispatch 续写 origin，链路不丢）。
+			}
+		}
+	}
+
 	reqBody.Model = decision.ChosenModel
 	rewritten := rewriteBodyWithModel(rawBody, decision.ChosenModel)
 	wire := decisionToWire(decision)
@@ -677,6 +720,98 @@ func (h *ChatHandler) maybeResolveAuto(reqBody *chatRequestBody, rawBody []byte,
 	recordAutoSelectionFromWire(r, sessionID, wire)
 
 	return rewritten, wire, false
+}
+
+// originalModelRoutable 回答「原模型现在是否还可路由」。
+//
+// 2026-12-22（L461）：两个数据源，任一命中即算可路由：
+//
+//	· 决策对象里的候选面（本次打分候选 / 可路由宽梯子）——决策**未命中
+//	  会话意图缓存**时可用；
+//	· 决策器直查**实时索引**（autoroute.Decider.ModelRoutable）——会话缓存
+//	  命中时决策对象里没有候选面，只有这条能答（生产常态）。
+func (h *ChatHandler) originalModelRoutable(ctx context.Context, d *autoroute.Decision, model string) bool {
+	if model == "" {
+		return false
+	}
+	if autoModelRoutable(d, model) {
+		return true
+	}
+	if h == nil || h.decider == nil {
+		return false
+	}
+	return h.decider.ModelRoutable(ctx, model)
+}
+
+// applyModelFailback decides whether the session should switch back to the
+// model it originally asked for.
+//
+// 2026-12-22 (L461): the decision is made **here**, on the auto decision
+// object, before the body is rewritten — so the request that goes upstream is
+// served by the original model again.
+//
+// Three outcomes:
+//   - the original model is the current winner ⇒ the degradation is over ⇒
+//     clear the memory (switched=false, the winner stays);
+//   - the original model is routable again ⇒ switch back to it
+//     (switched=true);
+//   - the original model is still not routable ⇒ stay on the fallback
+//     (switched=false, the memory is kept for the next request).
+//
+// routable is supplied by the caller because the answer needs the **live
+// index** (the decision object carries no candidate list on a session-intent
+// cache hit — see autoroute/model_routable.go).
+func applyModelFailback(d *autoroute.Decision, deg *session.RouteDegrade, routable bool) bool {
+	if d == nil || deg == nil || deg.OriginModel == "" {
+		return false
+	}
+	if deg.OriginModel == d.ChosenModel {
+		return false
+	}
+	if !routable {
+		return false
+	}
+	d.ChosenModel = deg.OriginModel
+	// The credential / upstream raw model are re-resolved by the router during
+	// execution ⇒ the decision-time values no longer describe who serves the
+	// request. Clearing them keeps the audit trail honest instead of pointing
+	// at a credential that never ran.
+	d.ChosenCredentialID = 0
+	d.ChosenRawModel = ""
+	return true
+}
+
+// autoModelRoutable 判断某个模型在本次 auto 决策里**当前是否可路由**。
+//
+// 2026-12-22（L461／第 330 轮「路由记忆与回切」轮）：判据来自 auto 决策
+// 的两个候选视图，它们都经过**同一套实时可用性过滤**（autoroute 的硬门：
+// 凭据可用态 / 配额态 / 熔断 / 绑定可用位 / 节点探针）：
+//
+//	· Decision.ReselectCandidates —— 「当前可路由模型」的宽梯子
+//	  （autoroute/reselect.go），不含本次被选中的那个；
+//	· Decision.CandidatesTopN —— 本次决策实际打分过的候选（审计视图，
+//	  截断到 top-N），含被选中的那个。
+//
+// 原模型出现在其中任一 ⇒ 它已经恢复 ⇒ 可以切回；都不在 ⇒ 它当前仍然不可用
+// （继续留在降级模型上）。
+func autoModelRoutable(d *autoroute.Decision, model string) bool {
+	if d == nil || model == "" {
+		return false
+	}
+	if d.ChosenModel == model {
+		return true
+	}
+	for _, candidate := range d.ReselectCandidates {
+		if candidate == model {
+			return true
+		}
+	}
+	for _, scored := range d.CandidatesTopN {
+		if scored.Candidate.CanonicalName == model {
+			return true
+		}
+	}
+	return false
 }
 
 // recordAutoSelectionFromWire is the protocol-neutral selection sink used by

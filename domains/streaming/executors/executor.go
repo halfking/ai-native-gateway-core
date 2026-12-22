@@ -3743,11 +3743,19 @@ func (e *Executor) recordStickySuccess(params *ExecParams, credentialID int, dct
 	}
 
 	if stickyPreserveBinding(dctx, credentialID) {
+		// ★ 2026-12-22（L461／第 330 轮）：**降级记忆落账** ——
+		// 「绑定保留在原节点」这条口径由并行车道 6f081114cd 落地（不再按
+		// 失败类型迁移）。本轮在它之上补两件事：
+		//   ① 按「降级记忆 TTL」（默认 2h，热配置）给这条记忆续期 ——
+		//      普通 L1 TTL（10–30min）撑不住「等充值／换 key／上游恢复」；
+		//   ② 打上「降级中」标记（内存态）⇒ 运维可观测，原节点恢复后清零。
+		e.markStickyDegraded(params, dctx)
 		slog.Info("sticky: failover, keeping session binding on original node",
 			"sticky_credential_id", *dctx.stickyCredID,
 			"served_credential_id", credentialID,
 			"sticky_attempted", dctx.stickyFailed,
 			"error_kind", string(dctx.stickyFailKind),
+			"reason", StickyMemoryReason(dctx.stickyFailKind, dctx.stickyFailed),
 			"session_id", params.SessionID,
 			"request_id", params.RequestID,
 		)
@@ -3826,10 +3834,11 @@ func (e *Executor) recordStickySuccess(params *ExecParams, credentialID int, dct
 
 // stickyPreserveBinding 判定 failover 成功后是否保持会话在原 sticky 节点。
 //
-// 2026-12-22（路由可靠性轮）：按「路由记忆请求最初的节点；原节点恢复可用后
-// 自动切回」原则，保持（返回 true）只取决于「本请求有 sticky 钉扎，且实际
-// 服务节点 ≠ 钉扎节点」——无论钉扎节点是瞬时失败、致命失败（auth/quota，
-// 见 errorsx.IsCredentialFatal），还是被可用性门过滤而未被尝试。
+// 2026-12-22（路由可靠性轮 · 并行车道 6f081114cd 落地）：按「路由记忆请求
+// 最初的节点；原节点恢复可用后自动切回」原则，保持（返回 true）只取决于
+// 「本请求有 sticky 钉扎，且实际服务节点 ≠ 钉扎节点」——无论钉扎节点是
+// 瞬时失败、致命失败（auth/quota，见 errorsx.IsCredentialFatal），还是被
+// 可用性门过滤而未被尝试。
 //
 // 为什么不再按失败类型迁移：
 //   - 迁移会把原节点从会话记忆里永久抹掉（直至 TTL），原节点恢复后无法切回；
@@ -3843,6 +3852,35 @@ func stickyPreserveBinding(dctx *dispatchCtx, servedCredentialID int) bool {
 		return false
 	}
 	return *dctx.stickyCredID != servedCredentialID
+}
+
+// markStickyDegraded 把「降级记忆」写回 sticky 缓存：绑定仍指向原节点，
+// 并按降级记忆 TTL 续期（原节点恢复后会自动回到它）。
+//
+// 2026-12-22（L461）：这是「当原节点可用后自动切回」在**节点级**的落点。
+// 降级标记只在**内存态**（stickyEntry.degradedSince/degradedKind），
+// 不进 Redis/DB —— 跨进程看到的仍是「同一个凭据的绑定」，语义一致，
+// 且**零 schema 变更**。
+func (e *Executor) markStickyDegraded(params *ExecParams, dctx *dispatchCtx) {
+	if e == nil || e.Router == nil || e.Router.Sticky == nil || params == nil || dctx == nil {
+		return
+	}
+	if dctx.stickyCredID == nil {
+		return
+	}
+	ttl := settings.StickyDegradedMemoryTTL()
+	e.Router.Sticky.MarkDegradedMultiLevel(
+		params.TenantID,
+		params.AppID,
+		params.ApiKeyID,
+		params.ClientID.Fingerprint.ClientProfile,
+		params.SessionID,
+		params.Model,
+		*dctx.stickyCredID,
+		dctx.stickyFailKind,
+		ttl,
+	)
+
 }
 
 func fpSlotTenantID(params *ExecParams) string {

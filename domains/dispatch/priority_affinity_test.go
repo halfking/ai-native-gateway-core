@@ -11,6 +11,15 @@ type affinityRecorder struct {
 	mu          sync.Mutex
 	successes   []int
 	invalidated []int
+	degrades    []modelDegradeRecord
+}
+
+// modelDegradeRecord mirrors the RecordDegrade payload for assertions.
+type modelDegradeRecord struct {
+	sessionID     string
+	originalModel string
+	fallbackModel string
+	reason        string
 }
 
 func (r *affinityRecorder) RecordSuccess(_ context.Context, _ string, credential CredentialRef, _ string) error {
@@ -23,6 +32,18 @@ func (r *affinityRecorder) RecordSuccess(_ context.Context, _ string, credential
 func (r *affinityRecorder) Invalidate(_ context.Context, _ string, credentialID int) error {
 	r.mu.Lock()
 	r.invalidated = append(r.invalidated, credentialID)
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *affinityRecorder) RecordDegrade(_ context.Context, sessionID string, originalModel string, fallbackModel string, reason string) error {
+	r.mu.Lock()
+	r.degrades = append(r.degrades, modelDegradeRecord{
+		sessionID:     sessionID,
+		originalModel: originalModel,
+		fallbackModel: fallbackModel,
+		reason:        reason,
+	})
 	r.mu.Unlock()
 	return nil
 }

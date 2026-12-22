@@ -157,6 +157,32 @@ func (idx *Index) Snapshot() []Candidate {
 	return out
 }
 
+// HasRoutableModel reports whether the canonical model currently has at
+// least one **routable** candidate in the live index.
+//
+// 2026-12-22 (L461): the same availability predicate the decision path uses
+// (candidate.UnavailableReason == "") — an unavailable candidate (credential
+// suspended / quota exhausted / circuit open / binding flipped / probe
+// failing) does not count.
+//
+// Why a dedicated method instead of Snapshot(): Snapshot copies the whole
+// entry list on every call; this one is called on the request path (the
+// model-failback probe) and must stay O(1) in allocations.
+func (idx *Index) HasRoutableModel(canonicalName string) bool {
+	if idx == nil || canonicalName == "" {
+		return false
+	}
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	for i := range idx.entries {
+		c := idx.entries[i]
+		if c.CanonicalName == canonicalName && c.UnavailableReason == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // Recommend returns the top-N candidates for the given task type, scored
 // against the given profile. Uses a 3-tier funnel (需求 #6):
 //

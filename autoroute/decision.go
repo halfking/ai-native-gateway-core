@@ -323,6 +323,14 @@ type Decider struct {
 	// — the reported symptom ("原来的模型不可用") lives entirely in this
 	// branch, and a branch that cannot be exercised cannot be trusted.
 	CachedChoiceValidator func(ctx context.Context, credentialID int64, canonicalName string) bool
+
+	// ModelRoutableChecker overrides the "is this model still routable"
+	// probe used by the model-failback path (2026-12-22, L461).
+	//
+	// nil ⇒ probe the live index (Index.HasRoutableModel — the same
+	// availability predicate the decision path uses). The seam exists so
+	// the failback branch is testable without a database index.
+	ModelRoutableChecker ModelRoutableFunc
 }
 
 // NewDecider wires the pieces. classifier is required; fallback and

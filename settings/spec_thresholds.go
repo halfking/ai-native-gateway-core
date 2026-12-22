@@ -12,6 +12,8 @@ package settings
 //     写入经 store_db.go InvalidatePlatformValue 立即失效，其余读者 ≤5s 生效；
 //   - 启动期读者（探测 worker 池大小）走 GetPlatformInt：goroutine 池在
 //     Start 时固定，热更无法改变池大小，spec 如实标 HotReload=false。
+import "time"
+
 const (
 	KeyNodeFailStreakLimit         = "routing.node_fail_streak_limit"
 	KeyNodeDisabledCooldownSeconds = "routing.node_disabled_cooldown_seconds"
@@ -22,8 +24,20 @@ const (
 	// disable_count 字段从"只写不读"变为被消费。
 	KeyNodeDisabledBackoffCapSeconds = "routing.node_disabled_backoff_cap_seconds"
 	KeyStickyFailureThreshold        = "routing.sticky_failure_threshold"
-	KeyFpSlotTTLSeconds              = "disguise.fp_slot_ttl_seconds"
-	KeyErrorProbeWorkers             = "error_probe.workers"
+	// KeyStickyDegradedMemoryTTLSeconds 会话级「降级记忆」的存活时长
+	// （2026-12-22 · L461／第 330 轮「路由记忆与回切」轮新增）。
+	//
+	// 语义：节点失败（余额用尽 / 临时错误 / 永久停止 / 并发限制）时，
+	// 会话**保留**对原节点的记忆（不迁移），并把这条记忆的过期时间延长到
+	// now + 本值 ⇒ 原节点恢复后，下一次请求自动回到它。
+	//
+	// 为什么需要独立于普通 sticky TTL：普通 L1 TTL 只有 10min～30min
+	// （settings/sticky_ttl.go），而「等一个坏掉的凭据恢复」通常以小时计
+	// （充值 / 换 key / 上游恢复）；按普通 TTL 计时会让记忆在半路过期 ⇒
+	// 等于没有记忆。
+	KeyStickyDegradedMemoryTTLSeconds = "routing.sticky_degraded_memory_ttl_seconds"
+	KeyFpSlotTTLSeconds               = "disguise.fp_slot_ttl_seconds"
+	KeyErrorProbeWorkers              = "error_probe.workers"
 
 	// KeyProbeStateAgingHours 健康证据老化窗（Wave 3 B2①，2026-09-22）：
 	// healthy_confirmed 绑定在该窗内既无成功请求也无 ok 探测即视为证据
@@ -44,6 +58,11 @@ const (
 	DefaultNodeDisabledBackoffCapSeconds = 1800
 	// DefaultStickyFailureThreshold sticky 连续失败踢出阈值（原 executors/sticky.go AUDIT-1 用户语义=2）。
 	DefaultStickyFailureThreshold = 2
+	// DefaultStickyDegradedMemoryTTLSeconds 降级记忆默认存活 2 小时
+	// （2026-12-22 · L461）：比普通 L1 sticky TTL（10min～30min）长一个
+	// 量级，够覆盖「充值 / 换 key / 上游恢复」的典型等待窗口；又远短于
+	// L3 客户端基线 TTL（24h），避免把会话长期钉在坏节点上。
+	DefaultStickyDegradedMemoryTTLSeconds = 7200
 	// DefaultFpSlotTTLSeconds 指纹槽无请求自动归还 TTL（原 slotTTLSeconds=1800）。
 	DefaultFpSlotTTLSeconds = 1800
 	// DefaultErrorProbeWorkers 错误触发主动探测 worker 并发（设计 §5.6 "执行并发 ≤5"）。
@@ -173,6 +192,21 @@ func ThresholdSpecs() []*Spec {
 			Description:     "Sticky 连续失败踢出阈值",
 			DescriptionLong: "同一 sticky 绑定连续失败达到该次数即删除绑定，下次请求重新走路由选择（两次失败间隔 >10s 时计数重置）。原为 executors/sticky.go AUDIT-1 用户语义默认 2，Wave 2 集中化后可热更；调用方显式传参时以传参为准。",
 			Unit:            "次",
+			DangerLevel:     Warning,
+			HotReload:       true,
+		},
+		{
+			Key:             KeyStickyDegradedMemoryTTLSeconds,
+			EnvName:         "LLM_GATEWAY_ROUTING_STICKY_DEGRADED_MEMORY_TTL_SECONDS",
+			Type:            TypeInt,
+			Scope:           ScopePlatform,
+			Category:        CategoryRouting,
+			Min:             floatPtr(300),
+			Max:             floatPtr(86400),
+			Default:         DefaultStickyDegradedMemoryTTLSeconds,
+			Description:     "会话降级记忆 TTL（秒）",
+			DescriptionLong: "节点失败（余额用尽/临时错误/永久停止/并发限制）时，会话保留对原节点的记忆并按本 TTL 续期；原节点恢复后下一次请求自动回到它。默认 7200（2 小时），远长于普通 L1 sticky TTL（10min～30min）、远短于 L3 客户端基线 TTL（24h）。",
+			Unit:            "秒",
 			DangerLevel:     Warning,
 			HotReload:       true,
 		},
@@ -345,6 +379,25 @@ func NodeDisabledBackoffCapSeconds() int {
 // explicit threshold.
 func StickyFailureThreshold() int {
 	return clampThresholdInt(CachedPlatformInt(KeyStickyFailureThreshold, DefaultStickyFailureThreshold), 1, 10)
+}
+
+// StickyDegradedMemoryTTL returns the TTL of the session-scoped "degraded
+// memory" — the window during which a session keeps remembering its
+// original node after that node failed (balance exhausted / transient /
+// permanently stopped / concurrency-limited), so the session can switch back
+// automatically once the node recovers.
+//
+// 2026-12-22 (L461): distinct from the ordinary L1 sticky TTL (10min–30min)
+// on purpose — waiting for a recharge / key replacement takes hours, while
+// the ordinary TTL would expire the memory mid-wait. Bounded well below the
+// 24h client-baseline TTL so a session is never pinned to a dead node for a
+// whole day.
+func StickyDegradedMemoryTTL() time.Duration {
+	secs := clampThresholdInt(
+		CachedPlatformInt(KeyStickyDegradedMemoryTTLSeconds, DefaultStickyDegradedMemoryTTLSeconds),
+		300, 86400,
+	)
+	return time.Duration(secs) * time.Second
 }
 
 // FpSlotTTLSeconds returns the fingerprint-slot auto-release TTL in seconds.

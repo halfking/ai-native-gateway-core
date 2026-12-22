@@ -22,3 +22,14 @@ func (s sessionPreferenceAffinitySink) Invalidate(ctx context.Context, sessionID
 	}
 	return s.preference.Delete(ctx, sessionID)
 }
+
+// RecordDegrade records a model-level degradation so a later request can
+// switch back to the original model once it is routable again.
+//
+// 2026-12-22 (L461): the session preference store keeps the credential/model
+// of the last successful turn; this adds the **model-level** memory (the
+// model the session originally asked for) in a separate key, so the
+// per-success write of session_pref cannot clobber it.
+func (s sessionPreferenceAffinitySink) RecordDegrade(ctx context.Context, sessionID string, originalModel string, fallbackModel string, reason string) error {
+	return s.preference.MarkDegraded(ctx, sessionID, originalModel, fallbackModel, reason)
+}

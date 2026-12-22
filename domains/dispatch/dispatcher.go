@@ -311,6 +311,12 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 		Attempt:   qr.AttemptCount,
 	})
 	qr.setResolvedModel(chosen)
+	// ★ 2026-12-22（L461／第 330 轮「路由记忆与回切」轮）：**模型级记忆** ——
+	//   记下「本会话原本要用的模型」与「这次降级到了哪个模型」，让原模型
+	//   恢复后能自动切回（读侧在 domains/streaming/auto_route.go）。
+	//   旧行为：换模后原模型只留在本请求的 TriedModels 里 ⇒ 跨请求彻底
+	//   失忆 ⇒ 原模型恢复后也回不去。
+	p.recordModelDegrade(qr, fromModel, chosen, "no_node")
 	// ★ 2026-12-22（L460／第 329 轮 · R-2 裁决：全局一轮）：换模型**不**
 	//   清空已试集合与节点尝试预算 —— 「一轮」按整个请求计，不按模型各走
 	//   一轮。旧模型试过的节点（TriedCredentials / TriedCandidates）与已用满

@@ -71,6 +71,15 @@ func detectAndHandleModelSwitch(
 	if val.Model == clientModel {
 		return false, ""
 	}
+	// ★ 2026-12-22（L461／第 330 轮「路由记忆与回切」轮）：auto 请求的
+	// clientModel 是**字面量 "auto"**，而库里存的是**具体模型** ⇒ 旧逻辑
+	// 每次 auto 请求都判定「客户端换了模型」并**清空会话记忆** ⇒
+	// 「记住原模型与原节点」在 auto 流量上根本没机会生效（本轮审计 F-5）。
+	//
+	// auto 请求不是「客户端换模型」——它只是让网关自己选 ⇒ 不得清空记忆。
+	if clientModel == autoRequestMagic {
+		return false, ""
+	}
 	prevModel := val.Model
 	_ = sessionPref.ClearOnModelSwitch(ctx, sessionID, prevModel, clientModel)
 	return true, prevModel

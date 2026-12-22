@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -127,6 +128,20 @@ type stickyEntry struct {
 	consecutiveFailures int
 	lastFailureAt       time.Time
 	expiresAt           time.Time
+	// degradedSince / degradedKind（2026-12-22 · L461／第 330 轮
+	// 「路由记忆与回切」轮新增）：会话级绑定在**节点失败**后被标记为
+	// 「降级中」——绑定**仍指向原节点**（不迁移），只是本次请求由别的
+	// 节点服务。原节点恢复后下一次请求自动回到它（回切）。
+	//
+	// 为什么要有这两个字段：只有 expiresAt 的话，降级记忆与普通粘性
+	// 记忆无法区分 ⇒ 运维无法回答「这个会话现在是在等原节点回来，还是
+	// 只是还没到期」。
+	//
+	// 注意：这是**内存态**标记，不进 Redis/DB（sticky_sessions 的列是
+	// sticky_key/credential_id/set_at/expires_at，无 schema 变更）——
+	// 跨进程看到的仍是「同一个凭据的绑定」，语义一致。
+	degradedSince time.Time
+	degradedKind  errorsx.ErrorKind
 }
 
 func NewStickyCache() *StickyCache {
@@ -542,6 +557,142 @@ func (s *StickyCache) RecordSuccess(key string, credentialID int, ttl time.Durat
 	if pool := s.db(); pool != nil {
 		go s.dbSet(pool, key, credentialID, ttl)
 	}
+}
+
+// MarkDegradedMultiLevel 把会话级绑定标记为「降级中」。
+//
+// 2026-12-22（L461／第 330 轮 · 路由记忆与回切轮）：
+// 旧行为是「节点失败 ⇒ 绑定迁移到实际服务的节点」（credential-fatal 时尤其
+// 如此）⇒ 原节点恢复后会话**再也回不去**。新行为：绑定**保留**原凭据，
+// 并把过期时间延长到 now+ttl（降级记忆 TTL），并记下降级原因；原节点
+// 恢复后下一次请求自动回到它（由正常的 sticky 命中 + 同节点成功路径把
+// 绑定刷新回正常态，降级标记随之清零）。
+//
+// **记忆有界**：TTL 只在**首次**降级时起算，后续降级**不续期** ⇒ 一个
+// 永远不恢复的节点最多占用「一个 TTL 窗口」的记忆，不会把会话无限期钉住。
+//
+// 参数：
+//   - credentialID：仍然被记住的那个凭据（原节点）。
+//   - kind：本次失败的错误类别（空串 = 节点没进候选）。
+//   - ttl：降级记忆的存活时间；<=0 时用 settings 的 StickyDegradedMemoryTTL。
+//
+// 返回：是否有任何 level 的绑定被标记（false = 没有匹配的绑定，例如本次
+// 请求根本没有 sticky 命中）。
+func (s *StickyCache) MarkDegradedMultiLevel(
+	tenantID string,
+	appID, apiKeyID *int,
+	clientProfile string,
+	sessionID string,
+	model string,
+	credentialID int,
+	kind errorsx.ErrorKind,
+	ttl time.Duration,
+) bool {
+	if credentialID <= 0 {
+		return false
+	}
+	if ttl <= 0 {
+		ttl = settings.StickyDegradedMemoryTTL()
+	}
+	l1, l2, l3 := buildStickyKeys(tenantID, appID, apiKeyID, clientProfile, sessionID, model)
+	hasSessionModel := strings.TrimSpace(sessionID) != "" && strings.TrimSpace(model) != ""
+	if hasSessionModel {
+		// 与 RecordSuccessMultiLevel 同纪律：完整的 session+model 身份只落
+		// L1，不污染 L2/L3（跨会话的客户端级基线）。
+		l2 = ""
+		l3 = ""
+	}
+
+	now := time.Now()
+	type levelKey struct {
+		key string
+		lvl int
+	}
+	levels := []levelKey{
+		{l1, int(StickyLevelSession)},
+		{l2, int(StickyLevelClientModel)},
+		{l3, int(StickyLevelClient)},
+	}
+
+	marked := false
+	firstMark := false
+	markedKeys := make([]levelKey, 0, 2)
+	s.mu.Lock()
+	for _, lv := range levels {
+		if lv.key == "" {
+			continue
+		}
+		e, ok := s.items[lv.key]
+		if !ok || now.After(e.expiresAt) || e.credentialID != credentialID {
+			continue
+		}
+		if e.degradedSince.IsZero() {
+			// 首次降级：起算「降级记忆」的绝对寿命（now + ttl）。
+			// 后续降级**不再续期** ⇒ 记忆有界：一个永远不恢复的节点不会
+			// 把会话无限期钉住（否则「记忆有界」这条不变量就是假的）。
+			e.degradedSince = now
+			e.expiresAt = now.Add(ttl)
+			firstMark = true
+		}
+		e.degradedKind = kind
+		s.items[lv.key] = e
+		marked = true
+		markedKeys = append(markedKeys, lv)
+	}
+	s.mu.Unlock()
+
+	if !marked {
+		return false
+	}
+
+	// 跨进程可见性：Redis / DB 里的同一把绑定也要续期，否则它们的 TTL
+	// （L1 10min～30min）会先于降级记忆到期 ⇒ 别的进程看不到「这个会话
+	// 在等原节点」。这里写回的 credential_id 与原值一致，只是刷新 TTL。
+	//
+	// **只在首次降级时续期** ⇒ 与内存态的「记忆有界」口径一致（否则
+	// Redis/DB 里的绑定会被无限续期，而内存里的会过期 ⇒ 两处语义打架）。
+	if firstMark {
+		store := s.redisStoreSnapshot()
+		if store != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), stickyRedisWriteTimeout)
+			for _, lv := range markedKeys {
+				if err := store.SetLevel(ctx, lv.lvl, credentialID, lv.key, ttl); err != nil {
+					slog.Debug("sticky degraded redis refresh failed", "key", lv.key, "error", err)
+				}
+			}
+			cancel()
+		}
+		if pool := s.db(); pool != nil {
+			for _, lv := range markedKeys {
+				go s.dbSet(pool, lv.key, credentialID, ttl)
+			}
+		}
+	}
+
+	slog.Debug("sticky binding marked degraded",
+		"credential_id", credentialID,
+		"kind", string(kind),
+		"ttl", ttl,
+		"levels", len(markedKeys),
+	)
+	return true
+}
+
+// DegradedState 返回某个绑定键的降级状态（内存态）。
+//
+// 2026-12-22（L461）：供观测与测试使用——运维/测试要能回答「这个会话
+// 现在是在等原节点回来吗」。
+func (s *StickyCache) DegradedState(key string) (degraded bool, since time.Time, kind errorsx.ErrorKind) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.items[key]
+	if !ok || time.Now().After(e.expiresAt) {
+		return false, time.Time{}, ""
+	}
+	if e.degradedSince.IsZero() {
+		return false, time.Time{}, ""
+	}
+	return true, e.degradedSince, e.degradedKind
 }
 
 // RecordSuccessMultiLevel records the sticky levels allowed by the request
