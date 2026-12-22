@@ -140,6 +140,78 @@ EOF
   exit 78
 fi
 
+# =====================================================================
+# ── DD_CLEAN_WORKTREE=1：从**干净工作树**部署（2026-12-22 部署难度轮）──
+# =====================================================================
+# ★ 为什么要它：共享仓的主工作树常年带着**别的会话**的未提交改动（实测
+#   2026-12-22：web/src/** 共 27 个已改文件 + 1 个未跟踪文件）⇒ 直接在主树
+#   部署 ⇒ 这些改动会被一起构建、一起上线（前端产物来自脏树）⇒ 运维只有两条路：
+#   ① 手工建干净工作树（要记 3 步：git worktree add + 两个 node_modules 符号
+#      链接 + .build-local 符号链接）—— 门槛高、极易漏步骤（漏了 .build-local
+#      会在容器里报 `mkdir /src/.build-local: file exists`，报错完全指不到真因）；
+#   ② 冒险带着别人的半成品上线。
+# ⇒ 本开关让脚本把①做完，调用方一条命令即可：
+#   ① git worktree add --detach <临时目录> HEAD（干净树，不含任何未提交改动）
+#   ② 把主仓的 node_modules / web-mobile/node_modules / .build-local 以**符号链接**
+#      指向主仓 —— ★ 方向必须是「工作树 → 主仓」：工作树被清理时不会带走主仓的
+#      东西；反过来（主仓 → 工作树）会让主仓留下指向临时目录的断链
+#      （2026-12-21 实测踩过：21 个断链把前端构建炸在部署最末段）。
+#   ③ 在干净树里跑本脚本（DD_CLEAN_WORKTREE_ACTIVE=1 ⇒ 不递归）
+#   ④ 结束后清理工作树（git worktree remove --force + prune）
+# ⇒ 逃生舱：DD_CLEAN_WORKTREE=0（**默认不开**）⇒ 行为与改动前逐字相同。
+# ★ 位置：在**任何实质动作之前**（凭据读取 / 漂移预检 / 测试闸门都在干净树里
+#   跑，避免在主树上白跑一遍闸门再在干净树里跑第二遍）。
+if [[ "${DD_CLEAN_WORKTREE:-0}" == "1" && -z "${DD_CLEAN_WORKTREE_ACTIVE:-}" ]]; then
+  _dd_cwt_repo="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || printf '')"
+  if [[ -z "$_dd_cwt_repo" ]]; then
+    echo "[deploy-211] DD_CLEAN_WORKTREE=1 需要一个 git 工作树（当前 $SCRIPT_DIR 不是 git 仓库）⇒ 改用主树部署" >&2
+  else
+    _dd_cwt_sha="$(git -C "$_dd_cwt_repo" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+    _dd_cwt_dir="${DD_CLEAN_WORKTREE_DIR:-${TMPDIR:-/tmp}/lgw-clean-wt-${_dd_cwt_sha}-$$}"
+    echo "[deploy-211] 干净工作树模式：${_dd_cwt_dir}（sha=${_dd_cwt_sha}）" >&2
+    if ! git -C "$_dd_cwt_repo" worktree add --detach "$_dd_cwt_dir" HEAD >/dev/null 2>&1; then
+      echo "[deploy-211] 建干净工作树失败（${_dd_cwt_dir}）⇒ 回退主树部署" >&2
+    else
+      # ── 复用主仓的重资产（编译缓存 / node_modules），但**只做单向链接** ──
+      _dd_cwt_linked=""
+      for _dd_cwt_rel in web/node_modules web-mobile/node_modules .build-local; do
+        _dd_cwt_src="$_dd_cwt_repo/$_dd_cwt_rel"
+        [[ -e "$_dd_cwt_src" ]] || continue
+        # 目标位置若已存在（上次残留）⇒ 先清掉再链，避免链接失败
+        if [[ -e "$_dd_cwt_dir/$_dd_cwt_rel" || -L "$_dd_cwt_dir/$_dd_cwt_rel" ]]; then
+          rm -rf "$_dd_cwt_dir/$_dd_cwt_rel" 2>/dev/null || true
+        fi
+        if ln -s "$_dd_cwt_src" "$_dd_cwt_dir/$_dd_cwt_rel" 2>/dev/null; then
+          _dd_cwt_linked="${_dd_cwt_linked} ${_dd_cwt_rel}"
+        else
+          echo "[deploy-211] ⚠ 链接 ${_dd_cwt_rel} 失败（继续：该资源会在干净树里重建）" >&2
+        fi
+      done
+      echo "[deploy-211] 复用主仓：${_dd_cwt_linked:-<无>}" >&2
+      # ── 在干净树里跑本脚本（子 shell 而非 exec：exec 会替换进程 ⇒ 无法清理）──
+      # ★ 子 shell 的非 0 返回码必须用 `|| _dd_cwt_rc=$?` 兜住：set -e 下裸写
+      #   `(...); _dd_cwt_rc=$?` 会在子 shell 返回非 0 时**直接退出整个脚本**，
+      #   部署失败会连同清理一起跳过（工作树与 git 登记都留成残留）。
+      _dd_cwt_rc=0
+      (
+        cd "$_dd_cwt_dir" || exit 9
+        DD_CLEAN_WORKTREE_ACTIVE=1 \
+        DD_CLEAN_WORKTREE_ROOT="$_dd_cwt_dir" \
+        DD_CLEAN_WORKTREE_REPO="$_dd_cwt_repo" \
+          "${BASH:-bash}" scripts/deploy-211.sh "$@"
+      ) || _dd_cwt_rc=$?
+      # ── 清理：worktree remove 失败时（目录已被系统清理等）再 prune 一次登记 ──
+      git -C "$_dd_cwt_repo" worktree remove --force "$_dd_cwt_dir" >/dev/null 2>&1 || true
+      git -C "$_dd_cwt_repo" worktree prune >/dev/null 2>&1 || true
+      if [[ -d "$_dd_cwt_dir" ]]; then
+        rm -rf "$_dd_cwt_dir" 2>/dev/null || true
+      fi
+      echo "[deploy-211] 干净工作树已清理（rc=${_dd_cwt_rc}）" >&2
+      exit "$_dd_cwt_rc"
+    fi
+  fi
+fi
+
 # 蓝绿两槽的固定发布端口：**必须在这里定义**（而不是等到下面的「主机信息」块）——
 # 因为 `--dry-run` 的合同 JSON 在参数分派段就要打印这两个端口
 # ⇒ ⇒ 定义晚了，dry-run 会报旧端口 ⇒ ⇒ 合同与实际不一致。

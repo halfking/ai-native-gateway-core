@@ -337,8 +337,22 @@ dd_exit_guard_finalize() {
 #   「入口有人服务、副节点在位、候选槽不占端口」，否则下一次部署会被残留
 #   状态卡死（实测：一次部署在「副节点已停」后被中断 ⇒ 下一次部署
 #   FATAL「无法安全替换候选槽 b」）。
+# dd_kill_secondary_drain_bg —— 收尾时收掉还在跑的后台排空子进程。
+# ★ 2026-12-22（提速轮）：排空等待转入后台后，若主流程在 join 之前 die/被中断，
+#   这个子进程会变成孤儿（它自己会等到预算耗尽，但没人再读它的结论）。
+#   ⇒ EXIT trap 里先收掉它，再做收尾自愈（顺序：先收进程，再收敛现场）。
+dd_kill_secondary_drain_bg() {
+  [[ -n "${DD_SECONDARY_DRAIN_PID:-}" ]] || return 0
+  local _pid="$DD_SECONDARY_DRAIN_PID"
+  if kill -0 "$_pid" 2>/dev/null; then
+    kill "$_pid" 2>/dev/null || true
+    log "已收掉后台排空等待子进程（pid=${_pid}）"
+  fi
+  DD_SECONDARY_DRAIN_PID=""
+}
+
 dd_install_exit_guard() {
-  trap 'rc=$?; dd_recover_deploy_state || true; dd_release_target_lock || true; dd_exit_guard_finalize "$rc"' EXIT
+  trap 'rc=$?; dd_kill_secondary_drain_bg || true; dd_recover_deploy_state || true; dd_release_target_lock || true; dd_exit_guard_finalize "$rc"' EXIT
 }
 
 # =============================================================================
@@ -3319,7 +3333,58 @@ except Exception: print("")' 2>/dev/null || printf '')"
   log "=========================================================="
 }
 
+# dd_start_secondary_drain_async <端口> <容器名> —— 把「等在途连接排空」转入**后台**。
+# ★ 2026-12-22（提速轮）：原先排空等待是**串行阻塞**的 —— 摘掉 nginx 副节点行后
+#   立刻同步等排空（实测 90s 上限，真实占满），而这段时间目标机**完全空闲**
+#   （迁移腿 42s、起候选槽 11s 都还没开始）⇒ 白等一分钟。
+#   ⇒ 改成：排空等待在后台跑，主流程**同时**做迁移腿与起槽，等要切流时才 join
+#     （join 只等剩余预算）。⇒ 净省 ≈ min(排空时长, 迁移+起槽时长) ≈ 50s，
+#     而**长连接仍不被硬切**（排空预算从后台启动那刻起算，语义不变）。
+# ★ 排空预算语义不变：后台子进程内部仍走 dd_wait_old_slot_drained 的完整预算
+#   （DD_OLD_SLOT_DRAIN_WAIT，默认 90s），join 不延长也不缩短它。
+DD_SECONDARY_DRAIN_PID=""
+DD_SECONDARY_DRAIN_LOG=""
+dd_start_secondary_drain_async() {
+  local _port="$1" _c="$2"
+  DD_SECONDARY_DRAIN_LOG="$(mktemp "${TMPDIR:-/tmp}/dd-drain.XXXXXX" 2>/dev/null || printf '')"
+  if [[ -z "$DD_SECONDARY_DRAIN_LOG" ]]; then
+    log "副节点 ${_port} 排空等待**未能**转入后台（无临时文件）⇒ 退回同步等待"
+    dd_wait_old_slot_drained "$_port"
+    dd_stop_container "$_c" >/dev/null 2>&1
+    return 0
+  fi
+  (
+    dd_wait_old_slot_drained "$_port" >"$DD_SECONDARY_DRAIN_LOG" 2>&1
+    printf 'drain-finished\n' >> "$DD_SECONDARY_DRAIN_LOG"
+  ) &
+  DD_SECONDARY_DRAIN_PID=$!
+  log "副节点 ${_port} 排空等待已转入**后台**（并行做迁移/起槽）；容器在 join 时停"
+}
+
+# dd_secondary_drain_join —— 等后台排空结束，然后停副节点容器。
+# ★ 幂等：没起过后台排空时直接返回（--stop-secondary 等同步路径不受影响）。
+dd_secondary_drain_join() {
+  [[ -n "${DD_SECONDARY_DRAIN_PID:-}" ]] || return 0
+  local _pid="$DD_SECONDARY_DRAIN_PID" _c="$DD_SECONDARY_CONTAINER" _port="$DD_SECONDARY_PORT"
+  if wait "$_pid"; then :; else warn "副节点排空等待子进程非 0 退出（按排空结束处理）"; fi
+  DD_SECONDARY_DRAIN_PID=""
+  if [[ -n "${DD_SECONDARY_DRAIN_LOG:-}" && -f "$DD_SECONDARY_DRAIN_LOG" ]]; then
+    while IFS= read -r _l; do [[ -n "$_l" ]] && printf '%s\n' "$_l"; done < "$DD_SECONDARY_DRAIN_LOG"
+  fi
+  if dd_stop_container "$_c" >/dev/null 2>&1; then
+    log "副节点已停：${_c}（容器保留，可 docker start 应急；常规重建走 --start-secondary）"
+  else
+    warn "副节点停止失败（${_c}）—— 仍占着 ${_port}，下次 --start-secondary 会先 rm -f"
+  fi
+  sleep 1
+  if [[ "$(docker inspect --type container -f '{{.State.Running}}' "$_c" 2>/dev/null)" == "true" ]]; then
+    warn "副节点容器仍在运行（排空中）—— 60s 预算内会退出；确认：docker inspect ${_c}"
+  fi
+}
+
 # dd_stop_secondary —— 摘 nginx 行（先摘流）→ 停容器。主槽全程不受影响。
+# ★ 2026-12-22：`defer` 参数 = 只做「摘行 + 注销 + 后台排空」，**不停容器**；
+#   停容器由 dd_secondary_drain_join 在切流前完成（让排空与迁移/起槽并行）。
 dd_stop_secondary() {
   local _conf="$DD_NGINX_CONF" _bak _c="$DD_SECONDARY_CONTAINER" _port="$DD_SECONDARY_PORT"
   if [[ -f "$_conf" ]] && [[ -f "$DD_UPSTREAM_PORT_HELPER" ]]; then
@@ -3347,6 +3412,12 @@ dd_stop_secondary() {
   if dd_secondary_active; then
     # ★ 2026-12-22：nginx 行已摘 ⇒ 新流量不再来 ⇒ 先等在途连接自然结束再停，
     #   避免把副节点上的流式长连接硬切（主槽不受影响）。
+    # ★ 2026-12-22（提速轮）：`defer` 模式把排空等待转入后台（与迁移/起槽并行），
+    #   容器改由 dd_secondary_drain_join 在切流前停。
+    if [[ "${1:-}" == "defer" ]]; then
+      dd_start_secondary_drain_async "$_port" "$_c"
+      return 0
+    fi
     if { dd_wait_old_slot_drained "$_port"; dd_stop_container "$_c" >/dev/null 2>&1; }; then
       log "副节点已停：${_c}（容器保留，可 docker start 应急；常规重建走 --start-secondary）"
     else
@@ -4706,7 +4777,9 @@ if [[ -n "$DD_DUAL_ACTIVE_EXTRA" ]]; then
     #   自愈**不会补挂副节点** ⇒ 站点静默退化为单活，而部署报失败。
     #   ⇒ 先置位；dd_stop_secondary 若明确失败再清零（此时副节点多半还在）。
     DD_DUAL_ACTIVE_WAS_ACTIVE=1
-    if ! dd_stop_secondary; then
+    # ★ 2026-12-22（提速轮）：`defer` ⇒ 排空等待转后台，主流程同时做迁移/起槽，
+    #   切流前再 join（净省 ~50s，长连接仍不被硬切）。
+    if ! dd_stop_secondary defer; then
       warn "收副节点未完全成功 —— 补挂标志保持置位（收尾自愈会尝试补挂）"
     fi
     # 收副节点后 upstream 必须回到单活（只有 a/b 槽端口）；若仍有残留行，
@@ -4721,7 +4794,29 @@ if [[ -n "$DD_DUAL_ACTIVE_EXTRA" ]]; then
   fi
 fi
 mkdir -p "$DD_GW_DATA_ROOT/data" "$DD_GW_DATA_ROOT/logs"
-chown -R 65532:65532 "$DD_GW_DATA_ROOT" 2>/dev/null || true
+# ★ 2026-12-22（提速轮）：原先这里是 `chown -R 65532:65532 "$DD_GW_DATA_ROOT"`
+#   —— **全量递归**整个数据根。
+#   实测（211 真库，2026-12-22）：数据根有 **3,344,108 个条目**，单是一次
+#   `find` 遍历就要 **72s**（sys 57s）⇒ 每次部署白付一分钟级的 syscall 遍历，
+#   而这些属主**早已全部正确**（顶层已是 65532:65532；容器内新建的文件天然
+#   同属主，因为容器以 uid 65532 运行）⇒ ⇒ 这段是纯粹的空转。
+#   （这正是「部署慢」里那段**无任何日志输出**的 69s 静默：既不是 docker load
+#    ——实测 load 只花 6s——也不是 DB 修订重放。）
+#   ⇒ 改为：**只 chown 顶层目录**（非递归）；仅当顶层属主**不对**时才递归修一次。
+#   ⇒ 逃生舱：DD_CHOWN_DATA_ROOT=full 强制每次全量递归（需要修历史遗留的
+#     异属主文件时用；日常部署不要开）。
+_dd_chown_mode="${DD_CHOWN_DATA_ROOT:-top}"
+_dd_root_uid="$(stat -c '%u' "$DD_GW_DATA_ROOT" 2>/dev/null || printf '')"
+if [[ "$_dd_chown_mode" == "full" ]]; then
+  log "数据根属主：全量递归 chown（DD_CHOWN_DATA_ROOT=full）…"
+  chown -R 65532:65532 "$DD_GW_DATA_ROOT" 2>/dev/null || true
+elif [[ "$_dd_root_uid" == "65532" ]]; then
+  log "数据根顶层属主已是 65532 ⇒ 跳过全量递归 chown（省 ~60s 的百万级条目遍历；确需全量修正用 DD_CHOWN_DATA_ROOT=full）"
+  chown 65532:65532 "$DD_GW_DATA_ROOT" 2>/dev/null || true
+else
+  log "数据根顶层属主是 ${_dd_root_uid:-<未知>}（期望 65532）⇒ 递归修正一次"
+  chown -R 65532:65532 "$DD_GW_DATA_ROOT" 2>/dev/null || true
+fi
 
 # ── 迁移腿（2026-10-14 r1030）：网关容器启动前重放 DB 修订序列 ──────────
 # deploy-seamless（245/154）自带 deploy_apply_pending_migrations；本脚本原先
@@ -5535,6 +5630,12 @@ dd_switch_and_verify() {
 if [[ "${GW_WEB_DIST_OK:-0}" == "1" ]]; then
   dd_verify_web_surface || dd_fail "网页面验收失败（候选槽直连 /dashboard 或入口 JS 不可用）"
 fi
+
+# ── 切流前收尾副节点（join 后台排空并停容器）────────────────────────────
+# ★ 2026-12-22（提速轮）：排空等待在「收副节点」时已转入后台，这里 join —— 它只
+#   等**剩余**预算（迁移腿 + 起候选槽的时间已经被它吃掉）⇒ 净省 ~50s，
+#   且切流前副节点容器一定已停（语义与同步路径一致）。
+dd_secondary_drain_join
 
 # ── 切流（此刻旧槽仍在服务；切流失败会 abort 切回）────────────────────
 dd_switch_and_verify || dd_fail "切流失败（nginx upstream 未切到候选槽，或公网版本身份不符）"
