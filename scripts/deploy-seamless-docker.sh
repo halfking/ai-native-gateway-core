@@ -4777,9 +4777,22 @@ dd_require_211_live_primary
 #   自行 exit）。dd_dual_active_states 在此置位后，完成段读取它决定重挂。
 DD_AUTO_MANAGE_SECONDARY="${DD_AUTO_MANAGE_SECONDARY:-1}"
 DD_DUAL_ACTIVE_EXTRA="$(dd_dual_active_ports || true)"
-if [[ -n "$DD_DUAL_ACTIVE_EXTRA" ]]; then
+# ★ 2026-12-22（中断演练轮）：**孤儿副节点**也要当双活形态处理。
+#   形态：upstream 里**没有**副节点行，但副节点容器**还在跑**
+#   （上一轮部署在「行已摘、容器未停」之间被中断留下的；defer 模式让这个窗口
+#   更明显）。实测现场：upstream 只剩 8783、s 容器健康跑着但不接流量。
+#   ⇒ 只看 upstream 行会漏判 ⇒ 部署不会收它、部署后也不会重挂它
+#     ⇒ 站点**永久停在单活**（双活静默丢失）。
+#   ⇒ 判据：upstream 有副节点行 **或** 副节点容器在跑 ⇒ 都按双活形态收+重挂。
+_dd_secondary_orphan=0
+if dd_secondary_active >/dev/null 2>&1; then _dd_secondary_orphan=1; fi
+if [[ -n "$DD_DUAL_ACTIVE_EXTRA" || "$_dd_secondary_orphan" == "1" ]]; then
   if [[ "$DD_AUTO_MANAGE_SECONDARY" == "1" ]]; then
-    log "检测到双活形态（副节点端口：${DD_DUAL_ACTIVE_EXTRA}）⇒ 自动收副节点后部署，成功后自动重挂"
+    if [[ -n "$DD_DUAL_ACTIVE_EXTRA" ]]; then
+      log "检测到双活形态（副节点端口：${DD_DUAL_ACTIVE_EXTRA}）⇒ 自动收副节点后部署，成功后自动重挂"
+    else
+      log "检测到**孤儿副节点**（容器在跑但 upstream 无副节点行 ⇒ 上次部署中断遗留）⇒ 自动收副节点后部署，成功后自动重挂"
+    fi
     # ★ 2026-12-22（审计修正）：标志**必须在破坏性动作之前**置位。
     #   原写法是 `dd_stop_secondary; DD_DUAL_ACTIVE_WAS_ACTIVE=1` ⇒ 若在两者之间
     #   被中断（或 dd_stop_secondary 中途 die），标志仍为 0 ⇒ EXIT trap 的收尾

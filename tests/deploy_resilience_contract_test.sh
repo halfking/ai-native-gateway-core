@@ -65,10 +65,15 @@ res["policy_block"] = ("策略性拦截" in s and "DD_STRICT_DEPLOYER_PUBLIC_CHE
 #   log() 写 stdout 触发 SIGPIPE ⇒ 进程当场死 ⇒ 副节点没补挂、候选槽没清理。
 #   ⇒ 判据：收尾块必须被重定向到**远端文件**（动作与输出都不走断掉的管道）。
 res["guard_redirect"] = ("deploy-recover-" in guard and '>>"$_dlog"' in guard)
+# ★ 2026-12-22（中断演练轮）：**孤儿副节点**（upstream 无副节点行、但副节点容器
+#   在跑）也必须被识别为双活形态 ⇒ 否则部署不收、部署后不重挂 ⇒ 站点永久单活。
+res["orphan_secondary"] = ("_dd_secondary_orphan" in s
+                            and "dd_secondary_active" in s
+                            and 'DD_DUAL_ACTIVE_EXTRA" || "$_dd_secondary_orphan" == "1"' in s)
 for k, v in res.items():
     print(f"{k}={'OK' if v else 'BAD'}")
 PY
-for key in guard_order heal_hooks drain_before_old_stop drain_before_secondary_stop present_branch policy_block guard_redirect; do
+for key in guard_order heal_hooks drain_before_old_stop drain_before_secondary_stop present_branch policy_block guard_redirect orphan_secondary; do
   grep -qx "${key}=OK" "$TMP/static.txt" && ok "静态：${key}" || bad "静态：${key}"
 done
 
