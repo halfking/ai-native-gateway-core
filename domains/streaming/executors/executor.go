@@ -3723,11 +3723,14 @@ func stickyHitForChosen(stickyCredentialID *int, chosenCredentialID int) *bool {
 
 // recordStickySuccess 在请求成功后写回 sticky 绑定并喂 sticky 负载滑窗。
 //
-// 2026-09-19 会话保持：当本请求带着 sticky 钉扎、钉扎节点被尝试且以
-// 非致命错误失败、最终由其他节点服务时（stickyPreserveBinding），
-// 不重写绑定——会话留在原节点，下一次请求仍优先回到原节点（prompt-cache
-// 亲和）。持续失败由节点健康冷却兜底：sticky 节点连败进入冷却后被
-// 过滤出候选，此路径自然走"未被尝试 → 迁移"分支。
+// 会话保持（2026-09-19 引入，2026-12-22 路由可靠性轮按「记忆最初节点、
+// 恢复后自动切回」原则收口）：当本请求带着 sticky 钉扎、最终由其他节点
+// 服务时（stickyPreserveBinding），不重写绑定——会话记忆保持在原节点。
+// 原节点仍在候选池（瞬时失败未触发健康门）时，下一次请求继续优先尝试
+// 原节点；原节点被健康门/可用性门过滤时不会出站（不会烧首跳），直到它
+// 恢复可用重新进入候选池，prioritizeSticky 会把它置顶 ⇒ 自动切回，
+// 成功路径再把绑定刷新到原节点。致命错误（auth/quota）与冷却过滤同理：
+// 原节点不可用期间由兄弟节点稳定服务，恢复后自动切回。
 func (e *Executor) recordStickySuccess(params *ExecParams, credentialID int, dctx *dispatchCtx) {
 	if e.Router == nil || e.Router.Sticky == nil || params == nil {
 		return
@@ -3740,9 +3743,10 @@ func (e *Executor) recordStickySuccess(params *ExecParams, credentialID int, dct
 	}
 
 	if stickyPreserveBinding(dctx, credentialID) {
-		slog.Info("sticky: transient failover, keeping session binding on original node",
+		slog.Info("sticky: failover, keeping session binding on original node",
 			"sticky_credential_id", *dctx.stickyCredID,
 			"served_credential_id", credentialID,
+			"sticky_attempted", dctx.stickyFailed,
 			"error_kind", string(dctx.stickyFailKind),
 			"session_id", params.SessionID,
 			"request_id", params.RequestID,
@@ -3820,24 +3824,25 @@ func (e *Executor) recordStickySuccess(params *ExecParams, credentialID int, dct
 	}
 }
 
-// stickyPreserveBinding 判定"瞬时失败 failover 成功后是否保持会话在原
-// sticky 节点"。保持（返回 true）需同时满足：
-//   - 本请求有 sticky 钉扎，且实际服务节点 ≠ 钉扎节点（发生了 failover）；
-//   - 钉扎节点确实被尝试过且失败（stickyFailed）——若它根本没进候选
-//     （冷却/熔断/被过滤）或请求未触达它，视为严重情形，走迁移；
-//   - 失败类型非 credential-fatal（瞬时：超时/网络/429/过载等；
-//     严重：auth/quota 系列，见 errorsx.IsCredentialFatal）。
+// stickyPreserveBinding 判定 failover 成功后是否保持会话在原 sticky 节点。
+//
+// 2026-12-22（路由可靠性轮）：按「路由记忆请求最初的节点；原节点恢复可用后
+// 自动切回」原则，保持（返回 true）只取决于「本请求有 sticky 钉扎，且实际
+// 服务节点 ≠ 钉扎节点」——无论钉扎节点是瞬时失败、致命失败（auth/quota，
+// 见 errorsx.IsCredentialFatal），还是被可用性门过滤而未被尝试。
+//
+// 为什么不再按失败类型迁移：
+//   - 迁移会把原节点从会话记忆里永久抹掉（直至 TTL），原节点恢复后无法切回；
+//   - 致命失败节点在健康门/可用性门里被过滤 ⇒ 不会出站、不会烧首跳；
+//     只有等它恢复可用重新进入候选池（prioritizeSticky 置顶）才会被尝试，
+//     成功即自然切回。
+//
+// 同节点成功返回 false：走正常刷新路径。
 func stickyPreserveBinding(dctx *dispatchCtx, servedCredentialID int) bool {
 	if dctx == nil || dctx.stickyCredID == nil {
 		return false
 	}
-	if *dctx.stickyCredID == servedCredentialID {
-		return false // 同节点成功：正常刷新绑定，不涉及保持/迁移
-	}
-	if !dctx.stickyFailed {
-		return false // sticky 节点未被尝试（被过滤/未触达）→ 迁移
-	}
-	return !errorsx.IsCredentialFatal(dctx.stickyFailKind)
+	return *dctx.stickyCredID != servedCredentialID
 }
 
 func fpSlotTenantID(params *ExecParams) string {

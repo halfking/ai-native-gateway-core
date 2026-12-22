@@ -1,0 +1,205 @@
+# R — 异常处理与路由可靠性测试方案（路由记忆 · 故障转移 · 自动切回 · 大并发稳定）
+
+> 来源指令（2026-12-22）：上游不稳定（余额用尽、临时错误、永久停止、并发限制等）时，路由**记忆请求
+> 最初的模型与节点**，随后按请求设定（显式模型只换节点；`auto` 可换模型）**自动路由到可用节点或可用模型**，
+> 持续稳定地服务；**原节点或模型恢复可用后自动切回**。先完善测试方案 → 对照原则审计系统 → 增测试/修缺陷
+> → 大并发路由可靠性测试 → 报告与推送。
+>
+> 口径：所有 live 动作仍受既有边界约束（仅 211 活跃槽 8781/8783/8784、`acc-pg17/llm_gateway` 只读、30 的
+> 19080–19091 mock 池、`__gwload_20261221__` 6 模型、写库仅限既有 `gwload-*` campaign 数据、零 schema/凭据/
+> 隔离栈改动、禁真实 provider）。本方案只覆盖路由可靠性维度，不替代 `L1-L7-campaign.md` 的容量/对账门禁。
+
+---
+
+## 1. 原则拆解为可验证命题
+
+| 编号 | 原则 | 可验证命题 | 主要证据 |
+|---|---|---|---|
+| P1 | **路由记忆** | 同一会话（session + model，显式模型）成功请求后绑定到同一凭据；后续请求优先命中该凭据，不因其他节点健康/负载随机漂移 | Go 单测（sticky 多级/置顶）；live 每会话凭据轨迹 |
+| P2 | **自动转移（节点级）** | 首选凭据不可用（临时/限流/并发/配额/认证/网络）时，请求在**同一显式模型内**自动切到兄弟凭据并成功，无需客户端重试 | Go 单测（dispatch 矩阵/熔断/健康门）；live mock 端口计数 + 请求成功率 |
+| P3 | **自动转移（模型级，仅 auto）** | `auto` 请求零候选/全部节点耗尽时，按 `AutoFallbackModels`/`AutoReselectModels` 换到可用模型并成功 | Go 单测（autoroute V2 默认路径）；live 受限（见 §8 边界） |
+| P4 | **自动切回** | 原节点（显式模型）或原模型（auto）恢复可用后，后续请求自动回到原节点/原模型，无需人工干预 | Go 单测（`stickyPreserveBinding` + `prioritizeSticky` 切回）；live 故障→恢复后原端口计数回升 / auto 重判回 M1 |
+| P5 | **持续稳定服务** | 上述过程在大并发下仍满足：无挂死、无未解释错误、无 5xx 洪峰自伤、failover 有界（`MaxNodeFailures=2`、整轮 deadline 120s）、全节点故障时快速返回保留真实错误类 | Go 单测（failover_deadline/global_one_round）；live 大并发混合故障场景 |
+
+---
+
+## 2. 固定拓扑与凭据映射
+
+| 角色 | 地址 | 说明 |
+|---|---|---|
+| 网关 | `192.168.31.211:<活跃槽端口 8781/8783/8784>` | 动态探测活跃端口，不直连 443/非活跃槽 |
+| 网关库 | 211 `acc-pg17` 的 `llm_gateway` | 只读取证；活跃路由日志在 **`routing_decision_log_hot`**（`request_id`、`chosen_credential_id`、`success`、`error_class`、`failure_detail_code`、`decision_trace`） |
+| 客户端 | `192.168.31.32` | `load_runner.py` 或新增 `runner/routing_reliability.py` |
+| mock 池 | `192.168.31.30` 19080–19091 | `server-v3.py`，**故障注入按端口生效**（= 按凭据生效），不支持按模型差异化 |
+
+凭据 ↔ mock 端口映射（211 库 `credentials` 只读核对）：
+
+| credential_id | label | mock 端口 | campaign 角色 |
+|---:|---|---:|---|
+| 99563 | gwload-cred-19080 | 19080 | healthy 组 |
+| 99564 | gwload-cred-19081 | 19081 | healthy 组 |
+| 99565 | gwload-cred-19082 | 19082 | healthy 组 |
+| 99566 | gwload-cred-19083 | 19083 | healthy 组 |
+| 99567 | gwload-cred-19084 | 19084 | slow 组 |
+| 99568 | gwload-cred-19085 | 19085 | slow 组 |
+| 99569 | gwload-cred-19086 | 19086 | rate 组 |
+| 99570 | gwload-cred-19087 | 19087 | quota 组 |
+| 99571 | gwload-cred-19088 | 19088 | flaky 组 |
+| 99572 | gwload-cred-19089 | 19089 | flaky 组 |
+| 99573 | gwload-cred-19090 | 19090 | constrained 组 |
+| 99574 | gwload-cred-19091 | 19091 | constrained 组 |
+
+> 由于 mock 故障按端口生效，且每个端口对应**唯一凭据**，因此「按端口注入」等价于「按凭据（节点）注入」，
+> 覆盖节点级 P1/P2/P4；模型级 P3 的 live 验证受限于按模型注入缺失与 `auto` 可能评分到非 campaign 模型
+> （见 §8），改由 Go 测试 + 未来扩展覆盖。
+
+---
+
+## 3. 错误类型 × 系统行为矩阵（测试设计真值表）
+
+错误分类以 `errorsx` 为唯一事实源（`IsCredentialFatal` / `IsRequestSideError` / `PenaltyOf` /
+`DecideNextAction` / `AutomaticProbePolicy`），节点健康以 `domains/nodehealth` 归约器为准，
+凭据熔断以 `domains/credential/breaker.go` 策略表为准。
+
+| 类别 | mock-v3 注入方式 | 典型 `ErrorKind` | 致命凭据 | 节点级期望（显式模型） | 模型级期望（auto） | 切回条件 |
+|---|---|---|---|---|---|---|
+| 临时 5xx | `mode=server_error`（500）/ `flaky`（30% 500） | `transient` | 否 | 首请求同节点重试 1 次（间隔≥5s）→ 失败后同请求切兄弟节点；节点进冷却/抑制（ProbePolicy 5s） | 与节点级同（先切节点） | 原节点恢复探测通过/冷却到期重新进候选池 → `prioritizeSticky` 置顶 |
+| 上游超时 | `mode=timeout`（长睡）或 `mode=slow` 配合客户端超时 | `timeout` / `stream_timeout` | 否 | 同 `transient`（ActionRetrySameNode→SwitchNode） | 同左 | 同上 |
+| 网络/拒绝 | `mode=connection_refused`（503 文本）或端口不可达 | `network` / `upstream_down` | 否 | 同 `transient` 阶梯；熔断 `upstream_down` 30s→指数 | 同左 | 冷却到期 + 探测恢复 |
+| 限流 429 | `mode=rate_limited`（Retry-After 30）/ `rate_limit_burst`（Retry-After 1）/ `rpm_limit` | `rate_limit` | 否 | 观测类 `rate_limit_observed` 为请求侧（不归责）；上游 429 归 `rate_limit`：等待恢复接回同节点重试预算 → 耗尽切兄弟；自动探针 180s 模型级 | 同左 | 冷却/探测恢复 |
+| 并发限制 | `profile.concurrency_limit=N` + `concurrency_overflow=reject`（503 overloaded, Retry-After 2） | `concurrent` / `upstream_overloaded` | 否 | 同瞬时阶梯；熔断 `concurrent` 2min（free 5s）、`overloaded` 30s→5min | 同左 | 同上 |
+| 余额用尽（周期） | `profile.token_quota_total` + `token_quota_window_seconds` + `token_quota_exhausted_mode=periodic`（402, `quota will reset next month`） | `quota_periodic` / `quota` | **是** | 不重试同节点、等价 FatalCredential 短路 → 直接切兄弟；探针固定 5min 凭据级；熔断 recovery permanent 至额度恢复 | 可换模型（新模型继续服务） | 额度窗口重置 → 探针恢复 → 原节点重新进候选池 → 切回 |
+| 余额用尽（永久） | `token_quota_exhausted_mode=permanent`（402, `balance_exhausted`） | `quota_balance` / `quota_permanent` | **是** | 同上；探针固定 2min 凭据级 | 同上 | 人工充值/恢复后才能切回（无自动恢复） |
+| 认证失败/永久停止 | `mode=auth_error`（401） | `auth` / `auth_revoked` | **是** | 不重试同节点 → 切兄弟；熔断 5min→指数至 24h；探针 2min 级 | 同上 | 配置修复后探测恢复 |
+| 非法请求/上下文超长 | `mode=invalid_request` / `context_length_exceeded` | `request_rejected` / `client_bug`（含 `context_length`） | 否（请求侧） | **不转移**，直接终态（请求本身问题）；不应污染节点健康 | 同左（不应换模放大错误） | 不适用 |
+| 空答案/断流 | `mode=broken_stream` / `flaky` 部分流断 | `empty_response` / `stream_error` | 否 | 同瞬时阶梯；`empty_response` 默认仅 URSM，连击达阈值（默认 5）才 binding unavailable | 同左 | 冷却 + 探测恢复 |
+| 全节点不可用 | 12 端口全部注入同族故障 | 最近一次真实 `ErrorKind` | — | 有界失败：单请求最坏 `2×节点数` 次上游尝试，且受整轮 failover deadline 120s 约束；最终**保留真实错误类**（不塌成 `ErrNoRoute`） | 显式模型同上；`auto` 走 `no_alternative`/零候选换模 → 全模型耗尽后保留真实失败 | 任一节点恢复即自动恢复 |
+| 多节点混合 | 同时注入 5xx + 429 + 402 + 401 + 并发 | 混合 | 混合 | 每类按各自阶梯；不得因某一类致命错误拖死整轮；健康节点持续承接 | auto 可换模 | 各自恢复后切回 |
+
+> 说明：`rate_limit_observed`（本地观测限流）与 `request_rejected`、`client_bug`、`context_*` 归请求侧，
+> 期望**不触发**节点级 failover；`errorsx.IsCredentialFatal` 闭集为
+> `auth` / `auth_revoked` / `quota` / `quota_periodic` / `quota_balance` / `quota_permanent`（6 个，已由回归测试钉死）。
+
+---
+
+## 4. 请求设定维度
+
+| 请求设定 | 路由能力 | 期望行为 | 自动化依据 |
+|---|---|---|---|
+| 显式模型 `model=__gwload_20261221__*` | `AllowModelChange=false`：只换节点、不换模型 | 节点故障 → 同模型兄弟凭据；全节点不可用 → 终态保留真实错误类；原节点恢复 → 切回 | `handler.go` 中 `dispatchAllowModelChange = IsAutoRequest && modelChangeEnabled`；`executor_dispatch.go` |
+| `model=auto`（campaign key 策略受限时） | `AllowModelChange=true`：先节点后模型 | 零候选宽池 `AutoReselectModels` 先、窄链 `AutoFallbackModels` 后；模型恢复后重判回原模型 | `auto_route_reselect.go`、`autoroute` 默认 V2 每请求重判 |
+| 会话维度 | session+model sticky L1 | 同会话的后续请求优先原凭据；跨模型不共享 L1（按 (session, model)） | `sticky.go` `GetMultiLevel` / `RecordSuccessMultiLevel` |
+
+---
+
+## 5. 测试分层与现有覆盖
+
+### 5.1 L0 离线 Go 单测（已落地，本轮新增/强化）
+
+| 包 | 测试 | 覆盖矩阵 |
+|---|---|---|
+| `domains/streaming/executors` | `sticky_preserve_test.go`：`TestStickyPreserveBindingDecision`（12 例）、`TestRecordStickySuccessTransientFailoverKeepsBinding`、`TestRecordStickySuccessFatalFailoverKeepsBinding`、`TestRecordStickySuccessFilteredStickyNodeKeepsBinding`、`TestStickySwitchBackAfterOriginalNodeRecovers`（fatal/filtered/transient 三场景候选池置顶 + 成功刷新）、`TestRecordStickySuccessNormalPathObservesSession` | P1/P4：记忆不迁移、过滤/瞬时/致命均保留绑定、原节点恢复后置顶切回 |
+| `domains/streaming/executors` | `routing_reliability_test.go`：`TestRoutingReliabilityErrorClassificationMatrix`（23 kind × 4 判据）、`TestRoutingReliabilityFatalKindSetIsClosed`（致命 6 + 非致命 14）、`TestRoutingReliabilityAutomaticProbePolicy`（8 抽检） | §3 错误分类 × 致命性 × 探针策略真值表 |
+| `domains/dispatch` | `routing_reliability_test.go`：`TestPlanAfterFailureRoutingReliabilityMatrix`（20 子例） | P2/P5：quota/auth 致命短路、瞬时/限流/并发首尝试同节点重试、预算耗尽 fall-through、模型级 4xx fall-through、`context_length` 终态 |
+| `autoroute` | `routing_reliability_test.go`：`TestRoutingReliabilityV2Default_ReDecidesAndReturnsToRecoveredOriginalModel`、`TestDecide_CachePinnedPath_NoSwitchBackToRecoveredOriginalModel`（characterization） | P3/P4：默认 V2 重判切回；缓存路径缺口 G2 钉住 |
+| `errorsx` / `domains/nodehealth` / `domains/credential` | 既有测试（`go test ./errorsx/ ./domains/nodehealth/ ./domains/credential/`） | 分类、归约器、熔断策略基线 |
+
+负控要求：新增断言必须能被负控打红。本轮已完成 G1 负控（临时恢复旧 `stickyPreserveBinding`
+按失败类型迁移的逻辑 ⇒ 6 处断言红、bind 变 200 ⇒ 恢复修复后绿）；后续新增断言沿用同法并记录在报告。
+
+### 5.2 L1 独立真机场景（R-LIVE，新增）
+
+设计为由独立脚本 `runner/routing_reliability.py`（不改写既有 `campaign_ctl.py`/`load_runner.py`，避免与并行
+车道冲突）执行：每个场景前 `/admin/reset` 全 12 端口为 healthy，按场景灌入一个或多个 mock profile，
+跑固定客户端/时长，收集三类证据：
+
+1. `requests.jsonl`（逐请求 `status/ok/error_class/latency_ms/server_request_id/session_hash/client_id/turn`）
+2. 211 只读 SQL（按 `server_request_id` 关联 `routing_decision_log_hot` 取 `chosen_credential_id/success/error_class/failure_detail_code`；
+   `routing_decision_log_hot` 即时写入、可实时取证）
+3. mock 每端口计数增量（`/admin/state` 或 `/admin/metrics` 的 `requests_total` 按端口相减；端口↔凭据 1:1）
+   + 网关 `/metrics` 的 `dispatch_failover_total{kind}` / 半开指标（只读、Bearer 取自容器 env 不打印）
+
+#### 场景矩阵
+
+| 编号 | 场景 | mock 注入 | 客户端/时长 | 关键断言（全部必须有证据） |
+|---|---|---|---|---|
+| R-LIVE-01 | healthy 基线 + 会话粘性 | reset_all healthy | 20 clients × 60s，短/中/长三档 | 100% 2xx；同一 `session_hash` 的显式模型请求 `chosen_credential_id` 恒定（首跳成功后不漂移）；无未解释错误 |
+| R-LIVE-02 | 瞬时 500 转移 + 恢复切回 | 先 warmup 确定目标会话绑定凭据 P；对端口 P 注入 `server_error` 60s → 恢复 healthy 60s | 20 clients（其中 ≥6 个会话已绑定 P） | 故障窗：绑定 P 的会话仍 100% 成功，`chosen_credential_id` 切到兄弟节点；端口 P 上游请求增量≈0（或仅冷却到期后的重试/探针）；恢复窗：原会话**自动回到 P**（端口 P 计数回升且 per-session 轨迹回到 P）；无 5xx 泄漏给客户端 |
+| R-LIVE-03 | 超时/慢节点转移 | P 注入 `timeout`（或 `slow` 配小客户端超时） | 20 clients × 60s×2 窗 | 故障窗无挂死（请求有界完成）；切兄弟成功；恢复后切回 |
+| R-LIVE-04 | 限流 429 | P 注入 `rate_limited`（Retry-After 30）或 `rate_limit_burst` | 20 clients × 90s×2 窗 | 故障窗：429 不穿透给客户端（除 all-down）；兄弟承接；恢复后切回；`dispatch_failover_total` 对应 kind 计数增长 |
+| R-LIVE-05 | 并发限制 503 | P 注入 `concurrency_limit=1` + `concurrency_overflow=reject` | 20 clients × 60s×2 窗 | 故障窗：overloaded 节点被换走，成功迁到兄弟；恢复后切回 |
+| R-LIVE-06 | 余额用尽（周期） | P 注入 `token_quota_total=1`（小额度）+ `token_quota_exhausted_mode=periodic`（402） | 20 clients × 90s×2 窗 | 故障窗：402 节点凭据级熔断/候选退场，兄弟承接 100%；`failure_detail_code` 可见 quota 族；重置额度/恢复后探针或窗口到期切回（记录等待耗时） |
+| R-LIVE-07 | 余额用尽（永久） | P 注入 `token_quota_exhausted_mode=permanent`（402 `balance_exhausted`） | 20 clients × 90s | 故障窗兄弟承接；记录「无自动恢复」符合永久语义；恢复（reset）后切回 |
+| R-LIVE-08 | 认证失败/永久停止 | P 注入 `auth_error`（401） | 20 clients × 90s×2 窗 | 401 不重试同节点（端口 P 仅 1 次失败尝试）；兄弟承接；reset 后探针恢复并切回 |
+| R-LIVE-09 | 网络/拒绝 | P 注入 `connection_refused`（或停该端口进程前先登记批准边界） | 20 clients × 60s×2 窗 | 失败归类 `network`/`upstream_down`；切兄弟成功；恢复切回 |
+| R-LIVE-10 | 全节点故障（all-down） | 全部 12 端口注入同族故障（先 500/timeout 短窗，再 402/401） | 10 clients × 45s | 每请求有界失败（不挂死、不超 failover 总预算 120s）；返回客户端错误类属于允许集合且保留真实 `ErrorKind`（`gateway_5xx` / `upstream_blocked` / `quota` 等），不塌成无意义错误；恢复 reset 后自动恢复 2xx |
+| R-LIVE-11 | 多次故障/恢复振荡 | 同一端口按 故障→恢复→故障→恢复 切换多轮（各 45–60s） | 20 clients × 4 窗 | 每故障窗兄弟承接，每恢复窗切回原节点；无残留错误/挂死；粘性不丢（绑定始终指向原节点） |
+| R-LIVE-12 | 大并发混合故障稳定性 | 同时注入多类：healthy 组保留部分、混入 slow/timeout/429/402/401/并发限制；只让部分端口故障 | **40–60 clients × 300–600s**（视资源窗口） | 成功率 ≥ 门槛（无未解释错误；允许 class 之外错误为 0）；无超时挂死/连接耗尽；延迟 p95 有界；每会话轨迹显示记忆+转移+（复原后）切回；网关 `/metrics` failover/deadline 计数与注入一致；不触碰非 campaign 数据 |
+| R-LIVE-13 | auto 模型级（边界项，见 §8） | 需按模型注入或策略隔离，当前 mock-v3 不支持 | 暂不 live；离线 Go 覆盖 | 默认 V2 重判回原模型（已通过 `autoroute/routing_reliability_test.go` 钉住）；缓存开启路径缺口 G2 登记待拍板 |
+
+#### 断言维度（每个 R-LIVE 场景统一输出）
+
+- **成功率**：2xx 请求占比；非允许错误类条数必须为 0（场景显式声明 `allow_error_classes`，不以「放宽」换通过）
+- **转移有效性**：故障窗内绑定故障凭据的会话成功请求的服务凭据 ≠ 故障凭据
+- **记忆保持**：故障窗中绑定未被覆盖/迁移（`chosen_credential_id` 记忆轨迹仍以原节点为 sticky 目标）
+- **切回证据**：恢复窗内原会话的 `chosen_credential_id` 回到原节点（或端口计数增量回到原端口）
+- **有界性**：单请求上游尝试次数 ≤ 节点级预算（每节点 2 次）+ 混入模型级时 ≤ 全局一轮；耗时 ≤ 整轮 deadline 120s
+- **稳定性**：无挂死（每个请求在客户端超时内返回）；p95/p99 延迟；错误率趋势无持续恶化
+- **停止条件**：guard 失败（边界/占用/环境不满足）立即停；成功率低于门槛或出现非允许错误类立即报告失败，不重试掩盖
+
+证据落盘：`05-reports/routing-reliability/<run_id>/`（新目录，不覆盖 full #9 产物）；逐场景 `summary.json`、
+`requests.jsonl`、`evidence.json`（mock 端口计数差、DB 只读查询聚合、网关指标快照）、`assertions.json`。
+
+---
+
+## 6. 判定标准（PASS/FAIL/UNKNOWN）
+
+| 结论 | 条件 |
+|---|---|
+| PASS | 所有已执行场景的全部断言通过；证据完整（每场景含请求记录 + 端口计数 + DB 聚合）；无未解释错误、无挂死；C2 修复部署后 live 切回场景通过 |
+| FAIL | 任一断言失败（如切回缺失、错误类穿透、挂死、超预算、未解释错误）；保留原始证据，不降门槛 |
+| UNKNOWN | 资源冲突（如 full #9 占用）、环境 guard 拒绝、auto live 安全边界未解除、C2 未部署无法真机验证对应项；**UNKNOWN 不算通过** |
+
+---
+
+## 7. 执行前检查清单
+
+1. 无并行压测占用 30 mock 池与 211 流量（full #9 结束或 owner 同意停止）；无并行部署在途。
+2. 211 活跃槽 `/healthz` ready，且运行镜像包含本轮修复（`stickyPreserveBinding` 语义修正）；若未包含，
+   先按标准脚本 `scripts/deploy-211.sh` 部署（`DD_LOCAL_IMAGE_BUILD=0 LLM_GATEWAY_INGRESS_MAX_CONCURRENT=256`，
+   不用 `DD_SKIP_TEST_GATE=1`），或如实把切回 live 验证记为 UNKNOWN。
+3. mock 池 19080–19091 healthy、`/admin/reset` 成功；32 上 runner 依赖可用；211 `acc-pg17` 只读可查询。
+4. `routing_decision_log_hot` 可查（如不可查，以 mock 端口计数 + `requests.jsonl` 为主证据并在结论注明）。
+5. 安全边界：只写 campaign 数据；不打印任何凭据/密钥/JWT；不调用真实 provider。
+
+---
+
+## 8. 边界与已知限制
+
+- **auto 模型级 live**：211 生产库 `model=auto` 决策会评分全库可路由模型，campaign key 若无强限制可能
+  路由到非 campaign 模型并触达真实 provider（严禁）；mock-v3 故障按端口生效、不支持仅让某模型失败。
+  因此 §3 中 auto 模型级 live 项（R-LIVE-13）在「按模型注入/策略隔离」落地前不做，改用 Go 测试
+  （V2 默认重判切回 + 缓存路径 characterization）覆盖，并在结论中标 UNKNOWN（不冒充通过）。
+- **mock-v3 能力**：按端口注入，节点级（=凭据级）覆盖完整；不支持按会话/按模型注入。
+- **节点级切回修复（G1）**：修复已合入代码与单测，但 live 切回需部署后验证；未部署时 live 该项 UNKNOWN。
+- **强制等待**：故障注入后的熔断/探针冷却（如 quota 5min、concurrency 2min、auth 5min）会造成「恢复后
+  切回」存在延迟，场景需按时长窗口记录实测切回延迟而非要求瞬时切回。
+- **sticky TTL**：绑定 TTL 来自 `settings.DefaultStickyTTLConfig`（时长有限），长窗场景中需保持会话请求
+  间隔小于 TTL，避免自然过期被误读为切回失败。
+
+---
+
+## 9. 命令入口（待资源可用后执行）
+
+```bash
+# 离线 Go 矩阵（本轮已跑）
+go test ./domains/streaming/executors/ ./domains/dispatch/ ./autoroute/ ./errorsx/ ./domains/nodehealth/ ./domains/credential/ -count=1
+
+# 只读预检（不占 mock/流量）
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 -B docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
+
+# R-LIVE（新增脚本，执行前需资源独占）
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 -B docs/测试/04-gateway-parallel-high-pressure-20261221/runner/routing_reliability.py --scenario R-LIVE-02
+```
