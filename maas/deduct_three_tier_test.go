@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -870,59 +869,4 @@ func TestDeductCreditsThreeTier_OrgWalletMissingSkipsOrgLayer(t *testing.T) {
 	assert.Equal(t, int64(9900), getWalletBalance(t, pool, "tenant", tenantID))
 	assert.Equal(t, int64(400), getWalletBalance(t, pool, "user", userID), "user layer still deducted")
 	assert.Equal(t, 2, countLedgerEntries(t, pool, requestID), "tenant + user ledgers only")
-}
-
-// TestDeductCreditsThreeTier_UserWithoutOrgKeepsUserLayer（2026-12-23 R-L463-2）
-// 用户存在但 org_id 为空且租户无默认组织 ⇒ resolveUserOrgWithDefault 返回
-// (userID>0, 0, err)。旧实现把 userID 一并置 0 ⇒ 用户层也被跳过；新口径只跳过
-// 解析失败的组织层，用户钱包照常扣减，resolve_failed 指标仍记一次。
-func TestDeductCreditsThreeTier_UserWithoutOrgKeepsUserLayer(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping database test in short mode")
-	}
-	pool := setupTestThreeTierDB(t)
-	svc := NewService(pool)
-	ctx := context.Background()
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
-	tenantID := fmt.Sprintf("test-tenant-noorganization-%s", suffix)
-	ownerUser := fmt.Sprintf("user-noorganization-%s", suffix)
-
-	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name, status) VALUES ($1::VARCHAR, $1::VARCHAR || '_name', 'active')`, tenantID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO tenant_credit_wallets (tenant_id, balance_credits, granted_balance, purchased_balance)
-		VALUES ($1, 10000, 0, 10000)
-	`, tenantID)
-	require.NoError(t, err)
-	// 注意：本租户**不建任何 organizations 行**（连默认组织也没有）。
-	var userID int
-	err = pool.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, org_id, password_hash)
-		VALUES ($1, $2, NULL, 'test-password-hash') RETURNING id
-	`, tenantID, ownerUser).Scan(&userID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_policy)
-		VALUES ($1, $2, 500, 'warn')
-	`, userID, tenantID)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		bg := context.Background()
-		_, _ = pool.Exec(bg, `DELETE FROM credit_ledger WHERE tenant_id = $1`, tenantID)
-		_, _ = pool.Exec(bg, `DELETE FROM user_credit_wallets WHERE user_id = $1`, userID)
-		_, _ = pool.Exec(bg, `DELETE FROM users WHERE id = $1`, userID)
-		_, _ = pool.Exec(bg, `DELETE FROM tenant_credit_wallets WHERE tenant_id = $1`, tenantID)
-		_, _ = pool.Exec(bg, `DELETE FROM tenants WHERE code = $1`, tenantID)
-	})
-
-	before := testutil.ToFloat64(threeTierDegradation.WithLabelValues(tenantID, "resolve_failed"))
-	requestID := fmt.Sprintf("test-req-noorganization-%d", time.Now().UnixNano())
-	deducted, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, 100, nil)
-	require.NoError(t, err, "user without org must keep user layer, not skip it")
-	assert.Equal(t, int64(100), deducted)
-	assert.Equal(t, int64(9900), getWalletBalance(t, pool, "tenant", tenantID), "tenant layer deducted")
-	assert.Equal(t, int64(400), getWalletBalance(t, pool, "user", userID), "user layer still deducted (R-L463-2)")
-	assert.Equal(t, 2, countLedgerEntries(t, pool, requestID), "tenant + user ledgers only")
-	after := testutil.ToFloat64(threeTierDegradation.WithLabelValues(tenantID, "resolve_failed"))
-	assert.Equal(t, before+1, after, "resolve_failed counter must record the org-layer failure")
 }

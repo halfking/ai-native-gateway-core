@@ -211,20 +211,38 @@ func TestCreateKeyOwnerDefaultsToCallerNotNullRealDB(t *testing.T) {
 	ctx := context.Background()
 	code := "zz-audit-owner-default-" + strings.ReplaceAll(t.Name(), "/", "-")
 	caller := "audit-caller-" + strings.ReplaceAll(t.Name(), "/", "-")
+	tenantID := "zz-ao-" + strings.ReplaceAll(t.Name(), "/", "-") // tenants.code 上限 64
 
-	// 新口径要求调用者属于目标租户 ⇒ 真库层先种一个调用者用户。
+	// 新口径要求调用者属于目标租户 ⇒ 真库层先建一个「有默认组织的租户」并种调用者用户
+	//（users 带 trg_ensure_user_has_org 触发器：租户无默认组织时插用户会报 P0001）。
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO users (tenant_id, username, password_hash) VALUES ('default', $1, 'x')`, caller); err != nil {
+		`INSERT INTO tenants (code, name, status) VALUES ($1, $1, 'active')`, tenantID); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	var orgID int
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO organizations (tenant_id, code, name, is_default, enabled)
+		 VALUES ($1, 'default', 'default', TRUE, TRUE) RETURNING id`, tenantID).Scan(&orgID); err != nil {
+		t.Fatalf("seed default org: %v", err)
+	}
+	var callerID int
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id, username, org_id, password_hash)
+		 VALUES ($1, $2, $3, 'x') RETURNING id`, tenantID, caller, orgID).Scan(&callerID); err != nil {
 		t.Fatalf("seed caller user: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(),
-			`DELETE FROM users WHERE tenant_id = 'default' AND username = $1`, caller)
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `DELETE FROM api_keys WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(bg, `DELETE FROM applications WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(bg, `DELETE FROM users WHERE id = $1`, callerID)
+		_, _ = pool.Exec(bg, `DELETE FROM organizations WHERE id = $1`, orgID)
+		_, _ = pool.Exec(bg, `DELETE FROM tenants WHERE code = $1`, tenantID)
 	})
 
 	h := &Handler{db: pool, secret: "audit-test-secret"}
 	req := httptest.NewRequest(http.MethodPost, "/api/keys",
-		strings.NewReader(`{"application_code":"`+code+`"}`))
+		strings.NewReader(`{"application_code":"`+code+`","tenant_id":"`+tenantID+`"}`))
 	req = setTestRequestContext(req, "super_admin", "default", caller)
 	w := httptest.NewRecorder()
 	h.createKey(w, req)
@@ -238,12 +256,6 @@ func TestCreateKeyOwnerDefaultsToCallerNotNullRealDB(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode createKey body: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(),
-			`DELETE FROM api_keys WHERE id = $1`, resp.ID)
-		_, _ = pool.Exec(context.Background(),
-			`DELETE FROM applications WHERE code = $1`, code)
-	})
 
 	var owner *string
 	if err := pool.QueryRow(ctx, `SELECT owner_user FROM api_keys WHERE id = $1`, resp.ID).Scan(&owner); err != nil {
