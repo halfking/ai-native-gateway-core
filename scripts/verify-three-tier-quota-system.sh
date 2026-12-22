@@ -640,7 +640,7 @@ verify_metrics() {
 
   local all_lines="" slot name port file lines
   local observe_total=0
-  local succ_total=0 fail_total=0 skip_total=0
+  local succ_total=0 fail_total=0 skip_total=0 degraded_total=0
   local cr_t=0 cr_o=0 cr_u=0
   local deg_self=0 deg_self_reasons="" deg_other_notwl=0 deg_other_other=0
   local no_sample_slots="" slot_count=0
@@ -672,6 +672,8 @@ verify_metrics() {
     succ_total=$((succ_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="success"/{s+=$NF} END{print s+0}')))
     fail_total=$((fail_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="failure"/{s+=$NF} END{print s+0}')))
     skip_total=$((skip_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="skipped"/{s+=$NF} END{print s+0}')))
+    # ★ 2026-12-23（L466／第 335 轮，R-L463-4）：degraded = 事务已提交但未三层齐全
+    degraded_total=$((degraded_total + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_total\{.*result="degraded"/{s+=$NF} END{print s+0}')))
     cr_t=$((cr_t + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="tenant"/{s+=$NF} END{print s+0}')))
     cr_o=$((cr_o + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="org"/{s+=$NF} END{print s+0}')))
     cr_u=$((cr_u + $(printf '%s\n' "${lines}" | awk '/^maas_three_tier_deduction_credits_total\{.*tier="user"/{s+=$NF} END{print s+0}')))
@@ -705,9 +707,12 @@ verify_metrics() {
   fi
 
   if [[ "${fail_total}" == "0" ]]; then
-    pass "three_tier_deduction failure = 0（success=${succ_total} skipped=${skip_total}，全槽合计）"
+    pass "three_tier_deduction failure = 0（success=${succ_total} degraded=${degraded_total} skipped=${skip_total}，全槽合计）"
   else
-    fail "three_tier_deduction failure = ${fail_total}（success=${succ_total} skipped=${skip_total}）"
+    fail "three_tier_deduction failure = ${fail_total}（success=${succ_total} degraded=${degraded_total} skipped=${skip_total}）"
+  fi
+  if [[ "${degraded_total}" != "0" ]]; then
+    warn "three_tier_deduction degraded = ${degraded_total}（事务已提交但未三层齐全；缺失原因见 degradation_total，不得当作三层齐全的 success 读）"
   fi
   log_info "  three_tier_deduction_credits_total：tenant=${cr_t} org=${cr_o} user=${cr_u}"
 
@@ -763,16 +768,20 @@ for r in rs:
 ' || true
   done
 
-  local succ skip
+  local succ skip deg
   succ=$(remote "curl -s -m 10 -G http://127.0.0.1:9091/api/v1/query --data-urlencode 'query=sum(increase(maas_three_tier_deduction_total{result=\"success\"}[24h]))'" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d.get("data",{}).get("result",[]); print(int(float(r[0]["value"][1])) if r else 0)' 2>/dev/null || echo 0)
   skip=$(remote "curl -s -m 10 -G http://127.0.0.1:9091/api/v1/query --data-urlencode 'query=sum(increase(maas_three_tier_deduction_total{result=\"skipped\"}[24h]))'" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d.get("data",{}).get("result",[]); print(int(float(r[0]["value"][1])) if r else 0)' 2>/dev/null || echo 0)
+  deg=$(remote "curl -s -m 10 -G http://127.0.0.1:9091/api/v1/query --data-urlencode 'query=sum(increase(maas_three_tier_deduction_total{result=\"degraded\"}[24h]))'" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d.get("data",{}).get("result",[]); print(int(float(r[0]["value"][1])) if r else 0)' 2>/dev/null || echo 0)
 
   if [[ "${succ}" == "0" && "${skip}" != "0" ]]; then
-    warn "24h 内三级扣减 success = 0、skipped = ${skip} ⇒ 生产流量没有一笔走成三层（白名单未扩围）；进程内计数器看不到这段历史，只有 Prometheus 能看到"
+    warn "24h 内三级扣减 success = 0、skipped = ${skip}（degraded = ${deg}）⇒ 生产流量没有一笔走成三层齐全（白名单未扩围）；进程内计数器看不到这段历史，只有 Prometheus 能看到"
   elif [[ "${succ}" != "0" ]]; then
-    pass "24h 内三级扣减 success = ${succ}（skipped = ${skip}）"
+    pass "24h 内三级扣减 success = ${succ}（degraded = ${deg}，skipped = ${skip}）"
   else
-    log_info "24h 内无三级扣减调用记录（success=0 skipped=0）"
+    log_info "24h 内无三级扣减调用记录（success=0 degraded=${deg} skipped=0）"
+  fi
+  if [[ "${deg}" != "0" ]]; then
+    warn "24h 内有 ${deg} 笔三级扣减为 degraded（事务提交但未三层齐全）⇒ 不得当作三层齐全的 success 读；按 reason 分布见上方"
   fi
 }
 

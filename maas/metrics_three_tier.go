@@ -22,7 +22,13 @@ import (
 
 var (
 	// threeTierDeductionTotal 三级扣减调用次数
-	// result: success|failure|skipped（skipped=开关未启用/白名单过滤/黑名单过滤）
+	// result: success|degraded|failure|skipped
+	//   ★ 2026-12-23（L466／第 335 轮，R-L463-4）：原口径提交即记 success，无法区分
+	//   「三层齐全」与「降级后只扣租户层/两层」。现拆分：
+	//   - success  = 三层齐全（tenant+org+user 均已扣减并提交）
+	//   - degraded = 事务提交但未三层齐全（缺失原因见 threeTierDegradation 的 reason）
+	//   - failure  = 事务未提交 / 扣减出错
+	//   - skipped  = 开关未启用/观测模式/白名单过滤/黑名单过滤
 	threeTierDeductionTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: "maas",

@@ -434,13 +434,22 @@ func (s *Service) DeductCreditsThreeTier(
 		recordThreeTierCredits(tenantID, "user", credits)
 	}
 
+	// ★ 2026-12-23（L466／第 335 轮，R-L463-4）：结果标签区分「三层齐全」(success)
+	//   与「提交但未三层齐全」(degraded) —— 旧口径一律记 success，导致降级后只扣租户层
+	//   或两层的提交流水在 deduction_total 里与三层齐全不可区分（211 实测 success=2 中
+	//   有 1 次是降级）。degraded 的缺失原因仍由 degradation_total 的 reason 承担。
+	result := threeTierDeductionResult(rec)
 	slog.Info("three-tier deduction completed",
 		"request_id", requestID,
 		"tenant_id", tenantID,
 		"total_credits", credits,
-		"tenant_deducted", credits)
+		"tenant_deducted", credits,
+		"result", result,
+		"deducted_tenant", rec != nil && rec.tenant,
+		"deducted_org", rec != nil && rec.org,
+		"deducted_user", rec != nil && rec.user)
 
-	recordThreeTierDeduction(tenantID, "success")
+	recordThreeTierDeduction(tenantID, result)
 	return credits, nil
 }
 
@@ -539,6 +548,19 @@ type threeTierCreditsRecorder struct {
 	tenant bool
 	org    bool
 	user   bool
+}
+
+// threeTierDeductionResult 把「本笔实际扣了哪几层」映射为
+// maas_three_tier_deduction_total 的 result 标签（R-L463-4，2026-12-23 L466）。
+//
+//   - success  = 三层齐全（tenant + org + user 均已扣减并提交）
+//   - degraded = 事务提交但未三层齐全（组织/用户钱包缺失、resolve 失败等；
+//     缺失原因见 maas_three_tier_degradation_total 的 reason）
+func threeTierDeductionResult(rec *threeTierCreditsRecorder) string {
+	if rec != nil && rec.tenant && rec.org && rec.user {
+		return "success"
+	}
+	return "degraded"
 }
 
 // deductThreeTier 在【调用方给定的事务】里做三级钱包扣费。
