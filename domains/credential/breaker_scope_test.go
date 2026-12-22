@@ -240,6 +240,10 @@ func TestBreakerScopeManagerExposesNoModelLessAPI(t *testing.T) {
 		"RecordModelScopedFailure":     true,
 		"RecoveredAt":                  true,
 		"AllowPerModel":                true,
+		// 2026-12-22（路由可靠性轮 · R-07）：按凭据扫描并只解除
+		// QUARANTINED（永久隔离）熔断器 —— 不是准入/记账键空间入口，
+		// 不会写失败或成功证据；用于配额探针确认恢复后让原节点回到候选池。
+		"ResetQuarantinedByCredential": true,
 	}
 
 	for i := 0; i < mt.NumMethod(); i++ {

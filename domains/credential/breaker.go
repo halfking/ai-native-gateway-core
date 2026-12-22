@@ -1254,6 +1254,42 @@ func (m *Manager) Reset(providerID, credentialID int, model string) {
 	}
 }
 
+// ResetQuarantinedByCredential 把某凭据下**仍处于 QUARANTINED**（永久隔离，
+// 设计上仅手工恢复）的熔断器按「探针已验证恢复」拉回 CLOSED，返回复位个数。
+//
+// 2026-12-22（路由可靠性轮 · R-07 实测缺陷）：
+//
+//	KindQuota 的 CoolingPolicy 是 RecoveryPermanent ⇒ breaker 进入
+//	StateQuarantined；随后余额配额探针（BalanceQuotaProbe / credProbeV2）
+//	在上游充值后成功，writeHealth 把 DB 的 quota_state 清回 ok、
+//	availability_state 回 ready，并触发 OnQuotaRecovered（清候选缓存 +
+//	重排失败探针）——但进程内 QUARANTINED 熔断器没有任何自动解除路径
+//	（Allow() 对 QUARANTINED 恒 false，只有手工 clear_circuit 或重启）。
+//	结果：DB 与探针都说「原节点已恢复可用」，路由仍然排除它，无法自动切回
+//	（211 真机 R-07：probe 成功 18:00:03，到 18:03:42 circuit_state 仍
+//	open/quarantined，恢复窗内原端口 0 次尝试）。
+//
+// 只动 QUARANTINED：OPEN / HALF_OPEN 仍走各自冷却与半开探测阶梯，不被
+// 一次常规探针成功绕过冷却。探针成功是权威恢复证据 ⇒ 用 RecordSuccess
+// 关闭并写入 recoveredAt，让恢复期 ramp 生效。
+func (m *Manager) ResetQuarantinedByCredential(credentialID int) int {
+	if credentialID <= 0 {
+		return 0
+	}
+	m.mu.RLock()
+	targets := make([]*Breaker, 0, 4)
+	for _, b := range m.breakers {
+		if b.credentialID == credentialID && b.State() == StateQuarantined {
+			targets = append(targets, b)
+		}
+	}
+	m.mu.RUnlock()
+	for _, b := range targets {
+		b.RecordSuccess()
+	}
+	return len(targets)
+}
+
 // RecordFailurePerModel records a failure on the per-model breaker.
 // W1 缺口① (2026-11-19): per-model 粒度，单模型故障不连坐。
 // ★ P0-a (2026-11-19 审计轮): 键补齐 credentialID ⇒ 跨凭据隔离。

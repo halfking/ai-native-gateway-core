@@ -4576,6 +4576,15 @@ func main() {
 			// matches credential_probe_v2.go's invocation.
 			credProbeV2.SetOnQuotaRecovered(func(credID int, source string) {
 				provider.InvalidateCandidateCacheForCredential(credID)
+				// 2026-12-22（路由可靠性轮 · R-07）：探针确认配额恢复后，
+				// 解除该凭据进程内 QUARANTINED 熔断（永久隔离此前无自动
+				// 解除路径 ⇒ DB ready 但路由永不切回原节点）。
+				if cm != nil {
+					if n := cm.ResetQuarantinedByCredential(credID); n > 0 {
+						slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
+							"credential_id", credID, "count", n, "source", source)
+					}
+				}
 				// 2026-11-07: quota recovered ⇒ wake this credential's failed
 				// probe rows (incl. the quota-recover_at pins) so the pump
 				// re-verifies the pairs within one tick instead of waiting out
@@ -4995,6 +5004,12 @@ func main() {
 					// matches probe_queue_worker.go's invocation.
 					probeQueueWorker.SetOnQuotaRecovered(func(credID int, source string) {
 						provider.InvalidateCandidateCacheForCredential(credID)
+						if cm != nil {
+							if n := cm.ResetQuarantinedByCredential(credID); n > 0 {
+								slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
+									"credential_id", credID, "count", n, "source", source)
+							}
+						}
 						// 2026-11-07: quota recovered ⇒ wake the credential's
 						// failed probe rows so the pump re-verifies the pairs
 						// within one tick (pairs stay view-excluded by
@@ -5020,6 +5035,12 @@ func main() {
 				//   config.IsCredRecoveryDisabled() 关掉，而 guard 仍在跑。
 				if balanceFloorGuard != nil && nodeProbeWorker != nil {
 					balanceFloorGuard.SetOnCredentialRecovered(func(credID int64, reason string) {
+						if cm != nil {
+							if n := cm.ResetQuarantinedByCredential(int(credID)); n > 0 {
+								slog.Info("balance floor recovered: cleared quarantined circuit breaker(s)",
+									"credential_id", credID, "count", n, "reason", reason)
+							}
+						}
 						nodeProbeWorker.RearmCredentialFailures(int(credID))
 					})
 					slog.Info("balance_floor_guard: recovery notification wired to node_probe rearm")
@@ -5156,6 +5177,12 @@ func main() {
 					// still picks a fallback node.
 					credRecovery.SetOnQuotaRecovered(func(credID int, source string) {
 						provider.InvalidateCandidateCacheForCredential(credID)
+						if cm != nil {
+							if n := cm.ResetQuarantinedByCredential(credID); n > 0 {
+								slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
+									"credential_id", credID, "count", n, "source", source)
+							}
+						}
 						// 2026-11-07: quota recovered ⇒ wake the credential's
 						// failed probe rows (quota pins included) — the pump
 						// re-verifies them within one tick.
@@ -5450,6 +5477,12 @@ func main() {
 			//   用尽凭据的失败探针行同样无人唤醒）。
 			if balanceFloorGuard != nil && nodeProbeWorker != nil {
 				balanceFloorGuard.SetOnCredentialRecovered(func(credID int64, reason string) {
+					if cm != nil {
+						if n := cm.ResetQuarantinedByCredential(int(credID)); n > 0 {
+							slog.Info("balance floor recovered: cleared quarantined circuit breaker(s)",
+								"credential_id", credID, "count", n, "reason", reason)
+						}
+					}
 					nodeProbeWorker.RearmCredentialFailures(int(credID))
 				})
 				slog.Info("balance_floor_guard: recovery notification wired to node_probe rearm (authoritative v2)")
@@ -5555,6 +5588,12 @@ func main() {
 				credRecovery.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
 				credRecovery.SetOnQuotaRecovered(func(credID int, source string) {
 					provider.InvalidateCandidateCacheForCredential(credID)
+					if cm != nil {
+						if n := cm.ResetQuarantinedByCredential(credID); n > 0 {
+							slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
+								"credential_id", credID, "count", n, "source", source)
+						}
+					}
 					// 2026-11-07: quota recovered ⇒ wake the credential's
 					// failed probe rows (quota pins included) — the pump
 					// re-verifies them within one tick.

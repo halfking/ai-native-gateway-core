@@ -473,8 +473,20 @@ async def handle_chat(request: web.Request) -> web.StreamResponse:
             }
         }
         if STATE.token_quota_exhausted_mode == "periodic":
-            # Include period hint for inferQuotaRecoverAt ("month"/"周")
-            err_body["error"]["detail"] = "quota will reset next month"
+            # Include period hint for inferQuotaRecoverAt ("month"/"周").
+            # 2026-12-22 routing-reliability test: when the configured quota
+            # window is short (<=10min), advertise the real window reset time
+            # so the gateway's quota_recover_at matches the mock's automated
+            # window reset (otherwise "next month" pins recovery to the 1st of
+            # next month and no short-window recovery can be exercised).
+            reset_at = STATE.token_quota_reset_at
+            if 0 < STATE.token_quota_window_seconds <= 600 and reset_at > 0:
+                reset_dt = datetime.fromtimestamp(reset_at, tz=timezone.utc)
+                err_body["error"]["detail"] = (
+                    "quota will reset at " + reset_dt.strftime("%Y-%m-%d %H:%M:%S")
+                )
+            else:
+                err_body["error"]["detail"] = "quota will reset next month"
         else:
             err_body["error"]["detail"] = "balance permanently exhausted"
             err_body["error"]["code"] = "balance_exhausted"
