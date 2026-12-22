@@ -202,16 +202,30 @@ func TestSetKeyEnabledRevokedReturnsConflictRealDB(t *testing.T) {
 	}
 }
 
-// B1 真库验证：createKey 不传 owner_user 时，落库 owner_user 必须是解析后的
-// 'admin'，而不是 NULL（NULL ⇒ 该密钥在用户名维度完全隐身）。
-func TestCreateKeyOwnerDefaultsToAdminNotNullRealDB(t *testing.T) {
+// B1 真库验证（2026-12-23 R-L463-1 订正口径）：createKey 不传 owner_user 时，
+// 落库 owner_user 必须是解析后的**调用者用户名**（且该用户属于目标租户），
+// 而不是 NULL（NULL ⇒ 该密钥在用户名维度完全隐身），也不再是旧版固定的
+// 'admin'（属 default 租户，其它租户解析不到 ⇒ 静默降级为单层扣减）。
+func TestCreateKeyOwnerDefaultsToCallerNotNullRealDB(t *testing.T) {
 	pool := setupAuditKeyDB(t)
+	ctx := context.Background()
 	code := "zz-audit-owner-default-" + strings.ReplaceAll(t.Name(), "/", "-")
+	caller := "audit-caller-" + strings.ReplaceAll(t.Name(), "/", "-")
+
+	// 新口径要求调用者属于目标租户 ⇒ 真库层先种一个调用者用户。
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO users (tenant_id, username, password_hash) VALUES ('default', $1, 'x')`, caller); err != nil {
+		t.Fatalf("seed caller user: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(),
+			`DELETE FROM users WHERE tenant_id = 'default' AND username = $1`, caller)
+	})
 
 	h := &Handler{db: pool, secret: "audit-test-secret"}
 	req := httptest.NewRequest(http.MethodPost, "/api/keys",
 		strings.NewReader(`{"application_code":"`+code+`"}`))
-	req = setTestRequestContext(req, "super_admin", "default", "root")
+	req = setTestRequestContext(req, "super_admin", "default", caller)
 	w := httptest.NewRecorder()
 	h.createKey(w, req)
 
@@ -231,7 +245,6 @@ func TestCreateKeyOwnerDefaultsToAdminNotNullRealDB(t *testing.T) {
 			`DELETE FROM applications WHERE code = $1`, code)
 	})
 
-	ctx := context.Background()
 	var owner *string
 	if err := pool.QueryRow(ctx, `SELECT owner_user FROM api_keys WHERE id = $1`, resp.ID).Scan(&owner); err != nil {
 		t.Fatalf("read back owner_user: %v", err)
@@ -240,7 +253,7 @@ func TestCreateKeyOwnerDefaultsToAdminNotNullRealDB(t *testing.T) {
 		t.Fatal("owner_user must NOT be NULL when the caller omits it " +
 			"(NULL keys are invisible to every owner-scoped read)")
 	}
-	if *owner != "admin" {
-		t.Fatalf("owner_user = %q, want %q", *owner, "admin")
+	if *owner != caller {
+		t.Fatalf("owner_user = %q, want caller %q (R-L463-1: default owner is the caller username)", *owner, caller)
 	}
 }

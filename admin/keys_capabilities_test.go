@@ -34,7 +34,7 @@ func doCreateKeyWithCaps(t *testing.T, h *Handler, body string) *httptest.Respon
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/keys", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = SetAuthContext(req, &AuthContext{UserID: 7, TenantID: "tenant-a", Role: "tenant_admin"})
+	req = SetAuthContext(req, &AuthContext{UserID: 7, TenantID: "tenant-a", Username: "alice", Role: "tenant_admin"})
 	rec := httptest.NewRecorder()
 	h.createKey(rec, req)
 	return rec

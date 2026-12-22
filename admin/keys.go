@@ -521,14 +521,53 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		teamID = &tid
 	}
 
-	ownerUser := "admin"
-	if req.OwnerUser != nil && *req.OwnerUser != "" {
-		ownerUser = *req.OwnerUser
+	// ★ 2026-12-23（R-L463-1）：owner_user 解析与租户归属校验（fail-closed）。
+	//
+	// 旧实现：未传 owner_user 时默认 "admin"（属 default 租户），且从不校验
+	// owner 是否属于目标租户。三级扣减按 (tenant_id, owner_user) 在 users 表
+	// 解析用户/组织 ⇒ 解析不到就**静默降级为只扣租户层**（组织/用户层永不扣）。
+	// 211 实测（2026-12-23）：189 把活跃 key 中 117 把的 owner 在本租户 users
+	// 表不存在（79 把非空如 self-check-worker/e2e/huangxt ＋ 38 把为空）。
+	//
+	// 新口径（owner 裁决）：
+	//   - 未传 owner_user ⇒ 默认取当前登录调用者的用户名；
+	//   - 显式传入的 owner_user 原样采用；
+	//   - 两者都必须能在目标租户的 users 表解析到（否则 400，不再静默落库）。
+	ownerUser := ""
+	ownerExplicit := false
+	if req.OwnerUser != nil && strings.TrimSpace(*req.OwnerUser) != "" {
+		ownerUser = strings.TrimSpace(*req.OwnerUser)
+		ownerExplicit = true
+	} else if auth := GetAuthContext(r); auth != nil {
+		ownerUser = strings.TrimSpace(auth.Username)
+	}
+	if ownerUser == "" {
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"owner_user is required: caller has no username in auth context", nil)
+		return
 	}
 	// ★ 2026-11-23（211 建 key 全量 500 回归根修）：落库面走窄注入面 keyCreateQuerier()
 	// （nil ⇒ h.db，生产路径零变化）。此前 createKey 的三条查询都直接摸具体的
 	// *pgxpool.Pool ⇒ 单测注入不了 pgxmock ⇒ 「落库语句长什么样」没有任何东西在钉。
 	db := h.keyCreateQuerier()
+	var ownerExists bool
+	if err := db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id = $1 AND username = $2)`,
+		req.TenantID, ownerUser).Scan(&ownerExists); err != nil {
+		slog.Error("createKey: owner validation failed", "error", err, "tenant_id", req.TenantID)
+		writeInternalErr(w, "query failed", err)
+		return
+	}
+	if !ownerExists {
+		if ownerExplicit {
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				fmt.Sprintf("owner_user %q does not belong to tenant %q", ownerUser, req.TenantID), nil)
+		} else {
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				fmt.Sprintf("caller %q is not a user of tenant %q; specify owner_user explicitly", ownerUser, req.TenantID), nil)
+		}
+		return
+	}
 	appID, err := getOrCreateApplicationOn(ctx, db, req.ApplicationCode, ownerUser, req.TenantID)
 	if err != nil {
 		slog.Error("createKey: getOrCreateApplication failed", "error", err, "code", req.ApplicationCode)
@@ -568,9 +607,9 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	raw, keyHash, keyPrefix, keyCiphertext := h.generateAdminKey(h.secret)
 
 	var id int
-	// 2026-11-17 审计修复：owner_user 必须写**已解析后的** ownerUser（默认
-	// 'admin'），不能写 req.OwnerUser 指针 —— 指针为 nil 时 pgx 传 NULL，
-	// 而 owner_user 列可空 ⇒ 落库成 NULL。这类密钥：
+	// 2026-11-17 审计修复：owner_user 必须写**已解析后的** ownerUser（R-L463-1
+	// 起默认取调用者用户名，旧版默认 'admin'），不能写 req.OwnerUser 指针 ——
+	// 指针为 nil 时 pgx 传 NULL，而 owner_user 列可空 ⇒ 落库成 NULL。这类密钥：
 	//   - 不出现在任何用户名下（owner_user = username 关联不上）
 	//   - 不计入 GET /api/admin/users/{id}/stats 的 key_count
 	//   - 在「用户明细 → API 密钥」里完全隐身

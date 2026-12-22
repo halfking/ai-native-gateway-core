@@ -367,18 +367,25 @@ func (s *Service) DeductCreditsThreeTier(
 	// 2. 解析用户和组织（使用默认组织兜底）。
 	// 2026-12-16 核实修复（缺口 #5 接线）：解析失败（owner_user 不在 users
 	// 表 / 租户无默认组织）不再让整笔扣费回滚——否则生产上 owner 缺失的
-	// 请求会连租户层都不扣（静默漏费）。降级为只扣租户层并 Warn。
+	// 请求会连租户层都不扣（静默漏费）。降级为跳过无法解析的层并 Warn
+	//（R-L463-2 起：用户存在但无组织 ⇒ 只跳过组织层，用户层仍扣）。
 	userID, orgID, err := s.resolveUserOrgWithDefault(ctx, tx, tenantID, ownerUser)
 	if err != nil {
-		slog.Warn("three-tier deduction: resolve user/org failed, degrade to tenant-only",
-			"tenant_id", tenantID, "owner_user", ownerUser, "error", err)
+		slog.Warn("three-tier deduction: resolve user/org failed, degrade unresolved layers",
+			"tenant_id", tenantID, "owner_user", ownerUser, "error", err,
+			"resolved_user_id", userID, "resolved_org_id", orgID)
 		// ★ 2026-12-22（L462／第 331 轮）：这条降级此前**只有 slog、没有任何指标**
 		//   ⇒ 「白名单内租户的组织/用户层没扣」在监控面上完全不可见（211 实测：
 		//   quota-e2e-20261216 在 12-21 11:23–17:34 的 7 笔 owner 为空的请求只落了
 		//   granted 一行，Prometheus 里该租户零 degradation 样本）。
 		//   metrics_three_tier.go 早就把 resolve_failed 列为 reason 之一，但全仓无调用点。
 		recordThreeTierDegradation(tenantID, "resolve_failed")
-		userID, orgID = 0, 0
+		// ★ 2026-12-23（R-L463-2）：resolveUserOrgWithDefault 在「用户已找到
+		//   (userID>0) 但 org_id 为空且租户无默认组织」时返回 (userID, 0, err)。
+		//   旧写法把 userID 与 orgID 一并置 0，把已解析出的 userID 也丢弃 ⇒ 用户层
+		//   也被跳过（用户钱包即使存在也不扣）。新口径：只跳过解析失败的**组织层**，
+		//   用户层按 userID 照常扣减；用户本身不存在时 userID 已是 0 ⇒ 行为不变。
+		orgID = 0
 	}
 
 	slog.Info("three-tier deduction: resolved user and org",
@@ -619,7 +626,8 @@ func (s *Service) deductThreeTier(
 			}
 		}
 	} else {
-		// 理论上不应该发生（resolveUserOrgWithDefault 保证）
+		// ★ R-L463-2（2026-12-23）：orgID=0 可来自「用户存在但无组织且租户无默认
+		//   组织」⇒ 只跳过组织层，用户层仍按 userID 扣减。
 		// ★ 不在这里记指标：生产路径上「orgID=0」只来自 resolve 失败，而那一支
 		//   已在 DeductCreditsThreeTier 里记了 resolve_failed ⇒ 这里再记会重复计数。
 		slog.Warn("org wallet skipped (org_id=0, should not happen with default org mechanism)",

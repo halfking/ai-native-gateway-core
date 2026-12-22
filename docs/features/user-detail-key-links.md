@@ -83,7 +83,7 @@ KPI（请求 / Token / 积分 / 失败率·P95）、请求与 Token 趋势、Top
 go test ./admin/ -run 'TestListKeysHasOwnerFilter|TestCreateKeyPersistsResolvedOwner|TestSetKeyEnabledRejectsRevoked' -v
 
 # 后端真库层（一次性库；见审计文档 §六）
-go test ./admin/ -run 'TestListKeysOwnerFilterRealDB|TestSetKeyEnabledRevokedReturnsConflictRealDB|TestCreateKeyOwnerDefaultsToAdminNotNullRealDB' -v
+go test ./admin/ -run 'TestListKeysOwnerFilterRealDB|TestSetKeyEnabledRevokedReturnsConflictRealDB|TestCreateKeyOwnerDefaultsToCallerNotNullRealDB' -v
 
 # 前端契约层
 cd web && npx vitest run src/components/userDetailKeys.contract.test.ts

@@ -34,9 +34,13 @@ const personalKeyInsertPattern = `INSERT INTO api_keys \(application_id, tenant_
 // 团队 key 的落库语句形状。
 const teamKeyInsertPattern = `INSERT INTO api_keys \(application_id, tenant_id, key_hash, key_prefix, key_ciphertext, owner_user, enabled, budget_usd, rate_limit_rpm, status, remark, key_alias, team_id, capabilities\) VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, TRUE, \$7, \$8, 'active', \$9, \$10, \$11, COALESCE\(\$12::jsonb, '\[\]'::jsonb\)\) RETURNING id`
 
-// expectKeyCreatePreamble 铺 createKey 在 INSERT 之前的两条查询：应用已存在、同组没有
-// 可用的旧密钥（pgx.ErrNoRows ⇒ findActiveKeyConflict 判「无冲突」）。
+// expectKeyCreatePreamble 铺 createKey 在 INSERT 之前的查询：owner 归属校验
+// （R-L463-1，调用者 alice 属于本租户）、应用已存在、同组没有可用的旧密钥
+// （pgx.ErrNoRows ⇒ findActiveKeyConflict 判「无冲突」）。
 func expectKeyCreatePreamble(mock pgxmock.PgxPoolIface, tenantID, alias string) {
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM users WHERE tenant_id = \$1 AND username = \$2\)`).
+		WithArgs(tenantID, "alice").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`SELECT id FROM applications WHERE code = \$1 AND tenant_id = \$2`).
 		WithArgs("default", tenantID).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(5))
@@ -71,7 +75,7 @@ func callCreateKey(t *testing.T, h *Handler, body string) (*httptest.ResponseRec
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/keys", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = SetAuthContext(req, &AuthContext{UserID: 7, TenantID: "tenant-a", Role: "tenant_admin"})
+	req = SetAuthContext(req, &AuthContext{UserID: 7, TenantID: "tenant-a", Username: "alice", Role: "tenant_admin"})
 	rec := httptest.NewRecorder()
 	h.createKey(rec, req)
 	env := map[string]any{}

@@ -87,3 +87,33 @@ func TestThreeTierDegradation_CallSitesPresent(t *testing.T) {
 			"窗口内容：\n%s", window)
 	}
 }
+
+// TestThreeTierResolutionFailure_KeepsResolvedUserID —— R-L463-2 源码门。
+//
+// resolveUserOrgWithDefault 在「用户存在但无组织且租户无默认组织」时返回
+// (userID>0, 0, err)。旧写法 `userID, orgID = 0, 0` 把已解析出的 userID 一并
+// 丢弃 ⇒ 用户层也被跳过。本门钉住：resolve 失败分支不得再出现 `userID, orgID = 0, 0`，
+// 必须只清 orgID（保留 userID）。
+func TestThreeTierResolutionFailure_KeepsResolvedUserID(t *testing.T) {
+	src, err := os.ReadFile("deduct_three_tier.go")
+	if err != nil {
+		t.Fatalf("读取 deduct_three_tier.go 失败：%v", err)
+	}
+	body := string(src)
+	if strings.Contains(body, "userID, orgID = 0, 0") {
+		t.Fatal("resolve 失败分支不得再把已解析出的 userID 一并置 0（R-L463-2）：" +
+			"用户存在但无组织时，用户层仍应扣减，只跳过组织层")
+	}
+	const marker = `recordThreeTierDegradation(tenantID, "resolve_failed")`
+	idx := strings.Index(body, marker)
+	if idx < 0 {
+		t.Fatalf("未找到 %s", marker)
+	}
+	tail := body[idx:]
+	if len(tail) > 800 {
+		tail = tail[:800]
+	}
+	if !strings.Contains(tail, "orgID = 0") {
+		t.Errorf("resolve 失败分支必须显式清掉 orgID（只跳过组织层）；窗口内容：\n%s", tail)
+	}
+}
