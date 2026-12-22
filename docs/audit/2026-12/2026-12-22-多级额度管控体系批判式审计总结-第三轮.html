@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>多级额度管控体系 · 批判式审计与修正总结（第三轮 / L463）</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2e; --panel2:#1c2538; --line:#2a3550;
+    --txt:#e8ecf5; --dim:#9aa7c0; --ok:#3ddc97; --warn:#ffb020; --bad:#ff5d5d; --info:#5aa9ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 60px}
+  h1{font-size:26px;margin:0 0 6px}
+  h2{font-size:19px;margin:34px 0 12px;padding-left:10px;border-left:4px solid var(--info)}
+  h3{font-size:16px;margin:20px 0 8px;color:var(--dim)}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:18px}
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 22px}
+  .tag{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--dim)}
+  .tag b{color:var(--txt)}
+  .grid{display:grid;gap:14px}
+  .g4{grid-template-columns:repeat(4,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  @media(max-width:900px){.g4,.g3,.g2{grid-template-columns:1fr 1fr}}
+  @media(max-width:600px){.g4,.g3,.g2{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .kpi .n{font-size:26px;font-weight:700;margin-top:4px}
+  .kpi .l{color:var(--dim);font-size:12px}
+  .kpi .d{font-size:12px;margin-top:6px;color:var(--dim)}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)} .info{color:var(--info)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-size:13.5px}
+  th{background:var(--panel2);color:var(--dim);font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td.nowrap,th.nowrap{white-space:nowrap}
+  .badge{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:700}
+  .b-p1{background:rgba(255,93,93,.16);color:var(--bad);border:1px solid rgba(255,93,93,.4)}
+  .b-p2{background:rgba(255,176,32,.14);color:var(--warn);border:1px solid rgba(255,176,32,.35)}
+  .b-p3{background:rgba(90,169,255,.14);color:var(--info);border:1px solid rgba(90,169,255,.35)}
+  .b-ok{background:rgba(61,220,151,.14);color:var(--ok);border:1px solid rgba(61,220,151,.35)}
+  .bar{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;margin-top:6px}
+  .bar > i{display:block;height:100%;background:linear-gradient(90deg,#5aa9ff,#3ddc97)}
+  .bar.zero > i{background:var(--bad)}
+  .row{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+  .note{color:var(--dim);font-size:12.5px;margin-top:8px}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:820px){.split{grid-template-columns:1fr}}
+  .verdict{background:linear-gradient(135deg,rgba(90,169,255,.12),rgba(61,220,151,.10));border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:20px}
+  .verdict b{color:#fff}
+  ul{margin:6px 0 0 18px;padding:0}
+  li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>多级额度管控体系 · 批判式审计与修正总结（第三轮）</h1>
+  <div class="sub">台账轮次 L463／第 332 轮（★ 撞号改号：开写时四查 L462／第 331 轮全 0 并终取，落笔后并行车道先推同号「限速准入闸轮」⇒ 按纪律改取 L463）· 2026-12-22 · 对象：三层钱包扣减（租户→组织→用户）链路、监控指标、验证脚本、211 现态</div>
+  <div class="tags">
+    <span class="tag">审计基线 <b>origin/main 438c85279b</b></span>
+    <span class="tag">本轮提交 <b>0fca598ce9</b></span>
+    <span class="tag">审计时在役 <b>build 3540 / cf3dc99e</b></span>
+    <span class="tag">证据源 <b>211 真库（只读）＋ Prometheus 24h</b></span>
+  </div>
+
+  <div class="verdict">
+    <b>总结论：</b>前两轮修的是「验证脚本会不会给出错误结论」，本轮证明<b>更上游的监控面本身有洞</b>——三条降级路径只有日志、没有指标，
+    导致「白名单内租户的组织/用户层没扣」在 Prometheus 与验证脚本里都不可见。指标与判据已补齐并实测；
+    同时定位到一个<b>扩围前必须处理的隐患</b>：创建 key 默认 <span class="mono">owner_user='admin'</span> 且不校验租户归属，
+    189 把活跃 key 中 <b>79 把（41.8%）</b> 在扩围后会必然静默降级为单层扣减。
+  </div>
+
+  <div class="grid g4">
+    <div class="card kpi">
+      <div class="l">近 24h 计费请求</div>
+      <div class="n">372,810</div>
+      <div class="d bad">100% 走租户单层（组织/用户层 0 笔）</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">Prometheus 24h 三级扣减</div>
+      <div class="n warn">success = 0</div>
+      <div class="d">skipped 201,599（reason=not_whitelisted）</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">白名单内租户静默降级</div>
+      <div class="n bad">7 笔</div>
+      <div class="d">12-21 11:23–17:34，只落 granted，<b>零指标</b></div>
+    </div>
+    <div class="card kpi">
+      <div class="l">活跃 key 中 owner 不可解析</div>
+      <div class="n warn">79 / 189</div>
+      <div class="d">41.8%，扩围后必然降级为单层</div>
+    </div>
+  </div>
+
+  <h2>一、审计发现</h2>
+  <table>
+    <thead><tr><th class="nowrap">编号</th><th class="nowrap">级别</th><th>发现</th><th>证据</th><th>处置</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="nowrap">F16</td><td class="nowrap"><span class="badge b-p1">P1</span></td>
+        <td>三条「已声明」的降级 reason（<span class="mono">no_org_wallet / no_user_wallet / resolve_failed</span>）<b>全仓零调用点</b> ⇒ 降级在监控面不可见</td>
+        <td>grep 调用点仅 6 处（switch_read_failed / route.Reason×3 / org_blacklisted）；211 真库 7 笔只落 granted；Prometheus 该租户零样本</td>
+        <td><span class="badge b-ok">已修</span> 补三条调用点 ＋ <span class="mono">errors.Is</span> 统一 ＋ 注释订正 ＋ 双门测试（两组负控实测变红）</td>
+      </tr>
+      <tr>
+        <td class="nowrap">F17</td><td class="nowrap"><span class="badge b-p1">P1</span></td>
+        <td>验证脚本三处判据仍会给出错误结论：双活只读主槽、降级判据双向错误、无新鲜度与生产覆盖</td>
+        <td>修订前 <span class="mono">PASS=18 FAIL=0 WARN=1</span>（未发现任何问题）；修订后 <span class="mono">PASS=19 FAIL=0 WARN=4</span>，4 条 WARN 全部指向真实问题</td>
+        <td><span class="badge b-ok">已修</span> 全活槽读指标 ＋ 判据重写 ＋ §4b/§5b 新增；修第一处时脚本自身又暴露 ssh 吞 stdin 缺陷（<span class="mono">remote()</span> 加 <span class="mono">-n</span>）</td>
+      </tr>
+      <tr>
+        <td class="nowrap">F18</td><td class="nowrap"><span class="badge b-p1">P1</span></td>
+        <td><span class="mono">createKey</span> 默认 <span class="mono">owner_user='admin'</span>（属 default 租户）且<b>不校验归属</b></td>
+        <td>79/189 活跃 key 的 owner 在本租户 users 表不存在；key 447 的 owner=admin 正是那 7 笔降级的根因</td>
+        <td><span class="badge b-p2">登记</span> 改 key 创建语义属 owner 裁决；建议校验归属／存量补 owner／扩围前用新指标量化</td>
+      </tr>
+      <tr>
+        <td class="nowrap">F19</td><td class="nowrap"><span class="badge b-p2">P2</span></td>
+        <td>「用户存在但无组织」时 <span class="mono">resolveUserOrgWithDefault</span> 返回 userID 却报错，调用方把 userID 一并置 0 ⇒ 用户层也被跳过</td>
+        <td>代码路径逐段核对；触发前提是租户缺默认组织（迁移 1004A 保证存在）⇒ 罕见</td>
+        <td><span class="badge b-p2">登记</span> 不改计费语义</td>
+      </tr>
+      <tr>
+        <td class="nowrap">F20</td><td class="nowrap"><span class="badge b-p2">P2</span></td>
+        <td>口径必须限定：生产流量 100% 走租户单层，「体系已验证」≠「生产已生效」</td>
+        <td>24h 计费请求全部来自 gwload-tenant-01/02/03（不在白名单）；账本 org/user 池零行；请求 201,626 ≈ 账本 201,659 ≈ 指标 201,599 三方对齐</td>
+        <td><span class="badge b-ok">已写死口径</span> 白名单内 e2e 已实证 ＋ 生产未扩围</td>
+      </tr>
+      <tr>
+        <td class="nowrap">—</td><td class="nowrap"><span class="badge b-ok">排除</span></td>
+        <td>热表 202,291 行、5,845 行超 8h 保留期，疑似 promote 停摆</td>
+        <td>超期最多 21 分钟，promote 周期 1h；父表最新 12:37 与「上次 promote 约 20:37」自洽</td>
+        <td>不是停摆，不处置</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>二、修复前后对比（验证脚本判据）</h2>
+  <div class="split">
+    <div class="card">
+      <h3>修订前（第二轮）</h3>
+      <ul>
+        <li>指标只读 nginx upstream 第一行对应的容器 ⇒ 副槽 s@8784 漏检</li>
+        <li><span class="mono">degradation(reason≠observe_only) &gt; 0</span> 一律 FAIL ⇒ 灰度期 20 万次 <span class="mono">not_whitelisted</span> 必假失败</li>
+        <li>进程内无样本时判 PASS ⇒ 历史回落完全看不见</li>
+        <li>找到任意一笔三层流水即 PASS（当时证据已 39.6 小时前）</li>
+        <li>不看生产覆盖 ⇒ 「生产 100% 单层」不可见</li>
+      </ul>
+      <div class="note">实测读数：<span class="mono">PASS=18 FAIL=0 WARN=1</span>，退出码 0 —— 给出的是<b>假通过</b>。</div>
+    </div>
+    <div class="card">
+      <h3>修订后（第三轮）</h3>
+      <ul>
+        <li>全活槽都读 <span class="mono">/metrics</span>（实测「已检查 2 个活槽」）</li>
+        <li>被测白名单租户自身降级 = FAIL；其它租户设计内回落只 WARN</li>
+        <li>新增 §4b：最近三层流水 &gt; 24h ⇒ WARN；生产 org/user 零流水 ⇒ WARN</li>
+        <li>新增 §5b：Prometheus 24h <span class="mono">increase()</span>，跨重启可回捞</li>
+        <li><span class="mono">remote()</span> 加 <span class="mono">-n</span>（修掉循环内 ssh 吞 stdin 的漏检）</li>
+      </ul>
+      <div class="note">实测读数：<span class="mono">PASS=19 FAIL=0 WARN=4</span>，4 条 WARN 全部指向真实问题。</div>
+    </div>
+  </div>
+
+  <h2>三、生产流量覆盖（近 24h）</h2>
+  <div class="grid g3">
+    <div class="card">
+      <div class="row"><span>租户层 consume 流水</span><b>372,868</b></div>
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="note">granted 池（租户单层）</div>
+    </div>
+    <div class="card">
+      <div class="row"><span>组织层 org_wallet</span><b class="bad">0</b></div>
+      <div class="bar zero"><i style="width:100%"></i></div>
+      <div class="note">白名单未覆盖生产租户</div>
+    </div>
+    <div class="card">
+      <div class="row"><span>用户层 user_wallet</span><b class="bad">0</b></div>
+      <div class="bar zero"><i style="width:100%"></i></div>
+      <div class="note">同上；扩围前必须先处理 F18</div>
+    </div>
+  </div>
+  <div class="note">计费请求按租户：gwload-tenant-01 223,161 ／ gwload-tenant-02 78,195 ／ gwload-tenant-03 71,454；白名单仅含 <span class="mono">quota-e2e-20261216</span>。</div>
+
+  <h2>四、改动文件与关键行为</h2>
+  <table>
+    <thead><tr><th class="nowrap">文件</th><th>关键行为</th></tr></thead>
+    <tbody>
+      <tr><td class="mono nowrap">maas/deduct_three_tier.go</td><td>三条降级路径补 <span class="mono">recordThreeTierDegradation</span>（resolve_failed / no_org_wallet / no_user_wallet）；用户钱包分支统一 <span class="mono">errors.Is</span>；id=0 分支注释说明不重复计数</td></tr>
+      <tr><td class="mono nowrap">maas/metrics_three_tier.go</td><td>reason 注释订正为与实现一致（8 个取值 + 调用点）</td></tr>
+      <tr><td class="mono nowrap">maas/three_tier_degradation_metrics_test.go</td><td>新增：行为面 + 源码面双门，两组负控实测变红</td></tr>
+      <tr><td class="mono nowrap">scripts/verify-three-tier-quota-system.sh</td><td>全活槽指标、降级判据重写、§4b 新鲜度与生产覆盖、§5b Prometheus 历史、<span class="mono">remote()</span> 加 <span class="mono">-n</span></td></tr>
+      <tr><td class="nowrap">报告 + 本 HTML + 台账</td><td>结论／证据／遗留；L463／第 332 轮块 + 完整性基线行（★ 本轮<b>未</b>执行两阶段归档：并行车道已归档 L458 腾出体积，本轮曾本地声明 L415 未推送、已放弃）</td></tr>
+    </tbody>
+  </table>
+
+  <h2>五、211 部署与受控可逆验证</h2>
+  <div class="grid g4">
+    <div class="card kpi">
+      <div class="l">部署终态</div>
+      <div class="n ok">build 3541</div>
+      <div class="d"><span class="mono">2.6.21-0fca598c-20261222-3541</span>（无 -dirty）</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">拓扑</div>
+      <div class="n">b@8783 + s@8784</div>
+      <div class="d">主槽接管 ＋ 副节点 traffic-only 重建；旧槽 a 停（可回滚）</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">schema 变更</div>
+      <div class="n ok">0</div>
+      <div class="d">改动面无迁移文件；真库近 2h 新应用迁移 0 条</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">新指标实测</div>
+      <div class="n ok">resolve_failed = 1</div>
+      <div class="d">无 owner 的 key 触发；修复前该形态零样本</div>
+    </div>
+  </div>
+  <table>
+    <thead><tr><th class="nowrap">项</th><th>A：无 owner 的 key</th><th>B：有 owner 的 key</th></tr></thead>
+    <tbody>
+      <tr><td class="nowrap">临时 key</td><td>id 511（<b>owner 落库为默认 <span class="mono">admin</span></b>）</td><td>id 512（owner=<span class="mono">quota-e2e-20261216user</span>）</td></tr>
+      <tr><td class="nowrap">请求</td><td colspan="2"><span class="mono">POST /v1/chat/completions</span>（model glm-4.7，非流式）→ 均 <b class="ok">HTTP 200</b></td></tr>
+      <tr><td class="nowrap">账本</td><td><b class="bad">仅 1 行</b> <span class="mono">granted</span> −1（99978→99977）</td><td><b class="ok">3 行同事务</b>（22:08:23）：granted／org_wallet／user_wallet 各 −1</td></tr>
+      <tr><td class="nowrap">指标</td><td><span class="mono">degradation_total{reason="resolve_failed"}</span> <b class="ok">= 1</b></td><td><span class="mono">deduction_total{result="success"}</span> 累计 2；credits tenant=2／org=1／user=1</td></tr>
+      <tr><td class="nowrap">收尾</td><td colspan="2">两把 key 均 <span class="mono">DELETE</span> → 200，<span class="mono">status=revoked</span>、<span class="mono">enabled=f</span>；钱包终值 99976 ／ 49987 ／ 19987</td></tr>
+    </tbody>
+  </table>
+  <div class="card" style="margin-top:14px">
+    <h3>正控：新判据确实会红</h3>
+    <div class="row"><span>注入降级前（build 3540）</span><b class="ok">PASS=19 FAIL=0 WARN=4</b></div>
+    <div class="row"><span>注入降级后（build 3541）</span><b class="bad">PASS=20 FAIL=1 WARN=2 · EXIT=1</b></div>
+    <div class="note">FAIL 正是「被测租户 quota-e2e-20261216 发生降级 1 次（resolve_failed=1）」——<b>旧判据在同样数据下会判 PASS</b>。同时新增判据按预期转绿：证据新鲜度 0.0 小时、生产覆盖「三层均有流水」。</div>
+  </div>
+
+  <h2>六、测试与门禁</h2>
+  <table>
+    <thead><tr><th class="nowrap">命令</th><th class="nowrap">结果</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">go build -mod=vendor -tags 'storage_s3,storage_oss' ./...</td><td class="ok nowrap">EXIT=0</td></tr>
+      <tr><td class="mono">go test ./maas/ -run 'TestThreeTierDegradation' -count=1 -v</td><td class="ok nowrap">PASS（3 子用例 + 源码门）</td></tr>
+      <tr><td>负控①：撤掉 <span class="mono">resolve_failed</span> 调用</td><td class="bad nowrap">当场红 → 恢复即绿</td></tr>
+      <tr><td>负控②：退回 <span class="mono">err == pgx.ErrNoRows</span></td><td class="bad nowrap">当场红 → 恢复即绿</td></tr>
+      <tr><td class="mono">go test ./maas/ -count=1</td><td class="ok nowrap">ok 9.401s</td></tr>
+      <tr><td class="mono">go vet ./maas/</td><td class="ok nowrap">零输出</td></tr>
+      <tr><td class="mono">gofmt -l（改动文件）</td><td class="ok nowrap">无新增债（metrics 文件的提示是既有债，未代改）</td></tr>
+      <tr><td class="mono">bash -n scripts/verify-three-tier-quota-system.sh</td><td class="ok nowrap">OK</td></tr>
+      <tr><td>前端设置页 e2e（无头 Chrome / Playwright，build 3540）</td><td class="ok nowrap">ok=true，EXIT=0</td></tr>
+    </tbody>
+  </table>
+
+  <h2>七、遗留问题与风险</h2>
+  <table>
+    <thead><tr><th class="nowrap">编号</th><th class="nowrap">级别</th><th>内容</th><th>建议</th></tr></thead>
+    <tbody>
+      <tr><td class="nowrap">R-L463-1</td><td class="nowrap"><span class="badge b-p1">P1</span></td><td>默认 <span class="mono">owner_user='admin'</span> 且不校验租户归属；79/189 活跃 key 的 owner 不可解析 ⇒ 扩围后必然静默降级为单层</td><td>创建时校验归属（fail-closed）或默认取调用者；存量补 owner；扩围前用 <span class="mono">resolve_failed</span> 指标量化</td></tr>
+      <tr><td class="nowrap">R-L463-2</td><td class="nowrap"><span class="badge b-p2">P2</span></td><td>「用户存在但无组织」时用户层也被跳过（userID 被一并置 0）</td><td>只跳过组织层、保留用户层；需 owner 裁决计费语义</td></tr>
+      <tr><td class="nowrap">R-L463-3</td><td class="nowrap"><span class="badge b-p2">P2</span></td><td>生产未扩围：组织/用户层在生产流量上尚未生效</td><td>Phase 3 扩围前先处理 R-L463-1</td></tr>
+      <tr><td class="nowrap">R-L463-4</td><td class="nowrap"><span class="badge b-p3">P3</span></td><td><span class="mono">deduction_total{result="success"}</span> <b>不区分</b>「三层齐全」与「降级后只扣租户层」（本轮 success=2 中有 1 次是降级）⇒ 只看 success 率会误读</td><td>告警须同时看 <span class="mono">degradation_total</span> 与 <span class="mono">deduction_credits_total</span> 的 tier 分布；如需可加 <span class="mono">result="degraded"</span> 维度</td></tr>
+      <tr><td class="nowrap">R4（承前）</td><td class="nowrap"><span class="badge b-p3">P3</span></td><td>CodeUp 流水线状态仍无法命令行验证（无 OpenAPI 凭据）</td><td>需 Web 端确认最新提交</td></tr>
+      <tr><td class="nowrap">R6（承前）</td><td class="nowrap"><span class="badge b-p3">P3</span></td><td>并行车道共享 211 部署锁，两车道部署需串行</td><td>撞锁时等待，不硬抢</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="margin-top:26px">本页由本轮审计产出；所有数字均来自 211 真库只读查询、Prometheus 查询与本地门禁实测，未验证项一律标注为未验证。</div>
+</div>
+</body>
+</html>
