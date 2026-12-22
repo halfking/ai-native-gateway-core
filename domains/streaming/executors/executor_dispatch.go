@@ -160,6 +160,13 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 	if len(refs) == 0 || qr.HasTriedCandidates() || qr.CapacityRetryCount > 0 {
 		refs = append(refs, e.fpTailRefs(ctx, dctx, qr, model, refs)...)
 	}
+	// ★ 2026-12-23（L464 轮 · 设计 D-3）：路由把「处于本进程限流窗」的候选全部
+	//   过滤掉时，正常规划为空 ⇒ 请求会直接 no-route 终态。这里把节流注册表
+	//   命中的候选交回调度器（进入 Tier-2 并在 waitThrottle 排队 + 发 thinking
+	//   状态），再交由限流排队轮收口。只在空集且无 pin 时生效。
+	if len(refs) == 0 {
+		refs = e.throttledFallbackRefs(ctx, dctx, qr, model)
+	}
 	// V3.3-OBS OBS-B1 (2026-08-15): dispatch_v2 路径的 credential_selected
 	// 动作事件（S5，Router.PlanCandidates 输出，best-first 首个 ref）。
 	if len(refs) > 0 {
@@ -366,6 +373,71 @@ func (d *dispatchCtx) annotateFpTail(extra map[string]any, credentialID int) {
 	if tier, ok := d.fpTailTier[credentialID]; ok {
 		extra["fp_slot_tier"] = tier
 	}
+}
+
+// throttledFallbackRefs offers rate-limit-windowed candidates back to the
+// dispatcher when the normal route plan came back empty (D-3, 2026-12-23).
+//
+// Why: URSM authoritative / availability filters can drop every candidate
+// while the credential is still inside this process's shared throttle window;
+// without this fallback the request would fail no-route immediately instead
+// of parking at the admission gate and telling the client (thinking channel)
+// that it is queued. Only fires on an empty route with no probe pin, keeps
+// DB-level gates (dispatchCandidateAllowed), skips already-tried candidates,
+// and never adds non-throttled candidates (true no-route stays no-route).
+func (e *Executor) throttledFallbackRefs(ctx context.Context, dctx *dispatchCtx, qr *dispatch.QueuedRequest, model string) []dispatch.CredentialRef {
+	if e == nil || e.dispatchPipeline == nil || dctx == nil || dctx.params == nil {
+		return nil
+	}
+	reg := e.dispatchPipeline.ThrottleRegistry()
+	if reg == nil {
+		return nil
+	}
+	refs := throttledFallbackRefs(
+		e.dispatchCandidatesForModel(ctx, dctx, model),
+		qr,
+		dctx.params.PinCredentialID,
+		reg.IsThrottled,
+	)
+	if len(refs) > 0 {
+		metrics.RecordDispatchThrottledFallback(len(refs))
+		slog.Info("dispatch: throttled candidates offered to the rate-limit queue",
+			"request_id", dctx.params.RequestID,
+			"model", model,
+			"candidates", len(refs))
+	}
+	return refs
+}
+
+// throttledFallbackRefs is the pure core of D-3 (unit-testable without a
+// full Executor / Router).
+func throttledFallbackRefs(
+	cands []provider.Candidate,
+	qr *dispatch.QueuedRequest,
+	pin *int,
+	isThrottled func(int) bool,
+) []dispatch.CredentialRef {
+	if len(cands) == 0 || pin != nil || isThrottled == nil {
+		return nil
+	}
+	out := make([]dispatch.CredentialRef, 0, len(cands))
+	for _, c := range cands {
+		if !dispatchCandidateAllowed(c, nil) {
+			continue
+		}
+		ref := candidateToRef(c)
+		if qr != nil && qr.HasTriedCandidate(ref) {
+			continue
+		}
+		if !isThrottled(c.CredentialID) {
+			continue
+		}
+		out = append(out, ref)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (e *Executor) dispatchRouteSoftRank(refs []dispatch.CredentialRef) []dispatch.CredentialRef {

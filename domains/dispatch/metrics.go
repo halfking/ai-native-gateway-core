@@ -130,7 +130,7 @@ var (
 	metricFailover = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "dispatch_failover_total",
 		Help: "Failover transitions by kind.",
-	}, []string{"kind"}) // kind: cred_retry|cred_switch|model_change|half_open_failed|failover_deadline
+	}, []string{"kind"}) // kind: cred_retry|cred_switch|model_change|half_open_failed|failover_deadline|rate_limit_queue|rate_limit_queue_exhausted
 
 	// metricRetryBudgetExceeded (P0-C, audit 2026-10-28 §4) counts same-
 	// credential retry admissions seen above the Envoy-form budget

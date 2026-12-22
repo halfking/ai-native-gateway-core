@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>限流排队与 thinking 状态回送 · 总结（L465／第 334 轮）</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2e; --panel2:#1c2538; --line:#2a3550;
+    --txt:#e8ecf5; --dim:#9aa7c0; --ok:#3ddc97; --warn:#ffb020; --bad:#ff5d5d; --info:#5aa9ff; --violet:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 60px}
+  h1{font-size:26px;margin:0 0 6px}
+  h2{font-size:19px;margin:34px 0 12px;padding-left:10px;border-left:4px solid var(--info)}
+  h3{font-size:15px;margin:18px 0 8px;color:var(--dim)}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:18px}
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 22px}
+  .tag{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--dim)}
+  .tag b{color:var(--txt)}
+  .grid{display:grid;gap:14px}
+  .g4{grid-template-columns:repeat(4,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  @media(max-width:900px){.g4,.g3,.g2{grid-template-columns:1fr 1fr}}
+  @media(max-width:600px){.g4,.g3,.g2{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .kpi .n{font-size:26px;font-weight:700;margin-top:4px}
+  .kpi .l{color:var(--dim);font-size:12px}
+  .kpi .d{font-size:12px;margin-top:6px;color:var(--dim)}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)} .info{color:var(--info)} .violet{color:var(--violet)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-size:13.5px}
+  th{background:var(--panel2);color:var(--dim);font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  .badge{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .b-p1{background:rgba(255,93,93,.16);color:var(--bad);border:1px solid rgba(255,93,93,.4)}
+  .b-p2{background:rgba(255,176,32,.14);color:var(--warn);border:1px solid rgba(255,176,32,.35)}
+  .b-p3{background:rgba(90,169,255,.14);color:var(--info);border:1px solid rgba(90,169,255,.35)}
+  .b-ok{background:rgba(61,220,151,.14);color:var(--ok);border:1px solid rgba(61,220,151,.35)}
+  .b-v{background:rgba(167,139,250,.14);color:var(--violet);border:1px solid rgba(167,139,250,.35)}
+  .bar{height:12px;background:var(--panel2);border-radius:6px;overflow:hidden;margin-top:6px}
+  .bar > i{display:block;height:100%;background:linear-gradient(90deg,#5aa9ff,#3ddc97)}
+  .bar.v > i{background:linear-gradient(90deg,#a78bfa,#5aa9ff)}
+  .bar.bad > i{background:linear-gradient(90deg,#ff5d5d,#ffb020)}
+  .row{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin-top:8px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+  .note{color:var(--dim);font-size:12.5px;margin-top:8px}
+  .verdict{background:linear-gradient(135deg,rgba(90,169,255,.12),rgba(61,220,151,.10));border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:20px}
+  .verdict b{color:#fff}
+  ul{margin:6px 0 0 18px;padding:0}
+  li{margin:3px 0}
+  svg{display:block;width:100%;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--dim);margin-top:8px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:var(--panel2);padding:1px 5px;border-radius:4px;color:#cfe0ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>限流排队与 thinking 状态回送 · 总结</h1>
+  <div class="sub">台账轮次 L465／第 334 轮 · 2026-12-23 · 对象：上游 429（<code>rate_limit</code>）的排队等待、换路由兜底、<code>: thinking:</code> SSE 状态回送</div>
+  <div class="tags">
+    <span class="tag">起点 <b>d1880b13cb</b></span>
+    <span class="tag">改动面 <b>Go 13 文件（生产 9：7 改 + 2 新增；测试 4 新增）+ 文档 3 份</b></span>
+    <span class="tag">生产侧动作 <b>零 schema / 零凭据轮换</b></span>
+    <span class="tag">部署 <b>211 蓝绿（本轮执行）</b></span>
+  </div>
+
+  <div class="verdict">
+    <b>总结论：</b>上游限流（429）不再让触发它的请求直接失败——在 failover 预算/轮次/尝试三重上界内，
+    请求会<b>停泊进限流排队轮</b>（D-1），期间通过 <code>: thinking:</code> 通道向客户端持续回送人类可读状态（D-2/D-4）；
+    若路由被运行态门清零，则把<b>节流窗内候选</b>交回调度器进入节流闸排队（D-3）；
+    只有预算真正耗尽才落回既有 429 + <code>Retry-After</code> 终态契约。全部 25 条新用例绿、4 组负控全红、回归 8 包全绿。
+  </div>
+
+  <div class="grid g4">
+    <div class="card kpi">
+      <div class="l">新增用例</div>
+      <div class="n ok">25</div>
+      <div class="d">仿真 5 · L1 9 · L2 7 · L3/L4 4</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">负控（撤销修复必须变红）</div>
+      <div class="n bad">4 / 4 红</div>
+      <div class="d">备份 + sha256 校验 + 还原一致</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">回归包</div>
+      <div class="n ok">8 包全绿</div>
+      <div class="d">dispatch / executors / errorsx / autoroute / session / settings / metrics / cmd/gateway</div>
+    </div>
+    <div class="card kpi">
+      <div class="l">遗留边界</div>
+      <div class="n warn">8 条</div>
+      <div class="d">B-1..B-8（含 1 条既有红登记）</div>
+    </div>
+  </div>
+
+  <h2>一、根因：三条缺口</h2>
+  <div class="grid g3">
+    <div class="card">
+      <div class="badge b-p1">F-5 · 缺口一</div>
+      <h3>节流闸等待期间不发 thinking</h3>
+      <p class="note"><code>forwarder.go:435#waitThrottle</code> 直接调 <code>reg.Wait(...)</code> 阻塞，期间零 <code>DispatchNotice</code>；客户端只看到 15s 一次的纯注释心跳，看不到「正在排队」。</p>
+    </div>
+    <div class="card">
+      <div class="badge b-p1">F-6 · 缺口二</div>
+      <h3>限流终态直接报错，无排队重试</h3>
+      <p class="note">429 之后只有同节点退避 ≥5s → 兄弟切换 → 模型切换；一轮走完即 <code>completeCause()</code> ⇒ handler 回 429。<b>触发 429 的请求本身</b>没有任何「排队后再试」。</p>
+    </div>
+    <div class="card">
+      <div class="badge b-p1">F-7 · 缺口三</div>
+      <h3>限流文案是泛化文案</h3>
+      <p class="note"><code>failover.go:434#failoverSummary</code> 对 <code>rate_limit</code> 只输出「上游请求失败（rate_limit (HTTP 429)），正在切换到备用节点...」，客户端分不清限流与普通失败。</p>
+    </div>
+  </div>
+  <div class="note">F-1/F-2：429 会触发绑定级冷却（<code>auto_rate_limit</code>，分钟级）与 URSM transient 族禁用（默认 300s），通常长于 120s failover 总预算 ⇒ 排队必须有界。F-3：权威 URSM 路径候选被过滤为空时直接返回空 ⇒ 路由为空、无 <code>rate_limit</code> 证据可触发 D-1。F-4：thinking 通道已存在，三协议面均已接线 <code>OnNodeJump</code>。</div>
+
+  <h2>二、端到端流程（改动后）</h2>
+  <svg viewBox="0 0 1120 430" role="img" aria-label="限流排队与 thinking 回送时序图">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9aa7c0"/></marker>
+      <marker id="arOk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc97"/></marker>
+      <marker id="arWarn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ffb020"/></marker>
+      <marker id="arBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff5d5d"/></marker>
+      <marker id="arV" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#a78bfa"/></marker>
+    </defs>
+    <!-- lanes -->
+    <rect x="0" y="0" width="1120" height="44" fill="#1c2538"/>
+    <text x="110" y="27" fill="#e8ecf5" font-size="13" text-anchor="middle" font-weight="700">客户端</text>
+    <text x="360" y="27" fill="#e8ecf5" font-size="13" text-anchor="middle" font-weight="700">dispatch 调度层</text>
+    <text x="620" y="27" fill="#e8ecf5" font-size="13" text-anchor="middle" font-weight="700">节流闸 / 重试调度器</text>
+    <text x="880" y="27" fill="#e8ecf5" font-size="13" text-anchor="middle" font-weight="700">上游供应商</text>
+    <text x="1050" y="27" fill="#e8ecf5" font-size="13" text-anchor="middle" font-weight="700">路由/候选</text>
+    <!-- lifelines -->
+    <line x1="110" y1="44" x2="110" y2="420" stroke="#2a3550" stroke-dasharray="4 5"/>
+    <line x1="360" y1="44" x2="360" y2="420" stroke="#2a3550" stroke-dasharray="4 5"/>
+    <line x1="620" y1="44" x2="620" y2="420" stroke="#2a3550" stroke-dasharray="4 5"/>
+    <line x1="880" y1="44" x2="880" y2="420" stroke="#2a3550" stroke-dasharray="4 5"/>
+    <line x1="1050" y1="44" x2="1050" y2="420" stroke="#2a3550" stroke-dasharray="4 5"/>
+
+    <!-- step 1 -->
+    <line x1="110" y1="72" x2="356" y2="72" stroke="#9aa7c0" stroke-width="1.6" marker-end="url(#ar)"/>
+    <text x="130" y="66" fill="#e8ecf5" font-size="12">① 请求（流式，pre-stream keepalive 已就绪）</text>
+    <line x1="360" y1="100" x2="876" y2="100" stroke="#9aa7c0" stroke-width="1.6" marker-end="url(#ar)"/>
+    <text x="380" y="94" fill="#e8ecf5" font-size="12">② 选中候选 → forwarder.acquire → waitThrottle → 出站</text>
+
+    <!-- step 2: 429 -->
+    <line x1="880" y1="128" x2="364" y2="128" stroke="#ff5d5d" stroke-width="1.8" marker-end="url(#arBad)"/>
+    <text x="480" y="122" fill="#ff5d5d" font-size="12" font-weight="700">③ 429 rate_limit ⇒ throttle 开窗 + 绑定冷却 + 节点健康降级</text>
+
+    <!-- step 3: thinking switch -->
+    <line x1="360" y1="160" x2="116" y2="160" stroke="#ffb020" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arWarn)"/>
+    <text x="128" y="174" fill="#ffb020" font-size="11.5">④ : thinking: 「上游供应商限流（HTTP 429），正在切换到备用节点...」</text>
+    <line x1="360" y1="190" x2="1046" y2="190" stroke="#9aa7c0" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#ar)"/>
+    <text x="420" y="205" fill="#9aa7c0" font-size="11.5">⑤ 换兄弟节点 / 换模型（若有健康候选直接成功，不进入停泊）</text>
+
+    <!-- alt D3 -->
+    <rect x="70" y="220" width="980" height="46" rx="8" fill="rgba(167,139,250,.08)" stroke="rgba(167,139,250,.35)"/>
+    <text x="86" y="239" fill="#a78bfa" font-size="12" font-weight="700">D-3 · 路由空集兜底：dispatchRoute 发现 refs 为空且无 pin ⇒ throttledFallbackRefs 把「节流窗内候选」交回调度器</text>
+    <text x="86" y="257" fill="#9aa7c0" font-size="11.5">（仅 isThrottled 为真、跳过 DB 级不可用与已试候选、保序；activity 记 llmgw_dispatch_throttled_fallback_total）</text>
+
+    <!-- step 4: park -->
+    <rect x="70" y="282" width="980" height="54" rx="8" fill="rgba(255,176,32,.08)" stroke="rgba(255,176,32,.35)"/>
+    <text x="86" y="302" fill="#ffb020" font-size="12" font-weight="700">D-1 · 尝试耗尽 / 无模型可换 且 kind=rate_limit ⇒ tryRateLimitQueue 停泊（RateLimitQueuePending=true, count++）</text>
+    <text x="86" y="321" fill="#9aa7c0" font-size="11.5">delay = max(poll 5000ms, hold 剩余, min(RetryAfter, HoldMax))；retryAt 必须严格早于 failover deadline（120s）；rounds 上限 24；attempt 上限 100</text>
+    <line x1="360" y1="350" x2="116" y2="350" stroke="#ffb020" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arWarn)"/>
+    <text x="128" y="364" fill="#ffb020" font-size="11.5">⑥ : thinking: 「上游供应商限流，正在排队等待（约 5s 后重试，第 N/24 次限流排队）…」｜D-2：节流闸等待前也发同款</text>
+    <line x1="360" y1="384" x2="616" y2="384" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#arV)"/>
+    <text x="392" y="398" fill="#a78bfa" font-size="11.5">⑦ Schedule(qr, retryAt) ⇒ onRetryDue 识别 pending：清 TriedCredentials/TriedCandidates/CredAttempts/CredRetryCount（保留 TriedModels）</text>
+    <!-- loop arrow -->
+    <path d="M 620 410 C 760 424, 900 410, 360 92" fill="none" stroke="#3ddc97" stroke-width="1.4" stroke-dasharray="4 5" marker-end="url(#arOk)"/>
+    <text x="720" y="422" fill="#3ddc97" font-size="11.5">⑧ : thinking: 「上游供应商限流等待结束，正在重新尝试…」⇒ 重新走完整路由（健康优先）；预算耗尽才落 429+Retry-After</text>
+  </svg>
+  <div class="legend">
+    <span><i style="background:#ffb020"></i>thinking 状态（SSE 注释通道 <code>: thinking: "..."</code>）</span>
+    <span><i style="background:#a78bfa"></i>D-1 排队轮 / D-3 路由兜底</span>
+    <span><i style="background:#3ddc97"></i>恢复后重入路由</span>
+    <span><i style="background:#ff5d5d"></i>上游 429</span>
+  </div>
+
+  <h2>三、需求 → 设计 → 文件</h2>
+  <table>
+    <thead><tr><th>需求</th><th>设计</th><th>关键落点</th><th>状态</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>Q-1</b> 不直接报错</td>
+        <td>D-1 限流排队轮</td>
+        <td><code>domains/dispatch/rate_limit_queue.go:76#planRateLimitQueue</code>、<code>:148#tryRateLimitQueue</code>、<code>dispatcher.go:213#tryModelChangeOutcome</code>（调用点 :241/:251）</td>
+        <td><span class="badge b-ok">已实现</span></td>
+      </tr>
+      <tr>
+        <td><b>Q-2</b> 排队</td>
+        <td>D-1 停泊 + D-3 节流闸排队</td>
+        <td><code>failover.go:628#onRetryDue</code>（:651 pending 分支）、<code>forwarder.go:435#waitThrottle</code>、<code>queued_request.go:271/274</code></td>
+        <td><span class="badge b-ok">已实现</span></td>
+      </tr>
+      <tr>
+        <td><b>Q-3</b> 更换路由</td>
+        <td>D-3 路由空集兜底 + 既有健康优先</td>
+        <td><code>domains/streaming/executors/executor_dispatch.go:119#dispatchRoute</code>（:168）、<code>:388#throttledFallbackRefs</code>、纯函数 <code>:414#throttledFallbackRefs</code></td>
+        <td><span class="badge b-ok">已实现</span></td>
+      </tr>
+      <tr>
+        <td><b>Q-4</b> thinking 回送</td>
+        <td>D-2 节流等待通知 + D-4 专用文案</td>
+        <td><code>failover.go:434#failoverSummary</code>、<code>forwarder.go:435#waitThrottle</code>、<code>rate_limit_queue.go:148#tryRateLimitQueue</code></td>
+        <td><span class="badge b-ok">已实现</span></td>
+      </tr>
+      <tr>
+        <td>热配置</td>
+        <td>D-5 3 个旋钮</td>
+        <td><code>domains/dispatch/config.go</code> 字段 :158/:163/:167、默认 :231–233、LoadConfig :271–273（<code>llmgw_dispatch_rate_limit_queue_enabled / _poll_ms / _max_rounds</code>）</td>
+        <td><span class="badge b-ok">已实现</span></td>
+      </tr>
+      <tr>
+        <td>观测</td>
+        <td>D-6 指标 + 日志</td>
+        <td><code>dispatch_failover_total{kind="rate_limit_queue|rate_limit_queue_exhausted"}</code>、<code>metrics/dispatch_throttle_fallback_metrics.go:17#DispatchThrottledFallbackTotal</code></td>
+        <td><span class="badge b-ok">已实现</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>四、测试与负控</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>新增用例分布（共 25 条）</h3>
+      <div>
+        <div class="row"><span>仿真 sim（S-1..S-6，零 sleep）</span><span class="ok">5 ✓</span></div>
+        <div class="bar"><i style="width:20%"></i></div>
+      </div>
+      <div>
+        <div class="row"><span>L1 单测（plan / 配置 / 文案 / 重置）</span><span class="ok">9 ✓</span></div>
+        <div class="bar"><i style="width:36%"></i></div>
+      </div>
+      <div>
+        <div class="row"><span>L2 集成（停泊→到期→恢复 / thinking / 取消 / 回滚）</span><span class="ok">7 ✓</span></div>
+        <div class="bar"><i style="width:28%"></i></div>
+      </div>
+      <div>
+        <div class="row"><span>L3/L4 路由兜底 + 通道</span><span class="ok">4 ✓</span></div>
+        <div class="bar"><i style="width:16%"></i></div>
+      </div>
+      <div class="note">文件：<code>rate_limit_queue_sim_test.go</code> · <code>rate_limit_queue_test.go</code> · <code>rate_limit_queue_integration_test.go</code> · <code>throttled_fallback_test.go</code></div>
+    </div>
+    <div class="card">
+      <h3>负控：撤销修复必须变红</h3>
+      <div>
+        <div class="row"><span>N-1 撤销 D-1（tryRateLimitQueue 恒 false）</span><span class="bad">红 ✓</span></div>
+        <div class="bar bad"><i style="width:100%"></i></div>
+      </div>
+      <div>
+        <div class="row"><span>N-2 撤销 D-2（waitThrottle 不通知）</span><span class="bad">红 ✓</span></div>
+        <div class="bar bad"><i style="width:100%"></i></div>
+      </div>
+      <div>
+        <div class="row"><span>N-3 删除 D-3 调用点</span><span class="bad">红 ✓</span></div>
+        <div class="bar bad"><i style="width:100%"></i></div>
+      </div>
+      <div>
+        <div class="row"><span>N-4 撤销 deadline 闸</span><span class="bad">红 ✓</span></div>
+        <div class="bar bad"><i style="width:100%"></i></div>
+      </div>
+      <div class="note">每组均「备份 → sha256 → 变异 → 跑用例 → 还原 → sha256 一致」。</div>
+    </div>
+  </div>
+
+  <div class="grid g4" style="margin-top:14px">
+    <div class="card kpi"><div class="l">go build ./...</div><div class="n ok">EXIT 0</div></div>
+    <div class="card kpi"><div class="l">go vet 三包</div><div class="n ok">零输出</div></div>
+    <div class="card kpi"><div class="l">gofmt -l 13 文件</div><div class="n ok">零输出</div></div>
+    <div class="card kpi"><div class="l">-race 定向（TestThrottle|TestRateLimit）</div><div class="n ok">ok 3.885s</div></div>
+  </div>
+
+  <h2>五、批判式审计发现与处置</h2>
+  <table>
+    <thead><tr><th>编号</th><th>发现</th><th>处置</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge b-p2">A-1</span></td><td>pending/count 若在 <code>Schedule</code> 之后写入，到期回调可能先观察到 false 走错分支</td><td><b>已修</b>：先写 pending/count 再 Schedule；失败回滚；L2 用例覆盖</td></tr>
+      <tr><td><span class="badge b-p2">A-2</span></td><td><code>waitThrottle</code> 等待被 failover 总预算截断时，「约 X 后重试」文案失真</td><td><b>已修</b>：截断时改为「最多约 X，超时将切换节点」</td></tr>
+      <tr><td><span class="badge b-p2">A-3</span></td><td>D-3 设计写了「日志与指标」，初稿只有日志</td><td><b>已修</b>：补 <code>llmgw_dispatch_throttled_fallback_total</code> 并接入</td></tr>
+      <tr><td><span class="badge b-p3">A-4</span></td><td>D-3 只在空集调用 / 纯函数与调用点各需守门</td><td><b>已核对</b>：T-3.5 锁「非空不追加」；负控 N-3 只删调用点，纯函数用例保持绿</td></tr>
+      <tr><td><span class="badge b-p3">A-5</span></td><td>既有钉测（最终 429 契约 / <code>upstream_down</code> 文案 / 无调度器旧行为）</td><td><b>已核对</b>：全部保持绿；<code>fakeDeps.pipeline()</code> 不接 RetryScheduler，生产接线在 <code>cmd/gateway/main_dispatch_pipeline.go:40#setupDispatchPipeline</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>六、遗留风险与边界</h2>
+  <table>
+    <thead><tr><th>编号</th><th>遗留</th><th>影响 / 建议</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge b-p1">B-1</span></td><td>绑定级 3min 冷却 / URSM 禁用（分钟级）通常长于 120s failover 预算</td><td>预算内等不到恢复仍返回 429；可放宽 <code>llmgw_dispatch_failover_deadline_ms</code>，或下一轮做跨请求共享等待</td></tr>
+      <tr><td><span class="badge b-p1">B-2 / B-3</span></td><td>节流窗与排队状态为进程内状态，多实例不共享；兜底仅在候选仍在请求候选集且节流窗开着时命中</td><td>多实例部署下各实例独立；节流窗过期但节点仍冷却时新请求仍可能 no-route</td></tr>
+      <tr><td><span class="badge b-p2">B-4 / B-5</span></td><td>非流式无 SSE 通道（只进 <code>X-Gateway-Failover-Notice</code>）；等待期间若窗被延长不追加新 notice</td><td>连接活跃由 15s keepalive 帧维持</td></tr>
+      <tr><td><span class="badge b-p2">B-6 / B-7</span></td><td>带 <code>PinCredentialID</code> 的探针请求也参与排队；<code>TriedModels</code> 跨轮保留</td><td>探针可按 pin 豁免；单请求内已换模不排队后回切（跨请求回切由 L461 负责）</td></tr>
+      <tr><td><span class="badge b-p3">B-8</span></td><td>journal 复用 <code>NextActionRetrySameCred</code>，不扩展闭集</td><td><code>Counts.Retries</code> 会计入限流排队轮</td></tr>
+      <tr><td><span class="badge b-p2">既有红</span></td><td><code>go test -race ./domains/dispatch/</code> 全量：<code>TestP0CSamePhaseRetryStormBudgetOnOff</code> DATA RACE</td><td><code>failover.go:249</code> 写 vs <code>:615</code> 读，上一轮已登记，本轮未代改</td></tr>
+    </tbody>
+  </table>
+
+  <h2>七、产出与左证</h2>
+  <ul>
+    <li>设计/审计：<code>docs/audit/2026-12/2026-12-23-限流排队与thinking回送-审计与设计.md</code></li>
+    <li>测试方案：<code>docs/audit/2026-12/2026-12-23-限流排队与thinking回送-测试方案.md</code></li>
+    <li>本总结：<code>docs/audit/2026-12/2026-12-23-限流排队与thinking回送总结.html</code></li>
+    <li>台账：AGENTS.md 顶部 L465／第 334 轮块＋完整性基线＋快照册</li>
+  </ul>
+
+  <div class="note" style="margin-top:26px">生成于 2026-12-23 · L465／第 334 轮 · 自包含离线 HTML（无外链、无脚本）。</div>
+</div>
+</body>
+</html>

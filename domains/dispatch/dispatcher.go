@@ -236,6 +236,11 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 		p.complete(qr, outcome)
 	}
 	if d := PlanNoRoute(qr, p.modelChangeEnabled()); d.Action == NextActionFailed {
+		// ★ 2026-12-23（L464 轮 · 设计 D-1）：限流终态前先尝试有界排队一轮
+		//   （有兄弟/模型可换时已在前面分支处理，走到这里说明已无路可走）。
+		if p.tryRateLimitQueue(qr, outcome) {
+			return
+		}
 		p.emitNoRouteIfCause(qr, cause)
 		completeCause()
 		return
@@ -243,6 +248,9 @@ func (p *Pipeline) tryModelChangeOutcome(qr *QueuedRequest, outcome ForwardOutco
 	qr.markTriedModel(qr.resolvedModel())
 	d := PlanModelChange(qr, p.modelChangeCandidates(qr))
 	if d.Action != NextActionSwitchModel {
+		if p.tryRateLimitQueue(qr, outcome) {
+			return
+		}
 		if d.Reason == "no_alternative" {
 			// ★ 2026-12-22（L460／第 329 轮 · R-2 全局一轮）：全模型耗尽
 			//   时终态 cause 可能是**最近一次真实上游错误**（不再是 ErrNoRoute

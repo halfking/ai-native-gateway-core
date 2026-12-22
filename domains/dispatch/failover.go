@@ -436,6 +436,14 @@ func failoverSummary(errorKind string, status int, action string) string {
 	if action == "switch" && isQuotaErrorKind(kind) {
 		return "upstream node quota exhausted; switching to the next available node"
 	}
+	// ★ 2026-12-23（L464 轮 · 设计 D-4）：限流专用文案（三面共用）。只新增
+	//   rate_limit 分支，upstream_down 等既有文案保持逐字不变（钉测）。
+	if kind == "rate_limit" {
+		if action == "switch" {
+			return "上游供应商限流（HTTP 429），正在切换到备用节点..."
+		}
+		return "上游供应商限流（HTTP 429），正在排队等待重试..."
+	}
 	if kind == "empty_response" {
 		if action == "switch" {
 			return "上游未返回答案（empty_response），正在切换到下一个可用节点..."
@@ -637,6 +645,33 @@ func (p *Pipeline) onRetryDue(qr *QueuedRequest, retryAt time.Time) {
 	}
 	p.registry.MarkInFlight(qr.ID, time.Now())
 	p.queueMirror.ClearRetryAt(qr.ID)
+
+	// ★ 2026-12-23（L464 轮 · 设计 D-1）：限流排队轮到期 ⇒ 清本轮已试集合、
+	//   发 thinking 恢复通知、重新走完整路由（健康节点优先）。
+	if qr.RateLimitQueuePending {
+		qr.RateLimitQueuePending = false
+		resetRateLimitQueueRound(qr)
+		cred := qr.selectedCredential()
+		model := qr.resolvedModel()
+		slog.Info("dispatch: rate-limit queue resumed",
+			"request_id", qr.ID,
+			"model", model,
+			"credential_id", cred.CredentialID,
+			"round", qr.RateLimitQueueCount)
+		qr.notifyDispatch(DispatchNotice{
+			Kind:             NoticeKindRetry,
+			Message:          "上游供应商限流等待结束，正在重新尝试…",
+			ErrorKind:        string(errorsx.KindRateLimit),
+			FromCredentialID: cred.CredentialID,
+			ToCredentialID:   cred.CredentialID,
+			FromModel:        model,
+			ToModel:          model,
+			Vendor:           cred.Vendor,
+			Attempt:          qr.AttemptCount,
+		})
+		p.dispatch(qr)
+		return
+	}
 
 	// Distinguish capacity retry from error retry
 	if qr.CapacityRetryCount > 0 {

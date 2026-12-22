@@ -265,6 +265,13 @@ type QueuedRequest struct {
 	// credentials. Bounded by maxAttempts to prevent a request from looping
 	// through an unbounded candidate set under pathological conditions.
 	AttemptCount int
+	// RateLimitQueuePending is set while the request is parked in the
+	// retryScheduler as a rate-limit queue round (2026-12-23). onRetryDue
+	// reads it to reset the per-round tried bookkeeping and re-route.
+	RateLimitQueuePending bool
+	// RateLimitQueueCount is how many rate-limit queue rounds this request
+	// has parked for (bounded by Config.RateLimitQueueMaxRounds).
+	RateLimitQueueCount int
 
 	// Dispatch observation sequencing and attempt state are separately synchronized:
 	// streaming can report first semantic byte while the forward goroutine is

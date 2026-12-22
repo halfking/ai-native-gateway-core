@@ -147,6 +147,24 @@ type Config struct {
 	// success restores (default 1). Clamped to >= 1.
 	// Hotconfig: llmgw_dispatch_rate_limit_throttle_recover_step.
 	RateLimitThrottleRecoverStep int
+	// ── 限流排队轮（2026-12-23 · 限流排队与 thinking 回送轮）──
+	//
+	// RateLimitQueueEnabled turns the rate-limit queue round on. Default
+	// true: when a failover round ends with a rate_limit failure and there
+	// is still budget left, the request is parked and re-routed instead of
+	// failing immediately. false restores the legacy immediate-terminal
+	// behavior (rollback switch). Hotconfig:
+	// llmgw_dispatch_rate_limit_queue_enabled.
+	RateLimitQueueEnabled bool
+	// RateLimitQueuePollMS is the minimum wait between two rate-limit queue
+	// rounds (and the fallback poll interval when no throttle window is
+	// readable). Default 5000, clamped to [100, 60000]. Hotconfig:
+	// llmgw_dispatch_rate_limit_queue_poll_ms.
+	RateLimitQueuePollMS int
+	// RateLimitQueueMaxRounds bounds how many rate-limit queue rounds one
+	// request may park for. Default 24, clamped to [1, 1000]. Hotconfig:
+	// llmgw_dispatch_rate_limit_queue_max_rounds.
+	RateLimitQueueMaxRounds int
 	// RateLimitIdentityCapEnabled turns the **identity-dimension** cap on.
 	//
 	// ★ 默认 false（★ owner 取舍 ★）：★ 指纹槽位是**身份池**（★ 审计 F-1：
@@ -210,6 +228,9 @@ func DefaultConfig() Config {
 		RateLimitThrottleHoldBaseMS:    DefaultThrottleHoldBaseMS,
 		RateLimitThrottleHoldMaxMS:     DefaultThrottleHoldMaxMS,
 		RateLimitThrottleRecoverStep:   DefaultThrottleRecoverStep,
+		RateLimitQueueEnabled:          true,
+		RateLimitQueuePollMS:           DefaultRateLimitQueuePollMS,
+		RateLimitQueueMaxRounds:        DefaultRateLimitQueueMaxRounds,
 		RateLimitIdentityCapEnabled:    false,
 	}
 }
@@ -247,6 +268,9 @@ func LoadConfig(hotCfg *hotconfig.Config) Config {
 		RateLimitThrottleHoldBaseMS:    clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_hold_base_ms", DefaultThrottleHoldBaseMS), 100, 600000),
 		RateLimitThrottleHoldMaxMS:     clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_hold_max_ms", DefaultThrottleHoldMaxMS), 100, 600000),
 		RateLimitThrottleRecoverStep:   clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_throttle_recover_step", DefaultThrottleRecoverStep), 1, 1000),
+		RateLimitQueueEnabled:          hotCfg.GetBool("llmgw_dispatch_rate_limit_queue_enabled", true),
+		RateLimitQueuePollMS:           clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_queue_poll_ms", DefaultRateLimitQueuePollMS), 100, 60000),
+		RateLimitQueueMaxRounds:        clampInt(hotCfg.GetInt("llmgw_dispatch_rate_limit_queue_max_rounds", DefaultRateLimitQueueMaxRounds), 1, 1000),
 		RateLimitIdentityCapEnabled:    hotCfg.GetBool("llmgw_dispatch_rate_limit_identity_cap_enabled", false),
 	}
 }

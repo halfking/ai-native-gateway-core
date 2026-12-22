@@ -439,6 +439,39 @@ func (cf *credForwarder) waitThrottle(ctx context.Context, qr *QueuedRequest) er
 	}
 	giveUp := cf.throttleGiveUp(qr)
 	start := time.Now()
+	// ★ 2026-12-23（L464 轮 · 设计 D-2）：等待期间通过 thinking 通道回送
+	//   「正在排队」状态（此前 waitThrottle 阻塞期间客户端只有 15s 心跳，
+	//   看不到人类可读原因）。本 goroutine 此刻独占 qr（Tier-2 已交接）。
+	if hold := reg.HoldUntil(cf.cred.CredentialID); hold.After(start) {
+		wait := hold.Sub(start)
+		cappedByDeadline := false
+		if !giveUp.IsZero() && giveUp.Before(hold) {
+			wait = giveUp.Sub(start)
+			cappedByDeadline = true
+		}
+		if wait > 0 {
+			model := qr.resolvedModel()
+			msg := fmt.Sprintf("上游供应商限流，正在排队等待（约 %s 后重试）…", waitHint(wait))
+			if cappedByDeadline {
+				// 等待预算先于节流窗结束 ⇒ 到点会转 failover（切换节点），
+				// 不是原地重试；文案必须如实说明。
+				msg = fmt.Sprintf("上游供应商限流，正在排队等待（最多约 %s，超时将切换节点）…", waitHint(wait))
+			}
+			qr.notifyDispatch(DispatchNotice{
+				Kind:             NoticeKindQueued,
+				Message:          msg,
+				ErrorKind:        string(errorsx.KindRateLimit),
+				RetryAt:          hold,
+				WaitHint:         waitHint(wait),
+				FromCredentialID: cf.cred.CredentialID,
+				ToCredentialID:   cf.cred.CredentialID,
+				FromModel:        model,
+				ToModel:          model,
+				Vendor:           cf.cred.Vendor,
+				Attempt:          qr.AttemptCount,
+			})
+		}
+	}
 	err := reg.Wait(ctx, cf.cred.CredentialID, giveUp)
 	outcome := "released"
 	switch {
