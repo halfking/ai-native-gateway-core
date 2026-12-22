@@ -1113,8 +1113,13 @@ func main() {
 				slog.Warn("ursm.v2: ready set failed", "error", err)
 			}
 		} else if ursmV2Cfg.Mode == ursmv2api.ModeAuthoritative {
-			if err := ursmV2Mgr.SetReady(context.Background(), false); err != nil {
-				slog.Error("ursm.v2: authoritative startup could not close ready gate", "error", err)
+			startCtx, startCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			keptOpen, err := ursmV2Mgr.PrepareAuthoritativeStartup(startCtx)
+			startCancel()
+			if err != nil {
+				slog.Error("ursm.v2: authoritative startup could not reconcile ready gate", "error", err)
+			} else if keptOpen {
+				slog.Info("ursm.v2: authoritative startup preserved open ready gate (coverage valid)")
 			}
 		}
 		slog.Info("ursm.v2 manager constructed",

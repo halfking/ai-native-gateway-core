@@ -287,8 +287,45 @@ func (m *Manager) ValidateCoverage(ctx context.Context) (int, error) {
 	return len(keys), nil
 }
 
+// PrepareAuthoritativeStartup reconciles the shared authoritative ready gate
+// at process start without disrupting peers during a rolling deploy.
+//
+// A gate that is already open and backed by a complete coverage manifest is
+// left untouched: closing it unconditionally would make every peer instance
+// fail closed for the duration of bootstrap and coverage validation (observed
+// on 2026-12-22 as ~130ms of zero-candidate 503s on the active slot during a
+// blue/green cutover). Any other state — closed/missing gate, unreadable
+// gate, or an open gate whose coverage is incomplete (e.g. stale ready=1
+// left by a shadow instance) — is closed before bootstrap, preserving the
+// first-cutover fail-closed contract.
+//
+// Returns true when an existing open gate was preserved.
+func (m *Manager) PrepareAuthoritativeStartup(ctx context.Context) (bool, error) {
+	ready, err := m.ReadyWithError(ctx)
+	if err != nil {
+		// Fail closed on an unreadable gate, matching the historical
+		// unconditional close.
+		_ = m.SetReady(ctx, false)
+		return false, fmt.Errorf("ursm.v2: read ready gate: %w", err)
+	}
+	if ready {
+		if _, verr := m.ValidateCoverage(ctx); verr == nil {
+			return true, nil
+		}
+	}
+	if err := m.SetReady(ctx, false); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
 // WarmupFromCoverage validates the migration manifest and atomically opens the
 // gate only after every expected node is present.
+//
+// When the shared gate is already open, validation runs without closing it
+// first so peer instances keep serving through a rolling deploy. An open gate
+// whose coverage turns out to be invalid is closed (fail closed); a closed
+// gate takes the historical close → validate → open_if_epoch path.
 func (m *Manager) WarmupFromCoverage(ctx context.Context) (int, error) {
 	observedEpoch, err := m.rdb.HGet(ctx, store.EpochKey(m.prefix), "counter").Result()
 	if err != nil && err != redis.Nil {
@@ -298,11 +335,24 @@ func (m *Manager) WarmupFromCoverage(ctx context.Context) (int, error) {
 	if err == redis.Nil {
 		observedEpoch = ""
 	}
-	if err := m.SetReady(ctx, false); err != nil {
-		return 0, err
+	ready, err := m.ReadyWithError(ctx)
+	if err != nil {
+		_ = m.SetReady(ctx, false)
+		m.recordError(err)
+		return 0, fmt.Errorf("ursm.v2: read ready gate: %w", err)
+	}
+	if !ready {
+		if err := m.SetReady(ctx, false); err != nil {
+			return 0, err
+		}
 	}
 	count, err := m.ValidateCoverage(ctx)
 	if err != nil {
+		if ready {
+			if closeErr := m.SetReady(ctx, false); closeErr != nil {
+				m.recordError(closeErr)
+			}
+		}
 		m.recordError(err)
 		return 0, err
 	}

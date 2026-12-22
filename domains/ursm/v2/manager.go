@@ -273,6 +273,17 @@ func (m *Manager) WarmupFromExistingKeys(ctx context.Context) (int, error) {
 	return m.recovery.WarmupFromExistingKeys(ctx)
 }
 
+// PrepareAuthoritativeStartup reconciles the shared authoritative ready gate at
+// process start. An already-open gate backed by valid coverage is preserved so
+// a rolling deploy does not close the gate for peer instances; all other
+// states are closed before bootstrap.
+func (m *Manager) PrepareAuthoritativeStartup(ctx context.Context) (bool, error) {
+	if m == nil {
+		return false, nil
+	}
+	return m.recovery.PrepareAuthoritativeStartup(ctx)
+}
+
 // WarmupFromCoverage validates every expected tenant-aware migration key before
 // opening the authoritative gate. It is for first cutover, not incident recovery.
 func (m *Manager) WarmupFromCoverage(ctx context.Context) (int, error) {
