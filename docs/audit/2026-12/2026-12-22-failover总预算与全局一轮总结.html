@@ -144,7 +144,7 @@
       <tr><td>台账／归档门（不含快照）<code>-run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestArchiveBlock'</code></td><td>ok 13.527s</td></tr>
       <tr><td>含 <code>TestDocsSnapshot</code> 的整组定向门</td><td>FAIL 132.714s：<code>TestDocsSnapshotLedgerMatchesReality</code> 红在 3 份既有未登记快照（1 份上一轮本车道报告 ＋ 2 份他车道文档；三份均已在起点 <code>f3b45ae1f2</code> 存在、非本轮引入；本轮新报告无裸行号引用、不在红项中），未代为登记，如实记录为既有红</td></tr>
     </table>
-    <p class="muted">改动面：Go 代码 6 文件（<code>config.go</code>／<code>failover_deadline.go</code> 新／<code>queued_request.go</code>／<code>failover.go</code>／<code>dispatcher.go</code>／<code>metrics.go</code>）＋ 测试 2 新文件 ＋ 2 既有测试夹具适配 ＋ <code>README.md</code> ＋ 报告/HTML 2 份 ＋ 台账 2 文件（主档块 ＋ 完整性基线）。零 schema／迁移／生产配置／凭据改动。</p>
+    <p class="muted">改动面：Go 代码 6 文件（<code>config.go</code>／<code>failover_deadline.go</code> 新／<code>queued_request.go</code>／<code>failover.go</code>／<code>dispatcher.go</code>／<code>metrics.go</code>）＋ 测试 2 新文件 ＋ 2 既有测试夹具适配 ＋ <code>README.md</code> ＋ 报告/HTML 2 份 ＋ 台账 5 文件（主档块 ＋ 完整性基线 ＋ 归档声明册 ＋ 归档档 ＋ manifest）。零 schema／迁移／生产配置／凭据改动。</p>
   </section>
 
   <section>
