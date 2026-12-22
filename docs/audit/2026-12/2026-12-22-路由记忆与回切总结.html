@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>路由记忆与回切 · 总结（L461／第 330 轮）</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --paper: #ffffff; --ink: #16181d; --ink2: #4b5260; --ink3: #8b929e;
+    --line: #dfe3ea; --fill: #f3f5f8; --accent: #1d5fbf; --accent-bg: #e4ecf8;
+    --ok: #1b7f4b; --ok-bg: #e6f4ec; --warn: #a8620a; --warn-bg: #fdf3e2; --err: #c62828; --err-bg: #fbeaea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1220; --paper: #111a2c; --ink: #e6edf7; --ink2: #a9b8cc; --ink3: #6b7f99;
+      --line: #23385a; --fill: #16233a; --accent: #6ea8ff; --accent-bg: #16305a;
+      --ok: #4ade80; --ok-bg: #103223; --warn: #f0b14a; --warn-bg: #3a2a10; --err: #ff7070; --err-bg: #3b1620;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  header.hero { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 26px 28px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; color: var(--accent); font-weight: 700; text-transform: uppercase; }
+  h1 { font-size: 26px; margin: 8px 0 10px; letter-spacing: -.01em; }
+  .lede { color: var(--ink2); margin: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--fill); color: var(--ink2); border: 1px solid var(--line); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .badge.err { background: var(--err-bg); color: var(--err); border-color: transparent; }
+  section { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; margin-top: 18px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  p { margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink2); font-weight: 600; font-size: 13px; background: var(--fill); }
+  code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--fill); }
+  .card h3 { margin: 0 0 6px; }
+  .kpi { font-size: 24px; font-weight: 700; color: var(--accent); }
+  .muted { color: var(--ink2); }
+  ul { margin: 8px 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  .callout { border-left: 3px solid var(--warn); background: var(--warn-bg); padding: 12px 14px; border-radius: 8px; margin: 12px 0; }
+  .okbox { border-left: 3px solid var(--ok); background: var(--ok-bg); padding: 12px 14px; border-radius: 8px; margin: 12px 0; }
+  .errbox { border-left: 3px solid var(--err); background: var(--err-bg); padding: 12px 14px; border-radius: 8px; margin: 12px 0; }
+  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+  .step { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--fill); font-size: 13px; }
+  .step b { display: block; font-size: 12px; color: var(--accent); letter-spacing: .06em; margin-bottom: 4px; }
+  footer { color: var(--ink3); font-size: 12px; margin-top: 20px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div class="eyebrow">llm-gateway-go · L461／第 330 轮</div>
+    <h1>路由记忆与回切 · 总结</h1>
+    <p class="lede">把「余额耗尽」扩展到全部上游不稳定形态：路由记住请求最初的<strong>模型与节点</strong>，自动改投可用的节点/模型持续服务，原节点或原模型可用后<strong>自动切回</strong>。本轮先出测试方案，再实现，再做大并发可靠性测试。</p>
+    <div class="badges">
+      <span class="badge ok">build / vet / gofmt 全绿</span>
+      <span class="badge ok">7 个包回归全 ok</span>
+      <span class="badge ok">race 四腿全 ok</span>
+      <span class="badge ok">200 并发 × 4 波可靠性腿</span>
+      <span class="badge ok">2 组负控实测变红</span>
+      <span class="badge warn">未部署 211（owner 未要求）</span>
+      <span class="badge warn">快照门：3 份既有未登记文档</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>一、结论与根因</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>节点级（同一模型内换节点）</h3>
+        <div class="kpi">保留原节点</div>
+        <p class="muted">失败（余额用尽/临时错误/永久停止/并发限制/熔断/满槽）时<strong>不迁移</strong>会话绑定 ⇒ 原节点恢复进候选池即被置顶 ⇒ 自动切回。</p>
+      </div>
+      <div class="card">
+        <h3>模型级（跨模型降级后切回）</h3>
+        <div class="kpi">记住原模型</div>
+        <p class="muted">换模时落账（原模型 → 降级目标），原模型<strong>当前可路由</strong>时自动切回并清记录。</p>
+      </div>
+      <div class="card">
+        <h3>降级记忆 TTL</h3>
+        <div class="kpi">7200s = 2h</div>
+        <p class="muted">热配置 <code>routing.sticky_degraded_memory_ttl_seconds</code>，独立于普通 L1 TTL（10–30min），仅首次降级起算。</p>
+      </div>
+      <div class="card">
+        <h3>顺带修掉的缺陷</h3>
+        <div class="kpi">auto 不清记忆</div>
+        <p class="muted"><code>clientModel == "auto"</code> 被当成「客户端换模型」⇒ 每次 auto 请求都删会话记忆 ⇒ 记忆在 auto 流量上根本没机会生效。</p>
+      </div>
+    </div>
+
+    <h3>根因（审计 F-1/F-2/F-4/F-5/F-7）</h3>
+    <ul>
+      <li><strong>节点不可用</strong>被建模成<strong>共享状态</strong>（凭据可用态/配额态），<strong>会话记忆</strong>被建模成<strong>粘性绑定</strong>，两者<strong>没有耦合</strong>：失败时绑定被迁走，状态恢复时没有任何机制把会话拉回去。</li>
+      <li><strong>模型级记忆完全缺失</strong>：模型兜底代码是死代码，dispatch 换模只在单请求内单向，会话偏好只被「客户端换模型检测」读、从不参与选路。</li>
+      <li><strong>回切判据不能只看 auto 决策对象</strong>：会话意图缓存命中时 Decision 里没有候选面，而生产常态正是缓存命中 ⇒ 必须直查实时索引。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>二、行为链路</h2>
+    <div class="flow">
+      <div class="step"><b>① 记忆</b>sticky L1 = 会话+模型 → 原凭据；模型级 = 独立 Redis 键 <code>session_route_degraded:{sid}</code>（原模型 → 降级目标）</div>
+      <div class="step"><b>② 失败</b>节点失败 ⇒ 保留原节点绑定 ＋ 打「降级中」标记 ＋ 按降级 TTL 续期</div>
+      <div class="step"><b>③ 降级服务</b>兄弟节点/备选模型接住请求，本轮成功率 100%</div>
+      <div class="step"><b>④ 恢复</b>原节点重新进候选池 ⇒ 记忆置顶 ⇒ 自动切回；原模型可路由 ⇒ auto 改写回原模型</div>
+    </div>
+    <div class="okbox">
+      <strong>已证（有端到端用例）：</strong>节点级「绑定 A → A 失败 → 兄弟服务 → 绑定仍 A 且标记降级 → A 恢复 → 下一请求命中 A」。
+      用例刻意让兄弟节点 tier 1、记忆节点 tier 2，并内置对照断言（不带记忆时路由必须先选兄弟）⇒「命中 A」只可能由<strong>记忆</strong>解释。
+    </div>
+  </section>
+
+  <section>
+    <h2>三、改动面与关键行为</h2>
+    <table>
+      <thead><tr><th>文件</th><th>关键行为</th></tr></thead>
+      <tbody>
+        <tr><td><code>domains/streaming/executors/sticky.go</code></td><td>新增 <code>MarkDegradedMultiLevel</code> / <code>DegradedState</code>；<code>stickyEntry</code> 增 <code>degradedSince</code>/<code>degradedKind</code>（<strong>内存态 ⇒ 零 schema 变更</strong>）；TTL 仅首次降级起算</td></tr>
+        <tr><td><code>domains/streaming/executors/executor.go</code></td><td>保留绑定时落降级标记（<code>markStickyDegraded</code>）；<strong>判定口径由并行车道 <code>6f081114cd</code> 落地，本轮采纳</strong></td></tr>
+        <tr><td><code>domains/streaming/executors/sticky_degraded_reason.go</code></td><td><code>StickyMemoryReason(kind, nodeAttempted)</code>：错误类别只用于解释与观测，<strong>不参与「记不记」的判定</strong></td></tr>
+        <tr><td><code>domains/session/session_pref.go</code></td><td>模型级降级记录 <code>RouteDegrade</code>（独立 Redis 键、TTL 2h）；<strong>原模型链</strong>：已存在记录时保留既有 origin（A→B→C 不覆盖 A）</td></tr>
+        <tr><td><code>domains/dispatch/dispatcher.go</code> / <code>priority_affinity.go</code> / <code>cmd/gateway/dispatch_session_affinity.go</code></td><td>换模时落账原模型 → 降级目标（best-effort，失败不影响交付）</td></tr>
+        <tr><td><code>domains/streaming/auto_route.go</code></td><td>auto 决策后回切：原模型==赢家 ⇒ 清记录；<strong>仍在降级目标模型上</strong> ＋ 原模型可路由 ⇒ 切回；<strong>落在第三方模型 ⇒ 不强制切回但保留记忆</strong></td></tr>
+        <tr><td><code>autoroute/decision.go</code> / <code>index.go</code> / <code>model_routable.go</code></td><td><code>Decider.ModelRoutable</code> ＋ <code>Index.HasRoutableModel</code>：回切判据直查实时索引（缓存命中时 Decision 无候选面）</td></tr>
+        <tr><td><code>domains/streaming/session_routing.go</code></td><td>auto 请求不再判定「客户端换模型」⇒ 不清空会话记忆（显式换模型仍清）</td></tr>
+        <tr><td><code>settings/spec_thresholds.go</code></td><td>热配置 <code>routing.sticky_degraded_memory_ttl_seconds</code>（默认 7200s，clamp[300,86400]）</td></tr>
+        <tr><td><code>domains/dispatch/README.md</code></td><td>新增「路由记忆与回切」章节（两级记忆表 ＋ 两道护栏 ＋ 口径边界）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>四、测试与门禁读数</h2>
+    <table>
+      <thead><tr><th>门</th><th>命令</th><th>读数</th></tr></thead>
+      <tbody>
+        <tr><td>编译</td><td><code>go build ./...</code></td><td><span class="badge ok">EXIT=0</span></td></tr>
+        <tr><td>静态检查</td><td><code>go vet</code>（autoroute/dispatch/streaming/executors/session/settings/cmd-gateway）</td><td><span class="badge ok">零输出</span></td></tr>
+        <tr><td>格式</td><td><code>gofmt -l</code>（本轮文件）</td><td><span class="badge ok">零输出</span></td></tr>
+        <tr><td>回归</td><td><code>go test ./errorsx/ ./domains/dispatch/ ./domains/streaming/executors/ ./domains/streaming/ ./domains/session/ ./autoroute/ ./settings/</code></td><td><span class="badge ok">全 ok</span> errorsx 2.601s／dispatch 29.926s／executors 30.496s／streaming 129.315s／session 4.186s／autoroute 4.534s／settings 0.509s</td></tr>
+        <tr><td>竞态</td><td><code>go test -race</code>（dispatch／streaming／executors／session）</td><td><span class="badge ok">全 ok</span> 1.193s／1.375s／2.563s／1.132s</td></tr>
+        <tr><td>台账/归档/快照</td><td><code>go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestArchiveBlock|TestDocsSnapshot'</code></td><td><span class="badge warn">除 3 份既有未登记文档外全绿</span>（台账／归档块／行号锚／体积／完整性门 ok）</td></tr>
+        <tr><td>大并发腿</td><td><code>domains/dispatch/route_memory_concurrency_test.go</code></td><td><span class="badge ok">200 并发 × 4 波全绿</span> 成功率 100%／节点预算不破／降级记忆逐会话落账／无 goroutine 泄漏</td></tr>
+      </tbody>
+    </table>
+
+    <h3>新用例（7 个文件 · 19 条）</h3>
+    <ul>
+      <li><code>sticky_failback_e2e_test.go</code>（1）—— 节点级回切端到端证明 ★本轮补的关键一条</li>
+      <li><code>sticky_degraded_memory_test.go</code>（5）／<code>sticky_degraded_reason_test.go</code>（1）—— 降级标记与原因文案</li>
+      <li><code>auto_model_failback_test.go</code>（8）—— 模型级回切、原模型被选中清记忆、<strong>第三方模型不强制切回</strong>、auto 不清记忆</li>
+      <li><code>session_pref_degrade_test.go</code>（4）—— 原模型链、与 session_pref 互不覆盖、降级 TTL</li>
+      <li><code>model_degrade_memory_test.go</code>（4）／<code>route_memory_concurrency_test.go</code>（1）—— 落账语义与并发可靠性</li>
+    </ul>
+
+    <h3>负控（撤销修复必须变红）· 本轮实测</h3>
+    <div class="errbox">
+      ① 撤销「保留原节点绑定」⇒ <code>TestStickySessionFailsBackToOriginalNodeAfterRecovery</code> 变红
+      （<code>the session must keep remembering the original node A, got {CredentialID:202}</code>）⇒ 恢复即绿<br>
+      ② 撤掉回切守卫 ⇒ <code>TestAutoModelFailback_ThirdModelDoesNotForceSwitchBack</code> 变红
+      （<code>chosen model = "model-original", want the decider's own choice model-third</code>）⇒ 恢复即绿
+    </div>
+  </section>
+
+  <section>
+    <h2>五、合流记录（与并行车道 6f081114cd）</h2>
+    <p>本轮开工后（16:57），并行车道推了<strong>同主题</strong>实现（节点级 sticky 保留原节点）。本轮 rebase 合流，冲突 2 处（<code>executor.go</code>、<code>sticky_preserve_test.go</code>）。</p>
+    <table>
+      <thead><tr><th>归属</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td><strong>并行车道</strong></td><td>节点级「保留 vs 迁移」的<strong>判定口径</strong>（一律保留，不按错误类别、不按作用域）＋ 判定矩阵测试</td></tr>
+        <tr><td><strong>本轮</strong></td><td>降级标记 ＋ 降级记忆 TTL ＋ 原因文案 ＋ <strong>节点级回切端到端证明</strong> ＋ <strong>模型级记忆与回切</strong>（含原模型链与回切守卫）＋ auto 修记忆 ＋ 并发可靠性腿</td></tr>
+      </tbody>
+    </table>
+    <div class="okbox">未覆盖、未代改、未混入他车道文件：<code>sticky_preserve_test.go</code> 原样取并行车道版本；<code>routing_reliability_test.go</code> 三份与他车道两份文档原样保留。</div>
+  </section>
+
+  <section>
+    <h2>六、遗留风险与接班清单</h2>
+    <table>
+      <thead><tr><th>编号</th><th>遗留</th><th>级别</th></tr></thead>
+      <tbody>
+        <tr><td>R-1</td><td><strong>未部署 211、未做真机验收</strong>（owner 本轮未要求；且属路由行为变更）</td><td>—</td></tr>
+        <tr><td>R-2</td><td>模型级回切的<strong>跨进程一致性</strong>：降级落 Redis、回切在请求进程内判定 ⇒ 双活下回切可能延后</td><td>P2</td></tr>
+        <tr><td>R-3</td><td>节点级降级标记只在内存态 ⇒ 别的进程看不到「降级中」（语义一致，运维视图不完整）</td><td>P2</td></tr>
+        <tr><td>R-4</td><td>并发限制类失败本轮用 <code>KindFpSlotSaturated</code> 替身注入 ≠ 真实槽位行为</td><td>P2</td></tr>
+        <tr><td>R-5</td><td><code>StickyCache.RecordFailure</code>（连败断粘）仍是<strong>死代码</strong>，且语义与新口径冲突 ⇒ 需先裁决</td><td>P3</td></tr>
+        <tr><td>R-6</td><td>降级记忆 TTL 默认 2h <strong>未经真实流量分布校准</strong></td><td>P3</td></tr>
+        <tr><td>R-7</td><td>模型级记忆只服务 auto 请求（显式模型请求由客户端指定模型，本无「换模型」语义）</td><td>—</td></tr>
+        <tr><td>R-8</td><td><strong>回切守卫的边界</strong>：决策器自行改选第三方模型时本轮<strong>不</strong>强制回切 ⇒ 该形态下会话不会自动回到原模型（取舍，不是完备）</td><td>P2</td></tr>
+        <tr><td>R-9</td><td>快照门仍有 <strong>3 份既有未登记文档</strong>（上轮/并行车道，非本轮引入）⇒ 本轮不代登、如实登记</td><td>P2</td></tr>
+      </tbody>
+    </table>
+    <h3>接班清单</h3>
+    <ul>
+      <li>owner 拍板后按 <code>scripts/deploy-211.sh</code> 蓝绿部署，并补一轮只读真机验收（观测 <code>sticky: failover, keeping session binding on original node</code>／<code>dispatch: session model degraded</code>／<code>auto-route: switching back to the original model</code> 三条日志）。</li>
+      <li>若要跨进程即时回切 ⇒ 需把「原模型是否可路由」的判定也落到共享面。</li>
+      <li>裁决 R-5（连败断粘是否与新口径共存）；用真实流量分布校准降级记忆 TTL（R-6）。</li>
+    </ul>
+    <div class="callout"><strong>诚实边界：</strong>大并发腿全部在本地 <code>fakeDeps</code> 替身上跑（零网络／零 DB／零 Redis／零生产写），未使用指向生产的压测脚本 ⇒ 「生产语义下模型级回切一定触发」仍是<strong>推断</strong>，不是已证事实。</div>
+  </section>
+
+  <footer>
+    llm-gateway-go · L461／第 330 轮「路由记忆与回切」· 2026-12-22 · 零生产写／零 schema 变更／零凭据轮换／未部署 211
+  </footer>
+</main>
+</body>
+</html>
