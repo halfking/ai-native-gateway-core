@@ -1,9 +1,10 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "mode": "smoke",
+  "target": "existing211",
   "description": "Fast release gate: L1 calibration + healthy => 500 fault => recovery",
   "approval_env": "GWLOAD_ENV_APPROVED=1",
-  "gateway_url": "http://192.168.31.211:18881",
+  "gateway_url": "auto:http://192.168.31.211:<8781|8783|8784>",
   "mock_ports": [
     19080,
     19081,

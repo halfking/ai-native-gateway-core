@@ -1,0 +1,3173 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "ports": {
+    "19080": {
+      "metrics": {
+        "counters": {
+          "requests_total": 676,
+          "requests_success": 676,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:00.418785+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 676,
+          "requests_success": 676,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:33.470666+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:03.067038+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:24.680294+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:49.357710+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:16.214037+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:33.635733+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:29.237074+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:49.306194+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:19.744401+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:56.659190+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:03.307228+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:50.623739+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:08.585812+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:39.172604+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:14.230882+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:50.455342+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:28.211087+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:50.053485+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:21.854650+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:00.269850+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:48.642375+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:23.722113+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:04.621291+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:42.983296+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:40.422866+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:00.352225+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:31.094129+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:04.467830+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:11.256222+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:37.971729+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:55.936350+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:27.097174+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:00.418785+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19080,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19081": {
+      "metrics": {
+        "counters": {
+          "requests_total": 674,
+          "requests_success": 674,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:00.923481+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 674,
+          "requests_success": 674,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:35.099688+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:03.578236+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:25.185955+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:49.921896+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:16.720947+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:34.153413+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:29.712006+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:49.837865+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:20.460456+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:57.175275+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:03.748559+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:51.177908+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:09.117901+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:39.688422+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:14.750645+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:50.972908+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:29.500463+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:50.612754+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:22.432769+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:01.004250+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:49.188345+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:24.306344+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:05.196805+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:43.546462+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:40.841272+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:00.889964+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:31.639194+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:05.033598+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:11.759662+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:38.472879+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:56.459715+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:27.599724+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:00.923481+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19081,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19082": {
+      "metrics": {
+        "counters": {
+          "requests_total": 594,
+          "requests_success": 594,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:01.479087+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 594,
+          "requests_success": 594,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:35.553930+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:04.059161+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:25.734242+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:50.411714+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:17.152672+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:34.700448+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:30.214652+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:50.463210+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:21.082325+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:57.720519+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:04.151473+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:51.623384+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:09.666522+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:40.218144+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:15.326308+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:51.513285+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:30.042579+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:51.230693+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:23.028415+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:01.662702+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:49.684639+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:24.817282+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:05.755215+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:44.058715+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:41.318017+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:01.450414+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:32.194299+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:05.532659+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:12.242297+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:38.964276+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:56.980898+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:28.147018+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:01.479087+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19082,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19083": {
+      "metrics": {
+        "counters": {
+          "requests_total": 650,
+          "requests_success": 650,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:01.999483+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 650,
+          "requests_success": 650,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:36.069362+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:04.574709+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:26.255316+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:50.981771+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:17.561366+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:35.218596+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:30.706041+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:50.933839+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:21.672358+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:58.287373+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:04.615625+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:52.135283+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:10.118207+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:40.790473+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:15.931438+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:52.026544+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:30.553248+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:51.802668+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:23.583729+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:02.229017+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:50.165530+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:25.373159+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:06.416306+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:44.535817+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:41.832046+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:01.961597+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:32.688148+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:06.038420+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:12.770068+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:39.429337+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:57.505852+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:28.636044+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:01.999483+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19083,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19084": {
+      "metrics": {
+        "counters": {
+          "requests_total": 644,
+          "requests_success": 644,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:02.484220+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 644,
+          "requests_success": 644,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:36.647867+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:05.143825+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:26.837797+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:51.577993+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:18.026738+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:35.748700+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:31.230960+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:51.491547+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:22.353773+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:58.819559+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:04.996758+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:52.626146+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:10.608572+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:41.420188+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:16.546767+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:52.567615+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:31.061746+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:52.427770+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:24.095056+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:02.802720+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:50.688349+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:25.926033+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:06.955916+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:45.194751+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:42.876830+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:02.513659+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:33.258868+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:06.588525+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:13.279407+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:39.887647+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:58.038902+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:29.158743+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:02.484220+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19084,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19085": {
+      "metrics": {
+        "counters": {
+          "requests_total": 582,
+          "requests_success": 582,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:03.007963+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 582,
+          "requests_success": 582,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:37.144330+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:05.642760+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:27.368223+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:52.139985+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:18.607767+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:36.228276+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:31.742711+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:52.103734+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:22.914722+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:59.393358+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:05.462712+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:53.141199+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:11.153932+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:41.868870+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:17.053718+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:53.047611+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:31.577314+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:53.147447+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:24.637651+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:03.345305+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:51.240876+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:26.501284+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:07.531003+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:45.734444+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:43.487943+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:03.102611+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:33.762939+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:07.196243+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:13.792694+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:40.360338+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:58.571654+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:29.645310+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:03.007963+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19085,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19086": {
+      "metrics": {
+        "counters": {
+          "requests_total": 707,
+          "requests_success": 707,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:03.545288+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 707,
+          "requests_success": 707,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:37.685283+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:06.122163+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:27.915379+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:52.659639+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:19.082055+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:36.696029+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:32.251239+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:52.673888+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:23.501067+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:25:59.890174+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:05.953664+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:53.659802+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:11.688073+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:42.338361+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:17.626792+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:53.585875+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:32.100928+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:53.737808+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:25.215476+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:03.885394+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:51.785516+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:27.070389+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:08.020913+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:46.299888+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:44.632673+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:03.609008+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:34.342456+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:07.725364+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:14.344314+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:40.840791+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:59.130207+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:30.145226+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:03.545288+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19086,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19087": {
+      "metrics": {
+        "counters": {
+          "requests_total": 621,
+          "requests_success": 621,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:04.054214+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 1797902813.437823,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 621,
+          "requests_success": 621,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:38.192357+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:06.612795+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:28.448249+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:53.083301+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:19.599695+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:37.158604+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:32.745838+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:53.315302+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:24.129793+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:26:00.408926+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:06.503917+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:54.098538+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:12.154977+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:42.851124+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:18.230618+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:54.205435+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:32.556855+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:54.294418+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:25.716959+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:04.460558+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:52.329134+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:27.551706+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:08.468255+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:46.867430+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:45.190861+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:04.213872+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:34.859374+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:08.210097+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:14.845511+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:41.337390+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:59.624159+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:30.626771+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:04.054214+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19087,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 1797902813.437823,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19088": {
+      "metrics": {
+        "counters": {
+          "requests_total": 632,
+          "requests_success": 632,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:04.601233+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 632,
+          "requests_success": 632,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:00:38.650289+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "flaky",
+            "to": "flaky",
+            "at": "2026-12-21T22:03:07.182589+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:29.027642+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:53.544401+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:20:20.073979+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:37.603939+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:23:33.305019+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:53.849175+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:24.719711+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:26:00.995645+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "server_error",
+            "at": "2026-12-21T22:26:03.384960+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:06.881921+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:28:54.545273+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:12.658434+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:43.413687+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:18.769500+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:54.781967+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T23:24:33.074735+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:54.814175+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:26.407631+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:05.011696+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:52.876728+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:28.000385+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:09.127334+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:47.410873+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-22T01:20:45.698887+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:04.806705+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:35.374079+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:08.709433+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "server_error",
+            "at": "2026-12-22T01:23:10.673642+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:15.372887+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-22T01:25:41.781876+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:00.085982+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:31.152877+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:04.601233+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19088,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19089": {
+      "metrics": {
+        "counters": {
+          "requests_total": 650,
+          "requests_success": 650,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:05.111874+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 650,
+          "requests_success": 650,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:00:39.091676+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "flaky",
+            "to": "flaky",
+            "at": "2026-12-21T22:03:09.775868+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:29.608820+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:54.052782+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:20:20.549717+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:38.105712+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:23:33.846348+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:54.442810+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:25.338096+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:26:01.619947+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "server_error",
+            "at": "2026-12-21T22:26:03.996833+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:07.328341+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T22:28:55.043831+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:13.153664+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:43.897927+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:19.310241+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:55.393377+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-21T23:24:33.544434+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:55.409384+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:26.951816+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:05.601670+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:53.492203+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:28.512974+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:09.604528+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:48.002726+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-22T01:20:46.236223+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:05.342437+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:35.858712+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:09.158289+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "server_error",
+            "at": "2026-12-22T01:23:11.207222+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:15.860639+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "flaky",
+            "at": "2026-12-22T01:25:42.231220+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:00.548775+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:31.620451+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:05.111874+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19089,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19090": {
+      "metrics": {
+        "counters": {
+          "requests_total": 688,
+          "requests_success": 688,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:05.641159+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 688,
+          "requests_success": 688,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:39.490040+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:10.224636+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:30.084610+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:54.532650+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:21.010259+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:38.620460+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:34.360343+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:55.021565+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:26.049714+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:26:02.263424+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:07.811192+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:55.549736+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:13.608356+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:44.395610+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:19.801895+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:55.906648+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:35.341515+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:56.059337+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:27.456608+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:06.153488+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:54.091960+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:29.010744+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:10.150467+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:48.662674+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:46.755953+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:05.866280+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:36.372013+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:09.679655+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:16.374323+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:42.674244+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:01.060019+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:32.103436+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:05.641159+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19090,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    },
+    "19091": {
+      "metrics": {
+        "counters": {
+          "requests_total": 670,
+          "requests_success": 670,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "mode": "healthy",
+        "concurrency_current": 0
+      },
+      "profile": {
+        "mode": "healthy",
+        "since": "2026-12-22T01:37:06.127589+00:00",
+        "ttl_seconds": 0,
+        "latency_min_ms": 20,
+        "latency_max_ms": 120,
+        "latency_distribution": "uniform",
+        "latency_jitter_ms": 0,
+        "concurrency_limit": 0,
+        "concurrency_overflow": "reject",
+        "concurrency_current": 0,
+        "token_quota_total": 0,
+        "token_quota_used": 0,
+        "token_quota_remaining": 0,
+        "token_quota_window_seconds": 0,
+        "token_quota_reset_at": 0.0,
+        "token_quota_exhausted_mode": "periodic",
+        "rpm_limit": 0,
+        "counters": {
+          "requests_total": 670,
+          "requests_success": 670,
+          "requests_error": 0,
+          "state_changes": 2,
+          "concurrency_rejections": 0,
+          "concurrency_queue_timeouts": 0,
+          "concurrency_peak": 0,
+          "quota_rejections": 0,
+          "rpm_rejections": 0
+        },
+        "history": [
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:00:39.965143+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:10.726441+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:30.527530+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:03:55.062900+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:21.482466+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:20:39.150812+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:34.927296+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:23:55.568116+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:24:26.613480+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:26:02.826377+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:27:08.307936+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:28:56.113685+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:14.099675+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:29:44.958432+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:40:20.409396+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T22:50:56.475618+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:36.035970+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:24:56.588489+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:25:28.015571+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:36:06.719013+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:46:54.626777+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-21T23:57:29.505394+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:08:10.678973+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T00:18:49.148000+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:20:47.230868+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:06.364126+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:21:36.899054+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:23:10.123222+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:24:16.943789+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:25:43.124493+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:01.586321+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:26:32.642979+00:00",
+            "ttl": 0
+          },
+          {
+            "from": "healthy",
+            "to": "healthy",
+            "at": "2026-12-22T01:37:06.127589+00:00",
+            "ttl": 0
+          }
+        ],
+        "port": 19091,
+        "concurrency_queue_max_wait_ms": 5000,
+        "slow_start_threshold": 0,
+        "slow_start_fast_max_ms": 200,
+        "slow_start_slow_min_ms": 2000,
+        "slow_start_slow_max_ms": 5000
+      },
+      "quota": {
+        "total": 0,
+        "used": 0,
+        "remaining": 0,
+        "window_seconds": 0,
+        "reset_at": 0.0,
+        "exhausted": false,
+        "exhausted_mode": "periodic"
+      }
+    }
+  }
+}

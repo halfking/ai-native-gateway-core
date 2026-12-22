@@ -1,0 +1,33 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "target": "existing211",
+  "started_at_utc": "2026-12-22T01:25:28Z",
+  "gateway_url": "http://192.168.31.211:8783",
+  "admin_login": true,
+  "db": {
+    "ok": true,
+    "detail": "schema objects 16/16 on llm_gateway"
+  },
+  "mock": {
+    "status": "up",
+    "started_ports": [
+      19080,
+      19081,
+      19082,
+      19083,
+      19084,
+      19085,
+      19086,
+      19087,
+      19088,
+      19089,
+      19090,
+      19091
+    ],
+    "healthy_ports": 12,
+    "expected_ports": 12
+  },
+  "gateway_health": true,
+  "gateway_health_detail": "http://192.168.31.211:8783/healthz ok via 192.168.31.32",
+  "finished_at_utc": "2026-12-22T01:26:01Z"
+}

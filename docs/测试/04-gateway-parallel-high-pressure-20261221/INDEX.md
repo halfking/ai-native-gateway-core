@@ -8,7 +8,8 @@
 > `http://192.168.31.30:<19080..19091>`。隔离方案文档与 L0 证据仅作历史保留，不用于本次执行。
 
 - campaign_id: `gateway-parallel-high-pressure-20261221`
-- status: `L0_PASS_READY_FOR_ENVIRONMENT`
+- status: `EXECUTED_20261222_SMOKE_PASS_FULL_FAIL`（smoke 第 3 轮 PASS；full 3 轮均 FAIL，重试预算用尽；
+  最终报告见 `05-reports/final-report-20261222.md`，缺陷见 `06-defects/`）
 - source_plan: `../../../.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval-plan.md`
 - model_prefix: `__gwload_20261221__`
 - pressure_traffic_started: `false`

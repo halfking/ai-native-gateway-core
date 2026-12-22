@@ -3,7 +3,11 @@
 ## Session: 2026-12-21
 
 ### Current Status
-- **Phase:** 6 - L0 Execution and Topology Correction
+- **Phase:** 9 - 2026-12-22 06:00 CST scheduled smoke→full execution
+- **Execution status:** smoke PASS（第 3 轮 `20261221T222411-769495000` + 部署后回归 `20261222T012123-907883000`）；
+  full FAIL（3 轮：`20261221T222931-439092000`、`20261221T232514-096579000`、`20261222T012619-920596000`），
+  重试预算（初始 + 2 次）已用尽，L3–L7 未执行；缺陷 1/2 已修复部署，缺陷 3（URSM v2 瞬时零候选）
+  未修复待 owner 决策。
 - **L0 status:** complete, environment startup remains approval-gated
 - **Started:** 2026-12-21
 
@@ -124,3 +128,37 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   curl 8.7.1）；管理员登录函数实跑 true；32 `aiohttp=3.13.5`；mock 池 `up_count=0`；网关容器到
   `192.168.31.30:19080` 连接拒绝（仅推断路由可达，实际 mock 连通性待 06:00 启动后实测）。
 - 尚未执行：existing211 下 mock 启动、种子写入、真实 smoke/full 压测（由 06:00 定时任务执行）。
+
+### Phase 9: 2026-12-22 06:00 CST scheduled smoke→full execution (existing211)
+
+- 执行口径：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`，直接使用 211 现有测试网关（活跃端口动态探测）
+  与 `llm_gateway` 库，不搭建 `gw-loadtest-*` 隔离栈。密码只来自 `~/.llm-gateway-211.env`（0600，走 stdin），
+  未打印/落盘任何密码、JWT、key。
+- smoke（最多 3 轮）：
+  - #1 env-up 失败：30 主机 mock server-v3 在 Python 3.9 延迟注解 TypeError → 修 `411e97374b`。
+  - #2 首步失败：mock 模型目录未限制 / 种子残留污染 / URSM v2 视图未预热 → 修 `350c68eed5`、`379bfdc62c`。
+  - #3 **PASS**（run_id `20261221T222411-769495000`，rc=0；1952/1952/0；L7 NOT_EXECUTED）。
+- full（最多 2 轮重试 = 初始 + 2 次重跑）：
+  - full #1 FAIL（`20261221T222931-439092000`）：`02-L2-healthy` 60 clients 触发 `ingress_capacity:47` 429。
+    根因：网关入口并发槽默认 4。处置：标准脚本 `DD_LOCAL_IMAGE_BUILD=0
+    LLM_GATEWAY_INGRESS_MAX_CONCURRENT=256 scripts/deploy-211.sh` 部署双槽（build 3529；无代码提交）。
+  - full #2 FAIL（`20261221T232514-096579000`）：00–04（L1 20 / L2 20/60/150/200 clients）PASS；
+    `05-L3-healthy` 37534/37533/1（`gateway_5xx`，单条 503 `routing_connection_error`）。
+    根因：候选解析 DB 瞬时连接错误判据窄 + `resolveModelDB/aliasRawNamesDB` 无重试/未触发 stale 兜底。
+    修复 `ca8f885d36168ddfa29a36d154520f21747a87e1`（`provider/client.go` + `client_failsafe_test.go`，
+    负控 6 用例当场红/恢复绿，`go build/vet/test` 全绿，runner 56 单测 OK，`preflight --live` 11/11 PASS）。
+    标准脚本重新部署 211（build 3530，`ca8f885d-dirty`），部署后 smoke 回归 PASS
+    （`20261222T012123-907883000`，1516/1516/0）。
+  - full #3 FAIL（`20261222T012619-920596000`）：00/01/02 PASS（7803/7752/13125）；
+    `03-L2-healthy` 150 clients 14386/14385/1（`upstream_blocked`，真实 `error_kind=concurrent`、
+    `candidates_tried=0`、mock 14384/14384/0 未触达）。根因：dispatch 规划时 URSM v2 authoritative
+    读取瞬时失败后 fail-closed 返回零候选（`routing_state_source{source="fallback"}=2`、
+    `outage_mirror=0`、`dispatch_overflow_total` 无样本；211 b 槽 01:58Z 日志已轮转，精确错误文本不可得）。
+    未修复（涉及路由可用性语义，且 full 重试预算用尽，不伪造通过）。L3–L7 未执行，L7 11 条断言全部
+    UNKNOWN（未执行）。
+- 收尾核验：mock 12 端口全停、32 `api_keys.json` 已删、211 无 `gw-loadtest-*` 容器；211 保留
+  `gwload-*` 数据：3 租户、6 组织、30 用户、12 provider、12 凭据（99563–99574）、72 模型绑定、
+  60 API key、钱包 3/6/30、`node_probe_state` 72 行、`credential_probe_queue` 0 行。
+- 文档：`05-reports/final-report-20261222.md`；缺陷文档 `06-defects/20261222-full-r2-L3-routing_connection_error.md`
+  与 `06-defects/20261222-full-r3-L2-concurrent-no-candidates.md`。
+- 待 owner 决策：是否授权修复 full #3 根因并追加 full 重跑轮次；或接受现状并保留遗留风险。

@@ -1,13 +1,18 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
-  "checked_at_utc": "2026-12-21T15:32:01Z",
+  "checked_at_utc": "2026-12-22T01:25:28Z",
   "status": "PASS",
   "live": false,
   "checks": [
     {
-      "id": "L0-GATE",
+      "id": "TARGET-MODE",
       "ok": true,
-      "detail": "status=PASS blockers=0"
+      "detail": "target=existing211 (211 existing test gateway; no isolated stack)"
+    },
+    {
+      "id": "ADMIN-ENV",
+      "ok": true,
+      "detail": ".llm-gateway-211.env has DD_ADMIN_PASSWORD (value not displayed)"
     },
     {
       "id": "MODEL-MANIFEST",
@@ -18,21 +23,6 @@
       "id": "IDENTITY-MATRIX",
       "ok": true,
       "detail": "tenants=3 orgs=6 users=30 keys=60"
-    },
-    {
-      "id": "COMPOSE-ISOLATION",
-      "ok": true,
-      "detail": "expected_names=True prod_refs=[]"
-    },
-    {
-      "id": "COMPOSE-CONFIG",
-      "ok": true,
-      "detail": "docker compose config passed"
-    },
-    {
-      "id": "ENV-EXAMPLE",
-      "ok": true,
-      "detail": "placeholders only"
     },
     {
       "id": "MOCK-POOL-PLAN",

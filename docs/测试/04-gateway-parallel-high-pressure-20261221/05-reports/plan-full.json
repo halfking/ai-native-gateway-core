@@ -1,0 +1,469 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "mode": "full",
+  "target": "existing211",
+  "description": "Plan phases L1-L7: L5 fault matrix injects mock faults, L6 soak rotates profiles, L7 waits then reconciles",
+  "approval_env": "GWLOAD_ENV_APPROVED=1",
+  "gateway_url": "auto:http://192.168.31.211:<8781|8783|8784>",
+  "mock_ports": [
+    19080,
+    19081,
+    19082,
+    19083,
+    19084,
+    19085,
+    19086,
+    19087,
+    19088,
+    19089,
+    19090,
+    19091
+  ],
+  "models": [
+    "__gwload_20261221__mini-alpha",
+    "__gwload_20261221__standard-beta",
+    "__gwload_20261221__pro-gamma",
+    "__gwload_20261221__ultra-alpha",
+    "__gwload_20261221__vision-beta",
+    "__gwload_20261221__tool-gamma"
+  ],
+  "endpoints": {
+    "chat": "/v1/chat/completions",
+    "chat_stream": "/v1/chat/completions",
+    "messages": "/v1/messages",
+    "responses": "/v1/responses"
+  },
+  "steps": [
+    {
+      "phase": "L1",
+      "phase_name": "business-calibration",
+      "scenario": "healthy",
+      "clients": 20,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L2",
+      "phase_name": "concurrency-calibration",
+      "scenario": "healthy",
+      "clients": 20,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L2",
+      "phase_name": "concurrency-calibration",
+      "scenario": "healthy",
+      "clients": 60,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L2",
+      "phase_name": "concurrency-calibration",
+      "scenario": "healthy",
+      "clients": 150,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L2",
+      "phase_name": "concurrency-calibration",
+      "scenario": "healthy",
+      "clients": 200,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L3",
+      "phase_name": "steady-baseline",
+      "scenario": "healthy",
+      "clients": 60,
+      "duration_seconds": 1800,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L4",
+      "phase_name": "high-pressure-main",
+      "scenario": "healthy",
+      "clients": 150,
+      "duration_seconds": 7200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "single_provider_500",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "flaky",
+          "profile": {
+            "mode": "server_error"
+          }
+        }
+      ],
+      "allow_error_classes": [
+        "gateway_5xx",
+        "upstream_blocked"
+      ],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "single_provider_slow",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "slow",
+          "profile": {
+            "mode": "slow"
+          }
+        }
+      ],
+      "allow_error_classes": [
+        "timeout",
+        "gateway_5xx",
+        "upstream_blocked"
+      ],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "rate_429",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "rate",
+          "profile": {
+            "mode": "rate_limited"
+          }
+        }
+      ],
+      "allow_error_classes": [
+        "rate_limited_upstream",
+        "upstream_blocked",
+        "gateway_5xx"
+      ],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "quota_exhausted",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "quota",
+          "profile": {
+            "mode": "quota_exceeded"
+          }
+        }
+      ],
+      "allow_error_classes": [
+        "quota_exhausted",
+        "rate_limited_upstream",
+        "upstream_blocked"
+      ],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "all_bad",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "all",
+          "profile": {
+            "mode": "connection_refused"
+          }
+        }
+      ],
+      "allow_error_classes": [
+        "upstream_blocked",
+        "gateway_5xx"
+      ],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "broken_stream",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "flaky",
+          "profile": {
+            "mode": "broken_stream"
+          }
+        }
+      ],
+      "allow_error_classes": [
+        "gateway_5xx",
+        "stream_truncated",
+        "upstream_blocked"
+      ],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L5",
+      "phase_name": "fault-matrix",
+      "scenario": "recovery",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": false
+    },
+    {
+      "phase": "L6",
+      "phase_name": "long-soak",
+      "scenario": "soak_mixed",
+      "clients": 60,
+      "duration_seconds": 21600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "inject": null,
+      "allow_error_classes": [
+        "gateway_5xx",
+        "rate_limited_upstream",
+        "stream_truncated",
+        "upstream_blocked"
+      ],
+      "rotation": [
+        {
+          "slot": "healthy",
+          "duration_seconds": 600,
+          "inject": [],
+          "allow_error_classes": []
+        },
+        {
+          "slot": "single_provider_500",
+          "duration_seconds": 300,
+          "inject": [
+            {
+              "role": "flaky",
+              "profile": {
+                "mode": "server_error"
+              }
+            }
+          ],
+          "allow_error_classes": [
+            "gateway_5xx",
+            "upstream_blocked"
+          ]
+        },
+        {
+          "slot": "rate_429",
+          "duration_seconds": 300,
+          "inject": [
+            {
+              "role": "rate",
+              "profile": {
+                "mode": "rate_limited"
+              }
+            }
+          ],
+          "allow_error_classes": [
+            "rate_limited_upstream",
+            "upstream_blocked",
+            "gateway_5xx"
+          ]
+        },
+        {
+          "slot": "broken_stream",
+          "duration_seconds": 300,
+          "inject": [
+            {
+              "role": "flaky",
+              "profile": {
+                "mode": "broken_stream"
+              }
+            }
+          ],
+          "allow_error_classes": [
+            "gateway_5xx",
+            "stream_truncated",
+            "upstream_blocked"
+          ]
+        },
+        {
+          "slot": "recovery",
+          "duration_seconds": 300,
+          "inject": [],
+          "allow_error_classes": []
+        }
+      ],
+      "reconcile": false
+    },
+    {
+      "phase": "L7",
+      "phase_name": "converge-reconcile",
+      "scenario": "converge",
+      "clients": 0,
+      "duration_seconds": 60,
+      "tiers": [],
+      "inject": [
+        {
+          "role": "reset_all",
+          "profile": {}
+        }
+      ],
+      "allow_error_classes": [],
+      "rotation": null,
+      "reconcile": true
+    }
+  ],
+  "estimated_total_seconds": 42060,
+  "plan_only": true
+}

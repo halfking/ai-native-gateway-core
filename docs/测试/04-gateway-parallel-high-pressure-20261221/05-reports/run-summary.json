@@ -1,0 +1,165 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "target": "existing211",
+  "mode": "full",
+  "run_id": "20261222T012619-920596000",
+  "status": "FAIL",
+  "started_at_utc": "2026-12-22T01:26:19Z",
+  "runner_totals": {
+    "total": 43066,
+    "ok": 43065,
+    "fail": 1
+  },
+  "mock_totals": {
+    "requests_total": 43133,
+    "requests_success": 43133,
+    "requests_error": 0
+  },
+  "reconciliation_status": null,
+  "wallet_before_error": null,
+  "steps": [
+    {
+      "step_id": "00-L1-healthy",
+      "phase": "L1",
+      "scenario": "healthy",
+      "clients": 20,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-22T01:26:20Z",
+      "run_seed": 929254615,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "runner_rc": 0,
+      "summary": {
+        "total": 7803,
+        "ok": 7803,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 2106.5,
+        "p99_ms": 2727.4,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "mock_totals_step": {
+        "requests_total": 7803,
+        "requests_success": 7803,
+        "requests_error": 0
+      },
+      "finished_at_utc": "2026-12-22T01:36:53Z"
+    },
+    {
+      "step_id": "01-L2-healthy",
+      "phase": "L2",
+      "scenario": "healthy",
+      "clients": 20,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-22T01:36:53Z",
+      "run_seed": 1728094888,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "runner_rc": 0,
+      "summary": {
+        "total": 7752,
+        "ok": 7752,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 2198.6,
+        "p99_ms": 2756.3,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "mock_totals_step": {
+        "requests_total": 7788,
+        "requests_success": 7788,
+        "requests_error": 0
+      },
+      "finished_at_utc": "2026-12-22T01:47:24Z"
+    },
+    {
+      "step_id": "02-L2-healthy",
+      "phase": "L2",
+      "scenario": "healthy",
+      "clients": 60,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-22T01:47:24Z",
+      "run_seed": 520249933,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "runner_rc": 0,
+      "summary": {
+        "total": 13125,
+        "ok": 13125,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 3937.9,
+        "p99_ms": 4848.9,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "mock_totals_step": {
+        "requests_total": 13158,
+        "requests_success": 13158,
+        "requests_error": 0
+      },
+      "finished_at_utc": "2026-12-22T01:57:57Z"
+    },
+    {
+      "step_id": "03-L2-healthy",
+      "phase": "L2",
+      "scenario": "healthy",
+      "clients": 150,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-22T01:57:57Z",
+      "run_seed": 1900334902,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "runner_rc": 1,
+      "summary": {
+        "total": 14386,
+        "ok": 14385,
+        "fail": 1,
+        "ok_rate": 0.9999,
+        "p95_ms": 9028.2,
+        "p99_ms": 10374.5,
+        "error_classes": {
+          "upstream_blocked": 1
+        },
+        "stopped_reason": null,
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "mock_totals_step": {
+        "requests_total": 14384,
+        "requests_success": 14384,
+        "requests_error": 0
+      },
+      "finished_at_utc": "2026-12-22T02:08:32Z"
+    }
+  ],
+  "finished_at_utc": "2026-12-22T02:08:32Z"
+}

@@ -4,9 +4,11 @@
 Produce an approval-ready Markdown and HTML plan for a long-duration, high-pressure gateway campaign that uses mock clients and mock providers, isolates all state from 211 production, and proves routing, sessions, and three-tier billing attribution before any execution.
 
 ## Next Step
-2026-12-22 06:00 CST 一次性定时任务：以 `GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1` 直接使用
-211 现有测试网关与 `llm_gateway` 库，先跑 smoke 门禁，通过后跑 full L1–L7，发现问题修复验证后重跑；
-不搭建 gwload 隔离栈。06:00 前不启动 mock、不写测试数据。
+2026-12-22 06:00 CST 定时任务已执行：smoke 第 3 轮 PASS（另有一次部署后回归 smoke PASS）；
+full 3 轮（初始 + 2 次重跑）均 FAIL，重试预算已用尽，停在 full #3 `03-L2-healthy`（150 clients，
+单条 503 `concurrent`，根因 URSM v2 authoritative 读取瞬时失败 fail-closed，未修复）。
+等待 owner 决策：是否授权修复该根因并追加 full 轮次，或接受现状并保留报告。
+最终报告：`docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/final-report-20261222.md`。
 
 ## Current Phase
 Phase 8
@@ -66,8 +68,9 @@ Phase 8
 - [x] Add 11 existing211 offline unit tests (49 total, all pass)
 - [x] Validate read-only against live 211 (port 8783, schema 16/16, admin login, 30/32 tools)
 - [x] Update docs and 06:00 cron prompt to existing211 path
-- [ ] Execute smoke→full on 2026-12-22 06:00 CST via scheduled task
-- **Status:** ready for 06:00 scheduled execution; no test data written yet
+- [x] Execute smoke→full on 2026-12-22 06:00 CST via scheduled task
+- **Status:** executed — smoke PASS（第 3 轮 + 部署后回归）；full FAIL（3 轮均失败，重试预算用尽，
+  停在 L2 150 clients）；缺陷 1/2 已修复部署，缺陷 3 未修复待 owner 决策；campaign 数据按要求保留在 211
 
 ## Decisions Made
 | Decision | Rationale |
