@@ -51,6 +51,7 @@
 - [ ] 出向 OAuth 2.1（3LO/OBO）、RFC 8693 令牌交换 — **未做**
 - [ ] CEL 策略引擎 — **未做**（以三层策略替代）
 - [x] 企业 IdP 接入路径：外部账本（ACC 兼容）+ Bearer 凭证由 IdP 侧签发后写入注册面
+- [x] 主网关注入共享 API-key verifier（`mcp/sharedauth`：共享 verifier 为数据面/控制面唯一凭证源；未配置时回落本地凭证账本）
 
 ### 2.3 治理
 
@@ -63,6 +64,8 @@
 - [x] 熔断（closed/open/half-open，按适配器）
 - [x] 敏感度分级（read/write/high）与分级审批凭据
 - [x] 注册期治理（工具元数据可登记：可见性、敏感度、分组、参数白名单）
+- [x] MCP 服务目录（`GET /mcp/control/catalog`，需 `mcp.analyze`，按租户与身份过滤）
+- [x] 多维使用与安全分析（`GET /mcp/control/analysis`，需 `mcp.analyze`）
 - [ ] 插件式治理中间件（可插拔 hook 链）— **部分**：治理链按闸位切分，但未提供第三方插件接口
 
 ### 2.4 数据安全
@@ -75,7 +78,7 @@
 
 ### 2.5 可观测性
 
-- [x] Prometheus（沿用既有 `mcp_gateway_*` 指标名 + 17 个治理指标）
+- [x] Prometheus（沿用既有 `mcp_gateway_*` 指标名 + 20 个治理指标）
 - [x] 结构化审计日志
 - [x] 独立健康检查（`/health` 含上游适配器与熔断状态）
 - [x] 运营看板（`/mcp/admin`，自包含 HTML）

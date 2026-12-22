@@ -24,7 +24,7 @@ Tier-3: Metrics & Snapshot (可观测层)
 
 | 文件 | 职责 | 设计文档对应 |
 |-----|-----|-------------|
-| `gate.go` | `dispatch_v2.enabled` 特性开关 + 原子缓存 | §3.3 feature-flag |
+| `gate.go` | `dispatch_v2.allow_model_change` 模型级回退闸 + 原子缓存 | §3.3 feature-flag |
 | `config.go` | 热配置加载 (`llmgw_dispatch_*`) | §3.3 hotconfig |
 | `errors.go` | 错误定义和常量 (`maxAttempts`, `errPaceTimeout`) | §4.2 补充 |
 | `queued_request.go` | `QueuedRequest` / `CredentialRef` / `ForwardOutcome` | §4.1, §4.2 |
@@ -37,7 +37,10 @@ Tier-3: Metrics & Snapshot (可观测层)
 | `forwarder.go` | ② Credential Forwarder 执行器 (含 Tier-2 队列逻辑) | §2.2, §4.2 |
 | `failover.go` | ③ Failover Mover 执行器 | §2.2, §4.2 |
 | `metrics.go` | Prometheus 指标 (替代事件总线) | §4.2 stats.go, §6 |
-| `dispatch_test.go` | 完整测试套件 (22 个测试) | §4.2 *_test.go |
+| `throttle.go` | 供应商限流节流窗（准入闸：自适应并发帽 + 优先可用兄弟） | §3.3 hotconfig |
+| `rate_limit_queue.go` | 限流排队轮（轮次/尝试/预算三重上界 + 到期重入完整路由） | §3.3 hotconfig |
+| `capacity_aware_sort.go` | 容量感知候选排序 | §4.2 |
+| `dispatch_test.go` | 完整测试套件 | §4.2 *_test.go |
 
 ## 与设计文档的差异
 
@@ -68,8 +71,9 @@ Tier-3: Metrics & Snapshot (可观测层)
 - ✅ 分层故障转移 (凭据→模型→拒绝)
 - ✅ 首字节边界感知 (ADR-Disp-003)
 - ✅ 有界队列 + overflow 策略
-- ✅ Feature gate + kill-switch
-- ✅ 完整测试覆盖 (22 tests passed)
+- ✅ 模型级回退闸 (`dispatch_v2.allow_model_change`，默认开；`dispatch_v2.enabled` kill-switch 已于 2026-08-17 退役，多层队列是唯一执行路径)
+- ✅ 供应商限流准入闸 + 限流排队轮（429 ⇒ 共享节流窗 / 自适应并发帽 / 准入排队 / 优先可用兄弟）
+- ✅ 完整测试覆盖
 
 ## 核心不变量
 
@@ -87,7 +91,7 @@ Tier-3: Metrics & Snapshot (可观测层)
 
 | 维度 | 口径 | 代码位置 |
 | --- | --- | --- |
-| 每节点请求数 | `MaxNodeFailures = 2`（首次 + 1 次重试） | `errors.go` |
+| 每节点请求数 | `MaxNodeFailures = 2`（首次 + 1 次重试）；★ **限流排队轮会清空节点尝试预算**（`resetRateLimitQueueRound` 清 `CredAttempts` / `CredRetryCount`，只保留 `TriedModels`）⇒ 跨排队轮的单节点请求数可超过 2 | `errors.go` / `rate_limit_queue.go` |
 | 同节点重试预算 | `llmgw_dispatch_retry_per_credential`（默认 1，热配置即时生效） | `config.go` |
 | 重试间隔 | 硬下限 5 秒（抖动后再次钳回；上游 `Retry-After` 更长时优先） | `failover.go` / `retry_schedule.go` |
 | 节点（凭据）级预算 | 任一凭据的**全部 raw model 合计** ≤ 预算；用满即整节点退出路由面 | `queued_request.go`（`CredAttempts`） |
@@ -214,13 +218,19 @@ go test -v ./domains/dispatch/
 - `dispatch_dequeued_total` - 出队计数
 - `dispatch_forwarded_total{result}` - 转发结果 (success/fail_prefirstbyte/fail_postfirstbyte)
 - `dispatch_overflow_total{reason}` - 溢出计数 (cred_queue_full/pace_timeout 等)
-- `dispatch_failover_total{kind}` - 故障转移计数 (cred_retry/cred_switch/model_change/half_open_failed/failover_deadline)
+- `dispatch_failover_total{kind}` - 故障转移计数 (cred_retry/cred_switch/model_change/half_open_failed/failover_deadline/rate_limit_queue/rate_limit_queue_exhausted)
+- `dispatch_rate_limit_throttle_hit_total{credential}` - 供应商限流命中计数
+- `dispatch_rate_limit_throttle_wait_total{credential,outcome}` - 节流窗等待计数 (outcome=hit/timeout)
+- `dispatch_rate_limit_throttle_wait_seconds` - 节流窗等待时长
+- `dispatch_rate_limit_throttle_effective_cap` - 当前生效并发帽
+- `dispatch_rate_limit_sibling_preferred_total{credential}` - 优先可用兄弟命中计数
+- `llmgw_dispatch_throttled_fallback_total` - 路由空集时节的节流候选兜底计数
 
 ### Admin API
 
 ```bash
 # 实时队列快照
-curl http://localhost:8080/api/admin/dispatch/queues
+curl http://localhost:8781/api/admin/dispatch/queues
 ```
 
 返回：
@@ -241,26 +251,23 @@ curl http://localhost:8080/api/admin/dispatch/queues
 
 ### cmd/gateway/main.go
 - `wireDispatchPipeline()` - 构建 Pipeline、Observation adapter 与 QueueProjection 并注入 executor
-- 路由注册：`/api/admin/dispatch/queues`、`/api/admin/dispatch/waterfall` 只读 QueueProjection
+- 路由注册：`/api/admin/dispatch/queues`、`/api/admin/dispatch/waterfall`、`/api/admin/dispatch/waterfall/request/`、`/api/admin/dispatch/dimensions`、`/api/admin/dispatch/request-dimensions/` 只读 QueueProjection
 - SSE `queue_snapshot` provider 捕获 QueueProjection，不捕获 Pipeline
 
 ### cmd/gateway/main_settings.go
-- `syncDispatchGateFromSettings()` - 启动时同步 `dispatch_v2.enabled` 到原子缓存
+- `syncDispatchGateFromSettings()` - 启动时同步 `dispatch_v2.allow_model_change` 到原子缓存
 
 ### admin/settings.go
-- PUT `/api/admin/settings` - 即时同步 `dispatch_v2.enabled` 变更
+- PUT `/api/admin/settings` - 即时同步 `dispatch_v2.allow_model_change` 变更
 
 ### domains/streaming/executors/executor.go
-- `Execute()` - 检查 `dispatch.IsDispatchEnabled()` 决定是否使用 Pipeline
+- `Execute()` - dispatch 多层队列是唯一执行路径（原 `dispatch.IsDispatchEnabled()` 闸门已退役）
 
 ## 配置
 
 ### 数据库设置 (settings_kv)
 
 ```sql
--- Feature gate (默认 ON)
-INSERT INTO settings_kv (key, value) VALUES ('dispatch_v2.enabled', 'true');
-
 -- 全局模型变更开关
 INSERT INTO settings_kv (key, value) VALUES ('dispatch_v2.allow_model_change', 'true');
 ```
@@ -269,12 +276,25 @@ INSERT INTO settings_kv (key, value) VALUES ('dispatch_v2.allow_model_change', '
 
 ```sql
 -- 队列参数
-llmgw_dispatch_max_queue_depth=1024          -- 默认队列深度
-llmgw_dispatch_max_queue_wait_ms=5000        -- 默认最长等待
-llmgw_dispatch_dispatcher_workers=8          -- Model Dispatcher 工作池
-llmgw_dispatch_failover_workers=8            -- Failover Mover 工作池
+llmgw_dispatch_max_queue_depth=300            -- 默认队列深度
+llmgw_dispatch_max_queue_wait_ms=0            -- 默认最长等待（0=不限）
+llmgw_dispatch_dispatcher_workers=<自适应>     -- Model Dispatcher 工作池（缺省=AdaptiveWorkerCount()）
+llmgw_dispatch_failover_workers=<自适应>      -- Failover Mover 工作池（缺省=AdaptiveWorkerCount()）
 llmgw_dispatch_retry_per_credential=1        -- 同凭据重试次数
 llmgw_dispatch_failover_deadline_ms=120000   -- 整轮 failover 总时长预算（毫秒，0=关闭）
+
+-- 供应商限流节流窗（准入闸）
+llmgw_dispatch_rate_limit_throttle_enabled=true       -- 节流窗总开关
+llmgw_dispatch_rate_limit_throttle_shrink_percent=70  -- 命中限流时并发帽收缩比例
+llmgw_dispatch_rate_limit_throttle_hold_base_ms=1000  -- 节流窗基础保持时长
+llmgw_dispatch_rate_limit_throttle_hold_max_ms=60000 -- 节流窗最长保持时长
+llmgw_dispatch_rate_limit_throttle_recover_step=1     -- 节流窗恢复步长
+llmgw_dispatch_rate_limit_identity_cap_enabled=false -- 身份维度并发帽上限（默认关）
+
+-- 限流排队轮
+llmgw_dispatch_rate_limit_queue_enabled=true   -- 429 走排队而非直接报错
+llmgw_dispatch_rate_limit_queue_poll_ms=5000   -- 排队轮到期检查间隔
+llmgw_dispatch_rate_limit_queue_max_rounds=24  -- 单请求排队轮次上界
 ```
 
 ### 凭据级配置 (credentials 表)

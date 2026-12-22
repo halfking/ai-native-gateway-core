@@ -1930,18 +1930,27 @@ PRESSURE_AWARE_ROUTING=true     # 启用压力感知
 #### Hotconfig配置
 ```go
 // 高并发场景
-llmgw_dispatch_global_queue_depth = 20000  // 加倍
-llmgw_dispatch_global_workers = 100        // 增加worker
-llmgw_dispatch_cred_queue_depth = 200      // 增加credential队列
-llmgw_dispatch_max_retries = 2             // 减少重试
-llmgw_dispatch_retry_budget_pct = 20       // 降低重试预算
+llmgw_dispatch_total_queue_capacity = 20000  // 全局总队列容量
+llmgw_dispatch_max_queue_depth = 4000        // 每模型车道队列深度
+llmgw_dispatch_dispatcher_workers = 100       // Model Dispatcher 工作池
+llmgw_dispatch_failover_workers = 100        // Failover Mover 工作池
+llmgw_dispatch_retry_per_credential = 2      // 同凭据重试次数
+llmgw_dispatch_retry_budget_percent = 20     // 重试预算占比
 
 // 低延迟场景
-llmgw_dispatch_global_queue_depth = 5000
-llmgw_dispatch_global_workers = 50
-llmgw_dispatch_cred_workers = 4            // 增加credential worker
-llmgw_dispatch_max_retries = 1
+llmgw_dispatch_total_queue_capacity = 5000
+llmgw_dispatch_max_queue_depth = 1000
+llmgw_dispatch_dispatcher_workers = 50
+llmgw_dispatch_failover_workers = 50
+llmgw_dispatch_retry_per_credential = 1
 ```
+
+> ★ **2026-12-23 订正**：本节初稿写的 `llmgw_dispatch_global_queue_depth` /
+> `llmgw_dispatch_global_workers` / `llmgw_dispatch_cred_queue_depth` /
+> `llmgw_dispatch_cred_workers` / `llmgw_dispatch_max_retries` /
+> `llmgw_dispatch_retry_budget_pct` **在代码里从来不存在**（`git log -S` 全历史 0 命中）
+> ⇒ 已按 `domains/dispatch/config.go` 的真实热配置键订正。完整键清单见
+> `domains/dispatch/README.md` 的「Hotconfig」段。
 
 ### 9.3 缓存调优
 
@@ -1997,20 +2006,8 @@ URSM_V2_MODE=authoritative  # authoritative/canary/shadow/off
 
 #### 路由层
 ```
-# 候选者缓存
-llmgw_candidate_cache_hit_rate
-llmgw_candidate_cache_miss_total
-llmgw_candidate_cache_invalidations_total{type="credential|all"}
-
-# 路由决策
-llmgw_routing_plan_duration_seconds
-llmgw_routing_candidates_filtered_total
-llmgw_routing_state_source{source="authoritative|fallback|outage_mirror"}
-
-# 评分
-llmgw_routing_score_calculation_duration_seconds
-llmgw_routing_sticky_hits_total
-llmgw_routing_sticky_misses_total
+# 路由状态来源
+routing_state_source_total{source="authoritative|fallback|node_mirror_hit|node_mirror_miss|node_mirror_stale|off|canary|skipped"}
 ```
 
 #### 端点选择器
@@ -2037,27 +2034,42 @@ llmgw_load_balancer_connections{node_id}
 #### 队列系统
 ```
 # 队列深度
-llmgw_dispatch_queue_depth{queue="global|credential"}
-llmgw_dispatch_queue_full_total
+dispatch_model_queue_depth
+dispatch_cred_queue_depth
 
 # 等待时间
-llmgw_dispatch_queue_wait_duration_seconds
+dispatch_model_queue_wait_seconds
+dispatch_cred_queue_wait_seconds
 
 # 重试
-llmgw_dispatch_retries_total{reason="..."}
+dispatch_retry_budget_exceeded_total
 ```
+
+> ★ **2026-12-23 订正**：本节初稿列的候选者缓存族（`llmgw_candidate_cache_hit_rate` /
+> `llmgw_candidate_cache_miss_total` / `llmgw_candidate_cache_invalidations_total`）、
+> 路由决策族（`llmgw_routing_plan_duration_seconds` /
+> `llmgw_routing_candidates_filtered_total` / `llmgw_routing_score_calculation_duration_seconds` /
+> `llmgw_routing_sticky_hits_total` / `llmgw_routing_sticky_misses_total`）、
+> 队列族（`llmgw_dispatch_queue_depth` / `llmgw_dispatch_queue_full_total` /
+> `llmgw_dispatch_queue_wait_duration_seconds` / `llmgw_dispatch_retries_total`）
+> **在代码里从来不存在**（`git log -S` 全历史 0 命中）⇒ 不可直接用于告警。
+> 本轮只订正**有真实同名指标**的条目；未在代码中注册的那些**原样保留**并在此标注，
+> 待实现后再登记。已订正项：`llmgw_routing_state_source{source=…}` ⇒
+> `routing_state_source_total{source=…}`；队列深度/等待时间 ⇒ `dispatch_model_queue_depth` /
+> `dispatch_cred_queue_depth` / `dispatch_model_queue_wait_seconds` /
+> `dispatch_cred_queue_wait_seconds`；重试 ⇒ `dispatch_retry_budget_exceeded_total`。
 
 ### 10.2 告警规则
 
 ```yaml
 # 高队列深度
 - alert: DispatchQueueHigh
-  expr: llmgw_dispatch_queue_depth{queue="global"} > 8000
+  expr: dispatch_model_queue_depth > 8000
   for: 5m
   
 # URSM v2不可用
 - alert: URSMv2Down
-  expr: rate(llmgw_routing_state_source{source="fallback"}[5m]) > 0.5
+  expr: rate(routing_state_source_total{source="fallback"}[5m]) > 0.5
   for: 2m
 
 # 缓存命中率低
@@ -2067,9 +2079,19 @@ llmgw_dispatch_retries_total{reason="..."}
 
 # 熔断器打开
 - alert: CircuitBreakerOpen
-  expr: llmgw_circuit_breaker_state{state="open"} > 0
+  expr: llm_gateway_llm_circuit_breaker_state > 1
   for: 1m
 ```
+
+> ★ **2026-12-23 订正**：`DispatchQueueHigh` 的 `llmgw_dispatch_queue_depth{queue="global"}`
+> ⇒ `dispatch_model_queue_depth`（该指标无 `queue` 标签，模型队列与凭据队列分列
+> `dispatch_model_queue_depth` / `dispatch_cred_queue_depth`）；
+> `URSMv2Down` 的 `llmgw_routing_state_source` ⇒ `routing_state_source_total`；
+> `CircuitBreakerOpen` 的 `llmgw_circuit_breaker_state{state="open"}` ⇒
+> `llm_gateway_llm_circuit_breaker_state`（无 `state` 标签，取值 **0=closed / 1=half-open / 2=open**
+> ⇒ 判据应为 `> 1`）。
+> `CandidateCacheHitRateLow` 所依赖的 `llmgw_candidate_cache_hit_rate` **在代码里不存在**
+> ⇒ 该规则当前**不会生效**，待指标落地后再启用。
 
 ---
 
