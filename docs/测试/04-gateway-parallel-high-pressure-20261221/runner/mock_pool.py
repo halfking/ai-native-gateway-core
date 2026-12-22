@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -148,8 +149,12 @@ def mock_start_command(
     ⇒ already 分支改为**核对运行中进程的环境**：MOCK_MODELS 与当前目录不一致
     ⇒ 按本脚本自己的 pid 文件停掉并按当前环境重启（echo restarted）。
 
-    ★ 停进程前先认领：只在 /proc/<pid>/cmdline 仍是 server-v3.py 时才停
+    ★ 停进程前先认领：只在进程命令行仍是 server-v3.py 时才停
     （PID 被别的进程复用 ⇒ 不动它，echo already），避免误杀他人进程。
+    ★ 2026-12-22：mock 主机 30 是 macOS，没有 /proc。旧判据直接读
+    /proc/<pid>/environ|cmdline 会报错并污染批量输出（且核对恒失效）。
+    改为：有 /proc 用 /proc（Linux），否则用 ps eww -p PID -o command=（macOS
+    可显示进程环境）读取 MOCK_MODELS；命令行用 ps -p PID -o command= 判定。
     """
     start = (
         f"nohup env MOCK_PORT={port} MOCK_TOKEN={shlex.quote(token)} "
@@ -163,14 +168,20 @@ def mock_start_command(
         f"cd {shlex.quote(REMOTE_DIR)} && "
         f"MOCK_MODELS_EXPECT={shlex.quote(mock_models)} && "
         f"if [ -f pid-{port} ] && kill -0 \"$(cat pid-{port})\" 2>/dev/null; then "
-        # ★ 这两行必须带 f 前缀：pid 文件名要按本实例插值（写成普通字符串
-        #   ⇒ 字面量 "pid-{port}" 落到远端 ⇒ 读不到 environ ⇒ 核对恒失效）。
-        f"_cur_models=\"$(tr '\\0' '\\n' < /proc/$(cat pid-{port})/environ 2>/dev/null "
-        f"| sed -n 's/^MOCK_MODELS=//p')\"; "
-        f"_cur_cmd=\"$(tr '\\0' ' ' < /proc/$(cat pid-{port})/cmdline 2>/dev/null)\"; "
+        # ★ pid 文件名必须按本实例插值（写成普通字符串 ⇒ 字面量 "pid-{port}"
+        #   落到远端 ⇒ 读不到进程信息 ⇒ 核对恒失效）。
+        f"_pid=$(cat pid-{port}); "
+        f"_cur_cmd=$(ps -p \"$_pid\" -o command= 2>/dev/null || true); "
+        "if [ -r \"/proc/$_pid/environ\" ]; then "
+        "_cur_models=$(tr '\\0' '\\n' < \"/proc/$_pid/environ\" 2>/dev/null "
+        "| sed -n 's/^MOCK_MODELS=//p'); "
+        "else "
+        "_cur_models=$(ps eww -p \"$_pid\" -o command= 2>/dev/null "
+        "| sed -n 's/.*MOCK_MODELS=\\([^ ]*\\).*/\\1/p' | head -1); "
+        "fi; "
         "if [ \"$_cur_models\" = \"$MOCK_MODELS_EXPECT\" ]; then echo already; "
         "elif echo \"$_cur_cmd\" | grep -q 'server-v3.py'; then "
-        f"kill \"$(cat pid-{port})\" 2>/dev/null; sleep 1; "
+        f"kill \"$_pid\" 2>/dev/null; sleep 1; "
         f"{start}echo restarted; "
         "else echo already; fi; "
         f"else {start}echo started; fi"
@@ -188,87 +199,189 @@ def action_up() -> dict[str, Any]:
         raise RuntimeError(f"scp failed rc={rc}: {out}")
     started: list[int] = []
     mock_models = ",".join(lib.ALL_MODEL_IDS)
+    lines: list[str] = []
     for item in instances():
         port = item["port"]
         profile_json = json.dumps(ROLE_PROFILES[item["role"]], separators=(",", ":"))
         remote = mock_start_command(
             port, item["token"], item["state_file"], profile_json, mock_models
         )
-        rc, out = ssh(lib.HOST_MOCK, remote)
-        if rc != 0:
-            raise RuntimeError(f"start mock {port} failed rc={rc}: {out}")
-        if out.strip() in ("started", "restarted"):
-            started.append(port)
+        lines.append(f"printf 'PORT:{port} '; {remote}")
+    rc, out = ssh(lib.HOST_MOCK, "sh -c " + shlex.quote("\n".join(lines)), timeout=120)
+    if rc != 0:
+        raise RuntimeError(f"start mock batch failed rc={rc}: {out[:300]}")
+    status_by_port: dict[int, str] = {}
+    for match in re.finditer(r"PORT:(\d+)\s+(started|restarted|already)", out):
+        status_by_port[int(match.group(1))] = match.group(2)
+    missing = [item["port"] for item in instances() if item["port"] not in status_by_port]
+    if missing:
+        raise RuntimeError(f"start mock batch missing ports {missing}: {out[:300]}")
+    started = [port for port in lib.MOCK_PORTS if status_by_port.get(port) in ("started", "restarted")]
     healthy = 0
-    for item in instances():
-        port = item["port"]
-        for _ in range(10):
-            rc, out = ssh(lib.HOST_MOCK, f"curl -fsS --max-time 2 http://127.0.0.1:{port}/healthz")
-            if rc == 0:
-                healthy += 1
-                break
+    last_status: dict[str, Any] = {}
+    for _ in range(10):
+        try:
+            last_status = action_status()
+        except Exception:
+            healthy = 0
+        else:
+            healthy = int(last_status.get("up_count", 0))
+        if healthy == len(lib.MOCK_PORTS):
+            break
+        time.sleep(0.5)
     return {"status": "up" if healthy == len(lib.MOCK_PORTS) else "degraded",
             "started_ports": started, "healthy_ports": healthy,
             "expected_ports": len(lib.MOCK_PORTS)}
 
 
 def action_down() -> dict[str, Any]:
-    stopped: list[int] = []
+    lines = [f"cd {shlex.quote(REMOTE_DIR)} 2>/dev/null || exit 0"]
     for port in lib.MOCK_PORTS:
-        remote = (
-            f"cd {shlex.quote(REMOTE_DIR)} && "
+        lines.append(
             f"if [ -f pid-{port} ]; then "
             f"pid=$(cat pid-{port}); "
             "cmd=$(ps -p \"$pid\" -o command= 2>/dev/null || true); "
-            "case \"$cmd\" in *server-v3.py*) kill \"$pid\" 2>/dev/null || true; echo killed;; "
-            "*) echo skip;; esac; "
+            "case \"$cmd\" in "
+            f"*server-v3.py*) kill \"$pid\" 2>/dev/null || true; "
+            "i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 20 ]; do "
+            "sleep 0.1; i=$((i+1)); done; "
+            f"printf 'STOP:{port} killed\\n';; "
+            f"*) printf 'STOP:{port} skip\\n';; esac; "
             f"rm -f pid-{port}; fi"
         )
-        rc, out = ssh(lib.HOST_MOCK, remote)
-        if rc == 0 and out.strip() == "killed":
-            stopped.append(port)
+    rc, out = ssh(lib.HOST_MOCK, "sh -c " + shlex.quote("\n".join(lines)), timeout=120)
+    if rc != 0:
+        raise RuntimeError(f"stop mock batch failed rc={rc}: {out[:300]}")
+    stopped = [int(match.group(1)) for match in re.finditer(r"STOP:(\d+)\s+killed", out)]
     return {"status": "down", "stopped_ports": stopped}
 
 
-def _admin_post(port: int, path: str, body: str | None = None,
-                attempts: int = 3) -> dict[str, Any]:
-    """POST a mock admin control call with bounded retries for transient failures.
+_REMOTE_HTTP_PY = r'''
+import http.client, json, sys
+items = json.loads(sys.argv[1])
+out = []
+for item in items:
+    port = int(item["port"])
+    path = item["path"]
+    method = item.get("method", "GET")
+    body = item.get("body")
+    name = item.get("name", "")
+    rc = 0
+    text = ""
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        payload = body.encode("utf-8") if body is not None else None
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        text = resp.read().decode("utf-8", "replace")
+        rc = 0 if 200 <= resp.status < 300 else 22
+        conn.close()
+    except Exception as exc:
+        rc = 1
+        text = f"{type(exc).__name__}: {exc}"
+    out.append({"port": port, "path": path, "name": name, "rc": rc, "response": text})
+print(json.dumps(out, ensure_ascii=False))
+'''
 
-    The controller makes sequential ssh+curl calls to 12 ports per profile/reset
-    step; a single transient connection/HTTP failure used to abort the whole
-    load step. Retries stay bounded (3 attempts, short backoff) and the final
-    non-zero result is preserved with its response for diagnosis.
-    """
-    lib.validate_mock_port(port)
-    data_arg = f"--data {shlex.quote(body)} " if body is not None else ""
-    remote = (
-        "curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' "
-        f"{data_arg}http://127.0.0.1:{port}{path}"
+
+def _remote_http_batch(items: list[dict[str, Any]], timeout: int = 90) -> list[dict[str, Any]]:
+    """Run a batch of mock admin HTTP calls inside one SSH invocation on host 30."""
+    payload = []
+    for item in items:
+        port = int(item["port"])
+        lib.validate_mock_port(port)
+        payload.append({
+            "port": port,
+            "path": item["path"],
+            "method": item.get("method", "GET"),
+            "body": item.get("body"),
+            "name": item.get("name", ""),
+        })
+    command = (
+        f"python3 -c {shlex.quote(_REMOTE_HTTP_PY)} "
+        f"{shlex.quote(json.dumps(payload, ensure_ascii=False, separators=(',', ':')))}"
     )
-    result: dict[str, Any] = {}
-    for attempt in range(1, attempts + 1):
-        rc, out = ssh(lib.HOST_MOCK, remote)
-        result = {"rc": rc, "response": out[:400], "attempts": attempt}
-        if rc == 0:
-            return result
-        if attempt < attempts:
-            time.sleep(0.5 * attempt)
-    return result
+    rc, out = ssh(lib.HOST_MOCK, command, timeout=timeout)
+    parsed: list[dict[str, Any]] | None = None
+    if rc == 0:
+        for line in reversed(out.splitlines()):
+            line = line.strip()
+            if not line.startswith("["):
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, list):
+                parsed = value
+                break
+    if rc != 0 or parsed is None or len(parsed) != len(payload):
+        raise RuntimeError(
+            f"mock http batch failed rc={rc} expected={len(payload)} "
+            f"got={0 if parsed is None else len(parsed)}: {out[:300]}"
+        )
+    return parsed
+
+
+def _http_batch_with_retry(
+    items: list[dict[str, Any]],
+    label: str,
+    attempts: int = 3,
+    response_limit: int | None = 400,
+    raise_on_failure: bool = True,
+) -> dict[tuple[int, str, str], dict[str, Any]]:
+    pending = list(items)
+    results: dict[tuple[int, str, str], dict[str, Any]] = {}
+    tried = 0
+    while pending and tried < attempts:
+        tried += 1
+        batch = _remote_http_batch(pending)
+        by_key = {
+            (int(item["port"]), str(item["path"]), str(item.get("name", ""))): item
+            for item in batch
+        }
+        next_pending: list[dict[str, Any]] = []
+        for item in pending:
+            key = (int(item["port"]), str(item["path"]), str(item.get("name", "")))
+            got = by_key.get(key)
+            if got is None:
+                raise RuntimeError(f"mock {label} missing response for port {key[0]} path {key[1]}")
+            response = str(got.get("response", ""))
+            if response_limit is not None:
+                response = response[:response_limit]
+            results[key] = {"rc": int(got.get("rc", 1)), "response": response, "attempts": tried}
+            if results[key]["rc"] != 0:
+                next_pending.append(item)
+        pending = next_pending
+        if pending and tried < attempts:
+            time.sleep(0.5 * tried)
+    if raise_on_failure:
+        failed = [
+            str(key[0])
+            for key, value in results.items()
+            if value["rc"] != 0
+        ]
+        if failed:
+            detail = "; ".join(
+                f"{key[0]}:rc={value['rc']}:{value['response'][:120]}"
+                for key, value in results.items() if value["rc"] != 0
+            )
+            raise RuntimeError(f"mock {label} failed on ports {failed} ({detail[:600]})")
+    return results
 
 
 def _post_profile(ports: list[int], profile: dict[str, Any]) -> dict[str, Any]:
-    results: dict[str, Any] = {}
     body = json.dumps(profile, separators=(",", ":"))
-    for port in ports:
-        results[str(port)] = _admin_post(port, "/admin/profile", body)
-    failed = [port for port, item in results.items() if item["rc"] != 0]
-    if failed:
-        detail = "; ".join(
-            f"{port}:rc={results[port]['rc']}:{results[port]['response'][:120]}"
-            for port in failed[:4]
-        )
-        raise RuntimeError(f"mock profile update failed on ports {failed} ({detail})")
-    return results
+    items = [
+        {"port": port, "path": "/admin/profile", "method": "POST", "body": body}
+        for port in ports
+    ]
+    results = _http_batch_with_retry(items, "profile update")
+    return {
+        str(port): results[(port, "/admin/profile", "")]
+        for port in ports
+    }
 
 
 def action_profile(role: str, profile_json: str) -> dict[str, Any]:
@@ -294,17 +407,15 @@ def action_profile(role: str, profile_json: str) -> dict[str, Any]:
 
 
 def action_reset() -> dict[str, Any]:
-    results: dict[str, Any] = {}
-    for port in lib.MOCK_PORTS:
-        results[str(port)] = _admin_post(port, "/admin/reset")
-    failed = [port for port, item in results.items() if item["rc"] != 0]
-    if failed:
-        detail = "; ".join(
-            f"{port}:rc={results[port]['rc']}:{results[port]['response'][:120]}"
-            for port in failed[:4]
-        )
-        raise RuntimeError(f"mock reset failed on ports {failed} ({detail})")
-    return {"status": "reset", "results": results}
+    items = [
+        {"port": port, "path": "/admin/reset", "method": "POST"}
+        for port in lib.MOCK_PORTS
+    ]
+    results = _http_batch_with_retry(items, "reset", response_limit=200)
+    return {
+        "status": "reset",
+        "results": {str(port): results[(port, "/admin/reset", "")] for port in lib.MOCK_PORTS},
+    }
 
 
 def _scrub_token(value: Any) -> Any:
@@ -317,18 +428,31 @@ def _scrub_token(value: Any) -> Any:
 
 def action_snapshot(out_path: str) -> dict[str, Any]:
     snapshot: dict[str, Any] = {"campaign_id": lib.CAMPAIGN_ID, "ports": {}}
+    endpoints = (
+        ("metrics", "/admin/metrics"),
+        ("profile", "/admin/profile"),
+        ("quota", "/admin/quota"),
+    )
+    items = [
+        {"port": port, "path": path, "method": "GET", "name": name}
+        for port in lib.MOCK_PORTS
+        for name, path in endpoints
+    ]
+    results = _http_batch_with_retry(
+        items, "snapshot", response_limit=None, raise_on_failure=False
+    )
     for port in lib.MOCK_PORTS:
         entry: dict[str, Any] = {}
-        for name, path in (
-            ("metrics", "/admin/metrics"),
-            ("profile", "/admin/profile"),
-            ("quota", "/admin/quota"),
-        ):
-            rc, out = ssh(lib.HOST_MOCK, f"curl -sS --max-time 5 http://127.0.0.1:{port}{path}")
+        for name, path in endpoints:
+            got = results[(port, path, name)]
+            out = got["response"]
+            if got["rc"] != 0:
+                entry[name] = {"rc": got["rc"], "error": out[:200]}
+                continue
             try:
-                entry[name] = _scrub_token(json.loads(out)) if rc == 0 else {"rc": rc, "error": out[:200]}
+                entry[name] = _scrub_token(json.loads(out))
             except json.JSONDecodeError:
-                entry[name] = {"rc": rc, "raw": out[:200]}
+                entry[name] = {"rc": got["rc"], "raw": out[:200]}
         snapshot["ports"][str(port)] = entry
     if out_path:
         Path(out_path).parent.mkdir(parents=True, exist_ok=True)
@@ -337,10 +461,17 @@ def action_snapshot(out_path: str) -> dict[str, Any]:
 
 
 def action_status() -> dict[str, Any]:
+    items = [
+        {"port": port, "path": "/healthz", "method": "GET"}
+        for port in lib.MOCK_PORTS
+    ]
+    results = _http_batch_with_retry(
+        items, "status", attempts=2, response_limit=200, raise_on_failure=False
+    )
     status: dict[str, Any] = {}
     for port in lib.MOCK_PORTS:
-        rc, out = ssh(lib.HOST_MOCK, f"curl -fsS --max-time 2 http://127.0.0.1:{port}/healthz")
-        status[str(port)] = {"up": rc == 0, "detail": out[:200]}
+        got = results[(port, "/healthz", "")]
+        status[str(port)] = {"up": got["rc"] == 0, "detail": got["response"][:200]}
     return {"host": lib.HOST_MOCK, "ports": status,
             "up_count": sum(1 for item in status.values() if item["up"])}
 

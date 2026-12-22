@@ -870,7 +870,10 @@ class Existing211Tests(unittest.TestCase):
         self.assertIn('if [ "$_cur_models" = "$MOCK_MODELS_EXPECT" ]', cmd)
         self.assertIn("/proc/", cmd)
         self.assertIn("environ", cmd)
-        self.assertIn("cmdline", cmd)
+        # ★ macOS mock 主机没有 /proc ⇒ 必须有 ps eww 兜底读取 MOCK_MODELS，
+        #   且命令行认领用 ps -p（旧 /proc/<pid>/cmdline 在 macOS 恒空）。
+        self.assertIn("ps eww", cmd)
+        self.assertIn("ps -p \"$_pid\" -o command=", cmd)
         self.assertIn("server-v3.py", cmd)
         self.assertIn("restarted", cmd)
         self.assertIn("MOCK_MODELS=model-a,model-b", cmd)
@@ -1203,20 +1206,45 @@ class CliOfflineTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 3)
         self.assertIn("APPROVAL_REQUIRED", proc.stderr)
 
-    def test_mock_pool_admin_post_retries_transient_failure(self) -> None:
+    def test_mock_pool_profile_batches_ports_in_one_ssh(self) -> None:
+        ports = lib.MOCK_PORTS[:3]
+        calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            calls.append(command)
+            return 0, json.dumps([
+                {"port": port, "path": "/admin/profile", "name": "", "rc": 0,
+                 "response": '{"status":"ok"}'}
+                for port in ports
+            ])
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh):
+            result = mock_pool._post_profile(ports, {"mode": "healthy"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(set(result), {str(port) for port in ports})
+        self.assertTrue(all(item["rc"] == 0 for item in result.values()))
+
+    def test_mock_pool_http_batch_retries_transient_failure(self) -> None:
         port = lib.MOCK_PORTS[0]
         calls: list[str] = []
 
         def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
             calls.append(command)
             if len(calls) == 1:
-                return 255, "ssh: connect timed out"
-            return 0, '{"status":"ok"}'
+                return 0, json.dumps([
+                    {"port": port, "path": "/admin/profile", "name": "", "rc": 1,
+                     "response": "connection reset"}
+                ])
+            return 0, json.dumps([
+                {"port": port, "path": "/admin/profile", "name": "", "rc": 0,
+                 "response": '{"status":"ok"}'}
+            ])
 
-        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh):
-            result = mock_pool._admin_post(port, "/admin/profile", "{}")
-        self.assertEqual(result["rc"], 0)
-        self.assertEqual(result["attempts"], 2)
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
+                mock.patch.object(mock_pool.time, "sleep"):
+            result = mock_pool._post_profile([port], {"mode": "healthy"})
+        self.assertEqual(result[str(port)]["rc"], 0)
+        self.assertEqual(result[str(port)]["attempts"], 2)
         self.assertEqual(len(calls), 2)
 
     def test_mock_pool_post_profile_reports_detail_after_retries(self) -> None:
@@ -1225,7 +1253,10 @@ class CliOfflineTests(unittest.TestCase):
 
         def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
             calls.append(command)
-            return 22, "curl: (22) The requested URL returned error: 500"
+            return 0, json.dumps([
+                {"port": port, "path": "/admin/profile", "name": "", "rc": 22,
+                 "response": "HTTP 500"}
+            ])
 
         with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
                 mock.patch.object(mock_pool.time, "sleep"):
@@ -1234,7 +1265,50 @@ class CliOfflineTests(unittest.TestCase):
         message = str(ctx.exception)
         self.assertIn(str(port), message)
         self.assertIn("rc=22", message)
+        self.assertIn("HTTP 500", message)
         self.assertEqual(len(calls), 3)
+
+    def test_mock_pool_down_batches_ports_in_one_ssh(self) -> None:
+        calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            calls.append(command)
+            lines = []
+            for index, port in enumerate(lib.MOCK_PORTS):
+                lines.append(f"STOP:{port} {'killed' if index < 2 else 'skip'}")
+            return 0, "\n".join(lines)
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh):
+            result = mock_pool.action_down()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("pid-19080", calls[0])
+        self.assertEqual(result["status"], "down")
+        self.assertEqual(result["stopped_ports"], list(lib.MOCK_PORTS[:2]))
+
+    def test_mock_pool_up_batches_start_and_parses_status(self) -> None:
+        ssh_calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            ssh_calls.append(command)
+            if "mkdir -p" in command:
+                return 0, ""
+            lines = [
+                f"PORT:{port} {'started' if port == lib.MOCK_PORTS[0] else 'already'}"
+                for port in lib.MOCK_PORTS
+            ]
+            return 0, "\n".join(lines)
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
+                mock.patch.object(mock_pool, "scp_to", return_value=(0, "")), \
+                mock.patch.object(mock_pool, "action_status",
+                                  return_value={"up_count": len(lib.MOCK_PORTS)}):
+            result = mock_pool.action_up()
+        self.assertEqual(len(ssh_calls), 2)
+        self.assertIn("PORT:19080", ssh_calls[1])
+        self.assertIn("ps eww", ssh_calls[1])
+        self.assertEqual(result["status"], "up")
+        self.assertEqual(result["started_ports"], [lib.MOCK_PORTS[0]])
+        self.assertEqual(result["healthy_ports"], len(lib.MOCK_PORTS))
 
     def test_load_runner_plan_only_no_aiohttp(self) -> None:
         proc = self.run_cli(str(RUNNER_DIR / "load_runner.py"), "--plan-only", "--clients", "5")
