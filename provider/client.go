@@ -1625,14 +1625,22 @@ func isRetryableDBError(err error) bool {
 	}
 
 	errStr := strings.ToLower(err.Error())
+	// 2026-12-22 (gwload full L3 incident): classifyRoutingError maps ANY
+	// error text containing "connection"/"timeout"/"deadline exceeded" to
+	// routing_connection_error (503). The retry predicate used to match only
+	// a hand-picked subset ("connection refused"/"reset"/"closed"), so real
+	// pgx/network shapes like "use of closed network connection" or
+	// "terminating connection due to administrator command" were neither
+	// retried in loadCandidatesByModalityDB nor allowed to serve stale cache
+	// (canServeStaleCandidateCache also calls this predicate) ⇒ a single
+	// broken pooled connection surfaced as an unexplained 503.
+	// Keep this predicate aligned with classifyRoutingError's connection family.
 	return errors.Is(err, context.DeadlineExceeded) ||
-		strings.Contains(errStr, "connection refused") ||
+		strings.Contains(errStr, "connection") ||
 		strings.Contains(errStr, "timeout") ||
-		strings.Contains(errStr, "connection reset") ||
 		strings.Contains(errStr, "broken pipe") ||
-		strings.Contains(errStr, "i/o timeout") ||
-		strings.Contains(errStr, "connection closed") ||
-		strings.Contains(errStr, "no such host")
+		strings.Contains(errStr, "no such host") ||
+		strings.Contains(errStr, "deadline exceeded")
 }
 
 func waitForRetry(ctx context.Context, delay time.Duration) error {
@@ -1841,11 +1849,49 @@ func (c *Client) getPolicyCached(ctx context.Context) (*Policy, error) {
 	return v.(*Policy), nil
 }
 
+// candidateResolveMaxAttempts bounds the transient-error retry budget of the
+// candidate-resolution reads (resolveModelDB + aliasRawNamesDB). It mirrors
+// loadCandidatesByModalityDB's maxAttempts/backoff contract: a single dead
+// pooled connection must not turn into a request-visible 503 while the pool
+// still has healthy connections.
+const candidateResolveMaxAttempts = 3
+
+// retryResolveRead runs a candidate-resolution DB read (resolveModelDB, which
+// also covers aliasRawNamesDB) with retry-on-transient-DB-error. Reads are
+// idempotent, so retrying the whole resolution is safe.
+func retryResolveRead(ctx context.Context, fn func() (*resolveResponse, error)) (*resolveResponse, error) {
+	var lastErr error
+	for attempt := 0; attempt < candidateResolveMaxAttempts; attempt++ {
+		resp, err := fn()
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+		if !isRetryableDBError(err) || attempt == candidateResolveMaxAttempts-1 {
+			return nil, err
+		}
+		backoff := time.Duration(50*(attempt+1)) * time.Millisecond
+		recordCandidateDiagnostic("db_query_retry")
+		slog.Warn("[candidate_diag] resolve model db retry",
+			"attempt", attempt+1,
+			"max_attempts", candidateResolveMaxAttempts,
+			"error", err.Error(),
+			"backoff_ms", backoff.Milliseconds(),
+		)
+		if werr := waitForRetry(ctx, backoff); werr != nil {
+			return nil, werr
+		}
+	}
+	return nil, lastErr
+}
+
 func (c *Client) fetchCandidatesDB(ctx context.Context, model, profile, tenantID, modality string) (*resolveResponse, error) {
 	if c.dbPool == nil {
 		return nil, fmt.Errorf("routing DB not configured")
 	}
-	res, err := c.resolveModelDB(ctx, model, profile)
+	res, err := retryResolveRead(ctx, func() (*resolveResponse, error) {
+		return c.resolveModelDB(ctx, model, profile)
+	})
 	if err != nil {
 		return nil, err
 	}

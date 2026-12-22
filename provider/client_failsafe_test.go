@@ -53,9 +53,48 @@ func TestIsRetryableDBError(t *testing.T) {
 			err:      errors.New("broken pipe"),
 			expected: true,
 		},
+		// 2026-12-22: classifyRoutingError turns any "connection"/"timeout"/
+		// "deadline exceeded" text into routing_connection_error (503). The
+		// retry predicate must cover the same connection family so these
+		// shapes don't bypass both the DB retry and the stale-cache fallback.
+		{
+			name:     "connection family: use of closed network connection should retry",
+			err:      errors.New("failed to receive message: read tcp 172.18.0.2:51714->172.18.0.2:5432: use of closed network connection"),
+			expected: true,
+		},
+		{
+			name:     "connection family: terminating connection should retry",
+			err:      errors.New("FATAL: terminating connection due to administrator command (SQLSTATE 57P01)"),
+			expected: true,
+		},
+		{
+			name:     "connection family: server closed the connection should retry",
+			err:      errors.New("failed to receive message: server closed the connection unexpectedly"),
+			expected: true,
+		},
+		{
+			name:     "connection family: failed to acquire connection should retry",
+			err:      errors.New("failed to acquire connection: conn closed"),
+			expected: true,
+		},
+		{
+			name:     "deadline exceeded text should retry",
+			err:      errors.New("context deadline exceeded"),
+			expected: true,
+		},
 		{
 			name:     "SQL syntax error should not retry",
 			err:      errors.New("syntax error at or near"),
+			expected: false,
+		},
+		{
+			name:     "schema error missing FROM-clause should not retry",
+			err:      errors.New(`missing FROM-clause entry for table "mc" (SQLSTATE 42P01)`),
+			expected: false,
+		},
+		{
+			name:     "schema error relation does not exist should not retry",
+			err:      errors.New(`relation "model_offers" does not exist`),
 			expected: false,
 		},
 	}
@@ -76,6 +115,69 @@ func TestWaitForRetryReturnsContextCancellation(t *testing.T) {
 
 	if err := waitForRetry(ctx, time.Second); !errors.Is(err, context.Canceled) {
 		t.Fatalf("waitForRetry() error = %v, want context.Canceled", err)
+	}
+}
+
+func TestRetryResolveReadRetriesTransientError(t *testing.T) {
+	var attempts atomic.Int32
+	resp, err := retryResolveRead(context.Background(), func() (*resolveResponse, error) {
+		if attempts.Add(1) == 1 {
+			return nil, errors.New("failed to receive message: read tcp 172.18.0.2:51714->172.18.0.2:5432: use of closed network connection")
+		}
+		return nonEmptyResolveResponse(), nil
+	})
+	if err != nil {
+		t.Fatalf("retryResolveRead() error = %v, want nil after retry", err)
+	}
+	if attempts.Load() != 2 {
+		t.Fatalf("retryResolveRead() attempts = %d, want 2", attempts.Load())
+	}
+	if resp == nil {
+		t.Fatal("retryResolveRead() resp = nil, want response from successful retry")
+	}
+}
+
+func TestRetryResolveReadDoesNotRetryNonRetryableError(t *testing.T) {
+	var attempts atomic.Int32
+	_, err := retryResolveRead(context.Background(), func() (*resolveResponse, error) {
+		attempts.Add(1)
+		return nil, errors.New("syntax error at or near")
+	})
+	if err == nil {
+		t.Fatal("retryResolveRead() error = nil, want original non-retryable error")
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("retryResolveRead() attempts = %d, want 1", attempts.Load())
+	}
+}
+
+func TestRetryResolveReadStopsAfterMaxAttempts(t *testing.T) {
+	var attempts atomic.Int32
+	_, err := retryResolveRead(context.Background(), func() (*resolveResponse, error) {
+		attempts.Add(1)
+		return nil, errors.New("connection reset by peer")
+	})
+	if err == nil {
+		t.Fatal("retryResolveRead() error = nil, want last retryable error")
+	}
+	if attempts.Load() != candidateResolveMaxAttempts {
+		t.Fatalf("retryResolveRead() attempts = %d, want %d", attempts.Load(), candidateResolveMaxAttempts)
+	}
+}
+
+func TestRetryResolveReadHonorsContextCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var attempts atomic.Int32
+	_, err := retryResolveRead(ctx, func() (*resolveResponse, error) {
+		attempts.Add(1)
+		return nil, errors.New("connection reset by peer")
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("retryResolveRead() error = %v, want context.Canceled", err)
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("retryResolveRead() attempts = %d, want 1", attempts.Load())
 	}
 }
 
