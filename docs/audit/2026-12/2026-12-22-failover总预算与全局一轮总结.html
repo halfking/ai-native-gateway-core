@@ -141,6 +141,7 @@
       <tr><td><code>go test ./domains/dispatch/</code></td><td>ok 29.346s</td></tr>
       <tr><td><code>go test ./domains/streaming/executors/</code></td><td>ok 30.439s</td></tr>
       <tr><td><code>go test ./domains/streaming/</code></td><td>ok 129.873s</td></tr>
+      <tr><td><code>go test -race ./domains/dispatch/ -run 'TestFailoverDeadline|TestGlobalOneRound'</code></td><td>ok 1.631s（7 条全 PASS、零竞态）</td></tr>
       <tr><td>台账／归档门（不含快照）<code>-run 'TestAgentsMd|TestArchiveDeclare|TestArchive|TestArchiveBlock'</code></td><td>ok 13.527s</td></tr>
       <tr><td>含 <code>TestDocsSnapshot</code> 的整组定向门</td><td>FAIL 132.714s：<code>TestDocsSnapshotLedgerMatchesReality</code> 红在 3 份既有未登记快照（1 份上一轮本车道报告 ＋ 2 份他车道文档；三份均已在起点 <code>f3b45ae1f2</code> 存在、非本轮引入；本轮新报告无裸行号引用、不在红项中），未代为登记，如实记录为既有红</td></tr>
     </table>
@@ -150,7 +151,7 @@
   <section>
     <h2>六、边界与接班</h2>
     <ul>
-      <li><strong>未部署 211</strong>：裁决为超时自动选中 ⇒ 非生产授权；待 owner 明确确认后按 <code>scripts/deploy-211.sh</code> 蓝绿部署并做只读验收。</li>
+      <li><strong>未部署 211</strong>：裁决为超时自动选中 ⇒ 非生产授权；待 owner 明确确认后按 <code>scripts/deploy-211.sh</code> 蓝绿部署并做只读验收。部署前只读预检：<code>--dry-run</code> 通道通过；211 在役 <code>2.6.21-f866e05e-20261222-3537</code>（build 3537，不含 L460 提交）。</li>
       <li>R-3（策略面 <code>RetryPerCredential</code> 优先级）、R-4（无调度器组合 0 秒重排门禁）、R-5（上游空答案治理）、R-6（并行车道 gofmt 债）维持登记未代改。</li>
       <li>真机观测口径：部署后看 <code>dispatch_failover_total{kind="failover_deadline"}</code> 与 WARN 日志，以及换模型轨迹中不再重复已试节点。</li>
     </ul>
