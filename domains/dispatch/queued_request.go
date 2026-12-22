@@ -33,9 +33,9 @@ type CredentialRef struct {
 
 	// Routing metadata is carried through the final ordering and copied into
 	// the decision log. Governor admission uses the fields above.
-	RawModel        string
-	BindingModel    string
-	RoutingTier     int
+	RawModel     string
+	BindingModel string
+	RoutingTier  int
 
 	// HalfOpen marks this credential as a half-open fallback attempt: it was
 	// retrieved from a secondary query when all normally-routable candidates
@@ -43,7 +43,7 @@ type CredentialRef struct {
 	// retry on the same credential (it's inherently unreliable), but instead
 	// return no_candidate immediately.
 	// (2026-12-20 G4 半开兜底调度器侧实施)
-	HalfOpen bool
+	HalfOpen        bool
 	BillingMode     string
 	RoutingWeight   int
 	DynamicPriority *float64
@@ -135,6 +135,8 @@ type QueuedRequest struct {
 
 	// CredAttempts counts the upstream attempts already spent on each
 	// credential (node) for this request, keyed by credential id.
+	// Failover tracking — single-owner mutation (same discipline as
+	// TriedCredentials / TriedCandidates).
 	//
 	// ★ 2026-12-22（审计轮 · F2）：「每个节点最多 2 次请求」是**节点级**
 	//   约束，而候选级排除（TriedCandidates）只覆盖 (凭据, raw model) 对 ——
@@ -313,6 +315,7 @@ func NewQueuedRequest(id, tenantID, model string, ctx context.Context, payload a
 		ResultCh:           make(chan ForwardOutcome, 1),
 		TriedCredentials:   make(map[int]struct{}),
 		TriedCandidates:    make(map[string]struct{}),
+		CredAttempts:       make(map[int]int),
 		TriedModels:        make(map[string]struct{}),
 		RetryPerCredential: -1,
 
@@ -446,7 +449,8 @@ func (qr *QueuedRequest) HasTriedCandidate(ref CredentialRef) bool {
 // budget. Called by the mover for every failed attempt on that credential.
 //
 // ★ 准入拒绝（熔断打开 / 指纹槽饱和）**没有出站**，不消耗节点预算 —— 它们
-//   在 errorsx 里是终态族，梯子本来就会立刻切走。
+//
+//	在 errorsx 里是终态族，梯子本来就会立刻切走。
 func (qr *QueuedRequest) recordCredAttempt(credID int) {
 	if qr == nil || credID == 0 {
 		return
