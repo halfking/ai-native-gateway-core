@@ -1,0 +1,10 @@
+# Review checkpoint window 01a29d4d-88cb-7252-988f-fe3b8ee007fe / 01a29d5a-4b5a-77d1-8c4c-ae13fc4f142d
+- Goal: review MCP governance/shared auth/service ACL/catalog/analysis changes and report concrete security/correctness findings to /root. No code edits by reviewer.
+- Current workspace tests: `go test ./mcp ./cmd/gateway` pass. `gofmt -l` on modified/new files and `git diff --check` clean.
+- Findings sent to /root:
+  1. `mcp/server.go:323-344` HandleMCP records every rpcErr as `AuditKindCall`, while handlers already record `AuditKindAuthz`/`AuditKindUpstream`. One failed call duplicates audit events and Analyze `matched_events`/risk denominator. Consider single source or mark top-level only when no handler event. Current server tests only assert one Call, so duplication remains in non-call events/risk.
+  2. `mcp/control.go:973-996` handleGetTool still calls `store.GetAdapter(tenant, tool.Adapter)` directly. Other paths use `adapterForTool` ownership check. Tenant-owned Tool can reference shared same-name Adapter, GET /tools/name may expose metadata despite data-plane rejecting/mismatched hidden service. Parent asked to patch.
+  3. Shared verifier errors in `mcp/auth.go` are converted to `ErrUnauthorized`, so `control_scope.authorize` returns 401 instead of documented 503 unavailable when KeyVerifier backend fails. Lower confidence/contract-dependent, sent as note.
+- Previously reported but resolved in current workspace: admin keyOf now returns unrestricted Key at server.go:471; private shared ACL now returns true after matching configured allow lists at policy.go:136; adapter visibility/sensitivity validation exists at control.go:809 and create/update; ServiceCatalog uses adapterForTool; routes collision checks present.
+- Existing test suite tests upstream error one Call + analysis calls one, so top-level duplication is hidden in matched events/risk only.
+- Need next: inspect any final parent edits, send structured review summary with exact lines and severity, wait if needed. Do not modify code.
