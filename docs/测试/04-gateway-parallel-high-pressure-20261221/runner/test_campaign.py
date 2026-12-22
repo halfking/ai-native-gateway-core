@@ -1203,6 +1203,39 @@ class CliOfflineTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 3)
         self.assertIn("APPROVAL_REQUIRED", proc.stderr)
 
+    def test_mock_pool_admin_post_retries_transient_failure(self) -> None:
+        port = lib.MOCK_PORTS[0]
+        calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            calls.append(command)
+            if len(calls) == 1:
+                return 255, "ssh: connect timed out"
+            return 0, '{"status":"ok"}'
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh):
+            result = mock_pool._admin_post(port, "/admin/profile", "{}")
+        self.assertEqual(result["rc"], 0)
+        self.assertEqual(result["attempts"], 2)
+        self.assertEqual(len(calls), 2)
+
+    def test_mock_pool_post_profile_reports_detail_after_retries(self) -> None:
+        port = lib.MOCK_PORTS[0]
+        calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            calls.append(command)
+            return 22, "curl: (22) The requested URL returned error: 500"
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
+                mock.patch.object(mock_pool.time, "sleep"):
+            with self.assertRaises(RuntimeError) as ctx:
+                mock_pool._post_profile([port], {"mode": "healthy"})
+        message = str(ctx.exception)
+        self.assertIn(str(port), message)
+        self.assertIn("rc=22", message)
+        self.assertEqual(len(calls), 3)
+
     def test_load_runner_plan_only_no_aiohttp(self) -> None:
         proc = self.run_cli(str(RUNNER_DIR / "load_runner.py"), "--plan-only", "--clients", "5")
         self.assertEqual(proc.returncode, 0, proc.stderr)

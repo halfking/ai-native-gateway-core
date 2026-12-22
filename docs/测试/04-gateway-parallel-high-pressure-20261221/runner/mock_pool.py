@@ -11,6 +11,7 @@ import json
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -229,20 +230,44 @@ def action_down() -> dict[str, Any]:
     return {"status": "down", "stopped_ports": stopped}
 
 
+def _admin_post(port: int, path: str, body: str | None = None,
+                attempts: int = 3) -> dict[str, Any]:
+    """POST a mock admin control call with bounded retries for transient failures.
+
+    The controller makes sequential ssh+curl calls to 12 ports per profile/reset
+    step; a single transient connection/HTTP failure used to abort the whole
+    load step. Retries stay bounded (3 attempts, short backoff) and the final
+    non-zero result is preserved with its response for diagnosis.
+    """
+    lib.validate_mock_port(port)
+    data_arg = f"--data {shlex.quote(body)} " if body is not None else ""
+    remote = (
+        "curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' "
+        f"{data_arg}http://127.0.0.1:{port}{path}"
+    )
+    result: dict[str, Any] = {}
+    for attempt in range(1, attempts + 1):
+        rc, out = ssh(lib.HOST_MOCK, remote)
+        result = {"rc": rc, "response": out[:400], "attempts": attempt}
+        if rc == 0:
+            return result
+        if attempt < attempts:
+            time.sleep(0.5 * attempt)
+    return result
+
+
 def _post_profile(ports: list[int], profile: dict[str, Any]) -> dict[str, Any]:
     results: dict[str, Any] = {}
     body = json.dumps(profile, separators=(",", ":"))
     for port in ports:
-        lib.validate_mock_port(port)
-        remote = (
-            "curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' "
-            f"--data {shlex.quote(body)} http://127.0.0.1:{port}/admin/profile"
-        )
-        rc, out = ssh(lib.HOST_MOCK, remote)
-        results[str(port)] = {"rc": rc, "response": out[:400]}
+        results[str(port)] = _admin_post(port, "/admin/profile", body)
     failed = [port for port, item in results.items() if item["rc"] != 0]
     if failed:
-        raise RuntimeError(f"mock profile update failed on ports {failed}")
+        detail = "; ".join(
+            f"{port}:rc={results[port]['rc']}:{results[port]['response'][:120]}"
+            for port in failed[:4]
+        )
+        raise RuntimeError(f"mock profile update failed on ports {failed} ({detail})")
     return results
 
 
@@ -271,12 +296,14 @@ def action_profile(role: str, profile_json: str) -> dict[str, Any]:
 def action_reset() -> dict[str, Any]:
     results: dict[str, Any] = {}
     for port in lib.MOCK_PORTS:
-        remote = f"curl -fsS --max-time 5 -X POST http://127.0.0.1:{port}/admin/reset"
-        rc, out = ssh(lib.HOST_MOCK, remote)
-        results[str(port)] = {"rc": rc, "response": out[:200]}
+        results[str(port)] = _admin_post(port, "/admin/reset")
     failed = [port for port, item in results.items() if item["rc"] != 0]
     if failed:
-        raise RuntimeError(f"mock reset failed on ports {failed}")
+        detail = "; ".join(
+            f"{port}:rc={results[port]['rc']}:{results[port]['response'][:120]}"
+            for port in failed[:4]
+        )
+        raise RuntimeError(f"mock reset failed on ports {failed} ({detail})")
     return {"status": "reset", "results": results}
 
 
