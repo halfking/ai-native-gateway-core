@@ -185,6 +185,18 @@ func (p *Pipeline) tryRateLimitQueue(qr *QueuedRequest, out ForwardOutcome) bool
 	prevRounds := qr.RateLimitQueueCount
 	qr.RateLimitQueueCount = plan.NextRound
 	qr.RateLimitQueuePending = true
+	// ★ 2026-12-23（12h 审计轮 F-1 修正 · 与 scheduleSameCredRetry 同源）★：
+	//   Schedule() 一返回，该请求对另一个 failover worker 可见
+	//   （picker → onRetryDue → dispatch → failoverCh → worker）⇒ **发布之后**
+	//   再读 request 的可变字段就是与那个 worker 竞争。
+	//   ⇒ 这里把「要用的 request 状态」在发布前取成快照。
+	//   （emitObservation / recordDecision 自身持 journeyMu / journalMu，
+	//     不属于该竞争面；notice 序号已改原子计数器。）
+	reqID := qr.ID
+	attempts := qr.attemptCountSnapshot()
+	// ★ LastFailover 是 recordDecision 在 journalMu 下写的投影字段 ⇒ 无锁读它
+	//   与另一个 failover worker 的写构成竞争 ⇒ 加锁取快照、★ 且在发布前取。
+	prevErrorKind := qr.lastFailoverErrorKind()
 	if !p.retryScheduler.Schedule(qr, plan.RetryAt) {
 		qr.RateLimitQueuePending = false
 		qr.RateLimitQueueCount = prevRounds
@@ -222,14 +234,14 @@ func (p *Pipeline) tryRateLimitQueue(qr *QueuedRequest, out ForwardOutcome) bool
 		// consumer of NextActionKind (journal→journey bridge, dimension
 		// index) keeps its closed enum without a new value.
 		Action:     NextActionRetrySameCred,
-		ErrorKind:  firstNonEmpty(out.ErrorKind, qr.LastFailover.ErrorKind, string(errorsx.KindRateLimit)),
+		ErrorKind:  firstNonEmpty(out.ErrorKind, prevErrorKind, string(errorsx.KindRateLimit)),
 		HTTPStatus: out.HTTPStatus,
-		Attempt:    qr.AttemptCount,
+		Attempt:    attempts,
 		At:         now,
 	})
 	p.registry.MarkRetryScheduled(qr.ID, plan.RetryAt)
 	p.queueMirror.MirrorRetryAt(qr.ID, plan.RetryAt)
-	p.dimensionIndex.UpdateWait(qr, plan.RetryAt, NextActionRetrySameCred, now)
+	p.dimensionIndex.UpdateWaitSnapshot(reqID, attempts, plan.RetryAt, NextActionRetrySameCred, now)
 	metricFailover.WithLabelValues("rate_limit_queue").Inc()
 	qr.notifyDispatch(DispatchNotice{
 		Kind:             NoticeKindQueued,
@@ -242,7 +254,7 @@ func (p *Pipeline) tryRateLimitQueue(qr *QueuedRequest, out ForwardOutcome) bool
 		FromModel:        qr.resolvedModel(),
 		ToModel:          qr.resolvedModel(),
 		Vendor:           cred.Vendor,
-		Attempt:          qr.AttemptCount,
+		Attempt:          attempts,
 	})
 	slog.Info("dispatch: rate-limit queue parked",
 		"request_id", qr.ID,

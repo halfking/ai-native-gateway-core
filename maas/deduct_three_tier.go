@@ -52,14 +52,14 @@ func (s *Service) resolveUserOrgWithDefault(
 ) (userID, orgID int, err error) {
 	// 查询用户及其组织，如果 org_id 为 NULL 则使用默认组织
 	err = querier.QueryRow(ctx, `
-		SELECT 
+		SELECT
 			u.id,
-			COALESCE(u.org_id, default_org.id) as resolved_org_id
+			COALESCE(u.org_id, default_org.id, 0) as resolved_org_id
 		FROM users u
-		LEFT JOIN organizations default_org 
-			ON default_org.tenant_id = u.tenant_id 
+		LEFT JOIN organizations default_org
+			ON default_org.tenant_id = u.tenant_id
 			AND default_org.is_default = true
-		WHERE u.tenant_id = $1 
+		WHERE u.tenant_id = $1
 		  AND u.username = $2
 	`, tenantID, ownerUser).Scan(&userID, &orgID)
 

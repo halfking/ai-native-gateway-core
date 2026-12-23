@@ -152,8 +152,13 @@ fi
 #   ② 冒险带着别人的半成品上线。
 # ⇒ 本开关让脚本把①做完，调用方一条命令即可：
 #   ① git worktree add --detach <临时目录> HEAD（干净树，不含任何未提交改动）
-#   ② 把主仓的 node_modules / web-mobile/node_modules / .build-local 以**符号链接**
-#      指向主仓 —— ★ 方向必须是「工作树 → 主仓」：工作树被清理时不会带走主仓的
+#   ② 把主仓的 .build-local 以**符号链接**指向主仓（★ **不链 node_modules** ★
+#      —— 真机实测 2026-12-22 12:23:39：node_modules 链过去之后，干净树里的
+#      `pnpm install` 会**穿透符号链接**去改写**主仓**的 node_modules
+#      （日志原话：`Recreating /Users/.../llm-gateway-go/web/node_modules`）
+#      ⇒ 部署动到了别的会话正在用的依赖目录 ⇒ 8fb774d86b 起已**只链 .build-local**，
+#      依赖让干净树自己装（pnpm store 命中时 1~2s）。
+#      —— 方向必须是「工作树 → 主仓」：工作树被清理时不会带走主仓的
 #      东西；反过来（主仓 → 工作树）会让主仓留下指向临时目录的断链
 #      （2026-12-21 实测踩过：21 个断链把前端构建炸在部署最末段）。
 #   ③ 在干净树里跑本脚本（DD_CLEAN_WORKTREE_ACTIVE=1 ⇒ 不递归）

@@ -5,6 +5,13 @@ fail=0
 pass(){ printf 'PASS %s\n' "$1"; }
 fail(){ printf 'FAIL %s\n' "$1" >&2; ((fail++)); }
 require(){ local d=$1 p=$2 f=$3; grep -Eq "$p" "$f" && pass "$d" || fail "$d"; }
+# ★ 2026-12-23（12h 审计轮 D-18 修正）：★ 「任一文件命中即过」形态 ——
+#   用于**判据在意能力、而不在意承载文件**的断言（★ 门钉死文件名 ⇒
+#   一次文件搬家就把门打成红 ★★）。
+#   ★ ★ **必须排除 *_test.go** ★：★ 测试文件里往往写着**期望串本身**
+#   （★ 本例 `handler_test.go` 就断言了 `"runtime_role":"traffic-only"` ★）
+#   ⇒ ★ 若不排除 ⇒ **实现删了这条能力、门照样绿** ⇒ 门就白改了 ★★。
+require_any(){ local d=$1 p=$2 dir=$3; grep -rEq --include='*.go' --exclude='*_test.go' "$p" "$dir" && pass "$d" || fail "$d"; }
 
 # 2026-09-10 audit R8 P1: scripts/deploy-lib is a symlink into the shared
 # ai-native-tools deploy-lib SSOT. If it dangles, every grep below on that
@@ -25,7 +32,15 @@ require 'runtime role is declared' 'RuntimeRole.*LLM_GATEWAY_RUNTIME_ROLE' "$ROO
 # implies data-plane-only background mode instead of "no background at all".
 require 'traffic-only implies data-plane-only bg mode' 'bgDataPlaneOnly := strings\.EqualFold\(cfg\.BGMode, "data-plane"\) \|\| cfg\.IsTrafficOnly\(\)' "$ROOT/cmd/gateway/main.go"
 require 'data-plane mode gates background writer block' 'if !bgDataPlaneOnly' "$ROOT/cmd/gateway/main.go"
-require 'version exposes runtime role' '"runtime_role"' "$ROOT/domains/streaming/handler.go"
+# ★ 2026-12-23（12h 审计轮 D-18 修正）：★ 这条断言原本钉在
+#   domains/streaming/handler.go 上 ⇒ 而 2faa08e8ff（2026-12-02「提取
+#   HealthHandler 到独立文件」）已把 version 载荷（含 "runtime_role"）搬到
+#   health_handler.go ⇒ ⇒ **该断言自 2026-12-02 起一直是红的**（★ 且被前面
+#   几道红门遮蔽、直到本轮逐道拆开才看见 ★）。
+#   ⇒ 修法（★ 判据层 ★）：★ 判据是「version 载荷暴露 runtime_role」⇒
+#   **不钉死承载文件** ⇒ 改成在 domains/streaming/ 下**任一文件**命中即过
+#   （★ 门在意的是**能力**，★ 不是**哪个文件 ★★）。
+require_any 'version exposes runtime role' '"runtime_role"' "$ROOT/domains/streaming"
 require '154 has candidate port' 'candidate_port "8782"' "$ROOT/scripts/deploy-lib/targets.sh"
 require '245 has candidate unit' 'llmgo-245-canary@.service' "$ROOT/scripts/deploy-lib/targets.sh"
 require 'nginx includes dynamic fragment' 'include /opt/llm-gateway-go/run/active-upstream.conf' "$ROOT/deploy/llmgo-245.nginx.conf"

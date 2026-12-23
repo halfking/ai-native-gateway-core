@@ -238,8 +238,13 @@ type QueuedRequest struct {
 	// runs complete() on another goroutine — both append to AttemptJournal.
 	journalMu sync.Mutex
 
-	// noticeSeq orders DispatchNotice delivery per request (single owner).
-	noticeSeq int
+	// noticeSeq orders DispatchNotice delivery per request.
+	//
+	// ★ 2026-12-23（12h 审计轮 F-1 修正）：★ 原为普通 int，prepareNotice 的
+	//   `qr.noticeSeq++` 在【请求已发布给重试调度器之后】仍可能执行 ⇒ 与另一个
+	//   failover worker 的同字段写竞争（同一类「发布后访问 request」缺陷）。
+	//   ⇒ 改为原子计数器：盖章不再依赖「独占所有权」这一易碎前提。
+	noticeSeq atomic.Int64
 
 	// ResultCh signals completion to the Submit caller. Capacity 1; sent on
 	// exactly once (guarded by the completed atomic).

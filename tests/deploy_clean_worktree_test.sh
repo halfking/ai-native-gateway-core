@@ -59,13 +59,17 @@ if grep -q '_dd_cwt_src="\$_dd_cwt_repo/\$_dd_cwt_rel"' "$WRAPPER" \
 else
   bad "符号链接方向不是「工作树 → 主仓」"
 fi
-for rel in web/node_modules web-mobile/node_modules .build-local; do
-  if grep -q "$rel" "$WRAPPER"; then
-    ok "文件内提到了 ${rel}（说明该路径的处置有据可查）"
-  else
-    bad "文件内完全没提 ${rel}"
-  fi
-done
+# ★ 2026-12-23（12h 审计轮 D-05 修正）：★ 原判据是「文件内**提到了** ${rel}」
+#   —— **恒真断言**（注释里提到就算过）⇒ 对「是否真的链了这个资源」零约束力。
+#   ⇒ 改为**反向判据**：文件里不得再存在「把主仓的 node_modules 链过去」的**指示**。
+#   （老头部说明正是那句「把主仓的 node_modules / web-mobile/node_modules /
+#     .build-local 以符号链接指向主仓」—— 下一个维护者照它做就会把
+#     8fb774d86b 修掉的 bug 加回来 ⇒ 注释与实现必须同口径。）
+if grep -q '把主仓的 node_modules' "$WRAPPER" || grep -q '把主仓的 web-mobile/node_modules' "$WRAPPER"; then
+  bad "文件里仍存在「把主仓的 node_modules 链过去」的指示 ⇒ 与实现（只链 .build-local）不一致 ⇒ 照做会把 8fb774d86b 修掉的 bug 加回来"
+else
+  ok "文件不含「把主仓的 node_modules 链过去」的指示（⇒ 与实现只链 .build-local 同口径）"
+fi
 # ★ **链接清单只允许 .build-local**：node_modules 若链过去，干净树里的
 #   `pnpm install` 会穿透符号链接去**改写主仓**的 node_modules
 #   （真机实测 2026-12-22：`Recreating /Users/.../web/node_modules`）⇒ 必须不链。

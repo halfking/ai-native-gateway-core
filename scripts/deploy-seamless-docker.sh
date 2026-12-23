@@ -4836,7 +4836,19 @@ DD_DUAL_ACTIVE_EXTRA="$(dd_dual_active_ports || true)"
 #     ⇒ 站点**永久停在单活**（双活静默丢失）。
 #   ⇒ 判据：upstream 有副节点行 **或** 副节点容器在跑 ⇒ 都按双活形态收+重挂。
 _dd_secondary_orphan=0
-if dd_secondary_active >/dev/null 2>&1; then _dd_secondary_orphan=1; fi
+# ★ 2026-12-23（12h 审计轮 D-01 修正）：★ 判据必须是「副节点容器**在跑**」，
+#   不是「容器**存在**」——
+#   `docker inspect --type container` 对 **exited** 容器同样返回 0（实测），
+#   而 `--stop-secondary`（运维显式「收缩回单活」）**故意保留容器**
+#   （见 dd_stop_secondary 的「容器保留，可 docker start 应急」日志）
+#   ⇒ 停用之后的下一次常规部署会把那个**已停用**的副节点误判成
+#   「上次部署中断遗留的孤儿副节点」⇒ 自动收 + 部署 + **重挂**副节点
+#   ⇒ 运维「收缩回单活」的意图被**静默反转**（并额外多占 10 条 PG 连接）。
+#   ⇒ 与 dd_start_secondary 的既有判据（:3104）同款：存在 **且** .State.Running=true。
+if dd_secondary_active >/dev/null 2>&1 &&
+  [[ "$(docker inspect --type container -f '{{.State.Running}}' "$DD_SECONDARY_CONTAINER" 2>/dev/null)" == "true" ]]; then
+  _dd_secondary_orphan=1
+fi
 if [[ -n "$DD_DUAL_ACTIVE_EXTRA" || "$_dd_secondary_orphan" == "1" ]]; then
   if [[ "$DD_AUTO_MANAGE_SECONDARY" == "1" ]]; then
     if [[ -n "$DD_DUAL_ACTIVE_EXTRA" ]]; then

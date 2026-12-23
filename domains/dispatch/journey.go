@@ -101,6 +101,22 @@ func (qr *QueuedRequest) commitReservedAttempt(attemptID string) (AttemptRef, bo
 	return cur.ref, true
 }
 
+// attemptCountSnapshot returns AttemptCount read under attemptMu — the same
+// lock commitReservedAttempt increments it under.
+//
+// ★ 2026-12-23（12h 审计轮 F-1 修正）★：AttemptCount 的**写**在 attemptMu 下，
+//   但**读**曾散落在无锁处（dimension_index.go 的 UpdateWait、planner 的闸门
+//   判据等）⇒ 与另一个 goroutine 的写构成数据竞争（-race 实测报出）。
+//   ⇒ 需要读它的地方一律走本快照方法，不直接摸字段。
+func (qr *QueuedRequest) attemptCountSnapshot() int {
+	if qr == nil {
+		return 0
+	}
+	qr.attemptMu.Lock()
+	defer qr.attemptMu.Unlock()
+	return qr.AttemptCount
+}
+
 func (qr *QueuedRequest) startAllocatedAttempt() (AttemptRef, time.Time, bool) {
 	qr.attemptMu.Lock()
 	defer qr.attemptMu.Unlock()

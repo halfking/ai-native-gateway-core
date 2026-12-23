@@ -25,8 +25,41 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 # ── 三份文档的路径（★ 相对仓库根）──────────────────────────────────────────
-ROUND1 = REPO / "docs/12小时内修订审计-2026-11-11-0707.md"
-ROUND2 = REPO / "docs/12小时内修订审计-2026-11-11-第二轮-登记项实施.md"
+#
+# ★ 2026-12-23（12h 审计轮 D-17 修正）：★ 这两份基线档在 2026-12-02 的
+#   「文档整合与归档方案 - 阶段1」（02b882a067）里从 docs/ 根**移到了**
+#   docs/audit-archives/2026-11/ ⇒ ⇒ 本脚本的**硬编码路径自那日起就失效**
+#   ⇒ 「读不到文档 ⇒ fail-closed」⇒ **该门自 2026-12-02 起一直是红的**
+#   ⇒ 且它**挡住了后面所有门**（★ make 遇红即停 ⇒ 后面的门被遮蔽 ★）。
+#   ⇒ ★ 修法取【判据层】：★ 不写死目录 ⇒ 先查 docs/ 直挂位置、★ 再按**文件名**
+#   在 docs/ 下递归定位（★ 归档会换目录、★ 但不改文件名 ★★）★★。
+#   ★ fail-closed 语义**不变**：★ 命中 0 个 ⇒ 报错退出；★ 命中 >1 个 ⇒
+#   **不猜**（★ 同名多份时无法判定哪份是基线 ★）⇒ 报错退出。
+ROUND1_NAME = "12小时内修订审计-2026-11-11-0707.md"
+ROUND2_NAME = "12小时内修订审计-2026-11-11-第二轮-登记项实施.md"
+
+
+def resolve_doc(name: str) -> Path:
+    """定位一份基线文档：docs/ 直挂优先 ⇒ 其次 docs/ 下按**文件名**递归定位。"""
+    direct = REPO / "docs" / name
+    if direct.is_file():
+        return direct
+    matches = sorted(p for p in (REPO / "docs").glob(f"**/{name}") if p.is_file())
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        print(f"FAIL 同名基线文档有多份 ⇒ 不猜：{name} ⇒ {[str(p) for p in matches]}")
+        sys.exit(1)
+    return direct
+
+
+def read_baseline(name: str) -> str:
+    """读一份基线文档：★ 读不到 ⇒ fail-closed（★ 与原口径一致 ★）。"""
+    path = resolve_doc(name)
+    if not path.is_file():
+        print(f"FAIL 读不到文档：{name}（★ 已查 docs/ 直挂与 docs/ 递归 ★）")
+        sys.exit(1)
+    return path.read_text(encoding="utf-8")
 
 # ── 编号形态：★ A-2 / B-7 / C-1 / R-3（★ M-x 是另一簇，★ 不参与本核对）──
 ITEM_RE = re.compile(r"\b([ABCR])-(\d+)\b")
@@ -87,8 +120,8 @@ def section(text: str, start_marker: str, end_marker: str | None) -> str:
 
 
 def main() -> int:
-    r1 = read(ROUND1)
-    r2 = read(ROUND2)
+    r1 = read_baseline(ROUND1_NAME)
+    r2 = read_baseline(ROUND2_NAME)
 
     # ── ① 第一轮的登记项全集：★ 取自 §七 末尾那条清单（★ 不是 §六 的表格行数）──
     #   形态：★ 「登记项（A-2/A-3/.../R-3）本轮未实施」

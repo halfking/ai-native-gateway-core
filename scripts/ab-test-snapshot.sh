@@ -54,6 +54,16 @@ get_service_status() {
 generate_snapshot() {
     local mode="$1"
     local timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+    # ★ 2026-12-23（12h 审计轮 FIX-7）：★ 反引号改由变量持有 ——
+    #   本行在**未加引号的 heredoc 体**里（`cat << EOF`）⇒ heredoc 体不做引号解析
+    #   ⇒ 体里的裸反引号**会被 shell 当命令替换展开**。本例中反引号恰好落在
+    #   `$( )` 内且被单引号包住（bash 语义下不展开，★ 实测确认不执行 ★），
+    #   但仓内「backtick 门」对未加引号 heredoc 体用的是**保守判据**
+    #   （体内任一裸反引号即判红）⇒ 会被误判 ⇒ CI 载体长期红。
+    #   ⇒ 让反引号由变量承载（printf '\140' = 0x60），heredoc 展开后仍是同一个字节，
+    #   sed 行为逐字不变；源码里不再出现裸反引号 ⇒ 门与实现同口径。
+    local _bt
+    _bt="$(printf '\140')"
 
     cat << EOF
 {
@@ -62,7 +72,7 @@ generate_snapshot() {
     "timestamp": "$timestamp",
     "source": "245-server"
   },
-  "service": $(get_service_status | sed 's/`/\\`/g' | tr '\n' ' ' | sed 's/"/\\"/g' | sed 's/^/[ /' | sed 's/$/ ]/' || echo '{}'),
+  "service": $(get_service_status | sed "s/${_bt}/\\\\${_bt}/g" | tr '\n' ' ' | sed 's/"/\\"/g' | sed 's/^/[ /' | sed 's/$/ ]/' || echo '{}'),
   "pressure_metrics": [
 EOF
 

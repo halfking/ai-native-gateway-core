@@ -294,7 +294,7 @@ read -p "输入模型ID（例如：123）: " MODEL_ID
 
 if [ -n "$MODEL_ID" ] && [ "$MODEL_ID" -gt 0 ] 2>/dev/null; then
     echo
-    echo "【3/6】添加套餐成员（模型ID=$MODEL_ID）..."
+    echo "【3/6】添加套餐成员（模型ID=${MODEL_ID}）..."
     ssh 211 "docker exec -i acc-pg17 psql -U acc_super -d llm_gateway" <<SQL
     INSERT INTO public.access_package_members (package_id, member_type, member_id, created_at)
     VALUES ($PACKAGE_ID, 'model', $MODEL_ID, NOW());

@@ -91,6 +91,35 @@ exit 1
 SHIM
 chmod +x "$ISO/remote-bin/uname" "$ISO/remote-bin/docker"
 
+# ★ 2026-12-23（12h 审计轮 D-19 修正）：★ tar 垫片 ——
+#   目标机是 Linux（**GNU tar**）⇒ 引擎的 `tar --overwrite --warning=no-timestamp`
+#   （★ 两条都是 **GNU 专有**选项 ★）在真机**完全成立** ★★
+#   ⇒ ★ 但本隔离垫片把远端命令**跑在本机** ⇒ macOS 的 **bsdtar** 不认这两条
+#   ⇒ （实测）`tar: Option --overwrite is not supported`
+#   ⇒ ⇒ 同步步骤失败 ⇒ ⇒ 部署**根本没发生** ⇒ ⇒ ④「锁随行给子进程」与
+#   ⇒ ⑤「变异臂：锁摘掉后部署照样发生」**永远判红** ⇒ ★★ **这条门长期是红的** ★★
+#   ⇒ ★ 与 2026-12-01 那条「垫片把 `-T` 当主机名」的缺陷**同族**（★ 都是垫片
+#   ⇒ ★ 没能模拟真机、★ 反而把门打红 ★★）★★。
+#   ⇒ 修法：★ 垫片执行前**剥掉 GNU 专有选项** ⇒ 模拟出 GNU tar 的行为 ★
+#   ⇒ ★ **只动垫片、★ 不动生产脚本**（★ 真机是 Linux、★ `--overwrite` 在那儿有效 ★）。
+#   ⇒ 剥掉后的语义等价性：★ `--overwrite`（★ GNU 的 `-x` **默认就覆盖** ★）
+#   ⇒ ★ ★ `--warning=no-timestamp`（★ **只压制一条告警** ★★）⇒ ★ 行为一致或更宽松 ★。
+REAL_TAR="$(command -v tar)"
+cat > "$ISO/remote-bin/tar" <<SHIM
+#!/usr/bin/env bash
+# ★ GNU 专有选项 ⇒ ★ 本机 bsdtar 不认 ⇒ ★ 剥掉（★ 语义等价 ★★）★★
+args=()
+for a in "\$@"; do
+  case "\$a" in
+    --overwrite) ;;                 # ★ GNU 专有（★ -x 默认即覆盖 ★）★★
+    --warning=no-timestamp) ;;      # ★ GNU 专有（★ 仅压制一条告警 ★）★★
+    *) args+=("\$a") ;;
+  esac
+done
+exec "${REAL_TAR}" "\${args[@]}"
+SHIM
+chmod +x "$ISO/remote-bin/tar"
+
 # ── 部署树（有 .git，能取到提交号）─────────────────────────────────────
 TREE="$ISO/tree"
 mkdir -p "$TREE/scripts" "$TREE/web/dist" "$TREE/web-mobile/dist"
@@ -127,6 +156,17 @@ run_engine() { # run_engine <标签> [--hold-lock]
     export DD_GW_DATA_ROOT="$ISO/gwdata"
     export DD_SKIP_WEB_BUILD=1
     export DD_REMOTE_LOCK_PATH="$LOCK_PATH"     # ★ 目标机锁落到隔离目录（不碰 /var/lib）
+    # ★ 2026-12-23（12h 审计轮 D-19 修正）：★ **显式声明 build_seq** ——
+    #   引擎在 deploy 模式下会先跑 `scripts/deploy-seq-align.sh` 做「部署机侧全局取号」
+    #   （★ 该脚本是 2026-12-15 `ba42374317` 引入的 ★★）⇒ ★ 而本隔离夹具**没有**把它
+    #   拷进部署树（★ 夹具只拷了 deploy-seamless-docker.sh / deploy-lib-resolve.sh /
+    #   deploy-lib-candidates.sh ★★）⇒ ★ 取号脚本报「No such file」⇒ 引擎 die
+    #   ⇒ ⇒ **部署 ssh 根本没发生** ⇒ ⇒ ④「锁随行」与 ⑤「变异臂：部署照样发生」
+    #   ⇒ ⇒ **永远判红**（★ 又是垫具没跟上引擎演进 ★★）。
+    #   ⇒ ★ 用**引擎自己文档化的第二条出路**：`export DD_BUILD_SEQ=<号>`
+    #   （★ 引擎 `:1301` 的 `if [[ -z "${DD_BUILD_SEQ:-}" ]]` ⇒ 给了就不取号 ★
+    #   ⇒ ★ 且 `:1417` 只校验它是纯数字 ⇒ **不改变本门要测的并发互斥语义** ★★）。
+    export DD_BUILD_SEQ=1
     export ISO_SSH_LOG="$ISO/logs/$tag.ssh.log" ISO_REMOTE_BIN="$ISO/remote-bin"
     bash "$TREE/scripts/deploy-seamless-docker.sh" --via fake-target
   ) > "$ISO/logs/$tag.out" 2>&1
@@ -203,6 +243,8 @@ run_engine_mut() {
     export DD_GW_DATA_ROOT="$ISO/gwdata"
     export DD_SKIP_WEB_BUILD=1
     export DD_REMOTE_LOCK_PATH="$LOCK_PATH"
+    # ★ 同 run_engine：★ 显式声明 build_seq ⇒ 跳过取号步骤（★ 理由见上 ★★）
+    export DD_BUILD_SEQ=1
     export ISO_SSH_LOG="$ISO/logs/$tag.ssh.log" ISO_REMOTE_BIN="$ISO/remote-bin"
     bash "$MUT/scripts/deploy-seamless-docker.sh" --via fake-target
   ) > "$ISO/logs/$tag.out" 2>&1

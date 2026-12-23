@@ -38,22 +38,22 @@ run() {
 # ① 一致 ⇒ rc=0 + OK
 out="$(run t)"; rc=$?
 check "① 一致：rc=0" "0" "$rc"
-if grep -q 'OK' <<<"$out"; then ok "① 一致：输出 OK"; else bad "① 一致：缺 OK（$out）"; fi
+if grep -q 'OK' <<<"$out"; then ok "① 一致：输出 OK"; else bad "① 一致：缺 OK（${out}）"; fi
 
 # ② 漂移 ⇒ rc=3 + DRIFT 提示
 out="$(run f)"; rc=$?
 check "② 漂移：rc=3" "3" "$rc"
-if grep -q 'DRIFT' <<<"$out"; then ok "② 漂移：输出 DRIFT"; else bad "② 漂移：缺 DRIFT（$out）"; fi
+if grep -q 'DRIFT' <<<"$out"; then ok "② 漂移：输出 DRIFT"; else bad "② 漂移：缺 DRIFT（${out}）"; fi
 
 # ③ 账号不存在 ⇒ rc=0 + SKIP none
 out="$(run none)"; rc=$?
 check "③ 无该行：fail-open rc=0" "0" "$rc"
-if grep -q '没有 username' <<<"$out"; then ok "③ 无该行：给出建号提示"; else bad "③ 无该行：原因不明确（$out）"; fi
+if grep -q '没有 username' <<<"$out"; then ok "③ 无该行：给出建号提示"; else bad "③ 无该行：原因不明确（${out}）"; fi
 
 # ④ ssh/库不可用 ⇒ fail-open rc=0 + SKIP
 out="$(run '')"; rc=$?
 check "④ 不可用：fail-open rc=0" "0" "$rc"
-if grep -q 'SKIP' <<<"$out"; then ok "④ 不可用：明说 SKIP"; else bad "④ 不可用：没有 SKIP（$out）"; fi
+if grep -q 'SKIP' <<<"$out"; then ok "④ 不可用：明说 SKIP"; else bad "④ 不可用：没有 SKIP（${out}）"; fi
 
 # ⑤ 口令纪律：不进 ssh argv、不进输出
 if grep -qF -- "$PW" "$TMP/args.log" 2>/dev/null; then bad "⑤ ★ 口令泄漏进 ssh argv"; else ok "⑤ 口令未进 ssh argv"; fi

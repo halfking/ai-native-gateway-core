@@ -156,6 +156,22 @@ func (qr *QueuedRequest) recordDecision(entry JournalEntry) JournalEntry {
 	return entry
 }
 
+// lastFailoverErrorKind reads LastFailover.ErrorKind under journalMu — the
+// same lock recordDecision writes LastFailover under.
+//
+// ★ 2026-12-23（12h 审计轮 F-1 修正）★：LastFailover 是 recordDecision 在
+//   journalMu 下写的**投影字段**；无锁读它与另一个 failover worker 的
+//   recordDecision 写构成数据竞争（同 F-03 家族）⇒ 一律走本读取器。
+//   ★ 只在 journalMu **之外**调用（★ recordDecision 内部不得回调本方法 ★）。
+func (qr *QueuedRequest) lastFailoverErrorKind() string {
+	if qr == nil {
+		return ""
+	}
+	qr.journalMu.Lock()
+	defer qr.journalMu.Unlock()
+	return qr.LastFailover.ErrorKind
+}
+
 // terminalActionOf classifies a terminal ForwardOutcome into the journal
 // terminal vocabulary, mirroring emitRequestTerminal: success → completed,
 // client cancel/deadline → canceled, everything else → failed.

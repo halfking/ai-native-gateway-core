@@ -538,10 +538,23 @@ func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, 
 		qr.emitObservation(observation)
 		p.registry.MarkRetryScheduled(qr.ID, retryAt)
 		p.queueMirror.MirrorRetryAt(qr.ID, retryAt)
+		// ★ 2026-12-23（12h 审计轮 F-1 修正）：★ **发布前**取齐全部快照 ——
+		//   Schedule() 一返回，该请求对另一个 failover worker 可见
+		//   （picker → onRetryDue → dispatch → failoverCh → worker）⇒ 发布之后
+		//   再读 qr 的可变字段就是与那个 worker 竞争。
+		//   实测（go test -race ./domains/dispatch/）：qr.CredRetryCount 的写
+		//   （failover.go:249 换凭据分支）与读（本函数内 retryNotice）报出
+		//   "WARNING: DATA RACE"，且 deterministic 复现。
+		//   ⇒ 修法取【判据层】：把「读 request 状态」全部移到发布之前，
+		//   发布之后只投递**已盖好序号的**通知（deliverNotice 只读 request 的
+		//   不可变字段 ID / OnDispatchNotice）。
+		reqID := qr.ID
+		attempts := qr.attemptCountSnapshot()
+		notice := qr.prepareNotice(p.retryNotice(qr, out, err, retryAt, errorKind))
 		if p.retryScheduler.Schedule(qr, retryAt) {
 			// v6 G-Ⅲ/G-Ⅴ: waiting notice + pending projection.
-			p.dimensionIndex.UpdateWait(qr, retryAt, NextActionRetrySameCred, time.Now())
-			qr.notifyDispatch(p.retryNotice(qr, out, err, retryAt, errorKind))
+			p.dimensionIndex.UpdateWaitSnapshot(reqID, attempts, retryAt, NextActionRetrySameCred, time.Now())
+			qr.deliverNotice(notice)
 			return true
 		}
 		// 2026-12-22：调度器拒绝（已关闭 / 堆满）时**不得**退化为立即重试

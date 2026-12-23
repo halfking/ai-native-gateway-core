@@ -54,8 +54,13 @@ type SharedCredential struct {
 	// ignored by the MCP authentication path and never grant access.
 	Scopes []string
 
-	// Optional key-level restrictions remain part of the identity projection so
-	// shared keys receive the same tool/adapter enforcement as local MCP keys.
+	// Optional key-level restrictions. ★ 2026-12-23（12h 审计轮 M-02 口径订正）★：
+	// **共享凭据投影路径当前一个都不填**（`cmd/gateway/mcp_shared_auth.go` 的
+	// `sharedCredentialFromKeyInfo` 未投影，且 `authentication.KeyInfo` 里
+	// **根本没有这些字段**）⇒ `keyAllowsTool`/`keyAllowsAdapter` 因
+	// `len(...)==0` 直接放行 ⇒ **共享 key 实际拿到的是 allow-all**，
+	// 比本地 MCP key（本地账本有工具级限制）**更松**。
+	// ⇒ 本注释改为如实描述现状；补齐限制投影需 owner 裁决（与 M-01 同批）。
 	AllowedTools     []string
 	DeniedTools      []string
 	AllowedAdapters  []string

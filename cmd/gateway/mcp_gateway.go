@@ -65,7 +65,19 @@ func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp
 	// A KeyVerifier object is constructed in lite deployments too, but it is
 	// unusable until a secret plus DB/snapshot is configured. Keep the MCP
 	// gateway's local ledger path in that mode instead of injecting a verifier
-	// that rejects every request with "key verifier not configured".
+	// that rejects every request.
+	//
+	// ★ 2026-12-23（12h 审计轮 M-01 口径订正）★：**「verifier 不可用」并不是
+	//   注入共享 verifier 后的失败模式** —— 注入之后业务 key 拿到的
+	//   `Scopes` 恒为空 ⇒ `identityFromSharedCredential` 走**空 scope 拒绝**
+	//   ⇒ 同样 401。真实原因是**两套能力词表不相交**：
+	//   `mcpScopesFromCapabilities` 只认 `mcp.ControlScopes()` 的 7 个 `mcp.*`，
+	//   而 `api_keys.capabilities` 的写入路径一律先过
+	//   `capability.NewRegistry().ValidateSet`（`admin/keys.go:479`/`:1227`），
+	//   只能写 `internal/capability` 的 6 个会话能力 ID ——
+	//   而该包头注明写「两者词表不相交是设计」。
+	//   ⇒ 运维读这段注释会得出「verifier Enabled ⇒ MCP 可用」的错误前提。
+	//   ⇒ 能力映射源的方案见本轮审计报告 §7.3（需 owner 裁决）。
 	if len(keyVerifiers) > 0 && keyVerifiers[0] != nil && keyVerifiers[0].Enabled() {
 		gateway.SetSharedCredentialVerifier(newMCPSharedCredentialVerifier(keyVerifiers[0]))
 		logger.Info("mcp gateway shared API-key verifier enabled")

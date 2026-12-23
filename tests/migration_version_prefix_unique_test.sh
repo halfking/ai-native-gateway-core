@@ -120,7 +120,22 @@ ok "历史撞号集合与基线对齐（现存 ${hist_count} 个，基线 14，�
 # 刻意排除在编号迁移通道之外的文件（installer/startup_ddl_lock_guard_gate_test.go
 # 与 deploy 通道 [0-9]*_ 过滤同口径：日期命名 = 一次性修复，不进版本序）。
 # 白名单外再出现非编号文件 = 红。
-NON_NUMBERED_ALLOWLIST="2026-07-13-multimodal-token-fields-hot"
+#
+# ★ 2026-12-23（12h 审计轮 D-20 修正）：★ 白名单扩容 —— 两个**已应用**的大写后缀迁移。
+#   `1004A_default_org_support.sql` / `1004B_enforce_org_not_null.sql`（★ 引入于
+#   2026-12-03 `05f7c42a2a` ★）用**大写** A/B 后缀，★ 而本门的编号正则
+#   （★ 与生产排序正则 `^[0-9]+([a-z]|[a-z]?p[0-9]+)?$` **同一套** ★）只认
+#   **小写**序篇记法（★ 仓内惯例：361b / 478p2 / 680b / 983b ★★）⇒ ⇒ 两个文件被判
+#   NONNUMERIC ⇒ 门红。
+#   ⇒ ★ ★ **不能改名** ★ ★：★ 迁移的**版本键由文件名决定** —— 部署通道
+#   （`scripts/deploy-lib/db-changelog.sh`：`ver=${base%%_*}`）取到的是 `1004A`/`1004B`，
+#   ★ 迁移自登记也是 `VALUES ('1004A'|'1004B', …)` ★★ ⇒ ★ ★ **真库已应用**
+#   （★ 211 实测 `users WHERE org_id IS NULL` = 0 行 ⇒ 1004B 的约束与触发器已落 ★★）
+#   ⇒ ⇒ 改名 ⇒ 版本键变 ⇒ **台账不再跳过** ⇒ ⇒ **已应用的迁移被重跑**
+#   ⇒ ⇒ （1004B 会再 ADD CONSTRAINT + 建触发器 ⇒ 大概率**报错** ⇒ 部署中断）★★
+#   ⇒ ⇒ 故按**存量豁免**登记（★ 与仓内既有的「已应用、不可改号」处置同款 ★★）。
+#   ★ 白名单按**精确文件名**匹配 ⇒ ★ 新增同形态文件**仍会被判红** ★★。
+NON_NUMBERED_ALLOWLIST="2026-07-13-multimodal-token-fields-hot 1004A_default_org_support 1004B_enforce_org_not_null"
 
 nonnum="$(scan_dir "$DIR" | awk -F'\t' '$1=="NONNUMERIC"{printf "%s\n", $2}')"
 viol=""

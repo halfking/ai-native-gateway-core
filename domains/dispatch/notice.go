@@ -89,8 +89,10 @@ type FailoverMarker struct {
 // prepareNotice stamps the per-request sequence number. Call while the
 // scheduling goroutine still owns qr (single-owner invariant).
 func (qr *QueuedRequest) prepareNotice(notice DispatchNotice) DispatchNotice {
-	qr.noticeSeq++
-	notice.Seq = qr.noticeSeq
+	// ★ 2026-12-23（12h 审计轮 F-1 修正）：★ 原子序号 —— 盖章不再要求
+	//   「调用方独占 qr」这一易碎前提（请求可能已被发布给重试调度器，
+	//   另一个 worker 可能同时在盖章）。
+	notice.Seq = int(qr.noticeSeq.Add(1))
 	return notice
 }
 

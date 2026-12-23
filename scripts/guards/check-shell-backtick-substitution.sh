@@ -144,12 +144,12 @@ END {
     }
     if (t ~ /^#/ || t == "") { continue }
     if (scan_code(line)) { printf "%s:%d\n", FILENAME, i; hits++ }
-    if (match(line, /<<-?['"]?[A-Za-z_][A-Za-z0-9_]*['"]?/)) {
+    if (match(line, /<<-?[[:space:]]*['"]?[A-Za-z_][A-Za-z0-9_]*['"]?/)) {
       frag = substr(line, RSTART, RLENGTH)
       q = 0
       if (index(frag, "'") > 0) q = 1
       if (index(frag, "\"") > 0) q = 1
-      gsub(/<<-?['"]?/, "", frag)
+      gsub(/<<-?[[:space:]]*['"]?/, "", frag)
       gsub(/['"]?$/, "", frag)
       term = frag
       found = 0
@@ -200,6 +200,12 @@ note "★ 口径＝通道的 `sha256_file` ★★"
 #   ⇒ ★ 因为旧扫描器把状态弄歪之后只会**少报**、★ 而反向对照恰恰也不会误报 ★）
 out=$("$@" 2>&1)
 echo `real violation right after a command substitution`
+# ★ 2026-12-23（12h 审计轮 F-03 门修正）：★ **未加引号**的 heredoc 体在 shell 里
+#   会被**真实展开** ⇒ 其中的反引号是**真执行**的 ⇒ 必须被抓到 ★
+#   ⇒ 这条负控钉死「heredoc 识别放宽后不许把未加引号的体也一并放过」。
+cat <<EOF
+unquoted heredoc body with `tick` is expanded by the shell
+EOF
 PROBE_BAD
 probe_hits=$(awk -f "$WORK_DIR/scanner.awk" "$WORK_DIR/probe-bad.sh" | wc -l | tr -d ' ')
 if [ "${probe_hits:-0}" -lt 1 ]; then
@@ -216,6 +222,15 @@ printf '%s\n' "escaped \`tick\` here"
 printf '%s\n' 'single quoted `tick` here'
 cat <<'EOF'
 heredoc body with `tick` is literal
+EOF
+# ★ 2026-12-23（12h 审计轮 F-03 门修正）：★ `<<` 与分隔符之间**带空格**的
+#   加引号 heredoc（`<< 'EOF'`）同样不展开 ⇒ 其中的反引号是字面量 ⇒ 不该被抓。
+#   ★ 这条反向对照钉的正是「带空格形态」的识别 —— 旧扫描器的 heredoc 正则
+#   不允许分隔符前有空白 ⇒ 该形态**识别不出** ⇒ 体被当代码扫 ⇒ 误报
+#   （实测：docs/optimization/2026-12-21-zcode-request-throttle-verify.sh 的
+#     嵌入 Python/JS 段被误判 ⇒ 该门在 CI 载体上从 2026-12-21 起一直是红的）。
+cat << 'EOF'
+spaced quoted heredoc body with `tick` is literal
 EOF
 rate=$(awk "BEGIN {if (\$TOTAL > 0) printf \"%.1f\", (\$PASSED/\$TOTAL)*100; else print \"0\"}")
 PROBE_GOOD

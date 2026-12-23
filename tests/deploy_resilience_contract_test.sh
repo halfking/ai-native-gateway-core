@@ -417,7 +417,7 @@ rc=$?
 if [[ $rc -eq 0 && "$(cat "$TMP/out.txt")" == *"将被切断"* ]]; then
   ok "预算用尽仍有连接 ⇒ 告警但不阻断（rc=0）"
 else
-  bad "D2 不符（rc=$rc）：$(cat "$TMP/out.txt")"
+  bad "D2 不符（rc=${rc}）：$(cat "$TMP/out.txt")"
 fi
 
 echo "== E. 预构建镜像已在目标机（跳过上传与 load） =="
