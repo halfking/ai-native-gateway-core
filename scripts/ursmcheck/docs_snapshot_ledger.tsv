@@ -1,5 +1,4 @@
 file	snapshot_sha	snapshot_date	refs	anchored_refs	note
-
 docs/01-requirements/SYSTEM_REQUIREMENTS.md	e373109d1d0b6aead1b0b73f42b0f0a11557e22c	2026-10-25	4	0	
 docs/03-design/01-architecture/architecture/API.md	1c4627dd12b44c7e1fa0e52b1fc3df365d218da0	2026-11-25	2	0	
 docs/03-design/01-architecture/architecture/ARCHITECTURE.md	3e661b8ac7f5cb50becdf7ad7090b50fbf3719f2	2026-12-03	17	0	
@@ -78,6 +77,7 @@ docs/12小时内修订审计-2026-12-20-0710.md	1c2af5df8b3865bee269abeb8b840654
 docs/12小时内修订审计-2026-12-20-0730.md	6ec9baafdf4b478d6f9cf133fabb27b9f0486396	2026-12-20	10	0	12h 审计轮 0730 档新增登记（★ 独立复验轮：并行车道 D-1~D-6 六项缺陷修复独立复验；★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
 docs/12小时内修订审计-2026-12-21-0659.md	e7330fe952c02718a4871a3afa67ffd863e88eb5	2026-12-21	1	0	12h 审计轮 0659 档新增登记（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）
 docs/12小时内修订审计-20261222-0730.md	dbaed686ea3527904fcb38e184432c426dc7dcde	2026-12-22	22	0	★ 2026-12-22 owner 指令补登（★ 12h 修订审计轮文档；★ 此前未登记 ⇒ 快照门红 ★）★
+docs/12小时内修订审计-20261223-0701.md	7d2b5a0f3ff241a555a6831a5d84748282177c42	2026-12-23	143	2	
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
@@ -1921,4 +1921,3 @@ docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e25
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
 docs/测试/04-gateway-parallel-high-pressure-20261221/06-defects/20261222-full-r3-L2-concurrent-no-candidates.md	4756779c019f39b001a8c993c86ef029baeb74f3	2026-12-22	3	0	★ 2026-12-22 owner 指令补登（★ 并行车道缺陷文档；★ 此前未登记 ⇒ 快照门红 ★）★
-docs/12小时内修订审计-20261223-0701.md	e7046e7c29fe9935abe269dd9cb09f94c3d598b1	2026-12-23	143	2	
