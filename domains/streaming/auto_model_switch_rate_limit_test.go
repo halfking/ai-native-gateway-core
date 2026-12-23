@@ -29,11 +29,11 @@ func TestRateLimitFallbackConditions(t *testing.T) {
 
 	// 模拟 logCtx 的关键字段
 	type mockLogContext struct {
-		IsAutoRequest       bool
+		IsAutoRequest      bool
 		AutoFallbackModels []string
 	}
 	logCtx := &mockLogContext{
-		IsAutoRequest:       true,
+		IsAutoRequest:      true,
 		AutoFallbackModels: []string{"deepseek-v4-flash", "glm-5.3-flash"},
 	}
 
@@ -99,11 +99,11 @@ func TestRateLimitFallbackConditions_StreamingSafety(t *testing.T) {
 
 	// 模拟 logCtx 的关键字段
 	type mockLogContext struct {
-		IsAutoRequest       bool
+		IsAutoRequest      bool
 		AutoFallbackModels []string
 	}
 	logCtx := &mockLogContext{
-		IsAutoRequest:       true,
+		IsAutoRequest:      true,
 		AutoFallbackModels: []string{"model-b"},
 	}
 

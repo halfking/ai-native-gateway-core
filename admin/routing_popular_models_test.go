@@ -258,7 +258,8 @@ func TestLivePopularModels_NilAndEmpty(t *testing.T) {
 // 生产实测 **26× 提速**（2584ms → 98ms），口径逐行等价。
 //
 // ⇒ 本测试的**意图不变**（不许回到会拖列式分区 / 会排空的 v1 源），
-//   但「合法源的名单」要跟着更新 —— 否则测试会把**正确的优化**判红。
+//
+//	但「合法源的名单」要跟着更新 —— 否则测试会把**正确的优化**判红。
 func TestListTopModelsSQL_TargetsHotTable(t *testing.T) {
 	src, err := os.ReadFile("logs.go")
 	if err != nil {

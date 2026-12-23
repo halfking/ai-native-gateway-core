@@ -6,6 +6,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# 专用 Go 构建缓存隔离（仓内统一口径，见 scripts/lib/gocache.sh）
+. "$PROJECT_ROOT/scripts/lib/gocache.sh"
+gocache_use infraproxy-211
 SERVER_211="192.168.31.211"
 DEPLOY_PATH="/opt/llm-gateway-go-211"
 COMPOSE_PATH="$DEPLOY_PATH/compose"

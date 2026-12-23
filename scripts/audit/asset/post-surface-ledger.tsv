@@ -61,6 +61,7 @@
 #gen_append	2026-10-29 审计轮 —— 补 2 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 839 行逐字保留，含人工改判）
 #gen_append	2026-12-13 12h 审计轮 —— 补 8 条新增路由（★ 路由快照重生成后暴露：★ 82e8dd0ece 带入的 5 条 /api/v1/marketplace/* ＋ admin/plugins.go 的 /api/v1/plugins/nav ＋ /api/v1/plugins/{id}/settings 的 GET 面 ＋ 3218762099 的 /api/admin/request-cost-analysis ★）＋ 删 2 条已失效行（★ /api/v1/plugins/{id}/activate|deactivate 的注册点已从 cmd/gateway 移除、只剩 cmd/gateway-v2（★ 不在生成器扫描范围内 ★）⇒ 属陈旧行 ★）★；★ 无探测观测 ⇒ 裁决按官方分类器现算 class 推导 ★；★ 既有 841 行逐字保留（含人工改判）★
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 847 行逐字保留，含人工改判）
+#gen_append	2026-10-29 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 848 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -85,7 +86,10 @@
 /agents	POST	mcp/control.go:129	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /agents	POST	mcp/control.go:129	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /agents/{id}	DELETE	mcp/control.go:130	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/analysis	GET	mcp/control.go:128	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/	ANY	cmd/gateway/main.go:7499	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/admin/access-packages	ANY	admin/handler.go:1317	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/access-packages/	ANY	admin/handler.go:1318	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/analytics/v2/{dimension}/{identifier}	ANY	admin/handler.go:1341	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/analytics/{dimension}/{identifier}	ANY	admin/handler.go:1278	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/annotations	ANY	admin/handler.go:1524	write	r.Body			not-probed-writes	★ 静态分级：写库
@@ -702,6 +706,7 @@
 /api/routing/audit	ANY	admin/handler.go:1336	read	decode	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/routing/available-models	ANY	admin/handler.go:1332	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/routing/available-models/raw	ANY	admin/handler.go:1333	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/routing/balance-queue	ANY	admin/handler.go:1315	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/routing/candidate-binding/	ANY	admin/handler.go:1038	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/routing/candidate-bindings/reorder	ANY	admin/handler.go:1039	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/routing/credentials/{id}/reset-state	POST	admin/handler.go:1049	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
@@ -764,6 +769,11 @@
 /api/users/	ANY	admin/handler.go:1031	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/v1/approvals/	ANY	cmd/gateway/main.go:7870	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/v1/compare	ANY	cmd/prompt-optimizer/main.go:290	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 本条属【独立服务进程】cmd/prompt-optimizer（不接网关公网面，见 docs/hooks/prompt-optimization.md）
+/api/v1/infrastructure/database	ANY	cmd/gateway/main.go:7246	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/v1/infrastructure/health	ANY	cmd/gateway/main.go:7247	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/v1/infrastructure/query	ANY	cmd/gateway/main.go:7243	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/v1/infrastructure/server	ANY	cmd/gateway/main.go:7244	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/v1/infrastructure/service	ANY	cmd/gateway/main.go:7245	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/v1/marketplace/install	POST	cmd/gateway/main.go:7312	unknown				not-probed-unresolved	★ 2026-12-13 12h 审计轮：新增路由（★ 无探测观测 ⇒ 裁决按官方分类器 post-surface-classify.py 现算的 class 推导；★ 既有行逐字保留，含人工改判）★
 /api/v1/marketplace/my-plugins	GET	cmd/gateway/main.go:7316	unknown				not-probed-unresolved	★ 2026-12-13 12h 审计轮：新增路由（★ 无探测观测 ⇒ 裁决按官方分类器 post-surface-classify.py 现算的 class 推导；★ 既有行逐字保留，含人工改判）★
 /api/v1/marketplace/plugins	GET	cmd/gateway/main.go:7300	unknown				not-probed-unresolved	★ 2026-12-13 12h 审计轮：新增路由（★ 无探测观测 ⇒ 裁决按官方分类器 post-surface-classify.py 现算的 class 推导；★ 既有行逐字保留，含人工改判）★
@@ -797,6 +807,7 @@
 /audit	GET	mcp/control.go:150	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /audit/export	GET	mcp/control.go:151	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /capabilities	GET	mcp/control.go:113	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/catalog	GET	mcp/control.go:127	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /debug/pprof/	ANY	cmd/gateway/pprof_server.go:19	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /debug/pprof/	ANY	cmd/gateway/pprof_server.go:25	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /debug/pprof/cmdline	ANY	cmd/gateway/pprof_server.go:20	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -842,7 +853,10 @@
 /mock/v1/messages/fast	ANY	cmd/gateway/main.go:6653	read		401	validated	post-verified-no-side-effect	★ 可证明零副作用
 /mock/v1/messages/slow	ANY	cmd/gateway/main.go:6654	read		401	validated	post-verified-no-side-effect	★ 可证明零副作用
 /plugin/handshake	ANY	cmd/canary-plugin/main.go:37	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/plugin/handshake	ANY	cmd/gateway/testdata/plugin-lifecycle-fixture/main.go:47	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /plugin/healthz	ANY	cmd/canary-plugin/main.go:43	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/plugin/healthz	ANY	cmd/gateway/testdata/plugin-lifecycle-fixture/main.go:43	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/plugin/ping	ANY	cmd/gateway/testdata/plugin-lifecycle-fixture/main.go:56	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /plugins/{pluginId}/{rest...}	GET	cmd/gateway/plugin_proxy_init.go:12	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /readyz	ANY	cmd/gateway/main.go:6608	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /readyz/request-metrics	ANY	cmd/gateway/main.go:7151	unknown				not-probed-unresolved	★ 静态分级：解析不出

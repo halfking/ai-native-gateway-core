@@ -73,9 +73,9 @@ func TestCredentialReasonColumnsMustMoveAsPair(t *testing.T) {
 		code := assignsColumn(stripped, "state_reason_code")
 		detail := assignsColumn(stripped, "state_reason_detail")
 		if code != detail {
-			violations = append(violations, 
+			violations = append(violations,
 				l.file+":"+strings.TrimPrefix(l.file, root+"/")+" "+
-				"code="+boolStr(code)+" detail="+boolStr(detail)+" | "+l.set[:min(80, len(l.set))])
+					"code="+boolStr(code)+" detail="+boolStr(detail)+" | "+l.set[:min(80, len(l.set))])
 		}
 	}
 	if len(violations) > 0 {
@@ -186,7 +186,7 @@ func collectCredentialUpdates(root string) ([]credUpdate, error) {
 }
 
 func assignsColumn(sql, col string) bool {
-	return regexp.MustCompile(`(?i)\b`+col+`\s*=`).MatchString(sql)
+	return regexp.MustCompile(`(?i)\b` + col + `\s*=`).MatchString(sql)
 }
 
 func assignsJudgedColumn(sql string) bool {
@@ -228,30 +228,30 @@ func stripSQLComments(sql string) string {
 func reasonPairExemptions() map[string]bool {
 	// admin 人工审计串：刻意清 code、留 detail 作为可查的操作 trail
 	return map[string]bool{
-		"admin/diagnostics_credential.go:SET":        true, // force-recover: detail='admin force-recover via diagnostic'
-		"admin/diagnostics_routing.go:SET":           true, // routing-blocked-fix
-		"admin/provider_offer_force_recover.go:SET":  true, // force-recover-recover-at
-		"admin/routing.go:SET":                       true, // forceEnable: detail=$2
-		"bg/balance_floor_guard.go:SET":              true, // guard 释放：4 处（逃生门/回充/复核/规划摘出）
+		"admin/diagnostics_credential.go:SET":       true, // force-recover: detail='admin force-recover via diagnostic'
+		"admin/diagnostics_routing.go:SET":          true, // routing-blocked-fix
+		"admin/provider_offer_force_recover.go:SET": true, // force-recover-recover-at
+		"admin/routing.go:SET":                      true, // forceEnable: detail=$2
+		"bg/balance_floor_guard.go:SET":             true, // guard 释放：4 处（逃生门/回充/复核/规划摘出）
 	}
 }
 
 func ownershipExemptions() map[string]bool {
 	// admin 人工越权 + WHERE 已结构排除 floor 行的语句
 	return map[string]bool{
-		"admin/credential_monitor.go:SET":              true, // admin manual demote/restore
-		"admin/diagnostics_credential.go:SET":          true, // admin force-recover
-		"admin/diagnostics_routing.go:SET":             true, // admin routing-fix
-		"admin/pi_ops_remediation.go:SET":              true, // PI auto-demote (2 处)
-		"admin/provider_cred_lifecycle.go:SET":         true, // admin lifecycle force-flip
-		"admin/provider_offer_force_recover.go:SET":    true, // admin force-recover
-		"admin/routing.go:SET":                         true, // admin forceEnable + oauth cleanup
-		"credentialhealth/checker.go:SET":              true, // recovery: WHERE 已排除 suspended
+		"admin/credential_monitor.go:SET":                 true, // admin manual demote/restore
+		"admin/diagnostics_credential.go:SET":             true, // admin force-recover
+		"admin/diagnostics_routing.go:SET":                true, // admin routing-fix
+		"admin/pi_ops_remediation.go:SET":                 true, // PI auto-demote (2 处)
+		"admin/provider_cred_lifecycle.go:SET":            true, // admin lifecycle force-flip
+		"admin/provider_offer_force_recover.go:SET":       true, // admin force-recover
+		"admin/routing.go:SET":                            true, // admin forceEnable + oauth cleanup
+		"credentialhealth/checker.go:SET":                 true, // recovery: WHERE 已排除 suspended
 		"domains/providerprofile/credential_actor.go:SET": true, // profile actor (生产无调用点)
-		"bg/credential_recovery.go:SET":                true, // 4 处恢复 SQL：WHERE 已排除挂起态或在配额 ok 时不命中
-		"domains/credential/auto_revoke.go:SET":        true, // auto-revoke: WHERE 已过滤 manual_disabled
-		"domains/credential/state_sync.go:SET":         true, // circuit sync: 不写原因列
-		"bg/node_probe_write_through.go:SET":           true, // 写者清除路径：WHERE 有 balance_floor 豁免
+		"bg/credential_recovery.go:SET":                   true, // 4 处恢复 SQL：WHERE 已排除挂起态或在配额 ok 时不命中
+		"domains/credential/auto_revoke.go:SET":           true, // auto-revoke: WHERE 已过滤 manual_disabled
+		"domains/credential/state_sync.go:SET":            true, // circuit sync: 不写原因列
+		"bg/node_probe_write_through.go:SET":              true, // 写者清除路径：WHERE 有 balance_floor 豁免
 	}
 }
 

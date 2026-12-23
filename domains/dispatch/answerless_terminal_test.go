@@ -263,19 +263,21 @@ func TestPipeline_AnswerlessTerminalSwitchesRawModelSameCredential(t *testing.T)
 // 退化成 attempt_cap 信封。
 //
 // ★ 缺陷形态：planner.go 的 attempt cap 早退（AttemptCount >= maxAttempts ⇒
-//   reasonAttemptCap）会**抢先**于中央策略命中 ⇒ failover 的 answerless
-//   分支（原先只判 d.Reason == ReasonAnswerlessTerminal）不命中 ⇒ 终态信封
-//   丢失 ErrAnswerlessTerminal ⇒ 执行器
-//   `errors.Is(err, dispatch.ErrAnswerlessTerminal)` 不命中 ⇒ 客户端拿不到
-//   400 + retryable=false + 可执行办法，被降级成 503/transient。
+//
+//	reasonAttemptCap）会**抢先**于中央策略命中 ⇒ failover 的 answerless
+//	分支（原先只判 d.Reason == ReasonAnswerlessTerminal）不命中 ⇒ 终态信封
+//	丢失 ErrAnswerlessTerminal ⇒ 执行器
+//	`errors.Is(err, dispatch.ErrAnswerlessTerminal)` 不命中 ⇒ 客户端拿不到
+//	400 + retryable=false + 可执行办法，被降级成 503/transient。
 //
 // ⇒ 修法（failover.go）：answerless 形态（out.AnswerlessTerminal）在
-//   attempt cap 的 reason 下也走 answerless 专属收官。
+//
+//	attempt cap 的 reason 下也走 answerless 专属收官。
 //
 // ★ 负控：同一 cap 上**非** answerless 形态仍走 attempt_cap（不误判）。
 func TestPipeline_AnswerlessTerminalKeepsEnvelopeAtAttemptCap(t *testing.T) {
 	f := &fakeDeps{
-		refsByModel: map[string][]CredentialRef{"m": {cred(1, ModeConcurrency, 5)}},
+		refsByModel:  map[string][]CredentialRef{"m": {cred(1, ModeConcurrency, 5)}},
 		forwardCalls: map[int]int{},
 	}
 	f.forwardFn = func(_ context.Context, _ *QueuedRequest, _ CredentialRef) ForwardOutcome {
@@ -313,7 +315,7 @@ func TestPipeline_AnswerlessTerminalKeepsEnvelopeAtAttemptCap(t *testing.T) {
 
 	// 负控：同样的 cap，非 answerless 形态必须仍是 attempt_cap。
 	f2 := &fakeDeps{
-		refsByModel: map[string][]CredentialRef{"m": {cred(1, ModeConcurrency, 5)}},
+		refsByModel:  map[string][]CredentialRef{"m": {cred(1, ModeConcurrency, 5)}},
 		forwardCalls: map[int]int{},
 	}
 	f2.forwardFn = func(_ context.Context, _ *QueuedRequest, _ CredentialRef) ForwardOutcome {

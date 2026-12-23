@@ -182,8 +182,9 @@ func TestStreamAnthropicSSEToResponses_MaxTokensMapsToIncomplete(t *testing.T) {
 // 终态帧、桥却判「有内容而成功」⇒ 客户端拿到半截流 + 网关记成功。
 //
 // ⇒ 现口径（与 chat 方言 r1207 同形）：思考-only ⇒ 判空
-//   （anthropic_empty_response / Resumable=true）⇒ 整次尝试可丢弃、可透明
-//   换候选 ⇒ **不渲染终态信封**；思考内容本身照旧写给客户端。
+//
+//	（anthropic_empty_response / Resumable=true）⇒ 整次尝试可丢弃、可透明
+//	换候选 ⇒ **不渲染终态信封**；思考内容本身照旧写给客户端。
 func TestStreamAnthropicSSEToResponses_ReasoningAndTerminal(t *testing.T) {
 	upstreamBody := "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"plan\"}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, upstreamBody) }))

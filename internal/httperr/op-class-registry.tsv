@@ -99,8 +99,10 @@ Failed to update token	write	admin/prompt_injection_handler.go:1581
 Handoff failed	read	admin/session_compare.go:910
 Query error	read	admin/channels.go:200,admin/channels.go:252,admin/channels.go:310
 Scan error	read	admin/channels.go:130,admin/channels.go:325
+access packages rows failed	read	admin/access_packages.go:192
 acknowledge event failed	write	fault/admin_api.go:170
 activation failed	write	licensing/center_api.go:40,licensing/customer_api.go:372
+add member failed	write	admin/access_packages.go:688
 adjust credits failed	write	admin/maas_handlers.go:509
 analyze unknown error failed	read	admin/error_playbook_handler.go:498
 apply failed	write	admin/session_panorama_handler.go:429
@@ -112,6 +114,9 @@ attachment ownership check failed	read	admin/attachments_routes.go:48
 audit insert failed	write	admin/routing.go:1798
 audit list failed	read	admin/route_incidents.go:273
 audit query failed	read	admin/model_policies.go:645
+balance queue query failed	read	admin/routing_balance_queue.go:85
+balance queue rows failed	read	admin/routing_balance_queue.go:155
+balance queue scan failed	read	admin/routing_balance_queue.go:119
 batch fill global model rates failed	write	admin/maas_handlers.go:359
 batch operation failed	write	admin/bill_payment_handlers.go:264
 batch reset model rates failed	write	admin/maas_handlers.go:327
@@ -122,7 +127,7 @@ begin revert transaction failed	read	admin/pi_analysis_fix_apply.go:516
 begin tenant wallet tx failed	write	admin/tenant_wallet.go:82
 begin tx	read	admin/credential_monitor.go:1519,admin/pricing.go:1068
 begin tx failed	read	admin/routing.go:2030,admin/routing.go:2110
-begin update failed	read	admin/provider_credential.go:546
+begin update failed	read	admin/provider_credential.go:599
 begin user stats snapshot	read	admin/user_usage_stats.go:274
 binding reset failed	write	admin/diagnostics_routing.go:355
 bleve search error	read	admin/logsearch/logsearch.go:102
@@ -137,11 +142,13 @@ by-model query failed	read	admin/usage.go:660
 by-provider query failed	read	admin/usage.go:558
 cache-economics query failed	read	admin/usage_enhanced.go:784
 cancel failed	read	admin/probe_dashboard.go:1693
-cascade credential model bindings failed	write	admin/provider_credential.go:731
+cascade credential model bindings failed	write	admin/provider_credential.go:839
 cascade delete credentials failed	write	admin/providers.go:1360
 cascade delete iterate failed	read	admin/providers.go:1375
 cascade delete scan failed	read	admin/providers.go:1368
+check access package failed	read	admin/access_packages.go:484,admin/access_packages.go:658,admin/access_packages.go:788,admin/access_packages.go:878,admin/access_packages.go:978
 check failed	read	admin/credential_monitor.go:2169,admin/credential_monitor.go:2291
+check member target failed	read	admin/access_packages.go:676
 check org failed	read	admin/users.go:1025
 check tenant code failed	read	admin/tenants.go:470
 clear applied marks failed	write	admin/pi_analysis_fix_apply.go:583
@@ -152,7 +159,7 @@ clear credit limit failed	write	admin/orgs.go:504,admin/users.go:639
 clear failed	write	admin/credential_models.go:94,admin/provider_models.go:161
 clear tenant credit limit failed	write	admin/tenant_wallet.go:114
 cluster run failed	read	admin/session_clusters_handler.go:223
-commit	write	admin/pricing.go:1121,admin/provider_credential.go:710,admin/provider_credential.go:773
+commit	write	admin/pricing.go:1121,admin/provider_credential.go:818,admin/provider_credential.go:881
 commit apply transaction failed	write	admin/pi_analysis_fix_apply.go:451
 commit delete provider failed	write	admin/providers.go:1380
 commit failed	write	admin/credential_monitor.go:1666,admin/model_policies.go:303,admin/model_policies.go:387,admin/model_policies.go:451,admin/model_policies.go:519,admin/org_model_policies.go:324,admin/org_model_policies.go:413,admin/routing.go:2063,admin/routing.go:2142
@@ -167,18 +174,20 @@ community mode limit check failed	read	admin/tenants.go:431
 cost-trend query failed	read	admin/usage_enhanced.go:237
 count failed	read	admin/audit_log.go:94,admin/session_audit.go:156
 count query failed	read	admin/format_anomalies.go:115,admin/format_anomalies.go:311,admin/model_integrity.go:169,admin/request_anomalies.go:95
-create alias failed	write	admin/models.go:1046
-create application failed	write	admin/keys.go:535
-create credential failed	write	admin/provider_credential.go:149
+create access package failed	write	admin/access_packages.go:296
+create alias failed	write	admin/models.go:1055
+create application failed	write	admin/keys.go:574
+create credential failed	write	admin/provider_credential.go:150
 create default admin failed	write	admin/tenants.go:548
 create default organization failed	write	admin/tenants.go:529
-create failed	read	admin/models.go:414,admin/providers.go:1053,admin/providers.go:947
+create failed	read	admin/models.go:423,admin/providers.go:1053,admin/providers.go:947
 create license failed	read	licensing/admin_api.go:106
 create node	write	admin/proxy.go:708
 create offline request failed	write	licensing/center_api.go:103,licensing/customer_api.go:590
 create or update billing config failed	write	admin/subscription_plans.go:664
 create org failed	write	admin/orgs.go:266
 create org wallet failed	write	admin/orgs.go:277
+create price failed	write	admin/access_packages.go:1003
 create rule failed	write	fault/admin_api.go:51
 create subscription	write	admin/proxy.go:403
 create subscription plan failed	write	admin/subscription_plans.go:526
@@ -201,18 +210,21 @@ database query failed	read	admin/provider_settings.go:47
 deactivate device failed	write	licensing/admin_api.go:278
 deactivation failed	write	licensing/center_api.go:53
 decode analysis result failed	read	admin/pi_analysis_forensics.go:748
-dedup check failed	read	admin/models.go:387
+dedup check failed	read	admin/models.go:396
 delete	write	admin/feishu_handlers.go:364
-delete failed	write	admin/model_policies.go:443,admin/provider_credential.go:971,admin/session_panorama_handler.go:288,admin/users.go:1175
+delete access package failed	write	admin/access_packages.go:621
+delete failed	write	admin/model_policies.go:443,admin/provider_credential.go:1079,admin/session_panorama_handler.go:288,admin/users.go:1175
+delete grant failed	write	admin/access_packages.go:838
 delete license module failed	read	licensing/module_api.go:167
 delete model rate failed	write	admin/maas_handlers.go:264
 delete org failed	write	admin/orgs.go:426
 delete policy failed	read	admin/org_model_policies.go:435
+delete price failed	write	admin/access_packages.go:1016
 delete provider failed	write	admin/providers.go:1340
 delete rule failed	write	fault/admin_api.go:119
 delete subscription plan failed	write	admin/subscription_plans.go:360
 delete title	write	admin/session_title.go:589
-demote competing aliases failed	write	admin/models.go:1050
+demote competing aliases failed	write	admin/models.go:1059
 device lookup failed	read	licensing/customer_api.go:288
 diagnostic failed	read	admin/diagnostics_credential.go:87,admin/diagnostics_routing.go:78
 disable consent failed	write	admin/recording_consent.go:109
@@ -242,7 +254,7 @@ failed to commit transaction	write	admin/team_handlers.go:116,admin/team_handler
 failed to count sessions	read	admin/session_management_api.go:200
 failed to create annotation	write	admin/annotation_handler.go:989
 failed to create directory	write	admin/system_settings.go:643
-failed to create task	write	admin/provider_cred_lifecycle.go:175,admin/provider_diagnose.go:343
+failed to create task	write	admin/provider_cred_lifecycle.go:175,admin/provider_diagnose.go:345
 failed to create team	write	admin/team_handlers.go:111
 failed to delete annotation	write	admin/annotation_handler.go:1108
 failed to delete team	write	admin/team_handlers.go:331
@@ -305,14 +317,16 @@ fetch session dim failed	read	admin/session_health_api.go:352
 fetch stats failed	read	admin/session_health_api.go:401
 force-recover failed	write	admin/diagnostics_credential.go:369
 gather evidence failed	read	admin/pi_analysis_forensics.go:168
+get access package failed	read	admin/access_packages.go:393
 get failed	read	admin/handoff_logs_handler.go:255,admin/handoff_logs_handler.go:264
 grant credits failed	write	admin/maas_handlers.go:527
+grants rows failed	read	admin/access_packages.go:446
 health check subscription	read	admin/proxy.go:819
 heartbeat failed	read	licensing/customer_api.go:618
 heatmap query failed	read	admin/credential_monitor_heatmap.go:220
 insert	write	admin/feishu_handlers.go:235
 insert failed	write	admin/model_policies.go:299,admin/org_model_policies.go:320
-internal error (see server logs)	read	admin/agents.go:102,admin/agents.go:140,admin/agents.go:176,admin/agents.go:234,admin/agents.go:240,admin/agents.go:329,admin/agents.go:410,admin/agents.go:418,admin/auto_route.go:1186,admin/credential_monitor.go:1888,admin/credential_monitor.go:2086,admin/credential_monitor.go:763,admin/credential_success_rate.go:168,admin/credential_success_rate.go:179,admin/credential_success_rate.go:63,admin/credential_success_rate.go:84,admin/credential_success_rate.go:96,admin/dashboard_board.go:221,admin/degradation_control_handlers.go:141,admin/degradation_control_handlers.go:147,admin/degradation_control_handlers.go:155,admin/degradation_control_handlers.go:161,admin/diagnostic_handler.go:110,admin/diagnostic_handler.go:154,admin/diagnostic_handler.go:228,admin/free_discovery.go:119,admin/ip_blocklist.go:117,admin/ip_blocklist.go:132,admin/ip_blocklist.go:151,admin/ip_blocklist.go:36,admin/ip_blocklist.go:74,admin/maas_bills_handlers.go:129,admin/maas_bills_handlers.go:158,admin/maas_bills_handlers.go:181,admin/maas_bills_handlers.go:234,admin/maas_bills_handlers.go:43,admin/maas_bills_handlers.go:89,admin/maas_campaign_reconcile_handler.go:113,admin/maas_handlers.go:1062,admin/maas_handlers.go:139,admin/maas_handlers.go:162,admin/maas_handlers.go:208,admin/maas_handlers.go:377,admin/maas_handlers.go:395,admin/maas_handlers.go:423,admin/maas_handlers.go:434,admin/maas_handlers.go:463,admin/maas_handlers.go:471,admin/maas_handlers.go:491,admin/maas_handlers.go:544,admin/maas_handlers.go:565,admin/maas_handlers.go:588,admin/maas_handlers.go:606,admin/maas_handlers.go:624,admin/maas_handlers.go:643,admin/maas_handlers.go:662,admin/maas_handlers.go:685,admin/maas_handlers.go:750,admin/maas_handlers.go:826,admin/maas_handlers.go:851,admin/maas_handlers.go:89,admin/maas_my_handlers.go:139,admin/maas_my_handlers.go:186,admin/maas_my_handlers.go:204,admin/maas_my_handlers.go:255,admin/maas_my_handlers.go:98,admin/market_model_platforms.go:185,admin/market_model_platforms.go:202,admin/market_model_platforms.go:214,admin/market_model_platforms.go:225,admin/market_model_platforms.go:234,admin/market_model_platforms.go:242,admin/memora_handlers.go:337,admin/memora_handlers.go:413,admin/memora_handlers.go:870,admin/memora_handlers.go:910,admin/metatools_api.go:26,admin/metatools_api.go:52,admin/no_topic_session.go:160,admin/no_topic_session.go:204,admin/no_topic_session.go:406,admin/ops_overview.go:71,admin/peak_handlers.go:114,admin/peak_handlers.go:145,admin/peak_handlers.go:181,admin/peak_handlers.go:267,admin/peak_handlers.go:320,admin/peak_handlers.go:73,admin/pricing_suggestion.go:142,admin/routing.go:1946,admin/routing_reset.go:117,admin/sales_handlers.go:102,admin/sales_handlers.go:162,admin/sales_handlers.go:269,admin/sales_handlers.go:440,admin/sales_handlers.go:451,admin/sales_handlers.go:463,admin/sales_handlers.go:514,admin/sales_handlers.go:534,admin/sales_handlers.go:72,admin/self_check_handlers.go:1041,admin/self_check_handlers.go:187,admin/self_check_handlers.go:195,admin/self_check_handlers.go:299,admin/session_audit.go:189,admin/session_extract.go:145,admin/settings.go:220,admin/settings.go:236
+internal error (see server logs)	read	admin/agents.go:102,admin/agents.go:140,admin/agents.go:176,admin/agents.go:234,admin/agents.go:240,admin/agents.go:329,admin/agents.go:410,admin/agents.go:418,admin/auto_route.go:1186,admin/credential_monitor.go:1888,admin/credential_monitor.go:2086,admin/credential_monitor.go:763,admin/credential_success_rate.go:168,admin/credential_success_rate.go:179,admin/credential_success_rate.go:63,admin/credential_success_rate.go:84,admin/credential_success_rate.go:96,admin/dashboard_board.go:221,admin/degradation_control_handlers.go:141,admin/degradation_control_handlers.go:147,admin/degradation_control_handlers.go:155,admin/degradation_control_handlers.go:161,admin/diagnostic_handler.go:110,admin/diagnostic_handler.go:154,admin/diagnostic_handler.go:228,admin/free_discovery.go:119,admin/ip_blocklist.go:117,admin/ip_blocklist.go:132,admin/ip_blocklist.go:151,admin/ip_blocklist.go:36,admin/ip_blocklist.go:74,admin/maas_bills_handlers.go:129,admin/maas_bills_handlers.go:158,admin/maas_bills_handlers.go:181,admin/maas_bills_handlers.go:234,admin/maas_bills_handlers.go:43,admin/maas_bills_handlers.go:89,admin/maas_campaign_reconcile_handler.go:113,admin/maas_handlers.go:1062,admin/maas_handlers.go:139,admin/maas_handlers.go:162,admin/maas_handlers.go:208,admin/maas_handlers.go:377,admin/maas_handlers.go:395,admin/maas_handlers.go:423,admin/maas_handlers.go:434,admin/maas_handlers.go:463,admin/maas_handlers.go:471,admin/maas_handlers.go:491,admin/maas_handlers.go:544,admin/maas_handlers.go:565,admin/maas_handlers.go:588,admin/maas_handlers.go:606,admin/maas_handlers.go:624,admin/maas_handlers.go:643,admin/maas_handlers.go:662,admin/maas_handlers.go:685,admin/maas_handlers.go:750,admin/maas_handlers.go:826,admin/maas_handlers.go:851,admin/maas_handlers.go:89,admin/maas_my_handlers.go:139,admin/maas_my_handlers.go:186,admin/maas_my_handlers.go:204,admin/maas_my_handlers.go:255,admin/maas_my_handlers.go:98,admin/market_model_platforms.go:185,admin/market_model_platforms.go:202,admin/market_model_platforms.go:214,admin/market_model_platforms.go:225,admin/market_model_platforms.go:234,admin/market_model_platforms.go:242,admin/memora_handlers.go:337,admin/memora_handlers.go:413,admin/memora_handlers.go:870,admin/memora_handlers.go:910,admin/metatools_api.go:26,admin/metatools_api.go:52,admin/no_topic_session.go:160,admin/no_topic_session.go:204,admin/no_topic_session.go:406,admin/ops_overview.go:71,admin/peak_handlers.go:114,admin/peak_handlers.go:145,admin/peak_handlers.go:181,admin/peak_handlers.go:267,admin/peak_handlers.go:320,admin/peak_handlers.go:73,admin/pricing_suggestion.go:142,admin/routing.go:1946,admin/routing_reset.go:117,admin/sales_handlers.go:102,admin/sales_handlers.go:162,admin/sales_handlers.go:269,admin/sales_handlers.go:440,admin/sales_handlers.go:451,admin/sales_handlers.go:463,admin/sales_handlers.go:514,admin/sales_handlers.go:534,admin/sales_handlers.go:72,admin/self_check_handlers.go:1041,admin/self_check_handlers.go:187,admin/self_check_handlers.go:195,admin/self_check_handlers.go:299,admin/session_audit.go:189,admin/session_extract.go:145,admin/settings.go:235,admin/settings.go:251
 internal server error	read	admin/model_status.go:211,admin/model_status.go:217,admin/model_status.go:223,admin/probe_dashboard.go:1073,admin/probe_dashboard.go:1090,admin/probe_dashboard.go:1265,admin/probe_dashboard.go:1328,admin/probe_dashboard.go:1459,admin/probe_dashboard.go:1873,admin/probe_dashboard.go:2214,admin/probe_dashboard.go:686,admin/probe_dashboard.go:775,admin/probe_dashboard.go:783,admin/probe_dashboard.go:851,admin/probe_dashboard.go:991
 invalid projected profile	read	admin/user_profile_detail_v2.go:132
 invalid projected profile identity	read	admin/user_profile_detail_v2.go:82
@@ -334,15 +348,18 @@ key count query failed	read	admin/user_usage_stats.go:325
 kpi query failed	read	admin/user_usage_stats.go:346
 license lookup failed	read	licensing/customer_api.go:220,licensing/customer_api.go:275,licensing/customer_api.go:611
 license lookup write failed	write	licensing/customer_api.go:565
+list access packages failed	read	admin/access_packages.go:178
 list approvals failed	read	admin/session_approval.go:127
 list billing modes failed	read	admin/billing_handlers.go:174
 list devices failed	read	licensing/admin_api.go:242
 list events failed	read	admin/route_incidents.go:211,fault/admin_api.go:137
 list failed	read	admin/handoff_logs_handler.go:189,admin/handoff_logs_handler.go:196
+list grants failed	read	admin/access_packages.go:431
 list incidents failed	read	admin/route_incidents.go:110
 list license modules failed	read	licensing/module_api.go:108
 list licenses failed	read	licensing/admin_api.go:123
 list log files	read	admin/log_management.go:320
+list members failed	read	admin/access_packages.go:408
 list module features failed	read	licensing/module_api.go:35
 list modules failed	read	licensing/module_api.go:31
 list nodes	read	admin/proxy.go:1094,admin/proxy.go:544,admin/proxy.go:590
@@ -350,6 +367,7 @@ list offline requests failed	read	licensing/admin_api.go:287
 list packs failed	read	admin/billing_handlers.go:308
 list parse-failed results failed	read	admin/pi_analysis_forensics.go:339
 list plans failed	read	admin/billing_handlers.go:192
+list prices failed	read	admin/access_packages.go:452,admin/access_packages.go:887
 list query failed	read	admin/format_anomalies.go:188,admin/model_integrity.go:222,admin/request_anomalies.go:73
 list reconciliation records failed	read	admin/provider_cost_reconciliation.go:154
 list rules failed	read	fault/admin_api.go:70
@@ -357,14 +375,14 @@ list subscriptions	read	admin/proxy.go:1089,admin/proxy.go:340
 list tier module maps failed	read	licensing/module_api.go:71
 list tiers failed	read	licensing/module_api.go:67
 lite sessions list	read	admin/lite_sessions.go:46
-load credential failed	write	admin/provider_credential.go:568
+load credential failed	write	admin/provider_credential.go:627
 load dashboard stats failed	write	fault/admin_api.go:196
 load local catalog failed	read	admin/local_service.go:123,admin/local_service.go:67
 load provider failed	read	admin/providers.go:1098,admin/providers.go:1315
 load reorder scope failed	read	admin/routing.go:1729,admin/routing.go:1745
 load tag	read	admin/session_panorama_handler.go:343
 log stats	read	admin/log_management.go:390
-lookup failed	read	admin/aggregate_read_guard.go:203,admin/keys.go:1137,admin/keys.go:1199,admin/model_policies.go:585
+lookup failed	read	admin/aggregate_read_guard.go:203,admin/keys.go:1176,admin/keys.go:1238,admin/model_policies.go:585
 lookup user failed	read	admin/user_usage_stats.go:294
 mark applied failed	write	admin/pi_analysis_fix_apply.go:442
 market compare probe	read	admin/market_compare.go:104
@@ -380,6 +398,7 @@ market price sync failed	write	admin/maas_handlers.go:1046
 marshal analysis result failed	read	admin/pi_analysis_forensics.go:743
 marshal applied records failed	read	admin/pi_analysis_fix_apply.go:434
 members query failed	read	admin/session_clusters_handler.go:179
+members rows failed	read	admin/access_packages.go:422
 model routing diagnostic failed	read	admin/model_routing_diagnostic.go:121
 model routing diagnostic rows failed	read	admin/model_routing_diagnostic.go:149
 model routing diagnostic scan failed	read	admin/model_routing_diagnostic.go:138
@@ -405,8 +424,8 @@ pricing suggestion failed	read	admin/pricing_suggestion.go:84
 probe failed	read	admin/probe_history.go:294
 probe state reset failed	write	admin/credential_monitor.go:1574,admin/credential_monitor.go:1592,admin/credential_monitor.go:1639,admin/credential_monitor.go:1658,admin/diagnostics_routing.go:372
 probe: scan failed	read	admin/routing.go:3883
-provider error stats query failed	read	admin/provider_credential.go:1396
-provider update failed	write	admin/node_operations.go:460
+provider error stats query failed	read	admin/provider_credential.go:1504
+provider update failed	write	admin/node_operations.go:461
 providerEndpoints.begin	read	admin/provider_endpoints.go:260
 providerEndpoints.commit	write	admin/provider_endpoints.go:357
 providerEndpoints.delete	write	admin/provider_endpoints.go:395
@@ -429,7 +448,7 @@ query error analysis queue failed	read	admin/pi_analysis_handler.go:333
 query error analysis queue item failed	read	admin/pi_analysis_forensics.go:122,admin/pi_analysis_handler.go:851
 query error analysis results failed	read	admin/pi_analysis_handler.go:458
 query error analysis stats failed	read	admin/pi_analysis_handler.go:934
-query failed	read	admin/audit_log.go:108,admin/audit_operations.go:226,admin/candidate_failure_handlers.go:194,admin/candidate_failure_handlers.go:269,admin/candidate_failure_handlers.go:339,admin/catalog.go:91,admin/compression_sessions.go:142,admin/compression_stats.go:401,admin/credential_keys.go:103,admin/credential_keys.go:210,admin/credential_models.go:65,admin/data_lifecycle.go:297,admin/data_lifecycle.go:332,admin/data_lifecycle.go:491,admin/data_lifecycle_attachments.go:243,admin/data_lifecycle_attachments.go:338,admin/data_lifecycle_attachments.go:428,admin/data_lifecycle_metrics.go:128,admin/free_pool_extra.go:1252,admin/keys.go:1553,admin/keys.go:1780,admin/keys.go:513,admin/keys.go:542,admin/keys.go:596,admin/keys.go:768,admin/keys.go:924,admin/logs.go:1001,admin/logs.go:1102,admin/logs_summary.go:107,admin/logs_summary.go:497,admin/model_policies.go:216,admin/no_topic_session.go:250,admin/org_model_policies.go:229,admin/orgs.go:201,admin/pricing.go:133,admin/pricing.go:379,admin/pricing.go:752,admin/pricing.go:976,admin/probe_history.go:119,admin/probe_history.go:177,admin/probe_history.go:409,admin/probe_history.go:585,admin/probe_lane_read.go:163,admin/probe_lane_read.go:224,admin/probe_lane_read.go:291,admin/provider_credential.go:1295,admin/provider_credential.go:257,admin/provider_diagnose.go:90,admin/provider_models.go:296,admin/provider_models.go:593,admin/provider_models.go:62,admin/provider_offer_force_recover.go:1066,admin/provider_offer_force_recover.go:1111,admin/provider_offer_force_recover.go:457,admin/providers.go:642,admin/providers.go:81,admin/routing.go:1966,admin/routing.go:2018,admin/routing.go:2103,admin/routing.go:2373,admin/routing.go:2549,admin/routing.go:2796,admin/routing.go:3254,admin/routing.go:3467,admin/routing.go:3586,admin/routing.go:3707,admin/routing.go:411,admin/routing.go:5016,admin/session_analytics_breakdown.go:142,admin/session_analytics_breakdown.go:190,admin/session_analytics_breakdown.go:245,admin/session_analytics_timeseries.go:224,admin/session_analytics_timeseries.go:300,admin/session_analytics_timeseries.go:371,admin/session_analytics_timeseries.go:476,admin/session_analytics_top.go:176,admin/session_analytics_top.go:265,admin/session_audit.go:563,admin/session_clusters_handler.go:111,admin/session_health_api.go:122,admin/session_online.go:144,admin/session_online.go:392,admin/session_online.go:407,admin/session_state_handlers.go:277,admin/session_turns_tree.go:184,admin/settings.go:370,admin/tenants.go:302,admin/tenants.go:770,admin/tenants.go:833,admin/usage.go:1108,admin/usage.go:946,admin/usage_provider_detail.go:110,admin/usage_provider_detail.go:177,admin/usage_provider_models.go:126,admin/usage_provider_models.go:75,admin/user_profile.go:1060,admin/user_profile.go:1311,admin/user_profile.go:1484,admin/user_profile.go:447,admin/user_usage_stats.go:148,admin/user_usage_stats.go:175,admin/user_usage_stats.go:196,admin/users.go:695
+query failed	read	admin/audit_log.go:108,admin/audit_operations.go:226,admin/candidate_failure_handlers.go:194,admin/candidate_failure_handlers.go:269,admin/candidate_failure_handlers.go:339,admin/catalog.go:91,admin/compression_sessions.go:142,admin/compression_stats.go:401,admin/credential_keys.go:103,admin/credential_keys.go:210,admin/credential_models.go:65,admin/data_lifecycle.go:297,admin/data_lifecycle.go:332,admin/data_lifecycle.go:491,admin/data_lifecycle_attachments.go:243,admin/data_lifecycle_attachments.go:338,admin/data_lifecycle_attachments.go:428,admin/data_lifecycle_metrics.go:128,admin/free_pool_extra.go:1252,admin/keys.go:1592,admin/keys.go:1819,admin/keys.go:513,admin/keys.go:558,admin/keys.go:581,admin/keys.go:635,admin/keys.go:807,admin/keys.go:963,admin/logs.go:1001,admin/logs.go:1102,admin/logs_summary.go:107,admin/logs_summary.go:497,admin/model_policies.go:216,admin/no_topic_session.go:250,admin/org_model_policies.go:229,admin/orgs.go:201,admin/pricing.go:133,admin/pricing.go:379,admin/pricing.go:752,admin/pricing.go:976,admin/probe_history.go:119,admin/probe_history.go:177,admin/probe_history.go:409,admin/probe_history.go:585,admin/probe_lane_read.go:163,admin/probe_lane_read.go:224,admin/probe_lane_read.go:291,admin/provider_credential.go:1403,admin/provider_credential.go:262,admin/provider_diagnose.go:91,admin/provider_models.go:296,admin/provider_models.go:593,admin/provider_models.go:62,admin/provider_offer_force_recover.go:1066,admin/provider_offer_force_recover.go:1111,admin/provider_offer_force_recover.go:457,admin/providers.go:642,admin/providers.go:81,admin/routing.go:1966,admin/routing.go:2018,admin/routing.go:2103,admin/routing.go:2373,admin/routing.go:2549,admin/routing.go:2796,admin/routing.go:3254,admin/routing.go:3467,admin/routing.go:3586,admin/routing.go:3707,admin/routing.go:411,admin/routing.go:5016,admin/session_analytics_breakdown.go:142,admin/session_analytics_breakdown.go:190,admin/session_analytics_breakdown.go:245,admin/session_analytics_timeseries.go:224,admin/session_analytics_timeseries.go:300,admin/session_analytics_timeseries.go:371,admin/session_analytics_timeseries.go:476,admin/session_analytics_top.go:176,admin/session_analytics_top.go:265,admin/session_audit.go:563,admin/session_clusters_handler.go:111,admin/session_health_api.go:122,admin/session_online.go:144,admin/session_online.go:392,admin/session_online.go:407,admin/session_state_handlers.go:277,admin/session_turns_tree.go:184,admin/settings.go:385,admin/tenants.go:302,admin/tenants.go:770,admin/tenants.go:833,admin/usage.go:1108,admin/usage.go:946,admin/usage_provider_detail.go:110,admin/usage_provider_detail.go:177,admin/usage_provider_models.go:126,admin/usage_provider_models.go:75,admin/user_profile.go:1060,admin/user_profile.go:1311,admin/user_profile.go:1484,admin/user_profile.go:447,admin/user_usage_stats.go:148,admin/user_usage_stats.go:175,admin/user_usage_stats.go:196,admin/users.go:695
 query log	read	admin/feishu_handlers.go:419
 query members failed	read	admin/orgs.go:312,admin/orgs.go:330
 query org usage trends failed	read	admin/org_usage_trends.go:107
@@ -470,11 +489,13 @@ recycle failed	write	admin/session_health_api.go:462
 region stats	read	admin/proxy.go:1023
 register local services failed	write	admin/local_service.go:131
 reject offline request failed	write	licensing/admin_api.go:320
-release failed	read	admin/provider_credential.go:1093
+release failed	read	admin/provider_credential.go:1201
+reload access package failed	read	admin/access_packages.go:593
 reload cache	read	admin/proxy.go:1058,admin/proxy.go:490,admin/proxy.go:556,admin/proxy.go:712,admin/proxy.go:748
 reload node	read	admin/proxy.go:784
 reload revision failed	read	admin/routing.go:1782
 reload rules failed	read	fault/admin_api.go:204
+remove member failed	write	admin/access_packages.go:727
 request economics query failed	read	admin/usage_economics_v2.go:156
 request economics response failed	read	admin/usage_economics_v2.go:161
 request metrics account statistics failed	read	admin/user_usage_stats_v2.go:149
@@ -493,7 +514,7 @@ request metrics trend decoding failed	read	admin/usage_trend_v2.go:92
 request metrics trend failed	read	admin/usage_trend_v2.go:77
 request metrics user profile response failed	read	admin/user_profile_v2.go:98
 request metrics user profiles failed	read	admin/user_profile_v2.go:93
-reset failed	read	admin/provider_credential.go:1042
+reset failed	read	admin/provider_credential.go:1150
 reset probe state failed	write	admin/probe_history.go:386
 resolve attachment dir	read	admin/data_lifecycle_attachments_filesystem.go:181,admin/data_lifecycle_attachments_filesystem.go:77
 resolve event failed	write	fault/admin_api.go:187
@@ -507,12 +528,15 @@ rows iteration error	read	admin/my_endpoints.go:107
 rows iteration failed	read	admin/session_online.go:189
 runs list failed	read	admin/route_incidents.go:301
 save consent failed	write	admin/recording_consent.go:72
-save failed	write	admin/modules.go:954,admin/settings.go:323,admin/settings_timezone.go:149
+save failed	write	admin/modules.go:954,admin/settings.go:338,admin/settings_timezone.go:149
 save tag	write	admin/session_panorama_handler.go:236
 save title	write	admin/session_title.go:499
 scan	read	admin/feishu_handlers.go:136,admin/feishu_handlers.go:430,admin/model_credibility.go:150,admin/model_iq.go:110,admin/model_iq.go:179,admin/model_iq.go:243
+scan access package failed	read	admin/access_packages.go:186
 scan catalog failed	read	admin/provider_offer_force_recover.go:476
 scan failed	read	admin/channels.go:139,admin/channels.go:332,admin/credential_keys.go:125,admin/credential_models.go:82,admin/model_credibility.go:295,admin/model_credibility.go:320,admin/provider_models.go:137,admin/provider_models.go:353,admin/session_clusters_handler.go:121
+scan grant failed	read	admin/access_packages.go:439
+scan member failed	read	admin/access_packages.go:415
 scan org usage trend point failed	read	admin/org_usage_trends.go:121
 scan org user failed	read	admin/org_usage_trends.go:260
 scan org wallet failed	read	admin/billing_three_tier.go:121
@@ -575,16 +599,17 @@ undelete failed	read	admin/org_model_policies.go:459
 undelete policy failed	write	admin/model_policies.go:511
 unmarshal applied actions failed	read	admin/pi_analysis_fix_apply.go:509
 update	write	admin/feishu_handlers.go:335
+update access package failed	write	admin/access_packages.go:609
 update allowed_models_json failed	write	admin/applications_model_policy.go:164
 update balance failed	write	admin/orgs.go:491,admin/users.go:626
 update canonical caps failed	write	admin/credential_models.go:145
 update cmb failed	write	admin/routing.go:2058,admin/routing.go:2137
 update context_window failed	write	admin/provider_offer_force_recover.go:316
-update credential failed	write	admin/provider_credential.go:722
+update credential failed	write	admin/provider_credential.go:830
 update credentials failed	write	admin/routing.go:2042,admin/routing.go:2121
 update credit limit failed	write	admin/orgs.go:509,admin/users.go:644
-update failed	write	admin/credential_monitor.go:1232,admin/credential_monitor.go:1312,admin/credential_monitor.go:1391,admin/credential_monitor.go:2183,admin/credential_monitor.go:2305,admin/keys.go:1094,admin/keys.go:1152,admin/keys.go:1909,admin/model_modality.go:101,admin/model_policies.go:383,admin/org_model_policies.go:409,admin/pricing.go:1096,admin/pricing.go:1115,admin/routing.go:1038,admin/routing.go:1976,admin/routing.go:4029,admin/session_health_api.go:133,admin/session_panorama_handler.go:362,admin/systemmonitor_handlers.go:496,admin/tenants.go:723,admin/users.go:1242
-update key capabilities failed	write	admin/keys.go:1222
+update failed	write	admin/credential_monitor.go:1232,admin/credential_monitor.go:1312,admin/credential_monitor.go:1391,admin/credential_monitor.go:2183,admin/credential_monitor.go:2305,admin/keys.go:1133,admin/keys.go:1191,admin/keys.go:1948,admin/model_modality.go:101,admin/model_policies.go:383,admin/org_model_policies.go:409,admin/pricing.go:1096,admin/pricing.go:1115,admin/routing.go:1038,admin/routing.go:1976,admin/routing.go:4029,admin/session_health_api.go:133,admin/session_panorama_handler.go:362,admin/systemmonitor_handlers.go:496,admin/tenants.go:723,admin/users.go:1242
+update key capabilities failed	write	admin/keys.go:1261
 update license failed	read	licensing/admin_api.go:222
 update node	write	admin/proxy.go:1054
 update org failed	write	admin/orgs.go:409
@@ -599,6 +624,7 @@ update subscription plan failed	write	admin/subscription_plans.go:337
 update tenant balance failed	write	admin/tenant_wallet.go:99
 update tenant credit limit failed	write	admin/tenant_wallet.go:120
 update tenant credit policy failed	write	admin/tenant_wallet.go:106
+upsert grant failed	write	admin/access_packages.go:811
 upsert license module failed	read	licensing/module_api.go:150
 usage summary scan failed	read	admin/user_usage_stats.go:188
 usage trend-models query failed	read	admin/usage_trend_series.go:382
@@ -606,7 +632,7 @@ usage trend-series query failed	read	admin/usage_trend_series.go:310
 usage window query failed	read	admin/user_profile.go:499
 user profile scope unavailable	read	admin/user_profile_detail_v2.go:52
 user profile unavailable	write	admin/user_profile_detail_v2.go:141,admin/user_profile_detail_v2.go:152
-validate model binding failed	read	admin/provider_credential.go:880
+validate model binding failed	read	admin/provider_credential.go:988
 walk attachment dir	read	admin/data_lifecycle_attachments_filesystem.go:105
 执行失败	write	admin/data_lifecycle_blobs.go:302
 查询失败	read	admin/data_lifecycle_blobs.go:155

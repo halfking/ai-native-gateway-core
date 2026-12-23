@@ -49,9 +49,9 @@ var exemptions = map[string]string{
 	// ★ 顶上」** ⇒ ★ 豁免范围不变（★ 仍然只有那一个无终检的一次性启动期循环 ★）★★
 	// ★ 为什么改成内容锚点：★ 沿本文件 R106 那条的既定做法（★ 行号锚点本质脆弱 ★）★
 	// ★ 该文件里 `for rows.Next() {` **恰好只有这一处** ⇒ ★ 唯一性检查不会挡下 ★
-	"cmd/gateway/main_helpers.go:380~for rows.Next() {":                 "one-shot/main package wiring, out of R66 scope。2026-12-22 W52 轮改键 369→380（★ 已回 fcee00d8d9 核对为同一处漂移 ★）并改用内容锚点键",
-	"cmd/gateway/main_v32_wiring.go:119":                              "one-shot/main package wiring, out of R66 scope",
-	"cmd/fetch-standard-iq/main.go:103":                               "one-shot/main package, out of R66 scope",
+	"cmd/gateway/main_helpers.go:380~for rows.Next() {": "one-shot/main package wiring, out of R66 scope。2026-12-22 W52 轮改键 369→380（★ 已回 fcee00d8d9 核对为同一处漂移 ★）并改用内容锚点键",
+	"cmd/gateway/main_v32_wiring.go:119":                "one-shot/main package wiring, out of R66 scope",
+	"cmd/fetch-standard-iq/main.go:103":                 "one-shot/main package, out of R66 scope",
 	// ★ R106（2026-11-09 r1050 复核轮 · 上游 rule 71 日志标准轮）：★ 这两条从**纯行号键**
 	// ★ 改成**内容锚点键**（★ `file:line~ANCHOR`）⇒ ★★ **不再因行号漂移而失效**。
 	// ★ 起因：★ 上游 `8ea204efc`（★ rule 71 统一日志标准）只改了 logger 装配，★

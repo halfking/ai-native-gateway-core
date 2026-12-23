@@ -84,7 +84,7 @@ func (c *SessionCacheV2) guardFor(tenantID, sessionID string) *sync.Mutex {
 //     硬编码 0 污染 PMS 共享 db0.
 func NewSessionCacheV2(db *pgxpool.Pool, redisAddr, redisPassword string, redisDB int) *SessionCacheV2 {
 	return &SessionCacheV2{
-		l1: NewCompressionMetaCache(1024),                           // 1024 sessions in memory
+		l1: NewCompressionMetaCache(1024),                                 // 1024 sessions in memory
 		l2: NewRedisGovernanceCache(redisAddr, redisPassword, 0, redisDB), // Use default TTL
 		l3: NewSessionTurnsReader(db),
 		db: db,

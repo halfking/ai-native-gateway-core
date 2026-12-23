@@ -922,6 +922,11 @@ dl_write_env() {
     # ★ 同款后果：★ 没进本白名单 ⇒ ★★ 容器形态下【静默失效】⇒ ★ 默认值必须为空
     # ★ （★ 未设时行为不变＝告警路由保持关闭、零出网）。
     dl_emit_env_line LLM_GATEWAY_ALERT_ROUTER_ENABLED "${LLM_GATEWAY_ALERT_ROUTER_ENABLED:-}"
+    # ★★ 2026-12-22（MCP 整合收口 · 六道长期红门）：★ 基础设施查询代理开关
+    # ★ （internal/infraproxy/config.go:26 用 os.Getenv 读）★ 此前没进本白名单
+    # ★ ⇒ ★ 容器形态下【静默失效】（★ 不报错、不警告、只是配置不生效）
+    # ★ ⇒ 默认值必须为空（★ 未设时行为不变 ⇒ 代理保持关闭、零出网）。
+    dl_emit_env_line INFRASTRUCTURE_PROXY_ENABLED "${INFRASTRUCTURE_PROXY_ENABLED:-}"
     dl_emit_env_line URSM_V2_MODE "${URSM_V2_MODE:-authoritative}"
     # CORS is fail-closed in the gateway (middleware.NewCORSMiddleware panics
     # on an empty list). Honor an explicit LLM_GATEWAY_CORS_ORIGINS (e.g.

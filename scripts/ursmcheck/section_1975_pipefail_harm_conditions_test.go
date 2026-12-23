@@ -166,7 +166,15 @@ const (
 	//     **纯删 2 行**（`deploy-seq-align.sh` 两处 cmd_probe）＋ 1 处行号位移
 	//     （`deploy-seamless-docker.sh` 4683 → 4713）；★ 既有行逐字未变。
 	//   ⇒ ★ 基线按**实测**补钉（★ 不从清单抄 ★）；判据⑤（逐字一致）随本轮重跑转绿。
-	sc1975ListRowsBaseline = 115
+	// ★★ **订正（2026-12-23 MCP 整合验证收口轮）：115 → **116**。**
+	//   ⇒ 成因＝① 上游 `a3f57082ef` 改 `scripts/deploy-seamless-docker.sh`
+	//     新增 1 处候选站点（行 2850 `_ports | grep -qx`）且既有行号整体后移；
+	//     ② 本车道 `scripts/deploy-local-lib.sh` 补 1 行 env flag（`INFRASTRUCTURE_PROXY_ENABLED`）
+	//     导致 2 处 `grep -qx` 候选行号位移（1265/1268 → 1270/1273），行数不变。
+	//   ⇒ ★ 实测：重跑生成器后 **116 行 / 48 文件**；与上一版 diff =
+	//     **纯新增 1 行**（deploy-seamless-docker.sh:2850）＋ 3 处行号位移；
+	//     判据⑤（清单 ↔ 生成器逐字一致）随本轮重跑转绿。
+	sc1975ListRowsBaseline = 116
 	// ★ 2026-11-18 12h 审计轮：106 → 110（并行提交新增 4 处 shell 站点 ⇒
 	//   生成器重跑；口径不变、绝对值随树变 ⇒ 按**实测**重钉绝对值，
 	//   ★ 不得从清单抄（那等于自证）⇒ 真正的牙仍是判据⑤（清单 ↔ 生成器逐字一致）。

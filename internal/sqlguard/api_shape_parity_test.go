@@ -62,7 +62,7 @@ type frontShapeDecl struct {
 
 var endpointShapeRegistry = []endpointShapeDecl{
 	{
-		implFile:  "admin/modules.go",
+		implFile: "admin/modules.go",
 		// ★ 2026-12-22 W52 轮改键 789 → 790：★ 08b61f059fa（writeJSON 迁移轮）
 		// ★ 在该行之前净增 1 行 ⇒ 写死 `map[string]any{"items": out}` 的那行
 		// ★ 由 789 下移到 790 ⇒ ★ 逐字核对仍是同一处写出 ★（★ 内容未变、只是位移 ★）。

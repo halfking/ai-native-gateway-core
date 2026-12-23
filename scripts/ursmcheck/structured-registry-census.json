@@ -512,6 +512,21 @@
       "kind": "excluded",
       "reader": "cmd/gateway/remediation_templates_test.go",
       "reason": "★ 生产插件清单（★ 随插件二进制交付；控制器运行时装载插件时读取并校验签名与字段）⇒ 不是门读的登记册；★ 仓内按路径读它的只有把它当作【被测对象真实输入】的控制器集成测试（TestRemediationTemplates：go build 插件后把清单拷进 bundle、由控制器装载）⇒ 掏空它红的是「产品装载失败」、不是「门瞎」⇒ 归 excluded（2026-11-25 本会话系列第 29 轮代上游登记，上游 29727b3ba 带进来时没登记；★ 观察：这三份清单目前没有轻量的 schema 读方）★ 另一个读方：cmd/gateway/upstream_cooldown_test.go 的 TestUpstreamCooldownPilot（:481 同样按路径读它、拷进 bundle）。"
+    },
+    {
+      "path": "docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/fixtures/corpus-manifest.json",
+      "kind": "excluded",
+      "reason": "★ 压测文档证据/测试夹具（★ 非门读登记册，无人读取其登记语义）"
+    },
+    {
+      "path": "docs/测试/04-gateway-parallel-high-pressure-20261221/02-test-data/seeds/model-registry.json",
+      "kind": "excluded",
+      "reason": "★ 压测种子数据/测试夹具（★ 非门读登记册）"
+    },
+    {
+      "path": "docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/l0-inventory.json",
+      "kind": "excluded",
+      "reason": "★ 压测文档证据（★ L0 清单报告，非门读登记册）"
     }
   ]
 }

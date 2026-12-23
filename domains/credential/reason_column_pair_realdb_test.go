@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/kaixuan/llm-gateway-go/internal/testguard"
 )
 
 // reason_column_pair_realdb_test.go —— 2026-12-20（211 取证轮）：
@@ -22,6 +24,8 @@ import (
 
 func TestReasonColumnPair_ProbeHealthyWritesDetail(t *testing.T) {
 	dsn := testDSN(t)
+	// ★ 破坏性真库腿的目标库守卫（R87 统一口径）：非隔离目标直接 Skip、不执行 DROP。
+	testguard.RequireIsolatedTarget(t, dsn)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -63,6 +67,8 @@ func TestReasonColumnPair_ProbeHealthyWritesDetail(t *testing.T) {
 
 func TestReasonColumnPair_WriterSuccessPreservesPeriodicEvidence(t *testing.T) {
 	dsn := testDSN(t)
+	// ★ 破坏性真库腿的目标库守卫（R87 统一口径）：非隔离目标直接 Skip、不执行 DROP。
+	testguard.RequireIsolatedTarget(t, dsn)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -109,6 +115,8 @@ func TestReasonColumnPair_WriterSuccessPreservesPeriodicEvidence(t *testing.T) {
 
 func TestReasonColumnPair_StalePeriodicCleanupClearsBoth(t *testing.T) {
 	dsn := testDSN(t)
+	// ★ 破坏性真库腿的目标库守卫（R87 统一口径）：非隔离目标直接 Skip、不执行 DROP。
+	testguard.RequireIsolatedTarget(t, dsn)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

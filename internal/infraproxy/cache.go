@@ -76,12 +76,12 @@ func (c *TokenCache) Invalidate(ctx context.Context, apiKey string) error {
 	// 由于cache key包含scopes，需要删除所有可能的组合
 	// 简化实现：使用pattern删除
 	pattern := fmt.Sprintf("infratoken:%s:*", hashString(apiKey))
-	
+
 	iter := c.redis.Scan(ctx, 0, pattern, 100).Iterator()
 	for iter.Next(ctx) {
 		_ = c.redis.Del(ctx, iter.Val()).Err()
 	}
-	
+
 	return iter.Err()
 }
 
