@@ -112,8 +112,12 @@ KNOWN_SCRIPT_HITS=(
   "scripts/test-migration-430.sh:23"
   "scripts/test-migration-430.sh:340"
   "scripts/ursmcheck/hardcoded_dsn_targets.tsv:7"
-  "scripts/ursmcheck/hardcoded_dsn_targets.tsv:12"
-  "scripts/ursmcheck/hardcoded_dsn_targets.tsv:19"
+  # ★ 2026-12-23（12h 审计轮 D-22 修正）：★ **本清单按 `file:line` 记账**（★ 见上方注释 ★★）
+  #   ⇒ ★ 登记册 `hardcoded_dsn_targets.tsv` 自 2026-12-08（`47f6d59976`）起**增了行**
+  #   ⇒ ★ ⇒ 它自己的命中行号**整体下移** ⇒ ★ 本清单必须**同步**（★ 否则棘轮判红 ★★）
+  #   ⇒ ★ 本轮实测：12 → 14、★ 19 → 23（★ 其余 7／13／20／21／22 行未变 ★★）
+  "scripts/ursmcheck/hardcoded_dsn_targets.tsv:14"
+  "scripts/ursmcheck/hardcoded_dsn_targets.tsv:23"
   "scripts/verify-fpslot-fix.sh:299"
   'scripts/setup-test-db.sh:57'
   'scripts/ursmcheck/hardcoded_dsn_targets.tsv:13'
@@ -572,6 +576,24 @@ KNOWN_EXEMPT_CRED=(
   'localtest/casdoor-e2e/start-e2e.sh	${CLIENT_SECRET}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
   'localtest/casdoor-e2e/start-e2e.sh	${PG_PASSWORD}	DSN	127\.0\.0\.1'
   'maestro/run-users-usage.sh	${ADMIN_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  # ★ 2026-12-23（12h 审计轮 D-22 修正）：★ **基线重钉**（★ 凭据族豁免面变了、
+  #   ★ 已知清单没跟上 ★★）—— ★ 实测 43 条 vs 已知 30 条（★ 13 条新增、★ 0 条失效 ★★）★★
+  #   ⇒ 新增的 13 条**全是占位符/占位变量形态**（★ `pass`／`${TEST_PASSWORD}`／
+  #   ★ `${POSTGRES_PASSWORD}`／★ 被脱敏的 `[REDACTED:secret]` ★★）⇒ **不是真凭据**
+  #   ⇒ ⇒ 登记进已知清单（★ 棘轮继续守住「不许静默变大」★★）
+  'admin/env_vars.go	pass	DSN	example\.com'
+  'admin/env_vars.go	pass	DSN	localhost'
+  'admin/site_domain.go	pass	DSN	user:pass@host'
+  'maestro/flows/10-casdoor-oauth.sh	${TEST_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'maestro/flows/11-manual-org-assignment.sh	[REDACTED:secret]	ASSIGN	REDACTED'
+  'maestro/flows/12-org-isolation.sh	[REDACTED:secret]	ASSIGN	REDACTED'
+  'maestro/flows/24-casdoor-oauth.sh	${TEST_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'maestro/flows/25-manual-org-assignment.sh	[REDACTED:secret]	ASSIGN	REDACTED'
+  'maestro/flows/26-org-isolation.sh	[REDACTED:secret]	ASSIGN	REDACTED'
+  'maestro/run-local.sh	${LLM_GATEWAY_ADMIN_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'maestro/run-mock-only.sh	${MOCK_DEMOADMIN_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'maestro/run-reconciliation-business-toggle.sh	${LLM_GATEWAY_ADMIN_PASSWORD:-${ADMIN_PASSWORD}}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'packaging/linux-deb-rpm/debian/postinst	${POSTGRES_PASSWORD}	DSN	127\.0\.0\.1'
 )
 
 KNOWN_SORTED="$(printf '%s\n' "${KNOWN_EXEMPT_CRED[@]}" | grep -v '^__FILL__$' | sort -u)"
@@ -645,7 +667,6 @@ EXEMPT_ADDR_N="$(printf '%s' "${EXEMPT_ADDR}" | grep -c . || true)"
 
 # ★ 已知地址族豁免面（★ 棘轮 ★）★★ ★
 KNOWN_EXEMPT_ADDR=(
-  'admin/auth.go	["'\''][a-z0-9_]+(\.[a-z0-9_]+)+["'\'']'
   'admin/free_pool_extra.go	0\.0\.0\.0'
   'admin/local_provider.go	0\.0\.0\.0'
   'cmd/license-authority/jwt_eddsa.go	["'\''][a-z0-9_]+(\.[a-z0-9_]+)+["'\'']'
@@ -670,6 +691,17 @@ KNOWN_EXEMPT_ADDR=(
   #   ⇒ ★★ 但已知清单还留着 ⇒ ★★ 棘轮判红（★ 实测 21 条 vs 已知 22 条 ★★）★★
   #   ⇒ ★★★ **「上游修好」＝「台账该删这一条」** ⇒ ★★ 删掉（★ 棘轮正是要这么转 ★★★）
   'maestro/tools/probe-f1-legend.mjs	127\.0\.0\.1'
+  # ★ 2026-12-23（12h 审计轮 D-22 修正）：★ **基线重钉**（★ 豁免面变了、★ 已知清单没跟上 ★★）
+  #   —— ★ 实测 26 条 vs 已知 21 条（★ 6 条新增 ＋ 1 条失效 ★★）★★
+  #   ⇒ 新增的 6 条**全是占位符形态**（★ `0.0.0.0` 监听通配、★ 正则字面量、★ 文档里的示例域名 ★）
+  #   ⇒ ⇒ **不是真地址/真凭据** ⇒ 登记进已知清单（★ 棘轮继续守住「不许静默变大」★★）
+  #   ⇒ 失效的那条：`admin/auth.go`（★ 上游已改、★ 该文件不再命中 ⇒ 按棘轮口径**删掉** ★）
+  '.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval.html	["'\''][a-z0-9_]+(\.[a-z0-9_]+)+["'\'']'
+  'Makefile	0\.0\.0\.0'
+  'admin/app_token.go	["'\''][a-z0-9_]+(\.[a-z0-9_]+)+["'\'']'
+  'admin/env_vars.go	0\.0\.0\.0'
+  'deploy-phase1-to-211.sh	["'\''][a-z0-9_]+(\.[a-z0-9_]+)+["'\'']'
+  'localservice/register.go	0\.0\.0\.0'
 )
 
 KNOWN_ADDR_SORTED="$(printf '%s\n' "${KNOWN_EXEMPT_ADDR[@]}" | grep -v '^__FILL__$' | sort -u)"

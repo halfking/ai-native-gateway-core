@@ -50,7 +50,7 @@ web-mobile/src/api/annotations.ts:285 admin/annotation_handler.go:198-200	api/an
 web-mobile/src/api/annotations.ts:72 annotation/types.go:94-98	api/annotations.ts	72	annotation/types.go:94-98	annotation/types.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:120 domains/approval/store.go:401-414	api/approvalConfig.test.ts	120	domains/approval/store.go:401-414	domains/approval/store.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:42 cmd/gateway/main.go:7358	api/approvalConfig.test.ts	42	cmd/gateway/main.go:7358	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/api/approvalConfig.test.ts:43 cmd/gateway/main.go:7367	api/approvalConfig.test.ts	43	cmd/gateway/main.go:7367	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/api/approvalConfig.test.ts:43 cmd/gateway/main.go:7367	api/approvalConfig.test.ts	43	cmd/gateway/main.go:7367	cmd/gateway/main.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/api/approvalConfig.test.ts:47 admin/approval_config_handler.go:68	api/approvalConfig.test.ts	47	admin/approval_config_handler.go:68	admin/approval_config_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:48 admin/approval_config_handler.go:141-144	api/approvalConfig.test.ts	48	admin/approval_config_handler.go:141-144	admin/approval_config_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:49 admin/approval_config_handler.go:294-297	api/approvalConfig.test.ts	49	admin/approval_config_handler.go:294-297	admin/approval_config_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -154,7 +154,7 @@ web-mobile/src/api/dispatchJournal.ts:360 domains/dispatch/pipeline.go:1876-1879
 web-mobile/src/api/dispatchJournal.ts:378 domains/dispatch/journal.go:137-140	api/dispatchJournal.ts	378	domains/dispatch/journal.go:137-140	domains/dispatch/journal.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/dispatchJournal.ts:60 domains/dispatch/journal.go:137-140	api/dispatchJournal.ts	60	domains/dispatch/journal.go:137-140	domains/dispatch/journal.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/dispatchJournal.ts:62 domains/dispatch/pipeline.go:1874-1879	api/dispatchJournal.ts	62	domains/dispatch/pipeline.go:1874-1879	domains/dispatch/pipeline.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/api/dispatchJournal.ts:72 domains/dispatch/pipeline.go:1784	api/dispatchJournal.ts	72	domains/dispatch/pipeline.go:1784	domains/dispatch/pipeline.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
+web-mobile/src/api/dispatchJournal.ts:72 domains/dispatch/pipeline.go:1784	api/dispatchJournal.ts	72	domains/dispatch/pipeline.go:1784	domains/dispatch/pipeline.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/dispatchJournal.ts:82 domains/dispatch/journal.go:118-119	api/dispatchJournal.ts	82	domains/dispatch/journal.go:118-119	domains/dispatch/journal.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/dispatchJournal.ts:87 domains/dispatch/journal.go:118-135	api/dispatchJournal.ts	87	domains/dispatch/journal.go:118-135	domains/dispatch/journal.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/dispatchJournal.ts:9 cmd/gateway/main.go:7135-7136	api/dispatchJournal.ts	9	cmd/gateway/main.go:7135-7136	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -327,7 +327,7 @@ web-mobile/src/api/requestDetail.ts:4 admin/handler.go:1271	api/requestDetail.ts
 web-mobile/src/api/requestDetail.ts:41 domains/requestdetail/types.go:38-56	api/requestDetail.ts	41	domains/requestdetail/types.go:38-56	domains/requestdetail/types.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/requestDetail.ts:56 admin/handler.go:1517-1523	api/requestDetail.ts	56	admin/handler.go:1517-1523	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/requestDetail.ts:96 domains/requestdetail/types.go:38	api/requestDetail.ts	96	domains/requestdetail/types.go:38	domains/requestdetail/types.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/api/requestJourney.ts:13 cmd/gateway/main.go:7169-7172	api/requestJourney.ts	13	cmd/gateway/main.go:7169-7172	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/api/requestJourney.ts:13 cmd/gateway/main.go:7169-7172	api/requestJourney.ts	13	cmd/gateway/main.go:7169-7172	cmd/gateway/main.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/api/requestJourney.ts:15 admin/request_journey.go:41-44	api/requestJourney.ts	15	admin/request_journey.go:41-44	admin/request_journey.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/requestJourney.ts:162 domains/requestjourney/contract.go:375-403	api/requestJourney.ts	162	domains/requestjourney/contract.go:375-403	domains/requestjourney/contract.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/requestJourney.ts:23 admin/request_journey.go:265-268	api/requestJourney.ts	23	admin/request_journey.go:265-268	admin/request_journey.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -499,7 +499,7 @@ web-mobile/src/components/shell/AppDrawer.spec.ts:300 admin/handler.go:1381	comp
 web-mobile/src/components/shell/AppDrawer.spec.ts:307 admin/error_playbook_handler.go:72-74	components/shell/AppDrawer.spec.ts	307	admin/error_playbook_handler.go:72-74	admin/error_playbook_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/components/shell/AppDrawer.spec.ts:359 admin/handler.go:1045	components/shell/AppDrawer.spec.ts	359	admin/handler.go:1045	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/components/shell/AppDrawer.spec.ts:369 admin/handler.go:1200	components/shell/AppDrawer.spec.ts	369	admin/handler.go:1200	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
-web-mobile/src/components/shell/AppDrawer.spec.ts:385 cmd/gateway/main.go:7188	components/shell/AppDrawer.spec.ts	385	cmd/gateway/main.go:7188	cmd/gateway/main.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
+web-mobile/src/components/shell/AppDrawer.spec.ts:385 cmd/gateway/main.go:7188	components/shell/AppDrawer.spec.ts	385	cmd/gateway/main.go:7188	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/components/shell/AppDrawer.spec.ts:398 admin/handler.go:1434	components/shell/AppDrawer.spec.ts	398	admin/handler.go:1434	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/components/shell/AppDrawer.spec.ts:462 admin/credential_monitor.go:1532-1535	components/shell/AppDrawer.spec.ts	462	admin/credential_monitor.go:1532-1535	admin/credential_monitor.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:119 admin/handler.go:1145	config/appNav.ts	119	admin/handler.go:1145	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -589,7 +589,7 @@ web-mobile/src/views/DashboardOpsView.vue:927 admin/dashboard_board_aux.go:61	vi
 web-mobile/src/views/DashboardOpsView.vue:960 admin/dashboard_board_aux.go:90-93	views/DashboardOpsView.vue	960	admin/dashboard_board_aux.go:90-93	admin/dashboard_board_aux.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/DataFlowView.vue:17 admin/handler.go:960	views/DataFlowView.vue	17	admin/handler.go:960	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/DataLifecycleStorageView.vue:10 admin/handler.go:1197	views/DataLifecycleStorageView.vue	10	admin/handler.go:1197	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/views/DispatchJournalView.spec.ts:24 cmd/gateway/main.go:7305	views/DispatchJournalView.spec.ts	24	cmd/gateway/main.go:7305	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/views/DispatchJournalView.spec.ts:24 cmd/gateway/main.go:7305	views/DispatchJournalView.spec.ts	24	cmd/gateway/main.go:7305	cmd/gateway/main.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/DispatchJournalView.spec.ts:30 admin/journal_handlers.go:59-67	views/DispatchJournalView.spec.ts	30	admin/journal_handlers.go:59-67	admin/journal_handlers.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/DispatchJournalView.spec.ts:479 domains/dispatch/journal.go:26	views/DispatchJournalView.spec.ts	479	domains/dispatch/journal.go:26	domains/dispatch/journal.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/DispatchJournalView.vue:17 admin/journal_handlers.go:59-67	views/DispatchJournalView.vue	17	admin/journal_handlers.go:59-67	admin/journal_handlers.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）

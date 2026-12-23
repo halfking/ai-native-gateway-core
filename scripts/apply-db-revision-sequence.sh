@@ -2951,6 +2951,9 @@ files=(
   #   ＋ .down.sql 对称回滚件 ⇒ 本轮**零改动迁移内容**。
   #   ★ 幂等：CREATE TABLE/INDEX IF NOT EXISTS ⇒ 重放无害；999e 号段双账本空闲
   #   （schema_migrations 无 '999e' 行 ⇒ 从未在任何环境应用过 ⇒ 零已应用字节变更）。
+  #   ★ 本行是「五点同步」的第 ⑤ 点（★ 部署通道腿 ★）—— L137「登记≠投递」教训：
+  #     1000-1002 / 1007 / 1009 各缺过一次通道行。
+  #   ★ 渠道商主体信息（名称/联系邮箱/佣金比例/状态）的持久化表。
   "$ROOT_DIR/sql/migrations/startup/999e_resellers_table.sql"
   # ★ 633（2026-11-27 一周审计轮投递收口）：tenant_attachment_quotas ——
   #   P0.2 附件管线轮（2026-11-26）写的配额表，使用方 domains/attachments/quota.go
@@ -3119,16 +3122,6 @@ files=(
   #   自带 BEGIN/COMMIT ＋ SET LOCAL lock_timeout/statement_timeout 守卫；
   #   ADD COLUMN IF NOT EXISTS 幂等（重放无害）。
   "$ROOT_DIR/sql/migrations/startup/1012_org_hierarchy_support.sql"
-  # ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
-  #   —— 渠道商主体信息（名称/联系邮箱/佣金比例/状态）的持久化表。
-  #   ★ 缘起：admin/reseller_handler.go 的 CRUD 读端/写端引用它，而 999e
-  #     那份件只躺在 sql/migrations/startup/ ⇒ **不在任何投递通道** ⇒
-  #     升级库与新装库**都建不出这张表** ⇒ 每个渠道商接口 42P01 / 42703。
-  #   ★ 本行是五点同步的第 ⑤ 点（部署通道腿）—— L137「登记≠投递」教训：
-  #     1000-1002 / 1007 / 1009 各缺过一次通道行。
-  #   ★ 自带 BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫；
-  #     CREATE TABLE/INDEX IF NOT EXISTS 幂等（重放无害）。
-  "$ROOT_DIR/sql/migrations/startup/999e_resellers_table.sql"
   # ★ 1013（2026-12-03 会话标题生成投递轮）：sessions 表标题字段
   #   —— 添加 auto_title/title_version/is_manual_title/title_generated_at 四列
   #   支持 LLM 自动生成会话标题功能（提升用户体验和会话可搜索性）。

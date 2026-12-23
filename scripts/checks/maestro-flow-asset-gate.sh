@@ -63,9 +63,11 @@ abort() { printf 'ABORT: %s\n' "$*" >&2; exit 2; }
 # ★ 键＝**仓根相对路径**（★ 一行一个 ★）★ 值＝一句理由（★ 理由不许空 ★）。
 known_gap_reason() {
   case "$1" in
-    "maestro/flows/27-auth-mode-switch.yaml")
-      printf '%s' "认证模式切换 UI flow：★ 全谱系历史里从未被添加过（★ 实测 git log --all --diff-filter=A ⇒ 0 命中 ★）⇒ 属【资产未落地】而非【引用写错】；★ 该 UI 臂要求 Casdoor 已配置且连通（★ 前端 SystemConfigView.vue 的切换臂要求 test_status 通过 ★）⇒ ★ 补齐它需要一套 Casdoor 环境 ⇒ ★ 登记为待补资产。"
-      ;;
+    # ★ ★★ 2026-12-23 L468 12h 审计轮（D-29）：★ **删掉已过期的缺口登记** ★★
+    #   ⇒ ★ 该资产（★ `maestro/flows/27-auth-mode-switch.yaml` ★）**现已存在**
+    #     （★ 实测：★ `67815ff88c`（2026-12-08）把它加进来了、★ 文件在仓内 ★★）
+    #   ⇒ ★ 而登记册还在写「★ 全谱系历史里从未被添加过 ★」⇒ ⇒ **登记册过期**
+    #     ⇒ ⇒ 门按「★ 登记册不许空转 ★」判红 ⇒ ⇒ **删行**（★ 资产已在、★ 缺口不存在了 ★★）
     "maestro/flows/24-casdoor-oauth.yaml")
       printf '%s' "Casdoor OAuth 集成 flow：★ 包裹它的壳 maestro/flows/24-casdoor-oauth.sh 在仓内、★ 但它包的 YAML 从未添加（★ 实测 git log --all --diff-filter=A ⇒ 0 命中 ★）⇒ ★ 该壳**无任何调用方**（★ 实测全仓检索 ⇒ 0 命中 ★）⇒ ★ 孤儿资产 ⇒ 登记为待补资产。"
       ;;

@@ -289,9 +289,10 @@ func isTerminalAction(a NextActionKind) bool {
 // from the requeue so a parked-forever request still ages out of the index.
 //
 // ★ 2026-12-23（12h 审计轮 F-1 修正）：★ 本方法读 qr.AttemptCount ⇒ 调用点若在
-//   「请求已发布给重试调度器」之后调用，就会与另一个 failover worker 对同一
-//   qr 的写竞争（实测 -race 报出 qr.CredRetryCount 竞争）。⇒ 故把真正的写入口
-//   拆成 UpdateWaitSnapshot（只吃**快照**，不碰 qr），本方法退化为薄封装。
+//
+//	「请求已发布给重试调度器」之后调用，就会与另一个 failover worker 对同一
+//	qr 的写竞争（实测 -race 报出 qr.CredRetryCount 竞争）。⇒ 故把真正的写入口
+//	拆成 UpdateWaitSnapshot（只吃**快照**，不碰 qr），本方法退化为薄封装。
 func (ix *DimensionIndex) UpdateWait(qr *QueuedRequest, retryAt time.Time, action NextActionKind, now time.Time) {
 	if qr == nil {
 		return
@@ -305,8 +306,9 @@ func (ix *DimensionIndex) UpdateWait(qr *QueuedRequest, retryAt time.Time, actio
 // the request again.
 //
 // ★ 存在理由（12h 审计轮 F-1）★：调度器一 Schedule(request) ⇒ 该请求对另一个
-//   failover worker 可见（picker → onRetryDue → dispatch → failoverCh → worker）
-//   ⇒ 发布之后任何对 request 可变字段的读写都可能与那个 worker 竞争。
+//
+//	failover worker 可见（picker → onRetryDue → dispatch → failoverCh → worker）
+//	⇒ 发布之后任何对 request 可变字段的读写都可能与那个 worker 竞争。
 func (ix *DimensionIndex) UpdateWaitSnapshot(reqID string, attempts int, retryAt time.Time, action NextActionKind, now time.Time) {
 	if !ix.enabled() || reqID == "" {
 		return

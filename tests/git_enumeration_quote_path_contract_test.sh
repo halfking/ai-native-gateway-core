@@ -70,18 +70,58 @@ SELF_REL="tests/git_enumeration_quote_path_contract_test.sh"
 #   · 注释：★ 行首 `#` ／ `//` ★
 #   · JSON 常量：★ 行内含 `\"`（★ 转义引号 ★）★ ⇒ ★ 那处 `git` 前一个字符是字母 ⇒ 也不匹配 ★★★ ★
 extract_raw() {
+  local dsfile
+  dsfile="$(mktemp)"
+  # ★ ★★ **★ 第一步：★ 算出 python 里落在**三引号字符串块**（★ docstring ★）内的行号清单 ★★★
+  #   ⇒ ★ 本门的不变量①要求「★ 清点必须剔掉注释与字符串常量 ★」★★
+  #   ⇒ ⇒ 而 python 的 docstring **是字符串常量**、★ **不是**注释 ⇒ ★ 原抽取器漏了它 ★★
+  #   ⇒ ⇒ ★ 结果：★ docstring 里**讲解用的命令文字**被当成真调用点 ⇒ ★ 清单失真 ★★
+  #   ★ ★★ 而【★ 这一步【★ 必须扫全文件的每一行 ★】★★ ⇒ ★ 因为状态机要靠「★ 行序 ★」推进 ★
+  #   ★ ★★ 而【★ 只认 .py ★】⇒ ★ 其余语言的行为**一个字都没变** ★★
+  grep -rn '' --include='*.py' . 2>/dev/null \
+    | grep -vE '^\./(docs|vendor|node_modules|\.git|build|dist|out|coverage)/' \
+    | awk '
+        BEGIN { dq = sprintf("%c", 34); sq = sprintf("%c", 39); dt = dq dq dq; st = sq sq sq; inq = 0; prev = "" }
+        function count3(s, t,   c, r) { c = 0; r = s; while (index(r, t)) { c++; r = substr(r, index(r, t) + length(t)) } return c }
+        {
+          ci = index($0, ":")
+          if (ci == 0) { next }
+          p = substr($0, 1, ci - 1)
+          rest = substr($0, ci + 1)
+          c2 = index(rest, ":")
+          ln = substr(rest, 1, c2 - 1)
+          body = substr(rest, c2 + 1)
+          if (p != prev) { prev = p; inq = 0 }
+          n = count3(body, dt) + count3(body, st)
+          if (inq) { if (n > 0) inq = 0; print p ":" ln; next }
+          if (n > 0) { if (n % 2 == 1) inq = 1; print p ":" ln; next }
+        }
+      ' > "${dsfile}"
+  # ★ ★★ **★ 第二步：★ 按模式抽调用点、★ 并剔掉落在 docstring 块内的行 ★★★
   grep -rnE \
     --include='*.sh' --include='*.bash' \
     --include='*.go' --include='*.py' --include='*.mjs' \
     '[^A-Za-z0-9_-]git[^|;]*ls-files|[^A-Za-z0-9_-]git[^|;]*--name-only|[^A-Za-z0-9_-]git[^|;]*status --porcelain|[^A-Za-z0-9_-]git[^|;]*grep[^|;]*(-l|--files-with-matches|--name-only)' \
     . 2>/dev/null \
-  | grep -vE '^\./(docs|vendor|node_modules|\.git|build|dist|out|coverage)/' \
-  | grep -vE ':[[:space:]]*(#|//)' \
-  | grep -vF '\\"' \
-  | grep -vE ':[[:space:]]*["'"'"']' \
-  | grep -vE 'fmt\.Errorf|t\.Fatalf|Sprintf|Printf|log\.' \
-  | grep -vF "${SELF_REL}:" \
-  | sed 's|^\./||'
+    | awk -v dsf="${dsfile}" '
+        BEGIN { while ((getline l < dsf) > 0) { ds[l] = 1 } }
+        {
+          c1 = index($0, ":")
+          rest = substr($0, c1 + 1)
+          c2 = index(rest, ":")
+          key = substr($0, 1, c1 + c2 - 1)
+          if (key in ds) { next }
+          print
+        }
+      ' \
+    | grep -vE '^\./(docs|vendor|node_modules|\.git|build|dist|out|coverage)/' \
+    | grep -vE ':[[:space:]]*(#|//)' \
+    | grep -vF '\\"' \
+    | grep -vE ':[[:space:]]*["'"'"']' \
+    | grep -vE 'fmt\.Errorf|t\.Fatalf|Sprintf|Printf|log\.' \
+    | grep -vF "${SELF_REL}:" \
+    | sed 's|^\./||'
+  rm -f "${dsfile}"
 }
 
 is_z_line() { # 行内是否带 git 的 -z（★ 作为【★ 独立记号 ★】出现 ★）
@@ -124,8 +164,27 @@ EXEMPT_TABLE_RAW=(
   #   ⇒ ⇒ 两侧都空 ⇒ ⇒ 差分探针**无牙**（★ 而「无牙」会被断言⑤当成「探针缺失」★）
   "scripts/validate-phase1@@|status --porcelain|status --porcelain|wc -l|probe-untracked.txt"
   "scripts/deploy-kaixuan1@@|status --porcelain|status --porcelain|wc -l|probe-untracked.txt"
-  "scripts/deploy-seamless-docker@@|status --porcelain --untracked-files=no|status --porcelain --untracked-files=no|wc -l|probe-untracked.txt"
-  "scripts/deploy-seamless-docker@@|status --porcelain --untracked-files=no -- .|status --porcelain --untracked-files=no -- .|wc -l|probe-untracked.txt"
+  # ★ ★ 2026-12-23（D-23）：★ **状态类探针的【★ 差分有牙 ★】收口 ★**
+  #   ⇒ ★ 原上两行的枚举参数带 `--untracked-files=no` ⇒ ★ 而状态类探针必须**未跟踪** ⇒ ★
+  #   ⇒ ⇒ 两侧都**空** ⇒ ⇒ 「★ 空 == 空 ★」恒成立 ⇒ ⇒ 等于**没验** ★
+  #   ⇒ ⇒ 而真实调用判的是**输出是否非空** ⇒ ★ 转义不改变空/非空 ⇒ ★ 判定不受转义影响 ★
+  #   ⇒ ⇒ 探针形态改用**不带该开关**的形态 ⇒ ★ 两侧都有探针行 ⇒ ★ 差分**有牙** ★
+  "scripts/deploy-seamless-docker@@|status --porcelain --untracked-files=no|status --porcelain|wc -l|probe-untracked.txt"
+  "scripts/deploy-seamless-docker@@|status --porcelain --untracked-files=no -- .|status --porcelain|wc -l|probe-untracked.txt"
+  # ★ ★ 2026-12-23（D-23）：★ **新增两处状态类消费点** ★
+  #   · scripts/deploy-three-tier.sh：★ `[[ -n $(git status --porcelain) ]]` ⇒ ★ 只判非空 ★
+  #   · scripts/deploy-seq-align.sh：★ `out="$(git status --porcelain --untracked-files=no -- . …)"` ⇒ ★ 也只判非空 ★
+  #   ⇒ ★ 两处的判定都是「★ 输出是否非空 ★」⇒ ★ 转义**不改变**这个判定 ⇒ ★ 登记豁免 ★
+  #   ⇒ ★ 探针形态统一用 `status --porcelain` ⇒ ★ 两侧都有探针行 ⇒ ★ 差分有牙 ★
+  "scripts/deploy-three-tier@@|status --porcelain|status --porcelain|wc -l|probe-untracked.txt"
+  "scripts/deploy-seq-align@@|status --porcelain --untracked-files=no -- .|status --porcelain|wc -l|probe-untracked.txt"
+  # ★ ★ 2026-12-23（D-23）：★ **第三类：★ 对照臂 ★** ★
+  #   ⇒ ★ `scripts/ursmcheck/ledger_family_scope_test.go` 那处**故意不带 `-z`** ★
+  #   ⇒ ⇒ ★ 它的判定**就是**「★ 转义有没有发生 ★」（★ 陷阱口径 ★）⇒ ⇒ 转义**改变**它的判定 ★
+  #   ⇒ ⇒ ★ 而消费类断言③要求「★ 转义不改变判定 ★」⇒ ⇒ 那处**进不了**消费类 ⇒ ★ 需要第三类 ★
+  #   ⇒ ⇒ ★ 第三类 = **对照臂**：★ 要求差分【★ 不相同 ★】且【★ D1 是转义形态 ★】★
+  #   ⇒ ⇒ ★ 而探针必须是**非 ASCII 名** ⇒ ★ 否则两侧相同 ⇒ ★ 对照臂失真 ★
+  "scripts/ursmcheck/ledger_family_scope_test.go|\"ls-files\", \"--\", ledgerFamilyHandoffDir|-- docs/handoff|cat|docs/handoff/对照臂探针.txt|对照"
 )
 EXEMPT_TABLE=()
 for _r in "${EXEMPT_TABLE_RAW[@]}"; do EXEMPT_TABLE+=("${_r//@@/.sh}"); done
@@ -235,13 +294,14 @@ printf 'x\n' > "${SYN}/sql/migrations/startup/123_中文迁移.sql"
 git add -A >/dev/null 2>&1
 git -c user.email=t@t -c user.name=t commit -qm probe >/dev/null 2>&1
 
-probe_diff() { # 枚举命令 ｜ 枚举参数 ｜ 归约管道 → 0=判定相同（★ 豁免成立 ★）
-  local cmd="$1" args="$2" pipe="$3" d1 d2
-  d1="$(eval "git ${cmd} ${args} 2>/dev/null | ${pipe:-cat}" 2>/dev/null)"
-  d2="$(eval "git ${cmd} -z ${args} 2>/dev/null | tr '\\0' '\\n' | ${pipe:-cat}" 2>/dev/null)"
-  if [[ "${d1}" == "${d2}" ]]; then return 0; fi
-  printf '     · D1（转义形态）＝[%s]\n' "${d1}" >&2
-  printf '     · D2（-z 形态）＝[%s]\n' "${d2}" >&2
+# ★ ★ 2026-12-23（D-23）：★ 两侧读数提到全局（★ D1／D2 ★）⇒ ★ 第三类判据要用 ★
+D1=""
+D2=""
+probe_eval() { # 枚举命令 ｜ 枚举参数 ｜ 归约管道 → 设置 D1/D2；返回 0=两侧相同、1=不同
+  local cmd="$1" args="$2" pipe="$3"
+  D1="$(eval "git ${cmd} ${args} 2>/dev/null | ${pipe:-cat}" 2>/dev/null)"
+  D2="$(eval "git ${cmd} -z ${args} 2>/dev/null | tr '\\0' '\\n' | ${pipe:-cat}" 2>/dev/null)"
+  [[ "${D1}" == "${D2}" ]] && return 0
   return 1
 }
 
@@ -250,6 +310,8 @@ for row in "${EXEMPT_TABLE[@]}"; do
   args="$(printf '%s' "${row}" | cut -d'|' -f3)"
   pipe="$(printf '%s' "${row}" | cut -d'|' -f4)"
   probe="$(printf '%s' "${row}" | cut -d'|' -f5)"
+  scope="$(printf '%s' "${row}" | cut -d'|' -f6)"
+  [[ -z "${scope}" ]] && scope="消费"
   # ★ 枚举命令：★ 默认 `ls-files`；★ 参数以 `status ` 开头 ⇒ 状态类（★ 2026-11-10 ★）
   cmd="ls-files"
   case "$args" in
@@ -259,10 +321,26 @@ for row in "${EXEMPT_TABLE[@]}"; do
     bad "豁免条目【★ 缺探针文件 ★】：★ ${f}（★ 探针名【★ ${probe:-空 ★}★】★）⇒ ★ 差分探针【★ 无牙 ★】"
     continue
   fi
-  if probe_diff "${cmd}" "${args}" "${pipe}"; then
-    ok "豁免差分成立：★ ${f}（★ 枚举参数【★ ${args:-无 ★}★】★）⇒ ★ 转义不改变它的判定 ★"
+  if probe_eval "${cmd}" "${args}" "${pipe}"; then
+    # ★ 两侧**相同** ⇒ ★ 转义没有改变判定 ★
+    if [[ "${scope}" == "对照" ]]; then
+      bad "对照臂差分【★ 不成立 ★】：★ ${f} ⇒ ★ 转义形态与「★ -z ★」形态【★ 完全相同 ★】⇒ ★ 那处【★ 看不到转义形态 ★】⇒ ★ 对照臂失效 ★"
+    else
+      ok "豁免差分成立：★ ${f}（★ 枚举参数【★ ${args:-无 ★}★】★）⇒ ★ 转义不改变它的判定 ★"
+    fi
   else
-    bad "豁免差分【★ 不成立 ★】：★ ${f}（★ 枚举参数【★ ${args:-无 ★}★】★）⇒ ★ 那处【★ 是真洞 ★】★"
+    if [[ "${scope}" == "对照" ]]; then
+      # ★ 收紧：★ 不只要「★ 不同 ★」⇒ ★ 还要【★ D1 是转义形态、D2 是原样形态 ★】★★
+      if printf '%s' "${D1}" | grep -q '\\3' && printf '%s' "${D2}" | grep -qF "${probe}"; then
+        ok "对照臂差分成立：★ ${f} ⇒ ★ 转义形态【★ 认不出真实名 ★】、而「★ -z ★」形态【★ 认得出 ★】⇒ ★ 对照臂真实存在 ★"
+      else
+        bad "对照臂差分【★ 形态不符 ★】：★ ${f} ⇒ ★ D1＝[${D1}] ／ D2＝[${D2}] ⇒ ★ 期望 D1 含【★ 八进制转义 ★】、而 D2 含真实名【★ ${probe} ★】"
+      fi
+    else
+      printf '     · D1（转义形态）＝[%s]\n' "${D1}" >&2
+      printf '     · D2（-z 形态）＝[%s]\n' "${D2}" >&2
+      bad "豁免差分【★ 不成立 ★】：★ ${f}（★ 枚举参数【★ ${args:-无 ★}★】★）⇒ ★ 那处【★ 是真洞 ★】★"
+    fi
   fi
 done
 

@@ -138,7 +138,13 @@ func gofmtExemptUnformatted(t *testing.T, root string) (map[string]bool, error) 
 	t.Helper()
 
 	// ★ 用 git ls-files 取**被追踪**的 Go 文件（★ 不扫未追踪的本机残留 ★）。
-	cmd := exec.Command("git", "ls-files", "*.go", ":(exclude)vendor/**")
+	//
+	// ★ ★★ **★ `-z` 化（★ 2026-12-23 D-23 ★）★★ ★
+	//   ⇒ ★ 不带 `-z` 时、★ 含非 ASCII 的文件名会被 git 转义成**带引号的八进制串** ★
+	//   ⇒ ⇒ 下面 `os.Stat(filepath.Join(root, rel))` 必然打不开 ⇒ ★ ⇒ 那个文件被**静默跳过** ★
+	//   ⇒ ⇒ ★ **本门对非 ASCII 的 .go 文件完全隐形** ★★ ⇒ ★ ⇒ `-z` 形态给原始 UTF-8 字节 ★
+	//   ⇒ ⇒ ★ 路径能打开 ⇒ ★ 判定不失真 ★
+	cmd := exec.Command("git", "ls-files", "-z", "*.go", ":(exclude)vendor/**")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -149,7 +155,7 @@ func gofmtExemptUnformatted(t *testing.T, root string) (map[string]bool, error) 
 	// ★ ★★ 逐文件起进程 ⇒ 437 次进程启动 ⇒ **单跑这道门就要几十秒** ★★
 	// ★ ★★ ⇒ ★ 改成**一次 gofmt -l 收全部文件** ★★（★ 语义完全相同、★ 快一个量级 ★）
 	var rels []string
-	for _, rel := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for _, rel := range strings.Split(strings.Trim(string(out), "\x00"), "\x00") {
 		if rel == "" {
 			continue
 		}
@@ -318,13 +324,13 @@ func TestGofmtExemptionLedgerHasTeeth(t *testing.T) {
 	if clean == "" {
 		// ★ 豁免表里的每条都还脏 ⇒ 没法用它当「已修好」的负控样本。
 		// ★ ⇒ 那就**造一个**：★ 仓内必然有 gofmt 干净的 Go 文件。
-		cmd := exec.Command("git", "ls-files", "*.go", ":(exclude)vendor/**")
+		cmd := exec.Command("git", "ls-files", "-z", "*.go", ":(exclude)vendor/**")
 		cmd.Dir = root
 		out, lsErr := cmd.Output()
 		if lsErr != nil {
 			t.Fatalf("git ls-files：%v", lsErr)
 		}
-		for _, rel := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		for _, rel := range strings.Split(strings.Trim(string(out), "\x00"), "\x00") {
 			if rel == "" || unformatted[filepath.ToSlash(rel)] {
 				continue
 			}

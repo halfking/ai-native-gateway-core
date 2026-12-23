@@ -194,18 +194,26 @@ sha256_of() {
 }
 
 # 变异臂（tab 分隔：id / 目标文件 / 锚点 / 替换物 / 说明）
+#   ★ ★★ **★ 2026-12-23 L468 12h 审计轮重钉四条臂的锚点（D-28）★★ ★
+#     ⇒ ★ M2/M3 的锚点随 `invalidateCandidateCacheLocal` → `…LocalMode(credentialID, demoting)`
+#       （★ 2026-12-06 L385 轮加了降级方向 ★）而**漂移** ⇒ ★ M6/M7 的锚点随
+#       `r.invalidateCandidateCacheDemotingForCredential` 的**新增**而**漂移** ⇒
+#       ★ 四条臂的「锚点命中 0 次」⇒ ★ **变异根本没生效** ⇒ ★ 那四条判据**实际处于失明状态** ★★
+#     ⇒ ★ 重钉到**当前代码**（★ 锚点命中数已逐条实测为 **1** ★）⇒ ★ 恢复四条臂的牙齿 ★★
+#     ⇒ ★ **替换物同步调整**：★ M2 改用 `_ = credentialID; _ = demoting`（★ 否则 demoting 变成未使用变量 ⇒ **编译红** ★）
+#       ★ M3 改用 `publishCandidateCacheInvalidationMode(credentialID, demoting)`（★ 同上 ★）
 #   ★ 每条锚点必须**恰好命中 1 次**（helper 会拒绝并报命中数）——
 #     命中数不对 = 变异没落到点上 = 判据无效（不是「门没牙」）。
 #   ★ 目标文件逐臂指定：有的缺陷在**桥**里（candidate_cache_invalidation.go），
 #     有的在**调用点**里（client.go 的广播调用）⇒ 两条都要能变异到。
 read -r -d '' ARMS <<'EOF'
 M1	provider/client.go	publishCandidateCacheInvalidation(credentialID)	_ = credentialID	掐掉广播 ⇒ 跨实例那一半失效
-M2	provider/candidate_cache_invalidation.go	b.client.invalidateCandidateCacheLocal(credentialID)	_ = credentialID	订阅端不做本地失效 ⇒ 收到事件也不清
-M3	provider/candidate_cache_invalidation.go	b.client.invalidateCandidateCacheLocal(credentialID)	publishCandidateCacheInvalidation(credentialID)	订阅端回环 ⇒ 一条事件变成无限广播
+M2	provider/candidate_cache_invalidation.go	b.client.invalidateCandidateCacheLocalMode(credentialID, demoting)	_ = credentialID; _ = demoting	订阅端不做本地失效 ⇒ 收到事件也不清
+M3	provider/candidate_cache_invalidation.go	b.client.invalidateCandidateCacheLocalMode(credentialID, demoting)	publishCandidateCacheInvalidationMode(credentialID, demoting)	订阅端回环 ⇒ 一条事件变成无限广播
 M4	provider/candidate_cache_invalidation.go	if !ok {\n\t\t\t\t// 脏载荷：跳过该条，**不阻断**通道。\n\t\t\t\tcontinue\n\t\t\t}	if !ok {\n\t\t\t\treturn\n\t\t\t}	脏载荷打断通道 ⇒ 后续合法事件永远不生效
 M5	provider/candidate_cache_invalidation.go	if credentialID == 0 {\n\t\t\t\tb.client.invalidateAllCandidateCacheLocal()\n\t\t\t\tcontinue\n\t\t\t}	if credentialID == 0 {\n\t\t\t\tcontinue\n\t\t\t}	「整库失效」载荷被当成普通事件丢弃
-M6	bg/model_probe.go	//   ⇒ ⇒ 否则已被判死的桶还能再被选中最多 30s（candidateCacheTTL）。\n\t\tr.invalidateCandidateCacheForCredential(t.CredentialID)	//   ⇒ ⇒ 否则已被判死的桶还能再被选中最多 30s（candidateCacheTTL）。	legacy 栈：broken_confirmed 臂不触发候选缓存失效
-M7	bg/model_probe.go	//   ⇒ ⇒ 否则已被判死的桶还能再被选中最多 30s（candidateCacheTTL）。\n\t\tr.invalidateCandidateCacheForCredential(t.CredentialID)	//   ⇒ ⇒ 否则已被判死的桶还能再被选中最多 30s（candidateCacheTTL）。\n\t\tr.invalidateCandidateCacheForCredential(0)	legacy 栈：失效调用拿错凭据 ID（0）
+M6	bg/model_probe.go	r.invalidateCandidateCacheDemotingForCredential(t.CredentialID)\n\t\tr.invalidateCandidateCacheForCredential(t.CredentialID)	r.invalidateCandidateCacheDemotingForCredential(t.CredentialID)	legacy 栈：broken_confirmed 臂不触发候选缓存失效
+M7	bg/model_probe.go	r.invalidateCandidateCacheDemotingForCredential(t.CredentialID)\n\t\tr.invalidateCandidateCacheForCredential(t.CredentialID)	r.invalidateCandidateCacheDemotingForCredential(t.CredentialID)\n\t\tr.invalidateCandidateCacheForCredential(0)	legacy 栈：失效调用拿错凭据 ID（0）
 M8	bg/model_probe.go	if r == nil || r.invalidateCandidateCache == nil || credentialID == 0 {	if false {	legacy 栈：失效钩子的 nil 守卫被摘掉
 EOF
 

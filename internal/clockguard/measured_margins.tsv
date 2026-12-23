@@ -34,3 +34,5 @@ domains/ursm/v2/migration/cleanup_test.go	TestCleanupRateLimited	1506640458	1539
 internal/dbx/vacuum_mutex_test.go	TestVacuumFullMutexStatementTimeoutInsideTxn	1012452000	1055934709	10	PG 侧 SET LOCAL statement_timeout（服务器端计时器）
 internal/probeutil/retry_test.go	TestSleepWithCtx_Completes	10048125	12224042	30	10ms 睡眠定时器 ⇒ 只晚不早
 internal/streamretry/retry_test.go	TestRetryContext_Sleep	9073083	11991917	30	10ms 基准 ±20% 抖动 ⇒ 实现推导下限 8ms
+domains/dispatch/throttle_integration_test.go	TestThrottleIntegrationQueuesWhenNoSiblingAvailable	299987250	302056125	20	节流窗 300ms 定时器 ⇒ 只晚不早
+domains/dispatch/rate_limit_queue_integration_test.go	TestRateLimitQueueIntegrationThrottleWaitThinkingNotice	250303792	252340833	20	节流窗 250ms 定时器 ⇒ 只晚不早

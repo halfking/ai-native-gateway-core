@@ -608,10 +608,20 @@ guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增�
 	@bash tests/guards_shell_syntax_sweep_test.sh
 	@bash tests/audit_154_wrapper_test.sh
 	@bash tests/credential_script_contract_test.sh
+	# ★ 2026-12-23 L468 12h 审计轮补接线（★ 三条门此前既没有按名调用方、★ 也没有登记豁免 ★）：
+	#   ⇒ ★ 门脚本接线门报「只是脚本、不是门」（★ PASS=299 FAIL=5 ★★）
+	#   ⇒ ★ 三条都零外部依赖、★ 单独跑 PASS（★ ≤1s ★）⇒ ★ 按 2026-11-25 第 28 轮的惯例
+	#     接进本快门、★ 而不是登记成「接不上线」★★
+	#   · tests/admin_credential_drift_preflight_test.sh —— 凭据漂移预检（★ 12 项 ★）
+	@bash tests/admin_credential_drift_preflight_test.sh
 	@bash tests/deploy_seamless_mobile_surface_test.sh
 	@bash tests/selfcheck_diagnostics_contract_test.sh
 	@bash tests/bump_version_collision_test.sh
 	@bash tests/deploy_blue_green_contract_test.sh
+	#   · tests/deploy_build_tags_contract_test.sh —— 部署构建必须带 storage tag 的契约门
+	@bash tests/deploy_build_tags_contract_test.sh
+	#   · tests/deploy_target_identity_gate_test.sh —— 部署目标身份对拍门（★ 18 项 ★）
+	@bash tests/deploy_target_identity_gate_test.sh
 	@bash tests/deploy_target_lock_concurrency_test.sh
 	@bash tests/deploy_sync_prune_contract_test.sh
 	@bash tests/deploy_local_image_contract_test.sh

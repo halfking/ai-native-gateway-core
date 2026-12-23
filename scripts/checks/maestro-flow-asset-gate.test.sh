@@ -63,7 +63,8 @@ fi
 
 # ── 臂 B：缺失但**在登记册** ⇒ 绿（★ 不恒红 ★）────────────────────
 FIX_B="$(mktemp -d "${TMPDIR:-/tmp}/mfa-b.XXXXXX")"
-make_fixture "$FIX_B" "flows/01-a.yaml" "flows/27-auth-mode-switch.yaml"
+# ★ ★★ 2026-12-23 L468（D-30）：★ 夹具键换成**仍在册**的 24 号缺口（★ 同臂 E 的理由 ★）
+make_fixture "$FIX_B" "flows/01-a.yaml" "flows/24-casdoor-oauth.yaml"
 run_gate "$FIX_B"
 if [ "${rc}" -eq 0 ]; then
   ok "臂 B：在册缺口不判红（EXIT=0）"
@@ -96,8 +97,12 @@ fi
 
 # ── 臂 E：登记册过期（资产已存在）⇒ 红（★ 台账不许空转 ★）─────────
 FIX_E="$(mktemp -d "${TMPDIR:-/tmp}/mfa-e.XXXXXX")"
-make_fixture "$FIX_E" "flows/27-auth-mode-switch.yaml"
-printf 'appId: demo\n---\n- launchApp\n' >"$FIX_E/maestro/flows/27-auth-mode-switch.yaml"
+# ★ ★★ 2026-12-23 L468 12h 审计轮（D-30）：★ **夹具键换成仍在册的 24 号缺口** ★★
+#   ⇒ ★ 原夹具用 `27-auth-mode-switch.yaml` ⇒ ★ 而 D-29 已把那条**过期登记删掉** ★
+#     （★ 该资产 2026-12-08 已落仓 ⇒ ★ 缺口不再存在 ★★）⇒ ⇒ 臂 E 触发不到「登记册过期」
+#     ⇒ ⇒ **自测失配**（★ 期望 EXIT=1、★ 实得 0 ★★）⇒ ⇒ 夹具改用**仍在册**的 24 号 ★★
+make_fixture "$FIX_E" "flows/24-casdoor-oauth.yaml"
+printf 'appId: demo\n---\n- launchApp\n' >"$FIX_E/maestro/flows/24-casdoor-oauth.yaml"
 run_gate "$FIX_E"
 if [ "${rc}" -eq 1 ]; then
   ok "臂 E：登记册过期判红（EXIT=1）"

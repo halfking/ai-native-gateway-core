@@ -150,7 +150,7 @@ func TestNoticeSeqIsAtomic(t *testing.T) {
 func TestDimensionIndexUpdateWaitUsesSnapshot(t *testing.T) {
 	body := funcBody(t, "dimension_index.go", "(ix *DimensionIndex) UpdateWait")
 	if strings.Contains(body, "qr.AttemptCount") {
-		t.Errorf("dimension_index.go: UpdateWait reads qr.AttemptCount directly ⇒ unsynchronized read of a "+
+		t.Errorf("dimension_index.go: UpdateWait reads qr.AttemptCount directly ⇒ unsynchronized read of a " +
 			"field whose writer (commitReservedAttempt) holds attemptMu (see 12h 审计报告 F-1)")
 	}
 	if !strings.Contains(body, "attemptCountSnapshot()") {
