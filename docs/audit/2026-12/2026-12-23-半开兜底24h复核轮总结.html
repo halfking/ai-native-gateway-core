@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>半开兜底 24h 复核轮总结 · 2026-12-23</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(26px,4vw,36px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:82ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:28px;line-height:1.15;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  pre{background:#1c222e;color:#e8edf6;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.55}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .bar{height:10px;border-radius:6px;background:var(--line-soft);overflow:hidden;margin-top:4px}
+  .bar > span{display:block;height:100%;background:var(--primary)}
+  .bar > span.warn{background:var(--warn)}
+  .tl{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin-top:10px;font-size:13.5px}
+  .tl .t{font-family:ui-monospace,Menlo,monospace;color:var(--muted);font-size:12px}
+  footer{margin-top:44px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">LLM Gateway · 半开兜底 G4 · 24h 复核轮 · Prometheus 正式窗口</div>
+  <h1>24h 满窗：1,876 次选择、21 次失败（估算成功率 ≈98.9%），词表维持不收窄</h1>
+  <p class="lede">owner「允许 Prometheus 抓取」裁决落地后，<code>salesdecorate-prometheus</code> 自 2026-12-22 12:47 CST 起持续抓取三槽 <code>/metrics</code>。本轮是首次 24h 满窗复核：窗口完整、抓取连续（5,761 个 15s 采样点/槽、任意时点至少一槽 up），据此给出选择面/失败面/原因分布并裁决原因词表。</p>
+  <div class="meta">
+    <span class="chip">日期 2026-12-23</span>
+    <span class="chip">台账 L469／第 338 轮</span>
+    <span class="chip">211 build 3542／942ff6f9</span>
+    <span class="chip">窗口 12-22 04:56Z → 12-23 04:56Z</span>
+    <span class="chip">只读取证 · 零生产写 · 零部署</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">满窗 24h</div><div class="t">Prometheus 04:46:56Z 启动未重启；首次抓取 04:47:05–15Z；每槽 5,761 个 15s 采样点零缺失；全槽同下 0 次</div></div>
+  <div class="kpi"><div class="n">1,876</div><div class="t">选择面合计（PromQL increase[24h]；a 617／b 411／s 847；原始事件对账 1,895）</div></div>
+  <div class="kpi"><div class="n">21</div><div class="t">失败面合计（a 0／b 9／s 12；原始事件对账 25）</div></div>
+  <div class="kpi"><div class="n">98.7–98.9%</div><div class="t">估算成功率 = 1 − half_open_failed / fallback_total（1−25/1895=98.68%；1−21/1876=98.88%）</div></div>
+</div>
+
+<section>
+  <h2><span class="tag">结论</span>词表维持「不收窄」，R-半开-24h 已兑现</h2>
+  <div class="card">
+    <table>
+      <tr><th>问题</th><th>结论</th><th>依据</th></tr>
+      <tr><td>24h 窗口满窗？</td><td class="ok">是</td><td>固定评估窗 2026-12-22 04:56Z → 2026-12-23 04:56Z（CST 12:56→12:56）；采集时点已过 12:47 起点 24h+</td></tr>
+      <tr><td>抓取连续？</td><td class="ok">是</td><td>每槽 5,761 点零缺失；至少一槽全程 up；b 自 17:55:25Z 起 down 是停槽（部署后退出），非抓取故障</td></tr>
+      <tr><td>是否收窄原因词表？</td><td class="ok">维持不收窄</td><td>满窗样本 1,876/1,895 次选择、21/25 次失败；4/5 凭据级原因有真实命中；失败归因数据不可得，无证据支持移除任何原因</td></tr>
+      <tr><td>R-半开-24h</td><td class="ok">已兑现（关闭）</td><td>Prometheus 抓取落地 + 首次 24h 满窗复核完成；词表评估结案</td></tr>
+      <tr><td>代码/部署变更</td><td>无</td><td>本轮只读取证 + 报告/台账；不改指标标签/日志/代码</td></tr>
+      <tr><td>新增登记</td><td class="bad">R-半开-失败原因分布（P3）</td><td>half_open_failed 指标无 error_kind/reason 标签，日志轮转后仅 ~1–2h/槽（仅 1 条 network 样本）⇒ 24h 失败原因分布不可得</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">读数</span>24h 选择面与原因分布</h2>
+  <div class="card">
+    <table>
+      <tr><th>reason</th><th class="num">increase（24h）</th><th class="num">占比</th><th>备注</th></tr>
+      <tr><td><code>availability_unreachable</code></td><td class="num">1,454.45</td><td class="num">77.5%</td><td>绝对主力（a 487.08／b 312.25／s 655.11）</td></tr>
+      <tr><td><code>binding_unavailable</code></td><td class="num">298.10</td><td class="num">15.9%</td><td>绑定级不可用合流（a 101.02／b 55.06／s 142.02）</td></tr>
+      <tr><td><code>availability_cooling</code></td><td class="num">115.05</td><td class="num">6.1%</td><td>a 29.01／b 38.04／s 48.01</td></tr>
+      <tr><td><code>availability_rate_limited</code></td><td class="num">8.05</td><td class="num">0.4%</td><td>b 6.04／s 2.02；小但真实命中</td></tr>
+      <tr><td><code>quota_periodic_exhausted</code></td><td class="num">0.00</td><td class="num">0%</td><td>原始样本初值显示窗口内实际 5 次（a 2／s 3）</td></tr>
+      <tr><td><code>recent_probe_unreachable</code></td><td class="num">无样本</td><td class="num">—</td><td>24h 无序列；无失败归因证据，不据此删除</td></tr>
+      <tr><td><b>合计</b></td><td class="num"><b>1,875.66</b></td><td class="num">100%</td><td>原始事件对账 1,895（含首次出现初值 +18）</td></tr>
+    </table>
+    <div class="two">
+      <div>
+        <div class="note">按槽选择面（PromQL increase）</div>
+        <table>
+          <tr><th>slot</th><th class="num">值</th><th class="num">取整</th></tr>
+          <tr><td>a</td><td class="num">617.11</td><td class="num">617</td></tr>
+          <tr><td>b</td><td class="num">411.39</td><td class="num">411</td></tr>
+          <tr><td>s</td><td class="num">847.16</td><td class="num">847</td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="note">按槽失败面 <code>dispatch_failover_total{kind="half_open_failed"}</code></div>
+        <table>
+          <tr><th>slot</th><th class="num">值</th><th class="num">取整</th></tr>
+          <tr><td>a</td><td class="num">0.00</td><td class="num">0</td></tr>
+          <tr><td>b</td><td class="num">9.02</td><td class="num">9</td></tr>
+          <tr><td>s</td><td class="num">12.02</td><td class="num">12</td></tr>
+          <tr><td><b>合计</b></td><td class="num"><b>21.03</b></td><td class="num"><b>21</b></td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="note">原始样本逐点对账：选择面 1,877（按 reset 重计）＋ 首次出现初值 18 = 1,895；失败面 21 ＋ 初值 4 = 25 ⇒ 成功率 98.68%–98.88%。</div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">覆盖</span>抓取连续性与窗口内重部署</h2>
+  <div class="card">
+    <table>
+      <tr><th>slot</th><th class="num">采样点</th><th class="num">up</th><th class="num">down</th><th class="num">up 率</th><th>说明</th></tr>
+      <tr><td>a</td><td class="num">5,761</td><td class="num">4,562</td><td class="num">1,199</td><td class="num">0.792</td><td>05:00–05:11Z、09:30–10:34Z、14:07–17:51Z 下线（滚动部署）</td></tr>
+      <tr><td>b</td><td class="num">5,761</td><td class="num">1,256</td><td class="num">4,505</td><td class="num">0.218</td><td>17:55:25Z 退出后至今 down（历史还有 2 段下线）</td></tr>
+      <tr><td>s</td><td class="num">5,761</td><td class="num">5,560</td><td class="num">201</td><td class="num">0.965</td><td>短暂下线随滚动部署</td></tr>
+    </table>
+    <div class="tl">
+      <div class="t">04:46:56Z 12-22</div><div>salesdecorate-prometheus 启动（未重启）；04:47:05–15Z 首次抓取三槽</div>
+      <div class="t">~05:00–05:14Z</div><div>第 1 次滚动部署（镜像 7f5a4b57）</div>
+      <div class="t">~09:13–10:37Z</div><div>第 2/3 次滚动部署（6f081114-dirty → cf3dc99e-dirty）</div>
+      <div class="t">~14:06–17:56Z</div><div>第 4/5 次滚动部署（0fca598c → 942ff6f9）；17:51/17:56Z a、s 起 build 3542；17:55:26Z b 退出</div>
+    </div>
+    <div class="note">计数器随 5 次重部署归零，Prometheus increase 自动处理 reset；每槽 5,761 = 24h/15s + 1，抓取零缺失；全槽同时 down 的采样点数为 0。</div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">边界</span>失败原因分布不可得</h2>
+  <div class="card">
+    <p><code>dispatch_failover_total{kind="half_open_failed"}</code> 的完整标签只有 <code>kind / slot / host / instance / job / service</code> —— <b>没有 error_kind / http_status / reason</b>。Prometheus 只能给出总失败数（21.03），无法按原因拆分。</p>
+    <p>日志侧（json-file，10m×3 轮转）保留窗：a 03:15–04:56Z（~1h41m）、s 03:36–04:56Z（~1h20m）、b 16:39–17:55Z（~1h16m）。保留窗内：<code>half-open attempt failed</code> 仅 b 槽 1 条（<code>error_kind=network</code>，http_status=0，model=glm-5.3）；<code>半开兜底：</code> b 129 条（unreachable 94／binding 19／cooling 9／rate_limited 7）、a 2 条（cooling）、s 0；<code>半开兜底查询失败</code> 0 条。日志只作佐证，不构成 24h 失败归因。</p>
+    <div class="note">口径说明：<code>无样本 ≠ 0</code>；<code>increase()</code> 对窗口内首次出现的序列取其初值为基线，不把 0→初值的事件算入（原始样本对账已补齐：选择面 +18、失败面 +4）。</div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">裁决</span>为什么维持「不收窄」</h2>
+  <div class="card">
+    <ol style="color:var(--ink2);padding-left:20px">
+      <li>满窗 + 样本充足：24h 全覆盖，1,876（/1,895）次选择、21（/25）次失败，估算成功率 98.7%–98.9%。</li>
+      <li>原因分布无「明显不再需要」：unreachable 77.5%／binding 15.9%／cooling 6.1% 是主力；rate_limited 8 次真实命中；quota_periodic 原始初值 5 次；recent_probe_unreachable 0 样本但无失败归因证明其有害。</li>
+      <li>失败归因不可得：指标无 error_kind/reason、日志仅 1 条样本 ⇒ 无法按原因评估成功率/伤害。</li>
+      <li>绑定级白名单本已排除 401/403/404 等永久失败，词表边界本身合理。</li>
+    </ol>
+    <p><b>结论：`halfOpenCredentialTransientReasons`（5 项）与 `halfOpenBindingTransientReasons`（14 项）均不动；不改指标标签、不改日志文案、不改代码。</b></p>
+    <p class="note">R-半开-24h：已兑现/关闭。新登记 R-半开-失败原因分布（P3）：若未来要按原因评估词表，需先补失败归因（低基数 error_kind 标签或落账持久化），属后续 owner/改动面决策。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">交付</span>报告、台账与门禁</h2>
+  <div class="card">
+    <ul style="color:var(--ink2);padding-left:20px">
+      <li>审计报告：<code>docs/audit/2026-12/2026-12-23-半开兜底24h复核轮报告.md</code></li>
+      <li>HTML 总结：<code>docs/audit/2026-12/2026-12-23-半开兜底24h复核轮总结.html</code></li>
+      <li>台账：<code>AGENTS.md</code> 顶部 L469／第 338 轮块 ＋ <code>scripts/ursmcheck/agents_md_round_integrity_baseline.tsv</code> 追加 L469 行</li>
+      <li>取号四查：主档段头 0 ＋ 归档档段头 0 ＋ manifest 首列 0 ＋ 声明册首列 0 ＋ 他车道提交信息 0（`L469`／「第 338 轮」）；并行车道已用 `L468` 标签 ⇒ 本轮避让取 469</li>
+      <li>边界：只读取证、零生产写、零 schema、零凭据轮换、零部署</li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  L469／第 338 轮 · 2026-12-23 · 证据口径：Prometheus 固定 24h 窗（2026-12-22T04:56:00Z → 2026-12-23T04:56:00Z）＋ 211 只读 docker/日志；完整命令与逐点对账见 Markdown 报告。
+</footer>
+</div>
+</body>
+</html>
