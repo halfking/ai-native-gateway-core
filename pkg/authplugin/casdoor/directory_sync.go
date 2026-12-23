@@ -110,7 +110,7 @@ func NewDirectorySyncer(db DB, source DirectorySource) *DirectorySyncer {
 }
 
 // mapCasdoorRoleNames 把 Casdoor RBAC 角色名映射为网关闭集角色
-// {super_admin, tenant_admin, user}。
+// {super_admin, tenant_admin, org_admin, user}。
 //
 // ★ 与登录路径（auth_provider.go#mapRole）**同一判据**：按数组顺序取首个命中。
 // ★ 同步与登录必须同一口径 —— 否则「列表里显示 tenant_admin、登录后是
@@ -121,8 +121,10 @@ func mapCasdoorRoleNames(names []string) string {
 		switch n {
 		case "admin", "super_admin", "super-admin":
 			return "super_admin"
-		case "tenant_admin", "org_admin", "tenant-admin", "org-admin":
+		case "tenant_admin", "tenant-admin":
 			return "tenant_admin"
+		case "org_admin", "org-admin":
+			return "org_admin"
 		}
 	}
 	return "user"

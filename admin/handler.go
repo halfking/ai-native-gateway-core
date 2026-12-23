@@ -1292,12 +1292,17 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// admin/model_integrity.go for the read/write surface.
 	mux.HandleFunc("/api/admin/model-integrity", h.modelIntegrityTenantAdmin(h.handleModelIntegrity))
 	mux.HandleFunc("/api/admin/model-integrity/", h.modelIntegrityTenantAdmin(h.handleModelIntegrity))
-	mux.HandleFunc("/api/admin/tenants", h.superAdmin(h.handleTenants))
-	mux.HandleFunc("/api/admin/tenants/", h.superAdmin(h.handleTenants))
+	// 2026-12-23 权限层级：租户路由改用 admin 认证包装 + handleTenants 内部
+	// 角色闸（super/admin_key 全权；tenant_admin 仅本租户只读详情 + 本级钱包/
+	// 周期额度；其余 403）。原先 h.superAdmin 会在中间件层直接拒掉 tenant_admin。
+	mux.HandleFunc("/api/admin/tenants", admin(h.handleTenants))
+	mux.HandleFunc("/api/admin/tenants/", admin(h.handleTenants))
 	mux.HandleFunc("/api/admin/tenants/v2/{code}/stats", h.superAdmin(h.handleTenantStatsV2))
-	// 三级配额制（2026-11-27）：组织管理 API（列表/CRUD/钱包/成员，super_admin）。
-	mux.HandleFunc("/api/admin/orgs", h.superAdmin(h.handleOrgs))
-	mux.HandleFunc("/api/admin/orgs/", h.superAdmin(h.handleOrgs))
+	// 三级配额制（2026-11-27）：组织管理 API（列表/CRUD/钱包/成员）。
+	// 2026-12-23 权限层级：组织操作仅 tenant_admin（+ super_admin）；org_admin
+	// 只读本组织。角色闸在 handleOrgs 内（AdminMiddleware 只做认证）。
+	mux.HandleFunc("/api/admin/orgs", admin(h.handleOrgs))
+	mux.HandleFunc("/api/admin/orgs/", admin(h.handleOrgs))
 	// 三级配额制第四级（2026-11-28 L144 轮）：application（Key）级模型
 	// allowlist 读写（allowed_models_json 死列激活，super_admin）。
 	mux.HandleFunc("/api/admin/applications/", h.superAdmin(h.handleApplicationAllowedModels))

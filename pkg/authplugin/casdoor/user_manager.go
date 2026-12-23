@@ -101,7 +101,8 @@ func (m *CasdoorUserManager) Name() string {
 // 与 mapCasdoorRoleNames（登录 / 目录同步）读的键一致。
 //   - "admin"        ⇔ 网关 super_admin（只应出现在 default 租户，管理台已校验）
 //   - "tenant_admin" ⇔ 网关 tenant_admin
-var casdoorManagedRoles = []string{"admin", "tenant_admin"}
+//   - "org_admin"    ⇔ 网关 org_admin（组织管理员）
+var casdoorManagedRoles = []string{"admin", "tenant_admin", "org_admin"}
 
 // casdoorRoleForLocalRole 把网关闭集角色映射为 Casdoor RBAC 角色名（"" = 无受管角色）。
 func casdoorRoleForLocalRole(role string) string {
@@ -110,6 +111,8 @@ func casdoorRoleForLocalRole(role string) string {
 		return "admin"
 	case "tenant_admin":
 		return "tenant_admin"
+	case "org_admin":
+		return "org_admin"
 	default:
 		return ""
 	}

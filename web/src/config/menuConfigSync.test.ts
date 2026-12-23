@@ -97,7 +97,7 @@ function loadExportedMenu(): { primary: JsonItem[]; groups: JsonItem[] } {
 //    computePluginScope 逐行同义；脚本逻辑变更而未重导出时，此处先红）──
 
 function computeTenantScope(item: NavItem): string {
-  if (item.super || item.platformOps || item.providerConsole || item.hideForTenant) return 'default'
+  if (item.super || item.platformOps || item.providerConsole || item.hideForTenant || item.tenantManage || item.orgManage) return 'default'
   if (item.tenantOnly) return 'tenant'
   return '*'
 }

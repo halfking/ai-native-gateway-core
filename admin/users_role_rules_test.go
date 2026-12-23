@@ -65,13 +65,13 @@ func TestValidateAssignableRole_Matrix(t *testing.T) {
 
 func TestRoleOptionsForTenant(t *testing.T) {
 	def := roleOptionsForTenant("default")
-	if len(def) != 3 || def[0] != RoleSuperAdmin || def[1] != RoleTenantAdmin || def[2] != RoleUser {
+	if len(def) != 4 || def[0] != RoleSuperAdmin || def[1] != RoleTenantAdmin || def[2] != RoleOrgAdmin || def[3] != RoleUser {
 		t.Fatalf("default 租户的角色闭集不对：%v", def)
 	}
 	for _, tenant := range []string{"chenb", "hansi", "acme", "kevin"} {
 		opts := roleOptionsForTenant(tenant)
-		if len(opts) != 2 {
-			t.Fatalf("非 default 租户 %s 的角色闭集应只有 2 档，实际 %v", tenant, opts)
+		if len(opts) != 3 {
+			t.Fatalf("非 default 租户 %s 的角色闭集应有 3 档，实际 %v", tenant, opts)
 		}
 		for _, o := range opts {
 			if o == RoleSuperAdmin {

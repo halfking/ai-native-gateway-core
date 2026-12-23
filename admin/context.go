@@ -72,6 +72,13 @@ func IsTenantAdmin(r *http.Request) bool {
 	return auth != nil && auth.HasRole("tenant_admin")
 }
 
+// IsOrgAdmin reports whether the request identity holds the org_admin role
+//（组织管理员：仅可管理本租户本组织的普通用户，不能做组织级操作）。
+func IsOrgAdmin(r *http.Request) bool {
+	auth := GetAuthContext(r)
+	return auth != nil && auth.HasRole("org_admin")
+}
+
 // IsSuperAdminOrLegacy returns true if the request has full admin access.
 func IsSuperAdminOrLegacy(r *http.Request) bool {
 	auth := GetAuthContext(r)

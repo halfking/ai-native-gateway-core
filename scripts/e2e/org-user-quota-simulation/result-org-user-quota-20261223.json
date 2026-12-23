@@ -1,0 +1,41 @@
+{
+  "generated_at": "2026-12-23T16:33:48.407884+00:00",
+  "gateway": "http://127.0.0.1:18784",
+  "pass": 142,
+  "fail": 0,
+  "sections": {
+    "P1-permissions": {
+      "pass": 21,
+      "fail": 0
+    },
+    "P2-org-crud": {
+      "pass": 7,
+      "fail": 0
+    },
+    "P3-org-members": {
+      "pass": 30,
+      "fail": 0
+    },
+    "P4-user-crud-org": {
+      "pass": 13,
+      "fail": 0
+    },
+    "P5-wallets": {
+      "pass": 11,
+      "fail": 0
+    },
+    "P6-period-quota": {
+      "pass": 42,
+      "fail": 0
+    },
+    "P7-usage-stats": {
+      "pass": 13,
+      "fail": 0
+    },
+    "P8-quota-usage-crosscheck": {
+      "pass": 5,
+      "fail": 0
+    }
+  },
+  "failures": []
+}

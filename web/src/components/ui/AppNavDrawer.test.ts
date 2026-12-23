@@ -14,6 +14,8 @@ const source = readFileSync(resolve(process.cwd(), 'src/components/ui/AppNavDraw
 
 vi.mock('../../store', () => ({
   isSuperAdmin: () => true,
+  isTenantAdmin: () => false,
+  isOrgAdmin: () => false,
   isPlatformOpsView: () => true,
   isProviderConsoleView: () => true,
 }))

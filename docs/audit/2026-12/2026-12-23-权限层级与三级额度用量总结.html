@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>权限层级与三级额度用量实施总结 · 2026-12-23</title>
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f2ede2;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --primary:#2f6f5e; --accent:#c97b3f; --warn:#b06367; --info:#3f5f8f;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;font-size:14.5px;line-height:1.62}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
+  header{padding:48px 0 8px}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);font-weight:600}
+  h1{font-weight:600;font-size:clamp(26px,4vw,36px);line-height:1.25;margin:12px 0 10px}
+  .lede{color:var(--ink2);max-width:84ch;font-size:15px}
+  .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:26px 0 8px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:28px;line-height:1.15;color:var(--primary);font-weight:600}
+  .kpi .n.warn{color:var(--warn)}
+  .kpi .t{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  section{margin-top:34px}
+  h2{font-size:20px;margin:0 0 6px;font-weight:600}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;background:var(--primary);border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .tag.warn{background:var(--warn)}
+  h2 .tag.info{background:var(--info)}
+  p{margin:8px 0;color:var(--ink2)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-top:12px}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px}
+  td.c,th.c{text-align:center}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f4f1e9;border-radius:5px;padding:1px 5px;color:#2c3444}
+  pre{background:#1c222e;color:#e8edf6;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.55}
+  .ok{color:var(--primary);font-weight:600}
+  .bad{color:var(--warn);font-weight:600}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .bar{height:10px;border-radius:6px;background:var(--line-soft);overflow:hidden;margin-top:4px}
+  .bar > span{display:block;height:100%;background:var(--primary)}
+  .bar > span.warn{background:var(--warn)}
+  .flow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+  .tier{border:1px solid var(--line);border-radius:12px;padding:14px;background:#fff}
+  .tier h3{margin:0 0 6px;font-size:14.5px}
+  .tier .role{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#fff;background:var(--primary);border-radius:6px;padding:1px 6px;margin-left:6px}
+  .tier .role.oa{background:var(--info)}
+  .tier .role.u{background:var(--muted)}
+  .tier ul{margin:6px 0 0;padding-left:18px;color:var(--ink2);font-size:13px}
+  .callout{border-left:4px solid var(--warn);background:#fff8f7;border-radius:0 10px 10px 0;padding:12px 16px;margin-top:10px}
+  .callout strong{color:var(--warn)}
+  footer{margin-top:44px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:720px){.flow{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">LLM Gateway · 权限层级与三级额度用量 · L470／第 339 轮</div>
+  <h1>租户 → 组织 → 用户：四级权限、成员管理、周期额度与统一「额度与用量」</h1>
+  <p class="lede">按需求完成组织成员管理、用户组织归属、组织管理员角色、三级钱包与周期额度、三级统一「额度与用量」tab；先建端到端模拟套件，模拟首跑暴露 <code>org_admin</code> 被 identity 白名单拒绝的真实缺陷（45 条级联失败），修复后模拟 <strong>142 PASS / 0 FAIL</strong>，前端全量测试与构建全绿。</p>
+  <div class="meta">
+    <span class="chip">日期 2026-12-23</span>
+    <span class="chip">台账 L470／第 339 轮</span>
+    <span class="chip">迁移 1018</span>
+    <span class="chip">E2E 142 / 0</span>
+    <span class="chip">未部署 211</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">142 / 0</div><div class="t">端到端模拟断言 PASS / FAIL（修复后复跑）</div></div>
+  <div class="kpi"><div class="n">4 级</div><div class="t">super_admin &gt; tenant_admin &gt; org_admin &gt; user</div></div>
+  <div class="kpi"><div class="n">6,152</div><div class="t">前端单测通过（453 文件，2 skipped）</div></div>
+  <div class="kpi"><div class="n warn">97 / 45 → 142 / 0</div><div class="t">模拟首跑暴露 org_admin 401 缺陷并修复</div></div>
+</div>
+
+<section>
+  <h2><span class="tag">需求</span>七项需求落地对照</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>需求</th><th class="c">状态</th><th>落地要点</th></tr></thead>
+      <tbody>
+        <tr><td>§1 组织页成员管理</td><td class="c ok">✅</td><td>组织详情「成员」tab：添加 / 设组织管理员 / 降级 / 移出（迁回默认组织）</td></tr>
+        <tr><td>§2 用户可选/更新组织</td><td class="c ok">✅</td><td>创建用户带 <code>org_id</code>；用户详情编辑组织（org_admin 只读）</td></tr>
+        <tr><td>§3 权限模型与 Casdoor 对齐</td><td class="c ok">✅</td><td>组织操作仅 tenant_admin；用户操作 tenant_admin + org_admin；<code>org_admin → org_admin</code></td></tr>
+        <tr><td>§4 三级增删改查与额度</td><td class="c ok">✅</td><td>组织 CRUD + 成员；用户 CRUD + 改密 + 钱包；租户/组织/用户三级钱包</td></tr>
+        <tr><td>§5 统一「额度与用量」tab</td><td class="c ok">✅</td><td><code>QuotaUsagePanel</code>：一次性额度 + 周期额度（日/周/月，warn/block）+ 用量查询</td></tr>
+        <tr><td>§6 管理 UI 改进</td><td class="c ok">✅</td><td>三级详情页 tab、跳转、角色化控件显隐与只读态</td></tr>
+        <tr><td>§7 先模拟整条流程再执行</td><td class="c ok">✅</td><td>新增 <code>scripts/e2e/org-user-quota-simulation</code>，隔离库 + 本地网关 + mock 上游</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag info">模型</span>权限矩阵（管理面 / 三级额度）</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>能力</th><th class="c">super_admin</th><th class="c">tenant_admin</th><th class="c">org_admin</th><th class="c">user</th></tr></thead>
+      <tbody>
+        <tr><td>组织 创建 / 改名 / 删除</td><td class="c">✅</td><td class="c">✅ 本租户</td><td class="c">❌</td><td class="c">❌</td></tr>
+        <tr><td>组织成员 添加 / 设角色 / 移出</td><td class="c">✅</td><td class="c">✅ 本租户</td><td class="c">❌</td><td class="c">❌</td></tr>
+        <tr><td>用户 CRUD / 改密</td><td class="c">✅</td><td class="c">✅ 本租户</td><td class="c">✅ 本组织且 role=user</td><td class="c">❌</td></tr>
+        <tr><td>钱包与周期额度 租户/组织/用户</td><td class="c">✅</td><td class="c">✅ 本租户</td><td class="c">✅ 仅本组织与成员周期额度</td><td class="c">❌</td></tr>
+        <tr><td>用量统计 usage-stats</td><td class="c">✅ 任意</td><td class="c">✅ 限本租户</td><td class="c">✅ 限本组织</td><td class="c">❌ 403</td></tr>
+      </tbody>
+    </table>
+    <p class="note">移出成员 = 迁回租户默认组织并降级为 <code>user</code>；org_admin 查看他组织用户返回 404（作用域不可见）。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">流程</span>三级层级与统一额度面板</h2>
+  <div class="flow">
+    <div class="tier">
+      <h3>租户<span class="role">tenant_admin</span></h3>
+      <ul>
+        <li>租户详情 tab</li>
+        <li><code>GET/PUT/DELETE /api/admin/tenants/{code}/period-quotas</code></li>
+        <li><code>PATCH /api/admin/tenants/{code}/wallet</code></li>
+        <li>用量统计 <code>scope=tenant</code></li>
+      </ul>
+    </div>
+    <div class="tier">
+      <h3>组织<span class="role oa">org_admin</span></h3>
+      <ul>
+        <li>组织详情：概览 / 成员 / 额度与用量 / 设置</li>
+        <li><code>/api/admin/orgs/{id}/members[/userId]</code></li>
+        <li><code>/api/admin/orgs/{id}/period-quotas</code></li>
+        <li><code>PATCH /api/admin/orgs/{id}/wallet</code></li>
+      </ul>
+    </div>
+    <div class="tier">
+      <h3>用户<span class="role u">user</span></h3>
+      <ul>
+        <li>用户详情页（新建）</li>
+        <li><code>/api/users/{id}</code>（含 org / wallet / org_wallet）</li>
+        <li><code>/api/users/{id}/period-quotas</code></li>
+        <li><code>PATCH /api/users/{id}/wallet</code></li>
+      </ul>
+    </div>
+  </div>
+  <div class="card">
+    <p><strong>周期额度预检（数据面）</strong>：计费前按 <code>user &gt; org &gt; tenant</code> 查有效策略，周期按 UTC 切窗（<code>daily | weekly | monthly</code>），<code>limit_credits ≤ 0</code> 视为不限；用量汇总缓存 30s；查询失败 fail-open。</p>
+    <div class="two">
+      <div><div class="note">overage_policy = warn</div><div class="bar"><span style="width:70%"></span></div><div class="note">放行并记日志（HTTP 200）</div></div>
+      <div><div class="note">overage_policy = block 超限</div><div class="bar"><span class="warn" style="width:100%"></span></div><div class="note">HTTP 402 · <code>insufficient_balance</code> · <code>billing_insufficient_balance</code> · <code>details.policy=block</code></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag warn">缺陷</span>模拟首跑发现的真实缺陷与修复</h2>
+  <div class="callout">
+    <strong>org_admin 全部 401</strong>：首跑 <span class="bad">PASS=97 / FAIL=45</span>。登录成功但所有 <code>AdminMiddleware</code> 请求返回 <code>401 authentication required</code>。<br/>
+    根因：<code>pkg/identity/verifier.go#supportedRole</code> 白名单只有 <code>user / tenant_admin / super_admin</code>，缺 <code>org_admin</code>。<br/>
+    修复：白名单加入 <code>org_admin</code>；更新 <code>pkg/identity/verifier_policy_test.go</code>；新增 <code>admin/auth_identity_test.go</code> 回归用例。<br/>
+    复跑：<span class="ok">TOTAL PASS=142 / FAIL=0</span>。
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">模拟</span>E2E 分节读数（142 条断言）</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>分节</th><th class="c">断言</th><th>覆盖</th></tr></thead>
+      <tbody>
+        <tr><td>P1-permissions</td><td class="c">21 / 21</td><td>四级角色权限矩阵（api 允许与 403/404）</td></tr>
+        <tr><td>P2-org-crud</td><td class="c">7 / 7</td><td>组织 CRUD + 越权拒绝</td></tr>
+        <tr><td>P3-org-members</td><td class="c">30 / 30</td><td>添加 / 设 org_admin / 重登生效 / 降级 / 移出 / 负控</td></tr>
+        <tr><td>P4-user-crud-org</td><td class="c">13 / 13</td><td>建号选组织 / 更新组织 / 改密 / 删除 / 作用域</td></tr>
+        <tr><td>P5-wallets</td><td class="c">11 / 11</td><td>三级钱包调整与校验</td></tr>
+        <tr><td>P6-period-quota</td><td class="c">42 / 42</td><td>三级周期额度 CRUD + 数据面 warn/block 预检</td></tr>
+        <tr><td>P7-usage-stats</td><td class="c">13 / 13</td><td>scope 权限 + SQL 对账</td></tr>
+        <tr><td>P8-quota-usage-crosscheck</td><td class="c">5 / 5</td><td>周期用量 SQL 对账 + 成员钱包字段</td></tr>
+      </tbody>
+    </table>
+    <pre>SIM_REBUILD=1 bash scripts/e2e/org-user-quota-simulation/run.sh
+# 隔离库 llmgw_tier3_sim_test · redis llmgw-sim-redis db2 · 网关 127.0.0.1:18784 · mock 18999</pre>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">门禁</span>测试与构建读数</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>门禁</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td><code>go test ./admin/ -short -count=1</code></td><td class="ok">ok 152.803s（修 org_admin 后复跑）</td></tr>
+        <tr><td><code>go test ./maas/ -short</code> / <code>./pkg/authplugin/casdoor/</code> / 迁移 1018</td><td class="ok">ok 4.074s / ok 4.366s / ok 1.165s</td></tr>
+        <tr><td><code>go test ./pkg/identity/ -count=1</code></td><td class="ok">ok 0.529s</td></tr>
+        <tr><td><code>cd installer &amp;&amp; go test ./...</code></td><td class="ok">全 ok</td></tr>
+        <tr><td>台账 / 归档 / 快照 / 迁移账本门（ursmcheck）</td><td class="ok">ok 129.908s（L470 落块后复跑）</td></tr>
+        <tr><td><code>pnpm test</code></td><td class="ok">453 文件通过 · 6,152 用例通过</td></tr>
+        <tr><td><code>pnpm typecheck</code> / <code>pnpm i18n:check</code></td><td class="ok">EXIT=0 / 0 missing keys</td></tr>
+        <tr><td><code>pnpm build</code>（含 ui-audit --strict）</td><td class="ok">BUILD_EXIT=0（29.64s）</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag info">改动</span>文件面</h2>
+  <div class="two">
+    <div class="card">
+      <h3 style="margin-top:0">后端 / 迁移 / 模拟</h3>
+      <ul style="font-size:13px;color:var(--ink2);padding-left:18px">
+        <li><code>admin/org_members.go</code>、<code>period_quotas.go</code>、<code>users.go</code>、<code>orgs.go</code>、<code>tenants.go</code>、<code>billing_usage_stats.go</code></li>
+        <li><code>maas/period_quota.go</code> + 预检接线</li>
+        <li><code>sql/migrations/startup/1018_period_quota_policies.sql</code></li>
+        <li><code>pkg/identity/verifier.go</code>、<code>pkg/authplugin/casdoor/*</code></li>
+        <li><code>scripts/e2e/org-user-quota-simulation/</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">前端</h3>
+      <ul style="font-size:13px;color:var(--ink2);padding-left:18px">
+        <li><code>components/QuotaUsagePanel.vue</code></li>
+        <li><code>views/OrgDetailView.vue</code>、<code>UserDetailView.vue</code>、<code>UsersView.vue</code>、<code>OrgsView.vue</code>、<code>TenantDetailView.vue</code></li>
+        <li><code>api/{admin,usageStats,periodQuota}.ts</code>、<code>router.ts</code>、<code>store.ts</code></li>
+        <li>8 语种 <code>quotaUsage.ts</code> + <code>menu-config.json</code></li>
+      </ul>
+    </div>
+  </div>
+  <div class="card">
+    <p class="note"><strong>边界</strong>：未部署 211、零生产写、零凭据轮换；共享工作树中并行车道（统一台账 / 三级扣减模拟）未提交改动因文件交织与依赖一并保留并共同通过测试。</p>
+  </div>
+</section>
+
+<footer>
+  LLM Gateway · 2026-12-23 · L470／第 339 轮 · 详细版见同目录《2026-12-23-权限层级与三级额度用量-实施报告.md》
+</footer>
+</div>
+</body>
+</html>

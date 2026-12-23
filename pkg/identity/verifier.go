@@ -197,7 +197,7 @@ func effectiveRoles(claims []string, primary string) []string {
 // marker, not a role that an authenticated JWT principal can assume.
 func supportedRole(role string) bool {
 	switch role {
-	case "user", "tenant_admin", "super_admin":
+	case "user", "org_admin", "tenant_admin", "super_admin":
 		return true
 	default:
 		return false

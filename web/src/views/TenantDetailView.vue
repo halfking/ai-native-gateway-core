@@ -13,13 +13,14 @@ import {
   getAdminMaasTenantOrders, confirmAdminMaasOrder,
   getAdminMaasConsumptionDetail,
   getTenantWallet, updateTenantWallet,
+  getOrgs, createOrg, deleteOrg,
   TENANT_STATUS_COLORS,
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
 import type { ThreeTierQuotaSummary, OrgQuotaInfo, UserQuotaInfo } from '../api/windowQuota'
 import { getUsageStats, type UsageStats } from '../api/usageStats'
 import UsageStatsCard from '../components/UsageStatsCard.vue'
-import type { Tenant, TenantUser, TenantKey, TenantStats, TenantDailyStat, MaasWallet, MaasLedgerEntry, MaasBillingOrder, MaasConsumptionDetail } from '../api'
+import type { Org, Tenant, TenantUser, TenantKey, TenantStats, TenantDailyStat, MaasWallet, MaasLedgerEntry, MaasBillingOrder, MaasConsumptionDetail } from '../api'
 import TenantEditDialog from './TenantEditDialog.vue'
 import FeeCostCell from '../components/FeeCostCell.vue'
 import TenantModelPolicyPanel from '../components/TenantModelPolicyPanel.vue'
@@ -31,7 +32,9 @@ import type { KxDateRange } from '../components/ui/kx-date-types'
 import { useSpanDaysRange } from '../composables/useSpanDaysRange'
 import { chartColors, createComboChartConfig, useChart } from '../composables/useChart'
 import { useRaceGuard } from '../composables/useRaceGuard'
-import { isPlatformOpsView } from '../store'
+import { isPlatformOpsView, isSuperAdmin, isTenantAdmin } from '../store'
+import QuotaUsagePanel from '../components/QuotaUsagePanel.vue'
+import { confirmDialog } from '../composables/useConfirmDialog'
 import { useEnumLabel } from '../composables/useEnumLabel'
 import { useTenantStatusLabel } from '../composables/useTenantStatusLabel'
 import { Clock, Cpu, CreditCard, Document, Message, Money, TrendCharts, Wallet } from '@element-plus/icons-vue'
@@ -52,7 +55,78 @@ const usageStats = ref<UsageStats>()
 const usageStatsLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
-const activeTab = ref<'overview' | 'users' | 'keys' | 'stats' | 'billing' | 'wallet' | 'ledger' | 'orders' | 'model-policies' | 'org-quotas'>('overview')
+const activeTab = ref<'overview' | 'users' | 'keys' | 'stats' | 'billing' | 'wallet' | 'ledger' | 'orders' | 'model-policies' | 'org-quotas' | 'quota' | 'orgs'>('overview')
+const superAdmin = computed(() => isSuperAdmin())
+const tenantAdmin = computed(() => isTenantAdmin())
+const canManageTenant = computed(() => superAdmin.value || tenantAdmin.value)
+
+// 2026-12-23：租户页也提供「组织管理」（下一级）与统一「额度与用量」。
+// super_admin 见全部旧 tab + 新 tab；tenant_admin 只见本租户可用的三页。
+const tenantOrgs = ref<Org[]>([])
+const tenantOrgsLoading = ref(false)
+const tenantOrgsError = ref('')
+const tenantOrgMsg = ref('')
+const newOrgCode = ref('')
+const newOrgName = ref('')
+const newOrgDesc = ref('')
+const creatingTenantOrg = ref(false)
+const deletingOrgId = ref<number | null>(null)
+
+async function loadTenantOrgs() {
+  tenantOrgsLoading.value = true
+  tenantOrgsError.value = ''
+  try {
+    tenantOrgs.value = await getOrgs(tenantCode.value)
+  } catch (e: unknown) {
+    tenantOrgsError.value = surfaceError(e, { key: 'quotaUsage.tenant.orgsEmpty' })
+  } finally {
+    tenantOrgsLoading.value = false
+  }
+}
+
+async function submitCreateTenantOrg() {
+  if (!canManageTenant.value || creatingTenantOrg.value) return
+  if (!newOrgCode.value.trim() || !newOrgName.value.trim()) {
+    tenantOrgsError.value = t('quotaUsage.tenant.orgCodeRequired')
+    return
+  }
+  creatingTenantOrg.value = true
+  tenantOrgsError.value = ''
+  tenantOrgMsg.value = ''
+  try {
+    await createOrg({
+      tenant_id: tenantCode.value,
+      code: newOrgCode.value.trim(),
+      name: newOrgName.value.trim(),
+      description: newOrgDesc.value.trim(),
+    })
+    newOrgCode.value = ''
+    newOrgName.value = ''
+    newOrgDesc.value = ''
+    tenantOrgMsg.value = t('quotaUsage.tenant.orgCreated')
+    await loadTenantOrgs()
+  } catch (e: unknown) {
+    tenantOrgsError.value = surfaceError(e, { key: 'quotaUsage.tenant.orgCreateFailed' })
+  } finally {
+    creatingTenantOrg.value = false
+  }
+}
+
+async function removeTenantOrg(o: Org) {
+  if (!canManageTenant.value) return
+  if (!(await confirmDialog(t('quotaUsage.tenant.deleteOrgConfirm', { name: o.name })))) return
+  deletingOrgId.value = o.id
+  tenantOrgsError.value = ''
+  try {
+    await deleteOrg(o.id)
+    tenantOrgMsg.value = t('quotaUsage.tenant.orgDeleted')
+    await loadTenantOrgs()
+  } catch (e: unknown) {
+    tenantOrgsError.value = surfaceError(e, { key: 'quotaUsage.tenant.orgDeleteFailed' })
+  } finally {
+    deletingOrgId.value = null
+  }
+}
 const statsDays = ref(7)
 const billingDays = ref(7)
 const billingOwnerUser = ref('')
@@ -238,7 +312,7 @@ async function loadTenant() {
   try {
     tenant.value = await getTenant(tenantCode.value)
     // 概览 KPI sparkline 用近 7 天 daily（轻查询，独立窗口，失败静默）。
-    void loadOverviewDaily()
+    if (superAdmin.value) void loadOverviewDaily()
     if (activeTab.value === 'users') await loadUsers()
     if (activeTab.value === 'keys') await loadKeys()
     if (activeTab.value === 'stats') await loadStats()
@@ -564,12 +638,18 @@ function ledgerTypeLabel(t: string) {
   return enumLabel('tenants.maas.ledgerType.', t)
 }
 
-const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'org-quotas'] as const
+const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'org-quotas', 'quota', 'orgs'] as const
 type TenantTab = typeof tenantTabs[number]
+
+const visibleTabs = computed<TenantTab[]>(() => {
+  if (superAdmin.value) return [...tenantTabs]
+  // tenant_admin：仅本租户页面（概览 / 统一额度与用量 / 组织管理）。
+  return ['overview', 'quota', 'orgs']
+})
 
 function applyRouteFocus() {
   const tab = route.query.tab
-  if (typeof tab === 'string' && (tenantTabs as readonly string[]).includes(tab)) {
+  if (typeof tab === 'string' && (visibleTabs.value as readonly string[]).includes(tab)) {
     void switchTab(tab as TenantTab)
   }
   if (typeof route.query.app === 'string') keyAppFilter.value = route.query.app
@@ -596,7 +676,9 @@ function openAppKeys(code: string) {
 }
 
 async function switchTab(t: TenantTab) {
+  if (!visibleTabs.value.includes(t)) return
   activeTab.value = t
+  if (t === 'orgs') await loadTenantOrgs()
   if (t === 'users' && users.value.length === 0) await loadUsers()
   if (t === 'keys' && keys.value.length === 0) await loadKeys()
   if (t === 'stats' && !stats.value) await loadStats()
@@ -746,21 +828,23 @@ watch(() => route.params.tenantId, () => {
           </div>
           <p v-if="tenant.description" class="description">{{ tenant.description }}</p>
         </div>
-        <button class="btn btn-primary" @click="openEdit">{{ $t('common.button.edit') }}</button>
+        <button v-if="superAdmin" class="btn btn-primary" @click="openEdit">{{ $t('common.button.edit') }}</button>
       </div>
 
-      <!-- Tabs -->
+      <!-- Tabs（2026-12-23：新增统一「额度与用量」与「组织管理」；tenant_admin 仅见本租户三页） -->
       <div class="tabs">
-        <button :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">{{ $t('tenants.detail.tabs.overview') }}</button>
-        <button :class="{ active: activeTab === 'users' }" @click="switchTab('users')">{{ $t('tenants.detail.tabs.users') }} ({{ tenant.user_count }})</button>
-        <button :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">{{ $t('tenants.detail.tabs.keys') }} ({{ tenant.api_key_count }})</button>
-        <button :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">{{ $t('tenants.detail.tabs.modelPolicies') }}</button>
-        <button :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">{{ $t('tenants.detail.tabs.stats') }}</button>
- <button :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">{{ $t('tenants.detail.tabs.billing') }}</button>
-        <button :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">{{ $t('tenants.detail.tabs.wallet') }}</button>
- <button :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">{{ $t('tenants.detail.tabs.orders') }}</button>
- <button :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">{{ $t('tenants.detail.tabs.ledger') }}</button>
-        <button :class="{ active: activeTab === 'org-quotas' }" @click="switchTab('org-quotas')">{{ $t('tenants.detail.tabs.orgQuotas') }}</button>
+        <button :class="{ active: activeTab === 'overview' }" data-testid="tenant-tab-overview" @click="switchTab('overview')">{{ $t('tenants.detail.tabs.overview') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'users' }" @click="switchTab('users')">{{ $t('tenants.detail.tabs.users') }} ({{ tenant.user_count }})</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">{{ $t('tenants.detail.tabs.keys') }} ({{ tenant.api_key_count }})</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">{{ $t('tenants.detail.tabs.modelPolicies') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">{{ $t('tenants.detail.tabs.stats') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">{{ $t('tenants.detail.tabs.billing') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">{{ $t('tenants.detail.tabs.wallet') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">{{ $t('tenants.detail.tabs.orders') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">{{ $t('tenants.detail.tabs.ledger') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'org-quotas' }" @click="switchTab('org-quotas')">{{ $t('tenants.detail.tabs.orgQuotas') }}</button>
+        <button :class="{ active: activeTab === 'orgs' }" data-testid="tenant-tab-orgs" @click="switchTab('orgs')">{{ t('quotaUsage.tabs.orgs') }}</button>
+        <button :class="{ active: activeTab === 'quota' }" data-testid="tenant-tab-quota" @click="switchTab('quota')">{{ t('quotaUsage.tabs.quota') }}</button>
       </div>
 
       <!-- Overview Tab（2026-09-30 统计 UI 优化轮：KPI 升级为 主值+副指标+sparkline） -->
@@ -824,13 +908,17 @@ watch(() => route.params.tenantId, () => {
               <span class="maas-shortcut-icon"><Money /></span>
               <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.accountCenter') }}</span>
             </RouterLink>
-            <button type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('wallet')">
+            <button v-if="superAdmin" type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('wallet')">
               <span class="maas-shortcut-icon"><Wallet /></span>
               <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.walletManagement') }}</span>
             </button>
-            <button type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('ledger')">
+            <button v-if="superAdmin" type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('ledger')">
               <span class="maas-shortcut-icon"><Document /></span>
               <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.ledgerEntries') }}</span>
+            </button>
+            <button v-if="!superAdmin" type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('quota')">
+              <span class="maas-shortcut-icon"><Wallet /></span>
+              <span class="maas-shortcut-label">{{ t('quotaUsage.tabs.quota') }}</span>
             </button>
           </div>
         </div>
@@ -1360,6 +1448,72 @@ watch(() => route.params.tenantId, () => {
  </div>
         <div v-else style="text-align: center; padding: 40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyQuota') }}</div>
       </div>
+
+      <!-- 组织管理 Tab（2026-12-23：租户页直接管理下一级组织） -->
+      <div v-if="activeTab === 'orgs'" class="tab-content" data-testid="tenant-pane-orgs">
+        <div class="orgs-header">
+          <h3>{{ t('quotaUsage.tenant.orgsTitle') }}</h3>
+          <RouterLink to="/orgs" class="btn btn-ghost btn-sm">{{ t('quotaUsage.tabs.orgs') }} →</RouterLink>
+        </div>
+        <div v-if="tenantOrgsError" class="alert alert-danger">{{ tenantOrgsError }}</div>
+        <p v-if="tenantOrgMsg" class="ok-msg">{{ tenantOrgMsg }}</p>
+        <form v-if="canManageTenant" class="org-create-form" @submit.prevent="submitCreateTenantOrg">
+          <input v-model="newOrgCode" :placeholder="t('quotaUsage.tenant.orgCode')" data-testid="tenant-org-code" />
+          <input v-model="newOrgName" :placeholder="t('quotaUsage.tenant.orgName')" data-testid="tenant-org-name" />
+          <input v-model="newOrgDesc" :placeholder="t('quotaUsage.tenant.orgDesc')" data-testid="tenant-org-desc" />
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="creatingTenantOrg" data-testid="tenant-org-create">
+            {{ creatingTenantOrg ? t('quotaUsage.saving') : t('quotaUsage.tenant.createOrg') }}
+          </button>
+        </form>
+        <div v-if="tenantOrgsLoading" class="loading">{{ t('quotaUsage.tenant.loadingOrgs') }}</div>
+        <table v-else class="table" style="width:100%">
+          <thead>
+            <tr>
+              <th>{{ t('quotaUsage.org.nameLabel') }}</th>
+              <th>Code</th>
+              <th>{{ t('quotaUsage.tabs.members') }}</th>
+              <th>{{ $t('common.terms.status') }}</th>
+              <th>{{ $t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="o in tenantOrgs" :key="o.id" :data-testid="`tenant-org-row-${o.id}`">
+              <td><strong>{{ o.name }}</strong></td>
+              <td><code>{{ o.code }}</code></td>
+              <td>{{ o.member_count ?? 0 }}</td>
+              <td>
+                <span class="badge" :class="o.enabled ? 'badge-green' : 'badge-red'">
+                  {{ o.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}
+                </span>
+              </td>
+              <td class="org-actions">
+                <RouterLink :to="`/orgs/${o.id}`" class="btn btn-ghost btn-sm">{{ t('quotaUsage.tenant.viewOrg') }}</RouterLink>
+                <button
+                  v-if="canManageTenant"
+                  class="btn btn-ghost btn-sm"
+                  style="color: var(--danger)"
+                  :disabled="deletingOrgId === o.id"
+                  :data-testid="`tenant-org-delete-${o.id}`"
+                  @click="removeTenantOrg(o)"
+                >{{ t('quotaUsage.tenant.deleteOrg') }}</button>
+              </td>
+            </tr>
+            <tr v-if="tenantOrgs.length === 0">
+              <td colspan="5" style="text-align:center; padding:40px; color: var(--muted)">{{ t('quotaUsage.tenant.orgsEmpty') }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 额度与用量 Tab（统一面板：一次性钱包 + 周期性额度 + 用量查询） -->
+      <div v-if="activeTab === 'quota'" class="tab-content" data-testid="tenant-pane-quota">
+        <QuotaUsagePanel
+          scope="tenant"
+          :subject-key="tenantCode"
+          :tenant-id="tenantCode"
+          :can-manage="canManageTenant"
+        />
+      </div>
     </div>
 
     <TenantEditDialog v-if="showEdit && tenant" :tenant="tenant" @close="showEdit = false; loadTenant()" @updated="loadTenant" />
@@ -1418,6 +1572,14 @@ watch(() => route.params.tenantId, () => {
 </template>
 
 <style scoped>
+.orgs-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.org-create-form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.org-create-form input {
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+  font-size: 13px; background: var(--bg); color: var(--text); min-width: 150px;
+}
+.org-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.ok-msg { font-size:12px; color:var(--success); }
 .tenant-header {
   display: flex;
   align-items: center;

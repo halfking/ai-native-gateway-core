@@ -1,0 +1,950 @@
+{
+  "db": "llmgw_tier3_sim_test",
+  "gateway": "http://127.0.0.1:18782",
+  "generated_at": "2026-12-23 15:11:43",
+  "period": {
+    "from": "2026-12-23T04:11:42Z",
+    "to": "2026-12-23T07:21:42Z"
+  },
+  "wallet_ops": {
+    "org_main": {
+      "id": 60,
+      "before": 2680,
+      "after": 3180
+    },
+    "org_side": {
+      "id": 61,
+      "before": 1435,
+      "after": 1235
+    },
+    "user_a1": {
+      "id": 76,
+      "before": 920,
+      "after": 1220
+    },
+    "user_a2": {
+      "id": 77,
+      "before": 560,
+      "after": 460
+    }
+  },
+  "tenant_summary": {
+    "opening_balance": 5000,
+    "topup_total": 0,
+    "consume_total": 385,
+    "adjust_total": 0,
+    "other_total": 0,
+    "closing_balance": 4615,
+    "current_balance": 4615,
+    "request_count": 8,
+    "prompt_tokens": 8666,
+    "completion_tokens": 5554,
+    "total_tokens": 14220,
+    "credits_charged": 385
+  },
+  "org_summary": {
+    "opening_balance": 3000,
+    "topup_total": 500,
+    "consume_total": 320,
+    "adjust_total": 0,
+    "other_total": 0,
+    "closing_balance": 3180,
+    "current_balance": 3180,
+    "request_count": 6,
+    "prompt_tokens": 7333,
+    "completion_tokens": 4277,
+    "total_tokens": 11610,
+    "credits_charged": 320
+  },
+  "user_summary": {
+    "opening_balance": 1000,
+    "topup_total": 300,
+    "consume_total": 80,
+    "adjust_total": 0,
+    "other_total": 0,
+    "closing_balance": 1220,
+    "current_balance": 1220,
+    "request_count": 3,
+    "prompt_tokens": 3000,
+    "completion_tokens": 1500,
+    "total_tokens": 4500,
+    "credits_charged": 80
+  },
+  "checks": [
+    {
+      "id": "L1-org_topup-http",
+      "desc": "org_topup HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L1-org_topup-balance",
+      "desc": "org_topup 钱包余额落库",
+      "got": 3180,
+      "want": 3180,
+      "ok": true
+    },
+    {
+      "id": "L1-org_adjust-http",
+      "desc": "org_adjust HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L1-org_adjust-balance",
+      "desc": "org_adjust 钱包余额落库",
+      "got": 1235,
+      "want": 1235,
+      "ok": true
+    },
+    {
+      "id": "L1-user_topup-http",
+      "desc": "user_topup HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L1-user_topup-balance",
+      "desc": "user_topup 钱包余额落库",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    },
+    {
+      "id": "L1-user_adjust-http",
+      "desc": "user_adjust HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L1-user_adjust-balance",
+      "desc": "user_adjust 钱包余额落库",
+      "got": 460,
+      "want": 460,
+      "ok": true
+    },
+    {
+      "id": "L1-noop-http",
+      "desc": "余额不变 PATCH HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L1-noop-no-ledger",
+      "desc": "余额不变不写流水",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L1-wallet-patch-rows",
+      "desc": "wallet_patch 流水行数",
+      "got": 4,
+      "want": 4,
+      "ok": true
+    },
+    {
+      "id": "L1-wallet-patch-fields",
+      "desc": "流水字段/balance_after/detail 与操作一致",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-http",
+      "desc": "租户台账 HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L2-level",
+      "desc": "level=tenant",
+      "got": "tenant",
+      "want": "tenant",
+      "ok": true
+    },
+    {
+      "id": "L2-opening",
+      "desc": "租户期初=种子 5000",
+      "got": 5000,
+      "want": 5000,
+      "ok": true
+    },
+    {
+      "id": "L2-topup",
+      "desc": "租户级充值（组织/用户充值不计入）",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-consume",
+      "desc": "租户消耗=SQL 独立聚合",
+      "got": 385,
+      "want": 385,
+      "ok": true
+    },
+    {
+      "id": "L2-adjust",
+      "desc": "租户调整=SQL 独立聚合",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-other",
+      "desc": "租户其他净额=SQL 独立聚合",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-closing",
+      "desc": "租户期末=当前钱包余额",
+      "got": 4615,
+      "want": 4615,
+      "ok": true
+    },
+    {
+      "id": "L2-current",
+      "desc": "租户当前余额",
+      "got": 4615,
+      "want": 4615,
+      "ok": true
+    },
+    {
+      "id": "L2-identity",
+      "desc": "恒等式 期初+充值+调整+其他-消耗=期末",
+      "got": 4615,
+      "want": 4615,
+      "ok": true
+    },
+    {
+      "id": "L2-usage-count",
+      "desc": "请求数 vs usage_facts",
+      "got": 8,
+      "want": 8,
+      "ok": true
+    },
+    {
+      "id": "L2-usage-tokens",
+      "desc": "总 tokens vs usage_facts",
+      "got": 14220,
+      "want": 14220,
+      "ok": true
+    },
+    {
+      "id": "L2-usage-credits",
+      "desc": "请求积分 vs usage_facts",
+      "got": 385,
+      "want": 385,
+      "ok": true
+    },
+    {
+      "id": "L2-req-count-vs-db",
+      "desc": "响应请求行数=DB",
+      "got": 8,
+      "want": 8,
+      "ok": true
+    },
+    {
+      "id": "L2-req-fields-vs-db",
+      "desc": "逐请求 model/tokens/credits/status 与 DB 一致",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-req-id-set",
+      "desc": "响应 request_id 集合=DB",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L2-req-model-nonempty",
+      "desc": "请求明细均含模型名",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L2-requests-not-truncated",
+      "desc": "租户请求明细未截断标记",
+      "got": false,
+      "want": false,
+      "ok": true
+    },
+    {
+      "id": "L2-entries-not-truncated",
+      "desc": "租户流水未截断标记",
+      "got": false,
+      "want": false,
+      "ok": true
+    },
+    {
+      "id": "L2-org-children-count",
+      "desc": "组织子行数=DB",
+      "got": 2,
+      "want": 2,
+      "ok": true
+    },
+    {
+      "id": "L2-org-children-ids",
+      "desc": "组织子行 id 集合=DB",
+      "got": [
+        60,
+        61
+      ],
+      "want": [
+        60,
+        61
+      ],
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-main-opening",
+      "desc": "期初=种子余额",
+      "got": 3000,
+      "want": 3000,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-main-topup",
+      "desc": "充值=SQL",
+      "got": 500,
+      "want": 500,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-main-consume",
+      "desc": "消耗=SQL",
+      "got": 320,
+      "want": 320,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-main-adjust",
+      "desc": "调整=SQL",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-main-closing",
+      "desc": "期末=当前组织钱包余额",
+      "got": 3180,
+      "want": 3180,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-main-identity",
+      "desc": "恒等式",
+      "got": 3180,
+      "want": 3180,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-side-opening",
+      "desc": "期初=种子余额",
+      "got": 1500,
+      "want": 1500,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-side-topup",
+      "desc": "充值=SQL",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-side-consume",
+      "desc": "消耗=SQL",
+      "got": 65,
+      "want": 65,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-side-adjust",
+      "desc": "调整=SQL",
+      "got": -200,
+      "want": -200,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-side-closing",
+      "desc": "期末=当前组织钱包余额",
+      "got": 1235,
+      "want": 1235,
+      "ok": true
+    },
+    {
+      "id": "L2-child-sim3t-org-a-side-identity",
+      "desc": "恒等式",
+      "got": 1235,
+      "want": 1235,
+      "ok": true
+    },
+    {
+      "id": "L2-child-main-topup-500",
+      "desc": "主组织子行含本次充值 +500",
+      "got": 500,
+      "want": 500,
+      "ok": true
+    },
+    {
+      "id": "L2-child-side-adjust-200",
+      "desc": "侧组织子行含本次调整 -200",
+      "got": -200,
+      "want": -200,
+      "ok": true
+    },
+    {
+      "id": "L2-entries-no-child-pool",
+      "desc": "租户流水不含组织/用户层 pool",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L2-entries-count",
+      "desc": "租户流水条目数=DB（上限 200）",
+      "got": 8,
+      "want": 8,
+      "ok": true
+    },
+    {
+      "id": "L3-http",
+      "desc": "组织台账 HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L3-level",
+      "desc": "level=org",
+      "got": "org",
+      "want": "org",
+      "ok": true
+    },
+    {
+      "id": "L3-org-id",
+      "desc": "org_id",
+      "got": 60,
+      "want": 60,
+      "ok": true
+    },
+    {
+      "id": "L3-opening",
+      "desc": "组织期初=种子 3000",
+      "got": 3000,
+      "want": 3000,
+      "ok": true
+    },
+    {
+      "id": "L3-topup",
+      "desc": "组织充值 +500",
+      "got": 500,
+      "want": 500,
+      "ok": true
+    },
+    {
+      "id": "L3-topup-sql",
+      "desc": "组织充值=SQL",
+      "got": 500,
+      "want": 500,
+      "ok": true
+    },
+    {
+      "id": "L3-consume",
+      "desc": "组织消耗=SQL",
+      "got": 320,
+      "want": 320,
+      "ok": true
+    },
+    {
+      "id": "L3-adjust",
+      "desc": "组织调整=SQL",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L3-closing",
+      "desc": "组织期末=操作后钱包余额",
+      "got": 3180,
+      "want": 3180,
+      "ok": true
+    },
+    {
+      "id": "L3-identity",
+      "desc": "恒等式",
+      "got": 3180,
+      "want": 3180,
+      "ok": true
+    },
+    {
+      "id": "L3-usage-count",
+      "desc": "组织请求数 vs usage_facts",
+      "got": 6,
+      "want": 6,
+      "ok": true
+    },
+    {
+      "id": "L3-usage-credits",
+      "desc": "组织请求积分 vs usage_facts",
+      "got": 320,
+      "want": 320,
+      "ok": true
+    },
+    {
+      "id": "L3-req-count-vs-db",
+      "desc": "响应请求行数=DB",
+      "got": 6,
+      "want": 6,
+      "ok": true
+    },
+    {
+      "id": "L3-req-fields-vs-db",
+      "desc": "逐请求 model/tokens/credits/status 与 DB 一致",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L3-req-id-set",
+      "desc": "响应 request_id 集合=DB",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L3-req-model-nonempty",
+      "desc": "请求明细均含模型名",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L3-requests-not-truncated",
+      "desc": "组织请求明细未截断标记",
+      "got": false,
+      "want": false,
+      "ok": true
+    },
+    {
+      "id": "L3-entries-not-truncated",
+      "desc": "组织流水未截断标记",
+      "got": false,
+      "want": false,
+      "ok": true
+    },
+    {
+      "id": "L3-user-children-count",
+      "desc": "用户子行数=DB",
+      "got": 2,
+      "want": 2,
+      "ok": true
+    },
+    {
+      "id": "L3-user-children-ids",
+      "desc": "用户子行 id 集合=DB",
+      "got": [
+        76,
+        77
+      ],
+      "want": [
+        76,
+        77
+      ],
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a1-opening",
+      "desc": "期初=种子余额",
+      "got": 1000,
+      "want": 1000,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a1-topup",
+      "desc": "充值=SQL",
+      "got": 300,
+      "want": 300,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a1-consume",
+      "desc": "消耗=SQL",
+      "got": 80,
+      "want": 80,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a1-adjust",
+      "desc": "调整=SQL",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a1-closing",
+      "desc": "期末=当前用户钱包余额",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a2-opening",
+      "desc": "期初=种子余额",
+      "got": 800,
+      "want": 800,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a2-topup",
+      "desc": "充值=SQL",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a2-consume",
+      "desc": "消耗=SQL",
+      "got": 240,
+      "want": 240,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a2-adjust",
+      "desc": "调整=SQL",
+      "got": -100,
+      "want": -100,
+      "ok": true
+    },
+    {
+      "id": "L3-child-sim3t-a2-closing",
+      "desc": "期末=当前用户钱包余额",
+      "got": 460,
+      "want": 460,
+      "ok": true
+    },
+    {
+      "id": "L3-child-a1-topup-300",
+      "desc": "用户 a1 子行含本次充值 +300",
+      "got": 300,
+      "want": 300,
+      "ok": true
+    },
+    {
+      "id": "L3-child-a2-adjust-100",
+      "desc": "用户 a2 子行含本次调整 -100",
+      "got": -100,
+      "want": -100,
+      "ok": true
+    },
+    {
+      "id": "L3-entries-pool",
+      "desc": "组织流水 pool 均为 org_wallet",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L4-http",
+      "desc": "用户台账 HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L4-level",
+      "desc": "level=user",
+      "got": "user",
+      "want": "user",
+      "ok": true
+    },
+    {
+      "id": "L4-username",
+      "desc": "username",
+      "got": "sim3t-a1",
+      "want": "sim3t-a1",
+      "ok": true
+    },
+    {
+      "id": "L4-opening",
+      "desc": "用户期初=种子 1000",
+      "got": 1000,
+      "want": 1000,
+      "ok": true
+    },
+    {
+      "id": "L4-topup",
+      "desc": "用户充值 +300",
+      "got": 300,
+      "want": 300,
+      "ok": true
+    },
+    {
+      "id": "L4-topup-sql",
+      "desc": "用户充值=SQL",
+      "got": 300,
+      "want": 300,
+      "ok": true
+    },
+    {
+      "id": "L4-consume",
+      "desc": "用户消耗=SQL",
+      "got": 80,
+      "want": 80,
+      "ok": true
+    },
+    {
+      "id": "L4-adjust",
+      "desc": "用户调整=SQL",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L4-closing",
+      "desc": "用户期末=操作后钱包余额",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    },
+    {
+      "id": "L4-identity",
+      "desc": "恒等式",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    },
+    {
+      "id": "L4-usage-count",
+      "desc": "用户请求数 vs usage_facts",
+      "got": 3,
+      "want": 3,
+      "ok": true
+    },
+    {
+      "id": "L4-usage-tokens",
+      "desc": "用户总 tokens vs usage_facts",
+      "got": 4500,
+      "want": 4500,
+      "ok": true
+    },
+    {
+      "id": "L4-usage-credits",
+      "desc": "用户积分 vs usage_facts",
+      "got": 80,
+      "want": 80,
+      "ok": true
+    },
+    {
+      "id": "L4-requests-nonempty",
+      "desc": "用户请求明细非空",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L4-req-count-vs-db",
+      "desc": "响应请求行数=DB",
+      "got": 3,
+      "want": 3,
+      "ok": true
+    },
+    {
+      "id": "L4-req-fields-vs-db",
+      "desc": "逐请求 model/tokens/credits/status 与 DB 一致",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L4-req-id-set",
+      "desc": "响应 request_id 集合=DB",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L4-req-model-nonempty",
+      "desc": "请求明细均含模型名",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L4-requests-not-truncated",
+      "desc": "用户请求明细未截断标记",
+      "got": false,
+      "want": false,
+      "ok": true
+    },
+    {
+      "id": "L4-entries-not-truncated",
+      "desc": "用户流水未截断标记",
+      "got": false,
+      "want": false,
+      "ok": true
+    },
+    {
+      "id": "L4-requests-owner",
+      "desc": "用户请求明细归属均为 sim3t-a1",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L4-entries-pool",
+      "desc": "用户流水 pool 均为 user_wallet",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L4-entries-has-topup",
+      "desc": "用户流水含 wallet_patch topup",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "L4-children-empty",
+      "desc": "用户级无子行",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L4-derive-org-http",
+      "desc": "仅 user_id 查询 HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L4-derive-org-id",
+      "desc": "自动推导 org_id",
+      "got": 60,
+      "want": 60,
+      "ok": true
+    },
+    {
+      "id": "L4-derive-org-name",
+      "desc": "自动带出 org_name",
+      "got": "sim3t-org-a-main",
+      "want": "sim3t-org-a-main",
+      "ok": true
+    },
+    {
+      "id": "L4-child-parity-opening",
+      "desc": "用户台账期初=组织子行期初",
+      "got": 1000,
+      "want": 1000,
+      "ok": true
+    },
+    {
+      "id": "L4-child-parity-consume",
+      "desc": "用户台账消耗=组织子行消耗",
+      "got": 80,
+      "want": 80,
+      "ok": true
+    },
+    {
+      "id": "L4-child-parity-closing",
+      "desc": "用户台账期末=组织子行期末",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    },
+    {
+      "id": "L5-unknown-tenant-404",
+      "desc": "未知租户 404",
+      "got": 404,
+      "want": 404,
+      "ok": true
+    },
+    {
+      "id": "L5-org-other-tenant-404",
+      "desc": "组织不属租户 404",
+      "got": 404,
+      "want": 404,
+      "ok": true
+    },
+    {
+      "id": "L5-user-not-in-org-400",
+      "desc": "用户不属组织 400",
+      "got": 400,
+      "want": 400,
+      "ok": true
+    },
+    {
+      "id": "L5-bad-range-400",
+      "desc": "非法时间窗 400",
+      "got": 400,
+      "want": 400,
+      "ok": true
+    },
+    {
+      "id": "L5-unauth-401",
+      "desc": "未认证 401",
+      "got": 401,
+      "want": 401,
+      "ok": true
+    },
+    {
+      "id": "L5-future-http",
+      "desc": "未来时间窗 HTTP 200",
+      "got": 200,
+      "want": 200,
+      "ok": true
+    },
+    {
+      "id": "L5-future-consume-zero",
+      "desc": "未来窗消耗 0",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L5-future-requests-empty",
+      "desc": "未来窗请求为空",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L5-future-entries-empty",
+      "desc": "未来窗流水为空",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "L5-future-opening-eq-closing",
+      "desc": "未来窗期初=期末=当前钱包",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    },
+    {
+      "id": "L5-future-closing-user",
+      "desc": "未来窗期末=用户当前钱包",
+      "got": 1220,
+      "want": 1220,
+      "ok": true
+    }
+  ],
+  "passed": 123,
+  "failed": 0
+}

@@ -43,9 +43,11 @@ const updateUserMock = vi.fn()
 const resetUserPasswordMock = vi.fn()
 const getUserUsageSummaryMock = vi.fn()
 const getUserStatsMock = vi.fn()
+const getOrgsMock = vi.fn()
 let readOnlyMode = true
 let tenantAdminMode = true
 let superAdminMode = true
+let orgAdminMode = false
 // 授予层级链（2026-12-02 用户综合信息轮）判据的调用方角色：变更角色下拉的
 // 可选集按它收敛（不能授 ≥ 自己的角色）。默认 tenant_admin；角色层级块里
 // 用例可改 super_admin。
@@ -60,6 +62,7 @@ vi.mock('../api', () => ({
   getTenantsAdmin: (...args: any[]) => getTenantsAdminMock(...args),
   getUserUsageSummary: (...args: any[]) => getUserUsageSummaryMock(...args),
   getUserStats: (...args: any[]) => getUserStatsMock(...args),
+  getOrgs: (...args: any[]) => getOrgsMock(...args),
 }))
 
 vi.mock('../store', () => ({
@@ -70,6 +73,7 @@ vi.mock('../store', () => ({
   },
   isReadOnlyMode: () => readOnlyMode,
   isTenantAdmin: () => tenantAdminMode,
+  isOrgAdmin: () => orgAdminMode,
   isSuperAdmin: () => superAdminMode,
 }))
 
@@ -77,13 +81,16 @@ describe('UsersView tenant admin permissions', { timeout: 20_000 }, () => {
   beforeEach(() => {
     readOnlyMode = true
     tenantAdminMode = true
-    superAdminMode = true
+    superAdminMode = false
+    orgAdminMode = false
     getUsersMock.mockReset()
     getTenantsAdminMock.mockReset()
     createUserMock.mockReset()
     resetUserPasswordMock.mockReset()
     getUserUsageSummaryMock.mockReset()
     getUserStatsMock.mockReset()
+    getOrgsMock.mockReset()
+    getOrgsMock.mockResolvedValue([])
 
     getUsersMock.mockResolvedValue([
       {
@@ -103,18 +110,31 @@ describe('UsersView tenant admin permissions', { timeout: 20_000 }, () => {
     getUserUsageSummaryMock.mockResolvedValue({ days: 30, items: [] })
   })
 
-  it('shows reset password but hides create and delete in read-only tenant mode', async () => {
+  it('tenant_admin 可管理本租户用户（新建/删除/重置），不再只读', async () => {
     const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('当前仅开放查看和重置本租户用户密码')
-    expect(wrapper.text()).toContain('重置密码')
     expect(wrapper.text()).toContain('待改密')
+    expect(wrapper.findAll('button').some((node) => node.text().includes('新建用户'))).toBe(true)
+    // target alice is tenant_admin (same level) ⇒ tenant_admin cannot operate same-level account
     expect(wrapper.findAll('button').some((node) => node.text().includes('删除'))).toBe(false)
-    expect(wrapper.findAll('button').some((node) => node.text().includes('新建用户'))).toBe(false)
+    // 普通用户行才出现删除/重置
+    getUsersMock.mockResolvedValue([
+      { id: 12, tenant_id: 'tenant-a', username: 'bob', display_name: 'Bob', email: '', role: 'user',
+        enabled: true, must_change_password: false, last_login_at: null, created_at: '2026-06-27T00:00:00Z' },
+    ])
+    const w2 = mount(UsersView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(w2.findAll('button').some((node) => node.text().includes('删除'))).toBe(true)
+    expect(w2.findAll('button').some((node) => node.text().includes('重置密码'))).toBe(true)
   })
 
   it('shows live password policy feedback in reset dialog', async () => {
+    // tenant_admin 不能操作同级账号 ⇒ 重置入口只出现在普通用户行
+    getUsersMock.mockResolvedValue([
+      { id: 12, tenant_id: 'tenant-a', username: 'bob', display_name: 'Bob', email: '', role: 'user',
+        enabled: true, must_change_password: false, last_login_at: null, created_at: '2026-06-27T00:00:00Z' },
+    ])
     const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
@@ -139,7 +159,7 @@ describe('UsersView tenant admin permissions', { timeout: 20_000 }, () => {
 
   it('blocks create until password confirmation matches', async () => {
     readOnlyMode = false
-    tenantAdminMode = false
+    superAdminMode = true
     createUserMock.mockResolvedValue({ id: 99 })
 
     const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
@@ -174,6 +194,8 @@ describe('UsersView 统计 UI 优化轮（2026-09-30）', { timeout: 20_000 }, (
     getTenantsAdminMock.mockReset()
     getUserUsageSummaryMock.mockReset()
     getUserStatsMock.mockReset()
+    getOrgsMock.mockReset()
+    getOrgsMock.mockResolvedValue([])
     getUsersMock.mockResolvedValue([
       {
         id: 11, tenant_id: 'tenant-a', username: 'alice', display_name: 'Alice',
@@ -309,6 +331,7 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
     readOnlyMode = false
     tenantAdminMode = false
     superAdminMode = true
+    orgAdminMode = false
     // 授予层级链块：调用方 = super_admin（可授 tenant_admin / user，不可授
     // 同级 super_admin —— 层级链「只能授低于自己」）。
     actorRole = 'super_admin'
@@ -317,6 +340,8 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
     updateUserMock.mockReset()
     getUserUsageSummaryMock.mockReset()
     getUserStatsMock.mockReset()
+    getOrgsMock.mockReset()
+    getOrgsMock.mockResolvedValue([])
     getUsersMock.mockResolvedValue([
       {
         id: 49, tenant_id: 'chenb', username: 'chenb', display_name: '彪哥',
@@ -337,14 +362,15 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
     updateUserMock.mockResolvedValue({ id: 49 })
   })
 
-  it('超级管理员能看到「变更角色」入口；租户管理员只读时看不到', async () => {
+  it('超级管理员能看到「变更角色」入口；org_admin 看不到', async () => {
     const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.findAll('button').some((n) => n.text().includes('变更角色'))).toBe(true)
 
-    readOnlyMode = true
-    tenantAdminMode = true
+    superAdminMode = false
+    tenantAdminMode = false
+    orgAdminMode = true
     const readonlyWrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     expect(readonlyWrapper.findAll('button').some((n) => n.text().includes('变更角色'))).toBe(false)
@@ -363,7 +389,7 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
     const options = modal.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
     // 授予层级链（2026-12-02）：super_admin 可授 tenant_admin / user；
     // 非 default 租户闭集本来就排除 super_admin ⇒ 交集 = 两档。
-    expect(options).toEqual(['tenant_admin', 'user'])
+    expect(options).toEqual(['tenant_admin', 'org_admin', 'user'])
     expect(options).not.toContain('super_admin')
     // 说明文案要说清「为什么没有超级管理员」
     expect(modal.text()).toContain('非 default 租户只能是租户管理员或普通用户')
@@ -380,9 +406,9 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
 
     const modal = wrapper.find('.modal-card')
     const options = modal.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
-    // 「只能授予它之下的角色」：super_admin 调用方 ⇒ tenant_admin / user；
+    // 「只能授予它之下的角色」：super_admin 调用方 ⇒ tenant_admin / org_admin / user；
     // 同级 super_admin 不在下拉（层级链拒绝横向扩权）。
-    expect(options).toEqual(['tenant_admin', 'user'])
+    expect(options).toEqual(['tenant_admin', 'org_admin', 'user'])
   })
 
   it('tenant_admin 调用方：default 租户用户只能被授 user（同级 tenant_admin 不可授）', async () => {
@@ -397,7 +423,8 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
 
     const modal = wrapper.find('.modal-card')
     const options = modal.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
-    expect(options).toEqual(['user'])
+    // tenant_admin 可授 org_admin/user；目标 admin 为 super_admin（排除目标原角色无关）。
+    expect(options).toEqual(['org_admin', 'user'])
   })
 
   it('提交变更角色 → PUT /api/users/:id { role }', async () => {
@@ -435,10 +462,10 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
     await tenantSelect.setValue('chenb')
     await flushPromises()
 
-    const roleSelect = modal.findAll('select')[1]
+    const roleSelect = modal.findAll('select')[2]
     const options = roleSelect.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
-    // 层级链（super_admin ⇒ tenant_admin/user）∩ 非 default 租户闭集 ⇒ 两档。
-    expect(options).toEqual(['tenant_admin', 'user'])
+    // 层级链（super_admin ⇒ tenant_admin/org_admin/user）∩ 非 default 租户闭集 ⇒ 三档。
+    expect(options).toEqual(['tenant_admin', 'org_admin', 'user'])
     expect(modal.text()).toContain('非 default 租户不能拥有超级管理员')
   })
 
@@ -470,6 +497,8 @@ describe('UsersView 全量信息入口（用户综合信息轮 2026-12-02）', {
     updateUserMock.mockReset()
     getUserUsageSummaryMock.mockReset()
     getUserStatsMock.mockReset()
+    getOrgsMock.mockReset()
+    getOrgsMock.mockResolvedValue([])
     getUsersMock.mockResolvedValue([
       {
         id: 90, tenant_id: 'chenb', username: 'worker', display_name: '工人',

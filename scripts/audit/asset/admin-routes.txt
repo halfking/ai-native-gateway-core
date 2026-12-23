@@ -1,4 +1,4 @@
-# admin-routes.txt —— 仓内路由清单快照 | 本文件由 scripts/audit/extract-admin-routes.sh 生成，不要手改 | 口径：源码里 mux.HandleFunc/mux.Handle 的字面量首参（path<TAB>method<TAB>file:line；method=ANY 表示源码无方法前缀；口径与已知偏差见生成器头部注释）| 数据行数=862
+# admin-routes.txt —— 仓内路由清单快照 | 本文件由 scripts/audit/extract-admin-routes.sh 生成，不要手改 | 口径：源码里 mux.HandleFunc/mux.Handle 的字面量首参（path<TAB>method<TAB>file:line；method=ANY 表示源码无方法前缀；口径与已知偏差见生成器头部注释）| 数据行数=863
 /	ANY	cmd/gateway/main.go:8383
 /	ANY	cmd/gateway/main.go:8386
 /	ANY	installer-gui/cmd/http-gui/main.go:70
@@ -193,6 +193,7 @@
 /api/admin/handoff/stats	ANY	admin/handoff_logs_handler.go:56
 /api/admin/identity-pool/max	ANY	admin/handler.go:1728
 /api/admin/identity-pool/stats	ANY	admin/handler.go:1727
+/api/admin/ledger/report	GET	admin/billing_handlers.go:74
 /api/admin/live-stream	ANY	admin/handler.go:1402
 /api/admin/live-stream/stats	ANY	admin/handler.go:1403
 /api/admin/live-stream/trigger-snapshot	ANY	admin/handler.go:1405
@@ -620,8 +621,8 @@
 /api/models/name-mapping	ANY	admin/handler.go:1813
 /api/models/name-mapping/	ANY	admin/handler.go:1814
 /api/my/profile	ANY	admin/handler.go:1274
-/api/org/{org_id}/usage-trends	GET	admin/billing_handlers.go:75
-/api/org/{org_id}/users	GET	admin/billing_handlers.go:76
+/api/org/{org_id}/usage-trends	GET	admin/billing_handlers.go:78
+/api/org/{org_id}/users	GET	admin/billing_handlers.go:79
 /api/pricing/	ANY	admin/handler.go:1942
 /api/providers	ANY	admin/handler.go:1757
 /api/providers/	ANY	admin/handler.go:1758

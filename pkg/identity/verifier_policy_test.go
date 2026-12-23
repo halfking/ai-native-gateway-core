@@ -62,7 +62,7 @@ func TestVerifierPrincipalRolePolicy(t *testing.T) {
 			}
 		})
 	}
-	for _, role := range []string{"user", "tenant_admin", "super_admin"} {
+	for _, role := range []string{"user", "org_admin", "tenant_admin", "super_admin"} {
 		t.Run("explicit "+role, func(t *testing.T) {
 			p, err := Verify(policyToken(t, []string{role}, "tenant_admin unrelated:scope", "tenant-a", "42"), nil)
 			if err != nil || p == nil || p.Role != role || p.UserID != 0 || p.Username != "" || p.Subject != "alice" || p.ExternalUserID != "42" || p.TenantID != "tenant-a" || p.Issuer != "acc" || p.Audience != DefaultAudience {
@@ -115,7 +115,7 @@ func TestVerifierLegacyPrincipalRolePolicy(t *testing.T) {
 		})
 	}
 	issuedAt := time.Now().Add(-time.Minute)
-	for _, role := range []string{"user", "tenant_admin", "super_admin"} {
+	for _, role := range []string{"user", "org_admin", "tenant_admin", "super_admin"} {
 		p, err := Verify("legacy-fixture", &policyLegacyVerifier{claims: &LegacyClaims{
 			UserID: 42, TenantID: "tenant-a", Username: "alice", Role: role,
 			IssuedAt: issuedAt, MustChangePassword: true,

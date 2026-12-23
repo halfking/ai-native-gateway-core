@@ -10,11 +10,11 @@ import { surfaceError } from '../i18n/errorSurface'
 import { fmtDateTime24h } from '../i18n/useFormat'
 import { sortByName } from '../utils/sortByName'
 import { ref, computed, onMounted, watch } from 'vue'
-import { getUsers, createUser, updateUser, deleteUser, resetUserPassword, getTenantsAdmin, getUserUsageSummary } from '../api'
-import type { Tenant, UserUsageSummaryItem } from '../api'
+import { getUsers, createUser, updateUser, deleteUser, resetUserPassword, getTenantsAdmin, getUserUsageSummary, getOrgs } from '../api'
+import type { Org, Tenant, UserUsageSummaryItem } from '../api'
 import { getThreeTierQuotaSummary } from '../api/windowQuota'
 import type { ThreeTierQuotaSummary } from '../api/windowQuota'
-import { store, isReadOnlyMode, isTenantAdmin, isSuperAdmin } from '../store'
+import { store, isOrgAdmin, isTenantAdmin, isSuperAdmin } from '../store'
 import { checkPasswordPolicy, passwordsMatch } from '../utils/passwordPolicy'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import CollapsibleFilterSection from '../components/ui/CollapsibleFilterSection.vue'
@@ -39,13 +39,28 @@ function openFullProfile(u: Pick<User, 'username' | 'tenant_id'>) {
 }
 
 
-const readOnly = computed(() => isReadOnlyMode())
+const superAdmin = computed(() => isSuperAdmin())
 const tenantAdmin = computed(() => isTenantAdmin())
-const canCreateUsers = computed(() => !readOnly.value)
-const canResetPasswords = computed(() => !readOnly.value || tenantAdmin.value)
-const canDeleteUsers = computed(() => !readOnly.value)
-// 变更角色与建号/删号同权：只给平台管理员（租户管理员是只读）。
-const canChangeRoles = computed(() => !readOnly.value)
+const orgAdmin = computed(() => isOrgAdmin())
+// 2026-12-23 权限层级轮：用户操作 = super_admin / 本租户 tenant_admin / 本组织 org_admin。
+// 权限真源在后端（admin/users.go authorizeUserOperation）：前端只按角色收窄按钮。
+const canManageUsers = computed(() => superAdmin.value || tenantAdmin.value || orgAdmin.value)
+const readOnly = computed(() => !canManageUsers.value)
+const canCreateUsers = computed(() => canManageUsers.value)
+const canResetPasswords = computed(() => canManageUsers.value)
+const canDeleteUsers = computed(() => canManageUsers.value)
+// 统一台账端点走后端 h.superAdmin（/api/admin/ledger/report），按钮与后端闸门同口径。
+const canViewLedger = computed(() => superAdmin.value)
+// 变更角色：super_admin / tenant_admin；org_admin 只能管理普通用户（详情页可改组织/额度）。
+const canChangeRoles = computed(() => superAdmin.value || tenantAdmin.value)
+
+/** 行级可操作性：与后端层级链对齐（不得操作 ≥ 自身层级账号；org_admin 仅 role=user）。 */
+function canOperateRow(u: { role: string }): boolean {
+  if (superAdmin.value) return true
+  if (tenantAdmin.value) return u.role !== ROLE_TENANT_ADMIN && u.role !== ROLE_SUPER_ADMIN
+  if (orgAdmin.value) return u.role === ROLE_USER
+  return false
+}
 
 // ── 角色口径（与后端 admin/users.go 同源，2026-11-26 角色治理轮）──
 // ① 角色闭集：super_admin / tenant_admin / user（普通用户）。
@@ -54,13 +69,14 @@ const canChangeRoles = computed(() => !readOnly.value)
 // ★ 前端只是提示层，真正的闸门在后端（POST /api/users、PUT /api/users/:id）。
 const ROLE_SUPER_ADMIN = 'super_admin'
 const ROLE_TENANT_ADMIN = 'tenant_admin'
+const ROLE_ORG_ADMIN = 'org_admin'
 const ROLE_USER = 'user'
 const DEFAULT_TENANT_CODE = 'default'
 
 function roleOptionsForTenant(tenantId: string): string[] {
   return tenantId === DEFAULT_TENANT_CODE
-    ? [ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_USER]
-    : [ROLE_TENANT_ADMIN, ROLE_USER]
+    ? [ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER]
+    : [ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER]
 }
 
 // ── 授予层级链（2026-12-02 用户综合信息轮，owner 诉求②）──────────────
@@ -70,8 +86,9 @@ function roleOptionsForTenant(tenantId: string): string[] {
 const ACTOR = store.userInfo
 function grantableRolesForActor(actorRole: string | undefined): string[] {
   switch (actorRole) {
-    case ROLE_SUPER_ADMIN: return [ROLE_TENANT_ADMIN, ROLE_USER]
-    case ROLE_TENANT_ADMIN: return [ROLE_USER]
+    case ROLE_SUPER_ADMIN: return [ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER]
+    case ROLE_TENANT_ADMIN: return [ROLE_ORG_ADMIN, ROLE_USER]
+    case ROLE_ORG_ADMIN: return [ROLE_USER]
     default: return []
   }
 }
@@ -94,6 +111,7 @@ interface User {
   must_change_password?: boolean
   last_login_at: string | null
   created_at: string
+  org?: { id: number; code: string; name: string }
 }
 
 const users = ref<User[]>([])
@@ -165,6 +183,9 @@ function openDetail(u: User) {
   detailUser.value = u
   detailOpen.value = true
 }
+function goLedger(u: User) {
+  router.push({ path: '/admin/ledger', query: { tenant: u.tenant_id, user_id: String(u.id) } })
+}
 function onDrawerToggleEnabled(u: DrawerUser) {
   const target = users.value.find((x) => x.id === u.id)
   if (!target) return
@@ -233,7 +254,7 @@ const statBar = computed(() => {
   return {
     total: list.length,
     active,
-    admins: list.filter((u) => u.role === 'super_admin' || u.role === 'tenant_admin').length,
+    admins: list.filter((u) => u.role === 'super_admin' || u.role === 'tenant_admin' || u.role === 'org_admin').length,
     disabled: list.filter((u) => !u.enabled).length,
     req,
     credits,
@@ -331,7 +352,35 @@ const form = ref({
   display_name: '',
   email: '',
   role: 'tenant_admin',
+  org_id: null as number | null,
 })
+
+const allOrgs = ref<Org[]>([])
+const orgOptionsForForm = computed(() =>
+  allOrgs.value.filter((o) => o.tenant_id === form.value.tenant_id && o.enabled),
+)
+
+/** 角色下拉：所选租户闭集 ∩ 授予层级链。 */
+function defaultCreateRole(): string {
+  if (orgAdmin.value) return ROLE_USER
+  if (tenantAdmin.value) return ROLE_USER
+  return ROLE_TENANT_ADMIN
+}
+
+function openCreate() {
+  const ownTenant = store.userInfo?.tenant_id || DEFAULT_TENANT_CODE
+  form.value = {
+    username: '',
+    password: '',
+    tenant_id: superAdmin.value ? DEFAULT_TENANT_CODE : ownTenant,
+    display_name: '',
+    email: '',
+    role: defaultCreateRole(),
+    org_id: orgAdmin.value && allOrgs.value.length > 0 ? allOrgs.value[0]!.id : null,
+  }
+  createConfirmPwd.value = ''
+  showCreate.value = true
+}
 
 // 建号时的角色下拉：按**所选租户**收敛（非 default 租户不给「超级管理员」）
 // ∧ 授予层级链收敛（不能建 ≥ 自己的角色 —— tenant_admin 只能建 user）。
@@ -342,8 +391,11 @@ const createRoleOptions = computed(() =>
 // 否则表单会带着一个后端必然拒绝的角色提交。
 watch(() => form.value.tenant_id, () => {
   if (!createRoleOptions.value.includes(form.value.role)) {
-    // 层级链内可用的最高档回落：super_admin→tenant_admin；tenant_admin→user。
-    form.value.role = actorGrantable.value.includes(ROLE_TENANT_ADMIN) ? ROLE_TENANT_ADMIN : ROLE_USER
+    form.value.role = createRoleOptions.value[0] ?? ROLE_USER
+  }
+  // 已选组织不在新租户的候选里 ⇒ 清空。
+  if (form.value.org_id != null && !orgOptionsForForm.value.some((o) => o.id === form.value.org_id)) {
+    form.value.org_id = null
   }
 })
 
@@ -430,9 +482,21 @@ async function handleCreate() {
     return
   }
   try {
-    await createUser(form.value)
+    const payload: {
+      username: string; password: string; tenant_id: string; display_name: string;
+      email: string; role: string; org_id?: number
+    } = {
+      username: form.value.username,
+      password: form.value.password,
+      tenant_id: form.value.tenant_id,
+      display_name: form.value.display_name,
+      email: form.value.email,
+      role: form.value.role,
+    }
+    if (form.value.org_id != null && form.value.org_id > 0) payload.org_id = form.value.org_id
+    await createUser(payload)
     showCreate.value = false
-    form.value = { username: '', password: '', tenant_id: 'default', display_name: '', email: '', role: 'tenant_admin' }
+    form.value = { username: '', password: '', tenant_id: 'default', display_name: '', email: '', role: 'tenant_admin', org_id: null }
     await load()
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'users.error.createFailed' })
@@ -480,6 +544,7 @@ async function handleResetPwd() {
 function roleLabel(r: string) {
   if (r === ROLE_SUPER_ADMIN) return t('users.role.super_admin')
   if (r === ROLE_TENANT_ADMIN) return t('users.role.tenant_admin')
+  if (r === ROLE_ORG_ADMIN) return t('quotaUsage.role.org_admin')
   if (r === ROLE_USER) return t('users.role.user')
   // 未知角色（如 channel）显示原值 —— 别把它谎称成「租户管理员」。
   return r
@@ -487,8 +552,24 @@ function roleLabel(r: string) {
 
 function closeCreateModal() {
   showCreate.value = false
-  form.value = { username: '', password: '', tenant_id: 'default', display_name: '', email: '', role: 'tenant_admin' }
+  form.value = { username: '', password: '', tenant_id: 'default', display_name: '', email: '', role: 'tenant_admin', org_id: null }
   createConfirmPwd.value = ''
+}
+
+async function loadOrgs() {
+  try {
+    allOrgs.value = await getOrgs()
+    if (orgAdmin.value && allOrgs.value.length > 0) {
+      form.value.org_id = allOrgs.value[0]!.id
+      form.value.tenant_id = allOrgs.value[0]!.tenant_id
+    }
+  } catch {
+    allOrgs.value = []
+  }
+}
+
+function openUserDetailPage(u: User) {
+  router.push(`/users/${u.id}`)
 }
 
 function closeResetModal() {
@@ -508,6 +589,13 @@ const tenantsError = ref('')
 
 async function loadTenants() {
   tenantsError.value = ''
+  // 2026-12-23 权限层级轮：租户列表 GET /api/admin/tenants 仍是 super 面；
+  // tenant_admin / org_admin 用自身租户构造单选项（不再触发必然 403 的请求）。
+  if (!superAdmin.value) {
+    const code = store.userInfo?.tenant_id || DEFAULT_TENANT_CODE
+    allTenants.value = [{ code, name: code, status: 'active' } as Tenant]
+    return
+  }
   try {
     allTenants.value = await getTenantsAdmin()
   } catch (e: unknown) {
@@ -515,14 +603,14 @@ async function loadTenants() {
     tenantsError.value = e instanceof Error && e.message ? e.message : t('users.error.tenantsLoadFailed')
   }
 }
-onMounted(() => { load(); loadTenants() })
+onMounted(() => { load(); loadTenants(); loadOrgs() })
 </script>
 
 <template>
   <div class="users-page">
     <PageHeader :title="t('users.title')">
       <template #actions>
-        <button v-if="canCreateUsers" class="btn btn-primary" @click="showCreate = true">+ {{ t('users.create') }}</button>
+        <button v-if="canCreateUsers" class="btn btn-primary" data-testid="user-create-btn" @click="openCreate">+ {{ t('users.create') }}</button>
       </template>
     </PageHeader>
 
@@ -559,6 +647,7 @@ onMounted(() => { load(); loadTenants() })
       <select v-model="filterRole">
         <option value="">{{ t('users.filter.allRoles', ) }}</option>
         <option value="tenant_admin">{{ t('users.role.tenant_admin') }}</option>
+        <option value="org_admin">{{ t('quotaUsage.role.org_admin') }}</option>
         <option value="super_admin">{{ t('users.role.super_admin') }}</option>
         <option value="user">{{ t('users.role.user') }}</option>
       </select>
@@ -586,6 +675,7 @@ onMounted(() => { load(); loadTenants() })
           <th>{{ t('users.table.username', $t('common.terms.user')) }}</th>
           <th>{{ t('users.table.email', $t('common.terms.email')) }}</th>
           <th>{{ t('users.table.tenant', $t('common.terms.tenant')) }}</th>
+          <th>{{ t('quotaUsage.user.org') }}</th>
           <th>{{ t('users.table.role', $t('common.terms.role')) }}</th>
           <th>{{ t('users.table.status', $t('common.terms.status')) }}</th>
           <th class="col-num">{{ t('users.usage.requests30d', ) }}</th>
@@ -610,9 +700,10 @@ onMounted(() => { load(); loadTenants() })
           </td>
           <td>{{ u.email || '-' }}</td>
           <td><code>{{ u.tenant_id }}</code></td>
-          <td><span class="badge" :class="u.role === 'super_admin' ? 'badge-purple' : 'badge-blue'">{{ roleLabel(u.role) }}</span></td>
+          <td>{{ u.org ? u.org.name : '—' }}</td>
+          <td><span class="badge" :class="u.role === 'super_admin' || u.role === 'org_admin' ? 'badge-purple' : 'badge-blue'">{{ roleLabel(u.role) }}</span></td>
           <td>
-            <span v-if="!readOnly" class="badge" :class="u.enabled ? 'badge-green' : 'badge-red'" style="cursor:pointer" @click.stop="handleToggle(u)">
+            <span v-if="canOperateRow(u)" class="badge" :class="u.enabled ? 'badge-green' : 'badge-red'" style="cursor:pointer" @click.stop="handleToggle(u)">
               {{ u.enabled ? t('users.status.enabled') : t('users.status.disabled') }}
             </span>
             <span v-else class="badge" :class="u.enabled ? 'badge-green' : 'badge-red'">
@@ -628,16 +719,18 @@ onMounted(() => { load(); loadTenants() })
             {{ fmtLastActive(usageOf(u)?.last_active_at) }}
           </td>
           <td @click.stop>
+            <button v-if="canViewLedger" class="btn btn-ghost btn-sm" :data-testid="'user-view-ledger-' + u.id" @click="goLedger(u)">{{ t('ledger.viewLedger') }}</button>
             <button class="btn btn-ghost btn-sm" @click="openDetail(u)">{{ t('users.action.detail', $t('common.button.detail')) }}</button>
             <!-- 用户全量信息（2026-12-02 用户综合信息轮）：跳多级看板用户级视图。 -->
             <button class="btn btn-ghost btn-sm" data-testid="user-full-profile-btn" @click="openFullProfile(u)">{{ t('users.action.fullProfile') }}</button>
-            <button v-if="canChangeRoles" class="btn btn-ghost btn-sm" data-testid="user-change-role-btn" @click="openRoleModal(u)">{{ t('users.action.changeRole') }}</button>
-            <button v-if="canResetPasswords" class="btn btn-ghost btn-sm" @click="resetPwdUser = u; newPwd = ''; resetConfirmPwd = ''">{{ t('users.action.resetPassword') }}</button>
-            <button v-if="canDeleteUsers && u.id !== store.userInfo?.id" class="btn btn-ghost btn-sm" style="color:var(--danger)" @click="handleDelete(u)">{{ t('users.action.delete') }}</button>
+            <button class="btn btn-ghost btn-sm" data-testid="user-open-detail-page" @click="openUserDetailPage(u)">{{ t('quotaUsage.user.detailPage') }}</button>
+            <button v-if="canChangeRoles && canOperateRow(u)" class="btn btn-ghost btn-sm" data-testid="user-change-role-btn" @click="openRoleModal(u)">{{ t('users.action.changeRole') }}</button>
+            <button v-if="canResetPasswords && canOperateRow(u)" class="btn btn-ghost btn-sm" @click="resetPwdUser = u; newPwd = ''; resetConfirmPwd = ''">{{ t('users.action.resetPassword') }}</button>
+            <button v-if="canDeleteUsers && canOperateRow(u) && u.id !== store.userInfo?.id" class="btn btn-ghost btn-sm" style="color:var(--danger)" @click="handleDelete(u)">{{ t('users.action.delete') }}</button>
           </td>
         </tr>
         <tr v-if="filteredUsers.length === 0">
-   <td colspan="12" style="text-align:center; padding:32px; color: var(--muted)">{{ t('users.empty', ) }}</td>
+   <td colspan="13" style="text-align:center; padding:32px; color: var(--muted)">{{ t('users.empty', ) }}</td>
         </tr>
       </tbody>
     </table>
@@ -695,10 +788,17 @@ onMounted(() => { load(); loadTenants() })
           <p v-if="tenantsError" class="filter-error" role="status">
             ⚠️ {{ t('users.error.tenantsLoadFailed') }}（{{ tenantsError }}）
           </p>
-          <select v-model="form.tenant_id" required>
+          <select v-model="form.tenant_id" required :disabled="!superAdmin">
             <option v-for="t in allTenants" :key="t.code" :value="t.code">
               {{ t.name }} ({{ t.code }}) - {{ t.status }}
             </option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>{{ t('quotaUsage.user.org') }}</label>
+          <select v-model="form.org_id" data-testid="user-create-org" :disabled="orgAdmin && orgOptionsForForm.length <= 1">
+            <option :value="null">{{ t('quotaUsage.user.orgAuto') }}</option>
+            <option v-for="o in orgOptionsForForm" :key="o.id" :value="o.id">{{ o.name }} ({{ o.code }})</option>
           </select>
         </div>
         <div class="form-group">

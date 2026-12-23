@@ -291,6 +291,13 @@ export function isTenantAdmin(): boolean {
   return store.userInfo?.role === 'tenant_admin'
 }
 
+// Returns true if current user is org_admin（2026-12-23 权限层级：
+// 租户管理员 > 组织管理员 > 普通用户；组织管理员可管理本组织内普通用户）。
+export function isOrgAdmin(): boolean {
+  if (!store.jwtToken && store.apiKey) return false // legacy API key is super_admin
+  return store.userInfo?.role === 'org_admin'
+}
+
 // Returns true if current user is read-only (non-default tenant tenant_admin)
 export function isReadOnlyMode(): boolean {
   return isTenantAdmin() && !isDefaultTenant()

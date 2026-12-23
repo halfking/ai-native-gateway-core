@@ -2313,6 +2313,11 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   幂等 DDL ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ＋ 自登记台账；
 			//   位置放末尾：清单首列是下标，插中间会把后续条目序号整体后移。
 			"1017_balance_routing_and_access_packages.sql",
+			// ★ 1018（2026-12-23 管理台三级额度与用量轮）：period_quota_policies
+			//   表（tenant/org/user 三级 daily/weekly/monthly 周期性额度策略）。
+			//   幂等 DDL ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ＋ 自登记台账；
+			//   位置放末尾：清单首列是下标，插中间会把后续条目序号整体后移。
+			"1018_period_quota_policies.sql",
 		},
 	}
 }

@@ -58,6 +58,10 @@ type createUserRequest struct {
 	Role        string `json:"role"`
 	// Roles 多角色数组（P1-b）：可选；主角色自动前置。
 	Roles []string `json:"roles,omitempty"`
+	// OrgID 组织归属（2026-12-23）：可选；>0 = 直接分配到该组织（同租户
+	// enabled）；缺省 = 由触发器分配到租户默认组织。org_admin 账号必须归属
+	// 某组织（缺省落默认组织）。
+	OrgID *int `json:"org_id,omitempty"`
 }
 
 type updateUserRequest struct {
@@ -96,6 +100,7 @@ type updateUserRequest struct {
 const (
 	RoleSuperAdmin  = "super_admin"
 	RoleTenantAdmin = "tenant_admin"
+	RoleOrgAdmin    = "org_admin"
 	RoleUser        = "user"
 )
 
@@ -106,6 +111,7 @@ const DefaultTenantCode = "default"
 var assignableRoles = map[string]bool{
 	RoleSuperAdmin:  true,
 	RoleTenantAdmin: true,
+	RoleOrgAdmin:    true,
 	RoleUser:        true,
 }
 
@@ -124,9 +130,9 @@ func roleAllowedInTenant(role, tenantID string) bool {
 // roleOptionsForTenant 返回某租户可用的角色闭集（前端下拉同源口径）。
 func roleOptionsForTenant(tenantID string) []string {
 	if tenantID == DefaultTenantCode {
-		return []string{RoleSuperAdmin, RoleTenantAdmin, RoleUser}
+		return []string{RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin, RoleUser}
 	}
-	return []string{RoleTenantAdmin, RoleUser}
+	return []string{RoleTenantAdmin, RoleOrgAdmin, RoleUser}
 }
 
 // roleLevel 是授予层级链的秩（2026-12-02 用户综合信息轮，owner 诉求②：
@@ -135,8 +141,9 @@ func roleOptionsForTenant(tenantID string) []string {
 // admin_key 是机器凭据档，不在人账号授予链里（assignableRoles 已排除）。
 var roleLevel = map[string]int{
 	RoleUser:        1,
-	RoleTenantAdmin: 2,
-	RoleSuperAdmin:  3,
+	RoleOrgAdmin:    2,
+	RoleTenantAdmin: 3,
+	RoleSuperAdmin:  4,
 }
 
 // ValidateRoleGrant 判「actor 能否把 targetRole 授给某个账号」。
@@ -157,7 +164,7 @@ func ValidateRoleGrant(actorRole, targetRole string) error {
 	}
 	targetLvl, ok := roleLevel[targetRole]
 	if !ok {
-		return fmt.Errorf("role must be one of: super_admin, tenant_admin, user")
+		return fmt.Errorf("role must be one of: super_admin, tenant_admin, org_admin, user")
 	}
 	if targetLvl >= actorLvl {
 		return fmt.Errorf("cannot grant a role at or above your own level (actor=%s target=%s)", actorRole, targetRole)
@@ -170,8 +177,10 @@ func ValidateRoleGrant(actorRole, targetRole string) error {
 func grantableRolesForActor(actorRole string) []string {
 	switch actorRole {
 	case RoleSuperAdmin:
-		return []string{RoleTenantAdmin, RoleUser}
+		return []string{RoleTenantAdmin, RoleOrgAdmin, RoleUser}
 	case RoleTenantAdmin:
+		return []string{RoleOrgAdmin, RoleUser}
+	case RoleOrgAdmin:
 		return []string{RoleUser}
 	default:
 		return []string{}
@@ -207,7 +216,7 @@ func normalizeUserRoles(primary string, roles []string) []string {
 
 func ValidateAssignableRole(role, tenantID string) error {
 	if !assignableRoles[role] {
-		return fmt.Errorf("role must be one of: super_admin, tenant_admin, user")
+		return fmt.Errorf("role must be one of: super_admin, tenant_admin, org_admin, user")
 	}
 	if role == RoleSuperAdmin && tenantID != DefaultTenantCode {
 		return fmt.Errorf("super_admin role is only allowed in the default tenant")
@@ -492,14 +501,27 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "wallet requires PATCH", nil)
 			return
 		}
-		// 2026-12-16 核实修复（缺口 #11）：user 钱包与 model-policies 同属
-		// 平台级财务配置，限 super_admin/admin_key；此前缺这道闸 ⇒
-		// tenant_admin 可改其它租户用户的钱包（越权）。
-		if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
-			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for wallet management", nil)
+		// 2026-12-23 权限层级：用户级额度属于「用户操作」⇒ super_admin /
+		// 本租户 tenant_admin / 本组织 org_admin（后者仅限其组织内 role=user）。
+		if !h.authorizeUserOperation(w, r, id) {
 			return
 		}
 		h.updateUserWallet(w, r, id)
+		return
+	}
+
+	// 2026-12-23 周期性额度（按月等）子资源 /api/users/{id}/period-quotas
+	if strings.Contains(idStr, "/period-quotas") {
+		parts := strings.SplitN(idStr, "/period-quotas", 2)
+		id, cerr := strconv.Atoi(parts[0])
+		if cerr != nil || id <= 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
+			return
+		}
+		if !h.authorizeUserOperation(w, r, id) {
+			return
+		}
+		h.handleUserPeriodQuotas(w, r, id)
 		return
 	}
 
@@ -510,6 +532,8 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch r.Method {
+	case http.MethodGet:
+		h.getUserDetail(w, r, id)
 	case http.MethodPut:
 		h.updateUser(w, r, id)
 	case http.MethodDelete:
@@ -519,16 +543,69 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// authorizeUserOperation 判 actor 能否对该用户执行「用户级操作」
+// （改密/启停/改角色/钱包/周期额度/查看详情）。规则（2026-12-23 权限层级）：
+//
+//	super_admin / admin_key：任意用户
+//	tenant_admin：本租户内的账号（同租户），且不得操作 ≥ 自身层级的账号
+//	org_admin：本租户 + 本组织内、且严格低于自己的账号（role=user）
+//
+// 仅作为路由分派层闸；返回 false 时已写响应。target 不存在 ⇒ 404。
+func (h *Handler) authorizeUserOperation(w http.ResponseWriter, r *http.Request, id int) bool {
+	auth := GetAuthContext(r)
+	if auth == nil {
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
+		return false
+	}
+	if auth.HasRole(RoleSuperAdmin) || auth.HasRole("admin_key") {
+		return true
+	}
+	actorRole := auth.Role
+	if actorRole != RoleTenantAdmin && actorRole != RoleOrgAdmin {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	var targetTenant, targetRole string
+	var targetOrg sql.NullInt32
+	query := `SELECT tenant_id, role, org_id FROM users WHERE id = $1`
+	if err := h.userDB().QueryRow(ctx, query, id).Scan(&targetTenant, &targetRole, &targetOrg); err != nil {
+		writeLookupErr(w, "user not found", err)
+		return false
+	}
+	if targetTenant != auth.TenantID {
+		respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only manage users in own tenant", nil)
+		return false
+	}
+	if err := ValidateActorOverTarget(actorRole, targetRole); err != nil {
+		respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
+		return false
+	}
+	if actorRole == RoleOrgAdmin {
+		actorOrg, err := h.actorOrgID(ctx, r)
+		if err != nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
+			return false
+		}
+		if !targetOrg.Valid || int(targetOrg.Int32) != actorOrg {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only manage users in own organization", nil)
+			return false
+		}
+	}
+	return true
+}
+
 // requireUserManager prevents ordinary user principals from reaching the account
 // directory and write surface. AdminMiddleware authenticates but intentionally
 // does not enforce an administrative role.
 func requireUserManager(w http.ResponseWriter, r *http.Request) bool {
 	auth := GetAuthContext(r)
-	if auth != nil && auth.HasRole("tenant_admin") && strings.TrimSpace(auth.TenantID) == "" {
+	if auth != nil && (auth.HasRole("tenant_admin") || auth.HasRole(RoleOrgAdmin)) && strings.TrimSpace(auth.TenantID) == "" {
 		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
 		return false
 	}
-	if auth != nil && (auth.Role == "super_admin" || auth.HasRole("tenant_admin") || auth.Role == "admin_key") {
+	if auth != nil && (auth.HasRole("super_admin") || auth.HasRole("tenant_admin") || auth.HasRole(RoleOrgAdmin) || auth.HasRole("admin_key")) {
 		return true
 	}
 	respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
@@ -543,11 +620,40 @@ func actorGrantRole(r *http.Request) string {
 		return ""
 	}
 	switch auth.Role {
-	case RoleSuperAdmin, RoleTenantAdmin:
+	case RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin:
 		return auth.Role
 	default:
 		return ""
 	}
+}
+
+// actorOrgID 解析 org_admin 调用方所属组织（org_id）。
+// 仅用于 org_admin 作用域校验；调用方应已确认角色为 org_admin。
+func (h *Handler) actorOrgID(ctx context.Context, r *http.Request) (int, error) {
+	auth := GetAuthContext(r)
+	if auth == nil || auth.UserID <= 0 {
+		return 0, fmt.Errorf("org_admin identity unavailable")
+	}
+	var orgID sql.NullInt32
+	q := `SELECT org_id FROM users WHERE id = $1`
+	var err error
+	switch {
+	case h.usersDB != nil:
+		err = h.usersDB.QueryRow(ctx, q, auth.UserID).Scan(&orgID)
+	case h.orgPolicyDB != nil:
+		err = h.orgPolicyDB.QueryRow(ctx, q, auth.UserID).Scan(&orgID)
+	case h.db != nil:
+		err = h.db.QueryRow(ctx, q, auth.UserID).Scan(&orgID)
+	default:
+		return 0, fmt.Errorf("database not configured")
+	}
+	if err != nil {
+		return 0, fmt.Errorf("resolve org_admin organization: %w", err)
+	}
+	if !orgID.Valid || orgID.Int32 <= 0 {
+		return 0, fmt.Errorf("org_admin has no organization binding")
+	}
+	return int(orgID.Int32), nil
 }
 
 // ValidateActorOverTarget 判「actor 能否**操作**这个账号」（2026-12-04 审计轮，
@@ -612,6 +718,17 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	// 2026-12-23 台账轮：余额变更前先读旧余额（同 orgs 面；仅传 balance_credits 时执行）。
+	var oldBalance int64
+	if req.BalanceCredits != nil {
+		var rerr error
+		oldBalance, rerr = h.userWalletBalanceBefore(ctx, id)
+		if rerr != nil {
+			writeInternalErr(w, "read user balance failed", rerr)
+			return
+		}
+	}
+
 	// 行随写随建（INSERT ... ON CONFLICT DO NOTHING + 后续 UPDATE 同 orgs 面）。
 	if _, err := h.policyDB().Exec(ctx, `
 		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
@@ -622,7 +739,7 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 		return
 	}
 	if req.BalanceCredits != nil {
-		if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET balance_credits = $2, updated_at = now() WHERE user_id = $1`, id, *req.BalanceCredits); err != nil {
+		if err := h.applyUserWalletBalanceChange(ctx, id, oldBalance, *req.BalanceCredits, walletOperator(r)); err != nil {
 			writeInternalWriteErr(w, "update balance failed", err)
 			return
 		}
@@ -681,11 +798,21 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	// 口径与 listTenantUsers 对齐：无行 = 键不存在（不造默认值）；有行 =
 	// {balance_credits, credit_limit_credits, credit_policy}。
 	query := `SELECT u.id, u.tenant_id, u.username, u.display_name, u.email, u.role, COALESCE(u.roles, '{}'), u.enabled, u.must_change_password, u.last_login_at, u.created_at,
+		       u.org_id, o.code, o.name,
 		       COALESCE(uw.balance_credits, 0), uw.credit_limit_credits, COALESCE(uw.credit_policy, 'warn')
 		FROM users u
+		LEFT JOIN organizations o ON o.id = u.org_id
 		LEFT JOIN user_credit_wallets uw ON uw.user_id = u.id`
 	args := []any{}
-	if IsTenantAdmin(r) {
+	if IsOrgAdmin(r) && !IsSuperAdminOrLegacy(r) {
+		actorOrg, aerr := h.actorOrgID(ctx, r)
+		if aerr != nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+			return
+		}
+		query += ` WHERE u.tenant_id = $1 AND u.org_id = $2`
+		args = append(args, GetTenantID(r), actorOrg)
+	} else if IsTenantAdmin(r) || (GetAuthContext(r) != nil && GetAuthContext(r).HasRole("tenant_admin")) {
 		query += ` WHERE u.tenant_id = $1`
 		args = append(args, GetTenantID(r))
 	}
@@ -702,10 +829,15 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		var wBal int64
 		var wLimit *int64
 		var wPolicy string
+		var orgIDNull sql.NullInt32
+		var orgCode, orgName *string
 		if err := rows.Scan(&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt,
-			&wBal, &wLimit, &wPolicy); err != nil {
+			&orgIDNull, &orgCode, &orgName, &wBal, &wLimit, &wPolicy); err != nil {
 			warnRowSkip("users.list", err)
 			continue
+		}
+		if orgIDNull.Valid && orgIDNull.Int32 > 0 {
+			u.Org = &orgRef{ID: int(orgIDNull.Int32), Code: derefStr(orgCode), Name: derefStr(orgName)}
 		}
 		// 只有库里真有钱包行才拼 wallet（LEFT JOIN 无行时 credit_limit 为 NULL
 		// 但 join 键本身不可判 ⇒ 用 user_id 是否非 NULL 判）。改用一个哨兵：
@@ -730,6 +862,82 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	respPkg.WriteJSON(w, http.StatusOK, users)
 }
 
+// getUserDetail: GET /api/users/{id} —— 用户详情（含组织归属 + 用户/组织钱包）。
+// 权限与列表同口径（super_admin 任意；tenant_admin 本租户；org_admin 本组织）。
+func (h *Handler) getUserDetail(w http.ResponseWriter, r *http.Request, id int) {
+	auth := GetAuthContext(r)
+	if auth == nil {
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	where := `u.id = $1`
+	args := []any{id}
+	if !auth.HasRole(RoleSuperAdmin) && !auth.HasRole("admin_key") {
+		if auth.HasRole(RoleOrgAdmin) {
+			actorOrg, aerr := h.actorOrgID(ctx, r)
+			if aerr != nil {
+				respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+				return
+			}
+			where += ` AND u.tenant_id = $2 AND u.org_id = $3`
+			args = append(args, GetTenantID(r), actorOrg)
+		} else if auth.HasRole(RoleTenantAdmin) {
+			where += ` AND u.tenant_id = $2`
+			args = append(args, GetTenantID(r))
+		} else {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+			return
+		}
+	}
+	var u userInfo
+	var orgIDNull sql.NullInt32
+	var orgCode, orgName sql.NullString
+	var uBal, owBal *int64
+	var uLimit, owLimit *int64
+	var uPolicy, owPolicy *string
+	err := h.policyDB().QueryRow(ctx, `
+		SELECT u.id, u.tenant_id, u.username, u.display_name, u.email, u.role, COALESCE(u.roles, '{}'), u.enabled, u.must_change_password, u.last_login_at, u.created_at,
+		       u.org_id, o.code, o.name,
+		       uw.balance_credits, uw.credit_limit_credits, uw.credit_policy,
+		       ow.balance_credits, ow.credit_limit_credits, ow.credit_policy
+		FROM users u
+		LEFT JOIN organizations o ON o.id = u.org_id
+		LEFT JOIN user_credit_wallets uw ON uw.user_id = u.id
+		LEFT JOIN org_credit_wallets ow ON ow.org_id = u.org_id
+		WHERE `+where, args...).Scan(
+		&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt,
+		&orgIDNull, &orgCode, &orgName,
+		&uBal, &uLimit, &uPolicy,
+		&owBal, &owLimit, &owPolicy,
+	)
+	if err != nil {
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
+		return
+	}
+	if orgIDNull.Valid && orgIDNull.Int32 > 0 {
+		u.Org = &orgRef{ID: int(orgIDNull.Int32), Code: orgCode.String, Name: orgName.String}
+	}
+	if uBal != nil {
+		b := *uBal
+		p := "warn"
+		if uPolicy != nil && *uPolicy != "" {
+			p = *uPolicy
+		}
+		u.Wallet = &orgWalletInfo{BalanceCredits: &b, CreditLimitCredits: uLimit, CreditPolicy: p}
+	}
+	if orgIDNull.Valid && orgIDNull.Int32 > 0 && owBal != nil {
+		b := *owBal
+		p := "warn"
+		if owPolicy != nil && *owPolicy != "" {
+			p = *owPolicy
+		}
+		u.OrgWallet = &orgWalletInfo{BalanceCredits: &b, CreditLimitCredits: owLimit, CreditPolicy: p}
+	}
+	respPkg.WriteJSON(w, http.StatusOK, u)
+}
+
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	var req createUserRequest
 	if err := readJSON(r, &req); err != nil {
@@ -751,8 +959,8 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	if req.TenantID == "" {
 		req.TenantID = DefaultTenantCode
 	}
-	// tenant_admin can only create users in their own tenant, and only with role tenant_admin
-	if IsTenantAdmin(r) {
+	// tenant_admin can only create users in their own tenant, and only with roles below itself
+	if IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
 		if req.TenantID != GetTenantID(r) {
 			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only create users in own tenant", nil)
 			return
@@ -761,6 +969,34 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin cannot create super_admin users", nil)
 			return
 		}
+	}
+	// org_admin（2026-12-23）：只能在本租户、本组织内创建普通用户。
+	orgAdminActor := IsOrgAdmin(r) && !IsSuperAdminOrLegacy(r)
+	if orgAdminActor {
+		req.TenantID = GetTenantID(r)
+		if req.TenantID == "" {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin must have a tenant binding", nil)
+			return
+		}
+		if req.Role == "" {
+			req.Role = RoleUser
+		}
+		if req.Role != RoleUser {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only create regular users", nil)
+			return
+		}
+		orgCtx, orgCancel := context.WithTimeout(r.Context(), 3*time.Second)
+		actorOrg, aerr := h.actorOrgID(orgCtx, r)
+		orgCancel()
+		if aerr != nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+			return
+		}
+		if req.OrgID != nil && *req.OrgID != actorOrg {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only create users in own organization", nil)
+			return
+		}
+		req.OrgID = &actorOrg
 	}
 	// Verify tenant exists and is not disabled
 	ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
@@ -817,6 +1053,30 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	// 2026-12-23：可选组织归属（createUserRequest.OrgID）。>0 必须同租户且 enabled。
+	var orgAssign *int
+	if req.OrgID != nil {
+		if *req.OrgID < 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "org_id must be >= 0", nil)
+			return
+		}
+		if *req.OrgID > 0 {
+			var ok bool
+			if err := h.policyDB().QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1 AND tenant_id = $2 AND enabled = TRUE)`,
+				*req.OrgID, req.TenantID).Scan(&ok); err != nil {
+				writeInternalErr(w, "check org failed", err)
+				return
+			}
+			if !ok {
+				respPkg.WriteJSONError(w, http.StatusBadRequest,
+					"org not found in tenant or disabled (org_id must reference an enabled organization in the same tenant)", nil)
+				return
+			}
+			v := *req.OrgID
+			orgAssign = &v
+		}
+	}
 	// 2026-12-16 核实修复（缺口 §8）：users.org_id NOT NULL + 触发器
 	// ensure_user_has_org 要求租户有默认组织；缺默认组织的租户此前建用户必
 	// 500（"tenant % has no default organization"）。这里按需建默认组织。
@@ -825,13 +1085,23 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var u userInfo
-	err = h.userDB().QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, must_change_password)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
-		RETURNING id, tenant_id, username, display_name, email, role, roles, enabled, must_change_password, created_at
-	`, req.TenantID, req.Username, string(hash), req.DisplayName, req.Email, req.Role, createRoles).Scan(
-		&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.CreatedAt,
-	)
+	if orgAssign != nil {
+		err = h.userDB().QueryRow(ctx, `
+			INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, must_change_password, org_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8)
+			RETURNING id, tenant_id, username, display_name, email, role, roles, enabled, must_change_password, created_at
+		`, req.TenantID, req.Username, string(hash), req.DisplayName, req.Email, req.Role, createRoles, *orgAssign).Scan(
+			&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.CreatedAt,
+		)
+	} else {
+		err = h.userDB().QueryRow(ctx, `
+			INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, must_change_password)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+			RETURNING id, tenant_id, username, display_name, email, role, roles, enabled, must_change_password, created_at
+		`, req.TenantID, req.Username, string(hash), req.DisplayName, req.Email, req.Role, createRoles).Scan(
+			&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.CreatedAt,
+		)
+	}
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			respPkg.WriteJSONError(w, http.StatusConflict, "username already exists", nil)
@@ -839,6 +1109,12 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		}
 		writeInternalWriteErr(w, "create user failed", err)
 		return
+	}
+	if orgAssign != nil {
+		var orgCode, orgName string
+		if oerr := h.policyDB().QueryRow(ctx, `SELECT code, name FROM organizations WHERE id = $1`, *orgAssign).Scan(&orgCode, &orgName); oerr == nil {
+			u.Org = &orgRef{ID: *orgAssign, Code: orgCode, Name: orgName}
+		}
 	}
 	// ── Casdoor 双写（体系一：Casdoor 是身份权威源 + 本地镜像）─────────────
 	// 见 admin/provider_write.go 的口径说明：仅 registry 选中 casdoor manager 时
@@ -893,8 +1169,9 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	//   也需要 targetRole/targetTenant（Roles 归一化主角色前置 + 成员租户闭集校验
 	//   都依赖它们）——此前 super_admin 只改 roles 时 targetRole 恒空串。
 	var targetTenant, targetRole string
+	actorRole := actorGrantRole(r)
 	// org_id 分配也需要 targetTenant（组织必须与用户同租户）⇒ 补 req.OrgID != nil 条件。
-	if req.Role != nil || req.Roles != nil || req.OrgID != nil || IsTenantAdmin(r) {
+	if req.Role != nil || req.Roles != nil || req.OrgID != nil || IsTenantAdmin(r) || actorRole == RoleOrgAdmin {
 		ctxLookup, cancelLookup := context.WithTimeout(r.Context(), 3*time.Second)
 		err := h.userDB().QueryRow(ctxLookup, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&targetTenant, &targetRole)
 		cancelLookup()
@@ -903,16 +1180,41 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 			return
 		}
 	}
-	// tenant_admin can only update users in their own tenant
-	if IsTenantAdmin(r) && targetTenant != GetTenantID(r) {
-		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only update users in own tenant", nil)
+	// tenant_admin / org_admin can only update users in their own tenant
+	if (IsTenantAdmin(r) || actorRole == RoleOrgAdmin) && !IsSuperAdminOrLegacy(r) && targetTenant != GetTenantID(r) {
+		respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only update users in own tenant", nil)
 		return
+	}
+	// org_admin（2026-12-23）：只能操作本组织内、严格低于自己的账号（role=user）。
+	if actorRole == RoleOrgAdmin && !IsSuperAdminOrLegacy(r) {
+		ctxOrg, cancelOrg := context.WithTimeout(r.Context(), 3*time.Second)
+		actorOrg, aerr := h.actorOrgID(ctxOrg, r)
+		if aerr != nil {
+			cancelOrg()
+			respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+			return
+		}
+		var targetOrg sql.NullInt32
+		oerr := h.userDB().QueryRow(ctxOrg, `SELECT org_id FROM users WHERE id = $1`, id).Scan(&targetOrg)
+		cancelOrg()
+		if oerr != nil {
+			writeLookupErr(w, "user not found", oerr)
+			return
+		}
+		if !targetOrg.Valid || int(targetOrg.Int32) != actorOrg {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only update users in own organization", nil)
+			return
+		}
+		if req.OrgID != nil && *req.OrgID != actorOrg {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin cannot move users out of own organization", nil)
+			return
+		}
 	}
 	// ⑥ 操作对象层级闸（2026-12-04 审计轮，授予链的对偶面）：tenant_admin
 	//   不能操作 ≥ 自己的账号（禁用/改密/降级上级账号都是越权面）。
 	//   有 targetRole 才能判；未触发 lookup 的请求（只改 display_name/email 的
 	//   super_admin）不受影响。
-	if actorRole := actorGrantRole(r); actorRole != "" && targetRole != "" {
+	if actorRole != "" && targetRole != "" {
 		if err := ValidateActorOverTarget(actorRole, targetRole); err != nil {
 			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
@@ -1135,24 +1437,46 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 }
 
 func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
-	// tenant_admin can only delete users in own tenant, and only accounts
-	// below its own level（2026-12-04 审计轮：删掉上级账号 = 越权面）。
-	if IsTenantAdmin(r) {
+	// tenant_admin / org_admin can only delete users in own tenant(/org), and
+	// only accounts below their own level（2026-12-04 审计轮：删掉上级账号 = 越权面）。
+	actorRole := actorGrantRole(r)
+	if (actorRole == RoleTenantAdmin || actorRole == RoleOrgAdmin) && !IsSuperAdminOrLegacy(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
 		var userTenant, userRole string
 		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole)
-		cancelCheck()
 		if err != nil {
+			cancelCheck()
 			writeLookupErr(w, "user not found", err)
 			return
 		}
 		if userTenant != GetTenantID(r) {
-			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only delete users in own tenant", nil)
+			cancelCheck()
+			respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only delete users in own tenant", nil)
 			return
 		}
-		if err := ValidateActorOverTarget(RoleTenantAdmin, userRole); err != nil {
+		if err := ValidateActorOverTarget(actorRole, userRole); err != nil {
+			cancelCheck()
 			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
+		}
+		if actorRole == RoleOrgAdmin {
+			actorOrg, aerr := h.actorOrgID(ctxCheck, r)
+			var targetOrg sql.NullInt32
+			var oerr error
+			if aerr == nil {
+				oerr = h.userDB().QueryRow(ctxCheck, `SELECT org_id FROM users WHERE id = $1`, id).Scan(&targetOrg)
+			}
+			cancelCheck()
+			if aerr != nil {
+				respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+				return
+			}
+			if oerr != nil || !targetOrg.Valid || int(targetOrg.Int32) != actorOrg {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only delete users in own organization", nil)
+				return
+			}
+		} else {
+			cancelCheck()
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1184,24 +1508,46 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 }
 
 func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id int) {
-	// tenant_admin can only reset passwords for users in own tenant, and only
-	// accounts below its own level（2026-12-04 审计轮：重置上级密码 = 账号接管面）。
-	if IsTenantAdmin(r) {
+	// tenant_admin / org_admin can only reset passwords for users in own
+	// tenant(/org), and only accounts below their own level（2026-12-04 审计轮）。
+	actorRole := actorGrantRole(r)
+	if (actorRole == RoleTenantAdmin || actorRole == RoleOrgAdmin) && !IsSuperAdminOrLegacy(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
 		var userTenant, userRole string
 		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole)
-		cancelCheck()
 		if err != nil {
+			cancelCheck()
 			writeLookupErr(w, "user not found", err)
 			return
 		}
 		if userTenant != GetTenantID(r) {
-			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only reset passwords for users in own tenant", nil)
+			cancelCheck()
+			respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only reset passwords for users in own tenant", nil)
 			return
 		}
-		if err := ValidateActorOverTarget(RoleTenantAdmin, userRole); err != nil {
+		if err := ValidateActorOverTarget(actorRole, userRole); err != nil {
+			cancelCheck()
 			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
+		}
+		if actorRole == RoleOrgAdmin {
+			actorOrg, aerr := h.actorOrgID(ctxCheck, r)
+			var targetOrg sql.NullInt32
+			var oerr error
+			if aerr == nil {
+				oerr = h.userDB().QueryRow(ctxCheck, `SELECT org_id FROM users WHERE id = $1`, id).Scan(&targetOrg)
+			}
+			cancelCheck()
+			if aerr != nil {
+				respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+				return
+			}
+			if oerr != nil || !targetOrg.Valid || int(targetOrg.Int32) != actorOrg {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only reset passwords for users in own organization", nil)
+				return
+			}
+		} else {
+			cancelCheck()
 		}
 	}
 	var req struct {

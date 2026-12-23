@@ -90,6 +90,10 @@ function goDetail(t: Tenant) {
   router.push(`/tenants/${t.code}`)
 }
 
+function goLedger(t: Tenant) {
+  router.push({ path: '/admin/ledger', query: { tenant: t.code } })
+}
+
 // ── compact 卡片形态的字段描述 ────────────────────────────────────────────
 // 与桌面表格读**同一份** `tenants` 数组，只是换了呈现。切换形态不重新打接口。
 //
@@ -197,6 +201,9 @@ onMounted(load)
       :empty-text="t('tenants.list.empty')"
       @row-click="onCardClick"
     >
+      <template #actions="{ row }">
+        <button class="btn btn-ghost btn-sm" @click.stop="goLedger(row as Tenant)">{{ t('ledger.viewLedger') }}</button>
+      </template>
       <template #table>
     <table class="table tenants-table" style="width:100%">
       <thead>
@@ -211,6 +218,7 @@ onMounted(load)
           <th>{{ t('tenants.list.colRequests') }}</th>
           <th>{{ t('tenants.list.colContact') }}</th>
           <th>{{ t('tenants.list.colCreated') }}</th>
+          <th>{{ t('common.actions') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -240,6 +248,9 @@ onMounted(load)
           <td>{{ fmtNum(tenant.total_requests) }}</td>
           <td>{{ tenant.contact_email || '-' }}</td>
           <td class="mono">{{ fmtTime(tenant.created_at) }}</td>
+          <td @click.stop>
+            <button class="btn btn-ghost btn-sm" :data-testid="'tenant-view-ledger-' + tenant.code" @click="goLedger(tenant)">{{ t('ledger.viewLedger') }}</button>
+          </td>
         </tr>
       </tbody>
     </table>

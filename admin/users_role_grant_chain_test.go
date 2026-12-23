@@ -41,6 +41,10 @@ func TestValidateRoleGrant_Matrix(t *testing.T) {
 		{name: "tenant_admin 可授 user", actor: RoleTenantAdmin, target: RoleUser},
 		{name: "tenant_admin 不可授同级 tenant_admin", actor: RoleTenantAdmin, target: RoleTenantAdmin, wantErr: true, errParts: "at or above your own level"},
 		{name: "tenant_admin 不可授 super_admin", actor: RoleTenantAdmin, target: RoleSuperAdmin, wantErr: true, errParts: "at or above your own level"},
+		// org_admin（2026-12-23 权限层级）：只可授 user；不可授同级/上级。
+		{name: "org_admin 可授 user", actor: RoleOrgAdmin, target: RoleUser},
+		{name: "org_admin 不可授同级 org_admin", actor: RoleOrgAdmin, target: RoleOrgAdmin, wantErr: true, errParts: "at or above your own level"},
+		{name: "org_admin 不可授 tenant_admin", actor: RoleOrgAdmin, target: RoleTenantAdmin, wantErr: true, errParts: "at or above your own level"},
 		// 普通用户：在链上但任何目标都 ≥ 自己 ⇒ 同样被层级闸拒绝
 		//（user 建号/变更角色本来就被 requireUserManager 挡在门外，这里是双保险）。
 		{name: "user 不可授任何角色", actor: RoleUser, target: RoleUser, wantErr: true, errParts: "at or above your own level"},
@@ -67,11 +71,14 @@ func TestValidateRoleGrant_Matrix(t *testing.T) {
 }
 
 func TestGrantableRolesForActor(t *testing.T) {
-	if got := grantableRolesForActor(RoleSuperAdmin); got[0] != RoleTenantAdmin || got[1] != RoleUser {
+	if got := grantableRolesForActor(RoleSuperAdmin); len(got) != 3 || got[0] != RoleTenantAdmin || got[1] != RoleOrgAdmin || got[2] != RoleUser {
 		t.Fatalf("super_admin 可授集不对：%v", got)
 	}
-	if got := grantableRolesForActor(RoleTenantAdmin); len(got) != 1 || got[0] != RoleUser {
+	if got := grantableRolesForActor(RoleTenantAdmin); len(got) != 2 || got[0] != RoleOrgAdmin || got[1] != RoleUser {
 		t.Fatalf("tenant_admin 可授集不对：%v", got)
+	}
+	if got := grantableRolesForActor(RoleOrgAdmin); len(got) != 1 || got[0] != RoleUser {
+		t.Fatalf("org_admin 可授集不对：%v", got)
 	}
 	if got := grantableRolesForActor(RoleUser); len(got) != 0 {
 		t.Fatalf("user 不应有可授集：%v", got)

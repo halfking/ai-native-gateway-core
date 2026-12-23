@@ -371,6 +371,12 @@ export async function getUserModelUsage(
 
 // ── User Management ──
 
+export interface OrgRef {
+  id: number
+  code: string
+  name: string
+}
+
 export interface UserListItem {
   id: number
   tenant_id: string
@@ -378,9 +384,13 @@ export interface UserListItem {
   display_name: string
   email: string
   role: string
+  roles?: string[]
   enabled: boolean
   last_login_at: string | null
   created_at: string
+  org?: OrgRef
+  wallet?: WalletInfo
+  org_wallet?: WalletInfo
 }
 
 export function getUsers() {
@@ -394,8 +404,13 @@ export function createUser(data: {
   display_name?: string
   email?: string
   role?: string
+  org_id?: number
 }) {
   return req<UserListItem>('POST', '/api/users', data)
+}
+
+export function getUserDetail(id: number) {
+  return req<UserListItem>('GET', `/api/users/${id}`)
 }
 
 export function updateUser(id: number, data: {
@@ -404,6 +419,7 @@ export function updateUser(id: number, data: {
   role?: string
   enabled?: boolean
   password?: string
+  org_id?: number
 }) {
   return req<UserListItem>('PUT', `/api/users/${id}`, data)
 }
@@ -740,6 +756,22 @@ export function updateTenantWallet(code: string, data: {
 
 export function getOrgMembers(id: number) {
   return req<OrgMember[]>('GET', `/api/admin/orgs/${id}/members`)
+}
+
+export function addOrgMember(orgId: number, data: { user_id?: number; username?: string }) {
+  return req<{ status: string; org_id: number; user_id: number }>('POST', `/api/admin/orgs/${orgId}/members`, data)
+}
+
+export function updateOrgMember(orgId: number, userId: number, role: 'org_admin' | 'user') {
+  return req<{ status: string; org_id: number; user_id: number; role: string }>(
+    'PATCH', `/api/admin/orgs/${orgId}/members/${userId}`, { role },
+  )
+}
+
+export function removeOrgMember(orgId: number, userId: number) {
+  return req<{ status: string; org_id: number; user_id: number; moved_to_org_id?: number }>(
+    'DELETE', `/api/admin/orgs/${orgId}/members/${userId}`,
+  )
 }
 
 export function getTenantUsers(code: string) {

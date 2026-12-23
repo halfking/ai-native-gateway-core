@@ -20,13 +20,13 @@ import (
 )
 
 func walletRows(bal int64, limit *int64, policy string) *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"id", "tenant_id", "username", "display_name", "email", "role", "roles", "enabled", "must_change_password", "last_login_at", "created_at", "balance", "limit", "policy"}).
-		AddRow(14, "acme", "acmeuser1", "Acme测试用户", "", "tenant_admin", []string{"tenant_admin"}, true, false, nil, nowPtr(), bal, limit, policy)
+	return pgxmock.NewRows([]string{"id", "tenant_id", "username", "display_name", "email", "role", "roles", "enabled", "must_change_password", "last_login_at", "created_at", "org_id", "org_code", "org_name", "balance", "limit", "policy"}).
+		AddRow(14, "acme", "acmeuser1", "Acme测试用户", "", "tenant_admin", []string{"tenant_admin"}, true, false, nil, nowPtr(), nil, nil, nil, bal, limit, policy)
 }
 
 func noWalletRows() *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"id", "tenant_id", "username", "display_name", "email", "role", "roles", "enabled", "must_change_password", "last_login_at", "created_at", "balance", "limit", "policy"}).
-		AddRow(15, "default", "plainuser", "无钱包用户", "", "tenant_admin", []string{"tenant_admin"}, true, false, nil, nowPtr(), int64(0), (*int64)(nil), "warn")
+	return pgxmock.NewRows([]string{"id", "tenant_id", "username", "display_name", "email", "role", "roles", "enabled", "must_change_password", "last_login_at", "created_at", "org_id", "org_code", "org_name", "balance", "limit", "policy"}).
+		AddRow(15, "default", "plainuser", "无钱包用户", "", "tenant_admin", []string{"tenant_admin"}, true, false, nil, nowPtr(), nil, nil, nil, int64(0), (*int64)(nil), "warn")
 }
 
 // 有钱包行 ⇒ 列表项带 wallet 三元组（balance/limit/policy 与库一致）。

@@ -63,6 +63,7 @@
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 847 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 848 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 861 行逐字保留，含人工改判）
+#gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 862 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -257,6 +258,7 @@
 /api/admin/handoff/stats	ANY	admin/handoff_logs_handler.go:55	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/identity-pool/max	ANY	admin/handler.go:1328	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/admin/identity-pool/stats	ANY	admin/handler.go:1327	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/ledger/report	GET	admin/billing_handlers.go:74	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/live-stream	ANY	admin/handler.go:1117	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/live-stream/stats	ANY	admin/handler.go:1118	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/live-stream/trigger-snapshot	ANY	admin/handler.go:1120	unknown				not-probed-unresolved	★ 静态分级：解析不出

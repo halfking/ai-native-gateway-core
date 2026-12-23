@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -194,6 +196,37 @@ func TestSignToken_StampsAudience(t *testing.T) {
 		t.Fatalf("iss = %v want llm-gateway", mc["iss"])
 	}
 }
+// 回归（2026-12-23）：org_admin 是合法 JWT 角色。identity.supportedRole 曾缺
+// org_admin ⇒ 组织管理员登录成功但所有 AdminMiddleware 请求 401
+// "authentication required"（E2E 模拟暴露，45 条级联失败）。
+func TestIdentity_OrgAdminRoleAcceptedThroughAdminMiddleware(t *testing.T) {
+	os.Unsetenv(identity.EnvSharedSecret)
+	identity.ResetForTest()
+	newTestSigner(t)
+
+	tok, _, err := SignToken(77, "tenant-a", "orgadmin", "org_admin", legacySecret, false)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	var got *AuthContext
+	h := AdminMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		got = GetAuthContext(r)
+		w.WriteHeader(http.StatusOK)
+	}, nil, legacySecret)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rr := httptest.NewRecorder()
+	h(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s want 200", rr.Code, rr.Body.String())
+	}
+	if got == nil || got.Role != "org_admin" || got.TenantID != "tenant-a" || got.UserID != 77 || !got.HasRole("org_admin") {
+		t.Fatalf("auth context=%+v want org_admin tenant-a user 77", got)
+	}
+}
+
 func TestVerifyTokenRequiresIssuerAndAudience(t *testing.T) {
 	newTestSigner(t)
 	cases := []struct {

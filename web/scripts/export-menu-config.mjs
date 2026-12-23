@@ -38,7 +38,7 @@ const __dirname = path.dirname(__filename)
  * - 其余 → '*'
  */
 function computeTenantScope(item) {
-  if (item.super || item.platformOps || item.providerConsole || item.hideForTenant) return 'default'
+  if (item.super || item.platformOps || item.providerConsole || item.hideForTenant || item.tenantManage || item.orgManage) return 'default'
   if (item.tenantOnly) return 'tenant'
   return '*'
 }

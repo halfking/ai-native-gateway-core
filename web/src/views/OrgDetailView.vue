@@ -1,13 +1,22 @@
 <script setup lang="ts">
-// 组织详情页（三级配额制，2026-11-27）：钱包信息卡 + 调整表单 + 成员名单
-// （成员行带用户钱包与组织钱包两列余额）。与 TenantDetailView 同构。
+// 组织详情页（2026-12-23 权限层级 + 三级额度与用量轮）：
+// 四个 tab：概览（编辑/启停/删除组织）· 成员（添加/移出/设为组织管理员）
+// · 额度与用量（统一 QuotaUsagePanel：一次性钱包 + 周期性额度 + 用量查询）
+// · 模型策略（SubjectModelPolicyPanel）。
+// 权限：组织操作仅租户管理员（+ super_admin）可写；org_admin 只读本组织。
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
 import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getOrg, getOrgMembers, updateOrgWallet, updateUserWallet, deleteOrg, updateOrg } from '../api'
-import type { Org, OrgMember, WalletInfo } from '../api'
+import {
+  addOrgMember, deleteOrg, getOrg, getUsers, removeOrgMember, updateOrg,
+  updateOrgMember,
+} from '../api'
+import type { Org, OrgMember, UserListItem, WalletInfo } from '../api'
 import SubjectModelPolicyPanel from '../components/SubjectModelPolicyPanel.vue'
+import QuotaUsagePanel from '../components/QuotaUsagePanel.vue'
+import { confirmDialog } from '../composables/useConfirmDialog'
+import { isOrgAdmin, isSuperAdmin, isTenantAdmin } from '../store'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -18,73 +27,45 @@ const members = ref<OrgMember[]>([])
 const loading = ref(false)
 const error = ref('')
 
-// 钱包调整表单
-const editBalance = ref<number | null>(null)
-// 2026-12-16 二审修复（高-2 残留）：信用额度改为「数字输入 + 不限制」复选——
-// 数字输入始终可见可达（原 select 只有「不限制」一项，NULL 钱包改不回数值）。
-const editUnlimited = ref(false)
-const editLimitValue = ref<number | null>(null)
-const editPolicy = ref<string>('')
-const savingWallet = ref(false)
-const walletMsg = ref('')
-
 const orgId = computed(() => Number(route.params.orgId))
 
-// 用户钱包调整（2026-12-16 缺口 #7：补用户级钱包前端接线）
-const editingUserId = ref<number | null>(null)
-const userBalance = ref<number | null>(null)
-const userUnlimited = ref(false)
-const userLimitValue = ref<number | null>(null)
-const userPolicy = ref<string>('')
-const savingUserWallet = ref(false)
-const userWalletMsg = ref('')
+// 权限：组织操作仅租户管理员 + super_admin；org_admin 只读本组织。
+const superAdmin = computed(() => isSuperAdmin())
+const tenantAdmin = computed(() => isTenantAdmin())
+const orgAdminRole = computed(() => isOrgAdmin())
+const canManageOrg = computed(() => superAdmin.value || tenantAdmin.value)
+const isReadOnlyViewer = computed(() => orgAdminRole.value && !canManageOrg.value)
 
-function startEditUserWallet(m: OrgMember) {
-  editingUserId.value = m.id
-  userWalletMsg.value = ''
-  userBalance.value = m.user_wallet?.balance_credits ?? 0
-  // 2026-12-16 复审修复（高-2）：原恒设 'keep' 且 select 只有 keep/none
-  // ⇒ 数值输入框永不可达。现改为「数字输入 + 不限制复选框」：NULL 钱包
-  // 勾选不限制（输入禁用），取消勾选即可输入数值；数值钱包直接可改。
-  const lim = m.user_wallet?.credit_limit_credits
-  userUnlimited.value = lim == null
-  userLimitValue.value = lim == null ? null : Number(lim)
-  userPolicy.value = m.user_wallet?.credit_policy || 'warn'
-}
+type OrgTab = 'overview' | 'members' | 'quota' | 'policies'
+const activeTab = ref<OrgTab>('overview')
 
-function cancelEditUserWallet() {
-  editingUserId.value = null
-  userWalletMsg.value = ''
-}
+// 概览编辑表单
+const editName = ref('')
+const editDescription = ref('')
+const savingOrg = ref(false)
+const orgMsg = ref('')
+const orgSavingKey = ref<'toggle' | 'delete' | null>(null)
 
-async function saveUserWallet(m: OrgMember) {
-  savingUserWallet.value = true
-  userWalletMsg.value = ''
-  try {
-    const body: {
-      balance_credits?: number
-      credit_limit_credits?: number | 'unlimited'
-      credit_policy?: 'warn' | 'block'
-    } = {}
-    if (userBalance.value != null) body.balance_credits = userBalance.value
-    // 后端 parseCreditLimit：JSON null = keep（保持现状），只有 "unlimited" 才是
-    // 设 NULL（不限制），数字才是设值——2026-12-16 复审修复（高-1）。
-    if (userUnlimited.value) body.credit_limit_credits = 'unlimited'
-    else if (userLimitValue.value != null && Number.isFinite(userLimitValue.value)) {
-      body.credit_limit_credits = userLimitValue.value
-    }
-    if (userPolicy.value === 'warn' || userPolicy.value === 'block') {
-      body.credit_policy = userPolicy.value
-    }
-    const r = await updateUserWallet(m.id, body)
-    m.user_wallet = r.wallet
-    userWalletMsg.value = t('orgs.detail.walletSaved')
-    editingUserId.value = null
-  } catch (e: unknown) {
-    userWalletMsg.value = surfaceError(e, { key: 'orgs.detail.walletSaveFailed' })
-  } finally {
-    savingUserWallet.value = false
-  }
+// 成员管理
+const candidateUsers = ref<UserListItem[]>([])
+const selectedUserId = ref<number | null>(null)
+const memberBusy = ref(false)
+const memberMsg = ref('')
+const memberError = ref('')
+
+const memberIds = computed(() => new Set(members.value.map((m) => m.id)))
+const candidates = computed(() => {
+  const tenant = org.value?.tenant_id
+  return candidateUsers.value
+    .filter((u) => (!tenant || u.tenant_id === tenant) && !memberIds.value.has(u.id))
+    .sort((a, b) => a.username.localeCompare(b.username))
+})
+
+function applyOrg(data: { org: Org; members?: OrgMember[] }) {
+  org.value = data.org
+  members.value = data.members || []
+  editName.value = data.org.name || ''
+  editDescription.value = data.org.description || ''
 }
 
 async function load() {
@@ -92,15 +73,8 @@ async function load() {
   error.value = ''
   try {
     const data = await getOrg(orgId.value)
-    org.value = data.org
-    members.value = data.members || []
-    if (org.value?.wallet) {
-      editBalance.value = org.value.wallet.balance_credits
-      const lim = org.value.wallet.credit_limit_credits
-      editUnlimited.value = lim == null
-      editLimitValue.value = lim == null ? null : Number(lim)
-      editPolicy.value = org.value.wallet.credit_policy
-    }
+    applyOrg(data)
+    if (canManageOrg.value) await loadCandidates()
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'orgs.detail.loadFailed' })
   } finally {
@@ -108,51 +82,121 @@ async function load() {
   }
 }
 
-async function saveWallet() {
-  if (!org.value) return
-  savingWallet.value = true
-  walletMsg.value = ''
+async function loadCandidates() {
   try {
-    const body: {
-      balance_credits?: number
-      credit_limit_credits?: number | 'unlimited'
-      credit_policy?: 'warn' | 'block'
-    } = {}
-    if (editBalance.value != null) body.balance_credits = editBalance.value
-    if (editUnlimited.value) body.credit_limit_credits = 'unlimited'
-    else if (editLimitValue.value != null && Number.isFinite(editLimitValue.value)) {
-      body.credit_limit_credits = editLimitValue.value
-    }
-    if (editPolicy.value === 'warn' || editPolicy.value === 'block') body.credit_policy = editPolicy.value
-    const r = await updateOrgWallet(org.value.id, body)
-    if (org.value) org.value.wallet = r.wallet
-    walletMsg.value = t('orgs.detail.walletSaved')
+    candidateUsers.value = await getUsers()
+  } catch {
+    candidateUsers.value = []
+  }
+}
+
+async function reloadOrg() {
+  const data = await getOrg(orgId.value)
+  applyOrg(data)
+}
+
+async function saveOrgInfo() {
+  if (!org.value || savingOrg.value || !canManageOrg.value) return
+  savingOrg.value = true
+  orgMsg.value = ''
+  error.value = ''
+  try {
+    const r = await updateOrg(org.value.id, {
+      name: editName.value.trim(),
+      description: editDescription.value.trim(),
+    })
+    applyOrg(r)
+    orgMsg.value = t('quotaUsage.org.saved')
   } catch (e: unknown) {
-    walletMsg.value = surfaceError(e, { key: 'orgs.detail.walletSaveFailed' })
+    error.value = surfaceError(e, { key: 'quotaUsage.org.saveFailed' })
   } finally {
-    savingWallet.value = false
+    savingOrg.value = false
   }
 }
 
 async function toggleEnabled() {
-  if (!org.value) return
+  if (!org.value || !canManageOrg.value || orgSavingKey.value) return
+  orgSavingKey.value = 'toggle'
   try {
     const r = await updateOrg(org.value.id, { enabled: !org.value.enabled })
-    org.value = r.org
+    applyOrg(r)
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'orgs.detail.updateFailed' })
+  } finally {
+    orgSavingKey.value = null
   }
 }
 
 async function removeOrg() {
-  if (!org.value) return
-  if (!confirm(t('orgs.detail.deleteConfirm'))) return
+  if (!org.value || !canManageOrg.value || orgSavingKey.value) return
+  if (!(await confirmDialog(t('orgs.detail.deleteConfirm')))) return
+  orgSavingKey.value = 'delete'
   try {
     await deleteOrg(org.value.id)
     router.push('/orgs')
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'orgs.detail.deleteFailed' })
+  } finally {
+    orgSavingKey.value = null
   }
+}
+
+async function addMember() {
+  if (!org.value || !canManageOrg.value || memberBusy.value) return
+  const uid = selectedUserId.value
+  if (!uid) return
+  memberBusy.value = true
+  memberMsg.value = ''
+  memberError.value = ''
+  try {
+    await addOrgMember(org.value.id, { user_id: uid })
+    selectedUserId.value = null
+    memberMsg.value = t('quotaUsage.member.added')
+    await reloadOrg()
+  } catch (e: unknown) {
+    memberError.value = surfaceError(e, { key: 'quotaUsage.member.addFailed' })
+  } finally {
+    memberBusy.value = false
+  }
+}
+
+async function setMemberRole(m: OrgMember, role: 'org_admin' | 'user') {
+  if (!org.value || !canManageOrg.value || memberBusy.value) return
+  memberBusy.value = true
+  memberMsg.value = ''
+  memberError.value = ''
+  try {
+    await updateOrgMember(org.value.id, m.id, role)
+    memberMsg.value = t('quotaUsage.member.roleChanged')
+    await reloadOrg()
+  } catch (e: unknown) {
+    memberError.value = surfaceError(e, { key: 'quotaUsage.member.roleFailed' })
+  } finally {
+    memberBusy.value = false
+  }
+}
+
+async function removeMember(m: OrgMember) {
+  if (!org.value || !canManageOrg.value || memberBusy.value) return
+  if (!(await confirmDialog(t('quotaUsage.member.removeConfirm', { name: m.username })))) return
+  memberBusy.value = true
+  memberMsg.value = ''
+  memberError.value = ''
+  try {
+    await removeOrgMember(org.value.id, m.id)
+    memberMsg.value = t('quotaUsage.member.removed')
+    await reloadOrg()
+  } catch (e: unknown) {
+    memberError.value = surfaceError(e, { key: 'quotaUsage.member.removeFailed' })
+  } finally {
+    memberBusy.value = false
+  }
+}
+
+function memberRoleLabel(role: string): string {
+  if (role === 'org_admin') return t('quotaUsage.member.roleOrgAdmin')
+  if (role === 'user') return t('quotaUsage.member.roleUser')
+  return role
 }
 
 function fmtWallet(w?: WalletInfo | null) {
@@ -167,8 +211,15 @@ function walletClass(w?: WalletInfo | null) {
   return w.balance_credits < 0 ? 'wallet-negative' : ''
 }
 
+function goUser(u: OrgMember) {
+  router.push(`/users/${u.id}`)
+}
+
 const sortedMembers = computed(() =>
-  [...members.value].sort((a, b) => a.id - b.id),
+  [...members.value].sort((a, b) => {
+    if (a.role !== b.role) return a.role === 'org_admin' ? -1 : 1
+    return a.id - b.id
+  }),
 )
 
 onMounted(load)
@@ -191,137 +242,175 @@ onMounted(load)
           <span class="badge" :class="org.enabled ? 'badge-green' : 'badge-red'">
             {{ org.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}
           </span>
+          <span v-if="isReadOnlyViewer" class="badge badge-blue">{{ t('quotaUsage.role.org_admin') }}</span>
         </h2>
-        <div class="header-actions">
-          <button class="btn btn-ghost btn-sm" @click="toggleEnabled">
+        <div v-if="canManageOrg" class="header-actions">
+          <button class="btn btn-ghost btn-sm" :disabled="orgSavingKey !== null" @click="toggleEnabled">
             {{ org.enabled ? $t('common.status.disabled') : $t('common.status.enabled') }}
           </button>
-          <button class="btn btn-ghost btn-sm btn-danger-ghost" @click="removeOrg">{{ t('orgs.detail.deleteBtn') }}</button>
+          <button class="btn btn-ghost btn-sm btn-danger-ghost" :disabled="orgSavingKey !== null" @click="removeOrg">
+            {{ t('orgs.detail.deleteBtn') }}
+          </button>
         </div>
       </div>
       <p class="org-meta">{{ org.tenant_id }} <span v-if="org.description">· {{ org.description }}</span></p>
 
-      <!-- 钱包卡 -->
-      <div class="wallet-card">
-        <h3>{{ t('orgs.detail.walletTitle') }}</h3>
-        <div class="wallet-summary">
-          <span class="mono" :class="walletClass(org.wallet)">{{ fmtWallet(org.wallet) }}</span>
-          <span class="badge badge-blue">{{ org.wallet?.credit_policy || 'warn' }}</span>
-        </div>
-        <form class="wallet-form" @submit.prevent="saveWallet">
-          <label>
-            {{ t('orgs.detail.balanceLabel') }}
-            <input v-model.number="editBalance" type="number" step="1" />
-          </label>
-          <label>
-            {{ t('orgs.detail.limitLabel') }}
-            <input
-              v-model.number="editLimitValue"
-              type="number"
-              step="1"
-              min="0"
-              :disabled="editUnlimited"
-              placeholder="∞"
-            />
-          </label>
-          <label class="inline-check">
-            <input v-model="editUnlimited" type="checkbox" />
-            {{ t('orgs.detail.limitUnlimited') }}
-          </label>
-          <label>
-            {{ t('orgs.detail.policyLabel') }}
-            <select v-model="editPolicy">
-              <option value="warn">warn</option>
-              <option value="block">block</option>
-            </select>
-          </label>
-          <button type="submit" class="btn btn-primary btn-sm" :disabled="savingWallet">
-            {{ savingWallet ? t('orgs.detail.saving') : t('orgs.detail.save') }}
-          </button>
-          <span v-if="walletMsg" class="wallet-msg">{{ walletMsg }}</span>
-        </form>
-        <p class="wallet-hint">{{ t('orgs.detail.walletHint') }}</p>
+      <div class="tabs org-tabs">
+        <button
+          :class="{ active: activeTab === 'overview' }"
+          data-testid="org-tab-overview"
+          @click="activeTab = 'overview'"
+        >{{ t('quotaUsage.tabs.overview') }}</button>
+        <button
+          :class="{ active: activeTab === 'members' }"
+          data-testid="org-tab-members"
+          @click="activeTab = 'members'"
+        >{{ t('quotaUsage.tabs.members') }} ({{ members.length }})</button>
+        <button
+          :class="{ active: activeTab === 'quota' }"
+          data-testid="org-tab-quota"
+          @click="activeTab = 'quota'"
+        >{{ t('quotaUsage.tabs.quota') }}</button>
+        <button
+          :class="{ active: activeTab === 'policies' }"
+          data-testid="org-tab-policies"
+          @click="activeTab = 'policies'"
+        >{{ t('quotaUsage.tabs.policies') }}</button>
       </div>
 
-      <!-- 成员表 -->
-      <h3 class="members-title">{{ t('orgs.detail.membersTitle') }} ({{ members.length }})</h3>
-      <table class="table" style="width:100%">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>{{ $t('common.terms.username') }}</th>
-            <th>{{ $t('common.terms.displayName') }}</th>
-            <th>{{ $t('tenants.detail.userBalanceCol') }}</th>
-            <th>{{ $t('tenants.detail.orgBalanceCol') }}</th>
-            <th>{{ $t('common.terms.role') }}</th>
-            <th>{{ $t('common.terms.status') }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="m in sortedMembers" :key="m.id">
+      <!-- 概览 -->
+      <div v-if="activeTab === 'overview'" class="tab-content" data-testid="org-pane-overview">
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="label">{{ t('orgs.detail.walletTitle') }}</div>
+            <div class="value mono" :class="walletClass(org.wallet)">{{ fmtWallet(org.wallet) }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">{{ t('quotaUsage.tabs.members') }}</div>
+            <div class="value">{{ members.length }}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">{{ $t('common.terms.tenant') }}</div>
+            <div class="value mono">{{ org.tenant_id }}</div>
+          </div>
+        </div>
+
+        <section class="info-card">
+          <h3>{{ t('quotaUsage.org.editTitle') }}</h3>
+          <form class="edit-form" @submit.prevent="saveOrgInfo">
+            <label>
+              {{ t('quotaUsage.org.nameLabel') }}
+              <input v-model="editName" type="text" :disabled="!canManageOrg" data-testid="org-edit-name" />
+            </label>
+            <label>
+              {{ t('quotaUsage.org.descLabel') }}
+              <input v-model="editDescription" type="text" :disabled="!canManageOrg" data-testid="org-edit-desc" />
+            </label>
+            <button v-if="canManageOrg" type="submit" class="btn btn-primary btn-sm" :disabled="savingOrg">
+              {{ savingOrg ? t('quotaUsage.saving') : t('common.save') }}
+            </button>
+            <span v-if="orgMsg" class="ok-msg">{{ orgMsg }}</span>
+          </form>
+        </section>
+      </div>
+
+      <!-- 成员 -->
+      <div v-if="activeTab === 'members'" class="tab-content" data-testid="org-pane-members">
+        <div v-if="isReadOnlyViewer" class="hint-box">{{ t('quotaUsage.member.manageOnlyHint') }}</div>
+        <div v-if="memberMsg" class="ok-msg">{{ memberMsg }}</div>
+        <div v-if="memberError" class="alert alert-danger">{{ memberError }}</div>
+
+        <section v-if="canManageOrg" class="add-member-row">
+          <select v-model="selectedUserId" data-testid="org-member-select">
+            <option :value="null">{{ t('quotaUsage.member.userLabel') }}</option>
+            <option v-for="u in candidates" :key="u.id" :value="u.id">
+              {{ u.username }}<template v-if="u.display_name"> — {{ u.display_name }}</template>
+            </option>
+          </select>
+          <button
+            class="btn btn-primary btn-sm"
+            data-testid="org-member-add"
+            :disabled="!selectedUserId || memberBusy"
+            @click="addMember"
+          >{{ t('quotaUsage.member.addBtn') }}</button>
+          <span v-if="candidates.length === 0" class="hint">{{ t('quotaUsage.member.noCandidates') }}</span>
+        </section>
+
+        <table class="table members-table" style="width:100%">
+          <thead>
             <tr>
+              <th>ID</th>
+              <th>{{ $t('common.terms.username') }}</th>
+              <th>{{ $t('common.terms.displayName') }}</th>
+              <th>{{ $t('tenants.detail.userBalanceCol') }}</th>
+              <th>{{ $t('tenants.detail.orgBalanceCol') }}</th>
+              <th>{{ $t('common.terms.role') }}</th>
+              <th>{{ $t('common.terms.status') }}</th>
+              <th>{{ $t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in sortedMembers" :key="m.id" :data-testid="`org-member-row-${m.id}`">
               <td>{{ m.id }}</td>
               <td><strong>{{ m.username }}</strong></td>
               <td>{{ m.display_name || '-' }}</td>
               <td><span class="mono" :class="{ 'wallet-negative': (m.user_wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(m.user_wallet) }}</span></td>
               <td><span class="mono" :class="{ 'wallet-negative': (m.org_wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(m.org_wallet) }}</span></td>
-              <td><span class="badge badge-blue">{{ m.role }}</span></td>
-              <td><span class="badge" :class="m.enabled ? 'badge-green' : 'badge-red'">{{ m.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span></td>
               <td>
-                <button class="btn btn-ghost btn-sm" @click="startEditUserWallet(m)">
-                  {{ $t('common.button.edit') }}
+                <span class="badge" :class="m.role === 'org_admin' ? 'badge-purple' : 'badge-blue'">
+                  {{ memberRoleLabel(m.role) }}
+                </span>
+              </td>
+              <td><span class="badge" :class="m.enabled ? 'badge-green' : 'badge-red'">{{ m.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span></td>
+              <td class="member-actions">
+                <button class="btn btn-ghost btn-sm" data-testid="org-member-detail" @click="goUser(m)">
+                  {{ t('quotaUsage.user.detailPage') }}
                 </button>
+                <template v-if="canManageOrg && m.role !== 'tenant_admin' && m.role !== 'super_admin'">
+                  <button
+                    v-if="m.role !== 'org_admin'"
+                    class="btn btn-ghost btn-sm"
+                    :data-testid="`org-member-set-admin-${m.id}`"
+                    :disabled="memberBusy"
+                    @click="setMemberRole(m, 'org_admin')"
+                  >{{ t('quotaUsage.member.setOrgAdmin') }}</button>
+                  <button
+                    v-else
+                    class="btn btn-ghost btn-sm"
+                    :data-testid="`org-member-set-user-${m.id}`"
+                    :disabled="memberBusy"
+                    @click="setMemberRole(m, 'user')"
+                  >{{ t('quotaUsage.member.setUser') }}</button>
+                  <button
+                    class="btn btn-ghost btn-sm"
+                    style="color: var(--danger)"
+                    :data-testid="`org-member-remove-${m.id}`"
+                    :disabled="memberBusy"
+                    @click="removeMember(m)"
+                  >{{ t('quotaUsage.member.remove') }}</button>
+                </template>
               </td>
             </tr>
-            <tr v-if="editingUserId === m.id">
-              <td colspan="8">
-                <form class="wallet-form" @submit.prevent="saveUserWallet(m)">
-                  <label>
-                    {{ t('orgs.detail.balanceLabel') }}
-                    <input v-model.number="userBalance" type="number" step="1" />
-                  </label>
-                  <label>
-                    {{ t('orgs.detail.limitLabel') }}
-                    <input
-                      v-model.number="userLimitValue"
-                      type="number"
-                      step="1"
-                      min="0"
-                      :disabled="userUnlimited"
-                      placeholder="∞"
-                    />
-                  </label>
-                  <label class="inline-check">
-                    <input v-model="userUnlimited" type="checkbox" />
-                    {{ t('orgs.detail.limitUnlimited') }}
-                  </label>
-                  <label>
-                    {{ t('orgs.detail.policyLabel') }}
-                    <select v-model="userPolicy">
-                      <option value="warn">warn</option>
-                      <option value="block">block</option>
-                    </select>
-                  </label>
-                  <button type="submit" class="btn btn-primary btn-sm" :disabled="savingUserWallet">
-                    {{ savingUserWallet ? t('orgs.detail.saving') : t('orgs.detail.save') }}
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-sm" @click="cancelEditUserWallet">
-                    {{ $t('common.button.cancel') }}
-                  </button>
-                  <span v-if="userWalletMsg" class="wallet-msg">{{ userWalletMsg }}</span>
-                </form>
-              </td>
+            <tr v-if="members.length === 0">
+              <td colspan="8" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.detail.noMembers') }}</td>
             </tr>
-          </template>
-          <tr v-if="members.length === 0">
-            <td colspan="8" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.detail.noMembers') }}</td>
-          </tr>
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
 
-      <!-- 模型策略（三级配额制，2026-12-02 接线 org 级 model-policies 端点） -->
-      <div class="policy-section">
+      <!-- 额度与用量（统一面板） -->
+      <div v-if="activeTab === 'quota'" class="tab-content" data-testid="org-pane-quota">
+        <QuotaUsagePanel
+          scope="org"
+          :subject-key="String(org.id)"
+          :tenant-id="org.tenant_id"
+          :org-id="org.id"
+          :can-manage="canManageOrg"
+        />
+      </div>
+
+      <!-- 模型策略 -->
+      <div v-if="activeTab === 'policies'" class="tab-content policy-section" data-testid="org-pane-policies">
         <SubjectModelPolicyPanel scope="org" :subject-id="orgId" :label="org.name" />
       </div>
     </template>
@@ -337,29 +426,32 @@ onMounted(load)
 .header-actions { display: flex; gap: 8px; }
 .btn-danger-ghost { color: var(--danger); }
 .org-meta { color: var(--muted); font-size: 13px; margin: 6px 0 16px; }
-.wallet-card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 20px;
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
+.tabs button {
+  background: none; border: none; border-bottom: 2px solid transparent;
+  padding: 8px 14px; cursor: pointer; color: var(--muted); font-size: 13px;
 }
-.wallet-summary { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px; font-size: 15px; }
-.wallet-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-.wallet-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.wallet-form label.inline-check { flex-direction: row; align-items: center; gap: 4px; }
-.wallet-form input, .wallet-form select {
+.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.tab-content { display: flex; flex-direction: column; gap: 16px; }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.summary-card { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.summary-card .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.summary-card .value { font-size: 16px; font-weight: 600; }
+.info-card { border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.info-card h3 { margin: 0 0 10px; font-size: 15px; }
+.edit-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.edit-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.edit-form input, .edit-form select, .add-member-row select {
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
-  font-size: 13px; background: var(--bg); color: var(--text); min-width: 140px;
+  font-size: 13px; background: var(--bg); color: var(--text); min-width: 180px;
 }
-.wallet-msg { font-size: 12px; color: var(--success); }
-.wallet-hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
-.members-title { margin: 8px 0 10px; }
-.policy-section {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 16px;
-  margin-top: 20px;
-}
+.add-member-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.member-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.hint { font-size: 12px; color: var(--muted); }
+.hint-box { font-size: 12px; color: var(--muted); background: var(--info-bg); border-radius: 6px; padding: 8px 10px; }
+.ok-msg { font-size: 12px; color: var(--success); }
+.policy-section { border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; }
 .badge-purple { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-h); }
 .badge-blue { background: var(--info-bg); color: var(--accent); }
 .badge-red { background: var(--danger-bg); color: var(--danger); }

@@ -81,6 +81,10 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 
 		// fail-open：查询失败时允许继续（记录警告）
 		// 原因：避免计费系统故障导致服务完全不可用
+		// 周期额度规则仍独立检查（租户级）；命中 block 则拦截。
+		if pd := s.preCheckPeriodQuotas(ctx, tenantID, 0, 0, requestID, estimatedCostCredits); pd != nil && !pd.Allow {
+			return pd, nil
+		}
 		return &BillingDecision{
 			Allow:  true,
 			Policy: "warn",
@@ -134,6 +138,17 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 		decision.Policy = "block"
 		decision.Reason = fmt.Sprintf("over credit limit, balance=%d, limit=%d, available=%d < estimated=%d",
 			balance, creditLimit, availableCredit, estimatedCostCredits)
+	}
+
+	// 4b. 周期性额度（租户级）：与余额判定叠加 —— block 覆盖为阻断；warn 仅
+	//     在原本 allow 时降级为 warn（已 block 的保持原阻断理由）。
+	if pd := s.preCheckPeriodQuotas(ctx, tenantID, 0, 0, requestID, estimatedCostCredits); pd != nil {
+		if !pd.Allow {
+			decision = pd
+		} else if decision.Allow && decision.Policy == "allow" {
+			decision.Policy = "warn"
+			decision.Reason = pd.Reason
+		}
 	}
 
 	recordPrecheckDecision("tenant", decision)

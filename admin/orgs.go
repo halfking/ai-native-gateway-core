@@ -15,14 +15,21 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 )
+
+func isNoRows(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows)
+}
 
 type orgInfo struct {
 	ID          int        `json:"id"`
@@ -38,9 +45,9 @@ type orgInfo struct {
 }
 
 type orgWallet struct {
-	BalanceCredits     *int64 `json:"balance_credits"`                // 与租户钱包不同：可 NULL=未配置（展示层按 0 处理）
-	CreditLimitCredits *int64 `json:"credit_limit_credits"`           // NULL = 不限制
-	CreditPolicy       string `json:"credit_policy"`                  // warn | block
+	BalanceCredits     *int64 `json:"balance_credits"`      // 与租户钱包不同：可 NULL=未配置（展示层按 0 处理）
+	CreditLimitCredits *int64 `json:"credit_limit_credits"` // NULL = 不限制
+	CreditPolicy       string `json:"credit_policy"`        // warn | block
 }
 
 type createOrgRequest struct {
@@ -57,6 +64,7 @@ type updateOrgRequest struct {
 }
 
 // updateOrgWalletRequest 钱包调整。
+//
 //	credit_limit_credits 三态（**int64 双指针在 encoding/json 下无法区分
 //	「缺省」与「null」—— 两者都把外层指针置 nil ⇒ 双指针设计是死的）：
 //	  缺省          = 保持现状
@@ -64,9 +72,9 @@ type updateOrgRequest struct {
 //	  "unlimited"   = 设 NULL（不限制）
 //	解析用 creditLimitPayload：json.RawMessage 先收，再按形态分流。
 type updateOrgWalletRequest struct {
-	BalanceCredits     *int64           `json:"balance_credits"`
-	CreditLimitCredits json.RawMessage  `json:"credit_limit_credits,omitempty"`
-	CreditPolicy       *string          `json:"credit_policy"`
+	BalanceCredits     *int64          `json:"balance_credits"`
+	CreditLimitCredits json.RawMessage `json:"credit_limit_credits,omitempty"`
+	CreditPolicy       *string         `json:"credit_policy"`
 }
 
 // parseCreditLimit resolves the three-state limit payload:
@@ -93,10 +101,26 @@ func parseCreditLimit(raw json.RawMessage) (*int64, bool, bool, error) {
 func isValidOrgCode(code string) bool { return isValidTenantCode(code) }
 
 // handleOrgs dispatches /api/admin/orgs and /api/admin/orgs/{id}[/{sub}].
+//
+// 权限层级（2026-12-23）：
+//   - super_admin / admin_key：全平台；
+//   - tenant_admin：仅本租户的组织（组织操作仅租户管理员）；
+//   - org_admin：仅本组织只读（组织写操作一律 403）。
 func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
-	if auth := GetAuthContext(r); auth != nil && auth.Role != "super_admin" && auth.Role != "admin_key" {
-		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
-		return
+	auth := GetAuthContext(r)
+	isSuper, isTenant, isOrg := false, false, false
+	if auth != nil {
+		isSuper = auth.HasRole(RoleSuperAdmin) || auth.HasRole("admin_key")
+		isTenant = auth.HasRole(RoleTenantAdmin)
+		isOrg = auth.HasRole(RoleOrgAdmin)
+		if !isSuper && !isTenant && !isOrg {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin or super_admin role required for this endpoint", nil)
+			return
+		}
+		if (isTenant || isOrg) && !isSuper && strings.TrimSpace(auth.TenantID) == "" {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
+			return
+		}
 	}
 	if h.policyDB() == nil {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
@@ -111,6 +135,10 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			h.listOrgs(w, r)
 		case http.MethodPost:
+			if auth != nil && isOrg && !isSuper {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "organization management requires tenant_admin", nil)
+				return
+			}
 			h.createOrg(w, r)
 		default:
 			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
@@ -127,6 +155,44 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 	sub := ""
 	if len(parts) > 1 {
 		sub = parts[1]
+	}
+
+	// 作用域闸（仅非 super 身份）：org_admin 只读 + 仅本组织；tenant_admin 仅本租户。
+	if auth != nil && !isSuper {
+		if isOrg {
+			if r.Method != http.MethodGet {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "organization management requires tenant_admin", nil)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			actorOrg, aerr := h.actorOrgID(ctx, r)
+			cancel()
+			if aerr != nil {
+				respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+				return
+			}
+			if actorOrg != id {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only access own organization", nil)
+				return
+			}
+		} else if isTenant {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			var orgTenant string
+			terr := h.policyDB().QueryRow(ctx, `SELECT tenant_id FROM organizations WHERE id = $1`, id).Scan(&orgTenant)
+			cancel()
+			if terr != nil {
+				if isNoRows(terr) {
+					respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
+					return
+				}
+				writeInternalErr(w, "org tenant precheck failed", terr)
+				return
+			}
+			if orgTenant != auth.TenantID {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only access organizations in own tenant", nil)
+				return
+			}
+		}
 	}
 
 	if sub == "" {
@@ -148,6 +214,25 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 		h.updateOrgWallet(w, r, id)
 	case sub == "members" && r.Method == http.MethodGet:
 		h.listOrgMembers(w, r, id)
+	case sub == "members" && r.Method == http.MethodPost:
+		h.addOrgMember(w, r, id)
+	case strings.HasPrefix(sub, "members/"):
+		uidStr := strings.TrimPrefix(sub, "members/")
+		uid, uerr := strconv.Atoi(strings.Trim(uidStr, "/"))
+		if uerr != nil || uid <= 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
+			return
+		}
+		switch r.Method {
+		case http.MethodPatch, http.MethodPut:
+			h.updateOrgMember(w, r, id, uid)
+		case http.MethodDelete:
+			h.removeOrgMember(w, r, id, uid)
+		default:
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
+		}
+	case sub == "period-quotas":
+		h.handleOrgPeriodQuotas(w, r, id)
 	case sub == "quotas" && r.Method == http.MethodGet:
 		// 三档配额（2026-12-06 12h 审计轮 N1）：org 钱包只读聚合（前端 getOrgQuotas）。
 		h.handleOrgQuotasList(w, r, id)
@@ -180,9 +265,24 @@ func (h *Handler) listOrgs(w http.ResponseWriter, r *http.Request) {
 
 	where := "1=1"
 	args := []any{}
-	if t := r.URL.Query().Get("tenant_id"); t != "" {
+	auth := GetAuthContext(r)
+	switch {
+	case auth != nil && auth.HasRole(RoleOrgAdmin) && !auth.HasRole(RoleSuperAdmin) && !auth.HasRole("admin_key"):
+		actorOrg, aerr := h.actorOrgID(ctx, r)
+		if aerr != nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, aerr.Error(), nil)
+			return
+		}
+		where = "o.id = $1"
+		args = append(args, actorOrg)
+	case auth != nil && auth.HasRole(RoleTenantAdmin) && !auth.HasRole(RoleSuperAdmin) && !auth.HasRole("admin_key"):
 		where = "o.tenant_id = $1"
-		args = append(args, t)
+		args = append(args, auth.TenantID)
+	default:
+		if t := r.URL.Query().Get("tenant_id"); t != "" {
+			where = "o.tenant_id = $1"
+			args = append(args, t)
+		}
 	}
 
 	rows, err := h.policyDB().Query(ctx, `
@@ -240,6 +340,12 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 	if req.Name == "" || req.TenantID == "" {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id and name are required", nil)
 		return
+	}
+	if auth := GetAuthContext(r); auth != nil && auth.HasRole(RoleTenantAdmin) && !auth.HasRole(RoleSuperAdmin) && !auth.HasRole("admin_key") {
+		if req.TenantID != auth.TenantID {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only create organizations in own tenant", nil)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -369,14 +475,14 @@ func (h *Handler) orgMemberRows(ctx context.Context, orgID int) ([]map[string]an
 			"id": id, "tenant_id": tenantID, "username": username,
 			"display_name": displayName, "email": email, "role": role, "enabled": enabled,
 			"user_wallet": map[string]any{
-				"balance_credits":     uBal,
+				"balance_credits":      uBal,
 				"credit_limit_credits": uLimit,
-				"credit_policy":       uPolicy,
+				"credit_policy":        uPolicy,
 			},
 			"org_wallet": map[string]any{
-				"balance_credits":     oBal,
+				"balance_credits":      oBal,
 				"credit_limit_credits": oLimit,
-				"credit_policy":       oPolicy,
+				"credit_policy":        oPolicy,
 			},
 		})
 	}
@@ -420,6 +526,21 @@ func (h *Handler) updateOrg(w http.ResponseWriter, r *http.Request, id int) {
 func (h *Handler) deleteOrg(w http.ResponseWriter, r *http.Request, id int) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+
+	// 默认组织是用户组织归属的兜底（迁移 1004A/1004B），不可删除。
+	var isDefault bool
+	if err := h.policyDB().QueryRow(ctx, `SELECT COALESCE(is_default, false) FROM organizations WHERE id = $1`, id).Scan(&isDefault); err != nil {
+		if isNoRows(err) {
+			respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
+			return
+		}
+		writeInternalErr(w, "org precheck failed", err)
+		return
+	}
+	if isDefault {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot delete the default organization of a tenant", nil)
+		return
+	}
 
 	tag, err := h.db.Exec(ctx, `DELETE FROM organizations WHERE id = $1`, id)
 	if err != nil {
@@ -476,6 +597,19 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 
+	// 2026-12-23 台账轮：余额变更前先读旧余额（用于计算 delta 并写台账流水；
+	// 新钱包旧余额按 0 计）。读取仅发生在传 balance_credits 时，不改变
+	// 仅改 limit/policy 请求的 SQL 序列（既有 pgxmock 用例不受影响）。
+	var oldBalance int64
+	if req.BalanceCredits != nil {
+		var rerr error
+		oldBalance, rerr = h.orgWalletBalanceBefore(ctx, id)
+		if rerr != nil {
+			writeInternalErr(w, "read org balance failed", rerr)
+			return
+		}
+	}
+
 	// 余额/策略直接 COALESCE 合并；limit 三态单独处理。
 	if _, err := h.policyDB().Exec(ctx, `
 		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
@@ -487,7 +621,7 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 	}
 
 	if req.BalanceCredits != nil {
-		if _, err := h.policyDB().Exec(ctx, `UPDATE org_credit_wallets SET balance_credits = $2, updated_at = now() WHERE org_id = $1`, id, *req.BalanceCredits); err != nil {
+		if err := h.applyOrgWalletBalanceChange(ctx, id, oldBalance, *req.BalanceCredits, walletOperator(r)); err != nil {
 			writeInternalWriteErr(w, "update balance failed", err)
 			return
 		}

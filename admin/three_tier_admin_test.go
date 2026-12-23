@@ -259,26 +259,103 @@ func TestUserModelPolicyRouteGuard(t *testing.T) {
 
 var _ = pgx.ErrNoRows // keep import if helpers change
 
-// TestUserWalletRouteRequiresSuperAdmin：tenant_admin 触碰钱包子资源 ⇒ 403
-// 且零 SQL（2026-12-16 缺口 #11：此前缺角色闸，tenant_admin 可越权改他人钱包）。
-func TestUserWalletRouteRequiresSuperAdmin(t *testing.T) {
-	h, mock, _ := newOrgsTestFixture(t)
+// TestUserWalletRouteScopedAuthorization：2026-12-23 权限层级 —— 用户级额度属于
+// 「用户操作」：tenant_admin 可管本租户用户、org_admin 仅可管本组织内 role=user；
+// 越租户/越组织一律 403。用非法 JSON 体（400）证明通过了路由闸而未真正写钱包。
+func TestUserWalletRouteScopedAuthorization(t *testing.T) {
+	t.Run("tenant_admin same tenant passes gate", func(t *testing.T) {
+		h, mock, _ := newOrgsTestFixture(t)
+		h.usersDB = mock
+		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+			WithArgs(42).
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, nil))
 
-	req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{"credit_limit_credits": 50}`))
-	req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
-		Username: "tenantadmin", Role: "tenant_admin", TenantID: "acme",
-	}))
-	req.URL.Path = "/api/users/42/wallet"
-	w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{`))
+		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
+			Username: "tenantadmin", Role: RoleTenantAdmin, TenantID: "acme",
+		}))
+		w := httptest.NewRecorder()
+		h.handleUsers(w, req)
 
-	h.handleUsers(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d body=%s, want 400 (passed gate, invalid JSON)", w.Code, w.Body.String())
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("SQL shape mismatch: %v", err)
+		}
+	})
 
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d body=%s, want 403 (wallet management is super_admin only)", w.Code, w.Body.String())
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("no SQL should run when the role guard rejects: %v", err)
-	}
+	t.Run("tenant_admin cross tenant forbidden", func(t *testing.T) {
+		h, mock, _ := newOrgsTestFixture(t)
+		h.usersDB = mock
+		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+			WithArgs(42).
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("other", RoleUser, nil))
+
+		req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{"credit_limit_credits": 50}`))
+		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
+			Username: "tenantadmin", Role: RoleTenantAdmin, TenantID: "acme",
+		}))
+		w := httptest.NewRecorder()
+		h.handleUsers(w, req)
+
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("status = %d body=%s, want 403", w.Code, w.Body.String())
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("SQL shape mismatch: %v", err)
+		}
+	})
+
+	t.Run("org_admin own org user passes gate", func(t *testing.T) {
+		h, mock, _ := newOrgsTestFixture(t)
+		h.usersDB = mock
+		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+			WithArgs(42).
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
+		mock.ExpectQuery("SELECT org_id FROM users WHERE id = \\$1").
+			WithArgs(9).
+			WillReturnRows(pgxmock.NewRows([]string{"org_id"}).AddRow(int32(7)))
+
+		req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{`))
+		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
+			Username: "orgadmin", Role: RoleOrgAdmin, TenantID: "acme", UserID: 9,
+		}))
+		w := httptest.NewRecorder()
+		h.handleUsers(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d body=%s, want 400 (passed gate, invalid JSON)", w.Code, w.Body.String())
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("SQL shape mismatch: %v", err)
+		}
+	})
+
+	t.Run("org_admin other org forbidden", func(t *testing.T) {
+		h, mock, _ := newOrgsTestFixture(t)
+		h.usersDB = mock
+		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+			WithArgs(42).
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(8)))
+		mock.ExpectQuery("SELECT org_id FROM users WHERE id = \\$1").
+			WithArgs(9).
+			WillReturnRows(pgxmock.NewRows([]string{"org_id"}).AddRow(int32(7)))
+
+		req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{"credit_limit_credits": 50}`))
+		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
+			Username: "orgadmin", Role: RoleOrgAdmin, TenantID: "acme", UserID: 9,
+		}))
+		w := httptest.NewRecorder()
+		h.handleUsers(w, req)
+
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("status = %d body=%s, want 403", w.Code, w.Body.String())
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("SQL shape mismatch: %v", err)
+		}
+	})
 }
 
 // TestTenantWalletPatchSetsLimit：租户级信用上限写点 PATCH /api/admin/tenants/{code}/wallet

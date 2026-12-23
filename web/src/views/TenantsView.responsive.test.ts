@@ -62,6 +62,8 @@ const MESSAGES = {
       },
     },
     hyper: { dataView: { table: '表格', cards: '卡片' }, list: { empty: '暂无记录' } },
+    common: { actions: '操作' },
+    ledger: { viewLedger: '查看台账' },
   },
 }
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: MESSAGES })
@@ -105,12 +107,13 @@ afterEach(() => vi.clearAllMocks())
 
 describe('TenantsView：桌面表格零回归', () => {
   // 2026-11-27 三级配额制轮：+余额列 ⇒ 9→10 列（列序锁定继续由本判据钉住）。
-  it('渲染 10 列表头，顺序与列名不变', async () => {
+  // 2026-12-23 台账轮：+操作列（查看台账按钮）⇒ 10→11 列。
+  it('渲染 11 列表头，顺序与列名不变', async () => {
     const w = await factory()
     const ths = w.findAll('table thead th')
-    expect(ths).toHaveLength(10)
+    expect(ths).toHaveLength(11)
     expect(ths.map((th) => th.text())).toEqual([
-      '名称', '编码', '状态', '余额 / 信用额度', '用户数', '密钥数', '7 天费用', '请求数', '联系邮箱', '创建时间',
+      '名称', '编码', '状态', '余额 / 信用额度', '用户数', '密钥数', '7 天费用', '请求数', '联系邮箱', '创建时间', '操作',
     ])
   })
 
@@ -125,6 +128,16 @@ describe('TenantsView：桌面表格零回归', () => {
     // 数字仍走 toLocaleString（1234 → "1,234"）
     expect(row.text()).toContain('1,234')
     expect(row.text()).toContain('987,654')
+  })
+
+  it('行内「查看台账」按钮带上 tenant 参数跳统一台账页，且不冒触发行点击', async () => {
+    const w = await factory()
+    const row = w.find('table tbody tr.tenant-row')
+    const btn = row.findAll('button').find((b) => b.text() === '查看台账')
+    expect(btn).toBeDefined()
+    await btn!.trigger('click')
+    expect(router.push).toHaveBeenCalledWith({ path: '/admin/ledger', query: { tenant: 'acme' } })
+    expect(router.push).not.toHaveBeenCalledWith('/tenants/acme')
   })
 
   it('行仍可点且仍是键盘可达（tabindex + enter）', async () => {

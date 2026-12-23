@@ -68,8 +68,8 @@ func TestMapCasdoorRoleNames_ClosedSet(t *testing.T) {
 		{[]string{"super_admin"}, "super_admin"},
 		{[]string{"super-admin"}, "super_admin"},
 		{[]string{"tenant_admin"}, "tenant_admin"},
-		{[]string{"org_admin"}, "tenant_admin"},
-		{[]string{"org-admin"}, "tenant_admin"},
+		{[]string{"org_admin"}, "org_admin"},
+		{[]string{"org-admin"}, "org_admin"},
 		{[]string{"some-other"}, "user"},
 		{[]string{}, "user"},
 		{nil, "user"},
@@ -87,7 +87,7 @@ func TestAuthProviderMapRole_UsesSharedMapping(t *testing.T) {
 	u := &casdoorsdk.User{Roles: []*casdoorsdk.Role{{Name: "admin"}}}
 	assert.Equal(t, "super_admin", p.mapRole(u))
 	u2 := &casdoorsdk.User{Roles: []*casdoorsdk.Role{nil, {Name: "org_admin"}}}
-	assert.Equal(t, "tenant_admin", p.mapRole(u2))
+	assert.Equal(t, "org_admin", p.mapRole(u2))
 	assert.Equal(t, "user", p.mapRole(nil))
 }
 
@@ -304,9 +304,9 @@ func TestDirectorySync_UpdatesMaterializedUser(t *testing.T) {
 		WithArgs(9002).
 		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow("411"))
 
-	// UPDATE users（角色 org_admin ⇒ tenant_admin；enabled=true）
+	// UPDATE users（角色 org_admin ⇒ org_admin；enabled=true）
 	mock.ExpectExec(`UPDATE users`).
-		WithArgs(411, "Bob", "b@example.com", true, "tenant_admin", []string{"tenant_admin"}).
+		WithArgs(411, "Bob", "b@example.com", true, "org_admin", []string{"org_admin"}).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
 	mock.ExpectExec(`UPDATE users u`).

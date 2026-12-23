@@ -215,6 +215,13 @@ func (s *Service) PreCheckOrgAndUserForOwnerWithRequest(ctx context.Context, ten
 			"owner_user", ownerUser, "error", err)
 		return nil, nil
 	}
+	// 周期性额度（tenant/org/user 三级叠加）：block 优先返回；warn 仅当后面
+	// 也没有余额层阻断时在下方返回（这里先记下，继续走余额层，保持原有
+	// 「余额 block 优先」的既有语义不变）。
+	periodWarn := s.preCheckPeriodQuotas(ctx, tenantID, orgID, userID, requestID, estimatedCostCredits)
+	if periodWarn != nil && !periodWarn.Allow {
+		return periodWarn, nil
+	}
 	if orgID > 0 {
 		d, err := s.preCheckWalletBalance(ctx, PrecheckScopeOrg, orgID, requestID, estimatedCostCredits)
 		if err != nil {
@@ -232,6 +239,9 @@ func (s *Service) PreCheckOrgAndUserForOwnerWithRequest(ctx context.Context, ten
 		if d != nil && !d.Allow {
 			return d, nil
 		}
+	}
+	if periodWarn != nil {
+		return periodWarn, nil
 	}
 	return nil, nil
 }

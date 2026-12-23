@@ -103,6 +103,8 @@ import pageHelp from './pageHelp'
 import teams from './teams'
 import my from './my'
 import windowQuota from './windowQuota'
+import ledger from './ledger'
+import quotaUsage from './quotaUsage'
 import mcpGateway from './mcpGateway'
 
 export default {
@@ -209,5 +211,7 @@ export default {
   teams,
   my,
   windowQuota,
+  ledger,
+  quotaUsage,
   mcpGateway,
 }

@@ -13,10 +13,14 @@ import OrgCreateDialog from './OrgCreateDialog.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import type { CardField } from '../components/ui/CardList.vue'
+import { store, isSuperAdmin, isTenantAdmin } from '../store'
 
 const { t } = useI18n()
 const router = useRouter()
 
+const superAdmin = computed(() => isSuperAdmin())
+const tenantAdmin = computed(() => isTenantAdmin())
+const canCreateOrg = computed(() => superAdmin.value || tenantAdmin.value)
 const orgs = ref<Org[]>([])
 const tenants = ref<Tenant[]>([])
 const loading = ref(false)
@@ -37,6 +41,12 @@ async function load() {
 }
 
 async function loadTenants() {
+  // 租户列表是 super 面；tenant_admin / org_admin 用自身租户填充筛选与展示。
+  if (!superAdmin.value) {
+    const code = store.userInfo?.tenant_id || 'default'
+    tenants.value = [{ code, name: code } as Tenant]
+    return
+  }
   try {
     tenants.value = await getTenantsAdmin()
   } catch {
@@ -65,6 +75,10 @@ const TABLE_MIN_WIDTH = '820px'
 
 function goDetail(o: Org) {
   router.push(`/orgs/${o.id}`)
+}
+
+function goLedger(o: Org) {
+  router.push({ path: '/admin/ledger', query: { tenant: o.tenant_id, org_id: String(o.id) } })
 }
 
 const cardFields = computed<CardField[]>(() => [
@@ -104,13 +118,13 @@ onMounted(() => { load(); loadTenants() })
   <div class="orgs-page">
     <PageHeader :title="t('orgs.list.title')">
       <template #actions>
-        <button class="btn btn-primary" @click="showCreate = true">{{ t('orgs.list.createBtn') }}</button>
+        <button v-if="canCreateOrg" class="btn btn-primary" data-testid="org-create-btn" @click="showCreate = true">{{ t('orgs.list.createBtn') }}</button>
       </template>
     </PageHeader>
 
     <div v-if="error" class="alert alert-danger" style="margin-bottom:12px">{{ error }}</div>
 
-    <div class="filters">
+    <div v-if="superAdmin" class="filters">
       <label>{{ t('orgs.list.tenantFilter') }}:</label>
       <select v-model="filterTenant" @change="load">
         <option value="">{{ t('tenants.list.allStatuses') }}</option>
@@ -133,6 +147,9 @@ onMounted(() => { load(); loadTenants() })
       :empty-text="t('orgs.list.empty')"
       @row-click="onCardClick"
     >
+      <template v-if="superAdmin" #actions="{ row }">
+        <button class="btn btn-ghost btn-sm" @click.stop="goLedger(row as Org)">{{ t('ledger.viewLedger') }}</button>
+      </template>
       <template #table>
         <table class="table orgs-table" style="width:100%">
           <thead>
@@ -143,6 +160,7 @@ onMounted(() => { load(); loadTenants() })
               <th>{{ t('tenants.list.colBalance') }}</th>
               <th>{{ t('orgs.list.colMembers') }}</th>
               <th>{{ t('common.terms.status') }}</th>
+              <th v-if="superAdmin">{{ t('common.actions') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -160,9 +178,12 @@ onMounted(() => { load(); loadTenants() })
               <td><span class="mono" :class="walletCellClass(o.wallet)">{{ fmtWallet(o.wallet) }}</span></td>
               <td>{{ fmtNum(o.member_count) }}</td>
               <td><span class="badge" :class="o.enabled ? 'badge-green' : 'badge-red'">{{ o.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span></td>
+              <td v-if="superAdmin" @click.stop>
+                <button class="btn btn-ghost btn-sm" :data-testid="'org-view-ledger-' + o.id" @click="goLedger(o)">{{ t('ledger.viewLedger') }}</button>
+              </td>
             </tr>
             <tr v-if="orgs.length === 0">
-              <td colspan="6" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.list.empty') }}</td>
+              <td :colspan="superAdmin ? 7 : 6" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.list.empty') }}</td>
             </tr>
           </tbody>
         </table>

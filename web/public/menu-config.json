@@ -246,8 +246,7 @@
           "path": "/tenants",
           "labelKey": "nav.item.tenants",
           "icon": "🏢",
-          "super": true,
-          "hideForTenant": true,
+          "tenantManage": true,
           "tenantScope": "default",
           "pluginScope": "*"
         },
@@ -255,8 +254,7 @@
           "path": "/orgs",
           "labelKey": "nav.item.orgs",
           "icon": "🏛️",
-          "super": true,
-          "hideForTenant": true,
+          "orgManage": true,
           "tenantScope": "default",
           "pluginScope": "*"
         },
@@ -264,8 +262,8 @@
           "path": "/users",
           "labelKey": "nav.item.users",
           "icon": "👤",
-          "management": true,
-          "tenantScope": "*",
+          "orgManage": true,
+          "tenantScope": "default",
           "pluginScope": "*"
         },
         {
@@ -742,5 +740,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:c2fa764734ca46f1"
+  "exported_fingerprint": "sha256:aae701c6e5a4f97a"
 }

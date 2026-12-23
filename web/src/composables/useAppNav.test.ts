@@ -10,9 +10,13 @@ const roleState = vi.hoisted(() => ({
   superAdmin: true,
   platformOps: true,
   providerConsole: true,
+  tenantAdmin: false,
+  orgAdmin: false,
 }))
 vi.mock('../store', () => ({
   isSuperAdmin: () => roleState.superAdmin,
+  isTenantAdmin: () => roleState.tenantAdmin,
+  isOrgAdmin: () => roleState.orgAdmin,
   isPlatformOpsView: () => roleState.platformOps,
   isProviderConsoleView: () => roleState.providerConsole,
 }))

@@ -87,6 +87,16 @@ export type NavItem = {
    * 与 management 互斥使用：不带任何标记的条目维持原有角色语义不变。
    */
   userFacing?: boolean
+  /**
+   * 2026-12-23 权限层级轮：租户管理层入口（super_admin 或 tenant_admin）。
+   * tenant_admin 的租户视图/列表数据由后端收窄到本租户。
+   */
+  tenantManage?: boolean
+  /**
+   * 2026-12-23 权限层级轮：组织/用户管理层入口
+   * （super_admin / tenant_admin / org_admin）。org_admin 仅见本组织与本组织用户。
+   */
+  orgManage?: boolean
 }
 
 export type NavGroup = {
@@ -273,10 +283,12 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'tenant-users',
     labelKey: 'nav.group.tenantUsers',
     items: [
-      { path: '/tenants', labelKey: 'nav.item.tenants', icon: '🏢', super: true, hideForTenant: true },
+      // 2026-12-23 权限层级轮：租户/组织/用户入口按角色开放。
+      // super_admin 全量；tenant_admin 本租户（租户/组织/用户）；org_admin 本组织（组织/用户）。
+      { path: '/tenants', labelKey: 'nav.item.tenants', icon: '🏢', tenantManage: true },
       // 三级配额制（2026-11-27）：组织管理入口（列表 /orgs；详情 /orgs/:id 不挂菜单）。
-      { path: '/orgs', labelKey: 'nav.item.orgs', icon: '🏛️', super: true, hideForTenant: true },
-      { path: '/users', labelKey: 'nav.item.users', icon: '👤', management: true },
+      { path: '/orgs', labelKey: 'nav.item.orgs', icon: '🏛️', orgManage: true },
+      { path: '/users', labelKey: 'nav.item.users', icon: '👤', orgManage: true },
       { path: '/keys', labelKey: 'nav.item.keys', icon: '🔑' },
       { path: '/key-applications', labelKey: 'nav.item.keyApplications', icon: '📬', super: true, hideForTenant: true },
       { path: '/audit-logs', labelKey: 'nav.item.auditLogs', icon: '📋', super: true, hideForTenant: true },
@@ -463,6 +475,9 @@ type NavVisibilityOpts = {
    * undefined = 兼容旧调用（视同 true，保持既有测试与调用点零改动）。
    */
   isManagementView?: boolean
+  /** 2026-12-23 权限层级轮：租户管理员 / 组织管理员判据（供 tenantManage/orgManage 条目使用） */
+  isTenantAdmin?: boolean
+  isOrgAdmin?: boolean
 }
 
 export function canShowNavItem(item: NavItem, opts: NavVisibilityOpts): boolean {
@@ -489,6 +504,9 @@ export function canShowNavItem(item: NavItem, opts: NavVisibilityOpts): boolean 
   }
   if (item.opsPlatform && !showOpsPlatform()) return false
   if (item.piAnalysis && opts.piAnalysisAvailable === false) return false
+  // 2026-12-23 权限层级轮：租户/组织管理层条目（权限真源在后端作用域闸）。
+  if (item.tenantManage && !(opts.isSuperAdmin || opts.isTenantAdmin)) return false
+  if (item.orgManage && !(opts.isSuperAdmin || opts.isTenantAdmin || opts.isOrgAdmin)) return false
   if (item.super && !opts.isSuperAdmin) return false
   if (item.platformOps && !opts.isPlatformOps) return false
   if (item.providerConsole && !opts.isProviderConsole) return false

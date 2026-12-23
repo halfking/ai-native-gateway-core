@@ -3165,6 +3165,12 @@ files=(
   #   约束 DO 块 ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放无害；自带 BEGIN/COMMIT
   #   与 SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；有配套 down 件。
   "$ROOT_DIR/sql/migrations/startup/1017_balance_routing_and_access_packages.sql"
+  # ★ 1018（2026-12-23 管理台三级额度与用量轮）：period_quota_policies 表
+  #   （tenant/org/user 三级 daily/weekly/monthly 周期性额度策略）。幂等：
+  #   CREATE TABLE/INDEX IF NOT EXISTS ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放
+  #   无害；自带 BEGIN/COMMIT 与 SET LOCAL 5s lock_timeout / 10min
+  #   statement_timeout 守卫；有配套 down 件。
+  "$ROOT_DIR/sql/migrations/startup/1018_period_quota_policies.sql"
 )
 
 
@@ -4304,6 +4310,10 @@ ledger_artifact_probe "1016_v_routable_credential_models_quota_reason_priority.s
 #   四张 access_package* 表 ＋ 消耗类型 CHECK 约束 ＋ schema_migrations 自登记行。
 ledger_artifact_probe "1017_balance_routing_and_access_packages.sql" \
   "to_regclass('public.access_packages') IS NOT NULL AND to_regclass('public.access_package_members') IS NOT NULL AND to_regclass('public.access_package_grants') IS NOT NULL AND to_regclass('public.access_package_prices') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.credentials') AND attname IN ('balance_expiring_usd','balance_expires_at','balance_period_value_usd','balance_spend_mode') AND NOT attisdropped) = 4 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'credentials_balance_spend_mode_check' AND conrelid = to_regclass('public.credentials')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1017') = 1"
+# ★ 1018（2026-12-23 管理台三级额度与用量轮）：产物＝period_quota_policies 表 ＋
+#   索引 idx_period_quota_policies_scope_subject ＋ schema_migrations 自登记行。
+ledger_artifact_probe "1018_period_quota_policies.sql" \
+  "to_regclass('public.period_quota_policies') IS NOT NULL AND to_regclass('public.idx_period_quota_policies_scope_subject') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_policies') AND attname IN ('scope','subject_key','period','limit_credits','overage_policy','enabled') AND NOT attisdropped) = 6 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'period_quota_policies_scope_check' AND conrelid = to_regclass('public.period_quota_policies')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1018') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

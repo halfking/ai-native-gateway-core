@@ -1,0 +1,1182 @@
+{
+  "db": "llmgw_tier3_sim_test",
+  "gateway": "http://127.0.0.1:18782",
+  "generated_at": "2026-12-23 15:11:42",
+  "requests": [
+    {
+      "tag": "Q01",
+      "key": "k-a1",
+      "model": "sim3t-alpha",
+      "desc": "A/a1 alpha",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "2060e9a8dc4690aac3adb0004a04e164",
+      "ms": 419,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009895439\", \"object\": \"chat.completion\", \"created\": 1798009895, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q02",
+      "key": "k-a1",
+      "model": "sim3t-alpha",
+      "desc": "A/a1 alpha 第2次",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "dc6635038928b8feb4fe56d446ad5073",
+      "ms": 322,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009895772\", \"object\": \"chat.completion\", \"created\": 1798009895, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q03",
+      "key": "k-a1",
+      "model": "sim3t-delta",
+      "desc": "A/a1 delta(1:4 配比)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 30,
+      "request_id": "3d9f331b8dd069e8b1c89dd8f7d18cde",
+      "ms": 327,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009896095\", \"object\": \"chat.completion\", \"created\": 1798009896, \"model\": \"sim3t-delta\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q04",
+      "key": "k-a2",
+      "model": "sim3t-beta",
+      "desc": "A/a2 beta",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 100,
+      "request_id": "5e5a31598c32460d4a115ed0dec804b0",
+      "ms": 293,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009896391\", \"object\": \"chat.completion\", \"created\": 1798009896, \"model\": \"sim3t-beta\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tok"
+    },
+    {
+      "tag": "Q05",
+      "key": "k-a2",
+      "model": "sim3t-beta",
+      "desc": "A/a2 beta 第2次",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 100,
+      "request_id": "fc0e66f954079ba1e401dcaadbb827b5",
+      "ms": 307,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009896693\", \"object\": \"chat.completion\", \"created\": 1798009896, \"model\": \"sim3t-beta\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tok"
+    },
+    {
+      "tag": "Q06",
+      "key": "k-a2",
+      "model": "sim3t-gamma",
+      "desc": "A/a2 gamma(向上取整 39.96→40)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 40,
+      "request_id": "fbcb49007d14fab7ec5f737ea5977e7c",
+      "ms": 298,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009897000\", \"object\": \"chat.completion\", \"created\": 1798009897, \"model\": \"sim3t-gamma\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q07",
+      "key": "k-a3",
+      "model": "sim3t-alpha",
+      "desc": "A/a3 alpha(第二组织)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "a79c95705545ede16614f506e5aa7680",
+      "ms": 283,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009897284\", \"object\": \"chat.completion\", \"created\": 1798009897, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q08",
+      "key": "k-a3",
+      "model": "sim3t-gamma",
+      "desc": "A/a3 gamma(第二组织)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 40,
+      "request_id": "da112cc2a9657e1c0510de2029ab369b",
+      "ms": 307,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009897585\", \"object\": \"chat.completion\", \"created\": 1798009897, \"model\": \"sim3t-gamma\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q09",
+      "key": "k-b1",
+      "model": "sim3t-beta",
+      "desc": "B/b1 beta(跨租户隔离)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 100,
+      "request_id": "638f4ae63eed668dc2b15f33ee95e127",
+      "ms": 299,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009897888\", \"object\": \"chat.completion\", \"created\": 1798009897, \"model\": \"sim3t-beta\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tok"
+    },
+    {
+      "tag": "Q10",
+      "key": "k-c1",
+      "model": "sim3t-alpha",
+      "desc": "C/c1 alpha #1",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "bbc06d16f1d8865822fe0da9d24bba1a",
+      "ms": 304,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009898203\", \"object\": \"chat.completion\", \"created\": 1798009898, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q11",
+      "key": "k-c1",
+      "model": "sim3t-alpha",
+      "desc": "C/c1 alpha #2",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "80f1a04f42bc5ab8f9175ff1566b8ba9",
+      "ms": 283,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009898487\", \"object\": \"chat.completion\", \"created\": 1798009898, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q12",
+      "key": "k-c1",
+      "model": "sim3t-alpha",
+      "desc": "C/c1 alpha #3(跨池)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "633a9ae25bd580684108e006024f93ca",
+      "ms": 309,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009898788\", \"object\": \"chat.completion\", \"created\": 1798009898, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q13",
+      "key": "k-c-nowallet",
+      "model": "sim3t-alpha",
+      "desc": "C/用户钱包缺失→跳过用户层",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "3feb84a7b0abc36b893aa18f78a34c3e",
+      "ms": 302,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009899093\", \"object\": \"chat.completion\", \"created\": 1798009899, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q14",
+      "key": "k-c-orgmissing",
+      "model": "sim3t-alpha",
+      "desc": "C/组织钱包缺失→跳过组织层",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "43c2c609d023d645999ddb9139ec6f7f",
+      "ms": 285,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009899375\", \"object\": \"chat.completion\", \"created\": 1798009899, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q15",
+      "key": "k-c-ghost",
+      "model": "sim3t-alpha",
+      "desc": "C/owner 不存在→仅租户层",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "3df61311eee74380970789a8d026db5b",
+      "ms": 334,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009899708\", \"object\": \"chat.completion\", \"created\": 1798009899, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q16",
+      "key": "k-e1",
+      "model": "sim3t-alpha",
+      "desc": "E/组织黑名单→仅租户层",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "97764c6e90a6f24f5be412bb914c903e",
+      "ms": 310,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009900026\", \"object\": \"chat.completion\", \"created\": 1798009900, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q17",
+      "key": "k-d1",
+      "model": "sim3t-alpha",
+      "desc": "D/d1 额度不足但允许透支(warn)",
+      "http": 200,
+      "want_http": 200,
+      "want_credits": 25,
+      "request_id": "84456a2a735db2f484fdd71450625a84",
+      "ms": 287,
+      "body_head": "{\"id\": \"chatcmpl-sim3t-1798009900313\", \"object\": \"chat.completion\", \"created\": 1798009900, \"model\": \"sim3t-alpha\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"pong\"}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_to"
+    },
+    {
+      "tag": "Q18",
+      "key": "k-d1",
+      "model": "sim3t-alpha",
+      "desc": "D/d1 透支后预检阻断(402)",
+      "http": 402,
+      "want_http": 402,
+      "want_credits": 0,
+      "request_id": "5d831ad17ff78cdc6e16c9c7fafd2a2a",
+      "ms": 237,
+      "body_head": "{\"error\":{\"code\":\"insufficient_credits\",\"message\":\"Insufficient credits. Please subscribe or purchase a top-up package.\",\"request_id\":\"5d831ad17ff78cdc6e16c9c7fafd2a2a\",\"type\":\"insufficient_quota\"}}\n"
+    }
+  ],
+  "baseline": {
+    "tenant": {
+      "sim3t-tenant-a": {
+        "granted": 3000,
+        "purchased": 2000,
+        "balance": 5000
+      },
+      "sim3t-tenant-b": {
+        "granted": 1000,
+        "purchased": 1000,
+        "balance": 2000
+      },
+      "sim3t-tenant-c": {
+        "granted": 60,
+        "purchased": 940,
+        "balance": 1000
+      },
+      "sim3t-tenant-d": {
+        "granted": 20,
+        "purchased": 0,
+        "balance": 20
+      },
+      "sim3t-tenant-e": {
+        "granted": 1000,
+        "purchased": 0,
+        "balance": 1000
+      }
+    },
+    "org": {
+      "sim3t-org-a-main": 3000,
+      "sim3t-org-a-side": 1500,
+      "sim3t-org-b-main": 1200,
+      "sim3t-org-c-main": 800,
+      "sim3t-org-d-main": 100,
+      "sim3t-org-e-main": 800
+    },
+    "user": {
+      "sim3t-a1": 1000,
+      "sim3t-a2": 800,
+      "sim3t-a3": 600,
+      "sim3t-b1": 500,
+      "sim3t-c1": 400,
+      "sim3t-c-orgmissing": 300,
+      "sim3t-d1": 100,
+      "sim3t-e1": 400
+    }
+  },
+  "final": {
+    "tenant": {
+      "sim3t-tenant-a": {
+        "granted": 2615,
+        "purchased": 2000,
+        "balance": 4615
+      },
+      "sim3t-tenant-b": {
+        "granted": 900,
+        "purchased": 1000,
+        "balance": 1900
+      },
+      "sim3t-tenant-c": {
+        "granted": 0,
+        "purchased": 850,
+        "balance": 850
+      },
+      "sim3t-tenant-d": {
+        "granted": 0,
+        "purchased": -5,
+        "balance": -5
+      },
+      "sim3t-tenant-e": {
+        "granted": 975,
+        "purchased": 0,
+        "balance": 975
+      }
+    },
+    "org": {
+      "sim3t-org-a-main": 2680,
+      "sim3t-org-a-side": 1435,
+      "sim3t-org-b-main": 1100,
+      "sim3t-org-c-main": 700,
+      "sim3t-org-d-main": 75,
+      "sim3t-org-e-main": 800
+    },
+    "user": {
+      "sim3t-a1": 920,
+      "sim3t-a2": 560,
+      "sim3t-a3": 535,
+      "sim3t-b1": 400,
+      "sim3t-c1": 325,
+      "sim3t-c-orgmissing": 275,
+      "sim3t-d1": 75,
+      "sim3t-e1": 400
+    }
+  },
+  "checks": [
+    {
+      "id": "S1-T-a-granted",
+      "desc": "sim3t-tenant-a.granted",
+      "got": 2615,
+      "want": 2615,
+      "ok": true
+    },
+    {
+      "id": "S1-T-a-purchased",
+      "desc": "sim3t-tenant-a.purchased",
+      "got": 2000,
+      "want": 2000,
+      "ok": true
+    },
+    {
+      "id": "S1-T-a-balance",
+      "desc": "sim3t-tenant-a.balance",
+      "got": 4615,
+      "want": 4615,
+      "ok": true
+    },
+    {
+      "id": "S1-T-b-granted",
+      "desc": "sim3t-tenant-b.granted",
+      "got": 900,
+      "want": 900,
+      "ok": true
+    },
+    {
+      "id": "S1-T-b-purchased",
+      "desc": "sim3t-tenant-b.purchased",
+      "got": 1000,
+      "want": 1000,
+      "ok": true
+    },
+    {
+      "id": "S1-T-b-balance",
+      "desc": "sim3t-tenant-b.balance",
+      "got": 1900,
+      "want": 1900,
+      "ok": true
+    },
+    {
+      "id": "S1-T-c-granted",
+      "desc": "sim3t-tenant-c.granted",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S1-T-c-purchased",
+      "desc": "sim3t-tenant-c.purchased",
+      "got": 850,
+      "want": 850,
+      "ok": true
+    },
+    {
+      "id": "S1-T-c-balance",
+      "desc": "sim3t-tenant-c.balance",
+      "got": 850,
+      "want": 850,
+      "ok": true
+    },
+    {
+      "id": "S1-T-d-granted",
+      "desc": "sim3t-tenant-d.granted",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S1-T-d-purchased",
+      "desc": "sim3t-tenant-d.purchased",
+      "got": -5,
+      "want": -5,
+      "ok": true
+    },
+    {
+      "id": "S1-T-d-balance",
+      "desc": "sim3t-tenant-d.balance",
+      "got": -5,
+      "want": -5,
+      "ok": true
+    },
+    {
+      "id": "S1-T-e-granted",
+      "desc": "sim3t-tenant-e.granted",
+      "got": 975,
+      "want": 975,
+      "ok": true
+    },
+    {
+      "id": "S1-T-e-purchased",
+      "desc": "sim3t-tenant-e.purchased",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S1-T-e-balance",
+      "desc": "sim3t-tenant-e.balance",
+      "got": 975,
+      "want": 975,
+      "ok": true
+    },
+    {
+      "id": "S3-O-main",
+      "desc": "组织 sim3t-org-a-main 余额",
+      "got": 2680,
+      "want": 2680,
+      "ok": true
+    },
+    {
+      "id": "S3-O-side",
+      "desc": "组织 sim3t-org-a-side 余额",
+      "got": 1435,
+      "want": 1435,
+      "ok": true
+    },
+    {
+      "id": "S3-O-main",
+      "desc": "组织 sim3t-org-b-main 余额",
+      "got": 1100,
+      "want": 1100,
+      "ok": true
+    },
+    {
+      "id": "S3-O-main",
+      "desc": "组织 sim3t-org-c-main 余额",
+      "got": 700,
+      "want": 700,
+      "ok": true
+    },
+    {
+      "id": "S3-O-main",
+      "desc": "组织 sim3t-org-d-main 余额",
+      "got": 75,
+      "want": 75,
+      "ok": true
+    },
+    {
+      "id": "S3-O-main",
+      "desc": "组织 sim3t-org-e-main 余额",
+      "got": 800,
+      "want": 800,
+      "ok": true
+    },
+    {
+      "id": "S1-U-a1",
+      "desc": "用户 sim3t-a1 余额",
+      "got": 920,
+      "want": 920,
+      "ok": true
+    },
+    {
+      "id": "S1-U-a2",
+      "desc": "用户 sim3t-a2 余额",
+      "got": 560,
+      "want": 560,
+      "ok": true
+    },
+    {
+      "id": "S1-U-a3",
+      "desc": "用户 sim3t-a3 余额",
+      "got": 535,
+      "want": 535,
+      "ok": true
+    },
+    {
+      "id": "S1-U-b1",
+      "desc": "用户 sim3t-b1 余额",
+      "got": 400,
+      "want": 400,
+      "ok": true
+    },
+    {
+      "id": "S1-U-c1",
+      "desc": "用户 sim3t-c1 余额",
+      "got": 325,
+      "want": 325,
+      "ok": true
+    },
+    {
+      "id": "S1-U-orgmissing",
+      "desc": "用户 sim3t-c-orgmissing 余额",
+      "got": 275,
+      "want": 275,
+      "ok": true
+    },
+    {
+      "id": "S1-U-d1",
+      "desc": "用户 sim3t-d1 余额",
+      "got": 75,
+      "want": 75,
+      "ok": true
+    },
+    {
+      "id": "S1-U-e1",
+      "desc": "用户 sim3t-e1 余额",
+      "got": 400,
+      "want": 400,
+      "ok": true
+    },
+    {
+      "id": "S2-ISO-B-org-side",
+      "desc": "B 租户未影响 A 侧组织",
+      "got": 1435,
+      "want": 1435,
+      "ok": true
+    },
+    {
+      "id": "S2-ISO-E-org",
+      "desc": "E 组织黑名单→组织不扣",
+      "got": 800,
+      "want": 800,
+      "ok": true
+    },
+    {
+      "id": "S2-ISO-E-user",
+      "desc": "E 组织黑名单→用户不扣",
+      "got": 400,
+      "want": 400,
+      "ok": true
+    },
+    {
+      "id": "S5-C-nowallet-norow",
+      "desc": "用户 c-nowallet 无钱包行（未被创建）",
+      "got": "0",
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-rowcount",
+      "desc": "流水总行数",
+      "got": 47,
+      "want": 47,
+      "ok": true
+    },
+    {
+      "id": "S4-Q01-pools",
+      "desc": "Q01 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q01-tenantamt",
+      "desc": "Q01 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q01-amount",
+      "desc": "Q01 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q01-owner",
+      "desc": "Q01 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q02-pools",
+      "desc": "Q02 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q02-tenantamt",
+      "desc": "Q02 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q02-amount",
+      "desc": "Q02 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q02-owner",
+      "desc": "Q02 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q03-pools",
+      "desc": "Q03 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q03-tenantamt",
+      "desc": "Q03 租户层金额",
+      "got": "-30",
+      "want": -30,
+      "ok": true
+    },
+    {
+      "id": "S4-Q03-amount",
+      "desc": "Q03 三层金额合计(租户/组织/用户)",
+      "got": "-30/-30/-30",
+      "want": "-30/-30/-30",
+      "ok": true
+    },
+    {
+      "id": "S4-Q03-owner",
+      "desc": "Q03 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q04-pools",
+      "desc": "Q04 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q04-tenantamt",
+      "desc": "Q04 租户层金额",
+      "got": "-100",
+      "want": -100,
+      "ok": true
+    },
+    {
+      "id": "S4-Q04-amount",
+      "desc": "Q04 三层金额合计(租户/组织/用户)",
+      "got": "-100/-100/-100",
+      "want": "-100/-100/-100",
+      "ok": true
+    },
+    {
+      "id": "S4-Q04-owner",
+      "desc": "Q04 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q05-pools",
+      "desc": "Q05 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q05-tenantamt",
+      "desc": "Q05 租户层金额",
+      "got": "-100",
+      "want": -100,
+      "ok": true
+    },
+    {
+      "id": "S4-Q05-amount",
+      "desc": "Q05 三层金额合计(租户/组织/用户)",
+      "got": "-100/-100/-100",
+      "want": "-100/-100/-100",
+      "ok": true
+    },
+    {
+      "id": "S4-Q05-owner",
+      "desc": "Q05 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q06-pools",
+      "desc": "Q06 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q06-tenantamt",
+      "desc": "Q06 租户层金额",
+      "got": "-40",
+      "want": -40,
+      "ok": true
+    },
+    {
+      "id": "S4-Q06-amount",
+      "desc": "Q06 三层金额合计(租户/组织/用户)",
+      "got": "-40/-40/-40",
+      "want": "-40/-40/-40",
+      "ok": true
+    },
+    {
+      "id": "S4-Q06-owner",
+      "desc": "Q06 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q07-pools",
+      "desc": "Q07 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q07-tenantamt",
+      "desc": "Q07 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q07-amount",
+      "desc": "Q07 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q07-owner",
+      "desc": "Q07 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q08-pools",
+      "desc": "Q08 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q08-tenantamt",
+      "desc": "Q08 租户层金额",
+      "got": "-40",
+      "want": -40,
+      "ok": true
+    },
+    {
+      "id": "S4-Q08-amount",
+      "desc": "Q08 三层金额合计(租户/组织/用户)",
+      "got": "-40/-40/-40",
+      "want": "-40/-40/-40",
+      "ok": true
+    },
+    {
+      "id": "S4-Q08-owner",
+      "desc": "Q08 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q09-pools",
+      "desc": "Q09 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q09-tenantamt",
+      "desc": "Q09 租户层金额",
+      "got": "-100",
+      "want": -100,
+      "ok": true
+    },
+    {
+      "id": "S4-Q09-amount",
+      "desc": "Q09 三层金额合计(租户/组织/用户)",
+      "got": "-100/-100/-100",
+      "want": "-100/-100/-100",
+      "ok": true
+    },
+    {
+      "id": "S4-Q09-owner",
+      "desc": "Q09 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q10-pools",
+      "desc": "Q10 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q10-tenantamt",
+      "desc": "Q10 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q10-amount",
+      "desc": "Q10 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q10-owner",
+      "desc": "Q10 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q11-pools",
+      "desc": "Q11 三层流水",
+      "got": "granted,org_wallet,user_wallet",
+      "want": "granted,org_wallet,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q11-tenantamt",
+      "desc": "Q11 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q11-amount",
+      "desc": "Q11 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q11-owner",
+      "desc": "Q11 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q12-pools",
+      "desc": "Q12 跨池流水(第3次)",
+      "got": "granted,org_wallet,purchased,user_wallet",
+      "want": "granted,org_wallet,purchased,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q12-split",
+      "desc": "Q12 租户跨池拆分金额",
+      "got": "granted=-10;purchased=-15",
+      "want": "granted=-10;purchased=-15",
+      "ok": true
+    },
+    {
+      "id": "S4-Q12-amount",
+      "desc": "Q12 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q12-owner",
+      "desc": "Q12 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q13-pools",
+      "desc": "Q13 租户+组织流水",
+      "got": "org_wallet,purchased",
+      "want": "org_wallet,purchased",
+      "ok": true
+    },
+    {
+      "id": "S4-Q13-tenantamt",
+      "desc": "Q13 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q13-amount",
+      "desc": "Q13 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/0",
+      "want": "-25/-25/0",
+      "ok": true
+    },
+    {
+      "id": "S4-Q13-owner",
+      "desc": "Q13 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q14-pools",
+      "desc": "Q14 租户+用户流水",
+      "got": "purchased,user_wallet",
+      "want": "purchased,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q14-tenantamt",
+      "desc": "Q14 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q14-amount",
+      "desc": "Q14 三层金额合计(租户/组织/用户)",
+      "got": "-25/0/-25",
+      "want": "-25/0/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q14-owner",
+      "desc": "Q14 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q15-pools",
+      "desc": "Q15 仅租户流水",
+      "got": "purchased",
+      "want": "purchased",
+      "ok": true
+    },
+    {
+      "id": "S4-Q15-tenantamt",
+      "desc": "Q15 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q15-amount",
+      "desc": "Q15 三层金额合计(租户/组织/用户)",
+      "got": "-25/0/0",
+      "want": "-25/0/0",
+      "ok": true
+    },
+    {
+      "id": "S4-Q15-owner",
+      "desc": "Q15 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q16-pools",
+      "desc": "Q16 仅租户流水",
+      "got": "granted",
+      "want": "granted",
+      "ok": true
+    },
+    {
+      "id": "S4-Q16-tenantamt",
+      "desc": "Q16 租户层金额",
+      "got": "-25",
+      "want": -25,
+      "ok": true
+    },
+    {
+      "id": "S4-Q16-amount",
+      "desc": "Q16 三层金额合计(租户/组织/用户)",
+      "got": "-25/0/0",
+      "want": "-25/0/0",
+      "ok": true
+    },
+    {
+      "id": "S4-Q16-owner",
+      "desc": "Q16 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-Q17-pools",
+      "desc": "Q17 透支跨池流水",
+      "got": "granted,org_wallet,purchased,user_wallet",
+      "want": "granted,org_wallet,purchased,user_wallet",
+      "ok": true
+    },
+    {
+      "id": "S4-Q17-split",
+      "desc": "Q17 租户跨池拆分金额",
+      "got": "granted=-20;purchased=-5",
+      "want": "granted=-20;purchased=-5",
+      "ok": true
+    },
+    {
+      "id": "S4-Q17-amount",
+      "desc": "Q17 三层金额合计(租户/组织/用户)",
+      "got": "-25/-25/-25",
+      "want": "-25/-25/-25",
+      "ok": true
+    },
+    {
+      "id": "S4-Q17-owner",
+      "desc": "Q17 owner_user",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S4-C-pool-split",
+      "desc": "租户 C 池拆分(granted/purchased)",
+      "got": "granted=-60;purchased=-90",
+      "want": "granted=-60;purchased=-90",
+      "ok": true
+    },
+    {
+      "id": "S4-balance_after-rows",
+      "desc": "带 balance_after 的流水行数",
+      "got": 47,
+      "want": 47,
+      "ok": true
+    },
+    {
+      "id": "S6-precheck-log-allow",
+      "desc": "Q17 租户级预检日志(allow)",
+      "got": 1,
+      "want": 1,
+      "ok": true
+    },
+    {
+      "id": "S6-precheck-log-reject",
+      "desc": "D 租户 billing_precheck_log reject 行数(早闸不写日志)",
+      "got": 0,
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S6-402-status",
+      "desc": "第 18 条请求 HTTP",
+      "got": 402,
+      "want": 402,
+      "ok": true
+    },
+    {
+      "id": "S6-402-body-code",
+      "desc": "402 响应体含 insufficient_credits",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "S6-402-body-type",
+      "desc": "402 响应体 type=insufficient_quota",
+      "got": true,
+      "want": true,
+      "ok": true
+    },
+    {
+      "id": "S6-402-noledger",
+      "desc": "第 18 条请求无扣减流水",
+      "got": "0",
+      "want": 0,
+      "ok": true
+    },
+    {
+      "id": "S7-metrics-success",
+      "desc": "deduction_total{result=success} 全租户合计",
+      "got": 13,
+      "want": 13,
+      "ok": true
+    },
+    {
+      "id": "S7-metrics-degraded",
+      "desc": "deduction_total{result=degraded} 全租户合计",
+      "got": 3,
+      "want": 3,
+      "ok": true
+    },
+    {
+      "id": "S7-metrics-skipped",
+      "desc": "deduction_total{result=skipped}(组织黑名单回落)",
+      "got": 1,
+      "want": 1,
+      "ok": true
+    },
+    {
+      "id": "S7-metrics-credits-tenant",
+      "desc": "deduction_credits_total{tier=tenant}",
+      "got": 660,
+      "want": 660,
+      "ok": true
+    },
+    {
+      "id": "S7-metrics-credits-org",
+      "desc": "deduction_credits_total{tier=org}",
+      "got": 610,
+      "want": 610,
+      "ok": true
+    },
+    {
+      "id": "S7-metrics-credits-user",
+      "desc": "deduction_credits_total{tier=user}",
+      "got": 610,
+      "want": 610,
+      "ok": true
+    },
+    {
+      "id": "S7-degrade-resolve_failed",
+      "desc": "degradation_total{reason=resolve_failed}",
+      "got": 1,
+      "want": 1,
+      "ok": true
+    },
+    {
+      "id": "S7-degrade-no_org_wallet",
+      "desc": "degradation_total{reason=no_org_wallet}",
+      "got": 1,
+      "want": 1,
+      "ok": true
+    },
+    {
+      "id": "S7-degrade-no_user_wallet",
+      "desc": "degradation_total{reason=no_user_wallet}",
+      "got": 1,
+      "want": 1,
+      "ok": true
+    },
+    {
+      "id": "S7-degrade-org_blacklisted",
+      "desc": "degradation_total{reason=org_blacklisted}",
+      "got": 1,
+      "want": 1,
+      "ok": true
+    },
+    {
+      "id": "S7-session-credits-sum",
+      "desc": "session_turns_hot credits_charged 合计",
+      "got": 685,
+      "want": 685,
+      "ok": true
+    },
+    {
+      "id": "S7-session-credits-cnt",
+      "desc": "session_turns_hot 有扣减行数",
+      "got": 17,
+      "want": 17,
+      "ok": true
+    },
+    {
+      "id": "S7-view-credits-sum",
+      "desc": "request_logs_with_current_month 合计",
+      "got": 685,
+      "want": 685,
+      "ok": true
+    }
+  ],
+  "passed": 123,
+  "failed": 0
+}

@@ -39,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,6 +50,8 @@ import (
 // Service handles tenant credit wallets, plans, and consumption.
 type Service struct {
 	pool *pgxpool.Pool
+	// periodQuotaCache 周期额度用量读缓存（30s，key 含 scope|subject|窗口起点）。
+	periodQuotaCache sync.Map
 }
 
 func NewService(pool *pgxpool.Pool) *Service {

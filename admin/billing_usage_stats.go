@@ -50,6 +50,7 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 	tenantID := strings.TrimSpace(q.Get("tenant_id"))
 	orgIDStr := strings.TrimSpace(q.Get("org_id"))
 	userIDStr := strings.TrimSpace(q.Get("user_id"))
+	var orgIDParsed, userIDParsed int64
 
 	start, endExclusive, err := parseUsageStatsRange(q.Get("start"), q.Get("end"), time.Now().UTC())
 	if err != nil {
@@ -77,6 +78,7 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusBadRequest, "org_id is required and must be positive for scope=org", nil)
 			return
 		}
+		orgIDParsed = orgID
 		join = " JOIN api_keys k ON k.id = f.api_key_id" +
 			" JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id"
 		args = append(args, orgID)
@@ -87,12 +89,19 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusBadRequest, "user_id is required and must be positive for scope=user", nil)
 			return
 		}
+		userIDParsed = userID
 		join = " JOIN api_keys k ON k.id = f.api_key_id" +
 			" JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id"
 		args = append(args, userID)
 		where += " AND u.id = $" + strconv.Itoa(len(args))
 	default:
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid scope (expected tenant|org|user)", nil)
+		return
+	}
+
+	// 2026-12-23 权限层级：super_admin/admin_key 任意范围；tenant_admin 限本租户
+	// （org/user 须属本租户）；org_admin 仅本组织与其组织内用户；其余 403。
+	if !h.authorizeUsageStatsScope(w, r, scope, tenantID, orgIDParsed, userIDParsed) {
 		return
 	}
 
@@ -148,6 +157,79 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respPkg.WriteJSON(w, http.StatusOK, stats)
+}
+
+// authorizeUsageStatsScope 校验用量查询范围是否在 actor 权限内。
+// auth==nil 视为内部/历史直调（生产路径由 AdminMiddleware 注入身份）。
+func (h *Handler) authorizeUsageStatsScope(w http.ResponseWriter, r *http.Request, scope, tenantID string, orgID, userID int64) bool {
+	auth := GetAuthContext(r)
+	if auth == nil || auth.HasRole("super_admin") || auth.HasRole("admin_key") {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	switch {
+	case auth.HasRole("tenant_admin"):
+		switch scope {
+		case "tenant":
+			if tenantID != auth.TenantID {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only query own tenant usage", nil)
+				return false
+			}
+			return true
+		case "org":
+			var ok bool
+			if err := h.policyDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1 AND tenant_id = $2)`, orgID, auth.TenantID).Scan(&ok); err != nil {
+				writeInternalErr(w, "usage stats org scope check failed", err)
+				return false
+			}
+			if !ok {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only query organizations in own tenant", nil)
+			}
+			return ok
+		case "user":
+			var ok bool
+			if err := h.policyDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2)`, userID, auth.TenantID).Scan(&ok); err != nil {
+				writeInternalErr(w, "usage stats user scope check failed", err)
+				return false
+			}
+			if !ok {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only query users in own tenant", nil)
+			}
+			return ok
+		}
+	case auth.HasRole("org_admin"):
+		if scope == "tenant" {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin cannot query tenant-level usage", nil)
+			return false
+		}
+		actorOrg, err := h.actorOrgID(ctx, r)
+		if err != nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin identity unavailable", nil)
+			return false
+		}
+		if scope == "org" {
+			if orgID != int64(actorOrg) {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only query own organization usage", nil)
+				return false
+			}
+			return true
+		}
+		if scope == "user" {
+			var ok bool
+			if err := h.policyDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2 AND org_id = $3)`, userID, auth.TenantID, actorOrg).Scan(&ok); err != nil {
+				writeInternalErr(w, "usage stats user scope check failed", err)
+				return false
+			}
+			if !ok {
+				respPkg.WriteJSONError(w, http.StatusForbidden, "org_admin can only query users in own organization", nil)
+			}
+			return ok
+		}
+	}
+	respPkg.WriteJSONError(w, http.StatusForbidden, "insufficient role for usage stats", nil)
+	return false
 }
 
 // parseUsageStatsRange 解析时间范围（UTC）。

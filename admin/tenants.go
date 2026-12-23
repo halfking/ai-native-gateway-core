@@ -144,20 +144,52 @@ func isValidTenantCode(code string) bool {
 }
 
 // handleTenants dispatches /api/admin/tenants and /api/admin/tenants/{code}/*
-// All routes are super_admin only (enforced via h.superAdmin() wrapper).
+//
+// 权限（2026-12-23 权限层级）：
+//   - super_admin / admin_key：全部路由；
+//   - tenant_admin：仅本租户的只读详情（GET /tenants/{code}）＋ 本级额度
+//     管理（wallet、period-quotas）；创建/列举租户与其他子路由保持 403。
+//   - 其余角色：403。
 func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
-	if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
-		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
-		return
-	}
-	if h.db == nil {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
-		return
-	}
+	// 角色权限闸必须先于 db 守卫（user_visibility_test 规约）：无权者永远 403，
+	// 不因部署缺库退化成 503。
 
 	// Strip /api/admin/tenants prefix
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/tenants")
 	path = strings.Trim(path, "/")
+
+	// 先解析 {code}/{sub} 供权限闸判断（原先在 path=="" 之后才拆）。
+	var gateCode, gateSub string
+	if path != "" {
+		gparts := strings.SplitN(path, "/", 2)
+		gateCode = gparts[0]
+		if len(gparts) > 1 {
+			gateSub = gparts[1]
+		}
+	}
+	if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
+		if !auth.HasRole("tenant_admin") {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
+			return
+		}
+		if gateCode == "" || gateCode != auth.TenantID {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only access own tenant", nil)
+			return
+		}
+		if gateSub == "" && r.Method != http.MethodGet {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only view own tenant", nil)
+			return
+		}
+		if gateSub != "" && gateSub != "wallet" && gateSub != "period-quotas" {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only manage own tenant wallet and quotas", nil)
+			return
+		}
+	}
+
+	if h.db == nil {
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
+		return
+	}
 
 	if path == "" {
 		// /api/admin/tenants
@@ -212,6 +244,11 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 	// UpdateTenantCreditLimit/Policy 两个零调用函数，UI 无处可写）。
 	if sub == "wallet" {
 		h.handleTenantWallet(w, r, code)
+		return
+	}
+	// 2026-12-23 管理台三级额度与用量轮：租户级周期性额度（daily/weekly/monthly）。
+	if sub == "period-quotas" {
+		h.handleTenantPeriodQuotas(w, r, code)
 		return
 	}
 	if r.Method != http.MethodGet {

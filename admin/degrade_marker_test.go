@@ -181,6 +181,14 @@ var degradeMarkerOutOfScope = map[string]string{
 	// bg/analyze_throttle_840_realdb_test.go 与文件内注释把守。
 	"bg/partition_manager.go": "analyze 节流槽 claim 失败 ⇒ Warn 留痕+跳过本趟，" +
 		"是 bg worker 降级，无 200+空载荷；缺表分支按 840 设计照常执行（非降级）",
+
+	// 2026-12-23 周期额度预检轮：period_quota_policies 表缺失（迁移 1018 未应用）
+	// 或查询失败 ⇒ fail-open 返回 nil（不拦截请求），仅 slog 留痕；不产出任何
+	// HTTP 200 空载荷，与 authentication/verifier.go 同型（预算闸 fail-open）。
+	// 周期窗口与缺表识别由 maas/period_quota_test.go 把守；HTTP 侧由
+	// admin/period_quotas_test.go 把守。
+	"maas/period_quota.go": "周期额度预检 fail-open：42P01/查询失败 ⇒ 返回 nil 不拦截 + 日志留痕，" +
+		"无 HTTP 200 空载荷；预检判定不产出响应载荷（fail-open 同 authentication/verifier.go）",
 }
 
 // markerPatterns 是「这个载荷带降级标记」的判定。

@@ -29,5 +29,5 @@ export async function getUsageStats(opts: {
   if (opts.end) params.set('end', opts.end)
 
   const qs = params.toString() ? '?' + params.toString() : ''
-  return req('GET', `/admin/billing/usage-stats${qs}`)
+  return req('GET', `/api/admin/billing/usage-stats${qs}`)
 }

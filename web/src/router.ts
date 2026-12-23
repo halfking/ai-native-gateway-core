@@ -58,6 +58,7 @@ const OrganizationUsersView = () => import('./views/OrganizationUsersView.vue')
 const RoutingDashboardView = () => import('./views/RoutingDashboardView.vue')
 const WorkTypesView = () => import('./views/WorkTypesView.vue')
 const UsersView = () => import('./views/UsersView.vue')
+const UserDetailView = () => import('./views/UserDetailView.vue')
 const AuditLogView = () => import('./views/AuditLogView.vue')
 const CompressionView = () => import('./views/CompressionView.vue')
 const DataLifecycleView = () => import('./views/DataLifecycleView.vue')
@@ -100,6 +101,7 @@ const UsageCostView = () => import('./views/admin/UsageCost.vue')
 const UsageTrendExplorerView = () => import('./views/admin/UsageTrendExplorer.vue')
 // 批 158b：P1 usageEnhanced 孤儿接前端，组合 summary + cost-trend + period-compare + cache-economics + hot-api-keys
 const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
+const LedgerReportView = () => import('./views/admin/LedgerReportView.vue')
 // 窗口配额使用情况页面（计费模块）
 const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
 const WindowQuotaConfigPage = () => import('./views/WindowQuotaConfigPage.vue')
@@ -239,6 +241,35 @@ function isPlatformOpsView(): boolean {
   return isSuperAdmin() && isDefaultTenant()
 }
 
+// 2026-12-23 权限层级轮：tenant_admin / org_admin 判据（带 localStorage 兜底，
+// 与 isSuperAdmin 同款，防深链进入时 userInfo 未水合）。
+function currentUserFromStorage(): { role?: string; tenant_id?: string } | null {
+  let info = store.userInfo
+  if (!info?.role) {
+    try {
+      const raw = typeof localStorage !== 'undefined'
+        ? localStorage.getItem('llmgw_user_info')
+        : null
+      if (raw) {
+        info = JSON.parse(raw)
+        if (info && !store.userInfo) store.userInfo = info
+      }
+    } catch { /* corrupt cache */ }
+  }
+  return info
+}
+function isTenantAdmin(): boolean {
+  if (!store.jwtToken && store.apiKey) return false
+  return currentUserFromStorage()?.role === 'tenant_admin'
+}
+function isOrgAdmin(): boolean {
+  if (!store.jwtToken && store.apiKey) return false
+  return currentUserFromStorage()?.role === 'org_admin'
+}
+function currentTenantId(): string {
+  return currentUserFromStorage()?.tenant_id || 'default'
+}
+
 // 2026-09-04: 供应商控制台 —— super_admin，或 default 租户的 tenant_admin
 // （凭据 API Key 修改对该角色开放，见 store.isProviderConsoleView）。
 // 与 isSuperAdmin 一样带 localStorage 兜底，防深链进入时 userInfo 未水合。
@@ -329,18 +360,21 @@ export const router = createRouter({
     { path: '/routing-policy',     component: RoutingPolicyView,   meta: { requiresSuper: true } },
     { path: '/free-pool',          component: FreePoolView,        meta: { requiresSuper: true } },
     { path: '/free-discovery',     component: FreeDiscoveryView,   meta: { requiresSuper: true } },
-    { path: '/tenants',            component: TenantsView,         meta: { requiresSuper: true } },
-    { path: '/tenants/:tenantId',  component: TenantDetailView,    meta: { requiresSuper: true } },
-    { path: '/orgs',               component: OrgsView,            meta: { requiresSuper: true } },
-    { path: '/orgs/:orgId',        component: OrgDetailView,       meta: { requiresSuper: true } },
-    { path: '/orgs/:orgId/users',  component: OrganizationUsersView, meta: { requiresSuper: true } },
+    // 2026-12-23 权限层级轮：租户/组织/用户三级管理入口按角色开放，
+    // 真权限在后端作用域闸；前端只做路由级角色与自身租户范围守卫。
+    { path: '/tenants',            component: TenantsView,         meta: { requiresTenantManage: true } },
+    { path: '/tenants/:tenantId',  component: TenantDetailView,    meta: { requiresTenantManage: true } },
+    { path: '/orgs',               component: OrgsView,            meta: { requiresOrgManage: true } },
+    { path: '/orgs/:orgId',        component: OrgDetailView,       meta: { requiresOrgManage: true } },
+    { path: '/orgs/:orgId/users',  component: OrganizationUsersView, meta: { requiresOrgManage: true } },
     { path: '/audit-logs',        component: AuditLogView,         meta: { requiresSuper: true } },
     { path: '/format-anomalies',  component: FormatAnomaliesView,  meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：菜单放开；后端中间件四档化（user 只读本租户）
     { path: '/model-integrity',  component: ModelIntegrityView,   meta: { requiresSuper: true } },
     { path: '/model-credibility', component: ModelCredibilityView, meta: { requiresSuper: true } },
 
     // Platform ops only (super_admin + default tenant)
-    { path: '/users',              component: UsersView },
+    { path: '/users',              component: UsersView, meta: { requiresOrgManage: true } },
+    { path: '/users/:userId',      component: UserDetailView, meta: { requiresOrgManage: true } },
     { path: '/models',             component: ModelsView, meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：菜单放开（userFacing）；后端 /api/models 读 admin 档、写 RequireSuperAdminForWrite；页内写按钮守卫本轮补
     { path: '/pricing',            component: PricingManagementView, meta: { requiresPlatformOps: true } },
     { path: '/model-pricing',      component: StandardModelPricingView, meta: { requiresPlatformOps: true } },
@@ -441,6 +475,7 @@ export const router = createRouter({
     { path: '/admin/usage',        component: UsageCostView, meta: { requiresSuper: true } }, // 用量成本视图 (T2.4)；R34: 与相邻 admin 路由对齐补权限 meta
     { path: '/admin/usage-trends', component: UsageTrendExplorerView, meta: { requiresAuth: true, fillViewport: true } }, // 全屏用量趋势（2026-10-02：铺满主区；模型用 ModelPicker）
     { path: '/admin/usage-enhanced', component: UsageEnhancedView, meta: { requiresSuper: true } }, // 用量增强分析（批 158b：组合 usage.ts 5 端点综合视图；同档 UsageCost 走 super_admin）
+    { path: '/admin/ledger', component: LedgerReportView, meta: { requiresSuper: true } }, // 统一台账与逐层下钻（租户→组织→用户→请求明细）
     { path: '/admin/board-operational', component: BoardOperationalView, meta: { requiresSuper: true } }, // 运营面板（批 158c：独立详细页；★ 2026-11-04 12h 审计轮 D-1：后端已降为 superAdmin 档 ⇒ 前端守卫同步为 requiresSuper，与同族 ops-overview 一致）
     // 2026-11-20：运营看板扩展路由（完整列表 + 详情分析）
     { path: '/admin/board-operational/:dimension', component: BoardOperationalListView, meta: { requiresSuper: true } }, // 完整列表页：models/providers/clients/tenants
@@ -612,6 +647,23 @@ router.beforeEach(async (to) => {
   // 3. Super-admin role check
   if (to.meta.requiresSuper && !isSuperAdmin()) {
     return { path: '/forbidden' }
+  }
+  // 3c. 2026-12-23 权限层级轮：租户管理（super_admin / tenant_admin）与
+  // 组织/用户管理（super_admin / tenant_admin / org_admin）。
+  if (to.meta.requiresTenantManage && !(isSuperAdmin() || isTenantAdmin())) {
+    return { path: '/forbidden' }
+  }
+  if (to.meta.requiresOrgManage && !(isSuperAdmin() || isTenantAdmin() || isOrgAdmin())) {
+    return { path: '/forbidden' }
+  }
+  // tenant_admin 只能进入自己租户的详情页；/tenants 列表页直接落到本租户详情。
+  if (!isSuperAdmin() && isTenantAdmin()) {
+    if (to.path === '/tenants') {
+      return { path: `/tenants/${encodeURIComponent(currentTenantId())}` }
+    }
+    if (to.path.startsWith('/tenants/') && String(to.params.tenantId || '') !== currentTenantId()) {
+      return { path: `/tenants/${encodeURIComponent(currentTenantId())}` }
+    }
   }
   // 3a. Provider console (super_admin 或 default 租户 tenant_admin —
   // 凭据 API Key 修改 2026-09-04)

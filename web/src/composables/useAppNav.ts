@@ -46,7 +46,7 @@ import {
   probeMaintainAvailable,
 } from '../config/edition'
 import { isHiddenNavPath } from '../config/navHidden'
-import { isSuperAdmin as checkSuperAdmin, isPlatformOpsView as checkPlatformOps, isProviderConsoleView as checkProviderConsole } from '../store'
+import { isSuperAdmin as checkSuperAdmin, isTenantAdmin as checkTenantAdmin, isOrgAdmin as checkOrgAdmin, isPlatformOpsView as checkPlatformOps, isProviderConsoleView as checkProviderConsole } from '../store'
 
 /** 移动导航抽屉共享开关（AppTopbar 汉堡 ⇄ App.vue 的 AppNavDrawer） */
 export const navDrawerOpen = ref(false)
@@ -194,6 +194,8 @@ export function useAppNav() {
   }
 
   const isSuperAdmin = computed(() => checkSuperAdmin())
+  const isTenantAdmin = computed(() => checkTenantAdmin())
+  const isOrgAdmin = computed(() => checkOrgAdmin())
   const isPlatformOps = computed(() => checkPlatformOps())
   // 2026-09-04: 供应商控制台（super_admin 或 default 租户 tenant_admin）
   const isProviderConsole = computed(() => checkProviderConsole())
@@ -215,6 +217,8 @@ export function useAppNav() {
     isActivated: isActivated.value,
     piAnalysisAvailable: piAnalysisAvailable.value,
     isManagementView: isManagementView.value,
+    isTenantAdmin: isTenantAdmin.value,
+    isOrgAdmin: isOrgAdmin.value,
   }))
 
   // V5.1: dynamic plugin nav (plugin-runtime /api/v1/plugin-nav). The merge

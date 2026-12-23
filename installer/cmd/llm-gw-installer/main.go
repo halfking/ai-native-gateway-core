@@ -2094,6 +2094,18 @@ var balanceRoutingAndAccessPackages1017 []byte
 //go:embed embeddata/startup/1017_balance_routing_and_access_packages.down.sql
 var balanceRoutingAndAccessPackages1017Down []byte
 
+// ★ 1018（2026-12-23 管理台三级额度与用量轮）：
+//
+//	period_quota_policies 表（tenant/org/user 三级 daily/weekly/monthly
+//	周期性额度策略）；CREATE TABLE/INDEX IF NOT EXISTS ＋ 自登记 ON CONFLICT
+//	⇒ 重放安全；有配套 down 件。
+//
+//go:embed embeddata/startup/1018_period_quota_policies.sql
+var periodQuotaPolicies1018 []byte
+
+//go:embed embeddata/startup/1018_period_quota_policies.down.sql
+var periodQuotaPolicies1018Down []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
 //
 //	★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
@@ -3130,6 +3142,9 @@ var embeddedSQLFiles = map[string][]byte{
 	// ★ 1017（余额归一化路由与访问套餐轮）：credentials 四列 ＋ 访问套餐四表（有 down 件）。
 	"startup/1017_balance_routing_and_access_packages.sql":      balanceRoutingAndAccessPackages1017,
 	"startup/1017_balance_routing_and_access_packages.down.sql": balanceRoutingAndAccessPackages1017Down,
+	// ★ 1018（2026-12-23 管理台三级额度与用量轮）：period_quota_policies 表（有 down 件）。
+	"startup/1018_period_quota_policies.sql":      periodQuotaPolicies1018,
+	"startup/1018_period_quota_policies.down.sql": periodQuotaPolicies1018Down,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
 	"startup/1004A_default_org_support.sql":  defaultOrgSupport1004A,
 	"startup/1004B_enforce_org_not_null.sql": enforceOrgNotNull1004B,

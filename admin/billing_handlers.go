@@ -68,7 +68,12 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/tenants/{tenant_id}/subscription", h.superAdmin(h.handleTenantSubscription))
 
 	// 2026-12-06 用量统计汇总（租户/组织/用户三级）
-	mux.HandleFunc("GET /api/admin/billing/usage-stats", h.superAdmin(h.handleUsageStats))
+	// 2026-12-23 权限层级：改用 admin 认证包装 + handleUsageStats 内部范围校验
+	// （super/admin_key 任意；tenant_admin 本租户；org_admin 本组织）。
+	mux.HandleFunc("GET /api/admin/billing/usage-stats", h.admin(h.handleUsageStats))
+
+	// 2026-12-23 统一台账与逐层下钻（租户 → 组织 → 用户 → 请求明细）
+	mux.HandleFunc("GET /api/admin/ledger/report", h.superAdmin(h.handleLedgerReport))
 
 	// 2026-12-08 组织用量趋势API（三级配额体系 P1 任务 #1）
 	// 组织管理员查看本组织的用量趋势和用户列表
