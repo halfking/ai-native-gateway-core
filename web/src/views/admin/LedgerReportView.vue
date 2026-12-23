@@ -13,7 +13,7 @@ import PageHeader from '../../components/ui/PageHeader.vue'
 import DataTable from '../../components/ui/DataTable.vue'
 import KxDateRangePicker from '../../components/ui/KxDateRangePicker.vue'
 import type { KxDateRange } from '../../components/ui/kx-date-types'
-import { makeDateRangePresets, systemTzDateStr } from '../../components/ui/kxDatePresets'
+import { makeDateRangePresets, systemTzDateStr, systemTzNoonMs } from '../../components/ui/kxDatePresets'
 import {
   getLedgerReport,
   type LedgerChild,
@@ -40,13 +40,17 @@ function defaultRange(): KxDateRange {
 const dateRange = ref<KxDateRange>(defaultRange())
 const presets = makeDateRangePresets('date', ['today', 'yesterday', 'last7d', 'last30d', 'thisMonth', 'lastMonth'])
 
+// ★ 2026-12-24 12h 修订审计 FIX-10（★ P1：日期串按系统时区生成、区间却按浏览器时区解释 ★）：
+//   defaultRange() 的日期串来自 systemTzDateStr()（**系统时区**，全站日切真源），
+//   而下面两个转换用 `new Date(y, m-1, day)` ⇒ 按**浏览器本地时区**解释 ⇒
+//   服务器设 Asia/Shanghai、浏览器在 UTC/欧洲时，整个默认区间偏移一个时差差值。
+//   ⇒ 改用 systemTzNoonMs()（系统时区挂钟 12:00 的 UTC 毫秒）：当天零点 = 正午 −12h，
+//   次日零点（排他上界）= 正午 +12h ⇒ 与日期串同源、与浏览器时区无关。
 function localStartIso(d: string): string {
-  const [y, m, day] = d.split('-').map(Number)
-  return new Date(y, m - 1, day, 0, 0, 0, 0).toISOString()
+  return new Date(systemTzNoonMs(d) - 12 * 3600_000).toISOString()
 }
 function localEndExclusiveIso(d: string): string {
-  const [y, m, day] = d.split('-').map(Number)
-  return new Date(y, m - 1, day + 1, 0, 0, 0, 0).toISOString()
+  return new Date(systemTzNoonMs(d) + 12 * 3600_000).toISOString()
 }
 
 async function load() {

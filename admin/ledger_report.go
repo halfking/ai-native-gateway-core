@@ -365,7 +365,8 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ② 作用域请求统计。
-	reqFrom := "FROM usage_facts f"
+	// ★ FIX-3：按终态去重（JOIN stats_event_dedup）⇒ 不重复计数迟到终态行。
+	reqFrom := "FROM usage_facts f" + usageFactsDedupJoin
 	if sc.level != "tenant" {
 		reqFrom += " JOIN api_keys k ON k.id = f.api_key_id" +
 			" JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id"
@@ -456,7 +457,14 @@ func (h *Handler) ledgerWalletBalance(ctx context.Context, db orgPolicyDB, sc *l
 		query = `SELECT COALESCE(balance_credits, 0) FROM user_credit_wallets WHERE user_id = $1`
 		arg = sc.userID
 	default:
-		query = `SELECT COALESCE(granted_balance, 0) + COALESCE(purchased_balance, 0) FROM tenant_credit_wallets WHERE tenant_id = $1`
+		// ★ 2026-12-24 12h 修订审计 FIX-2（★ P0 ★）：租户级余额改读**权威列**
+		//   balance_credits，与数据面闸门逐字对齐（maas/balance_precheck.go:67/204）。
+		//
+		//   原读 granted_balance + purchased_balance ⇒ 与管理台真实余额背离：
+		//   管理端充值（admin/tenant_wallet.go:98）**只写 balance_credits**，
+		//   不动 granted/purchased ⇒ 任何一次租户钱包调整后，报表的期初/期末
+		//   余额就与管理台展示的余额对不上（两套数并存）。
+		query = `SELECT COALESCE(balance_credits, 0) FROM tenant_credit_wallets WHERE tenant_id = $1`
 		arg = sc.tenantID
 	}
 	var bal int64
@@ -657,6 +665,7 @@ func queryOrgUsageStats(ctx context.Context, db orgPolicyDB, tenantID string, fr
 		       COALESCE(SUM(f.total_tokens), 0)::bigint,
 		       COALESCE(SUM(f.credits_charged), 0)::bigint
 		FROM usage_facts f
+		JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 		JOIN api_keys k ON k.id = f.api_key_id
 		JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 		WHERE f.tenant_id = $1 AND f.occurred_at >= $2 AND f.occurred_at < $3
@@ -687,6 +696,7 @@ func queryUserUsageStats(ctx context.Context, db orgPolicyDB, tenantID string, o
 		       COALESCE(SUM(f.total_tokens), 0)::bigint,
 		       COALESCE(SUM(f.credits_charged), 0)::bigint
 		FROM usage_facts f
+		JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 		JOIN api_keys k ON k.id = f.api_key_id
 		JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 		WHERE f.tenant_id = $1 AND f.occurred_at >= $2 AND f.occurred_at < $3 AND u.org_id = $4
@@ -727,6 +737,7 @@ func (h *Handler) ledgerRequestRows(ctx context.Context, db orgPolicyDB, sc *led
 		       COALESCE(f.api_key_id::text, ''), COALESCE(k.owner_user, ''),
 		       COALESCE(u.id, 0), COALESCE(u.org_id, 0)
 		FROM usage_facts f
+		JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 		LEFT JOIN api_keys k ON k.id = f.api_key_id
 		LEFT JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 		WHERE %s

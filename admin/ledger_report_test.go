@@ -100,9 +100,6 @@ func TestUpdateOrgWalletTopupWritesLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM organizations").
 		WithArgs(7).
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM org_credit_wallets WHERE org_id").
-		WithArgs(7).
-		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(3000)))
 	mock.ExpectExec("INSERT INTO org_credit_wallets").
 		WithArgs(7, pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 0"))
@@ -110,8 +107,11 @@ func TestUpdateOrgWalletTopupWritesLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT tenant_id FROM organizations WHERE id = \\$1").
 		WithArgs(7).
 		WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM org_credit_wallets WHERE org_id = \\$1 FOR UPDATE").
+		WithArgs(7).
+		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(3000)))
 	mock.ExpectExec("UPDATE org_credit_wallets SET balance_credits = \\$2").
-		WithArgs(7, int64(3200)).
+		WithArgs(7, int64(3200), int64(3000)).
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
 	mock.ExpectExec("INSERT INTO credit_ledger_hot").
 		WithArgs("acme", "topup", int64(200), int64(3200), "org_wallet", pgxmock.AnyArg(), "org_id:7", pgxmock.AnyArg()).
@@ -139,9 +139,6 @@ func TestUpdateOrgWalletDecreaseWritesAdjustLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM organizations").
 		WithArgs(7).
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM org_credit_wallets WHERE org_id").
-		WithArgs(7).
-		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(1500)))
 	mock.ExpectExec("INSERT INTO org_credit_wallets").
 		WithArgs(7, pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 0"))
@@ -149,8 +146,11 @@ func TestUpdateOrgWalletDecreaseWritesAdjustLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT tenant_id FROM organizations WHERE id = \\$1").
 		WithArgs(7).
 		WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM org_credit_wallets WHERE org_id = \\$1 FOR UPDATE").
+		WithArgs(7).
+		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(1500)))
 	mock.ExpectExec("UPDATE org_credit_wallets SET balance_credits = \\$2").
-		WithArgs(7, int64(1200)).
+		WithArgs(7, int64(1200), int64(1500)).
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
 	mock.ExpectExec("INSERT INTO credit_ledger_hot").
 		WithArgs("acme", "adjust", int64(-300), int64(1200), "org_wallet", pgxmock.AnyArg(), "org_id:7", pgxmock.AnyArg()).
@@ -175,9 +175,6 @@ func TestUpdateOrgWalletDecreaseWritesAdjustLedger(t *testing.T) {
 func TestUpdateUserWalletTopupWritesLedger(t *testing.T) {
 	h, mock, _ := newOrgsTestFixture(t)
 
-	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM user_credit_wallets WHERE user_id").
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(500)))
 	mock.ExpectExec("INSERT INTO user_credit_wallets").
 		WithArgs(42, pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 0"))
@@ -185,8 +182,11 @@ func TestUpdateUserWalletTopupWritesLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT tenant_id FROM users WHERE id = \\$1").
 		WithArgs(42).
 		WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM user_credit_wallets WHERE user_id = \\$1 FOR UPDATE").
+		WithArgs(42).
+		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(500)))
 	mock.ExpectExec("UPDATE user_credit_wallets SET balance_credits = \\$2").
-		WithArgs(42, int64(700)).
+		WithArgs(42, int64(700), int64(500)).
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
 	mock.ExpectExec("INSERT INTO credit_ledger_hot").
 		WithArgs("acme", "topup", int64(200), int64(700), "user_wallet", pgxmock.AnyArg(), "user_id:42", pgxmock.AnyArg()).
@@ -211,9 +211,6 @@ func TestUpdateUserWalletTopupWritesLedger(t *testing.T) {
 func TestUpdateUserWalletDecreaseWritesAdjustLedger(t *testing.T) {
 	h, mock, _ := newOrgsTestFixture(t)
 
-	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM user_credit_wallets WHERE user_id").
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(800)))
 	mock.ExpectExec("INSERT INTO user_credit_wallets").
 		WithArgs(42, pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 0"))
@@ -221,8 +218,11 @@ func TestUpdateUserWalletDecreaseWritesAdjustLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT tenant_id FROM users WHERE id = \\$1").
 		WithArgs(42).
 		WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM user_credit_wallets WHERE user_id = \\$1 FOR UPDATE").
+		WithArgs(42).
+		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(800)))
 	mock.ExpectExec("UPDATE user_credit_wallets SET balance_credits = \\$2").
-		WithArgs(42, int64(650)).
+		WithArgs(42, int64(650), int64(800)).
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
 	mock.ExpectExec("INSERT INTO credit_ledger_hot").
 		WithArgs("acme", "adjust", int64(-150), int64(650), "user_wallet", pgxmock.AnyArg(), "user_id:42", pgxmock.AnyArg()).
@@ -247,9 +247,6 @@ func TestUpdateUserWalletDecreaseWritesAdjustLedger(t *testing.T) {
 func TestUpdateUserWalletSameBalanceSkipsLedger(t *testing.T) {
 	h, mock, _ := newOrgsTestFixture(t)
 
-	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM user_credit_wallets WHERE user_id").
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(500)))
 	mock.ExpectExec("INSERT INTO user_credit_wallets").
 		WithArgs(42, pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 0"))
@@ -257,8 +254,11 @@ func TestUpdateUserWalletSameBalanceSkipsLedger(t *testing.T) {
 	mock.ExpectQuery("SELECT tenant_id FROM users WHERE id = \\$1").
 		WithArgs(42).
 		WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\) FROM user_credit_wallets WHERE user_id = \\$1 FOR UPDATE").
+		WithArgs(42).
+		WillReturnRows(pgxmock.NewRows([]string{"balance"}).AddRow(int64(500)))
 	mock.ExpectExec("UPDATE user_credit_wallets SET balance_credits = \\$2").
-		WithArgs(42, int64(500)).
+		WithArgs(42, int64(500), int64(500)).
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
 	mock.ExpectCommit()
 	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\), credit_limit_credits").

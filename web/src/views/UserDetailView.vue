@@ -3,7 +3,7 @@
 //   ① 账号信息（可改显示名/邮箱/所属组织，org_admin 不能改组织）；
 //   ② 统一「额度与用量」面板（一次性钱包 + 周期性额度 + 用量查询）。
 // 路由：/users/:userId（requiresOrgManage：super_admin / tenant_admin / org_admin）。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { getUserDetail, getOrgs, updateUser } from '../api'
@@ -95,6 +95,16 @@ function roleLabel(r: string): string {
 }
 
 onMounted(load)
+
+// ★ 2026-12-24 12h 修订审计 FIX-8（★ P1：同路由换参不重挂 ⇒ 停留在上一个主体 ★）：
+//   桌面端 App.vue 的 <component :is> 不设 key（key=undefined）⇒ vue-router 复用
+//   同一组件实例 ⇒ 只改 params（/users/2 → /users/1，含浏览器前进/后退）时
+//   onMounted 不再触发 ⇒ 页面仍渲染**上一个**用户的账号信息与「额度与用量」。
+//   ⇒ 监听路由参数变化并重新拉数（compact 端因 key=route.path 本就重挂，
+//     这里多拉一次也无副作用：同参数不会触发 watch）。
+watch(() => route.params.userId, () => {
+  void load()
+})
 </script>
 
 <template>

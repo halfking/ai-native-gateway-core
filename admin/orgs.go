@@ -597,19 +597,6 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 
-	// 2026-12-23 台账轮：余额变更前先读旧余额（用于计算 delta 并写台账流水；
-	// 新钱包旧余额按 0 计）。读取仅发生在传 balance_credits 时，不改变
-	// 仅改 limit/policy 请求的 SQL 序列（既有 pgxmock 用例不受影响）。
-	var oldBalance int64
-	if req.BalanceCredits != nil {
-		var rerr error
-		oldBalance, rerr = h.orgWalletBalanceBefore(ctx, id)
-		if rerr != nil {
-			writeInternalErr(w, "read org balance failed", rerr)
-			return
-		}
-	}
-
 	// 余额/策略直接 COALESCE 合并；limit 三态单独处理。
 	if _, err := h.policyDB().Exec(ctx, `
 		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
@@ -621,7 +608,14 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 	}
 
 	if req.BalanceCredits != nil {
-		if err := h.applyOrgWalletBalanceChange(ctx, id, oldBalance, *req.BalanceCredits, walletOperator(r)); err != nil {
+		// ★ 2026-12-24 12h 修订审计 FIX-7：旧余额**不再在事务外预读**，改由
+		//   applyOrgWalletBalanceChange 在事务内加锁（FOR UPDATE）读取 ⇒ 并发
+		//   PATCH 的台账增量与钱包实际变动一致（旧口径会各记一笔增量）。
+		if err := h.applyOrgWalletBalanceChange(ctx, id, *req.BalanceCredits, walletOperator(r)); err != nil {
+			if errors.Is(err, errWalletBalanceConflict) {
+				respPkg.WriteJSONError(w, http.StatusConflict, "org wallet balance changed concurrently, retry", nil)
+				return
+			}
 			writeInternalWriteErr(w, "update balance failed", err)
 			return
 		}

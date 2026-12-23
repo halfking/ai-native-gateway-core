@@ -67,24 +67,30 @@ function applyWalletToForm(w: WalletInfo | null | undefined) {
 }
 
 async function loadWallet() {
+  // 捕获当前轮次（loadAll 已自增 loadSeq）⇒ 旧轮次的迟到响应会被丢弃
+  const seq = loadSeq
   walletLoading.value = true
   walletError.value = ''
   try {
     if (props.scope === 'tenant') {
       const r = await getTenantWallet(props.subjectKey)
+      if (seq !== loadSeq) return
       wallet.value = r.wallet || null
     } else if (props.scope === 'org') {
       const r = await getOrg(props.orgId || Number(props.subjectKey))
+      if (seq !== loadSeq) return
       wallet.value = r.org?.wallet || null
     } else {
       const r = await getUserDetail(props.userId || Number(props.subjectKey))
+      if (seq !== loadSeq) return
       wallet.value = r.wallet || null
     }
     applyWalletToForm(wallet.value)
   } catch (e: unknown) {
+    if (seq !== loadSeq) return
     walletError.value = surfaceError(e, { key: 'quotaUsage.loadFailed' })
   } finally {
-    walletLoading.value = false
+    if (seq === loadSeq) walletLoading.value = false
   }
 }
 
@@ -106,7 +112,14 @@ async function saveWallet() {
       credit_limit_credits?: number | 'unlimited'
       credit_policy?: 'warn' | 'block'
     } = {}
-    if (editBalance.value != null) body.balance_credits = editBalance.value
+    // ★ 2026-12-24 12h 修订审计 FIX-9（★ P2：清空余额 ⇒ 整次保存 400 ★）：
+    //   Vue 的 .number 修饰对**空输入**留下的是空串 ''（parseFloat('')=NaN 且
+    //   looseToNumber 不改写），而 '' != null 为真 ⇒ 序列化成 {"balance_credits":""}
+    //   ⇒ Go 侧 *int64 解码失败 ⇒ 整个请求 400（连限额/策略一起丢）。
+    //   ⇒ 只在是有限数时才带该字段（空 ⇒ 省略 ⇒ 后端三态「保持」）。
+    if (typeof editBalance.value === 'number' && Number.isFinite(editBalance.value)) {
+      body.balance_credits = editBalance.value
+    }
     if (editUnlimited.value) body.credit_limit_credits = 'unlimited'
     else if (editLimitValue.value != null && Number.isFinite(editLimitValue.value)) {
       body.credit_limit_credits = editLimitValue.value
@@ -180,15 +193,19 @@ function applyPeriodsResponse(resp: PeriodQuotaResponse) {
 }
 
 async function loadPeriods() {
+  // 捕获当前轮次（loadAll 已自增 loadSeq）⇒ 旧轮次的迟到响应会被丢弃
+  const seq = loadSeq
   periodsLoading.value = true
   periodsError.value = ''
   try {
     const resp = await getPeriodQuotas(props.scope, props.subjectKey)
+    if (seq !== loadSeq) return
     applyPeriodsResponse(resp)
   } catch (e: unknown) {
+    if (seq !== loadSeq) return
     periodsError.value = surfaceError(e, { key: 'quotaUsage.loadFailed' })
   } finally {
-    periodsLoading.value = false
+    if (seq === loadSeq) periodsLoading.value = false
   }
 }
 
@@ -251,6 +268,8 @@ const usageLoading = ref(false)
 const usageError = ref('')
 
 async function queryUsage() {
+  // 捕获当前轮次（loadAll 已自增 loadSeq）⇒ 旧轮次的迟到响应会被丢弃
+  const seq = loadSeq
   usageLoading.value = true
   usageError.value = ''
   try {
@@ -268,16 +287,27 @@ async function queryUsage() {
       opts.tenantId = props.tenantId
       opts.userId = String(props.userId || props.subjectKey)
     }
-    usageStats.value = await getUsageStats(opts)
+    const stats = await getUsageStats(opts)
+    if (seq !== loadSeq) return
+    usageStats.value = stats
   } catch (e: unknown) {
+    if (seq !== loadSeq) return
     usageError.value = surfaceError(e, { key: 'quotaUsage.queryFailed' })
   } finally {
-    usageLoading.value = false
+    if (seq === loadSeq) usageLoading.value = false
   }
 }
 
+// ★ 2026-12-24 12h 修订审计 FIX-11（★ P2：并发响应覆盖 ★）：
+//   三个 loader 都是「await 后直接写共享 ref」，没有请求序号比对 ⇒ 快速切换
+//   主体时，A 的慢响应可能晚于 B 的快响应落地 ⇒ 面板停在 A 的数据上。
+//   ⇒ 单调递增的 loadSeq：每轮拉数自增，写入前校验「我还是最新那一轮」。
+let loadSeq = 0
+
 async function loadAll() {
   if (!props.subjectKey) return
+  // ★ 轮次自增只发生在这里（三个 loader 共享同一轮次序号）
+  loadSeq += 1
   await Promise.all([loadWallet(), loadPeriods(), queryUsage()])
 }
 

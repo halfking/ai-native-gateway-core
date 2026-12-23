@@ -560,9 +560,11 @@ func (h *Handler) authorizeUserOperation(w http.ResponseWriter, r *http.Request,
 	if auth.HasRole(RoleSuperAdmin) || auth.HasRole("admin_key") {
 		return true
 	}
-	actorRole := auth.Role
-	if actorRole != RoleTenantAdmin && actorRole != RoleOrgAdmin {
-		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+	// ★ 2026-12-24 12h 修订审计 FIX-1：actorRole 取**有效角色集的最高层级**
+	//   （AuthContext.EffectiveTopRole），不再取主角色单值 ⇒ 多角色账号不再
+	//   因 actorRole=="" 而跳过租户闸 / 组织闸 / 层级闸。
+	actorRole := auth.EffectiveTopRole()
+	if !requireUserScopeRole(w, r, actorRole) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -612,19 +614,46 @@ func requireUserManager(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// actorGrantRole 返回调用方在授予链上的角色（super_admin / tenant_admin）。
+// actorGrantRole 返回调用方在授予链上的角色（super_admin / tenant_admin / org_admin）。
 // admin_key 与其它非人档角色返回 ""（不参与层级校验，保持既有语义）。
+//
+// ★ 2026-12-24 12h 修订审计 FIX-1（★ P0 ★）：口径由「主角色 auth.Role 单值」
+// 改为「**有效角色集里的最高层级角色**」（AuthContext.EffectiveTopRole）⇒
+// 多角色账号（主角色 user + 次角色 org_admin/tenant_admin）不再让本函数返回
+// "" 从而**跳过全部作用域闸**（★ 跨租户删号 / 跨租户重置口令 / 自提权 ★）。
 func actorGrantRole(r *http.Request) string {
 	auth := GetAuthContext(r)
 	if auth == nil {
 		return ""
 	}
-	switch auth.Role {
+	switch role := auth.EffectiveTopRole(); role {
 	case RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin:
-		return auth.Role
+		return role
 	default:
 		return ""
 	}
+}
+
+// requireUserScopeRole 是用户级写路径的 **fail-closed** 守卫
+// （★ 2026-12-24 12h 修订审计 FIX-1 ★）。
+//
+// ★ 为什么需要它：作用域闸的触发条件历史上是「actorRole 是 tenant_admin 或
+// org_admin 才校验」⇒ actorRole 为空（不在链上）时**整段跳过**。FIX-1 已把
+// actorRole 口径统一为有效角色集的最高层级，但为杜绝将来新增调用点再次
+// 「靠 actorRole 为空来跳过闸」，这里改成显式的白名单放行：
+//
+//	super_admin / admin_key ⇒ 放行（平台级）；
+//	tenant_admin / org_admin ⇒ 放行（随后按各自作用域校验）；
+//	其它（含多角色账号里主角色是 user 的形态）⇒ 403。
+func requireUserScopeRole(w http.ResponseWriter, r *http.Request, actorRole string) bool {
+	if IsSuperAdminOrLegacy(r) {
+		return true
+	}
+	if actorRole == RoleTenantAdmin || actorRole == RoleOrgAdmin {
+		return true
+	}
+	respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+	return false
 }
 
 // actorOrgID 解析 org_admin 调用方所属组织（org_id）。
@@ -718,17 +747,6 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	// 2026-12-23 台账轮：余额变更前先读旧余额（同 orgs 面；仅传 balance_credits 时执行）。
-	var oldBalance int64
-	if req.BalanceCredits != nil {
-		var rerr error
-		oldBalance, rerr = h.userWalletBalanceBefore(ctx, id)
-		if rerr != nil {
-			writeInternalErr(w, "read user balance failed", rerr)
-			return
-		}
-	}
-
 	// 行随写随建（INSERT ... ON CONFLICT DO NOTHING + 后续 UPDATE 同 orgs 面）。
 	if _, err := h.policyDB().Exec(ctx, `
 		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
@@ -739,7 +757,14 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 		return
 	}
 	if req.BalanceCredits != nil {
-		if err := h.applyUserWalletBalanceChange(ctx, id, oldBalance, *req.BalanceCredits, walletOperator(r)); err != nil {
+		// ★ 2026-12-24 12h 修订审计 FIX-7：旧余额**不再在事务外预读**，改由
+		//   applyUserWalletBalanceChange 在事务内加锁（FOR UPDATE）读取 ⇒ 并发
+		//   PATCH 的台账增量与钱包实际变动一致（旧口径会各记一笔增量）。
+		if err := h.applyUserWalletBalanceChange(ctx, id, *req.BalanceCredits, walletOperator(r)); err != nil {
+			if errors.Is(err, errWalletBalanceConflict) {
+				respPkg.WriteJSONError(w, http.StatusConflict, "user wallet balance changed concurrently, retry", nil)
+				return
+			}
 			writeInternalWriteErr(w, "update balance failed", err)
 			return
 		}
@@ -959,6 +984,13 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	if req.TenantID == "" {
 		req.TenantID = DefaultTenantCode
 	}
+	// ★ 2026-12-24 12h 修订审计 FIX-1（★ P0 ★）：授予链 fail-closed 守卫 ⇒
+	//   授予链判定必须有一个可判定的 actor 角色；不在链上的身份（除 admin_key
+	//   这类平台级机器凭据外）一律拒，而不是「跳过授予链校验」。
+	if grantChainRole := actorGrantRole(r); grantChainRole == "" && !IsSuperAdminOrLegacy(r) {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+		return
+	}
 	// tenant_admin can only create users in their own tenant, and only with roles below itself
 	if IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
 		if req.TenantID != GetTenantID(r) {
@@ -1156,6 +1188,11 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	if !requireUserManager(w, r) {
+		return
+	}
+	// ★ 2026-12-24 12h 修订审计 FIX-1（★ P0 ★）：fail-closed 守卫 ⇒ 作用域闸与
+	//   层级闸不再因 actorRole=="" 被整段跳过（跨租户改档案 / 自提权）。
+	if !requireUserScopeRole(w, r, actorGrantRole(r)) {
 		return
 	}
 	var req updateUserRequest
@@ -1440,6 +1477,12 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 	// tenant_admin / org_admin can only delete users in own tenant(/org), and
 	// only accounts below their own level（2026-12-04 审计轮：删掉上级账号 = 越权面）。
 	actorRole := actorGrantRole(r)
+	// ★ 2026-12-24 12h 修订审计 FIX-1（★ P0 ★）：fail-closed 守卫 ⇒ 不在授予链上
+	//   的身份（含多角色账号里主角色是 user 的形态）不再「靠 actorRole 为空跳过
+	//   作用域闸」⇒ 跨租户删号路径关闭。
+	if !requireUserScopeRole(w, r, actorRole) {
+		return
+	}
 	if (actorRole == RoleTenantAdmin || actorRole == RoleOrgAdmin) && !IsSuperAdminOrLegacy(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
 		var userTenant, userRole string
@@ -1563,6 +1606,15 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 	}
 	if err := ValidatePasswordComplexity(req.Password); err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	// ★ 2026-12-24 12h 修订审计 FIX-1（★ P0 ★）：fail-closed 守卫 ⇒ 跨租户
+	//   重置口令（⇒ 账号接管）路径关闭。
+	//
+	//   ★ 位置说明：守卫放在「请求体解析 + 口令强度校验」**之后**、任何写操作
+	//     之前 —— 保留既有契约「非法入参 ⇒ 400 且零 DB 交互」（users_password_test.go
+	//     三条用例钉住），同时把「不在授予链上的身份」彻底挡在写路径之外。
+	if !requireUserScopeRole(w, r, actorRole) {
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)

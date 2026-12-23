@@ -8,6 +8,7 @@ import (
 	"time"
 
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 // UsageStats represents aggregated usage statistics for a scope (tenant/org/user)
@@ -124,7 +125,7 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 			COALESCE(SUM(f.cache_read_tokens + f.cache_write_tokens), 0)::bigint AS cache_tokens,
 			COALESCE(SUM(f.credits_charged), 0)::bigint AS consumed_credits,
 			COUNT(*) FILTER (WHERE f.status = 'success')::bigint AS success_requests
-		FROM usage_facts f` + join + `
+		FROM usage_facts f` + usageFactsDedupJoin + join + `
 		WHERE ` + where
 
 		var out UsageStats
@@ -243,18 +244,28 @@ func parseUsageStatsRange(startStr, endStr string, now time.Time) (start, endExc
 	if startStr == "" || endStr == "" {
 		return time.Time{}, time.Time{}, &usageStatsRangeError{"both start and end are required"}
 	}
-	start, err = time.Parse("2006-01-02", startStr)
+	// ★ 2026-12-24 12h 修订审计 FIX-10（★ P1：日切口径与前端不一致 ★）：
+	//
+	//   前端「用量查询」传的日期串是**系统时区**日历日（systemTzDateStr，
+	//   全站日切真源），而此处原用 time.Parse（无时区 ⇒ 按 UTC 零点解释）
+	//   ⇒ Asia/Shanghai 部署下每日报数静默偏 8 小时（多含次日 8 点、
+	//   少含首日 8 点），且与同交付的台账页口径互相矛盾。
+	//
+	//   ⇒ 改用 settings.ParseSystemDate（= SystemDayRangeUtc 的同一真源，
+	//   仓内 admin/session_request_rankings_v2.go、admin/dashboardapi/
+	//   dashboard_window.go 已是同款）。错误文案保持不变（前端可见契约）。
+	start, err = settings.ParseSystemDate(startStr)
 	if err != nil {
 		return time.Time{}, time.Time{}, &usageStatsRangeError{"invalid start date (expected YYYY-MM-DD)"}
 	}
-	end, err := time.Parse("2006-01-02", endStr)
+	end, err := settings.ParseSystemDate(endStr)
 	if err != nil {
 		return time.Time{}, time.Time{}, &usageStatsRangeError{"invalid end date (expected YYYY-MM-DD)"}
 	}
 	if end.Before(start) {
 		return time.Time{}, time.Time{}, &usageStatsRangeError{"end date must not be before start date"}
 	}
-	return start, end.AddDate(0, 0, 1), nil
+	return start.UTC(), end.AddDate(0, 0, 1).UTC(), nil
 }
 
 type usageStatsRangeError struct{ msg string }

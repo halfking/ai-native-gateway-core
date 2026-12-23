@@ -196,6 +196,7 @@ func TestSignToken_StampsAudience(t *testing.T) {
 		t.Fatalf("iss = %v want llm-gateway", mc["iss"])
 	}
 }
+
 // 回归（2026-12-23）：org_admin 是合法 JWT 角色。identity.supportedRole 曾缺
 // org_admin ⇒ 组织管理员登录成功但所有 AdminMiddleware 请求 401
 // "authentication required"（E2E 模拟暴露，45 条级联失败）。

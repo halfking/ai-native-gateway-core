@@ -6,7 +6,7 @@
 // 权限：组织操作仅租户管理员（+ super_admin）可写；org_admin 只读本组织。
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   addOrgMember, deleteOrg, getOrg, getUsers, removeOrgMember, updateOrg,
@@ -223,6 +223,15 @@ const sortedMembers = computed(() =>
 )
 
 onMounted(load)
+
+// ★ 2026-12-24 12h 修订审计 FIX-8（★ P1：同路由换参不重挂 ⇒ 停留在上一个主体 ★）：
+//   桌面端 App.vue 的 <component :is> 不设 key（key=undefined）⇒ vue-router 复用
+//   同一组件实例 ⇒ 只改 params（/orgs/2 → /orgs/1，含浏览器前进/后退）时
+//   onMounted 不再触发 ⇒ 页面仍渲染**上一个**组织的成员、钱包与「额度与用量」。
+//   ⇒ 监听路由参数变化并重新拉数。
+watch(() => route.params.orgId, () => {
+  void load()
+})
 </script>
 
 <template>

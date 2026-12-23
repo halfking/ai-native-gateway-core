@@ -45,6 +45,43 @@ func (a *AuthContext) HasRole(role string) bool {
 	return a.Role == role
 }
 
+// EffectiveTopRole 返回调用方在**有效角色集**中的最高层级角色（授予链口径）。
+//
+// ★ 2026-12-24 12h 修订审计 FIX-1（★ P0 授权绕过 ★）：此前 admin 面存在
+// 「**准入用集合、判定用单值**」的口径分裂 —— ① 准入闸 requireUserManager 与
+// 列表可见性用 HasRole（Roles 集合判）；② 授权判定 actorGrantRole /
+// authorizeUserOperation 用 auth.Role（**主角色**单值）。⇒ 一个
+// 「主角色=user、次角色含 org_admin/tenant_admin」的合法多角色账号能进得了
+// 管理台，却让 actorGrantRole 返回 "" ⇒ deleteUser / resetUserPassword /
+// updateUser 里的**作用域闸整段被跳过** ⇒ 可跨租户删号、跨租户重置口令
+// （⇒ 接管），并可借 req.Roles 分支绕过授予链自提 tenant_admin。
+//
+// ★ 本函数是这条口径的**唯一真源**：Roles 非空取 roleLevel 最大者；Roles 为空
+// （legacy / admin_key 形态）回落 Role 单值。非授予链角色（channel 等）不参与
+// 层级计算 ⇒ 返回 ""（保持既有「不在链上」语义）。
+func (a *AuthContext) EffectiveTopRole() string {
+	if a == nil {
+		return ""
+	}
+	candidates := a.Roles
+	if len(candidates) == 0 {
+		candidates = []string{a.Role}
+	}
+	best := ""
+	bestLvl := 0
+	for _, r := range candidates {
+		lvl, ok := roleLevel[r]
+		if !ok {
+			continue
+		}
+		if lvl > bestLvl {
+			bestLvl = lvl
+			best = r
+		}
+	}
+	return best
+}
+
 // SetAuthContext stores the AuthContext in the request context.
 func SetAuthContext(r *http.Request, auth *AuthContext) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), authContextKey{}, auth))

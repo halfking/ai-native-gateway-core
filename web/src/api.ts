@@ -31,6 +31,10 @@ export * from './api/free-discovery'
 export * from './api/compression'
 export * from './api/admin'
 export * from './api/periodQuota'
+// ★ 2026-12-24 12h 修订审计 FIX-9：桶文件补齐同期新增的两个模块
+//   （ledger / usageStats）⇒ 与 periodQuota 同口径，避免「按桶导入直接编译失败」。
+export * from './api/ledger'
+export * from './api/usageStats'
 export * from './api/proxy'
 export * from './api/tuning'
 export * from './api/memora'

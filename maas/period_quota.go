@@ -20,9 +20,11 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // PeriodWindow 计算周期窗口 [start, end)（UTC）。
@@ -57,6 +59,57 @@ type periodQuotaRule struct {
 type periodQuotaUsageEntry struct {
 	used    int64
 	expires time.Time
+}
+
+// periodQuotaCacheStore 是周期额度用量读缓存（30s TTL）的**有界**存储。
+//
+// ★ 2026-12-24 12h 修订审计 FIX-6（★ P1：缓存无界增长 ★）：
+//
+//	原实现是裸 sync.Map，只有 Load/Store、没有 Delete ⇒ key 里含周期窗口起点
+//	⇒ 每主体每天新增若干 key ⇒ 条目数只增不减 ⇒ sync.Map 的 read/dirty map
+//	常驻不回收 ⇒ 进程 RSS 随运行时间单调上升（与仓内已登记的 usage_facts
+//	无界增长同类问题）。
+//
+//	现改为：互斥量保护的小 map ＋ **写入时按阈值扫过期条目**。
+//	★ 临界区里只有 map 读写（无 DB / 无网络）⇒ 持锁时间与元素数无关，
+//	  不会把挂钟成本放进全局锁。
+type periodQuotaCacheStore struct {
+	mu      sync.Mutex
+	entries map[string]periodQuotaUsageEntry
+}
+
+// periodQuotaCacheSweepThreshold 是触发一次清扫的条目数阈值。
+const periodQuotaCacheSweepThreshold = 4096
+
+func (c *periodQuotaCacheStore) load(key string) (int64, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[key]
+	if !ok {
+		return 0, false
+	}
+	if time.Now().After(e.expires) {
+		delete(c.entries, key)
+		return 0, false
+	}
+	return e.used, true
+}
+
+func (c *periodQuotaCacheStore) store(key string, used int64, ttl time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]periodQuotaUsageEntry)
+	}
+	c.entries[key] = periodQuotaUsageEntry{used: used, expires: time.Now().Add(ttl)}
+	if len(c.entries) >= periodQuotaCacheSweepThreshold {
+		now := time.Now()
+		for k, v := range c.entries {
+			if now.After(v.expires) {
+				delete(c.entries, k)
+			}
+		}
+	}
 }
 
 // preCheckPeriodQuotas 对给定的 tenant/org/user 主体按 租户→组织→用户 顺序
@@ -112,7 +165,7 @@ func (s *Service) preCheckPeriodQuotas(ctx context.Context, tenantID string, org
 		if !ok {
 			continue
 		}
-		used, uerr := s.periodQuotaUsed(ctx, rule.Scope, rule.SubjectKey, tenantID, orgID, userID, start, end)
+		used, uerr := s.periodQuotaUsed(ctx, rule.Scope, rule.SubjectKey, rule.Period, tenantID, orgID, userID, start, end)
 		if uerr != nil {
 			slog.Warn("period quota usage query failed, fail-open",
 				"scope", rule.Scope, "subject", rule.SubjectKey, "period", rule.Period, "error", uerr)
@@ -185,14 +238,22 @@ func (s *Service) loadPeriodQuotaRules(ctx context.Context, scopes, keys []strin
 	return out, rows.Err()
 }
 
+// periodQuotaCacheKey 构造周期额度用量缓存键。
+//
+// ★ 2026-12-24 12h 修订审计 FIX-4（★ P1 ★）：key **必须含 period 维度** ——
+// daily 与 weekly 在**周一**的窗口起点完全相同（都是周一 00:00Z）⇒ 不含 period
+// 时两个周期共用同一条缓存 ⇒ 周额度拿「当日用量」判定（漏拦）、日额度可能被
+// 「本周用量」判定（误拦），且先后顺序由无 ORDER BY 的 SQL 决定 ⇒ 不确定。
+func periodQuotaCacheKey(scope, subjectKey, period string, start time.Time) string {
+	return scope + "|" + subjectKey + "|" + period + "|" + strconv.FormatInt(start.Unix(), 10)
+}
+
 // periodQuotaUsed 返回某主体在 [start, end) 的已用积分（usage_facts.credits_charged 合计）。
-// 结果缓存 30s（key 含 scope/subject/窗口起点）。
-func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, tenantID string, orgID, userID int, start, end time.Time) (int64, error) {
-	key := scope + "|" + subjectKey + "|" + strconv.FormatInt(start.Unix(), 10)
-	if v, ok := s.periodQuotaCache.Load(key); ok {
-		if e, ok := v.(periodQuotaUsageEntry); ok && time.Now().Before(e.expires) {
-			return e.used, nil
-		}
+// 结果缓存 30s（key 含 scope/subject/**period**/窗口起点）。
+func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, period, tenantID string, orgID, userID int, start, end time.Time) (int64, error) {
+	key := periodQuotaCacheKey(scope, subjectKey, period, start)
+	if used, ok := s.periodQuotaCache.load(key); ok {
+		return used, nil
 	}
 
 	var used int64
@@ -201,6 +262,7 @@ func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, tenant
 		err := s.pool.QueryRow(ctx, `
 			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
 			FROM usage_facts f
+			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 			WHERE f.occurred_at >= $1 AND f.occurred_at < $2 AND f.tenant_id = $3
 		`, start, end, subjectKey).Scan(&used)
 		if err != nil {
@@ -214,6 +276,7 @@ func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, tenant
 		err := s.pool.QueryRow(ctx, `
 			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
 			FROM usage_facts f
+			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 			JOIN api_keys k ON k.id = f.api_key_id
 			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
@@ -230,6 +293,7 @@ func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, tenant
 		err := s.pool.QueryRow(ctx, `
 			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
 			FROM usage_facts f
+			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 			JOIN api_keys k ON k.id = f.api_key_id
 			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
@@ -242,12 +306,23 @@ func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, tenant
 		return 0, fmt.Errorf("unknown period quota scope: %s", scope)
 	}
 
-	s.periodQuotaCache.Store(key, periodQuotaUsageEntry{used: used, expires: time.Now().Add(30 * time.Second)})
+	s.periodQuotaCache.store(key, used, 30*time.Second)
 	return used, nil
 }
 
 // isUndefinedTableErr 识别 42P01（relation does not exist），用于区分
 // 「迁移未应用」与「真查询失败」。
+//
+// ★ 2026-12-24 12h 修订审计 FIX-5（★ P1：判定过宽 ⇒ 真故障静默 fail-open ★）：
+//
+//	原判定是 `strings.Contains(msg, "42P01") || strings.Contains(msg, "does not exist")`
+//	⇒ 把 **42703（column does not exist，如列被改名/回滚）** 与
+//	「database ... does not exist」等真故障一并吞进 debug 分支 ⇒ 生产上
+//	周期额度**静默失效且无告警**，与「真查询失败」的 Warn 分支不可区分。
+//
+//	现按 SQLSTATE 判定（pgconn.PgError.Code == "42P01" ⇒ 仅「关系不存在」），
+//	非 PgError 时只认「relation ... does not exist」这一种形态 ⇒ 其余错误一律
+//	走 Warn 分支（fail-open 但**留痕**）。
 func isUndefinedTableErr(err error) bool {
 	if err == nil {
 		return false
@@ -255,6 +330,11 @@ func isUndefinedTableErr(err error) bool {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false
 	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "42P01"
+	}
 	msg := err.Error()
-	return strings.Contains(msg, "42P01") || strings.Contains(msg, "does not exist")
+	return strings.Contains(msg, "42P01") ||
+		(strings.Contains(msg, "relation") && strings.Contains(msg, "does not exist"))
 }

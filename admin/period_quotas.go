@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kaixuan/llm-gateway-go/maas"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
 var periodQuotaPeriods = []string{"daily", "weekly", "monthly"}
@@ -328,10 +328,10 @@ func (h *Handler) deletePeriodQuota(w http.ResponseWriter, r *http.Request, subj
 		"deleted":     tag.RowsAffected() > 0,
 	})
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":   "deleted",
-		"deleted":  tag.RowsAffected() > 0,
-		"period":   period,
-		"scope":    subject.Scope,
+		"status":  "deleted",
+		"deleted": tag.RowsAffected() > 0,
+		"period":  period,
+		"scope":   subject.Scope,
 	})
 }
 
@@ -343,6 +343,7 @@ func (h *Handler) periodQuotaUsed(ctx context.Context, subject periodQuotaSubjec
 		err := h.policyDB().QueryRow(ctx, `
 			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
 			FROM usage_facts f
+			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 			WHERE f.occurred_at >= $1 AND f.occurred_at < $2 AND f.tenant_id = $3
 		`, start, end, subject.SubjectKey).Scan(&used)
 		return used, err
@@ -350,6 +351,7 @@ func (h *Handler) periodQuotaUsed(ctx context.Context, subject periodQuotaSubjec
 		err := h.policyDB().QueryRow(ctx, `
 			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
 			FROM usage_facts f
+			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 			JOIN api_keys k ON k.id = f.api_key_id
 			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
@@ -360,6 +362,7 @@ func (h *Handler) periodQuotaUsed(ctx context.Context, subject periodQuotaSubjec
 		err := h.policyDB().QueryRow(ctx, `
 			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
 			FROM usage_facts f
+			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
 			JOIN api_keys k ON k.id = f.api_key_id
 			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
 			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
