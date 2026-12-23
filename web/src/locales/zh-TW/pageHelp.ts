@@ -102,6 +102,7 @@ export default {
     proxy: '代理管理',
     examples: '接入示例',
     helpManual: '幫助手冊',
+    mcpGateway: 'MCP 接入與管理頁面資料說明',
     chat: '對話',
   },
 }

@@ -71,6 +71,7 @@ import modelIntegrityView from './modelIntegrityView'
 import modelCredibilityView from './modelCredibilityView'
 import outputCompliance from './outputCompliance'
 import windowQuota from './windowQuota'
+import mcpGateway from './mcpGateway'
 import sanitizeRules from './sanitizeRules'
 import agentRegistryView from './agentRegistryView'
 import ops from './ops'
@@ -209,4 +210,5 @@ export default {
   teams,
   my,
   windowQuota,
+  mcpGateway,
 }

@@ -56,6 +56,7 @@ export default {
     pricing: "Kostenpreise",
     modelPricing: "Vergleich & Preise",
     windowQuota: 'Fensterkontingent',
+    mcpGateway: 'MCP-Zugang',
     freellm: "FreeLLM kostenlose Modelle",
     freePool: "Kostenloser Pool",
     freeDiscovery: "Free-Discovery",

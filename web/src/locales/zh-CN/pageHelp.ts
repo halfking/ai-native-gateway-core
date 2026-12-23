@@ -105,6 +105,7 @@ export default {
     proxy: '代理管理页数据说明',
     examples: '接入示例页数据说明',
     helpManual: '帮助手册页数据说明',
+    mcpGateway: 'MCP 接入与管理页数据说明',
     chat: '对话页数据说明',
   },
 }

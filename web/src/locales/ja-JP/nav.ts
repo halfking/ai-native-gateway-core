@@ -54,6 +54,7 @@ export default {
     pricing: "コスト価格",
     modelPricing: "比較と料金",
     windowQuota: "ウィンドウクォータ",
+    mcpGateway: 'MCP 接続と管理',
     freellm: "FreeLLM 無料モデル",
     freePool: "無料リソース",
     freeDiscovery: "無料リソース発見",

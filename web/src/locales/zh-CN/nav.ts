@@ -65,6 +65,7 @@ export default {
     pricing: '成本价格',
     modelPricing: '比较与定价',
     windowQuota: '窗口配额',
+    mcpGateway: 'MCP 接入与管理',
     freellm: 'FreeLLM 免费模型',
     freePool: '免费资源',
     freeDiscovery: '免费发现',

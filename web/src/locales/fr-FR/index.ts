@@ -103,6 +103,7 @@ import pageHelp from './pageHelp'
 import teams from './teams'
 import my from './my'
 import windowQuota from './windowQuota'
+import mcpGateway from './mcpGateway'
 
 export default {
   sanitizeRules,
@@ -208,4 +209,5 @@ export default {
   teams,
   my,
   windowQuota,
+  mcpGateway,
 }

@@ -155,6 +155,7 @@ const entries: PageHelpEntry[] = [
   { match: '/model-credibility', id: 'model-credibility', titleKey: 'pageHelp.title.modelCredibility' },
   { match: '/admin/settings', id: 'settings', titleKey: 'pageHelp.title.settings' },
   { match: '/admin/agents', id: 'agent-registry', titleKey: 'pageHelp.title.agents' },
+  { match: '/admin/mcp', id: 'mcp-gateway', titleKey: 'pageHelp.title.mcpGateway' },
   { match: '/admin/modules', id: 'modules', titleKey: 'pageHelp.title.modules' },
   { match: '/admin/prompt-injection', id: 'prompt-injection', titleKey: 'pageHelp.title.promptInjection' },
   { match: '/admin/pi-analysis', id: 'pi-analysis', titleKey: 'pageHelp.title.piAnalysis' },

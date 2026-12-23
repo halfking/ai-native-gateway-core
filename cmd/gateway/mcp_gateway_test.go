@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaixuan/llm-gateway-go/admin"
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 )
 
@@ -19,7 +20,7 @@ func newMCPTestMux(t *testing.T) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	registerMCPGateway(mux, logger, nil)
+	registerMCPGateway(mux, logger, nil, nil)
 	return mux
 }
 
@@ -73,7 +74,7 @@ func TestRegisterMCPGatewayMountsRoutes(t *testing.T) {
 func TestRegisterMCPGatewayDisabledByEnv(t *testing.T) {
 	t.Setenv("MCP_GATEWAY_ENABLED", "false")
 	mux := http.NewServeMux()
-	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
 
 	// 关闭 ⇒ 路径不挂载 ⇒ 404（语义＝未部署该子系统）。
 	rec := httptest.NewRecorder()
@@ -86,7 +87,7 @@ func TestRegisterMCPGatewayDisabledByEnv(t *testing.T) {
 func TestRegisterMCPGatewayControlPlaneRejectsWrongToken(t *testing.T) {
 	t.Setenv("MCP_GATEWAY_ADMIN_TOKEN", "right-token")
 	mux := http.NewServeMux()
-	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
 
 	// 令牌不对 ⇒ 401。
 	req := httptest.NewRequest(http.MethodGet, "/mcp/control/tools", nil)
@@ -112,5 +113,82 @@ func TestRegisterMCPGatewayAcceptsOptionalSharedVerifier(t *testing.T) {
 	mux := http.NewServeMux()
 	// A nil verifier keeps the standalone/test path on the existing ledger
 	// behavior while proving the production registration seam is optional.
-	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, (*authentication.KeyVerifier)(nil))
+	registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, (*authentication.KeyVerifier)(nil))
+}
+
+// TestMCPControlAdminProxyInjectsServerToken — /api/admin/mcp/* 转发到 MCP
+// 控制面时由服务端注入管理令牌，并剥离浏览器自带的凭据头。
+func TestMCPControlAdminProxyInjectsServerToken(t *testing.T) {
+	t.Setenv("MCP_GATEWAY_ADMIN_TOKEN", "server-token")
+	mux := http.NewServeMux()
+	gw := registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	if gw == nil {
+		t.Fatal("mcp gateway not mounted")
+	}
+	proxy := newMCPControlAdminProxy(gw, "server-token")
+
+	// 客户端伪造 Authorization / X-Admin-Token 不得阻断或替换服务端令牌。
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/mcp/tools", nil)
+	req.Header.Set("Authorization", "Bearer bogus")
+	req.Header.Set("X-Admin-Token", "wrong-token")
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/admin/mcp/tools = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"tools"`) {
+		t.Fatalf("unexpected body: %s", rec.Body.String())
+	}
+
+	// 空令牌 ⇒ fail closed 503（不转发无认证请求）。
+	noToken := newMCPControlAdminProxy(gw, "")
+	rec = httptest.NewRecorder()
+	noToken.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/admin/mcp/tools", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("proxy without admin token = %d, want 503", rec.Code)
+	}
+}
+
+// TestMCPControlAdminProxyWiredBehindSuperAdminSession — 菜单入口背后的
+// /api/admin/mcp/* 需要 super_admin 会话（无会话 401、tenant_admin 403）。
+func TestMCPControlAdminProxyWiredBehindSuperAdminSession(t *testing.T) {
+	t.Setenv("MCP_GATEWAY_ADMIN_TOKEN", "server-token")
+	mux := http.NewServeMux()
+	adminHandler := admin.NewHandler(nil, "test-secret", nil, nil)
+	if registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, adminHandler) == nil {
+		t.Fatal("mcp gateway not mounted")
+	}
+
+	// 无会话 ⇒ 401（路由已挂 + 会话闸门生效）。
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/admin/mcp/tools", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /api/admin/mcp/tools without session = %d, want 401", rec.Code)
+	}
+
+	// tenant_admin ⇒ 403。
+	taToken, _, err := admin.SignToken(42, "default", "tenant-admin", "tenant_admin", "test-secret", false)
+	if err != nil {
+		t.Fatalf("SignToken tenant_admin: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/mcp/tools", nil)
+	req.Header.Set("Authorization", "Bearer "+taToken)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("tenant_admin GET /api/admin/mcp/tools = %d, want 403", rec.Code)
+	}
+
+	// super_admin ⇒ 200。
+	saToken, _, err := admin.SignToken(1, "default", "admin", "super_admin", "test-secret", false)
+	if err != nil {
+		t.Fatalf("SignToken super_admin: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/admin/mcp/tools", nil)
+	req.Header.Set("Authorization", "Bearer "+saToken)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("super_admin GET /api/admin/mcp/tools = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
 }

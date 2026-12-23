@@ -107,6 +107,8 @@ const WindowQuotaConfigPage = () => import('./views/WindowQuotaConfigPage.vue')
 const PluginManagementView = () => import('./views/PluginManagement.vue')
 // 插件市场页面（2026-12-12）—— 后端 /api/v1/marketplace/* 已实现（admin/marketplace.go）
 const PluginMarketplaceView = () => import('./views/PluginMarketplace.vue')
+// MCP 接入与管理页（2026-12-23）：经 /api/admin/mcp/* 同源代理访问 MCP 控制面（super_admin 闸门）
+const McpGatewayView = () => import('./views/McpGatewayView.vue')
 // 2026-11-16：自更新管理页（自动检索最新版本 → 提醒 → 点击安装升级）。
 // 后端契约见 web/src/api/selfUpdate.ts（/api/admin/releases 族，super admin 档）。
 // 批 158c：P2 boardOperational 独立详细页（独立深链，呈现 background_tasks + selfcheck 全字段）
@@ -407,6 +409,7 @@ export const router = createRouter({
     { path: '/admin/settings',     component: SettingsView, meta: { requiresSuper: true } },
     { path: '/admin/system-config', component: SystemConfigView, meta: { requiresSuper: true } },
     { path: '/admin/agents',       component: AgentRegistryView, meta: { requiresSuper: true } },
+    { path: '/admin/mcp',          component: McpGatewayView, meta: { requiresSuper: true } }, // MCP 接入与管理（super_admin；浏览器不持管理令牌）
     { path: '/admin/modules',      component: ModulesView, meta: { requiresSuper: true } },
     { path: '/admin/prompt-injection', component: PromptInjectionSettingsView, meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：读面 admin 档（detections/stats 本租户）；写面 super 闸已收严，页内写按钮 isSuperAdmin 守卫
     { path: '/admin/pi-analysis', component: PIAnalysisView, meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：读面 piTenantFilter 三档收窄（user=本租户）；写动作 piRequireSuperAdminForWrite

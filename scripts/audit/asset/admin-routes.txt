@@ -1,11 +1,11 @@
-# admin-routes.txt —— 仓内路由清单快照 | 本文件由 scripts/audit/extract-admin-routes.sh 生成，不要手改 | 口径：源码里 mux.HandleFunc/mux.Handle 的字面量首参（path<TAB>method<TAB>file:line；method=ANY 表示源码无方法前缀；口径与已知偏差见生成器头部注释）| 数据行数=861
+# admin-routes.txt —— 仓内路由清单快照 | 本文件由 scripts/audit/extract-admin-routes.sh 生成，不要手改 | 口径：源码里 mux.HandleFunc/mux.Handle 的字面量首参（path<TAB>method<TAB>file:line；method=ANY 表示源码无方法前缀；口径与已知偏差见生成器头部注释）| 数据行数=862
 /	ANY	cmd/gateway/main.go:8383
 /	ANY	cmd/gateway/main.go:8386
 /	ANY	installer-gui/cmd/http-gui/main.go:70
-/.well-known/oauth-protected-resource	ANY	cmd/gateway/mcp_gateway.go:90
+/.well-known/oauth-protected-resource	ANY	cmd/gateway/mcp_gateway.go:92
 /.well-known/oauth-protected-resource	GET	cmd/mcp-gateway/main.go:87
 /.well-known/oauth-protected-resource	GET	mcp/http.go:45
-/.well-known/oauth-protected-resource/mcp	ANY	cmd/gateway/mcp_gateway.go:91
+/.well-known/oauth-protected-resource/mcp	ANY	cmd/gateway/mcp_gateway.go:93
 /.well-known/oauth-protected-resource/mcp	GET	mcp/http.go:46
 /_gateway/plugin/v1/analytics/{type}	GET	cmd/gateway/plugin_canon_init.go:204
 /_gateway/plugin/v1/sessions	GET	cmd/gateway/plugin_canon_init.go:201
@@ -246,6 +246,7 @@
 /api/admin/market/pricing-apply	ANY	admin/maas_handlers.go:44
 /api/admin/market/pricing-batches	ANY	admin/maas_handlers.go:45
 /api/admin/market/pricing-suggestions	ANY	admin/maas_handlers.go:43
+/api/admin/mcp/	ANY	admin/mcp_proxy.go:22
 /api/admin/mobile-node/descriptor	ANY	admin/handler.go:1304
 /api/admin/model-credibility/catalog	ANY	admin/handler.go:2064
 /api/admin/model-credibility/detail	ANY	admin/handler.go:2065
@@ -770,11 +771,11 @@
 /keys/{id}/revoke	POST	mcp/control.go:167
 /keys/{id}/rotate	POST	mcp/control.go:168
 /livez	ANY	cmd/gateway/main.go:7198
-/mcp	ANY	cmd/gateway/mcp_gateway.go:88
+/mcp	ANY	cmd/gateway/mcp_gateway.go:90
 /mcp	ANY	cmd/mcp-gateway/main.go:180
 /mcp	ANY	cmd/mcp-gateway/main.go:75
 /mcp	ANY	mcp/http.go:34
-/mcp/	ANY	cmd/gateway/mcp_gateway.go:89
+/mcp/	ANY	cmd/gateway/mcp_gateway.go:91
 /mcp/	ANY	cmd/mcp-gateway/main.go:76
 /mcp/	ANY	mcp/http.go:35
 /mcp/admin	GET	cmd/mcp-gateway/main.go:78

@@ -213,6 +213,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/operations/market-prices', labelKey: 'nav.item.marketPrices', icon: '🌐', platformOps: true, hideForTenant: true, management: true },
       // 2026-12-06：窗口配额使用情况页面（窗口配额计费三窗口用量趋势展示）
       { path: '/admin/billing/window-quota', labelKey: 'nav.item.windowQuota', icon: '📊', management: true },
+      // 2026-12-23：MCP 接入与管理（数据面端点/凭证/适配器/工具/审计分析；super_admin 专属）
+      { path: '/admin/mcp', labelKey: 'nav.item.mcpGateway', icon: '🧰', super: true, hideForTenant: true, management: true },
     ],
   },
   {

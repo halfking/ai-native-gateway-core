@@ -151,6 +151,7 @@ export const NAV_GROUPS_NEXT: NavGroup[] = [
       '/admin/compression',
       '/admin/modules?module=wechat_bot',
       '/admin/agents',
+      '/admin/mcp',
       '/customer/update-activate',
       '/customer/offline-activation',
       '/maintain/tenant/telemetry',

@@ -62,6 +62,7 @@
 #gen_append	2026-12-13 12h 审计轮 —— 补 8 条新增路由（★ 路由快照重生成后暴露：★ 82e8dd0ece 带入的 5 条 /api/v1/marketplace/* ＋ admin/plugins.go 的 /api/v1/plugins/nav ＋ /api/v1/plugins/{id}/settings 的 GET 面 ＋ 3218762099 的 /api/admin/request-cost-analysis ★）＋ 删 2 条已失效行（★ /api/v1/plugins/{id}/activate|deactivate 的注册点已从 cmd/gateway 移除、只剩 cmd/gateway-v2（★ 不在生成器扫描范围内 ★）⇒ 属陈旧行 ★）★；★ 无探测观测 ⇒ 裁决按官方分类器现算 class 推导 ★；★ 既有 841 行逐字保留（含人工改判）★
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 847 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 848 行逐字保留，含人工改判）
+#gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 861 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -309,6 +310,7 @@
 /api/admin/market/pricing-apply	ANY	admin/maas_handlers.go:43	write	r.Body			not-probed-writes	★ 源码确证 write：POST-only（admin/pricing_suggestion.go:97 method guard ⇒ 非 POST 405）+ 二次确认闸 confirm=true（:106）+ svc.ApplyPricingSuggestions（maas/pricing_suggestion_data.go:251）⇒ insertPricingSuggestionBatch(dryRun=false)（:372 ⇒ INSERT pricing_suggestion_batches）+ updatePricingSuggestionBatch 回填批次尾（UPDATE）+ upsert 本地零售价 ⇒ 静态分级器判 read 是调用链盲区（R159 §10.2 同族反例）⇒ 按 handler 源码改判 write；真探测待部署面
 /api/admin/market/pricing-batches	ANY	admin/maas_handlers.go:44	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 静态分级 read 与 handler 源码一致（admin/pricing_suggestion.go:134 method guard：仅 GET ⇒ POST 405 method not allowed ⇒ 零副作用）；★ 未在部署面实测 POST ⇒ 无探测观测（bucket 空）
 /api/admin/market/pricing-suggestions	ANY	admin/maas_handlers.go:42	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 静态分级 read 与 handler 源码一致（admin/pricing_suggestion.go:63 method guard：非 POST ⇒ 405；★ SuggestPricing 全函数体 152 行经扫描【无 INSERT / UPDATE / DELETE / Exec / insertPricingSuggestionBatch】⇒ 纯读，不写任何表）；★ 未在部署面实测 POST ⇒ 无探测观测（bucket 空）
+/api/admin/mcp/	ANY	admin/mcp_proxy.go:22	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/mobile-node/descriptor	ANY	admin/handler.go:1030	write				not-probed-writes	★ 静态分级：写库
 /api/admin/model-credibility/catalog	ANY	admin/handler.go:1609	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/model-credibility/detail	ANY	admin/handler.go:1610	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查

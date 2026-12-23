@@ -102,6 +102,7 @@ export default {
     proxy: 'プロキシ管理',
     examples: '接続サンプル',
     helpManual: 'ヘルプマニュアル',
+    mcpGateway: 'MCP 接続と管理ページの説明',
     chat: 'チャット',
   },
 }

@@ -102,6 +102,7 @@ export default {
     proxy: 'Proxy-Verwaltung',
     examples: 'Integrationsbeispiele',
     helpManual: 'Handbuch',
+    mcpGateway: 'Seitenhilfe MCP-Zugang und -Verwaltung',
     chat: 'Chat-Seite: Datenhinweise',
   },
 }

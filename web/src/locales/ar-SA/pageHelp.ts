@@ -102,6 +102,7 @@ export default {
     proxy: 'إدارة البروكسي',
     examples: 'أمثلة التكامل',
     helpManual: 'دليل المساعدة',
+    mcpGateway: "دليل صفحة وصول MCP وإدارته",
     chat: 'المحادثة',
   },
 }

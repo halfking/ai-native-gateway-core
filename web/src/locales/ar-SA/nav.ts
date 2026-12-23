@@ -54,6 +54,7 @@ export default {
     pricing: "تكلفة التسعير",
     modelPricing: "المقارنة والتسعير",
     windowQuota: "حصة النافذة",
+    mcpGateway: "وصول MCP",
     freellm: "FreeLLM نماذج مجانية",
     freePool: "الموارد المجانية",
     freeDiscovery: "اكتشاف الموارد المجانية",

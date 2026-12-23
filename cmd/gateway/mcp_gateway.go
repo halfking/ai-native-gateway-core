@@ -22,7 +22,9 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 
+	"github.com/kaixuan/llm-gateway-go/admin"
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/mcp"
 )
@@ -42,7 +44,7 @@ import (
 //
 //	「语义召回长期记忆」暴露成 MCP 数据面可列出、可调用的工具。
 //	nil ⇒ 没有任何本地工具 ⇒ 行为与引入该参数前完全一致。
-func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp.LocalToolRegistry, keyVerifiers ...*authentication.KeyVerifier) *mcp.Gateway {
+func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp.LocalToolRegistry, adminHandler *admin.Handler, keyVerifiers ...*authentication.KeyVerifier) *mcp.Gateway {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -90,6 +92,13 @@ func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp
 	mux.Handle("/.well-known/oauth-protected-resource", handler)
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", handler)
 
+	// 管理后台菜单「MCP 接入与管理」的会话代理：浏览器的 /api/admin/mcp/*
+	// 经 super_admin 会话闸门后，由服务端注入管理令牌转发到控制面。
+	// 令牌只在服务端使用，绝不回传浏览器。
+	if adminHandler != nil {
+		adminHandler.RegisterMCPControlProxy(mux, newMCPControlAdminProxy(gateway, envCfg.AdminToken))
+	}
+
 	// registry 联邦同步器驱动（ADR 2026-11-27 §3）：enabled 时后台轮询；
 	// 同步失败只退避重试+记状态，绝不影响数据面与主进程。
 	if syncer := gateway.RegistrySyncer(); syncer != nil {
@@ -100,6 +109,7 @@ func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp
 		"data_plane", "/mcp",
 		"control_plane", "/mcp/control",
 		"dashboard", "/mcp/admin",
+		"admin_proxy", "/api/admin/mcp",
 		"version", mcp.Version,
 		"admin_token_configured", envCfg.AdminToken != "",
 		"store_file", envCfg.StoreFile,
@@ -107,4 +117,38 @@ func registerMCPGateway(mux *http.ServeMux, logger *slog.Logger, localTools *mcp
 		"external_ledger", envCfg.LedgerURL != "",
 	)
 	return gateway
+}
+
+// newMCPControlAdminProxy rewrites /api/admin/mcp/<path> to <path> on the MCP
+// control plane and injects the server-side admin token.
+//
+// Browser credentials (Authorization / Cookie / X-Api-Key / X-Admin-Token) are
+// stripped before forwarding so a caller cannot smuggle credentials into the
+// control plane; the admin session has already been verified by the wrapping
+// SuperAdminMiddleware. When no admin token is configured the proxy fails
+// closed with 503 rather than forwarding an unauthenticated request.
+func newMCPControlAdminProxy(gateway *mcp.Gateway, adminToken string) http.Handler {
+	control := mcp.NewControlPlane(gateway).Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(adminToken) == "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"mcp control plane unavailable: MCP_GATEWAY_ADMIN_TOKEN is not configured"}`))
+			return
+		}
+		path := strings.TrimPrefix(r.URL.Path, "/api/admin/mcp")
+		if path == "" {
+			path = "/"
+		}
+		req := r.Clone(r.Context())
+		req.URL.Path = path
+		req.URL.RawPath = ""
+		req.RequestURI = ""
+		req.Header.Del("Authorization")
+		req.Header.Del("Cookie")
+		req.Header.Del("X-Api-Key")
+		req.Header.Del("X-Admin-Token")
+		req.Header.Set("X-Admin-Token", adminToken)
+		control.ServeHTTP(w, req)
+	})
 }

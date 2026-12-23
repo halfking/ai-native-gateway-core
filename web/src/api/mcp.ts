@@ -1,0 +1,345 @@
+// mcp.ts — MCP 接入与管理 API 绑定（会话代理 /api/admin/mcp/*）。
+//
+// ★ 浏览器不持有 MCP_GATEWAY_ADMIN_TOKEN：所有请求走同源管理员会话，
+//   由后端 super_admin 中间件校验后转发到 MCP 控制面并注入服务端令牌。
+//   因此本模块与其它 admin API 一样复用 `_core.ts` 的 req()。
+
+import { req } from './_core'
+
+const BASE = '/api/admin/mcp'
+
+// ── 公共类型 ─────────────────────────────────────────────────────────────
+
+export interface McpAdapter {
+  name: string
+  tenant_id?: string
+  display_name?: string
+  description?: string
+  instructions?: string
+  endpoint: string
+  protocol_version?: string
+  auth_mode?: string
+  auth_secret?: string
+  capability?: string
+  visibility?: string
+  sensitivity?: string
+  enabled: boolean
+  timeout_ms?: number
+  max_concurrent?: number
+  rate_limit_per_min?: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface McpTool {
+  name: string
+  raw_name?: string
+  adapter: string
+  tenant_id?: string
+  description?: string
+  input_schema?: unknown
+  visibility?: string
+  sensitivity?: string
+  class?: string
+  allowed_params?: string[]
+  require_approval?: boolean
+  agent_id?: string
+  enabled: boolean
+  group?: string
+  rate_limit_per_min?: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface McpKey {
+  id: string
+  tenant_id?: string
+  org_id?: string
+  user_id?: string
+  name?: string
+  prefix?: string
+  status: string
+  scopes?: string[]
+  allowed_tools?: string[]
+  denied_tools?: string[]
+  allowed_adapters?: string[]
+  agent_id?: string
+  expires_at?: string
+  created_at?: string
+  last_used_at?: string
+  revoked_at?: string
+}
+
+export interface McpKeySecret {
+  key: McpKey
+  secret: string
+  note?: string
+}
+
+export interface McpAgent {
+  id: string
+  tenant_id?: string
+  name: string
+  description?: string
+  model?: string
+  allowed_tools?: string[]
+  key_ids?: string[]
+  enabled: boolean
+  created_at?: string
+  updated_at?: string
+}
+
+export interface McpSkill {
+  id: string
+  tenant_id?: string
+  name: string
+  description?: string
+  tools?: string[]
+  entry?: string
+  enabled: boolean
+  created_at?: string
+  updated_at?: string
+}
+
+export interface McpApproval {
+  id: string
+  tenant_id?: string
+  tool: string
+  requester?: string
+  reason?: string
+  status: string
+  decided_at?: string
+  decided_by?: string
+  expires_at?: string
+  created_at?: string
+}
+
+export interface McpHealth {
+  status: string
+  version: string
+  uptime_seconds: number
+  adapters_total: number
+  adapters_healthy: number
+  adapters: {
+    name: string
+    endpoint?: string
+    enabled: boolean
+    healthy: boolean
+    circuit?: string
+    capability?: string
+  }[]
+}
+
+export interface McpCatalogTool {
+  name: string
+  raw_name?: string
+  description?: string
+  sensitivity?: string
+  class?: string
+  group?: string
+  require_approval?: boolean
+}
+
+export interface McpCatalogService {
+  name: string
+  display_name?: string
+  description?: string
+  capability?: string
+  sensitivity?: string
+  enabled: boolean
+  tools?: McpCatalogTool[]
+}
+
+export interface McpAuditEvent {
+  at: string
+  kind: string
+  outcome: string
+  tenant_id?: string
+  org_id?: string
+  user_id?: string
+  key_id?: string
+  adapter?: string
+  tool?: string
+  reason?: string
+  latency_ms?: number
+  request_id?: string
+}
+
+export interface McpAuditStats {
+  total: number
+  by_outcome?: Record<string, number>
+  by_kind?: Record<string, number>
+  by_tool?: Record<string, number>
+}
+
+export interface McpAnalysisGroup {
+  key: string
+  calls: number
+  allowed: number
+  denied: number
+  errors: number
+  success_rate: number
+  p50_latency_ms: number
+  p95_latency_ms: number
+  top_reasons?: { reason: string; count: number }[]
+}
+
+export interface McpAnalysisReport {
+  source: string
+  retained_events: number
+  matched_events: number
+  window?: { start?: string; end?: string }
+  calls: number
+  allowed: number
+  denied: number
+  errors: number
+  success_rate: number
+  p50_latency_ms: number
+  p95_latency_ms: number
+  dimensions: Record<string, McpAnalysisGroup[]>
+  risks?: { code: string; severity: string; message: string; samples: number; ratio: number }[]
+}
+
+export interface McpRegistryStatus {
+  enabled: boolean
+  snapshot_count?: number
+  last_sync_at?: string
+  last_error?: string
+  entries?: {
+    tenant_id?: string
+    adapter_name?: string
+    endpoint?: string
+    source?: string
+  }[]
+}
+
+// ── 健康 / 目录 ──────────────────────────────────────────────────────────
+
+export function getMcpHealth() {
+  return req<McpHealth>('GET', `${BASE}/health`)
+}
+
+export function getMcpCatalog() {
+  return req<{ services: McpCatalogService[]; count: number }>('GET', `${BASE}/catalog`)
+}
+
+// ── 凭证 ────────────────────────────────────────────────────────────────
+
+export function getMcpKeys() {
+  return req<{ keys: McpKey[] }>('GET', `${BASE}/keys`)
+}
+
+export function createMcpKey(body: {
+  name?: string
+  scopes?: string[]
+  tenant_id?: string
+  expires_at?: string
+}) {
+  return req<McpKeySecret>('POST', `${BASE}/keys`, body)
+}
+
+export function revokeMcpKey(id: string) {
+  return req<{ status: string }>('POST', `${BASE}/keys/${encodeURIComponent(id)}/revoke`)
+}
+
+export function rotateMcpKey(id: string) {
+  return req<McpKeySecret>('POST', `${BASE}/keys/${encodeURIComponent(id)}/rotate`)
+}
+
+// ── 适配器 ──────────────────────────────────────────────────────────────
+
+export function getMcpAdapters() {
+  return req<{ adapters: McpAdapter[] }>('GET', `${BASE}/adapters`)
+}
+
+export function createMcpAdapter(body: McpAdapter) {
+  return req<McpAdapter>('POST', `${BASE}/adapters`, body)
+}
+
+export function updateMcpAdapter(name: string, body: McpAdapter) {
+  return req<McpAdapter>('PUT', `${BASE}/adapters/${encodeURIComponent(name)}`, body)
+}
+
+export function deleteMcpAdapter(name: string) {
+  return req<void>('DELETE', `${BASE}/adapters/${encodeURIComponent(name)}`)
+}
+
+// ── 工具 ────────────────────────────────────────────────────────────────
+
+export function getMcpTools() {
+  return req<{ tools: McpTool[] }>('GET', `${BASE}/tools`)
+}
+
+export function createMcpTool(body: McpTool) {
+  return req<McpTool>('POST', `${BASE}/tools`, body)
+}
+
+export function updateMcpTool(name: string, body: McpTool) {
+  return req<McpTool>('PUT', `${BASE}/tools/${encodeURIComponent(name)}`, body)
+}
+
+export function deleteMcpTool(name: string) {
+  return req<void>('DELETE', `${BASE}/tools/${encodeURIComponent(name)}`)
+}
+
+// ── 智能体 / 技能 ────────────────────────────────────────────────────────
+
+export function getMcpAgents() {
+  return req<{ agents: McpAgent[] }>('GET', `${BASE}/agents`)
+}
+
+export function createMcpAgent(body: { name: string; description?: string }) {
+  return req<McpAgent>('POST', `${BASE}/agents`, { ...body, enabled: true })
+}
+
+export function deleteMcpAgent(id: string) {
+  return req<void>('DELETE', `${BASE}/agents/${encodeURIComponent(id)}`)
+}
+
+export function getMcpSkills() {
+  return req<{ skills: McpSkill[] }>('GET', `${BASE}/skills`)
+}
+
+export function createMcpSkill(body: { name: string; description?: string }) {
+  return req<McpSkill>('POST', `${BASE}/skills`, { ...body, enabled: true })
+}
+
+export function deleteMcpSkill(id: string) {
+  return req<void>('DELETE', `${BASE}/skills/${encodeURIComponent(id)}`)
+}
+
+// ── 审批 ────────────────────────────────────────────────────────────────
+
+export function getMcpApprovals() {
+  return req<{ approvals: McpApproval[] }>('GET', `${BASE}/approvals`)
+}
+
+export function decideMcpApproval(id: string, decision: 'approved' | 'rejected', decidedBy?: string) {
+  return req<McpApproval>('POST', `${BASE}/approvals/${encodeURIComponent(id)}`, {
+    decision,
+    decided_by: decidedBy,
+  })
+}
+
+// ── 审计 / 分析 / 注册表 ─────────────────────────────────────────────────
+
+export function getMcpAudit(params: { limit?: number; outcome?: string; kind?: string } = {}) {
+  const q = new URLSearchParams()
+  if (params.limit) q.set('limit', String(params.limit))
+  if (params.outcome) q.set('outcome', params.outcome)
+  if (params.kind) q.set('kind', params.kind)
+  const qs = q.toString()
+  return req<{ events: McpAuditEvent[]; stats: McpAuditStats }>('GET', `${BASE}/audit${qs ? `?${qs}` : ''}`)
+}
+
+export function getMcpAnalysis(params: { outcome?: string; kind?: string } = {}) {
+  const q = new URLSearchParams()
+  if (params.outcome) q.set('outcome', params.outcome)
+  if (params.kind) q.set('kind', params.kind)
+  const qs = q.toString()
+  return req<McpAnalysisReport>('GET', `${BASE}/analysis${qs ? `?${qs}` : ''}`)
+}
+
+export function getMcpRegistryStatus() {
+  return req<McpRegistryStatus>('GET', `${BASE}/registry/status`)
+}

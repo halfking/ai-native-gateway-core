@@ -151,6 +151,16 @@
           "management": true,
           "tenantScope": "*",
           "pluginScope": "*"
+        },
+        {
+          "path": "/admin/mcp",
+          "labelKey": "nav.item.mcpGateway",
+          "icon": "🧰",
+          "super": true,
+          "hideForTenant": true,
+          "management": true,
+          "tenantScope": "default",
+          "pluginScope": "*"
         }
       ],
       "tenantScope": "mixed",
@@ -732,5 +742,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:f6dbfae56798e52d"
+  "exported_fingerprint": "sha256:c2fa764734ca46f1"
 }
