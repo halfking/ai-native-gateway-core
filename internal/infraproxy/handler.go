@@ -45,7 +45,7 @@ func NewHandler(memoraURLStr string, tokenCache *TokenCache) (*Handler, error) {
 
 	// 创建反向代理
 	proxy := httputil.NewSingleHostReverseProxy(memoraURL)
-	
+
 	// 自定义Director，注入JWT token
 	originalDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
@@ -92,7 +92,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 4. 注入JWT并代理到memora
 	r.Header.Set("Authorization", "Bearer "+token)
-	
+
 	// 修改请求路径：/api/v1/infrastructure/* → /api/mcp/infrastructure/*
 	r.URL.Path = "/api/mcp" + r.URL.Path[len("/api/v1"):]
 	r.RequestURI = ""

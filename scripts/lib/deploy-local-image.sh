@@ -148,7 +148,12 @@ dd_local_build_prebuilt_image() {
     log "仓库根 .build-local 是符号链接 ⇒ 改用真实目录 ${build_local}（容器内输出走独立挂载 /out）"
   fi
 
-  local gocache="$build_local/.gocache-linux-amd64"
+  # 专用 Go 缓存（仓内约定 `.build-local/.gocache-*`）：非符号链接时直接用仓内字面路径；
+  # `.build-local` 是符号链接时沿用解析后的真实目录（避免容器内悬空链接）。
+  local gocache="$repo_root/.build-local/.gocache-linux-amd64"
+  if [[ "$build_local" != "$repo_root/.build-local" ]]; then
+    gocache="$build_local/.gocache-linux-amd64"
+  fi
   local artifact_dir="$build_local/prebuilt-image"
   mkdir -p "$gocache" "$artifact_dir" || die "无法创建本地构建目录：$gocache / $artifact_dir"
   rm -f "$artifact_dir/llm-gateway"

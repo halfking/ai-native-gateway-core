@@ -163,3 +163,5 @@ web/scripts/i18n-jargon-runtime-check.mjs	gate	true	自判成败的检查脚本�
 web/scripts/public-render-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 web/scripts/responsive-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 web/scripts/ui-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-balance-routing-211.sh	gate	true	211 真机受控验证脚本：缺凭据/断言失败时以 exit 1 退出 ⇒ 退出码承载判据语义
+scripts/verify-migration-1017.sh	gate	true	迁移 1017 只读取证门：版本/列/约束缺失时以 exit 1 退出 ⇒ 退出码承载判据语义

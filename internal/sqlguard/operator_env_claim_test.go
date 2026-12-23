@@ -45,7 +45,7 @@ var operatorFacingEnvFileMentions = []struct {
 	note  string // 为什么应该有人读它
 }{
 	{
-		file:  "admin/free_pool_extra.go",
+		file: "admin/free_pool_extra.go",
 		// ★ 2026-12-22 W52 轮改键 239 → 240：★ 该锚点原本登记的是「summary」
 		// ★ 那一行（★ note 里写的文案正是 summary 的内容 ★）⇒ ★ 上游在 :239 之前
 		// ★ 插入 1 行 ⇒ ★ 逐字核对仍是同一处 summary 文案 ★（★ 内容未变、只是位移 ★）。
@@ -54,7 +54,7 @@ var operatorFacingEnvFileMentions = []struct {
 		note:  "文案说「由定时任务或『导入环境变量 Key』注入池子」",
 	},
 	{
-		file:  "admin/free_pool_extra.go",
+		file: "admin/free_pool_extra.go",
 		// ★ 2026-12-22 W52 轮改键 240 → 241：★ 同上位移（★ note 对应的是
 		// ★ 「steps」那一行：★ 绝对路径 /opt/llm-gateway/config/free-pool.env 与示例变量名 ★）。
 		line:  241,
@@ -62,7 +62,7 @@ var operatorFacingEnvFileMentions = []struct {
 		note:  "文案给出了绝对路径 /opt/llm-gateway/config/free-pool.env 与示例变量名",
 	},
 	{
-		file:  "admin/free_pool_extra.go",
+		file: "admin/free_pool_extra.go",
 		// ★ 2026-12-22 W52 轮改键 300 → 301：★ 同上位移（★ note 对应的是
 		// ★ 「凭据仅通过 config/free-pool.env（gitignore）或运行时环境变量注入」那一行 ★）。
 		line:  301,

@@ -302,10 +302,10 @@ var registry = []entry{
 			"inProcessNodeState": false, "ursmV2": false,
 		},
 		Gaps: map[string]string{
-			"dbBindings":    "本入口只写 credentials.secret_ciphertext 一列，不动 binding 层",
-			"dbModelProbe":  "不重置 model_probe_state（旧探针系统）：本入口与探针状态无关",
-			"dbNodeProbe":   "不重置 node_probe_state（新探针系统）：本入口与探针状态无关",
-			"keyCache":      "凭据 key 缓存里存的是 API key；本入口补的是**占位密文**" +
+			"dbBindings":   "本入口只写 credentials.secret_ciphertext 一列，不动 binding 层",
+			"dbModelProbe": "不重置 model_probe_state（旧探针系统）：本入口与探针状态无关",
+			"dbNodeProbe":  "不重置 node_probe_state（新探针系统）：本入口与探针状态无关",
+			"keyCache": "凭据 key 缓存里存的是 API key；本入口补的是**占位密文**" +
 				"（本地供应商不校验 Authorization，见 local.go 头部的设计契约第 2 条）" +
 				"⇒ 没有已缓存的 key 需要失效",
 			"keyRotator": "不重置 key rotator：占位密钥**不可修改**" +

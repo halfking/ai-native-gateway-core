@@ -4,6 +4,12 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# 专用 Go 构建缓存隔离（仓内统一口径，见 scripts/lib/gocache.sh）
+. "$PROJECT_ROOT/scripts/lib/gocache.sh"
+gocache_use integrate-infraproxy
+
 GATEWAY_MAIN="cmd/gateway/main.go"
 
 echo "=== Integrating infraproxy into gateway main.go ==="
