@@ -242,3 +242,15 @@ memora 两个面的入站校验**不同**：
 | `transport=stdio` | 跳过（网关不代理 stdio），看板标原因 |
 | `auth_mode=api_key_ref` | 跳过并登记缺口（ADR R3：ref 解析属部署面），看板标 `credential=unresolved` |
 | `enabled=false` | 软删保位（Adapter disabled，审计/bindings 不断） |
+
+## MCP 上游只读视图
+
+沿用 Adapter 注册与存储。持有 `mcp.register` 的调用方可通过 GET 读取以下列表，在路径后追加 `/{id}` 可读取单条记录。列表响应包含与路径末段同名的数组及 `count`。请直接使用返回的 ID，名称或归属变化可能改变 ID。
+
+| 路径 | 映射规则 |
+|---|---|
+| `/mcp/control/providers` | 按所属租户与 `provider_name` 分组，缺省使用 Adapter 名称。连接数只统计调用者可见的记录。 |
+| `/mcp/control/connections` | 每个 Adapter 对应一条连接，通过 `provider_id` 关联供应商。额外具有 `mcp.topology` 时才返回 HTTP(S) 地址的协议、主机和端口。 |
+| `/mcp/control/credentials` | bearer、apikey、llm_gateway 各按连接生成一条出站认证元数据，通过 `connection_id` 关联连接。匿名连接无凭据记录。 |
+
+凭据记录仅说明认证方式，不保证密钥已配置或可用。三个视图均不返回密钥、请求头或 URL 路径与参数。无权查看的记录不参与列表统计，按 ID 查询返回 404。旧客户端更新 Adapter 时省略或传空 `provider_name` 会保留已有分组。
