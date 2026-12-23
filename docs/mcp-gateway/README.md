@@ -20,6 +20,7 @@
 | `mcp/` | 网关实现（数据面 / 控制面 / 治理链 / 存储 / 账本 / 指标 / 审计 / 看板） |
 | `cmd/mcp-gateway/` | 独立进程（边缘部署 / 联调 / 演示模式 `--demo`） |
 | `cmd/gateway/mcp_gateway.go` | 主网关接线（`/mcp`、`/mcp/control/*`、`/mcp/admin`） |
+| `admin/mcp_proxy.go` | 管理后台「MCP 接入与管理」页的同源会话代理（`/api/admin/mcp/*` → 控制面；super_admin 闸门，服务端注入管理令牌） |
 | `middleware/auth_mw.go` | 全局 API key 门对 `/mcp` 的放行登记（端点自守卫） |
 
 ## 快速开始
@@ -45,5 +46,5 @@ open http://127.0.0.1:8089/mcp/admin?token=demo-token
 
 ```bash
 go test ./mcp/...                      # L1 治理链单测/集成测
-bash tests/mcp-gateway-maestro/run.sh # L1 + L2 API 场景(S01~S24) + L3 Maestro 看板 flow
+bash tests/mcp-gateway-maestro/run.sh # L1 + L2 API 场景(S01~S31) + L3 Maestro 看板 flow
 ```

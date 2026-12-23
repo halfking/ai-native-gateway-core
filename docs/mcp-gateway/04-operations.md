@@ -55,6 +55,8 @@ export MCP_GATEWAY_ADMIN_TOKEN="$(cat /run/secrets/mcp_admin_token)"
 | `GET /mcp/admin` | 运营看板 | 页面内输入管理令牌 |
 | `/mcp/control/*` | 控制面 | 管理令牌 **或** 带对应 scope 的业务 key |
 | `GET /.well-known/oauth-protected-resource` | 受保护资源元数据 | 公开 |
+| `GET /.well-known/oauth-protected-resource/mcp` | 受保护资源元数据（`/mcp` 后缀等价路径） | 公开 |
+| `/api/admin/mcp/*` | 管理后台「MCP 接入与管理」页的同源会话代理（转发到控制面 `/mcp/control/*`） | super_admin 会话；服务端注入 `MCP_GATEWAY_ADMIN_TOKEN`（未配置时 503） |
 
 > 全局 API key 门（`middleware/auth_mw.go`）把 `/mcp` 列入 bypass：MCP 客户端持有
 > 的是 MCP 凭证，不是网关主 key；数据面与控制面各自自守卫。
@@ -139,6 +141,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 |---|---|
 | 数据面全 401 | 凭证未登记/已吊销/外部账本不可达；看审计 `reason=unauthorized` 与 `ledger_unavailable` |
 | 控制面 503 | 未配置 `MCP_GATEWAY_ADMIN_TOKEN`（且请求方不是带 scope 的有效 key） |
+| 管理后台「MCP 接入与管理」页 503 | 同源代理未注入管理令牌：网关未配置 `MCP_GATEWAY_ADMIN_TOKEN`（响应体 `mcp control plane unavailable: MCP_GATEWAY_ADMIN_TOKEN is not configured`） |
 | 控制面 401 | 管理令牌不对（或用了 `X-Admin-Token` 头，值需等于管理令牌）；业务 key 不在账本/已吊销 |
 | 控制面 403 | 身份有效但**权限不足**：响应体的 `required_scope` 就是这条路由要的能力位；`reason=scope_escalation` 表示试图签出超出自身权限的凭证；`reason=tenant_mismatch` 表示跨租户 |
 | 控制面 503（账本不可达） | 外部账本不可达 ⇒ 控制面 fail-closed（数据面仍 fail-open） |
@@ -154,7 +157,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 
 | 族 | 说明 |
 |---|---|
-| `mcp_gateway_*` | 网关原生族（共 17 个：请求数、限流数、上游错误数、健康检查失败数、运行时长、上游健康、按能力域请求数、按方法请求数、鉴权拒绝数、敏感审批数、脱敏数、凭据校验数、绑定校验数、能力位放行校验数、工具调用数、工具调用时延、熔断打开数） |
+| `mcp_gateway_*` | 网关原生族（共 20 个：请求数、限流数、上游错误数、健康检查失败数、运行时长、上游健康、按能力域请求数、按方法请求数、鉴权拒绝数、敏感审批数、脱敏数、凭据校验数、绑定校验数、能力位放行校验数、工具调用数、工具调用时延、熔断打开数、注册表联邦同步次数、注册表联邦同步错误数、注册表快照条目数） |
 | `tool_allow_*` | **既有旧名**：判定次数 / 拒绝 / ★**空允许表（执法跳过）** / 查询失败（fail-open）/ 不在账本 / 远端路由缺失 / 404 形状不认得 |
 | `bindings_*` | **既有旧名**：检查 / 拒绝 / 凭证失效 / 查询失败 / 不在账本 |
 | `keys_*` | **既有旧名**：apply / 幂等重放 / 限流 / claim / status |
