@@ -111,6 +111,7 @@ func (c *ControlPlane) tenantOf(r *http.Request) string {
 //	GET    /audit/export      审计导出（JSONL）（需 mcp.analyze）
 func (c *ControlPlane) Handler() http.Handler {
 	mux := http.NewServeMux()
+	c.mountUpstreamViews(mux)
 
 	// 健康与只读视图。
 	//
@@ -847,6 +848,9 @@ func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Reques
 	in.TenantID = existing.TenantID
 	in.CreatedAt = existing.CreatedAt
 	in.UpdatedAt = c.gateway.now()
+	if in.ProviderName == "" {
+		in.ProviderName = existing.ProviderName
+	}
 	if in.AuthSecret == "" {
 		in.AuthSecret = existing.AuthSecret
 	}
