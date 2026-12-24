@@ -247,6 +247,8 @@ func (g *Gateway) sharedCredentialVerifier() SharedCredentialVerifier {
 	if g == nil {
 		return nil
 	}
+	g.sharedVerifierMu.RLock()
+	defer g.sharedVerifierMu.RUnlock()
 	if g.sharedVerifier != nil {
 		return g.sharedVerifier
 	}

@@ -206,6 +206,13 @@ func (g *Gateway) handleLocalToolCall(
 	}
 
 	text := renderLocalToolResult(result)
+	// ★ 出参脱敏：本地工具的返回值同样可能含凭据/PII（记忆原文、会话明细）。
+	//   上游适配器路径已有 `g.redactor.MaskToolResult`，本地路径此前直接进
+	//   响应体 ⇒ 脱敏闸只挂在「上游适配器」分支上 ⇒ 记忆原文可外泄
+	//   （既有审计 M-05）。此处与上游路径同口径补齐。
+	if g.cfg.Redactor != nil {
+		text = g.redactor.MaskToolResult(text)
+	}
 	g.audit.Record(auditEventForLocalTool(id, tool, AuditEvent{
 		Kind:      AuditKindCall,
 		Outcome:   OutcomeAllowed,

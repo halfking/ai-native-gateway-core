@@ -65,7 +65,8 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 		if err != nil {
 			return nil, err
 		}
-		if adapter == nil || !adapter.Enabled || !serviceVisible(adapter, id) || (!id.Admin && !keyAllowsAdapter(g.keyOf(id), adapter.Name)) {
+		if adapter == nil || !adapter.Enabled || !serviceVisible(adapter, id) ||
+			(!id.Admin && (!keyAllowsAdapter(g.keyOf(id), adapter.Name) || !bindingEnabled(g.keyOf(id), adapter.Name))) {
 			continue
 		}
 		byAdapter[tool.Adapter] = append(byAdapter[tool.Adapter], ServiceCatalogTool{
@@ -82,7 +83,8 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 
 	entries := make([]ServiceCatalogEntry, 0, len(adapters))
 	for _, adapter := range adapters {
-		if !adapter.Enabled || !serviceVisible(&adapter, id) || (!id.Admin && !keyAllowsAdapter(g.keyOf(id), adapter.Name)) {
+		if !adapter.Enabled || !serviceVisible(&adapter, id) ||
+			(!id.Admin && (!keyAllowsAdapter(g.keyOf(id), adapter.Name) || !bindingEnabled(g.keyOf(id), adapter.Name))) {
 			continue
 		}
 		entry := ServiceCatalogEntry{
