@@ -67,6 +67,7 @@ type registryListResponse struct {
 
 // 同步条目处置结果（指标与 /mcp/control/registry/servers 展示用）。
 const (
+	SyncOutcomeSkipManaged = "skip_managed"
 	SyncOutcomeOK          = "ok"            // 已创建或更新
 	SyncOutcomeSkipStdio   = "skip_stdio"    // stdio 传输：网关不代理（ADR §5 D3c）
 	SyncOutcomeSkipAuthRef = "skip_auth_ref" // api_key_ref 且凭据未解析：登记缺口不注册
@@ -205,12 +206,26 @@ func (s *RegistrySyncer) SyncOnce(ctx context.Context) error {
 			Endpoint:  rs.Endpoint,
 			Enabled:   rs.Enabled,
 		}
+		existing, err := s.store.GetAdapter(ctx, tenantID, adapterNameFor(rs))
+		if err != nil {
+			s.setError(err)
+			registrySyncErrorsTotal.Inc()
+			return err
+		}
+		if existing != nil && existing.managed {
+			view.Outcome = SyncOutcomeSkipManaged
+			view.SkippedReason = "managed connection"
+			view.AdapterName = existing.Name
+			view.TenantID = tenantID
+			entries = append(entries, view)
+			continue
+		}
 		if !rs.Enabled {
 			view.Outcome = SyncOutcomeDisabled
 			view.AdapterName = adapterNameFor(rs)
 			view.TenantID = tenantID
 			entries = append(entries, view)
-			if a, err := s.store.GetAdapter(ctx, tenantID, adapterNameFor(rs)); err == nil && a != nil {
+			if a := existing; a != nil {
 				// 软删保位（ADR §3）：保留治理字段，只翻 Enabled。
 				a.Enabled = false
 				a.UpdatedAt = s.now()
@@ -237,7 +252,7 @@ func (s *RegistrySyncer) SyncOnce(ctx context.Context) error {
 		adapter := s.mapAdapter(rs, tenantID)
 		// 人工治理字段保护（ADR §3 D1）：Manual=true 的既有条目只同步
 		// registry 拥有的骨架字段（Endpoint/Enabled/描述），不覆盖治理字段。
-		if existing, err := s.store.GetAdapter(ctx, tenantID, adapter.Name); err == nil && existing != nil && existing.Manual {
+		if existing != nil && existing.Manual {
 			adapter = *existing
 			adapter.Endpoint = strings.TrimSpace(rs.Endpoint)
 			adapter.Enabled = rs.Enabled

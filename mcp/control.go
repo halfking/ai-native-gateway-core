@@ -839,6 +839,10 @@ func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Reques
 	if !c.controlOwnerOK(w, r, existing.TenantID) {
 		return
 	}
+	if existing.managed {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{"error": "managed connection"})
+		return
+	}
 	var in Adapter
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
@@ -881,6 +885,10 @@ func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Reques
 		tenant = existing.TenantID
 	}
 	if err := c.gateway.store.DeleteAdapter(r.Context(), tenant, name); err != nil {
+		if errors.Is(err, ErrConflict) {
+			_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{"error": "managed connection"})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
