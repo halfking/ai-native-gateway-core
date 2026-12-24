@@ -1922,3 +1922,5 @@ docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e25
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
 docs/测试/04-gateway-parallel-high-pressure-20261221/06-defects/20261222-full-r3-L2-concurrent-no-candidates.md	4756779c019f39b001a8c993c86ef029baeb74f3	2026-12-22	3	0	★ 2026-12-22 owner 指令补登（★ 并行车道缺陷文档；★ 此前未登记 ⇒ 快照门红 ★）★
+docs/audit/2026-12/2026-12-24-限流排队211观测轮报告.md	03225554d9f9d68d4ae07cc02436659220a09a01	2026-12-24	10	0	★ L471／第 340 轮「限流排队 211 观测轮」报告（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★；★ sha＝该档终稿提交 03225554d9（★ 报告定稿后重钉唯一行 ★）★）★
+docs/12小时内修订审计-20261224-0730.md	f4775b4af818040c9c4b0d918b38df6772a8b0fa	2026-12-24	5	0	★ 2026-12-24 补登（★ 并行车道 12h 复验轮文档；★ 此前未登记 ⇒ 快照门红 ★；★ sha＝其引入提交 f4775b4af8 ★）★
