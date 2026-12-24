@@ -146,7 +146,7 @@ func insertWalletLedgerEntry(ctx context.Context, tx pgx.Tx, tenantID, pool, not
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO credit_ledger_hot (tenant_id, entry_type, amount, balance_after, pool, ref_type, ref_id, note, detail)
-		VALUES ($1, $2, $3, $4, $5, 'wallet_patch', $6, $7, $8)
-	`, tenantID, walletLedgerEntryType(delta), delta, newBalance, pool, refID, note, detail)
+		VALUES ($1, $2, $3, $4, $5, 'wallet_patch', $6, $7, $8::jsonb)
+	`, tenantID, walletLedgerEntryType(delta), delta, newBalance, pool, refID, note, string(detail))
 	return err
 }

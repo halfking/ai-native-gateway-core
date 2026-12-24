@@ -129,6 +129,7 @@ type CatalogEntry struct {
 // 当前实现只在 provider.Client 解析出的可执行 provider.Candidate 池上
 // 做免费资源过滤 + 配额预检 + 评分排序; 输入输出都是 []provider.Candidate.
 type VirtualFactory struct {
+	routing      routingState
 	db           *sql.DB
 	quotaTracker QuotaPreflighter
 	// quotaFetcher (P1 主动配额预取) proactively reads upstream usage APIs
@@ -219,16 +220,15 @@ func (vf *VirtualFactory) BuildFromCandidates(
 		return nil, fmt.Errorf("build engine: %w", err)
 	}
 	sorted := engine.sortCandidates(withQuota, quotaSnap)
-	// Sorting-ownership contract (audit 2026-09-14 R28 #14):
-	//   评分 = 粗排 (coarse ranking): Engine.sortCandidates computes the
-	//   6-dimension composite score and DECIDES THE MaxCandidates SURVIVAL
-	//   SET — the truncation below keeps the top-scored head and drops the
-	//   tail. After this point the score is final for admission.
-	//   Router = 精排 (fine ranking): the surviving set is handed to the
-	//   executor Router (planByTier), which re-orders WITHIN each tier via
-	//   P2C (load/latency-aware) to decide the attempt ORDER. The autocombo
-	//   score never re-enters that decision, and the Router never re-admits
-	//   a truncated candidate.
+	// Standard keeps the original score -> truncation -> executor P2C path.
+	// Explicit plugins also determine admission, then preserve their relative
+	// order within a serving tier without bypassing health and capacity gates.
+	if plugin := routingPlugins[vf.RoutingMode()]; plugin != nil && freeOnly(spec) {
+		plugin(routingPool{candidates: sorted, quota: quotaSnap, state: &vf.routing, key: [2]string{tenantID, spec.ComboName}})
+		for i := range sorted {
+			sorted[i].OmniFreeRank = i + 1
+		}
+	}
 	if limit := spec.MaxCandidates; limit > 0 && len(sorted) > limit {
 		sorted = sorted[:limit]
 	}
@@ -283,6 +283,17 @@ func (vf *VirtualFactory) queryCatalog(ctx context.Context, tenantID string, spe
         WHERE enabled = TRUE
           AND tenant_id = $1
     `)
+	// Unconfigured seed rows should never launch provider lookups.
+	if freeOnly(spec) {
+		query.WriteString(` AND EXISTS (
+ SELECT FROM providers p JOIN credentials c ON c.provider_id=p.id AND c.tenant_id=p.tenant_id
+ JOIN model_offers mo ON mo.credential_id=c.id
+ WHERE p.tenant_id=$1 AND p.enabled AND p.deleted_at IS NULL AND c.status='active'
+ AND COALESCE(NULLIF(trim(p.catalog_code),''),p.code)=free_resource_catalog.provider_code
+ AND mo.raw_model_name=free_resource_catalog.model_id AND mo.available
+ AND mo.billing_mode IN ('free','keyless') AND COALESCE(mo.unit_price_in_per_1m,0)=0
+ AND COALESCE(mo.unit_price_out_per_1m,0)=0)`)
+	}
 	args := []interface{}{tenantFilter}
 	if len(spec.ToSFilter) > 0 {
 		args = append(args, pq.Array(spec.ToSFilter))
@@ -386,6 +397,10 @@ func (vf *VirtualFactory) filterCandidates(
 		// StandardizedName 匹配, 会让合法的 catalog 行永远匹配不到候选,
 		// 导致 auto/free 静默丢失可用资源. 现在依次尝试
 		// StandardizedName → RawModel → OfferRawModel, 命中任意一个即可.
+		if freeOnly(spec) && ((c.PriceInPer1M != nil && *c.PriceInPer1M != 0) || (c.PriceOutPer1M != nil && *c.PriceOutPer1M != 0) ||
+			strings.EqualFold(c.BillingMode, "token_plan") || strings.EqualFold(c.BillingMode, "code_plan")) {
+			continue
+		}
 		if !candidateMatchesCatalog(c, index) {
 			continue
 		}

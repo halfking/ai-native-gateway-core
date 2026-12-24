@@ -157,7 +157,12 @@ function goAppCodes(): Set<string> {
   return set
 }
 
-const landings = navPathLiterals().filter(p => BACKEND_LANDING_RE.test(p))
+// The compatibility action moved from the menu to the gateway's model list.
+const freeModelsSrc = readRepoFile('web/src/views/FreeModelsView.vue')
+const landings = [
+  ...navPathLiterals().filter(p => BACKEND_LANDING_RE.test(p)),
+  ...Array.from(freeModelsSrc.matchAll(/href="(\/api\/auth\/app-entry[^"]+)"/g), m => m[1]),
+]
 
 describe('后端落地面端点门（FreeLLM 入口域可配置化轮）', () => {
   it('本门确实在看着东西：至少存在一个后端落地面菜单项（否则判据会空转）', () => {
@@ -165,7 +170,7 @@ describe('后端落地面端点门（FreeLLM 入口域可配置化轮）', () =>
     // 什么都判不到 ⇒ 「零命中」被读成「零问题」。★ 那是量具无牙。
     expect(
       landings.length,
-      '未在 appNav.ts 里找到任何 /api/ 形态的菜单项 ⇒ 本门无对象可判（量具无牙）',
+      '未在导航或免费模型页找到任何 /api/ 形态的菜单项 ⇒ 本门无对象可判（量具无牙）',
     ).toBeGreaterThan(0)
   })
 
@@ -257,7 +262,7 @@ describe('后端落地面端点门（FreeLLM 入口域可配置化轮）', () =>
     const menuConfig = readRepoFile('web/public/menu-config.json')
     const itestu = /itestu\.cn/i
     expect(
-      itestu.test(stripComments(appNavSrc)),
+      itestu.test(stripComments(appNavSrc + freeModelsSrc)),
       'appNav.ts 的代码里出现了具体域名 itestu.cn ⇒ 编译期硬编码未清除',
     ).toBe(false)
     expect(

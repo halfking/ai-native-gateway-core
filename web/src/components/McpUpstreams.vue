@@ -132,5 +132,5 @@ article { display:grid; align-items:center; gap:12px; grid-template-columns:minm
 small { display:block; color:var(--text-secondary); margin-top:4px; }
 [role=alert] { color:var(--danger); }
 [role=status] { color:var(--success); }
-@media (max-width: 920px) { article { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 1024px) { article { grid-template-columns: minmax(0,1fr); } }
 </style>

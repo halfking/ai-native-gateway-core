@@ -130,6 +130,11 @@
       "reason": "★ 测试夹具（★ 路由优化的 ML 输入）"
     },
     {
+      "path": "scripts/e2e/three-tier-simulation/result-ledger-20261223.json",
+      "kind": "excluded",
+      "reason": "三级钱包模拟于 2026-12-23 生成的对账结果，供同目录 README 记录实测证据，不作为门禁输入。"
+    },
+    {
       "path": "scripts/ursmcheck/structured-registry-census.json",
       "kind": "excluded",
       "reason": "★ 本表自身 ⇒ ⇒ 它被掏空 ⇒ ⇒ 本门读不到候选集 ⇒ ⇒ 红（★ 自证）"

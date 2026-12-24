@@ -65,7 +65,7 @@ export default {
     modelPricing: 'Comparison & Pricing',
     windowQuota: 'Window Quota',
     mcpGateway: 'MCP Access & Management',
-    freellm: 'FreeLLM',
+    freellm: 'Free models',
     freePool: 'Free Resources',
     freeDiscovery: 'Free Discovery',
     tenants: 'Tenant Management',

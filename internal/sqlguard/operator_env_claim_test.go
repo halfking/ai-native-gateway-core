@@ -9,86 +9,44 @@ import (
 	"testing"
 )
 
-// TestOperatorFacingEnvFileClaimsAreReal —— 225 号新增。
-//
-// 缺陷本体（面向运维的可执行误导）：
-// `admin/free_pool_extra.go` 的 `acquisitionMethods` 数组是**直接下发给前端 UI 的
-// 操作指引数据**（不是注释），其中三处告诉运维把免费池的 API Key 写进
-// `config/free-pool.env`：
-//
-//	:239  "将 API Key 写入 71 的 config/free-pool.env，由定时任务或「导入环境变量 Key」注入池子"
-//	:240  "将 Key 写入 /opt/llm-gateway/config/free-pool.env（如 OPENROUTER_API_KEY=sk-...）"
-//	:300  "凭据仅通过 config/free-pool.env（gitignore）或运行时环境变量注入"
-//
-// 而**全仓没有任何代码读这个文件**：
-//  - `collectEnvProviderConfigs`（`admin/routing.go:5220-5265`）只用 `os.Getenv`；
-//  - `/api/free-pool/import-env`（`handler.go:1323` → `routing.go:4851`）的源头就是它；
-//  - 部署侧 `installer/templates/compose.yml:71` 是 `env_file: .env`，**不是** free-pool.env；
-//  - `installer/` 全文只在一个 SQL 注释里出现 "free-pool"，与 env 文件无关。
-//
-// ⇒ 运维照做：把 key 写进那个文件、重启网关、点「导入环境变量 Key」
-// ⇒ 端点返回 `{"candidates": 0, "registered": 0}`，**池子里一个凭据都没有**。
-// 而 UI 显示的是一个 200 的成功响应。
-//
-// 这是待裁决 60（`docs/hooks/prompt-optimization.md` 承诺了不存在的接线）的**同族**，
-// 但**更严重**：那条面向开发者、这条面向运维的**可执行操作**，且后果是
-// 「照做了但什么都没发生」而不是「开关没效果」。
-//
-// 判据：**面向用户的文案里提到的每一个"外部载体"，必须在本仓有真实的读取方。**
-
-// operatorFacingEnvFileMentions 列出「面向运维的文案里提到的外部文件」。
-// 新增一条即自动进入检查面（门要自报覆盖面）。
-var operatorFacingEnvFileMentions = []struct {
+// The free pool imports process environment variables. Check all operator
+// guidance dynamically, including translations, instead of exempting stale lines.
+type envFileMention struct {
 	file  string // 文案所在文件
 	line  int    // 文案所在行（1-based）
 	claim string // 提到的文件名
 	note  string // 为什么应该有人读它
-}{
-	{
-		file: "admin/free_pool_extra.go",
-		// ★ 2026-12-22 W52 轮改键 239 → 240：★ 该锚点原本登记的是「summary」
-		// ★ 那一行（★ note 里写的文案正是 summary 的内容 ★）⇒ ★ 上游在 :239 之前
-		// ★ 插入 1 行 ⇒ ★ 逐字核对仍是同一处 summary 文案 ★（★ 内容未变、只是位移 ★）。
-		line:  240,
-		claim: "config/free-pool.env",
-		note:  "文案说「由定时任务或『导入环境变量 Key』注入池子」",
-	},
-	{
-		file: "admin/free_pool_extra.go",
-		// ★ 2026-12-22 W52 轮改键 240 → 241：★ 同上位移（★ note 对应的是
-		// ★ 「steps」那一行：★ 绝对路径 /opt/llm-gateway/config/free-pool.env 与示例变量名 ★）。
-		line:  241,
-		claim: "config/free-pool.env",
-		note:  "文案给出了绝对路径 /opt/llm-gateway/config/free-pool.env 与示例变量名",
-	},
-	{
-		file: "admin/free_pool_extra.go",
-		// ★ 2026-12-22 W52 轮改键 300 → 301：★ 同上位移（★ note 对应的是
-		// ★ 「凭据仅通过 config/free-pool.env（gitignore）或运行时环境变量注入」那一行 ★）。
-		line:  301,
-		claim: "config/free-pool.env",
-		note:  "文案说「凭据仅通过 config/free-pool.env（gitignore）或运行时环境变量注入」",
-	},
 }
 
-// knownUnreadEnvFileClaims 是**已登记、尚未修**的文案（224 号定的取舍）。
-//
-// ⚠️ 为什么不让门一直红：一个红的门会让 `make guards` 永久失败，
-// 于是**所有**守卫（含已修好的那些）都变成"没人敢看"的红。
-// ⇒ 本审计取「登记 + 豁免 + t.Log 打印」，而不是「留着红」。
-//
-// **豁免可自我失效**：一旦 `findFileReaders` 找到了读取方，
-// 下面的 `t.Errorf` 分支根本进不到 ⇒ 豁免自动失效。
-var knownUnreadEnvFileClaims = map[string]string{
-	"config/free-pool.env": "225 号实测：collectEnvProviderConfigs（admin/routing.go:5220）" +
-		"只用 os.Getenv；部署侧 installer/templates/compose.yml:71 是 env_file: .env。",
-}
+var operatorFacingEnvFileMentions []envFileMention
+
+var knownUnreadEnvFileClaims = map[string]string{}
 
 func TestOperatorFacingEnvFileClaimsAreReal(t *testing.T) {
 	root := repoRootForTest(t)
 
 	// 收集全仓（除测试与 vendor）里所有提到该文件名的位置。
-	for _, m := range operatorFacingEnvFileMentions {
+	mentions := append([]envFileMention{}, operatorFacingEnvFileMentions...)
+	files, err := filepath.Glob(filepath.Join(root, "web/src/locales/*/freePool.ts"))
+	if err != nil || len(files) == 0 {
+		t.Fatal("missing free pool translations")
+	}
+	for _, name := range append(files, filepath.Join(root, "admin/free_pool_extra.go")) {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, err := filepath.Rel(root, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, "free-pool.env") {
+				mentions = append(mentions, envFileMention{rel, i + 1, "free-pool.env", "free pool environment import"})
+			}
+		}
+	}
+	for _, m := range mentions {
 		// (1) 锚点仍在原处、行内容仍含该文件名 —— 登记表本身不腐烂。
 		p := filepath.Join(root, m.file)
 		b, err := os.ReadFile(p)

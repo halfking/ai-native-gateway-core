@@ -38,6 +38,8 @@ esac
 
 gw_port="$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(p.port or 80)' "$SIM_GATEWAY_URL")"
 
+GOCACHE="$(cd "$ROOT" && bash scripts/lib/gocache.sh simulation)"
+export GOCACHE
 echo "== [1/7] 编译网关二进制（当前工作树） =="
 if [ ! -x "$SIM_GATEWAY_BIN" ] || [ "${SIM_REBUILD:-0}" = "1" ]; then
   (cd "$ROOT" && go build -mod=vendor -o "$SIM_GATEWAY_BIN" ./cmd/gateway)
@@ -48,13 +50,13 @@ psql "$SIM_DB_URL" -v ON_ERROR_STOP=1 -q -X \
   -f "$ROOT/sql/migrations/startup/1018_period_quota_policies.sql" >/dev/null
 
 echo "== [3/7] 准备本地 Redis 容器 与 mock 上游 =="
-if ! docker ps -a --format '{{.Names}}' | grep -qx "$SIM_REDIS_CONTAINER"; then
+if ! docker ps -a --format '{{.Names}}' | grep -Fx -- "$SIM_REDIS_CONTAINER" >/dev/null; then
   docker run -d --name "$SIM_REDIS_CONTAINER" -p "$SIM_REDIS_PORT:6379" redis:7-alpine >/dev/null
 else
   docker start "$SIM_REDIS_CONTAINER" >/dev/null 2>&1 || true
 fi
 for _ in $(seq 1 30); do
-  if docker exec "$SIM_REDIS_CONTAINER" redis-cli ping 2>/dev/null | grep -q PONG; then break; fi
+  if docker exec "$SIM_REDIS_CONTAINER" redis-cli ping 2>/dev/null | grep -Fx PONG >/dev/null; then break; fi
   sleep 0.5
 done
 if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SIM_MOCK_PORT}/" || true)" = "000" ]; then
@@ -79,7 +81,7 @@ if [ -f "$GATEWAY_PID_FILE" ]; then
   kill "$(cat "$GATEWAY_PID_FILE")" 2>/dev/null || true
   sleep 0.5
 fi
-nohup env -i PATH="$PATH" HOME="$HOME" \
+nohup env -i PATH="$PATH" HOME="$HOME" GOCACHE="$GOCACHE" \
   LLM_GATEWAY_DATABASE_URL="$SIM_DB_URL" \
   LLM_GATEWAY_REDIS_ADDR="127.0.0.1:${SIM_REDIS_PORT}" LLM_GATEWAY_REDIS_DB=2 \
   LLM_GATEWAY_LISTEN="127.0.0.1:${gw_port}" \

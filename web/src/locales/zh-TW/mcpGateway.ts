@@ -1,7 +1,7 @@
 // mcpGateway.ts — 「MCP 接入與管理」頁面文案（/admin/mcp）
 export default {
   upstream: {
-    title: '上游管理',
+    title: '上游服務管理',
     providers: '供應商',
     connections: '連線',
     credentials: '傳出認證資訊',

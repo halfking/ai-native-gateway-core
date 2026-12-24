@@ -2109,6 +2109,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	// 2026-10-21 R72f：功能能力位端点（**无条件注册** —— 理由见 admin/capabilities.go）
 	h.RegisterCapabilityRoutes(mux)
+
+	mux.HandleFunc("GET /api/free-pool/registered", h.modelCatalogRead(h.handleRegisteredFreeModels))
+	mux.HandleFunc("GET /api/free-pool/routing-mode", h.modelCatalogRead(h.handleFreeMode))
+	mux.HandleFunc("PUT /api/free-pool/routing-mode", h.superAdmin(h.handleFreeMode))
 }
 
 func readJSONRequired(r *http.Request, v any) error {

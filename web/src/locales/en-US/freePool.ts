@@ -2,6 +2,18 @@
 // Namespaces: page / tab / stats / assistant / keyForm / providerForm / models / providers / catalog / keys / guide / status / acquisition / error.
 // Technical terms kept untranslated: catalog_code, routing_tier, offer, mail.tm, OAuth, secret_ciphertext.
 export default {
+  registeredModels: {
+    manage: 'Manage registrations',
+    legacy: 'Legacy FreeLLM',
+    global: 'Global routing mode',
+    standard: 'Standard',
+    latency: 'Lowest latency',
+    quota: 'Quota first',
+    roundRobin: 'Round robin',
+    training: 'Prompts used for training',
+    terms: 'Terms review',
+    empty: 'No free models are enabled for this tenant.',
+  },
   imminent: 'Reset imminent',
   page: {
     title: 'Free resource pool',
@@ -134,7 +146,7 @@ export default {
   },
   guide: {
     title: 'Acquisition & usage',
-    desc: 'A scheduled task runs discovery every {n} minutes (env import + no-key + OAuth + GitHub list learning). Keys are written to config/free-pool.env. Do not commit it.',
+    desc: "Discovery runs every {n} minutes. Supply keys through gateway environment variables and keep them out of Git.",
     riskLabel: 'Risk',
     auditTitle: 'Security audit rules',
     auditColRule: 'Rule',

@@ -134,6 +134,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
 	"github.com/kaixuan/llm-gateway-go/internal/observability/alertrouter"
+	"github.com/kaixuan/llm-gateway-go/internal/omnifree"
 	"github.com/kaixuan/llm-gateway-go/internal/outbox"
 	"github.com/kaixuan/llm-gateway-go/internal/paramledger"
 	"github.com/kaixuan/llm-gateway-go/internal/probelane"
@@ -5886,22 +5887,21 @@ func main() {
 		defer vacuumWorker.Stop()
 		slog.Info("vacuum worker started", "default_schedule", "weekly Sunday 2am")
 
-		// 2026-08-07 OmniFree: free quota reset/cleanup background workers. 只有
-		// OMNIFREE_ENABLED=true 且 dbConn 可用时才启动; 与 chatHandler.SetOmniFree
-		// 协同工作 (records/校正 free_resource 配额窗口).
+		// OmniFree workers share a shutdown signal. Only the control plane syncs offers.
 		if dbConn != nil && dbConn.Enabled() && os.Getenv("OMNIFREE_ENABLED") == "true" {
 			stdlibDB := dbConn.Stdlib()
 			if stdlibDB != nil {
+				freeCtx, stopFreeWorkers := context.WithCancel(context.Background())
+				defer stopFreeWorkers()
+				if !bgDataPlaneOnly {
+					go omnifree.RunCatalogSync(freeCtx, stdlibDB)
+				}
 				quotaResetWorker := freequotareset.NewWorker(stdlibDB, 5*time.Minute)
-				quotaResetCtx, quotaResetCancel := context.WithCancel(context.Background())
-				go quotaResetWorker.Run(quotaResetCtx)
-				defer quotaResetCancel()
+				go quotaResetWorker.Run(freeCtx)
 				slog.Info("omnifree: free quota reset worker started (5m interval)")
 
 				quotaCleanupWorker := freequotacleanup.NewWorker(stdlibDB, 24*time.Hour)
-				quotaCleanupCtx, quotaCleanupCancel := context.WithCancel(context.Background())
-				go quotaCleanupWorker.Run(quotaCleanupCtx)
-				defer quotaCleanupCancel()
+				go quotaCleanupWorker.Run(freeCtx)
 				slog.Info("omnifree: free quota cleanup worker started (24h interval)")
 			}
 		}

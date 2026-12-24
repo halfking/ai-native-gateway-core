@@ -226,16 +226,28 @@ func (h *ChatHandler) resolveOmniFreeCandidates(
 		wg sync.WaitGroup
 		mu sync.Mutex // 保护 slog 并发写
 	)
+	// Repeated model IDs use the same tenant/profile lookup. Bound live work to avoid draining the DB pool.
+	lookups := make(map[string]bool)
+	slots := make(chan struct{}, 8)
 	for i, e := range entries {
+		if lookups[e.ModelID] {
+			continue
+		}
 		if e.ProviderCode == "" || e.ModelID == "" {
 			// 空 provider/model 行直接跳过，不参与并行解析；
 			// 空候选在外层 len() 检查统一兜底。
 			continue
 		}
+		lookups[e.ModelID] = true
+		if ctx.Err() != nil {
+			break
+		}
+		slots <- struct{}{}
 		i, e := i, e
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() { <-slots }()
 			// round 4 审计补充修复: modality 之前只计算出来用于日志/返回值,
 			// 从未真正传给 provider 层, 导致 vision/audio/video 请求会被
 			// GetCandidates 按纯文本模型解析, 可能选中不支持该模态的候选。
@@ -256,21 +268,14 @@ func (h *ChatHandler) resolveOmniFreeCandidates(
 
 	pool := make([]provider.Candidate, 0, len(entries)*2)
 	policyRef := (*provider.Policy)(nil)
-	// round 4 L4: 用 struct 复合 key 替代 hashString, 避免 32-bit 截断
-	// 与哈希碰撞 (旧实现 ProviderID 转 uint32 + hashString 截断为 64 位
-	// 但其中 32 位来自 hash, 上限碰撞率 1/2^32 但仍非零). Go 的 map 支持
-	// struct key 而不需要额外 hash.
-	type candKey struct {
-		ProviderID uint64
-		RawModel   string
-	}
+	// 同一供应商的不同凭据可能有不同计费方式和额度。
 	seen := make(map[candKey]struct{}, len(entries)*2)
 	for _, r := range results {
 		if r.pol != nil && policyRef == nil {
 			policyRef = r.pol
 		}
 		for _, c := range r.cands {
-			key := candKey{ProviderID: uint64(c.ProviderID), RawModel: c.RawModel}
+			key := candKey{ProviderID: uint64(c.ProviderID), CredentialID: c.CredentialID, RawModel: c.RawModel}
 			if _, dup := seen[key]; dup {
 				continue
 			}
@@ -500,4 +505,10 @@ func flattenHeaders(h http.Header) map[string]string {
 		out[k] = v[0]
 	}
 	return out
+}
+
+type candKey struct {
+	ProviderID   uint64
+	CredentialID int
+	RawModel     string
 }

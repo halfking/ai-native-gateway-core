@@ -17,6 +17,7 @@ func PlatformSpecs() []*Spec {
 	out = append(out, SelfCheckSpecs()...)
 	// 2026-12-01: 本地推理服务（ollama 等）自动感知轮 —— 周期扫描 + 幂等注册。
 	out = append(out, LocalServiceSpecs()...)
+	out = append(out, FreeRoutingSpec())
 	// 2026-07-13: 错误触发的主动探测（连续失败立即直连上游探测）
 	out = append(out, ErrorProbeSpecs()...)
 	// 2026-07-15: shadow-only routing state, probe, and capability coordinators.
@@ -134,4 +135,10 @@ func TenantSpecs() []*Spec {
 	// 2026-10-28 W1.3: 录制同意（默认 off）+ 正文保留/容量（与 request_logs 解耦）。
 	out = append(out, RecordingConsentSpecs()...)
 	return out
+}
+
+func FreeRoutingSpec() *Spec {
+	return &Spec{Key: "omnifree.routing_mode", Type: TypeEnum, Scope: ScopePlatform, Category: CategoryRouting,
+		Options: []string{"standard", "latency", "quota", "round-robin"}, Default: "standard",
+		Description: "免费模型组合的候选排序策略", DangerLevel: Safe, HotReload: true}
 }

@@ -33,6 +33,7 @@ import (
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 	met "github.com/kaixuan/llm-gateway-go/metrics" //nolint:depguard // routing credential observability counters
+	"github.com/kaixuan/llm-gateway-go/modelcatalog"
 	"github.com/kaixuan/llm-gateway-go/modelname"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
@@ -690,7 +691,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 	// 运营在 routing 页看到的"测试可用"与生产选路脱节。live-router 不可用
 	// 时（nil 注入/解析失败）source=unavailable，行为不劣于旧版。
 	planOrder, planSource := h.livePlanOrder(ctx, normalizedModel, EffectiveTenantIDAll(r))
-	
+
 	// 2026-11-26: 根据用户角色脱敏凭据信息
 	// ★ 2026-11-27 12h 审计轮（W2 收敛）：逐字段剥取收敛为 desensitizeCandidates
 	//   单一函数（与 handleRoutingOverview 共用）——两处复制粘贴正是 balance_usd
@@ -2534,16 +2535,16 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 	`
 	args := []interface{}{}
 	argIdx := 1
-	
+
 	// Tenant filtering: non-super-admin only see models with credentials available to their tenant
 	if !IsSuperAdminOrLegacy(r) && tenantID != "" {
 		query += fmt.Sprintf(` AND (c.tenant_id = 'default' OR c.tenant_id = $%d)`, argIdx)
 		args = append(args, tenantID)
 		argIdx++
 	}
-	
+
 	query += ` ORDER BY canonical_name, tier ASC, weight DESC, success_rate DESC`
-	
+
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		writeInternalErr(w, "query failed", err)
@@ -3518,7 +3519,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 			argIdx++
 		}
 	}
-	
+
 	// 2026-11-26: 用户级过滤（普通用户只看自己的路由决策）
 	// ★ 2026-11-27 12h 审计轮（P1-G 根修）：此前 `rdl.identity_hash = Username`
 	//   恒不匹配——identity_hash 的写入源是客户端指纹 SHA-256 hex
@@ -5642,6 +5643,14 @@ func (h *Handler) persistFreePoolRegistration(ctx context.Context, db freePoolBe
 	if strings.TrimSpace(cfg.catalogCode) == "" || strings.TrimSpace(cfg.baseURL) == "" {
 		return 0, 0, 0, errors.New("catalog code and base URL required")
 	}
+	if !isAllowedPublicURL(cfg.baseURL) {
+		return 0, 0, 0, errors.New("public base URL required")
+	}
+	protocol, err := providercatalog.NormalizeProviderProtocol(cfg.protocol)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	cfg.protocol = protocol
 	if cfg.displayName == "" {
 		cfg.displayName = cfg.catalogCode
 	}
@@ -5697,12 +5706,17 @@ func (h *Handler) persistFreePoolRegistration(ctx context.Context, db freePoolBe
 		}
 	}()
 
+	// Older databases have no unique index on provider_catalog.code.
+	// Serialize registrations for that code without rewriting shared metadata.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", cfg.catalogCode); err != nil {
+		return 0, 0, 0, fmt.Errorf("lock provider catalog: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO provider_catalog (code, tier, display_name, category, kind, protocol,
 			base_url_template, discovery_strategy, domestic, hidden, notes)
-		VALUES ($1, 'restricted', $2, 'aggregator', 'cloud', $3, $4, 'manifest', true, false, 'registered by free pool')
-		ON CONFLICT (code) DO UPDATE SET display_name = EXCLUDED.display_name,
-			protocol = EXCLUDED.protocol, base_url_template = EXCLUDED.base_url_template
+		SELECT $1, 'restricted', $2, 'aggregator', 'cloud', $3, $4, 'manifest', true, false, 'registered by free pool'
+		WHERE NOT EXISTS (SELECT 1 FROM provider_catalog WHERE code=$1)
+		ON CONFLICT DO NOTHING
 	`, cfg.catalogCode, cfg.displayName, cfg.protocol, cfg.baseURL); err != nil {
 		return 0, 0, 0, fmt.Errorf("upsert provider catalog: %w", err)
 	}
@@ -5710,17 +5724,18 @@ func (h *Handler) persistFreePoolRegistration(ctx context.Context, db freePoolBe
 	var providerID int
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO providers (tenant_id, code, display_name, catalog_code, is_custom,
-			kind, category, protocol, base_url, egress_profile, domestic, enabled)
+			kind, category, protocol, base_url, egress_profile, domestic, enabled, proxy_subscription_id)
 		VALUES ('default', $1, $2, $1, false,
-			'cloud', 'aggregator', $3, $4, COALESCE(NULLIF($5, ''), 'direct'), true, true)
-		ON CONFLICT (tenant_id, code) DO UPDATE SET
-			display_name = EXCLUDED.display_name, catalog_code = EXCLUDED.catalog_code,
-			protocol = EXCLUDED.protocol,
-			base_url = EXCLUDED.base_url, enabled = true,
-			egress_profile = CASE WHEN $5 = '' THEN providers.egress_profile ELSE EXCLUDED.egress_profile END
+			'cloud', 'aggregator', $3, $4, COALESCE(NULLIF($5, ''), 'direct'), true, true, $6)
+		ON CONFLICT (tenant_id, code) DO UPDATE SET display_name = EXCLUDED.display_name
+		WHERE providers.enabled AND NOT COALESCE(providers.manual_disabled,false) AND providers.deleted_at IS NULL
+		  AND providers.catalog_code = EXCLUDED.catalog_code AND providers.protocol=EXCLUDED.protocol
+		  AND rtrim(providers.base_url,'/')=rtrim(EXCLUDED.base_url,'/')
+		  AND ($5='' OR (providers.egress_profile=EXCLUDED.egress_profile
+		        AND providers.proxy_subscription_id IS NOT DISTINCT FROM EXCLUDED.proxy_subscription_id))
 		RETURNING id
 	`, cfg.catalogCode, cfg.displayName, cfg.protocol, cfg.baseURL,
-		strings.TrimSpace(cfg.egressProfile)).Scan(&providerID); err != nil {
+		strings.TrimSpace(cfg.egressProfile), cfg.proxySubscriptionID).Scan(&providerID); err != nil {
 		return 0, 0, 0, fmt.Errorf("upsert provider: %w", err)
 	}
 
@@ -5728,9 +5743,9 @@ func (h *Handler) persistFreePoolRegistration(ctx context.Context, db freePoolBe
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO credentials (provider_id, tenant_id, label, secret_ciphertext,
 			trust_level, status, lifecycle_status, availability_state, quota_state,
-			pool_group, acquisition_source, acquisition_detail, tags, rpm_limit)
+			pool_group, acquisition_source, acquisition_detail, tags, rpm_limit,plan_type)
 		VALUES ($1, 'default', $2, $3, 'degraded', 'active',
-			'active', 'ready', 'ok', 'free', $4, $5, $6::text::jsonb, NULLIF($7::int, 0))
+			'active', 'ready', 'ok', 'free', $4, $5, $6::text::jsonb, NULLIF($7::int, 0),'free')
 		ON CONFLICT (provider_id, tenant_id, label) DO UPDATE SET
 			secret_ciphertext = COALESCE(EXCLUDED.secret_ciphertext, credentials.secret_ciphertext),
 			status = 'active', pool_group = 'free',
@@ -5739,6 +5754,8 @@ func (h *Handler) persistFreePoolRegistration(ctx context.Context, db freePoolBe
 			tags = EXCLUDED.tags,
 			rpm_limit = COALESCE(EXCLUDED.rpm_limit, credentials.rpm_limit),
 			updated_at = NOW()
+		WHERE credentials.pool_group='free' AND credentials.status='active'
+		  AND credentials.lifecycle_status='active' AND NOT COALESCE(credentials.manual_disabled,false)
 		RETURNING id
 	`, providerID, cfg.credentialLabel, ciphertext, cfg.acquisitionMode,
 		cfg.acquisitionDetail, string(tags), cfg.rpmLimit).Scan(&credentialID); err != nil {
@@ -5746,46 +5763,54 @@ func (h *Handler) persistFreePoolRegistration(ctx context.Context, db freePoolBe
 	}
 
 	for i, key := range extraKeys {
-		if _, err := tx.Exec(ctx, `
+		if tag, err := tx.Exec(ctx, `
 			INSERT INTO credential_keys (credential_id, kid_index, secret_ciphertext, status, tenant_id)
 			VALUES ($1, $2, $3, 'active', 'default')
 			ON CONFLICT (credential_id, kid_index) DO UPDATE SET
-				secret_ciphertext = EXCLUDED.secret_ciphertext, status = 'active'
+				secret_ciphertext = EXCLUDED.secret_ciphertext WHERE credential_keys.status='active'
 		`, credentialID, i+1, key); err != nil {
 			return 0, 0, 0, fmt.Errorf("upsert extra key %d: %w", i+1, err)
+		} else if tag.RowsAffected() != 1 {
+			return 0, 0, 0, errors.New("extra key disabled")
 		}
 	}
 
 	for _, model := range models {
+		// Lock existing state before the discovery upsert, which can otherwise
+		// revive a disabled provider model or replace a paid binding.
+		var allowed bool
 		var canonicalID *int
-		var id int
-		err := tx.QueryRow(ctx, `SELECT id FROM models_canonical WHERE canonical_name ILIKE $1 LIMIT 1`, model).Scan(&id)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		err := tx.QueryRow(ctx, `
+			SELECT (SELECT id FROM models_canonical WHERE lower(canonical_name)=lower($1) LIMIT 1),
+			 COALESCE((SELECT pm.available AND COALESCE((SELECT b.available AND b.billing_mode='free'
+				AND COALESCE(b.unit_price_in_per_1m,0)=0 AND COALESCE(b.unit_price_out_per_1m,0)=0
+				FROM credential_model_bindings b WHERE b.credential_id=$3 AND b.provider_model_id=pm.id FOR UPDATE),true)
+			 FROM provider_models pm WHERE pm.provider_id=$2 AND pm.raw_model_name=$1 FOR UPDATE),true)
+		`, model, providerID, credentialID).Scan(&canonicalID, &allowed)
+		if err != nil {
 			return 0, 0, 0, fmt.Errorf("lookup model %q: %w", model, err)
 		}
-		if err == nil {
-			canonicalID = &id
+		if !allowed {
+			return 0, 0, 0, errors.New("model disabled or non-free")
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO model_offers (credential_id, canonical_id, raw_model_name,
-				available, routing_tier, billing_mode, currency,
-				unit_price_in_per_1m, unit_price_out_per_1m, pricing_source, pricing_updated_at,
-				admin_protected)
-			VALUES ($1, $2, $3, true, 9, 'free', 'CNY', 0, 0, 'free_pool', NOW(), TRUE)
-		`, credentialID, canonicalID, model); err != nil {
+		if err := modelcatalog.UpsertCredentialModel(ctx, tx, credentialID, model, modelname.CanonicalizeClientModel(model), modelname.NormalizeRouteKey(model), canonicalID); err != nil {
 			return 0, 0, 0, fmt.Errorf("upsert offer %q: %w", model, err)
 		}
 	}
 	if len(models) > 0 {
-		// The model_offers view's conflict trigger does not update the existing
-		// binding's admin_protected flag, so pin it explicitly in this txn.
-		if _, err := tx.Exec(ctx, `
-			UPDATE credential_model_bindings cmb SET admin_protected = TRUE
+		tag, err := tx.Exec(ctx, `
+			UPDATE credential_model_bindings cmb SET admin_protected=true, routing_tier=9,
+			 billing_mode='free',currency='CNY',unit_price_in_per_1m=0,unit_price_out_per_1m=0,
+			 pricing_source='free_pool', pricing_updated_at=now()
 			FROM provider_models pm
-			WHERE cmb.provider_model_id = pm.id AND cmb.credential_id = $1
-			  AND pm.raw_model_name = ANY($2)
-		`, credentialID, models); err != nil {
+			WHERE cmb.provider_model_id=pm.id AND cmb.credential_id=$1 AND cmb.available
+			  AND pm.raw_model_name=ANY($2)
+		`, credentialID, models)
+		if err != nil {
 			return 0, 0, 0, fmt.Errorf("pin offers: %w", err)
+		}
+		if tag.RowsAffected() != int64(len(models)) {
+			return 0, 0, 0, errors.New("incomplete free model registration")
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

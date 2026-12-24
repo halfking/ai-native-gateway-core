@@ -358,6 +358,7 @@ export const router = createRouter({
     { path: '/routing-v2/task-profile',       redirect: { path: '/routing-v2/auto-ops', query: { tab: 'profiles' } } },
     { path: '/routing-v2/auto-tuning',        redirect: { path: '/routing-v2/auto-ops', query: { tab: 'tuning' } } },
     { path: '/routing-policy',     component: RoutingPolicyView,   meta: { requiresSuper: true } },
+    { path: '/free-models', component: () => import('./views/FreeModelsView.vue'), meta: { requiresAuth: true } },
     { path: '/free-pool',          component: FreePoolView,        meta: { requiresSuper: true } },
     { path: '/free-discovery',     component: FreeDiscoveryView,   meta: { requiresSuper: true } },
     // 2026-12-23 权限层级轮：租户/组织/用户三级管理入口按角色开放，

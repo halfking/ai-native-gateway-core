@@ -11,7 +11,7 @@ export default {
     legacy: 'Alter Adapter',
     legacyHint: 'Alte Einträge in der Adapterliste unter „Verwaltung“ bearbeiten.',
     create: 'Erstellen',
-    detail: 'Details',
+    detail: 'Einzelheiten',
     edit: 'Bearbeiten',
     remove: 'Löschen',
     rotate: 'Token wechseln',
