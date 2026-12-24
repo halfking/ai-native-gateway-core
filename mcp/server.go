@@ -80,17 +80,26 @@ type Config struct {
 
 // Gateway 是 MCP 网关。
 type Gateway struct {
-	cfg            Config
-	store          Store
-	ledger         Ledger
-	sharedVerifier SharedCredentialVerifier
-	audit          *AuditLog
-	capability     *CapabilityRouter
-	limiter        *Limiter
-	breaker        *CircuitBreaker
-	redactor       *Redactor
-	upstream       *UpstreamClient
-	bootstrap      *BootstrapService
+	cfg    Config
+	store  Store
+	ledger Ledger
+	// sharedVerifier 保护 sharedVerifier / cfg.SharedCredentialVerifier /
+	// cfg.SharedVerifier 三个来源字段的读写。
+	//
+	// ★ 2026-12-24（批判式审计轮 F-3）★：此前这三个字段**无锁**且
+	//   `SetSharedCredentialVerifier(nil)` 只清了其中两个 ⇒
+	//   「摘除共享 verifier」不生效（`cfg.SharedVerifier` 仍非 nil ⇒
+	//   `sharedCredentialVerifier()` 仍返回旧 verifier ⇒ 摘除后数据面仍
+	//   走共享认证路径）。既有审计 M-09 的功能侧修复。
+	sharedVerifierMu sync.RWMutex
+	sharedVerifier   SharedCredentialVerifier
+	audit            *AuditLog
+	capability       *CapabilityRouter
+	limiter          *Limiter
+	breaker          *CircuitBreaker
+	redactor         *Redactor
+	upstream         *UpstreamClient
+	bootstrap        *BootstrapService
 	// registrySync 联邦同步器（ADR 2026-11-27 §3；env 未启用时为 nil）。
 	registrySync *RegistrySyncer
 	logger       *slog.Logger
@@ -185,11 +194,21 @@ func NewGateway(cfg Config) (*Gateway, error) {
 		}
 	}
 
+	// ★ 2026-12-24（批判式审计轮 F-3）★：构造期必须把**三个来源字段**
+	//   归一，否则「别名来源」在构造路径与注入路径上语义不一致：
+	//   `cfg.SharedVerifier` 非空但 `cfg.SharedCredentialVerifier` 为空时，
+	//   构造后 `sharedCredentialVerifier()` 仍能读到别名（读侧会兜底），
+	//   而 `SetSharedCredentialVerifier(nil)` 之后读侧又读不到 ⇒ 行为随
+	//   调用顺序漂移。构造期统一：别名优先，其次正式字段。
+	seedVerifier := cfg.SharedCredentialVerifier
+	if seedVerifier == nil {
+		seedVerifier = cfg.SharedVerifier
+	}
 	g := &Gateway{
 		cfg:            cfg,
 		store:          cfg.Store,
 		ledger:         cfg.Ledger,
-		sharedVerifier: cfg.SharedCredentialVerifier,
+		sharedVerifier: seedVerifier,
 		audit:          cfg.Audit,
 		capability:     cfg.Capability,
 		limiter:        cfg.Limiter,
@@ -220,8 +239,15 @@ func (g *Gateway) SetSharedCredentialVerifier(verifier SharedCredentialVerifier)
 	if g == nil {
 		return
 	}
+	g.sharedVerifierMu.Lock()
+	defer g.sharedVerifierMu.Unlock()
 	g.sharedVerifier = verifier
 	g.cfg.SharedCredentialVerifier = verifier
+	// ★ 2026-12-24（批判式审计轮 F-3）★：`cfg.SharedVerifier` 是
+	//   `sharedCredentialVerifier()` 的第三个来源字段。此前只写前两个 ⇒
+	//   `SetSharedCredentialVerifier(nil)` 之后 `cfg.SharedVerifier` 仍是旧
+	//   verifier ⇒ 摘除不生效。三个来源字段必须**同进同退**。
+	g.cfg.SharedVerifier = verifier
 }
 
 // Store 返回注册面（供控制面与测试使用）。
@@ -409,6 +435,14 @@ func (g *Gateway) handleToolsList(ctx context.Context, id *Identity, r *http.Req
 			continue
 		}
 		if !keyAllowsAdapter(g.keyOf(id), a.Name) {
+			continue
+		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：绑定开关此前只在 tools/call
+		//   生效，tools/list（发现面）漏判 ⇒ 被 key 显式禁用的适配器，其工具
+		//   仍出现在目录里（实测：bindings{memora:false} 的 key 仍能列出
+		//   memora 的工具）⇒ 「禁用」在发现面失效、调用面才拦 ⇒ 客户端能
+		//   看到并尝试调用一个按策略禁用的后端。发现面与调用面必须同口径。
+		if !bindingEnabled(g.keyOf(id), a.Name) {
 			continue
 		}
 		for _, tv := range g.adapterTools(ctx, a) {
@@ -764,13 +798,22 @@ func (g *Gateway) resolveTool(ctx context.Context, tenantID, name string) (*Tool
 			return nil, Adapter{}, err
 		}
 		if adapter != nil {
+			// ★ 2026-12-24（批判式审计轮 F-6）★：回退分支此前合成的是
+			//   「最宽松」Tool 投影（public ＋ read）⇒ 工具级三闸（可见性 /
+			//   审批 / 参数校验）被整体绕过（既有审计 M-06）。
+			//   收紧口径：敏感度与类别按 **write 档**（保守）⇒ 写类限流档位
+			//   正确、审批闸对「声明为高敏」的显式登记仍可触发；
+			//   可见性仍保持 public（**刻意不改**：既有的「未登记工具由上游
+			//   裁定」契约见 mcp/legacy_contract_test.go，改 private 会破它）。
+			meta := fallbackToolMetadata(adapter.Sensitivity)
 			return &Tool{
 				Name:        name,
 				RawName:     name[idx+2:],
 				Adapter:     adapterName,
 				TenantID:    adapter.TenantID,
 				Visibility:  VisibilityPublic,
-				Sensitivity: SensitivityRead,
+				Sensitivity: meta.Sensitivity,
+				Class:       meta.Class,
 				Enabled:     true,
 			}, *adapter, nil
 		}
@@ -852,7 +895,7 @@ func (g *Gateway) adapterTools(ctx context.Context, a Adapter) []ToolView {
 		}
 		views = append(views, view)
 		if g.cfg.AutoRegisterTools {
-			g.autoRegister(ctx, a, t.Name, t.Description, t.InputSchema, view.Name)
+			g.autoRegister(ctx, a, t.Name, t.Description, t.InputSchema, view.Name, t.Annotations)
 		}
 	}
 
@@ -863,11 +906,16 @@ func (g *Gateway) adapterTools(ctx context.Context, a Adapter) []ToolView {
 }
 
 // autoRegister 把上游发现的工具登记进注册面（可搜索、可治理）。
-func (g *Gateway) autoRegister(ctx context.Context, a Adapter, rawName, description string, schema json.RawMessage, exposedName string) {
+func (g *Gateway) autoRegister(ctx context.Context, a Adapter, rawName, description string, schema json.RawMessage, exposedName string, annotations map[string]any) {
 	existing, err := g.store.GetTool(ctx, a.TenantID, exposedName)
 	if err != nil || existing != nil {
 		return
 	}
+	// ★ 2026-12-24（批判式审计轮 F-5）★：治理元数据改由**上游注解推导**，
+	//   不再写死 public+read（既有审计 M-04）。
+	//   `annotations` 由调用方（`adapterTools`）从上游 tools/list 的
+	//   `annotations` 字段透传进来。
+	meta := deriveToolMetadataFromAnnotations(annotations, a.Sensitivity)
 	tool := Tool{
 		Name:        exposedName,
 		RawName:     rawName,
@@ -876,11 +924,13 @@ func (g *Gateway) autoRegister(ctx context.Context, a Adapter, rawName, descript
 		Description: description,
 		InputSchema: schema,
 		Visibility:  VisibilityPublic,
-		Sensitivity: SensitivityRead,
-		Class:       ClassRead,
-		Enabled:     true,
-		CreatedAt:   g.now(),
-		UpdatedAt:   g.now(),
+		Sensitivity: meta.Sensitivity,
+		Class:       meta.Class,
+		// 破坏性工具（上游声明 destructiveHint）⇒ 审批闸触发。
+		RequireApproval: meta.RequireApproval,
+		Enabled:         true,
+		CreatedAt:       g.now(),
+		UpdatedAt:       g.now(),
 	}
 	if err := g.store.PutTool(ctx, tool); err != nil {
 		return
@@ -914,6 +964,13 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	merged := map[string]any{}
 	for _, a := range adapters {
 		if !a.Enabled || !serviceVisible(&a, id) || !keyAllowsAdapter(g.keyOf(id), a.Name) {
+			continue
+		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：resources/prompts 转发同样要走
+		//   绑定开关。此前只判可见性与适配器允许表，漏判 bindings ⇒ 被 key
+		//   显式禁用的适配器**仍被真实调用**（实测：上游收到 1 次请求，而
+		//   同 key 的 tools/call 正确 403）⇒ 绑定禁用被转发面绕过。
+		if !bindingEnabled(g.keyOf(id), a.Name) {
 			continue
 		}
 		res, err := g.upstream.Call(ctx, CallContext{

@@ -290,6 +290,11 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 		if id := controlIdentity(r); id != nil && !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), a.Name) {
 			continue
 		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：健康清单同属发现面，绑定禁用
+		//   的适配器不应出现（否则「这个后端还活着」会被误当作可用）。
+		if id := controlIdentity(r); id != nil && !id.Admin && !bindingEnabled(c.gateway.keyOf(id), a.Name) {
+			continue
+		}
 		ok := a.Enabled
 		if ok {
 			healthy++
@@ -347,6 +352,11 @@ func (c *ControlPlane) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		if id := controlIdentity(r); id != nil && !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), a.Name) {
 			continue
 		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：路由表也是发现面，绑定禁用
+		//   的适配器不应出现在其中（与 tools/call、tools/list 同口径）。
+		if id := controlIdentity(r); id != nil && !id.Admin && !bindingEnabled(c.gateway.keyOf(id), a.Name) {
+			continue
+		}
 		route := map[string]any{
 			"path":       "/mcp/adapters/" + a.Name + "/mcp",
 			"adapter":    a.Name,
@@ -370,6 +380,9 @@ func (c *ControlPlane) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		}
 		id := controlIdentity(r)
 		if id != nil && (!serviceVisible(adapter, id) || !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name)) {
+			continue
+		}
+		if id != nil && !id.Admin && !bindingEnabled(c.gateway.keyOf(id), adapter.Name) {
 			continue
 		}
 		if id != nil && !id.Admin {
@@ -587,6 +600,11 @@ func (c *ControlPlane) registryEntriesFor(r *http.Request, entries []RegistryEnt
 		if err != nil || adapter == nil || !serviceVisible(adapter, id) || !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) {
 			continue
 		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：registry 快照也是发现面 ⇒
+		//   绑定禁用的适配器不得出现在服务端点清单里（与 tools/list 同口径）。
+		if !bindingEnabled(c.gateway.keyOf(id), adapter.Name) {
+			continue
+		}
 		if !id.HasScope(ScopeTopology) {
 			entry.Endpoint = ""
 		} else {
@@ -686,6 +704,12 @@ func (c *ControlPlane) handleListAdapters(w http.ResponseWriter, r *http.Request
 		if id != nil && !id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) {
 			continue
 		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：绑定开关要与调用面同口径。
+		//   此前控制面列表漏判 bindings ⇒ 被 key 显式禁用的适配器仍出现在
+		//   「适配器」列表里（发现面与调用面口径不一致）。
+		if id != nil && !id.Admin && !bindingEnabled(c.gateway.keyOf(id), adapter.Name) {
+			continue
+		}
 		visible = append(visible, controlAdapterView(adapter, id))
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"adapters": visible})
@@ -754,6 +778,14 @@ func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) 
 	}
 	if id := controlIdentity(r); id != nil {
 		if !serviceVisible(adapter, id) || (!id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name)) {
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+			return
+		}
+		// ★ 2026-12-24（批判式审计轮 F-4）★：单资源查询也是发现面。此前
+		//   `GET /adapters/{name}` 只判可见性与适配器允许表，漏判 bindings
+		//   ⇒ 被 key 显式禁用的适配器仍可被逐个探测出来（实测 200 + 完整
+		//   适配器元数据）。列表面已收口，单资源面必须同口径。
+		if !id.Admin && !bindingEnabled(c.gateway.keyOf(id), adapter.Name) {
 			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
 			return
 		}
@@ -927,6 +959,7 @@ func (c *ControlPlane) handleListTools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if adapter == nil || !serviceVisible(adapter, id) || !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) ||
+			!bindingEnabled(c.gateway.keyOf(id), adapter.Name) ||
 			!tool.Enabled || !toolVisible(&tool, id) || !keyAllowsToolWithKernel(r.Context(), c.gateway.keyOf(id), tool.Name) {
 			continue
 		}
@@ -1007,6 +1040,7 @@ func (c *ControlPlane) handleGetTool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if adapter == nil || !serviceVisible(adapter, id) || !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name) ||
+			!bindingEnabled(c.gateway.keyOf(id), adapter.Name) ||
 			!tool.Enabled || !toolVisible(tool, id) || !keyAllowsToolWithKernel(r.Context(), c.gateway.keyOf(id), tool.Name) {
 			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "tool not found"})
 			return

@@ -35,12 +35,15 @@ type fakeUpstream struct {
 	lastBody map[string]any
 	// status 非 0 时返回该状态码。
 	status int
+	// count 记录被调用的次数（断言「转发路径是否真的打到了上游」用）。
+	count int
 }
 
 func newFakeUpstream(t *testing.T, tools []map[string]any) *fakeUpstream {
 	t.Helper()
 	f := &fakeUpstream{tools: tools}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.count++
 		f.lastRequest = r.Header.Clone()
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
