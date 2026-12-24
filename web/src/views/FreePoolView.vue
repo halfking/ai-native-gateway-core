@@ -797,7 +797,7 @@ onUnmounted(() => {
           <input v-model="newKey.label" class="input" :placeholder="t('freePool.keyForm.labelPlaceholder')" />
         </div>
       </div>
-      <div style="margin-top:12px;display:flex;gap:8px">
+      <div class="form-actions">
         <button class="btn btn-primary" type="button" :disabled="keySubmitting" @click="submitKey">
           {{ keySubmitting ? t('freePool.submitting') : t('freePool.submit') }}
         </button>
@@ -854,7 +854,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div style="margin-top:16px;display:flex;gap:8px;align-items:center">
+      <div class="form-actions" style="margin-top:16px">
         <button class="btn btn-primary" type="button" @click="submitNew" :disabled="submitting">
           {{ submitting ? t('freePool.submitting') : t('freePool.submit') }}
         </button>
@@ -904,7 +904,7 @@ onUnmounted(() => {
           <input v-model="bulkForm.models" class="input" :placeholder="t('freePool.bulkModelsPlaceholder')" />
         </div>
       </div>
-      <div style="margin-top:12px;display:flex;gap:8px">
+      <div class="form-actions">
         <button class="btn btn-primary" type="button" @click="submitBulk" :disabled="bulkSubmitting">
           {{ bulkSubmitting ? t('freePool.submitting') : t('freePool.bulkPoolSubmit') }}
         </button>
@@ -1004,7 +1004,7 @@ onUnmounted(() => {
             <strong>{{ t('freePool.assistant.probeResult') }}</strong>
             <pre>{{ JSON.stringify(probeResult, null, 2) }}</pre>
           </div>
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+          <div class="form-actions">
             <button class="btn btn-ghost" type="button" :disabled="quickProbing || quickSaving" @click="runQuickProbe">
               {{ quickProbing ? t('freePool.probeOnlyLoading') : t('freePool.probeOnly') }}
             </button>
@@ -1493,7 +1493,20 @@ onUnmounted(() => {
     grid-template-columns: 1fr;
   }
 }
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.form-item select {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+}
 .form-item {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1592,7 +1605,7 @@ onUnmounted(() => {
 
 .guide-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 .guide-card {
@@ -1652,7 +1665,7 @@ onUnmounted(() => {
 }
 .platform-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;
   margin-top: 12px;
 }
