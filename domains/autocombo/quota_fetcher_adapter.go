@@ -2,6 +2,7 @@ package autocombo
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/quotafetcher"
@@ -36,7 +37,7 @@ func (a quotaFetcherAdapter) FetchQuota(
 	qi, err := a.mgr.FetchQuota(ctx, quotafetcher.FetchRequest{
 		CredentialID: credentialID,
 		ProviderID:   int64(providerID),
-		ProviderCode: providerCode,
+		ProviderCode: quotaProviderCode(providerCode, baseURL),
 		BaseURL:      baseURL,
 		APIKey:       apiKey,
 		Model:        model,
@@ -78,3 +79,12 @@ func (a quotaFetcherAdapter) FetchQuota(
 // compile-time guard: fetchedQuota.ResetAt is *time.Time; keep the import live
 // even if the field is the only user.
 var _ = (*time.Time)(nil)
+
+func quotaProviderCode(code, baseURL string) string {
+	// Never use the official quota endpoint with a third-party relay credential.
+	endpoints := map[string]string{"groq-free": "https://api.groq.com/openai/v1", "openrouter-free": "https://openrouter.ai/api/v1", "siliconflow-free": "https://api.siliconflow.cn/v1"}
+	if official, ok := endpoints[code]; ok && strings.TrimRight(baseURL, "/") == official {
+		return strings.TrimSuffix(code, "-free")
+	}
+	return code
+}
