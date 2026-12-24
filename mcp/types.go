@@ -87,6 +87,7 @@ const (
 // Adapter 是一个被网关纳管的 MCP 上游服务（原 tools/mcp-gateway 的「路径分流
 // 目标」的泛化：路径前缀 → 具名适配器）。
 type Adapter struct {
+	managed bool // Only projected connections use managed credential handling.
 	// ProviderName groups connections within one owner. Legacy adapters use Name.
 	ProviderName string `json:"provider_name,omitempty"`
 	// Name 唯一名（注册面标识），同时作为工具命名空间前缀。
