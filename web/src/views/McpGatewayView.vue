@@ -12,6 +12,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import McpUpstreams from '../components/McpUpstreams.vue'
+import { isSuperAdmin } from '../store'
 import { ApiError } from '../api/_core'
 import { surfaceError } from '../i18n/errorSurface'
 import {
@@ -22,6 +24,7 @@ import {
   revokeMcpKey,
   rotateMcpKey,
   getMcpAdapters,
+  upstreamApi,
   createMcpAdapter,
   updateMcpAdapter,
   deleteMcpAdapter,
@@ -58,7 +61,8 @@ import {
 const { t } = useI18n()
 const router = useRouter()
 
-const activeTab = ref<'access' | 'manage' | 'analytics'>('access')
+const activeTab = ref<'access' | 'manage' | 'upstream' | 'analytics'>('access')
+const upstreamPanel = ref<InstanceType<typeof McpUpstreams>>()
 const loading = ref(false)
 const actionMsg = ref('')
 const actionErr = ref('')
@@ -246,9 +250,11 @@ const adapterForm = reactive({
   enabled: true,
 })
 
+const managedNames = ref<Set<string> | null>(null)
 async function loadAdapters() {
   try {
-    const res = await getMcpAdapters()
+    const [res, connections] = await Promise.all([getMcpAdapters(), upstreamApi('connections').list().catch(() => null)])
+    managedNames.value = connections && new Set(connections.filter(c => c.managed).map(c => c.name!))
     adapters.value = res.adapters || []
     adaptersFailed.value = false
   } catch {
@@ -593,6 +599,7 @@ function outcomeBadge(outcome: string): string {
 async function loadAll() {
   loading.value = true
   await Promise.allSettled([
+    upstreamPanel.value?.refresh(),
     loadHealth(),
     loadCatalog(),
     loadKeys(),
@@ -608,7 +615,7 @@ async function loadAll() {
   loading.value = false
 }
 
-onMounted(loadAll)
+onMounted(() => { if (isSuperAdmin()) void loadAll() })
 
 function goKeysPage() {
   router.push('/keys')
@@ -616,7 +623,8 @@ function goKeysPage() {
 </script>
 
 <template>
-  <div class="mcp-page">
+  <p v-if="!isSuperAdmin()" role="alert">{{ t('mcpGateway.upstream.forbidden') }}</p>
+  <div v-else class="mcp-page">
     <div class="mcp-head">
       <div>
         <h2 class="mcp-title">{{ t('mcpGateway.title') }}</h2>
@@ -638,6 +646,9 @@ function goKeysPage() {
       >
         {{ t('mcpGateway.tabAccess') }}
       </button>
+      <button type="button" role="tab" class="mcp-tab"
+        :class="{ active: activeTab === 'upstream' }" :aria-selected="activeTab === 'upstream'"
+        @click="activeTab = 'upstream'">{{ t('mcpGateway.upstream.title') }}</button>
       <button
         type="button"
         role="tab"
@@ -662,6 +673,8 @@ function goKeysPage() {
 
     <p v-if="actionMsg" class="mcp-action ok" role="status">{{ actionMsg }}</p>
     <p v-if="actionErr" class="mcp-action err" role="alert">{{ actionErr }}</p>
+
+    <McpUpstreams v-if="activeTab === 'upstream'" ref="upstreamPanel" @changed="loadAdapters" />
 
     <!-- ── 接入 ── -->
     <section v-if="activeTab === 'access'" class="mcp-panel">
@@ -861,7 +874,11 @@ function goKeysPage() {
                     {{ a.enabled ? t('common.status.enabled') : t('common.status.disabled') }}
                   </span>
                 </td>
-                <td class="mcp-actions">
+                <td v-if="!managedNames">{{ t('mcpGateway.errors.loadFailed') }}</td>
+                <td v-else-if="managedNames.has(a.name)">
+                  <button class="btn btn-ghost btn-sm" @click="activeTab = 'upstream'">{{ t('mcpGateway.upstream.title') }}</button>
+                </td>
+                <td v-else class="mcp-actions">
                   <button class="btn btn-ghost btn-sm" @click="openAdapterEdit(a)">
                     {{ t('common.button.edit') }}
                   </button>
@@ -1419,6 +1436,7 @@ function goKeysPage() {
 }
 
 .mcp-tabs {
+  flex-wrap: wrap;
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--border);

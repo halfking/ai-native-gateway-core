@@ -2,6 +2,21 @@
 // 命名空间：page / tab / stats / assistant / keyForm / providerForm / models / providers / catalog / keys / guide / status / acquisition / error / feedback。
 // 技术术语保持不译：catalog_code、routing_tier、offer、mail.tm、OAuth、secret_ciphertext。
 export default {
+  registeredModels: {
+    test: '测试',
+    unsupported: '暂不支持此协议的测试',
+    testHint: '每次测试会发送一个短请求，消耗少量免费额度。',
+    manage: '管理注册',
+    legacy: '旧版 FreeLLM',
+    global: '全局路由模式',
+    standard: '标准',
+    latency: '延迟优先',
+    quota: '额度优先',
+    roundRobin: '轮询',
+    training: '提示词用于训练',
+    terms: '服务条款评估',
+    empty: '当前租户暂无已启用的免费模型',
+  },
   imminent: '即将重置',
   page: {
     title: '免费资源池',
@@ -134,7 +149,7 @@ export default {
   },
   guide: {
     title: '获取方式与使用',
-    desc: '定时任务每 {n} 分钟运行 discovery（env 导入 + no-key + OAuth + GitHub 列表学习）。Key 写入 config/free-pool.env，勿提交 Git。',
+    desc: "每 {n} 分钟自动发现一次。请通过网关进程环境变量注入密钥，勿提交到 Git。",
     riskLabel: '风险',
     auditTitle: '安全审计规则',
     auditColRule: '规则',

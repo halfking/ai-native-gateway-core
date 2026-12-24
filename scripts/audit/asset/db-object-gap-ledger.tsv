@@ -5,8 +5,8 @@
 # ★   ★★ retired-by-column-drop = ★ 索引的键列在本环境已被 DROP COLUMN 删掉
 # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
 # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
-# ★ generated_at=2026-12-23T02:49:34+00:00
-# ★ expected=1047 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 52, "local": 51} production_gaps=43
+# ★ generated_at=2026-12-24T06:02:52+00:00
+# ★ expected=1048 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 52, "local": 51} production_gaps=43
 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
 1004A	idx_orgs_is_default	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
 1004A	idx_orgs_tenant_default_unique	organizations	missing	present	missing	missing	gap	prod-full-gap
@@ -1054,3 +1054,4 @@
 1017	idx_access_package_grants_tenant	access_package_grants	retired	retired	retired	retired	complete	none
 1017	idx_access_package_members_member	access_package_members	retired	retired	retired	retired	complete	none
 1017	idx_access_package_prices_package	access_package_prices	retired	retired	retired	retired	complete	none
+1018	idx_period_quota_policies_scope_subject	period_quota_policies	retired	retired	retired	retired	complete	none

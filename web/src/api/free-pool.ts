@@ -412,3 +412,37 @@ export function openFreePoolStream(
     es.close()
   }
 }
+export type FreeRoutingMode = 'standard' | 'latency' | 'quota' | 'round-robin'
+export interface FreeRoutingSettings {
+  mode: FreeRoutingMode
+  enabled: boolean
+}
+export interface RegisteredFreeModel {
+  provider_code: string
+  model_id: string
+  enabled: boolean
+  free_type: string
+  tos_verdict: string
+  trains_on_prompts?: boolean | null
+}
+
+export function getFreeRoutingMode() {
+  return req<FreeRoutingSettings>('GET', '/api/free-pool/routing-mode')
+}
+export function setFreeRoutingMode(mode: FreeRoutingMode) {
+  return req<FreeRoutingSettings>('PUT', '/api/free-pool/routing-mode', { mode })
+}
+export function getRegisteredFreeModels() {
+  return req<{ models: RegisteredFreeModel[] }>('GET', '/api/free-pool/registered')
+}
+
+export interface FreeModelTestResult {
+  unsupported?: boolean
+  ok: boolean
+  status: number
+  latency_ms: number
+}
+
+export function testRegisteredFreeModel({ provider_code, model_id }: RegisteredFreeModel) {
+  return req<FreeModelTestResult>('POST', '/api/free-pool/registered/test', { provider_code, model_id })
+}

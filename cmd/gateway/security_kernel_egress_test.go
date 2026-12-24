@@ -124,3 +124,29 @@ func TestWireSecurityKernelEgressGate(t *testing.T) {
 		t.Fatal("nil kernel must not install a gate")
 	}
 }
+
+func TestCandidateEgressGate_BankEnforcedWhenKernelModeOff(t *testing.T) {
+	provider.SetCandidateEgressGate(nil)
+	t.Cleanup(func() { provider.SetCandidateEgressGate(nil) })
+
+	// Kernel master switch/mode is off, but the tenant is under Bank Profile.
+	// The P5 egress gate keys off the profile, not the kernel mode: an operator
+	// rolling back must clear the Bank profile, otherwise "Bank on + kernel off"
+	// would silently let restricted-residency candidates through.
+	cfg := seckernel.DefaultConfig()
+	cfg.Enabled = false
+	cfg.Mode = seckernel.ModeOff
+	cfg.BankProfileTenants = map[string]bool{"bank-tenant": true}
+	k := seckernel.New(cfg)
+	gate := newCandidateEgressGate(k)
+
+	if dec := gate(context.Background(), "bank-tenant", provider.Candidate{Residency: "overseas"}); dec.Allow {
+		t.Fatalf("bank tenant overseas must stay denied while Bank profile is active, got %+v", dec)
+	}
+	if dec := gate(context.Background(), "bank-tenant", provider.Candidate{Residency: "unknown"}); dec.Allow {
+		t.Fatalf("bank tenant unknown must stay denied while Bank profile is active, got %+v", dec)
+	}
+	if dec := gate(context.Background(), "normal-tenant", provider.Candidate{Residency: "overseas"}); !dec.Allow {
+		t.Fatalf("default tenant must stay allowed regardless of kernel mode, got %+v", dec)
+	}
+}

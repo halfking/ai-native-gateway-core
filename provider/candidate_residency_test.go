@@ -255,3 +255,27 @@ func TestGetCandidates_AppliesEgressGateOutsideCache(t *testing.T) {
 		t.Fatalf("gate removal must restore all candidates, got %+v", cands)
 	}
 }
+
+func TestGetProbeCandidates_CarriesResidencyAndAppliesGate(t *testing.T) {
+	src := readProviderFile(t, "client.go")
+	fnAt := strings.Index(src, "func (c *Client) GetProbeCandidates(")
+	if fnAt < 0 {
+		t.Fatal("GetProbeCandidates not found")
+	}
+	// The next top-level func marks the end of GetProbeCandidates.
+	rest := src[fnAt+len("func (c *Client) GetProbeCandidates("):]
+	nextAt := strings.Index(rest, "\nfunc ")
+	body := src[fnAt:]
+	if nextAt >= 0 {
+		body = src[fnAt : fnAt+len("func (c *Client) GetProbeCandidates(")+nextAt]
+	}
+	if !strings.Contains(body, "COALESCE(mc.residency, 'unknown')") {
+		t.Fatal("GetProbeCandidates SQL must project models_canonical.residency (probe path must carry the egress fact)")
+	}
+	if !strings.Contains(body, "&candidate.Residency") {
+		t.Fatal("GetProbeCandidates scan must bind residency")
+	}
+	if !strings.Contains(body, "applyCandidateEgressGate(") {
+		t.Fatal("GetProbeCandidates must apply the P5 candidate egress gate (no ungated probe path)")
+	}
+}

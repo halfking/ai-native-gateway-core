@@ -65,7 +65,8 @@ var ErrUsernameConflict = errors.New("casdoor: username already exists in local 
 //  3. 未物化 ⇒ INSERT users（随机 bcrypt 串 + 组织映射）+ 回写 metadata.users_id。
 //
 // ★ 组织映射（2026-12-02）：若 orgMapper 已配置，调用 MapUserToOrg 获取
-//   org_id 并设置到 users 行。映射失败时 fail-open（不设置 org_id，不阻登录）。
+//
+//	org_id 并设置到 users 行。映射失败时 fail-open（不设置 org_id，不阻登录）。
 func (p *userProvisioner) ensureLocalUser(
 	ctx context.Context,
 	db DB,
@@ -89,11 +90,18 @@ func (p *userProvisioner) ensureLocalUser(
 	if err != nil {
 		return 0, fmt.Errorf("casdoor provision: lookup provisioned user: %w", err)
 	}
+	role, roles := casdoorUserRole(casdoorUser)
 	if ok {
-		// 已物化：同步基本信息（best-effort，失败不挡登录）。
-		// 同时同步组织映射（如果启用）。
+		// 已物化：同步基本信息与角色镜像（best-effort，失败不挡登录）。
+		// ★ 组织归属只在「显式解析成功」(orgID>0) 时才写：未启用组织映射 /
+		//   映射 fail-open 时绝不能用 NULL 覆盖 users.org_id —— 1004B 触发器会把
+		//   NULL 自动改成租户默认组织 ⇒ 管理台刚分配的组织成员/组织管理员归属
+		//   会在下一次 Casdoor 登录被静默打回默认组织。
 		orgID := p.resolveOrgID(ctx, db, casdoorUser, tenantID)
-		syncProvisionedUserProfile(ctx, db, localID, displayName, email, orgID)
+		syncProvisionedUserProfile(ctx, db, localID, displayName, email, role, roles)
+		if orgID > 0 {
+			syncProvisionedUserOrg(ctx, db, localID, orgID)
+		}
 		return localID, nil
 	}
 
@@ -113,11 +121,14 @@ func (p *userProvisioner) ensureLocalUser(
 	orgID := p.resolveOrgID(ctx, db, casdoorUser, tenantID)
 
 	var newID int
+	// ★ 角色取 Casdoor 权威角色（与目录同步 / mapRole 同判据）：此前 INSERT
+	//   硬编码 'user' ⇒ 首次登录物化出的镜像行与 JWT 角色（AuthResult.Role）
+	//   口径分裂，直到下一轮目录同步（≤60s）才被纠正。
 	err = db.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, enabled, must_change_password, org_id)
-		VALUES ($1, $2, $3, $4, $5, 'user', TRUE, FALSE, $6)
+		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, enabled, must_change_password, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::text[], TRUE, FALSE, $8)
 		RETURNING id
-	`, tenantID, username, string(hash), displayName, email, nullableInt(orgID)).Scan(&newID)
+	`, tenantID, username, string(hash), displayName, email, role, roles, nullableInt(orgID)).Scan(&newID)
 	if err != nil {
 		// 23505 = unique_violation：users.username UNIQUE 撞上存量行。
 		// fail-closed：让登录失败并留下可判读的错误，而不是静默改名。
@@ -219,25 +230,62 @@ func writeProvisionedUserID(ctx context.Context, db DB, mappingID, userID int) e
 	return nil
 }
 
-// syncProvisionedUserProfile 同步展示名/邮箱/组织到已物化的 users 行。
+// casdoorUserRole 从 Casdoor 用户对象推导网关闭集角色与 roles 数组
+// （与登录 mapRole / 目录同步 mapCasdoorRoleNames 同一判据）。
+// casdoorUser 不是 *casdoorsdk.User（单测 / 退化调用）⇒ 回落 user。
+func casdoorUserRole(casdoorUser interface{}) (string, []string) {
+	cu, ok := casdoorUser.(*casdoorsdk.User)
+	if !ok || cu == nil {
+		return "user", []string{"user"}
+	}
+	names := make([]string, 0, len(cu.Roles))
+	for _, r := range cu.Roles {
+		if r != nil {
+			names = append(names, r.Name)
+		}
+	}
+	role := mapCasdoorRoleNames(names)
+	return role, []string{role}
+}
+
+// syncProvisionedUserProfile 同步展示名/邮箱/角色到已物化的 users 行。
 // best-effort：失败只记日志（基本信息滞后一拍可接受，不该挡登录）。
 //
-// ★ 2026-12-02：新增 org_id 同步（组织映射启用时，每次登录都会重新解析
-//   并同步最新的组织归属，确保 Casdoor 侧的变更能同步到本地）。
-func syncProvisionedUserProfile(ctx context.Context, db DB, localID int, displayName, email string, orgID int) {
+// ★ 刻意不含 org_id：组织归属由 syncProvisionedUserOrg 在「显式映射成功」
+// 时单独写（见 ensureLocalUser 注释）。
+func syncProvisionedUserProfile(ctx context.Context, db DB, localID int, displayName, email, role string, roles []string) {
 	_, err := db.Exec(ctx, `
 		UPDATE users 
 		SET display_name = $2, 
 		    email = $3, 
-		    org_id = $4,
+		    role = $4,
+		    roles = $5::text[],
 		    updated_at = now()
 		WHERE id = $1 
 		  AND (display_name IS DISTINCT FROM $2 
 		       OR email IS DISTINCT FROM $3 
-		       OR org_id IS DISTINCT FROM $4)
-	`, localID, displayName, email, nullableInt(orgID))
+		       OR role IS DISTINCT FROM $4
+		       OR roles IS DISTINCT FROM $5::text[])
+	`, localID, displayName, email, role, roles)
 	if err != nil {
 		slog.Warn("casdoor: profile sync failed (non-fatal)", "users_id", localID, "error", err)
+	}
+}
+
+// syncProvisionedUserOrg 在组织映射显式解析成功时同步 org_id（best-effort）。
+// orgID<=0 一律不调用（fail-open 不覆盖本地组织归属）。
+func syncProvisionedUserOrg(ctx context.Context, db DB, localID, orgID int) {
+	if orgID <= 0 {
+		return
+	}
+	_, err := db.Exec(ctx, `
+		UPDATE users
+		SET org_id = $2, updated_at = now()
+		WHERE id = $1
+		  AND org_id IS DISTINCT FROM $2
+	`, localID, orgID)
+	if err != nil {
+		slog.Warn("casdoor: org sync failed (non-fatal)", "users_id", localID, "org_id", orgID, "error", err)
 	}
 }
 
@@ -300,4 +348,3 @@ func nullableInt(v int) interface{} {
 	}
 	return v
 }
-

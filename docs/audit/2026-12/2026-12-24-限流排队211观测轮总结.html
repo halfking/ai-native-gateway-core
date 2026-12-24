@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>限流排队 211 观测轮总结（L471／第 340 轮）</title>
+<title>限流排队 211 观测轮总结（L472／第 341 轮）</title>
 <style>
   :root { --bg:#0f1720; --card:#16202b; --ink:#e6edf3; --mute:#93a1b1; --line:#25313f;
           --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; }
@@ -38,7 +38,7 @@
 <body>
 <div class="wrap">
   <h1>限流排队 211 观测轮总结</h1>
-  <div class="sub">L471／第 340 轮 · 采集 2026-12-24 07:47–08:26Z（15:47–16:26 CST）· 固定评估时刻 T = 2026-12-24T07:54:00Z · 只读取证 · 零生产写 · 本轮新建（此前无 L471 报告）</div>
+  <div class="sub">L472／第 341 轮 · 采集 2026-12-24 07:47–08:26Z（15:47–16:26 CST）· 固定评估时刻 T = 2026-12-24T07:54:00Z · 只读取证 · 零生产写 · 本轮新建（此前无 L472 报告）</div>
 
   <div class="cards">
     <div class="card"><div class="k">在役版本</div><div class="v">3548</div><div class="n">2.6.21-a706a974-20261224-3548 · b@8783 active ／ s@8784 traffic-only</div></div>
@@ -147,14 +147,14 @@
   <h2>六、建议与遗留</h2>
   <table>
     <tr><th>编号</th><th>内容</th><th>级别</th></tr>
-    <tr><td>R-L471-1</td><td>429 <code>error_kind</code> 分布 24h 不可得（指标无标签、日志保留 ~7 分钟）</td><td><span class="tag warn">P3</span></td></tr>
-    <tr><td>R-L471-2</td><td>HTTP 503 占 chat 请求 69%（全天稳态），未归因 ⇒ 建议另开轮次</td><td><span class="tag bad">P2</span></td></tr>
-    <tr><td>R-L471-3</td><td>B-1 冷却/禁用 300s &gt; 120s 预算（预算内恢复失败仍落终态）</td><td><span class="tag info">既有</span></td></tr>
-    <tr><td>R-L471-4</td><td>B-3 节流窗过期且绑定仍冷却 ⇒ 仍无候选；pin 存在时不走 D-3</td><td><span class="tag info">既有</span></td></tr>
-    <tr><td>R-L471-5</td><td>队列日志只保留 ~7 分钟 ⇒ 24h 逐条对账不可得</td><td><span class="tag warn">P3</span></td></tr>
+    <tr><td>R-L472-1</td><td>429 <code>error_kind</code> 分布 24h 不可得（指标无标签、日志保留 ~7 分钟）</td><td><span class="tag warn">P3</span></td></tr>
+    <tr><td>R-L472-2</td><td>HTTP 503 占 chat 请求 69%（全天稳态），未归因 ⇒ 建议另开轮次</td><td><span class="tag bad">P2</span></td></tr>
+    <tr><td>R-L472-3</td><td>B-1 冷却/禁用 300s &gt; 120s 预算（预算内恢复失败仍落终态）</td><td><span class="tag info">既有</span></td></tr>
+    <tr><td>R-L472-4</td><td>B-3 节流窗过期且绑定仍冷却 ⇒ 仍无候选；pin 存在时不走 D-3</td><td><span class="tag info">既有</span></td></tr>
+    <tr><td>R-L472-5</td><td>队列日志只保留 ~7 分钟 ⇒ 24h 逐条对账不可得</td><td><span class="tag warn">P3</span></td></tr>
   </table>
   <ul>
-    <li><b>未做</b>：未改代码、未部署、未重启容器、未做 schema 变更、未轮换凭据；未落 L471 主档块与完整性基线行（工作树存在他车道 19 个未提交改动）；未跑 ursmcheck 门禁。</li>
+    <li><b>未做</b>：未改代码、未部署、未重启容器、未做 schema 变更、未轮换凭据；未落 L472 主档块与完整性基线行（工作树存在他车道 19 个未提交改动）；未跑 ursmcheck 门禁。</li>
     <li><b>权威采集输出</b>：原 <code>/tmp/l471_v2.out</code> 已被系统清理；本轮按同口径重采 <code>l471_obs_final.out</code> / <code>l471_obs2..obs6.out</code>（07:47–08:00Z），并补 08:10–08:26Z 现场复核。</li>
   </ul>
 

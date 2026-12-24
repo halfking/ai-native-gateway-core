@@ -69,7 +69,8 @@
     <span class="chip">台账 L470／第 339 轮</span>
     <span class="chip">迁移 1018</span>
     <span class="chip">E2E 142 / 0</span>
-    <span class="chip">未部署 211</span>
+    <span class="chip">211 已部署 f4775b4a</span>
+    <span class="chip">Maestro 真机 PASS</span>
   </div>
 </header>
 
@@ -229,7 +230,16 @@
     </div>
   </div>
   <div class="card">
-    <p class="note"><strong>边界</strong>：未部署 211、零生产写、零凭据轮换；共享工作树中并行车道（统一台账 / 三级扣减模拟）未提交改动因文件交织与依赖一并保留并共同通过测试。</p>
+    <p class="note"><strong>边界</strong>：初轮验收为本地模拟；2026-12-24 已按用户指令用标准脚本部署 211（活跃槽 b，版本 2.6.21-f4775b4a-20261224-3546），并用 Maestro 对 default 租户研发部组织（1314488）完成真机实操验收（全部步骤 PASS，测试夹具已清理回滚）；零凭据轮换。共享工作树中并行车道（统一台账 / 三级扣减模拟）未提交改动因文件交织与依赖一并保留并共同通过测试。</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="tag">211 真机</span>部署与 Maestro 实操认证</h2>
+  <div class="card">
+    <p><strong>部署</strong>：<code>bash scripts/deploy-211.sh</code> 蓝绿切流至槽 b（127.0.0.1:8783），旧槽 a 已停保留回滚；<code>/version</code> = <code>2.6.21-f4775b4a-20261224-3546</code>。</p>
+    <p><strong>Maestro</strong>：<code>maestro/flows/24-org-members-quota-l470.yaml</code>（runner：<code>maestro/run-org-members-quota-l470.sh</code>），在 default 租户研发部组织（org 1314488）实操：添加成员 → 设为组织管理员 → 降级普通用户 → 成员详情（统一额度与用量面板）→ 移出迁回默认组织 → 用户详情改回研发部保存 → 成员复现 → 额度与用量 tab（三区/已配置 monthly/查询统计/UI 删除周期额度）。<strong>全部步骤 COMPLETED，VERDICT: PASS</strong>；验收后 API/DB 对账一致，测试用户与周期额度已清理。</p>
+    <p class="note">注：default 租户下无「开发部」组织，按原始需求链接 /orgs/1314488 对应组织（研发部，code=default-org-test）执行。</p>
   </div>
 </section>
 

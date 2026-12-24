@@ -121,6 +121,13 @@ func loadPluginConfig(ctx context.Context, db *pgxpool.Pool, jwtSecretFallback s
 			Application:   os.Getenv("CASDOOR_APPLICATION"),
 			TLSSkipVerify: os.Getenv("CASDOOR_TLS_SKIP_VERIFY") == "true",
 			Certificate:   os.Getenv("CASDOOR_CERTIFICATE"),
+			// ★ 2026-12-24 审计（D）：组织映射三元组此前只在
+			//   authplugin.LoadConfigFromEnv 里读 env，而网关启动装配走的是本函数
+			//   ⇒ 部署侧配了 CASDOOR_ORG_MAPPING_* 也永远不生效（OrgMapper 恒 nil）。
+			//   与 LoadConfigFromEnv 同默认：false / "disabled" / true。
+			OrgMappingEnabled:  envBool("CASDOOR_ORG_MAPPING_ENABLED", false),
+			OrgMappingSource:   envOrDefault("CASDOOR_ORG_MAPPING_SOURCE", "disabled"),
+			OrgMappingFailOpen: envBool("CASDOOR_ORG_MAPPING_FAIL_OPEN", true),
 		},
 	}
 
@@ -167,11 +174,29 @@ func loadPluginConfig(ctx context.Context, db *pgxpool.Pool, jwtSecretFallback s
 	//   解密失败 ⇒ Warn + 保持 env 值（fail-open 到既有行为，不阻启动）。
 	if db != nil {
 		if dbCasdoor := loadCasdoorParamsFromDatabase(ctx, db); dbCasdoor != nil {
-			config.Casdoor = dbCasdoor
+			config.Casdoor = mergeCasdoorDBParams(config.Casdoor, dbCasdoor)
 		}
 	}
 
 	return config
+}
+
+// mergeCasdoorDBParams 把 DB 读出的 Casdoor 连接参数合并到 env 装配的配置上。
+//
+// ★ 2026-12-24 审计（D）：组织映射三元组不在表字段里（走 CASDOOR_ORG_MAPPING_*
+//
+//	env；管理面保存 mergeCasdoorParams 也保留这三字段）。DB 连接参数整块覆盖
+//	时须保留 env 侧装配值，否则表一有参数就把组织映射配置清零。
+func mergeCasdoorDBParams(envCfg, dbCfg *authplugin.CasdoorConfig) *authplugin.CasdoorConfig {
+	if dbCfg == nil {
+		return envCfg
+	}
+	if envCfg != nil {
+		dbCfg.OrgMappingEnabled = envCfg.OrgMappingEnabled
+		dbCfg.OrgMappingSource = envCfg.OrgMappingSource
+		dbCfg.OrgMappingFailOpen = envCfg.OrgMappingFailOpen
+	}
+	return dbCfg
 }
 
 // loadConfigFromDatabase reads plugin configuration from plugin_config table.

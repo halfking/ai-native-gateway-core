@@ -1,4 +1,19 @@
 export default {
+  registeredModels: {
+    test: '測試',
+    unsupported: '暫不支援此協定的測試',
+    testHint: '每次測試會傳送一個短請求，消耗少量免費額度。',
+    manage: '管理註冊',
+    legacy: '舊版 FreeLLM',
+    global: '全域路由模式',
+    standard: '標準模式',
+    latency: '延遲優先',
+    quota: '額度優先',
+    roundRobin: '輪詢',
+    training: '提示詞用於訓練',
+    terms: '服務條款評估',
+    empty: '此租戶尚未啟用免費模型',
+  },
   imminent: "即將重設",
   page: {
     title: "免費資源池",
@@ -131,7 +146,7 @@ export default {
   },
   guide: {
     title: "取得方式與使用",
-    desc: "排程工作每 {n} 分鐘執行 discovery（env 匯入 + no-key + OAuth + GitHub 清單學習）。Key 寫入 config/free-pool.env，勿提交 Git。",
+    desc: "每 {n} 分鐘執行一次探索。請透過閘道程序環境變數注入金鑰，勿提交至 Git。",
     riskLabel: "風險",
     auditTitle: "安全稽核規則",
     auditColRule: "規則",

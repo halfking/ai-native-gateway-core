@@ -81,7 +81,7 @@ export const NAV_GROUPS_NEXT: NavGroup[] = [
       '/models',
       '/tenant/models',
       '/providers',
-      '/api/auth/app-entry?app=freellmapi',
+      '/free-models',
     ),
   },
   {

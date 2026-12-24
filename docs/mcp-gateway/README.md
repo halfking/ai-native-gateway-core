@@ -12,6 +12,7 @@
 | [02-capability-matrix.md](./02-capability-matrix.md) | 开源对标（Microsoft / IBM ContextForge / Docker / MCPJungle / agentgateway …）+ 基线能力清单与实施状态 |
 | [03-legacy-merge-map.md](./03-legacy-merge-map.md) | 既有 `tools/mcp-gateway` 已完成功能的逐条合并映射（含明确未移植项） |
 | [04-operations.md](./04-operations.md) | 环境变量、部署形态、安全要点、排障 |
+| [06-optimization-plan-2026-12-24.md](./06-optimization-plan-2026-12-24.md) | **新版优化方案（待拍板）**：MCP 单列主菜单组、常用服务默认接入数据、服务方管理台/API Key 申请快捷链接、下游授权打通与协议加固的分期方案 |
 
 ## 代码位置
 

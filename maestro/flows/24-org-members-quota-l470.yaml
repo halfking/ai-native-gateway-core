@@ -1,0 +1,213 @@
+# 24-org-members-quota-l470.yaml —— 权限层级与三级额度用量（L470／第 339 轮）211 真机验收
+#
+# 测试对象：default 租户 · 研发部组织（org id=${ORG_ID}，默认 1314488）
+# 前置夹具（runner 通过管理 API 创建，跑完清理）：
+#   · 测试用户 ${TEST_USERNAME}（初始在 default 默认组织，不在 org ${ORG_ID}）
+#   · org ${ORG_ID} 的 monthly 周期额度（limit=12345，warn，enabled）
+#
+# 覆盖（真实鼠标路径 + 页面断言）：
+#   1. 组织详情页四 tab（概览/成员/额度与用量/模型策略）
+#   2. 组织成员：从候选下拉添加成员（org-member-select/org-member-add）
+#   3. 组织成员：设为组织管理员 → 降级回普通用户
+#   4. 成员详情入口 → 用户详情页（账号信息 + 统一额度与用量面板）
+#   5. 组织成员：移出（迁回默认组织）
+#   6. 用户详情页：所属组织改回研发部并保存（用户组织更新）
+#   7. 组织成员列表复核：改回组织后成员重新出现
+#   8. 组织「额度与用量」tab：一次性额度/周期性额度/用量查询三区 + 已配置 monthly
+#      + UI 删除 monthly 周期额度 + 点击查询出用量统计
+#
+# 登录：CDP 预置会话（runner 用 211 容器内密钥现签 JWT 注入，同 flow 21）。
+url: ${BASE_URL}
+---
+# ── 0. 会话分流（CDP 预置 ⇄ UI 登录）────────────────────────────────────
+- extendedWaitUntil:
+    visible:
+      id: "app-user-menu-name"
+    timeout: 20000
+    optional: true
+- openLink: ${BASE_URL}/?login=admin
+
+- runFlow:
+    file: _shared/login.yaml
+    when:
+      visible:
+        id: "login-modal-title"
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+# 新版本提示横幅出现时先关掉，避免遮挡
+- runFlow:
+    when:
+      visible:
+        id: "deploy-seq-update-banner"
+    commands:
+      - tapOn:
+          text: "稍后"
+
+# ── 1. 组织详情页：四 tab ─────────────────────────────────────────────────
+- openLink: ${BASE_URL}/orgs/${ORG_ID}
+- extendedWaitUntil:
+    visible: ".*研发部.*"
+    timeout: 30000
+- assertVisible:
+    id: "org-tab-overview"
+- assertVisible:
+    id: "org-tab-members"
+- assertVisible:
+    id: "org-tab-quota"
+- assertVisible:
+    id: "org-tab-policies"
+
+# ── 2. 成员 tab：添加成员 ─────────────────────────────────────────────────
+- tapOn:
+    id: "org-tab-members"
+- extendedWaitUntil:
+    visible:
+      id: "org-pane-members"
+    timeout: 15000
+- assertVisible:
+    id: "org-member-select"
+- assertVisible:
+    id: "org-member-add"
+
+# 选中测试用户（候选下拉；原生 select）
+- tapOn:
+    id: "org-member-select"
+- extendedWaitUntil:
+    visible: ".*${TEST_USERNAME}.*"
+    timeout: 10000
+- tapOn:
+    text: ".*${TEST_USERNAME}.*"
+- assertVisible:
+    id: "org-member-add"
+- tapOn:
+    id: "org-member-add"
+- extendedWaitUntil:
+    visible: ".*已添加成员.*"
+    timeout: 20000
+# 行操作出现 ⇒ 该用户确实已成为本组织成员
+- extendedWaitUntil:
+    visible: "设为组织管理员"
+    timeout: 15000
+
+# ── 3. 设为组织管理员 → 降级为普通用户 ──────────────────────────────────
+- tapOn:
+    text: "设为组织管理员"
+- extendedWaitUntil:
+    visible: ".*角色已更新.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "设为普通用户"
+    timeout: 15000
+- tapOn:
+    text: "设为普通用户"
+- extendedWaitUntil:
+    visible: "设为组织管理员"
+    timeout: 20000
+
+# ── 4. 成员详情入口 → 用户详情页（统一额度与用量面板）────────────────────
+- tapOn:
+    id: "org-member-detail"
+- extendedWaitUntil:
+    visible:
+      id: "user-account-section"
+    timeout: 30000
+- assertVisible:
+    id: "user-edit-org"
+- assertVisible:
+    id: "wallet-section"
+- assertVisible:
+    id: "period-section"
+- assertVisible:
+    id: "usage-section"
+
+# ── 5. 移出成员（迁回默认组织）────────────────────────────────────────────
+- openLink: ${BASE_URL}/orgs/${ORG_ID}
+- tapOn:
+    id: "org-tab-members"
+- extendedWaitUntil:
+    visible:
+      id: "org-pane-members"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*${TEST_USERNAME}.*"
+    timeout: 15000
+- tapOn:
+    text: "移出"
+- extendedWaitUntil:
+    visible: ".*确定把.*移出本组织.*"
+    timeout: 10000
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*迁回默认组织.*"
+    timeout: 20000
+
+# ── 6. 用户详情：所属组织改回研发部并保存 ────────────────────────────────
+- openLink: ${BASE_URL}/users/${TEST_USER_ID}
+- extendedWaitUntil:
+    visible:
+      id: "user-account-section"
+    timeout: 30000
+- assertVisible:
+    id: "user-edit-org"
+- tapOn:
+    id: "user-edit-org"
+- extendedWaitUntil:
+    visible: ".*研发部.*"
+    timeout: 10000
+- tapOn:
+    text: ".*研发部.*"
+- tapOn:
+    text: "保存"
+    index: 0
+- extendedWaitUntil:
+    visible: ".*用户已更新.*"
+    timeout: 20000
+
+# ── 7. 组织成员列表复核：改回组织后成员重新出现 ──────────────────────────
+- openLink: ${BASE_URL}/orgs/${ORG_ID}
+- tapOn:
+    id: "org-tab-members"
+- extendedWaitUntil:
+    visible:
+      id: "org-pane-members"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*${TEST_USERNAME}.*"
+    timeout: 15000
+
+# ── 8. 组织「额度与用量」tab：三区 + 周期额度 + 用量查询 ──────────────────
+- tapOn:
+    id: "org-tab-quota"
+- extendedWaitUntil:
+    visible:
+      id: "org-pane-quota"
+    timeout: 15000
+- assertVisible: ".*一次性额度.*"
+- assertVisible: ".*周期性额度.*"
+- assertVisible: ".*用量查询.*"
+- extendedWaitUntil:
+    visible:
+      id: "period-row-monthly"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*已配置.*"
+    timeout: 10000
+
+# 用量查询（默认近 7 天）⇒ 统计卡出现
+- tapOn: "查询"
+- extendedWaitUntil:
+    visible: ".*总请求数.*"
+    timeout: 25000
+
+# UI 删除 monthly 周期额度（cleanup 同时验证管理动作）
+- tapOn: "删除"
+- extendedWaitUntil:
+    visible: ".*确定删除.*"
+    timeout: 10000
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*已删除该周期额度.*"
+    timeout: 20000

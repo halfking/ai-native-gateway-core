@@ -115,6 +115,7 @@ type Store interface {
 type memoryStore struct {
 	mu sync.RWMutex
 
+	managed   managedItems
 	adapters  map[string]Adapter
 	tools     map[string]Tool
 	keys      map[string]Key // id → key
@@ -128,6 +129,7 @@ type memoryStore struct {
 // NewMemoryStore 构造内存注册面（默认实现；重启不保留）。
 func NewMemoryStore() Store {
 	return &memoryStore{
+		managed:   managedItems{},
 		adapters:  map[string]Adapter{},
 		tools:     map[string]Tool{},
 		keys:      map[string]Key{},
@@ -163,6 +165,7 @@ func (s *memoryStore) ListAdapters(_ context.Context, tenantID string) ([]Adapte
 			out = append(out, a)
 		}
 	}
+	out = s.managed.appendAdapters(out, tenantID)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
@@ -170,6 +173,10 @@ func (s *memoryStore) ListAdapters(_ context.Context, tenantID string) ([]Adapte
 func (s *memoryStore) GetAdapter(_ context.Context, tenantID, name string) (*Adapter, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if item, ok := s.managed.connection(tenantID, name); ok {
+		a := item.adapter(s.managed)
+		return &a, nil
+	}
 	if a, ok := s.adapters[storeKey(tenantID, name)]; ok {
 		return &a, nil
 	}
@@ -185,6 +192,9 @@ func (s *memoryStore) PutAdapter(_ context.Context, a Adapter) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.managed.conflicts(a) {
+		return ErrConflict
+	}
 	s.adapters[storeKey(a.TenantID, a.Name)] = a
 	return nil
 }
@@ -192,6 +202,9 @@ func (s *memoryStore) PutAdapter(_ context.Context, a Adapter) error {
 func (s *memoryStore) DeleteAdapter(_ context.Context, tenantID, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.managed.connection(tenantID, name); ok {
+		return ErrConflict
+	}
 	delete(s.adapters, storeKey(tenantID, name))
 	return nil
 }
@@ -461,6 +474,8 @@ type fileStore struct {
 }
 
 type fileStoreData struct {
+	Managed   managedItems               `json:"managed,omitempty"`
+	Sealed    map[string][]byte          `json:"sealed,omitempty"`
 	Adapters  map[string]Adapter         `json:"adapters"`
 	Tools     map[string]Tool            `json:"tools"`
 	Keys      map[string]Key             `json:"keys"`
@@ -477,6 +492,7 @@ func NewFileStore(path string) (Store, error) {
 	s := &fileStore{
 		path: path,
 		data: fileStoreData{
+			Managed:   managedItems{},
 			Adapters:  map[string]Adapter{},
 			Tools:     map[string]Tool{},
 			Keys:      map[string]Key{},
@@ -493,6 +509,9 @@ func NewFileStore(path string) (Store, error) {
 			return nil, fmt.Errorf("mcp: read store %s: %w", path, err)
 		}
 		s.ensureMaps()
+		if err := s.data.Managed.cryptSecrets(s.data.Sealed, true); err != nil {
+			return nil, err
+		}
 	case os.IsNotExist(err):
 		// 首次启动：空注册面。
 	default:
@@ -502,6 +521,9 @@ func NewFileStore(path string) (Store, error) {
 }
 
 func (s *fileStore) ensureMaps() {
+	if s.data.Managed == nil {
+		s.data.Managed = managedItems{}
+	}
 	if s.data.Adapters == nil {
 		s.data.Adapters = map[string]Adapter{}
 	}
@@ -566,6 +588,7 @@ func (s *fileStore) ListAdapters(_ context.Context, tenantID string) ([]Adapter,
 			out = append(out, a)
 		}
 	}
+	out = s.data.Managed.appendAdapters(out, tenantID)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
@@ -573,6 +596,10 @@ func (s *fileStore) ListAdapters(_ context.Context, tenantID string) ([]Adapter,
 func (s *fileStore) GetAdapter(_ context.Context, tenantID, name string) (*Adapter, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if item, ok := s.data.Managed.connection(tenantID, name); ok {
+		a := item.adapter(s.data.Managed)
+		return &a, nil
+	}
 	if a, ok := s.data.Adapters[storeKey(tenantID, name)]; ok {
 		return &a, nil
 	}
@@ -588,6 +615,9 @@ func (s *fileStore) PutAdapter(_ context.Context, a Adapter) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.data.Managed.conflicts(a) {
+		return ErrConflict
+	}
 	s.data.Adapters[storeKey(a.TenantID, a.Name)] = a
 	return s.persistLocked()
 }
@@ -595,6 +625,9 @@ func (s *fileStore) PutAdapter(_ context.Context, a Adapter) error {
 func (s *fileStore) DeleteAdapter(_ context.Context, tenantID, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.data.Managed.connection(tenantID, name); ok {
+		return ErrConflict
+	}
 	delete(s.data.Adapters, storeKey(tenantID, name))
 	return s.persistLocked()
 }

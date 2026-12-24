@@ -224,14 +224,11 @@
           "pluginScope": "*"
         },
         {
-          "path": "/api/auth/app-entry?app=freellmapi",
+          "path": "/free-models",
           "labelKey": "nav.item.freellm",
           "icon": "🎁",
-          "super": true,
-          "hideForTenant": true,
-          "external": true,
           "userFacing": true,
-          "tenantScope": "default",
+          "tenantScope": "*",
           "pluginScope": "*"
         }
       ],
@@ -740,5 +737,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:aae701c6e5a4f97a"
+  "exported_fingerprint": "sha256:172f6730c4909a0a"
 }

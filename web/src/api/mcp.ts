@@ -343,3 +343,50 @@ export function getMcpAnalysis(params: { outcome?: string; kind?: string } = {})
 export function getMcpRegistryStatus() {
   return req<McpRegistryStatus>('GET', `${BASE}/registry/status`)
 }
+
+// Managed upstream credentials are outbound only. Secret fields are write-only.
+export type UpstreamKind = 'providers' | 'connections' | 'credentials'
+export interface McpUpstream {
+  id: string
+  tenant_id: string
+  managed?: boolean
+  name?: string
+  description?: string
+  provider_id?: string
+  credential_id?: string
+  endpoint?: string
+  enabled?: boolean
+  auth_mode?: string
+  connection_id?: string
+  connection_ids?: string[]
+  connection_count?: number
+}
+export type UpstreamWrite = Partial<Pick<McpUpstream,
+  'name' | 'description' | 'provider_id' | 'credential_id' | 'endpoint' | 'enabled' | 'auth_mode'
+>> & { auth_secret?: string }
+
+export function upstreamApi(kind: UpstreamKind, tenant = '') {
+  const url = (id?: string) => BASE + '/' + kind + (id ? '/' + encodeURIComponent(id) : '')
+    + (tenant ? '?tenant=' + encodeURIComponent(tenant) : '')
+  return {
+    async list() {
+      const result = await req<Record<UpstreamKind, McpUpstream[]>>('GET', url(), undefined, { cacheTtlMs: 0 })
+      return result[kind]
+    },
+    detail: (id: string) => req<McpUpstream>('GET', url(id), undefined, { cacheTtlMs: 0 }),
+    create: (body: UpstreamWrite) => req<McpUpstream>('POST', url(), body),
+    update: (id: string, body: UpstreamWrite) => req<McpUpstream>('PUT', url(id), body),
+    remove: (id: string) => req<void>('DELETE', url(id)),
+  }
+}
+
+// Resolve the associations reported by this resource, even if the connection
+// list was loaded just before another administrator changed a binding.
+export function upstreamBindings(row: McpUpstream, connections: McpUpstream[]) {
+  if (row.connection_count !== undefined) {
+    const names = connections.filter(c => c.provider_id === row.id).map(c => c.name)
+    return row.connection_count === names.length ? names.join(', ') : String(row.connection_count)
+  }
+  const ids = row.connection_ids || (row.connection_id ? [row.connection_id] : [])
+  return ids.map(id => connections.find(c => c.id === id)?.name || id).join(', ')
+}

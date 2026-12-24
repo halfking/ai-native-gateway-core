@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -237,8 +238,8 @@ var acquisitionMethods = []map[string]any{
 	{
 		"mode":      "signup",
 		"title":     "官方注册 + 环境变量",
-		"summary":   "在厂商控制台完成新手注册，将 API Key 写入 71 的 config/free-pool.env，由定时任务或「导入环境变量 Key」注入池子。",
-		"steps":     []string{"在模板目录点击「注册」完成厂商 signup", "将 Key 写入 /opt/llm-gateway/config/free-pool.env（如 OPENROUTER_API_KEY=sk-...）", "重启 llm-gateway 或 POST /api/free-pool/import-env"},
+		"summary":   "从厂商控制台获取 API Key，将它注入网关进程的环境变量，再选择「导入环境变量 Key」。",
+		"steps":     []string{"在厂商控制台注册并创建 Key", "通过部署配置注入对应环境变量，例如 OPENROUTER_API_KEY", "重启网关使变量生效，再点击导入"},
 		"risk":      "low",
 		"automated": true,
 	},
@@ -298,7 +299,7 @@ var auditRules = []map[string]any{
 	{"id": "db-encrypted-keys", "title": "Key 加密入库", "status": "enforced",
 		"detail": "免费池 API Key 存入 credentials.secret_ciphertext（AES）；acquisition_source/detail 记录来源；UI 仅展示掩码。"},
 	{"id": "no-git-secrets", "title": "Key 不入库", "status": "enforced",
-		"detail": "凭据仅通过 config/free-pool.env（gitignore）或运行时环境变量注入，encrypt_secret 写入 DB。"},
+		"detail": "可通过快速注册或网关进程环境变量导入凭据。密钥加密入库，请勿提交到 Git。"},
 	{"id": "discovered-probe", "title": "发现端点必须探活", "status": "enforced",
 		"detail": "discovered provider 注册前 GET /models；blocklist 拦截内网/回环/自家域名。"},
 	{"id": "pool-cap", "title": "池子上限", "status": "enforced",
@@ -1104,17 +1105,9 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 	}
 
 	models := req.Models
-	if len(models) == 0 && probeResult != nil {
-		if pm, ok := probeResult["models"].([]string); ok {
-			models = pm
-		}
-	}
-	if len(models) == 0 && platform != nil && platform.ModelsHint != "" {
-		for _, m := range strings.Split(platform.ModelsHint, ",") {
-			if t := strings.TrimSpace(m); t != "" {
-				models = append(models, t)
-			}
-		}
+	if len(models) == 0 {
+		probed, _ := probeResult["models"].([]string)
+		models = freeRegistrationModels(catalogCode, req.BaseURL, probed)
 	}
 
 	sourceDetail := req.SourceDetail
@@ -1141,14 +1134,14 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if req.BaseURL == "" {
-		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-			"status": "error",
-			"error":  "base_url required",
-		})
+	if !isAllowedPublicURL(req.BaseURL) {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "public base_url required", nil)
 		return
 	}
-
+	if tpl, ok := freeProviders[catalogCode]; ok && tpl.needsKey && strings.TrimSpace(req.APIKey) == "" {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key required", nil)
+		return
+	}
 	displayName := req.DisplayName
 	if displayName == "" {
 		displayName = catalogCode
@@ -1186,21 +1179,20 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 		cfg.proxySubscriptionID = req.ProxySubscriptionID
 	}
 
-	h.logAudit(r, "free_pool_quick_entry", map[string]any{
-		"catalog_code": catalogCode,
-		"platform_id":  req.PlatformID,
-		"probed":       req.ProbeFirst,
-		"use_proxy":    req.UseProxy,
-	})
-
-	resp := map[string]any{
-		"status":       "ok",
-		"probe":        probeResult,
-		"catalog_code": catalogCode,
-		"message":      "use POST /api/free-pool/keys to persist credential",
-		"config":       cfg,
-		"egress":       cfg.egressProfileOrDefault(),
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	resp := h.registerFreeProviderWithCtx(ctx, cfg)
+	if resp["status"] != "registered" {
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "free pool registration failed", nil)
+		return
 	}
+	h.logAudit(r, "free_pool_quick_entry", map[string]any{
+		"catalog_code": catalogCode, "credential_id": resp["credential_id"],
+		"platform_id": req.PlatformID, "probed": req.ProbeFirst, "use_proxy": req.UseProxy,
+	})
+	resp["status"] = "ok"
+	resp["probe"] = probeResult
+	resp["egress"] = cfg.egressProfileOrDefault()
 	if req.UseProxy && probeProxyLabel != "" {
 		resp["proxy_node"] = probeProxyLabel
 	}
@@ -1381,12 +1373,8 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 	}
 	protocol = normalized
 	models := req.Models
-	if len(models) == 0 && platform != nil && platform.ModelsHint != "" {
-		for _, m := range strings.Split(platform.ModelsHint, ",") {
-			if t := strings.TrimSpace(m); t != "" {
-				models = append(models, t)
-			}
-		}
+	if len(models) == 0 {
+		models = freeRegistrationModels(req.CatalogCode, baseURL, nil)
 	}
 	label := req.Label
 	if label == "" {
@@ -1490,13 +1478,7 @@ func (h *Handler) handleFreePoolAddKeysBulk(w http.ResponseWriter, r *http.Reque
 		if platform != nil {
 			baseURL = platform.BaseURL
 			displayName = platform.DisplayName
-			if platform.ModelsHint != "" {
-				for _, m := range strings.Split(platform.ModelsHint, ",") {
-					if t := strings.TrimSpace(m); t != "" {
-						models = append(models, t)
-					}
-				}
-			}
+			models = freeRegistrationModels(item.CatalogCode, baseURL, nil)
 		}
 
 		source := item.Source
@@ -1558,158 +1540,34 @@ func (h *Handler) registerFreeProviderWithCtx(ctx context.Context, cfg freeProvi
 		return map[string]any{"status": "error", "message": "db not configured"}
 	}
 
-	// 1. Ensure provider_catalog row
-	if _, err := h.db.Exec(ctx, `
-		INSERT INTO provider_catalog (code, tier, display_name, category, kind, protocol,
-			base_url_template, discovery_strategy, domestic, hidden, notes)
-		VALUES ($1, 'restricted', $2, 'aggregator', 'cloud', $3, $4, 'manifest', true, false, $5)
-		ON CONFLICT (code) DO UPDATE SET
-			display_name = EXCLUDED.display_name,
-			base_url_template = EXCLUDED.base_url_template
-	`, cfg.catalogCode, cfg.displayName, cfg.protocol, cfg.baseURL, "free_pool:keys"); err != nil {
-		return map[string]any{"status": "error", "message": "catalog upsert failed: " + err.Error()}
-	}
-
-	// 2. Ensure providers row
-	// egress_profile 默认仍为 'direct'；仅当调用方显式要求走代理时才写 'proxy'。
-	egressProfile := strings.TrimSpace(cfg.egressProfile)
-	if egressProfile == "" {
-		egressProfile = "direct"
-	}
-	if _, err := h.db.Exec(ctx, `
-		INSERT INTO providers (tenant_id, code, display_name, catalog_code, is_custom,
-			kind, category, protocol, base_url, egress_profile, domestic, enabled,
-			proxy_subscription_id)
-		VALUES ('default', $1, $2, $1, false, 'cloud', 'aggregator', $3, $4, $5, true, true, $6)
-		ON CONFLICT (tenant_id, code) DO UPDATE SET
-			display_name = EXCLUDED.display_name,
-			base_url = EXCLUDED.base_url,
-			egress_profile = EXCLUDED.egress_profile,
-			proxy_subscription_id = EXCLUDED.proxy_subscription_id,
-			enabled = true
-	`, cfg.catalogCode, cfg.displayName, cfg.protocol, cfg.baseURL, egressProfile, cfg.proxySubscriptionID); err != nil {
-		return map[string]any{"status": "error", "message": "provider upsert failed: " + err.Error()}
-	}
-
-	var providerID int
-	if err := h.db.QueryRow(ctx, `SELECT id FROM providers WHERE tenant_id = 'default' AND catalog_code = $1`, cfg.catalogCode).Scan(&providerID); err != nil {
-		return map[string]any{"status": "error", "message": "provider lookup failed: " + err.Error()}
-	}
-
-	// 3. Encrypt key
-	var ciphertext string
-	if strings.TrimSpace(cfg.apiKey) != "" {
-		encrypted, err := h.encryptCred([]byte(cfg.apiKey))
-		if err != nil {
-			return map[string]any{"status": "error", "message": "encrypt failed: " + err.Error()}
-		}
-		ciphertext = encrypted
-	}
-
-	// 4. Upsert credential
-	credLabel := cfg.credentialLabel
-	if credLabel == "" {
-		credLabel = fmt.Sprintf("%s-free-key", cfg.catalogCode)
-	}
-
-	var credID int
-	tagsJSON := fmt.Sprintf(`["free-pool","source:%s","catalog:%s"]`, cfg.acquisitionMode, cfg.catalogCode)
-
-	var cipherParam any
-	if ciphertext != "" {
-		cipherParam = []byte(ciphertext)
-	} else {
-		cipherParam = nil
-	}
-
-	err := h.db.QueryRow(ctx, `SELECT id FROM credentials WHERE provider_id = $1 AND label = $2`, providerID, credLabel).Scan(&credID)
+	providerID, credID, count, err := h.persistFreePoolRegistration(ctx, h.db, cfg)
 	if err != nil {
-		// Insert
-		insertErr := h.db.QueryRow(ctx, `
-			INSERT INTO credentials (provider_id, tenant_id, label, secret_ciphertext,
-				trust_level, status, lifecycle_status, availability_state, quota_state,
-				pool_group, acquisition_source, acquisition_detail, tags, rpm_limit)
-			VALUES ($1, 'default', $2, $3, 'degraded', 'active',
-				'active', 'ready', 'ok', 'free', $4, $5, CAST($6 AS jsonb), $7)
-			RETURNING id
-		`, providerID, credLabel, cipherParam, cfg.acquisitionMode, cfg.acquisitionDetail, tagsJSON, cfg.rpmLimit).Scan(&credID)
-		if insertErr != nil {
-			return map[string]any{"status": "error", "message": "credential insert failed: " + insertErr.Error()}
-		}
-	} else {
-		if _, uerr := h.db.Exec(ctx, `
-			UPDATE credentials SET
-				secret_ciphertext = $1,
-				status = 'active', pool_group = 'free',
-				acquisition_source = $2, acquisition_detail = $3,
-				tags = CAST($4 AS jsonb), rpm_limit = $5, updated_at = NOW()
-			WHERE id = $6
-		`, cipherParam, cfg.acquisitionMode, cfg.acquisitionDetail, tagsJSON, cfg.rpmLimit, credID); uerr != nil {
-			return map[string]any{"status": "error", "message": "credential update failed: " + uerr.Error()}
-		}
+		slog.Warn("free pool registration failed", "catalog_code", cfg.catalogCode, "error", err)
+		return map[string]any{"status": "error", "message": "free pool registration failed"}
 	}
-
-	// 5. Insert extra keys into credential_keys child table (P2 multi-key).
-	// Mirrors admin/provider_credential.go:111-122: kid_index starts at 1
-	// (0 is reserved for the primary in credentials.secret_ciphertext).
-	// ON CONFLICT upserts so re-importing the same keys is idempotent.
-	// Failures are non-fatal (credential already created; extras can be
-	// added later via the credential_keys admin API).
-	extraKeyCount := 0
-	for i, rawKey := range cfg.extraKeys {
-		rawKey = strings.TrimSpace(rawKey)
-		if rawKey == "" {
-			continue
-		}
-		encExtra, err := h.encryptCred([]byte(rawKey))
-		if err != nil {
-			slog.Warn("free-pool: encrypt extra key failed",
-				"credential_id", credID, "kid_index", i+1, "error", err)
-			continue
-		}
-		if _, err := h.db.Exec(ctx, `
-			INSERT INTO credential_keys (credential_id, kid_index, secret_ciphertext, status, tenant_id)
-			VALUES ($1, $2, $3, 'active', public.get_current_tenant())
-			ON CONFLICT (credential_id, kid_index) DO UPDATE SET
-				secret_ciphertext = EXCLUDED.secret_ciphertext, status = 'active'
-		`, credID, i+1, []byte(encExtra)); err != nil {
-			slog.Warn("free-pool: insert extra key failed",
-				"credential_id", credID, "kid_index", i+1, "error", err)
-			continue
-		}
-		extraKeyCount++
-	}
-
-	// 6. Insert model offers
-	offerCount := 0
-	for _, model := range cfg.models {
-		var canonID *int
-		var cid int
-		if err := h.db.QueryRow(ctx, `SELECT id FROM models_canonical WHERE canonical_name ILIKE $1 LIMIT 1`, model).Scan(&cid); err == nil {
-			canonID = &cid
-		}
-		if _, ierr := h.db.Exec(ctx, `
-			INSERT INTO model_offers (credential_id, canonical_id, raw_model_name,
-				available, routing_tier, billing_mode, currency,
-				unit_price_in_per_1m, unit_price_out_per_1m, pricing_source, pricing_updated_at,
-				admin_protected)
-			VALUES ($1, $2, $3, true, 9, 'free', 'CNY', 0, 0, 'pool_manager', NOW(), TRUE)
-		`, credID, canonID, model); ierr == nil {
-			offerCount++
-		}
-	}
-	// Manually-registered offers are admin-protected so batch/auto refresh
-	// (expireStaleModels, vendor re-fetch, probes) never updates them.
-	h.pinAdminProtectedOffers(ctx, credID, cfg.models)
-
 	return map[string]any{
-		"catalog_code":  cfg.catalogCode,
-		"status":        "registered",
-		"provider_id":   providerID,
-		"credential_id": credID,
-		"models":        offerCount,
-		"extra_keys":    extraKeyCount,
+		"catalog_code": cfg.catalogCode, "status": "registered", "provider_id": providerID,
+		"credential_id": credID, "models": count, "extra_keys": len(cfg.extraKeys),
 	}
+}
+
+// A probe lists accessible models, not their prices. Restrict automatic
+// enrollment to the matching free template or an explicit :free model.
+func freeRegistrationModels(code, base string, probed []string) []string {
+	tpl, ok := freeProviders[code]
+	if !ok || strings.TrimRight(base, "/") != strings.TrimRight(tpl.baseURL, "/") {
+		tpl.models = nil
+	}
+	if len(probed) == 0 {
+		return tpl.models
+	}
+	var models []string
+	for _, m := range probed {
+		if strings.HasSuffix(m, ":free") || slices.Contains(tpl.models, m) {
+			models = append(models, m)
+		}
+	}
+	return models
 }
 
 func lookupFreeTemplate(code string) *signupPlatform {

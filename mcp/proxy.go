@@ -279,7 +279,14 @@ func (c *UpstreamClient) do(ctx context.Context, cc CallContext, body []byte, pr
 	}
 
 	start := time.Now()
-	resp, err := c.http.Do(req)
+	client := c.http
+	if cc.Adapter.managed {
+		// Never forward a bound credential to a redirect target.
+		copyClient := *client
+		copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &copyClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: upstream call failed: %w", err)
 	}

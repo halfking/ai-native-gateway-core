@@ -184,16 +184,20 @@ func expectOrgCandidates(mock pgxmock.PgxPoolIface, username string, orgs ...str
 }
 
 // expectAuthProvisioning 钉 Authenticate 成功路径的 DB 写入面：
-// Authenticate 里一次 MapOrCreate + ensureLocalUser 里一次 MapOrCreate +
-// metadata.users_id 反查 + users 基本信息同步。
-func expectAuthProvisioning(mock pgxmock.PgxPoolIface, externalID, tenantID, username, displayName, email string, mappingID, localID int) {
+// 租户状态检查（2026-12-24 审计 C）+ Authenticate 里一次 MapOrCreate +
+// ensureLocalUser 里一次 MapOrCreate + metadata.users_id 反查 + users 基本信息
+// 与角色镜像同步（role/roles 按 Casdoor 角色写）。
+func expectAuthProvisioning(mock pgxmock.PgxPoolIface, externalID, tenantID, username, displayName, email, role string, mappingID, localID int) {
+	mock.ExpectQuery(`SELECT status FROM tenants WHERE code = \$1`).
+		WithArgs(tenantID).
+		WillReturnRows(mock.NewRows([]string{"status"}).AddRow("active"))
 	expectMappingCacheUpsert(mock, "casdoor", externalID, tenantID, username, displayName, email, mappingID)
 	expectMappingCacheUpsert(mock, "casdoor", externalID, tenantID, username, displayName, email, mappingID)
 	mock.ExpectQuery(`SELECT COALESCE\(metadata->>'users_id', ''\) FROM auth_id_mapping`).
 		WithArgs(mappingID).
 		WillReturnRows(mock.NewRows([]string{"users_id"}).AddRow(strconv.Itoa(localID)))
 	mock.ExpectExec(`UPDATE users`).
-		WithArgs(localID, displayName, email, nil).
+		WithArgs(localID, displayName, email, role, []string{role}).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 }
 
@@ -226,7 +230,7 @@ func TestAuthenticate_ConfigOrgUser_NoOrgResolutionAndQualifiedGetUser(t *testin
 		casdoorOKData(w, userJSON("built-in", "alice", "uuid-alice", "Alice D", "alice@built-in.local", false, "admin"))
 	})
 
-	expectAuthProvisioning(mock, "uuid-alice", "built-in", "alice", "Alice D", "alice@built-in.local", 501, 42)
+	expectAuthProvisioning(mock, "uuid-alice", "built-in", "alice", "Alice D", "alice@built-in.local", "super_admin", 501, 42)
 
 	p := newOrgAuthProvider(t, fake.server.URL, mock)
 	res, err := p.Authenticate(context.Background(), &authplugin.AuthRequest{Username: "alice", Password: "pw"})
@@ -289,7 +293,7 @@ func TestAuthenticate_CrossOrgUser_SuccessViaOrgApplication(t *testing.T) {
 	})
 
 	expectOrgCandidates(mock, "alice", "tenant-a")
-	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", 502, 43)
+	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", "tenant_admin", 502, 43)
 
 	p := newOrgAuthProvider(t, fake.server.URL, mock)
 	res, err := p.Authenticate(context.Background(), &authplugin.AuthRequest{Username: "alice", Password: "pw"})
@@ -346,13 +350,13 @@ func TestAuthenticate_OrgOAuthClientCachedAcrossLogins(t *testing.T) {
 
 	// 第一次登录：解析组织应用 + 证书
 	expectOrgCandidates(mock, "alice", "tenant-a")
-	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", 502, 43)
+	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", "user", 502, 43)
 	_, err = p.Authenticate(context.Background(), &authplugin.AuthRequest{Username: "alice", Password: "pw"})
 	require.NoError(t, err)
 
 	// 第二次登录：命正缓存 ⇒ 不再调 get-application / get-cert
 	expectOrgCandidates(mock, "alice", "tenant-a")
-	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", 502, 43)
+	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", "user", 502, 43)
 	_, err = p.Authenticate(context.Background(), &authplugin.AuthRequest{Username: "alice", Password: "pw"})
 	require.NoError(t, err)
 
@@ -411,7 +415,7 @@ func TestAuthenticate_CrossOrgUser_FallsBackToOrgApplicationList(t *testing.T) {
 	})
 
 	expectOrgCandidates(mock, "bob", "tenant-b")
-	expectAuthProvisioning(mock, "uuid-bob", "tenant-b", "bob", "Bob T", "bob@tenant-b.local", 503, 44)
+	expectAuthProvisioning(mock, "uuid-bob", "tenant-b", "bob", "Bob T", "bob@tenant-b.local", "user", 503, 44)
 
 	p := newOrgAuthProvider(t, fake.server.URL, mock)
 	res, err := p.Authenticate(context.Background(), &authplugin.AuthRequest{Username: "bob", Password: "pw"})
@@ -646,7 +650,7 @@ func TestAuthenticate_OrgFallback_CachedClientInvalidClientRefreshesOnce(t *test
 	p.orgAuth.put("tenant-a", stale)
 
 	expectOrgCandidates(mock, "alice", "tenant-a")
-	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", 502, 43)
+	expectAuthProvisioning(mock, "uuid-alice", "tenant-a", "alice", "Alice T", "alice@tenant-a.local", "user", 502, 43)
 
 	res, err := p.Authenticate(context.Background(), &authplugin.AuthRequest{Username: "alice", Password: "pw"})
 	require.NoError(t, err)

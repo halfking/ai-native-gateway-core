@@ -108,6 +108,8 @@ func (c Candidate) BindingRawModel() string {
 }
 
 type Candidate struct {
+	// OmniFreeRank is one-based for explicit routing modes. Zero retains normal load balancing.
+	OmniFreeRank     int    `json:"-"`
 	CredentialID     int    `json:"credential_id"`
 	ProviderID       int    `json:"provider_id"`
 	BaseURL          string `json:"base_url"`
@@ -1725,7 +1727,8 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 		SELECT DISTINCT ON (c.id, mo.raw_model_name)
 		       c.id::int, p.id::int, p.base_url, p.protocol,
 		       COALESCE(mo.outbound_model_name, mo.raw_model_name),
-		       mo.raw_model_name, COALESCE(mo.billing_mode, 'per_token'), mo.canonical_id
+		       mo.raw_model_name, COALESCE(mo.billing_mode, 'per_token'), mo.canonical_id,
+		       COALESCE(mc.residency, 'unknown')
 		FROM model_offers mo
 		JOIN credentials c ON c.id = mo.credential_id
 		JOIN providers p ON p.id = c.provider_id
@@ -1770,7 +1773,7 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 	seen := make(map[string]struct{})
 	for rows.Next() {
 		var candidate Candidate
-		if err := rows.Scan(&candidate.CredentialID, &candidate.ProviderID, &candidate.BaseURL, &candidate.Protocol, &candidate.RawModel, &candidate.OfferRawModel, &candidate.BillingMode, &candidate.CanonicalID); err != nil {
+		if err := rows.Scan(&candidate.CredentialID, &candidate.ProviderID, &candidate.BaseURL, &candidate.Protocol, &candidate.RawModel, &candidate.OfferRawModel, &candidate.BillingMode, &candidate.CanonicalID, &candidate.Residency); err != nil {
 			return nil, err
 		}
 		key := fmt.Sprintf("%d|%s", candidate.CredentialID, candidate.OfferRawModel)
@@ -1792,7 +1795,11 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 	// 候选行取。NormalizeProviderProtocol 对 'adaptive' 返回 error（它不在
 	// canonical 枚举里），所以选择器会原样活到这一步。
 	c.resolveAdaptiveCandidates(ctx, candidates)
-	return candidates, nil
+	// Probe candidates are a routing candidate surface too (the executor calls
+	// this when normal routing yields none). Apply the same P5 egress gate so
+	// a Bank tenant cannot probe a restricted-residency model through the
+	// no-candidate diagnostics path while normal routing blocks it.
+	return c.applyCandidateEgressGate(ctx, model, profile, tenantID, "", candidates), nil
 }
 
 // ModelKnown reports whether the model name has any explicitly-registered
@@ -2409,7 +2416,7 @@ SELECT
 			p.id::int AS provider_id,
 			p.base_url,
 			p.protocol,
-			COALESCE(p.catalog_code, '') AS catalog_code,
+			COALESCE(NULLIF(TRIM(p.catalog_code), ''), CASE WHEN mo.billing_mode='free' THEN p.code END, '') AS catalog_code,
 			COALESCE(mo.routing_tier, 2)::int AS tier,
 			COALESCE(mo.weight, 100)::int AS weight,
 			COALESCE(mo.outbound_model_name, mo.raw_model_name) AS model_name,
@@ -3174,7 +3181,7 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			v.provider_id,
 			p.base_url,
 			p.protocol,
-			COALESCE(p.catalog_code, '') AS catalog_code,
+			COALESCE(NULLIF(TRIM(p.catalog_code), ''), CASE WHEN cmb.billing_mode='free' THEN p.code END, '') AS catalog_code,
 			-- ★ 2026-12-21 审计轮：上游模型名必须与正常路径同源。
 			-- 正常路径用 COALESCE(mo.outbound_model_name, mo.raw_model_name)，
 			-- 首版直接用 raw_model_name ⇒ 对「配了 outbound 别名」的绑定会发错模型

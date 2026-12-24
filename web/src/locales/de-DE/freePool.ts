@@ -1,4 +1,19 @@
 export default {
+  registeredModels: {
+    test: 'Testen',
+    unsupported: 'Test für dieses Protokoll nicht verfügbar',
+    testHint: 'Jeder Test sendet eine kurze Anfrage und verbraucht etwas Freikontingent.',
+    manage: 'Registrierungen verwalten',
+    legacy: 'Bisheriges FreeLLM',
+    global: 'Globaler Routingmodus',
+    standard: 'Standardmodus',
+    latency: 'Geringste Latenz',
+    quota: 'Kontingent zuerst',
+    roundRobin: 'Reihum',
+    training: 'Prompts für Training',
+    terms: 'Prüfung der Bedingungen',
+    empty: 'Für diesen Mandanten sind keine kostenlosen Modelle aktiviert.',
+  },
   imminent: "Zurücksetzung steht bevor",
   page: {
     title: "Kostenloser Ressourcenpool",
@@ -131,7 +146,7 @@ export default {
   },
   guide: {
     title: "Beschaffung & Nutzung",
-    desc: "Ein geplanter Task führt alle {n} Minuten Discovery aus (env-Import + No-Key + OAuth + GitHub-Listen-Lernen). Schlüssel werden nach config/free-pool.env geschrieben. Nicht in Git einchecken.",
+    desc: "Die Suche läuft alle {n} Minuten. Schlüssel über Umgebungsvariablen des Gateways bereitstellen und nie in Git speichern.",
     riskLabel: "Risiko",
     auditTitle: "Sicherheits-Audit-Regeln",
     auditColRule: "Regel",

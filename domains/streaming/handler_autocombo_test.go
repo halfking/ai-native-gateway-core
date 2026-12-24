@@ -127,15 +127,16 @@ func TestFlattenHeaders_FromReal429Resp(t *testing.T) {
 }
 
 // TestCandKey_Distinct 验证 round 4 L4 复合 key 在去重场景下行为正确:
-// 同 (provider_id, raw_model) 应视为同一键, 不同则应区分. 这是 hashString
+// 同 (provider_id, credential_id, raw_model) 应视为同一键, 不同则应区分. 这是 hashString
 // 替代后的核心安全保证 (无碰撞).
 func TestCandKey_Distinct(t *testing.T) {
-	type candKey struct {
-		ProviderID uint64
-		RawModel   string
-	}
 	a := candKey{ProviderID: 1, RawModel: "openai/gpt-3.5-turbo:free"}
 	b := candKey{ProviderID: 1, RawModel: "openai/gpt-3.5-turbo:free"}
+	other := a
+	other.CredentialID++
+	if other == a {
+		t.Fatal("distinct credentials collapsed")
+	}
 	if a != b {
 		t.Errorf("candKey should be equal for same input: %v != %v", a, b)
 	}
@@ -150,10 +151,6 @@ func TestCandKey_Distinct(t *testing.T) {
 }
 
 func TestCandKey_EmptyString(t *testing.T) {
-	type candKey struct {
-		ProviderID uint64
-		RawModel   string
-	}
 	// 用 map 验证空字符串作为 key 也能正确去重; 这是 round 4 L4 的回归保护.
 	m := map[candKey]int{}
 	m[candKey{ProviderID: 0, RawModel: ""}] = 1

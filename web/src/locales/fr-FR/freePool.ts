@@ -1,4 +1,19 @@
 export default {
+  registeredModels: {
+    test: 'Tester',
+    unsupported: 'Test indisponible pour ce protocole',
+    testHint: 'Chaque test envoie une courte requête et consomme une partie du quota gratuit.',
+    manage: 'Gérer les inscriptions',
+    legacy: 'Ancien FreeLLM',
+    global: 'Routage global',
+    standard: 'Par défaut',
+    latency: 'Latence minimale',
+    quota: 'Quota prioritaire',
+    roundRobin: 'Tour de rôle',
+    training: 'Requêtes utilisées pour l’entraînement',
+    terms: 'Évaluation des conditions',
+    empty: 'Aucun modèle gratuit activé pour ce locataire.',
+  },
   imminent: "Réinitialisation imminente",
   page: {
     title: "Pool de ressources gratuites",
@@ -131,7 +146,7 @@ export default {
   },
   guide: {
     title: "Acquisition & utilisation",
-    desc: "Une tâche planifiée exécute la découverte toutes les {n} minutes (import env + no-key + OAuth + apprentissage des listes GitHub). Les clés sont écrites dans config/free-pool.env. Ne le committez pas.",
+    desc: "La détection a lieu toutes les {n} minutes. Définissez les clés dans les variables d’environnement de la passerelle et gardez-les hors de Git.",
     riskLabel: "Risque",
     auditTitle: "Règles d'audit de sécurité",
     auditColRule: "Règle",

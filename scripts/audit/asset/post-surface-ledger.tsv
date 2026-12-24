@@ -64,9 +64,15 @@
 #gen_append	2026-10-29 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 848 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 861 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 862 行逐字保留，含人工改判）
+#gen_append	2026-12-24 补登 MCP 上游 5 条和免费模型 3 条，按处理函数区分读写。保留原 863 行，未追加探测观测。
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/	DELETE	mcp/upstreams.go:58	write				not-probed-writes	源码复核，未探测。MCP 动态资源管理。修改配置或资源。
+/	GET	mcp/upstreams.go:62	read				not-probed-not-reached	源码复核，未探测。MCP 动态资源管理。只读查询。
+/	GET	mcp/upstreams.go:63	read				not-probed-not-reached	源码复核，未探测。MCP 动态资源管理。只读查询。
+/	POST	mcp/upstreams.go:56	write				not-probed-writes	源码复核，未探测。MCP 动态资源管理。修改配置或资源。
+/	PUT	mcp/upstreams.go:57	write				not-probed-writes	源码复核，未探测。MCP 动态资源管理。修改配置或资源。
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -639,6 +645,10 @@
 /api/free-pool/quick-entry	ANY	admin/handler.go:1465	read	400-guard	200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/free-pool/register	ANY	admin/handler.go:1449	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/free-pool/register-all	ANY	admin/handler.go:1453	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
+/api/free-pool/registered	GET	admin/handler.go:2113	read				not-probed-not-reached	源码复核，未探测。免费模型。只读查询。
+/api/free-pool/registered/test	POST	admin/handler.go:2114	external	json-decode			not-probed-external	免费模型测试会向供应商发送短请求。
+/api/free-pool/routing-mode	GET	admin/handler.go:2115	read				not-probed-not-reached	源码复核，未探测。免费模型。只读查询。
+/api/free-pool/routing-mode	PUT	admin/handler.go:2116	write				not-probed-writes	源码复核，未探测。免费模型。修改配置或资源。
 /api/free-pool/signup-hub	ANY	admin/handler.go:1461	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/free-pool/status	ANY	admin/handler.go:1431	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/free-pool/stream	ANY	admin/handler.go:1485	unknown				not-probed-unresolved	★ 静态分级：解析不出

@@ -264,19 +264,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // 2026-11-04 W1-T1：/pricing、/model-pricing、/admin/reconciliation 迁入
       // 「运营管理」组（operations，见上）—— path 不变，仅组归属变化。
       // 2026-11-02 S0：免费资源/免费发现归档 → 外链免费节点（统一走网关会话 auth_request）
-      // ★ 2026-11-27：FreeLLM 免费模型对非管理员放开（owner 指令）。
-      // ★★ 2026-12-02（FreeLLM 入口域可配置化轮）：**path 不再是写死的
-      //   `https://freellm.itestu.cn`** ⇒ ★ ① 换部署域不必改前端源码并重新
-      //   构建；★ ② 一套构建可服务多个部署；★ ③ 编译期产物（menu-config.json）
-      //   里不再带任何具体域名。
-      //   ⇒ 改成**同源落地面**：网关 /api/auth/app-entry 解析出兄弟服务地址、
-      //   签一张 audience-scoped 票据、再 302 过去（免登）。
-      //   ★ 为什么落地面必须是**同源**：兄弟服务的地址只有网关知道（部署期
-      //   配置 + 请求 Host 推导），前端编译期无从得知 ⇒ 落地面必须由网关
-      //   自己解析 ⇒ 前端只负责「指向网关的落地面」。
-      //   ★ 为什么仍然标 external：落地面是**整页跳转**（不是 vue-router
-      //   路由）⇒ 必须渲染成 <a href> 而非 router-link。
-      { path: '/api/auth/app-entry?app=freellmapi', labelKey: 'nav.item.freellm', icon: '🎁', super: true, hideForTenant: true, external: true, userFacing: true },
+      { path: '/free-models', labelKey: 'nav.item.freellm', icon: '🎁', userFacing: true },
     ],
   },
   {

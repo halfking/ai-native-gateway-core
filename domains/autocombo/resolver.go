@@ -94,8 +94,8 @@ func (r *Resolver) queryDB(ctx context.Context, modelID, tenantID string) (*Auto
         SELECT
             id, combo_name, variant, tier_filter, free_type_filter,
             tos_filter, provider_allowlist, provider_denylist,
-            model_pattern, scoring_weights_json, max_candidates,
-            exploration_rate, enabled, tenant_id
+            COALESCE(model_pattern,''), COALESCE(scoring_weights_json,'{}'::jsonb), COALESCE(max_candidates,50),
+            COALESCE(exploration_rate,0), enabled, tenant_id
         FROM auto_combo_templates
         WHERE combo_name = $1
           AND enabled = TRUE

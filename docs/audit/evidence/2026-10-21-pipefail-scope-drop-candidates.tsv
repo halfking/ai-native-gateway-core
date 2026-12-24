@@ -103,7 +103,7 @@ scripts/configure-journald.sh	316	do_verify	var-write	judgment	bulk	real-defect-
 scripts/deploy-local-lib.sh	1270	dl_shared_root	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if ! printf '%s\n' "$probed" | grep -qx "$declared"; then
 scripts/deploy-local-lib.sh	1273	dl_shared_root	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if printf '%s\n' "$probed" | grep -qx "$other"; then
 scripts/deploy-seamless-docker.sh	2850	dd_force_retire_candidate_slot	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if printf '%s\n' "$_ports" | grep -qx "$_p"; then
-scripts/deploy-seamless-docker.sh	5521	_dd_unq	var-write	bare	unknown	needs-human-read	head	unknown	print(sys.stdin.read()[:120])' 2>/dev/null || printf '%s' "$ver_body" | head -c 120)"
+scripts/deploy-seamless-docker.sh	5532	_dd_unq	var-write	bare	unknown	needs-human-read	head	unknown	print(sys.stdin.read()[:120])' 2>/dev/null || printf '%s' "$ver_body" | head -c 120)"
 scripts/deploy-seamless-goacos_test.sh	335	gate_body	var-write	bare	unknown	needs-human-read	grep-q	discarded	printf '%s\n' "$forwarded" | grep -qx "$v" \
 scripts/deploy-seamless-goacos_test.sh	343	gate_body	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if printf '%s\n' "$forwarded" | grep -qx "$v"; then
 scripts/deploy-seamless-goacos_test.sh	346	gate_body	var-write	bare	unknown	needs-human-read	grep-q	discarded	printf '%s' "$register_block" | grep -q "${v}:-" \
