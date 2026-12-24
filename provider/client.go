@@ -108,6 +108,8 @@ func (c Candidate) BindingRawModel() string {
 }
 
 type Candidate struct {
+	// OmniFreeRank is one-based for explicit routing modes. Zero retains normal load balancing.
+	OmniFreeRank     int     `json:"-"`
 	CredentialID     int     `json:"credential_id"`
 	ProviderID       int     `json:"provider_id"`
 	BaseURL          string  `json:"base_url"`
@@ -2390,7 +2392,7 @@ SELECT
 			p.id::int AS provider_id,
 			p.base_url,
 			p.protocol,
-			COALESCE(p.catalog_code, '') AS catalog_code,
+			COALESCE(NULLIF(TRIM(p.catalog_code), ''), CASE WHEN mo.billing_mode='free' THEN p.code END, '') AS catalog_code,
 			COALESCE(mo.routing_tier, 2)::int AS tier,
 			COALESCE(mo.weight, 100)::int AS weight,
 			COALESCE(mo.outbound_model_name, mo.raw_model_name) AS model_name,
@@ -3152,7 +3154,7 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			v.provider_id,
 			p.base_url,
 			p.protocol,
-			COALESCE(p.catalog_code, '') AS catalog_code,
+			COALESCE(NULLIF(TRIM(p.catalog_code), ''), CASE WHEN cmb.billing_mode='free' THEN p.code END, '') AS catalog_code,
 			-- ★ 2026-12-21 审计轮：上游模型名必须与正常路径同源。
 			-- 正常路径用 COALESCE(mo.outbound_model_name, mo.raw_model_name)，
 			-- 首版直接用 raw_model_name ⇒ 对「配了 outbound 别名」的绑定会发错模型

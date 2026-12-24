@@ -1130,7 +1130,20 @@ func (r *Router) planByTier(ctx context.Context, candidates []provider.Candidate
 		// removed 2026-09-19: Router.Bandit was never wired in production —
 		// always nil since main.go disabled the block — so the dead branch
 		// and its dedicated test file were deleted together.)
-		sorted := p2cOrder(bucket, r)
+		// Only a fully ranked tier opts out of P2C and the first-hop lottery.
+		ranked := true
+		for _, c := range bucket {
+			if c.OmniFreeRank <= 0 {
+				ranked = false
+				break
+			}
+		}
+		sorted := bucket
+		if ranked {
+			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].OmniFreeRank < sorted[j].OmniFreeRank })
+		} else {
+			sorted = p2cOrder(bucket, r)
+		}
 
 		// Two-layer priority routing (2026-09-19): partition the P2C order
 		// into 优先层（flag + ok quota + headroom）→ 常规层（标准节点）→
@@ -1177,7 +1190,7 @@ func (r *Router) planByTier(ctx context.Context, candidates []provider.Candidate
 
 		// Weight controls the first attempt. Remaining candidates retain the
 		// health-aware order produced above for failover.
-		if len(sorted) > 1 {
+		if !ranked && len(sorted) > 1 {
 			counter := r.nextWeightCounter(sorted)
 			// 2026-09-19 sticky-session load balancing: 首跳抽签份额按三新
 			// 惩罚折算——sticky 会话多/刚被请求/余额低的节点份额缩小
