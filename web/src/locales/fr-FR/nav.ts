@@ -57,7 +57,7 @@ export default {
     modelPricing: "Comparaison & tarification",
     windowQuota: "Quota de fenêtre",
     mcpGateway: "Accès MCP",
-    freellm: "FreeLLM modèles gratuits",
+    freellm: 'Modèles gratuits',
     freePool: "Pool gratuit",
     freeDiscovery: "Découverte gratuite",
     tenants: "Locataires",

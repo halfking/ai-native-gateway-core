@@ -1,4 +1,16 @@
 export default {
+  registeredModels: {
+    manage: 'إدارة التسجيل',
+    legacy: 'FreeLLM القديم',
+    global: 'نمط التوجيه العام',
+    standard: 'قياسي',
+    latency: 'أقل زمن استجابة',
+    quota: 'أولوية الحصة',
+    roundRobin: 'بالتناوب',
+    training: 'استخدام المدخلات للتدريب',
+    terms: 'تقييم الشروط',
+    empty: 'لا توجد نماذج مجانية مفعّلة لهذا المستأجر.',
+  },
   imminent: "إعادة التعيين وشيكة",
   page: {
     title: "تجمع الموارد المجانية",
@@ -131,7 +143,7 @@ export default {
   },
   guide: {
     title: "طرق الحصول والاستخدام",
-    desc: "تعمل المهمة المجدولة كل {n} دقيقة لاكتشاف (استيراد env + no-key + OAuth + تعلم قائمة GitHub). اكتب المفتاح في config/free-pool.env، لا ترفعه إلى Git.",
+    desc: "يتم الاكتشاف كل {n} دقيقة. مرّر المفاتيح عبر متغيرات بيئة البوابة ولا تحفظها في Git.",
     riskLabel: "المخاطر",
     auditTitle: "قواعد التدقيق الأمني",
     auditColRule: "القاعدة",

@@ -1,4 +1,16 @@
 export default {
+  registeredModels: {
+    manage: '登録管理',
+    legacy: '従来の FreeLLM',
+    global: '全体のルーティング方式',
+    standard: '標準',
+    latency: '低遅延優先',
+    quota: '残量優先',
+    roundRobin: 'ラウンドロビン',
+    training: '入力の学習利用',
+    terms: '利用規約の評価',
+    empty: 'このテナントで有効な無料モデルはありません。',
+  },
   imminent: "まもなくリセット",
   page: {
     title: "無料リソースプール",
@@ -131,7 +143,7 @@ export default {
   },
   guide: {
     title: "取得方法と使用方法",
-    desc: "スケジュールタスクが {n} 分ごとに discovery を実行します（env インポート + no-key + OAuth + GitHub 一覧学習）。キーは config/free-pool.env に書き込み、Git にはコミットしないでください。",
+    desc: "{n} 分ごとに検出します。キーはゲートウェイの環境変数に設定し、Git には登録しないでください。",
     riskLabel: "リスク",
     auditTitle: "セキュリティ監査ルール",
     auditColRule: "ルール",

@@ -1,4 +1,16 @@
 export default {
+  registeredModels: {
+    manage: 'Gestionar registros',
+    legacy: 'FreeLLM anterior',
+    global: 'Modo de enrutamiento global',
+    standard: 'Estándar',
+    latency: 'Menor latencia',
+    quota: 'Priorizar cuota',
+    roundRobin: 'Por turnos',
+    training: 'Mensajes usados para entrenar',
+    terms: 'Revisión de términos',
+    empty: 'Este inquilino no tiene modelos gratuitos activos.',
+  },
   imminent: "Reinicio inminente",
   page: {
     title: "Pool gratuito de recursos",
@@ -131,7 +143,7 @@ export default {
   },
   guide: {
     title: "Adquisición y uso",
-    desc: "Una tarea programada ejecuta discovery cada {n} minutos (importación de env + sin clave + OAuth + aprendizaje de listas de GitHub). Las claves se escriben en config/free-pool.env. No lo suba a Git.",
+    desc: "La detección se ejecuta cada {n} minutos. Usa variables de entorno de la puerta de enlace para las claves y no las subas a Git.",
     riskLabel: "Riesgo",
     auditTitle: "Reglas de auditoría de seguridad",
     auditColRule: "Regla",
