@@ -47,6 +47,11 @@ type fakeProviderUserManager struct {
 		id int
 		pw string
 	}
+	changeCalls []struct {
+		id  int
+		old string
+		new string
+	}
 	linkCalls []struct {
 		externalID string
 		tenantID   string
@@ -56,6 +61,7 @@ type fakeProviderUserManager struct {
 	updateFn func(context.Context, int, *authplugin.UpdateUserRequest) (*authplugin.User, error)
 	deleteFn func(context.Context, int) error
 	resetFn  func(context.Context, int, string) error
+	changeFn func(context.Context, int, string, string) error
 	linkFn   func(context.Context, string, string, int) error
 }
 
@@ -114,8 +120,16 @@ func (f *fakeProviderUserManager) ResetPassword(ctx context.Context, id int, new
 	}
 	return nil
 }
-func (f *fakeProviderUserManager) ChangePassword(context.Context, int, string, string) error {
-	return errors.New("not used")
+func (f *fakeProviderUserManager) ChangePassword(ctx context.Context, id int, oldPassword, newPassword string) error {
+	f.changeCalls = append(f.changeCalls, struct {
+		id  int
+		old string
+		new string
+	}{id, oldPassword, newPassword})
+	if f.changeFn != nil {
+		return f.changeFn(ctx, id, oldPassword, newPassword)
+	}
+	return nil
 }
 func (f *fakeProviderUserManager) UpdateLastLogin(context.Context, int) error { return nil }
 func (f *fakeProviderUserManager) SupportsFeature(authplugin.UserFeature) bool {

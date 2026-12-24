@@ -38,6 +38,9 @@ type CasdoorUserManager struct {
 	config       *authplugin.CasdoorConfig
 	idMapper     *IDMapper
 	organization string
+	// orgAuth 按组织缓存 OAuth 应用客户端（与登录路径共用同一解析口径）；
+	// 改密验旧口令时，非配置组织用户需要借助用户所属组织的 OAuth 应用。
+	orgAuth *orgOAuthResolver
 }
 
 // NewCasdoorUserManager creates a Casdoor user manager.
@@ -89,6 +92,7 @@ func NewCasdoorUserManager(config *authplugin.CasdoorConfig, db *pgxpool.Pool) (
 		config:       config,
 		idMapper:     mapper,
 		organization: config.Organization,
+		orgAuth:      newOrgOAuthResolver(),
 	}, nil
 }
 
@@ -554,8 +558,20 @@ func (m *CasdoorUserManager) ChangePassword(ctx context.Context, userID int, old
 
 	// Verify old password via OAuth2 password grant.
 	// （原实现误用 GetOAuthToken(code,state) 授权码流 ⇒ 恒失败。）
-	if _, terr := m.client.GetOAuthTokenByPassword(user.Name, oldPassword); terr != nil {
-		return authplugin.ErrInvalidCredentials
+	// ★ 多组织（2026-12-24 审计 F）：password grant 按「应用所属组织」查用户
+	//   （本地隔离栈实测）⇒ 配置应用（属默认组织）验证其它组织用户的旧口令
+	//   恒失败（跨组织用户永远改不了密码）。用户不属于配置组织时，同登录
+	//   路径按用户所属组织解析 OAuth 应用来验旧口令。
+	verifyClient, verr := m.passwordVerifyClient(user.Owner)
+	if verr != nil {
+		return verr
+	}
+	if _, terr := verifyClient.GetOAuthTokenByPassword(user.Name, oldPassword); terr != nil {
+		// 凭据类错误 ⇒ 旧口令错；网络/5xx/配置故障 ⇒ 服务故障（不误归成密码错）。
+		if isCasdoorCredentialError(terr) {
+			return authplugin.ErrInvalidCredentials
+		}
+		return fmt.Errorf("verify old password in casdoor: %w", terr)
 	}
 
 	affected, err := m.client.SetPassword(user.Owner, user.Name, oldPassword, newPassword)
@@ -566,6 +582,35 @@ func (m *CasdoorUserManager) ChangePassword(ctx context.Context, userID int, old
 		return fmt.Errorf("failed to update password in casdoor: no rows affected")
 	}
 	return nil
+}
+
+// passwordVerifyClient 返回验证指定组织用户旧口令应使用的 OAuth client。
+//
+//   - owner 空或等于配置组织 ⇒ 配置应用 client（零解析成本，既有路径）；
+//   - 其它组织 ⇒ 复用登录路径的组织 OAuth 应用解析（带缓存）。
+//     解析不到可用应用 ⇒ 服务故障（不是旧口令错）。
+func (m *CasdoorUserManager) passwordVerifyClient(owner string) (*casdoorsdk.Client, error) {
+	if owner == "" || owner == m.organization {
+		return m.client, nil
+	}
+	if m.orgAuth == nil {
+		m.orgAuth = newOrgOAuthResolver()
+	}
+	helper := &CasdoorAuthProvider{
+		client:       m.client,
+		config:       m.config,
+		organization: m.config.Organization,
+		application:  m.config.Application,
+		orgAuth:      m.orgAuth,
+	}
+	client, _, err := helper.orgOAuthClient(owner, false)
+	if err != nil {
+		if errors.Is(err, errNoUsableOrgOAuthApp) {
+			return nil, fmt.Errorf("casdoor: no usable OAuth application for organization %s: %w", owner, err)
+		}
+		return nil, fmt.Errorf("casdoor: resolve organization OAuth application for %s: %w", owner, err)
+	}
+	return client, nil
 }
 
 // ResetPassword resets a user's password (admin operation, no old password needed).

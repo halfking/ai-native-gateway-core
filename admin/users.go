@@ -1729,15 +1729,57 @@ func (h *Handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	var currentHash string
-	err := h.policyDB().QueryRow(ctx, "SELECT password_hash FROM users WHERE id = $1", auth.UserID).Scan(&currentHash)
-	if err != nil {
-		writeLookupErr(w, "user not found", err)
-		return
+
+	um := h.casdoorUserManager()
+	casdoorAuth := false
+	if h.registry != nil && h.registry.Config() != nil {
+		casdoorAuth = strings.EqualFold(h.registry.Config().AuthProvider, "casdoor")
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(req.OldPassword)); err != nil {
-		respPkg.WriteJSONError(w, http.StatusForbidden, "old password is incorrect", nil)
-		return
+	providerVerified := false
+	if casdoorAuth && um != nil {
+		// ★ 2026-12-24 审计 F：auth_provider=casdoor 时口令权威源是 Casdoor，
+		//   本地 password_hash 只是随机占位 ⇒ 本地 bcrypt 校验恒 403（自改密
+		//   功能整体不可用）。改走 Casdoor ChangePassword：验旧口令 + 改密在
+		//   权威源完成（跨组织用户按其所属组织 OAuth 应用验旧口令）。
+		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+		perr := um.ChangePassword(pctx, auth.UserID, req.OldPassword, req.NewPassword)
+		pcancel()
+		switch {
+		case perr == nil:
+			providerVerified = true
+		case errors.Is(perr, authplugin.ErrInvalidCredentials):
+			respPkg.WriteJSONError(w, http.StatusForbidden, "old password is incorrect", nil)
+			return
+		case errors.Is(perr, authplugin.ErrNotFound):
+			// 本地遗留用户（无 Casdoor 映射）：回落本地口令校验
+		default:
+			writeProviderWriteError(w, "change password", perr)
+			return
+		}
+	}
+	if !providerVerified {
+		var currentHash string
+		err := h.policyDB().QueryRow(ctx, "SELECT password_hash FROM users WHERE id = $1", auth.UserID).Scan(&currentHash)
+		if err != nil {
+			writeLookupErr(w, "user not found", err)
+			return
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(req.OldPassword)); err != nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "old password is incorrect", nil)
+			return
+		}
+		// ★ 2026-12-24 审计 F：native 认证 + Casdoor 用户管理（211 现状）
+		//   只改本地口令不会写 Casdoor ⇒ Casdoor 登录仍用旧口令。本地校验
+		//   通过后把新口令镜像到 Casdoor（ErrNotFound = 非 Casdoor 用户，跳过）。
+		if um != nil {
+			pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+			perr := um.ResetPassword(pctx, auth.UserID, req.NewPassword)
+			pcancel()
+			if perr != nil && !errors.Is(perr, authplugin.ErrNotFound) {
+				writeProviderWriteError(w, "change password mirror reset", perr)
+				return
+			}
+		}
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {

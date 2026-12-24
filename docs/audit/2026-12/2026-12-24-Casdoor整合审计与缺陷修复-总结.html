@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casdoor 整合再审计与缺陷修复（L471／第 340 轮）</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --accent:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 20px 64px; background:var(--bg); color:var(--txt); font:14px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin-bottom: 24px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin: 12px 0 28px; }
+  .chip { padding:2px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap:14px; margin-bottom:28px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card h3 { margin:0 0 6px; font-size:13px; color:var(--muted); font-weight:600; letter-spacing:.03em; }
+  .card .big { font-size:26px; font-weight:700; }
+  .card .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+  h2 { font-size:16px; margin: 32px 0 12px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:13px; }
+  th { color:var(--muted); font-weight:600; background:#172033; white-space:nowrap; }
+  tr:last-child td { border-bottom:none; }
+  .sev { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .sev.critical { background:rgba(239,68,68,.16); color:#fca5a5; }
+  .sev.p1 { background:rgba(245,158,11,.16); color:#fcd34d; }
+  .sev.p2 { background:rgba(56,189,248,.16); color:#7dd3fc; }
+  .ok { color: var(--ok); font-weight:600; }
+  .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; color:#cbd5e1; }
+  .flow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0; color:var(--muted); font-size:13px; }
+  .flow span.box { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 12px; color:var(--txt); }
+  .flow span.arrow { color:var(--accent); }
+  .foot { color:var(--muted); font-size:12px; margin-top:28px; }
+  code { background:#0b1324; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Casdoor 整合再审计与缺陷修复</h1>
+  <div class="sub">L471／第 340 轮 · 2026-12-24 · 基线 <span class="code">1afe160be2</span> · 生产侧动作＝无（未部署 211／零生产写／零 schema 变更）</div>
+
+  <div class="chips">
+    <span class="chip">审计面：认证 provider · 用户管理 provider · 目录同步 · 组织映射 · 登录物化 · 管理台双写 · 组织成员 · 改密</span>
+    <span class="chip">改动：Go 生产 6 文件 + 测试 8 文件 · 文档 2 文件 · 台账 2 文件</span>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h3>确认并修复的真实缺陷</h3><div class="big">6 + 1</div><div class="hint">A–F 六项 ＋ 附带 typed-nil DB 修复</div></div>
+    <div class="card"><h3>新增回归用例</h3><div class="big">31</div><div class="hint">casdoor 包 ＋ admin 包 ＋ cmd/gateway 包</div></div>
+    <div class="card"><h3>Go 测试</h3><div class="big ok">ALL PASS</div><div class="hint">casdoor / authplugin / identity / admin(167.8s) / cmd-gateway 定向</div></div>
+    <div class="card"><h3>构建与静态检查</h3><div class="big ok">EXIT=0</div><div class="hint">go build ./... · go vet · gofmt 零输出</div></div>
+  </div>
+
+  <h2>发现 → 修复 → 判据</h2>
+  <table>
+    <thead><tr><th>编号</th><th>级别</th><th>缺陷（修前）</th><th>修复（修后）</th><th>回归守卫</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>A</b></td><td><span class="sev critical">严重</span></td>
+        <td>已物化用户每次 Casdoor 登录写 <code>users.org_id = NULL</code>（组织映射禁用／fail-open）⇒ 1004B 触发器打回租户默认组织 ⇒ 管理台分配的组织成员／org_admin 归属被静默清空</td>
+        <td>仅在组织映射<strong>显式解析成功（orgID&gt;0）</strong>时调用 <code>syncProvisionedUserOrg</code>；fail-open／禁用不触碰本地归属；profile 同步刻意不含 org_id</td>
+        <td class="code">user_provisioner_test.go<br>+4 用例（含 exec 记录器断言未写 org_id）</td>
+      </tr>
+      <tr>
+        <td><b>B</b></td><td><span class="sev critical">严重</span></td>
+        <td>组织成员 PATCH／DELETE 只写本地 role/roles，未同步 Casdoor RBAC ⇒ 目录同步 60s 内回滚；Casdoor 登录角色取自 Casdoor ⇒ 失权；移除 org_admin 后又被重提</td>
+        <td>新增 <code>syncOrgMemberRoleToCasdoor</code>：先写 Casdoor <code>UpdateUser{Role}</code>，成功或 ErrNotFound 再写本地；失败 502 本地零写；移出降级先于默认组织兜底</td>
+        <td class="code">org_members_casdoor_test.go<br>6 用例（成功/502/跳过/降级/普通用户）</td>
+      </tr>
+      <tr>
+        <td><b>C</b></td><td><span class="sev p1">P1</span></td>
+        <td>Casdoor 登录路径不检查本地 <code>tenants.status='disabled'</code>（native 与 legacy 路径都查）⇒ 停用租户下 Casdoor 用户仍可登录</td>
+        <td><code>checkCasdoorTenantStatus</code>：disabled ⇒ <code>ErrTenantDisabled</code>（MapOrCreate 前拒绝）；default／缺行／nil DB 放行；查询故障归服务错误不误归禁用</td>
+        <td class="code">auth_tenant_status_test.go<br>2 登录用例 + 5 语义子用例</td>
+      </tr>
+      <tr>
+        <td><b>D</b></td><td><span class="sev p1">P1</span></td>
+        <td>网关启动装配未读 <code>CASDOOR_ORG_MAPPING_*</code> env；DB 参数覆盖时整块替换丢失 OrgMapping 三元组 ⇒ 部署侧配置组织映射永远不生效</td>
+        <td><code>loadPluginConfig</code> 补读三 env（与 LoadConfigFromEnv 同默认）；抽出 <code>mergeCasdoorDBParams</code> 在 DB 覆盖时保留 env 侧三元组</td>
+        <td class="code">plugin_init_test.go<br>3 用例（env 接线/默认/merge 保留）</td>
+      </tr>
+      <tr>
+        <td><b>E</b></td><td><span class="sev p1">P1</span></td>
+        <td>首次物化 INSERT 硬编码 <code>role='user'</code> 且已物化路径不同步 role/roles ⇒ 登录 JWT 角色与本地镜像口径分裂至下一轮目录同步</td>
+        <td><code>casdoorUserRole</code> 与 mapRole／目录同步同判据；首次 INSERT 与已物化 profile 同步都写 role+roles</td>
+        <td class="code">user_provisioner_test.go<br>角色同源 2 用例</td>
+      </tr>
+      <tr>
+        <td><b>F</b></td><td><span class="sev p1">P1</span></td>
+        <td>自改密只动本地 hash：casdoor 认证本地是随机占位 ⇒ 恒 403；native+casdoor manager 只改本地不写 Casdoor；ChangePassword 固定用配置组织应用验旧口令 ⇒ 跨组织必失败</td>
+        <td>casdoor 认证走 <code>ChangePassword</code>（权威源）；native+casdoor manager 本地校验后 <code>ResetPassword</code> 镜像；<code>passwordVerifyClient</code> 跨组织复用 <code>orgOAuthClient</code> 解析所属组织应用</td>
+        <td class="code">user_manager_change_password_test.go ×5<br>change_password_casdoor_test.go ×7</td>
+      </tr>
+      <tr>
+        <td><b>附带</b></td><td><span class="sev p2">P2</span></td>
+        <td><code>NewCasdoorAuthProvider</code> 把 typed-nil <code>(*pgxpool.Pool)(nil)</code> 装进 DB 接口 ⇒「db 未装配跳过物化」门失效，nil DB 路径 panic</td>
+        <td>db 为 nil 时用空 <code>IDMapper{}</code>；org mapper 仅 db 非 nil 时构造</td>
+        <td class="code">casdoor 全包测试（nil DB 路径不 panic）</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>改密路径（F）</h2>
+  <div class="flow">
+    <span class="box">auth_provider=casdoor + user_manager=casdoor</span>
+    <span class="arrow">→</span>
+    <span class="box">CasdoorUserManager.ChangePassword</span>
+    <span class="arrow">→</span>
+    <span class="box">所属组织 OAuth 应用验旧口令</span>
+    <span class="arrow">→</span>
+    <span class="box">set-password</span>
+    <span class="arrow">→</span>
+    <span class="box">本地占位 hash 更新 + revoke tokens</span>
+  </div>
+  <div class="flow">
+    <span class="box">auth_provider=native + user_manager=casdoor</span>
+    <span class="arrow">→</span>
+    <span class="box">本地 bcrypt 校验旧口令</span>
+    <span class="arrow">→</span>
+    <span class="box">Casdoor ResetPassword 镜像</span>
+    <span class="arrow">→</span>
+    <span class="box">本地 hash 更新 + revoke tokens</span>
+  </div>
+
+  <h2>门禁读数</h2>
+  <div class="card">
+    <div class="code">
+      go test ./pkg/authplugin/casdoor/ -count=1 → ok (2.55s)<br>
+      go test ./pkg/authplugin/ ./pkg/identity/ -short -count=1 → ok (0.43s / 1.13s)<br>
+      go test ./admin/ -short -count=1 → ok (167.78s)<br>
+      go test ./cmd/gateway/ -run 'TestLoadPluginConfigCasdoorOrgMapping|TestMergeCasdoorDBParams' → ok<br>
+      go build ./... → EXIT=0 ；go vet（4 包）→ EXIT=0 ；gofmt -l（改动文件）→ 零输出
+    </div>
+  </div>
+
+  <h2>遗留登记（本轮不代改）</h2>
+  <div class="card">
+    ① <code>mapRoleFromClaims</code> 恒返回 user 且 ValidateToken/RefreshToken 用 mapping internal_id（生产无调用点）<br>
+    ② <code>mapCasdoorRoleNames</code> 按数组顺序首个命中（同时 admin+org_admin 可能取低不取高）<br>
+    ③ 211 目录同步 136 条 username 冲突（users.username 全局唯一 vs Casdoor 跨组织同名）<br>
+    ④ <code>deleteOrg</code> 未显式迁移成员（依赖 FK／触发器）<br>
+    ⑤ 混合配置 auth_provider=casdoor + user_manager=native 不覆盖自改密（当前部署未使用）
+  </div>
+
+  <div class="foot">报告：docs/audit/2026-12/2026-12-24-Casdoor整合审计与缺陷修复-报告.md · 台账：AGENTS.md L471 块 + 完整性基线行 · 未部署 211</div>
+</div>
+</body>
+</html>

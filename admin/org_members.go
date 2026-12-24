@@ -14,12 +14,14 @@ package admin
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 )
 
 type orgMemberWriteRequest struct {
@@ -162,6 +164,12 @@ func (h *Handler) updateOrgMember(w http.ResponseWriter, r *http.Request, orgID,
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot change role of tenant_admin/super_admin via organization membership", nil)
 		return
 	}
+	// ★ 角色权威源是 Casdoor RBAC：先写 Casdoor，成功（或非 Casdoor 用户）再写本地。
+	//   只写本地会被目录同步（每 60s 按 Casdoor 角色覆盖 role/roles）回滚 ⇒
+	//   组织管理员设置 60s 内失效，且 Casdoor 登录角色取自 Casdoor ⇒ 失权。
+	if !h.syncOrgMemberRoleToCasdoor(w, r, userID, req.Role) {
+		return
+	}
 	roles := effectiveLoginRoles(req.Role, nil)
 	if _, err := h.policyDB().Exec(ctx, `
 		UPDATE users SET role = $1, roles = $2, updated_at = now() WHERE id = $3
@@ -215,14 +223,22 @@ func (h *Handler) removeOrgMember(w http.ResponseWriter, r *http.Request, orgID,
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot remove tenant_admin/super_admin via organization membership", nil)
 		return
 	}
+	newRole := currentRole
+	if currentRole == RoleOrgAdmin {
+		newRole = RoleUser
+		// 角色降级同样先写 Casdoor（否则目录同步 60s 内把 org_admin 角色提回）。
+		// ★ 放在 ensureDefaultOrganization 之前：Casdoor 失败时不产生任何本地
+		//   副作用（默认组织/钱包创建也一并推迟到外部写成功之后）。
+		if !h.syncOrgMemberRoleToCasdoor(w, r, userID, newRole) {
+			return
+		}
+	}
 	defaultOrgID, derr := ensureDefaultOrganization(ctx, h.policyDB(), orgTenant)
 	if derr != nil {
 		writeInternalWriteErr(w, "ensure default organization failed", derr)
 		return
 	}
-	newRole := currentRole
 	if currentRole == RoleOrgAdmin {
-		newRole = RoleUser
 		roles := effectiveLoginRoles(RoleUser, nil)
 		if _, err := h.policyDB().Exec(ctx, `
 			UPDATE users SET org_id = $1, role = $2, roles = $3, updated_at = now() WHERE id = $4
@@ -243,4 +259,27 @@ func (h *Handler) removeOrgMember(w http.ResponseWriter, r *http.Request, orgID,
 		"status": "removed", "org_id": orgID, "user_id": userID,
 		"moved_to_org_id": defaultOrgID, "role": newRole,
 	})
+}
+
+// syncOrgMemberRoleToCasdoor 把本地角色变更同步到 Casdoor RBAC。
+//
+// 返回 false 表示已向 w 写出错误响应（502 fail-closed，本地不得再写）：
+//   - 未启用 casdoor user manager（native 部署 / registry 未装配）⇒ 仅本地写，返回 true；
+//   - ErrNotFound = 该本地用户没有 Casdoor 映射（native / 本地遗留）⇒ 跳过，返回 true；
+//   - 其它 Casdoor 写失败 ⇒ 502 + 写明「no local change applied」，返回 false。
+func (h *Handler) syncOrgMemberRoleToCasdoor(w http.ResponseWriter, r *http.Request, userID int, role string) bool {
+	um := h.casdoorUserManager()
+	if um == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), providerWriteTimeout)
+	defer cancel()
+	if _, err := um.UpdateUser(ctx, userID, &authplugin.UpdateUserRequest{Role: &role}); err != nil {
+		if errors.Is(err, authplugin.ErrNotFound) {
+			return true
+		}
+		writeProviderWriteError(w, "sync org member role", err)
+		return false
+	}
+	return true
 }

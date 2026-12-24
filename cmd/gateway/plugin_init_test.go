@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -136,4 +137,72 @@ func stripComments(src string) string {
 		out = append(out, runes[i])
 	}
 	return string(out)
+}
+
+// ── 2026-12-24 审计（D）：网关启动装配路径的 Casdoor 组织映射 env 接线 ──
+
+// TestLoadPluginConfigCasdoorOrgMappingFromEnv 钉审计 D：网关启动装配走
+// loadPluginConfig（不是 authplugin.LoadConfigFromEnv），此前没读
+// CASDOOR_ORG_MAPPING_* ⇒ 部署侧配了组织映射也永远不生效（OrgMapper 恒 nil）。
+func TestLoadPluginConfigCasdoorOrgMappingFromEnv(t *testing.T) {
+	t.Setenv("CASDOOR_ORG_MAPPING_ENABLED", "true")
+	t.Setenv("CASDOOR_ORG_MAPPING_SOURCE", "affiliation")
+	t.Setenv("CASDOOR_ORG_MAPPING_FAIL_OPEN", "false")
+
+	cfg := loadPluginConfig(context.Background(), nil, "fallback-secret")
+	if cfg.Casdoor == nil {
+		t.Fatal("Casdoor config is nil")
+	}
+	if !cfg.Casdoor.OrgMappingEnabled {
+		t.Error("CASDOOR_ORG_MAPPING_ENABLED=true 未流入 CasdoorConfig.OrgMappingEnabled")
+	}
+	if cfg.Casdoor.OrgMappingSource != "affiliation" {
+		t.Errorf("OrgMappingSource = %q, want affiliation", cfg.Casdoor.OrgMappingSource)
+	}
+	if cfg.Casdoor.OrgMappingFailOpen {
+		t.Error("CASDOOR_ORG_MAPPING_FAIL_OPEN=false 未流入 OrgMappingFailOpen")
+	}
+}
+
+// TestLoadPluginConfigCasdoorOrgMappingDefaults 钉默认值与 LoadConfigFromEnv 同口径。
+func TestLoadPluginConfigCasdoorOrgMappingDefaults(t *testing.T) {
+	t.Setenv("CASDOOR_ORG_MAPPING_ENABLED", "")
+	t.Setenv("CASDOOR_ORG_MAPPING_SOURCE", "")
+	t.Setenv("CASDOOR_ORG_MAPPING_FAIL_OPEN", "")
+
+	cfg := loadPluginConfig(context.Background(), nil, "fallback-secret")
+	if cfg.Casdoor.OrgMappingEnabled {
+		t.Error("default OrgMappingEnabled should be false")
+	}
+	if cfg.Casdoor.OrgMappingSource != "disabled" {
+		t.Errorf("default OrgMappingSource = %q, want disabled", cfg.Casdoor.OrgMappingSource)
+	}
+	if !cfg.Casdoor.OrgMappingFailOpen {
+		t.Error("default OrgMappingFailOpen should be true")
+	}
+}
+
+// TestMergeCasdoorDBParamsPreservesOrgMapping 钉审计 D 第二半：DB 连接参数
+// 整块覆盖时不得把 env 装配的 OrgMapping 三元组清零。
+func TestMergeCasdoorDBParamsPreservesOrgMapping(t *testing.T) {
+	envCfg := &authplugin.CasdoorConfig{
+		Endpoint:           "https://env.example",
+		OrgMappingEnabled:  true,
+		OrgMappingSource:   "affiliation",
+		OrgMappingFailOpen: false,
+	}
+	dbCfg := &authplugin.CasdoorConfig{
+		Endpoint: "https://db.example",
+		ClientID: "db-client",
+	}
+	got := mergeCasdoorDBParams(envCfg, dbCfg)
+	if got.Endpoint != "https://db.example" || got.ClientID != "db-client" {
+		t.Errorf("DB 连接参数应覆盖 env：%+v", got)
+	}
+	if !got.OrgMappingEnabled || got.OrgMappingSource != "affiliation" || got.OrgMappingFailOpen {
+		t.Errorf("OrgMapping 三元组必须保留 env 值：%+v", got)
+	}
+	if mergeCasdoorDBParams(envCfg, nil) != envCfg {
+		t.Error("dbCfg=nil 应原样返回 env 配置")
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	casdoorsdk "github.com/casdoor/casdoor-go-sdk/casdoorsdk"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 
@@ -95,19 +96,34 @@ func NewCasdoorAuthProvider(config *authplugin.CasdoorConfig, db *pgxpool.Pool) 
 
 	client := casdoorsdk.NewClientWithConf(authConfig)
 
+	// ★ 2026-12-24 审计：db 为 nil 时不能把 typed-nil (*pgxpool.Pool)(nil) 装进
+	//   DB 接口（接口非 nil、方法调用 panic）——否则 Authenticate 的
+	//   `p.idMapper.db != nil` 门恒真、物化路径直接 panic。空 IDMapper 的
+	//   db == nil，门正确跳过物化（与注释「db 未装配（单测）时跳过物化」一致）。
+	var mapper *IDMapper
+	if db != nil {
+		mapper = NewIDMapperFromPool(db)
+	} else {
+		mapper = &IDMapper{}
+	}
+
 	// ── 初始化组织映射器（2026-12-02）────────────────────────────
 	// 根据配置决定是否启用 Casdoor → 本地组织的自动映射。
 	var orgMapper *OrgMapper
 	if config.OrgMappingEnabled && config.OrgMappingSource != "" && config.OrgMappingSource != "disabled" {
-		orgMapperConfig := &OrgMapperConfig{
-			Enabled:  true,
-			Source:   OrgMappingSource(config.OrgMappingSource),
-			FailOpen: config.OrgMappingFailOpen,
+		if db != nil {
+			orgMapperConfig := &OrgMapperConfig{
+				Enabled:  true,
+				Source:   OrgMappingSource(config.OrgMappingSource),
+				FailOpen: config.OrgMappingFailOpen,
+			}
+			orgMapper = NewOrgMapper(db, orgMapperConfig)
+			slog.Info("casdoor: organization mapping enabled",
+				"source", config.OrgMappingSource,
+				"fail_open", config.OrgMappingFailOpen)
+		} else {
+			slog.Warn("casdoor: organization mapping enabled but database is not available; org mapping disabled")
 		}
-		orgMapper = NewOrgMapper(db, orgMapperConfig)
-		slog.Info("casdoor: organization mapping enabled",
-			"source", config.OrgMappingSource,
-			"fail_open", config.OrgMappingFailOpen)
 	} else {
 		slog.Info("casdoor: organization mapping disabled, using native org management")
 	}
@@ -115,8 +131,8 @@ func NewCasdoorAuthProvider(config *authplugin.CasdoorConfig, db *pgxpool.Pool) 
 	return &CasdoorAuthProvider{
 		client:       client,
 		config:       config,
-		idMapper:     NewIDMapperFromPool(db),
-		provisioner:  newUserProvisioner(NewIDMapperFromPool(db), orgMapper),
+		idMapper:     mapper,
+		provisioner:  newUserProvisioner(mapper, orgMapper),
 		organization: config.Organization,
 		application:  config.Application,
 		orgAuth:      newOrgOAuthResolver(),
@@ -203,6 +219,13 @@ func (p *CasdoorAuthProvider) Authenticate(ctx context.Context, req *authplugin.
 		return nil, authplugin.ErrUserDisabled
 	}
 
+	// ★ 本地租户治理状态检查（2026-12-24 审计）：native 路径与 legacy JWT 路径
+	//   都拒绝 disabled 租户的登录，Casdoor 路径此前漏检 ⇒ 租户被停用后，
+	//   其下 Casdoor 用户仍可登录拿本地 JWT。租户归属取 Casdoor 组织（user.Owner）。
+	if terr := p.checkCasdoorTenantStatus(ctx, user.Owner); terr != nil {
+		return nil, terr
+	}
+
 	// Map Casdoor user ID to internal ID (or create new mapping)
 	mappingID, err := p.idMapper.MapOrCreate(
 		ctx,
@@ -272,6 +295,30 @@ func (p *CasdoorAuthProvider) Authenticate(ctx context.Context, req *authplugin.
 			"provider": "casdoor",
 		},
 	}, nil
+}
+
+// checkCasdoorTenantStatus 检查本地租户治理状态（tenants.status）。
+//
+//   - 未装配 DB（单测）/ 空组织 / default：放行（保持既有行为）；
+//   - 本地查无该租户行（尚未镜像/内置组织）：放行（Casdoor 侧用户有效即可）；
+//   - status == "disabled"：ErrTenantDisabled（与 native provider 同判据）；
+//   - 其它查询错误：返回包装错误（服务故障，不误归成租户禁用）。
+func (p *CasdoorAuthProvider) checkCasdoorTenantStatus(ctx context.Context, tenantID string) error {
+	if p.idMapper == nil || p.idMapper.db == nil || tenantID == "" || tenantID == "default" {
+		return nil
+	}
+	var status string
+	err := p.idMapper.db.QueryRow(ctx, `SELECT status FROM tenants WHERE code = $1`, tenantID).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return fmt.Errorf("check tenant status: %w", err)
+	}
+	if status == "disabled" {
+		return authplugin.ErrTenantDisabled
+	}
+	return nil
 }
 
 // ValidateToken verifies a Casdoor JWT token and returns claims.
