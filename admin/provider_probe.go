@@ -147,6 +147,7 @@ func doProbeRequest(ctx context.Context, urls []string, apiKey string) (*probeRe
 }
 
 type chatResult struct {
+	validCompletion bool
 	statusCode      int
 	modelInResponse string
 	errorMessage    string
@@ -154,6 +155,12 @@ type chatResult struct {
 	// an endpoint ID (outbound_model_name) rather than a raw model name.
 	// The diagnose UI uses this to render a friendly hint.
 	errorCode string
+}
+
+// A redirect would leave the selected endpoint and can forward provider secrets.
+var modelProbeClient = &http.Client{
+	Timeout:       10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 func doChatProbe(ctx context.Context, url, apiKey, model string) (*chatResult, error) {
@@ -171,36 +178,14 @@ func doChatProbe(ctx context.Context, url, apiKey, model string) (*chatResult, e
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := modelProbeClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	//nolint:errcheck // best-effort close
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
-	result := &chatResult{statusCode: resp.StatusCode}
-
-	if resp.StatusCode == http.StatusOK {
-		var chatResp struct {
-			Model string `json:"model"`
-		}
-		if json.Unmarshal(respBody, &chatResp) == nil {
-			result.modelInResponse = chatResp.Model
-		}
-	} else if resp.StatusCode == http.StatusNotFound &&
-		probeutil.IsEndpointIDRequiredError(string(respBody)) {
-		// 404 + "InvalidEndpointOrModel" / "endpoint not found" — the chosen
-		// probe model needs an endpoint ID.  Surface this so the diagnose UI
-		// can render a hint instead of a misleading "404 model not found".
-		result.errorCode = probeutil.EndpointIDRequiredErrCode
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		result.errorMessage = modelresponse.SanitizeBodySnippet(respBody, 500)
-	}
-
-	return result, nil
+	return readModelProbe(resp, "choices"), nil
 }
 
 // doMessagesProbe is the Anthropic Messages counterpart of doChatProbe:
@@ -231,36 +216,14 @@ func doMessagesProbe(ctx context.Context, url, apiKey, model string) (*chatResul
 	req.Header.Set("anthropic-version", "2023-06-01")
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := modelProbeClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	//nolint:errcheck // best-effort close
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
-	result := &chatResult{statusCode: resp.StatusCode}
-
-	if resp.StatusCode == http.StatusOK {
-		var msgResp struct {
-			Model string `json:"model"`
-		}
-		if json.Unmarshal(respBody, &msgResp) == nil {
-			result.modelInResponse = msgResp.Model
-		}
-	} else if resp.StatusCode == http.StatusNotFound &&
-		probeutil.IsEndpointIDRequiredError(string(respBody)) {
-		// Same 404 disambiguation as doChatProbe: endpoint-ID-required relays
-		// (Volcano Ark style) surface a friendly code instead of a misleading
-		// "404 model not found".
-		result.errorCode = probeutil.EndpointIDRequiredErrCode
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		result.errorMessage = modelresponse.SanitizeBodySnippet(respBody, 500)
-	}
-
-	return result, nil
+	return readModelProbe(resp, "content"), nil
 }
 
 // credentialProbeDispatch picks the probe endpoint and request shape from a
@@ -313,28 +276,80 @@ func doResponsesProbe(ctx context.Context, url, apiKey, model string) (*chatResu
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := modelProbeClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	//nolint:errcheck // best-effort close
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	return readModelProbe(resp, "output"), nil
+}
+
+// Keep HTTP diagnostics for credential health checks. A manual free-model
+// test additionally requires a complete, protocol-specific inference response.
+func readModelProbe(resp *http.Response, field string) *chatResult {
+	const limit = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	result := &chatResult{statusCode: resp.StatusCode}
-
-	if resp.StatusCode == http.StatusOK {
-		var respObj struct {
-			Model string `json:"model"`
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		result.errorMessage = modelresponse.SanitizeBodySnippet(body, 500)
+		if field != "output" && resp.StatusCode == http.StatusNotFound && probeutil.IsEndpointIDRequiredError(string(body)) {
+			result.errorCode = probeutil.EndpointIDRequiredErrCode
 		}
-		if json.Unmarshal(respBody, &respObj) == nil {
-			result.modelInResponse = respObj.Model
+		return result
+	}
+	if resp.StatusCode != http.StatusOK || err != nil || len(body) > limit {
+		return result
+	}
+	var data struct {
+		Model   string
+		Error   any
+		Status  string
+		Choices []struct{ Message map[string]any }
+		Content []struct{ Type, Text string }
+		Output  []struct {
+			Type    string
+			Content []struct{ Type, Text string }
 		}
 	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		result.errorMessage = modelresponse.SanitizeBodySnippet(respBody, 500)
+	if json.Unmarshal(body, &data) != nil {
+		return result
 	}
-
-	return result, nil
+	result.modelInResponse = data.Model
+	if data.Error != nil || (data.Status != "" && data.Status != "completed") {
+		return result
+	}
+	switch field {
+	case "choices":
+		if len(data.Choices) > 0 {
+			msg := data.Choices[0].Message
+			for _, key := range []string{"content", "reasoning_content", "reasoning", "refusal"} {
+				if text, ok := msg[key].(string); ok && strings.TrimSpace(text) != "" {
+					result.validCompletion = true
+					break
+				}
+			}
+		}
+	case "content":
+		for _, block := range data.Content {
+			if block.Type == "text" && strings.TrimSpace(block.Text) != "" {
+				result.validCompletion = true
+				break
+			}
+		}
+	case "output":
+		for _, item := range data.Output {
+			if item.Type != "message" {
+				continue
+			}
+			for _, block := range item.Content {
+				if block.Type == "output_text" && strings.TrimSpace(block.Text) != "" {
+					result.validCompletion = true
+					return result
+				}
+			}
+		}
+	}
+	return result
 }
