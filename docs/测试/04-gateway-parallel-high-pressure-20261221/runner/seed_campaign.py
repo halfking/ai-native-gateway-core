@@ -115,9 +115,21 @@ def identity_sql(matrix: dict[str, Any]) -> str:
     for tenant in matrix.get("tenants", []):
         tcode = str(tenant["code"])
         lines.append(
+            # 2026-12-25: a tenant wallet has three consumption buckets
+            # (granted/purchased/balance). Product debit recomputes
+            # balance_credits = granted_balance + purchased_balance from the
+            # bucket columns, so resetting only balance_credits leaves stale
+            # buckets from the previous run and the first charge overwrites the
+            # seeded 1e9 balance (wallet_delta_reconciles then sees a mismatch
+            # that is a seed artefact, not a product defect). Reset every
+            # bucket column on conflict.
             "INSERT INTO tenant_credit_wallets (tenant_id, balance_credits, locked_credits, granted_balance, purchased_balance) "
             f"VALUES ({sql_quote(tcode)}, 1000000000, 0, 1000000000, 0) "
-            "ON CONFLICT (tenant_id) DO UPDATE SET balance_credits = EXCLUDED.balance_credits;"
+            "ON CONFLICT (tenant_id) DO UPDATE SET "
+            "balance_credits = EXCLUDED.balance_credits, "
+            "granted_balance = EXCLUDED.granted_balance, "
+            "purchased_balance = EXCLUDED.purchased_balance, "
+            "locked_credits = EXCLUDED.locked_credits;"
         )
         for org in tenant.get("organizations", []):
             ocode = str(org)
@@ -125,14 +137,18 @@ def identity_sql(matrix: dict[str, Any]) -> str:
                 "INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, locked_credits, credit_limit_credits, credit_policy) "
                 f"SELECT o.id, o.tenant_id, 1000000000, 0, NULL, 'warn' FROM organizations o "
                 f"WHERE o.tenant_id = {sql_quote(tcode)} AND o.code = {sql_quote(ocode)} "
-                "ON CONFLICT (org_id) DO UPDATE SET balance_credits = EXCLUDED.balance_credits;"
+                "ON CONFLICT (org_id) DO UPDATE SET "
+                "balance_credits = EXCLUDED.balance_credits, "
+                "locked_credits = EXCLUDED.locked_credits;"
             )
     for user in expand_users(matrix):
         lines.append(
             "INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, locked_credits, credit_limit_credits, credit_policy) "
             "SELECT u.id, u.tenant_id, 1000000000, 0, NULL, 'warn' FROM users u "
             f"WHERE u.username = {sql_quote(user['user'])} "
-            "ON CONFLICT (user_id) DO UPDATE SET balance_credits = EXCLUDED.balance_credits;"
+            "ON CONFLICT (user_id) DO UPDATE SET "
+            "balance_credits = EXCLUDED.balance_credits, "
+            "locked_credits = EXCLUDED.locked_credits;"
         )
     lines.append("COMMIT;")
     return "\n".join(lines) + "\n"

@@ -354,6 +354,62 @@ def wallet_query() -> str:
     return _render(_QUERIES["wallet_now"], "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
 
 
+# 对账前的收敛探针（不是一条断言查询，故不放进 _QUERIES / collect）。
+#
+# 2026-12-25（定向复测定位）：request_logs_with_current_month 由 V2 会话镜像
+# 表派生，而镜像写失败走 session_mirror_outbox 异步重放；压测结束后 outbox
+# 需要数分钟才排空 ⇒ 立刻对账会把「尚未落库」误判成
+# request_log_runner_accounting / no_ghost_bills FAIL。探针只读三项：
+#   - outbox_pending：租户限定的 pending/claimed 行数（0 = 无待重放）；
+#   - missing_request_log：窗口内 consume 账本指向但 request_log 还缺的行数；
+#   - db_total：窗口内已落库 request_log 行数（与 runner 计数对拍是否追平）。
+_CONVERGENCE_QUERY = """
+WITH ob AS (
+  SELECT count(*) AS outbox_pending
+  FROM session_mirror_outbox
+  WHERE tenant_id LIKE '{{PREFIX}}%'
+    AND status IN ('pending', 'claimed')
+),
+l AS (
+  SELECT tenant_id, ref_id AS request_id
+  FROM credit_ledger_hot
+  WHERE tenant_id LIKE '{{PREFIX}}%'
+    AND created_at >= '{{SINCE}}'::timestamptz
+    AND created_at <= '{{UNTIL}}'::timestamptz
+    AND entry_type = 'consume' AND ref_type = 'request'
+  UNION ALL
+  SELECT tenant_id, ref_id AS request_id
+  FROM credit_ledger
+  WHERE tenant_id LIKE '{{PREFIX}}%'
+    AND created_at >= '{{SINCE}}'::timestamptz
+    AND created_at <= '{{UNTIL}}'::timestamptz
+    AND entry_type = 'consume' AND ref_type = 'request'
+),
+d AS (
+  SELECT DISTINCT tenant_id, request_id
+  FROM request_logs_with_current_month
+  WHERE tenant_id LIKE '{{PREFIX}}%'
+    AND ts >= '{{SINCE}}'::timestamptz
+    AND ts <= '{{UNTIL}}'::timestamptz
+),
+m AS (
+  SELECT count(*) AS missing_request_log
+  FROM (SELECT DISTINCT tenant_id, request_id FROM l) l2
+  LEFT JOIN d ON d.tenant_id = l2.tenant_id AND d.request_id = l2.request_id
+  WHERE d.request_id IS NULL
+)
+SELECT json_build_object(
+  'outbox_pending', (SELECT outbox_pending FROM ob),
+  'missing_request_log', (SELECT missing_request_log FROM m),
+  'db_total', (SELECT count(*) FROM d)
+)
+"""
+
+
+def convergence_query(since: str, until: str) -> str:
+    return _render(_CONVERGENCE_QUERY, since, until)
+
+
 def collect(
     query_runner: Callable[[str], Any],
     since: str,

@@ -352,6 +352,18 @@ class SeedTests(unittest.TestCase):
         self.assertIn("gwload-tenant-01", sql)
         self.assertNotIn("sk-", sql)
         self.assertEqual(sql.count("ON CONFLICT"), 60 + 9 + 9)
+        # 2026-12-25: 钱包 seed 冲突更新必须重置全部余额桶。
+        # 只重置 balance_credits 会留下上一轮的 granted/purchased 桶，
+        # 产品首次扣费按桶重算 balance_credits 时把 seeded 1e9 覆盖掉
+        # ⇒ wallet_delta_reconciles 假红（定向复测实测 3 个租户全 mismatch）。
+        self.assertIn("ON CONFLICT (tenant_id) DO UPDATE SET balance_credits = EXCLUDED.balance_credits, "
+                      "granted_balance = EXCLUDED.granted_balance, "
+                      "purchased_balance = EXCLUDED.purchased_balance, "
+                      "locked_credits = EXCLUDED.locked_credits;", sql)
+        self.assertIn("ON CONFLICT (org_id) DO UPDATE SET balance_credits = EXCLUDED.balance_credits, "
+                      "locked_credits = EXCLUDED.locked_credits;", sql)
+        self.assertIn("ON CONFLICT (user_id) DO UPDATE SET balance_credits = EXCLUDED.balance_credits, "
+                      "locked_credits = EXCLUDED.locked_credits;", sql)
 
     def test_admin_seed_uses_credential_model_route_and_recovers_keys(self) -> None:
         calls: list[tuple[str, str, dict | None]] = []
@@ -630,6 +642,10 @@ class RunWiringTests(unittest.TestCase):
                 mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh),
                 mock.patch.object(campaign_ctl, "collect_wallet_snapshot",
                                   return_value={"tenants": {}, "orgs": {}, "users": {}}),
+                mock.patch.object(campaign_ctl, "collect_convergence_snapshot",
+                                  return_value={"outbox_pending": 0,
+                                                "missing_request_log": 0,
+                                                "db_total": 1000000}),
                 mock.patch.object(campaign_ctl, "run_reconciliation", side_effect=fake_reconcile),
                 mock.patch.object(campaign_ctl, "wait_reconcile_window", return_value=None),
                 mock.patch.dict(os.environ, {
@@ -639,7 +655,7 @@ class RunWiringTests(unittest.TestCase):
             ]
             with patches[0], patches[1], patches[2], patches[3], patches[4], \
                     patches[5], patches[6], patches[7], patches[8], patches[9], \
-                    contextlib.redirect_stdout(io.StringIO()):
+                    patches[10], contextlib.redirect_stdout(io.StringIO()):
                 rc = campaign_ctl.action_run(args)
             self.assertEqual(rc, 0)
             summary = json.loads((reports / "run-summary.json").read_text(encoding="utf-8"))
@@ -720,6 +736,10 @@ class RunWiringTests(unittest.TestCase):
                 mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh),
                 mock.patch.object(campaign_ctl, "collect_wallet_snapshot",
                                   return_value={"tenants": {}, "orgs": {}, "users": {}}),
+                mock.patch.object(campaign_ctl, "collect_convergence_snapshot",
+                                  return_value={"outbox_pending": 0,
+                                                "missing_request_log": 0,
+                                                "db_total": 1000000}),
                 mock.patch.object(campaign_ctl, "run_reconciliation", side_effect=fake_reconcile),
                 mock.patch.object(campaign_ctl, "wait_reconcile_window", return_value=None),
                 mock.patch.object(lib, "load_phase_plan", return_value=steps),
@@ -744,6 +764,114 @@ class RunWiringTests(unittest.TestCase):
             self.assertEqual(summary["status"], "FAIL")
             self.assertEqual(summary["reconciliation_status"], "PASS")
             self.assertEqual(len(summary["steps"]), 1)
+
+
+class ReconcileConvergenceTests(unittest.TestCase):
+    """2026-12-25: L7 对账前的收敛等待（outbox 重放 / 请求日志滞后）。"""
+
+    def test_convergence_query_scopes_campaign_and_rejects_bad_ts(self) -> None:
+        sql = reconcile.convergence_query("2026-12-21T00:00:00Z", "2026-12-21T01:00:00Z")
+        self.assertIn("session_mirror_outbox", sql)
+        self.assertIn("status IN ('pending', 'claimed')", sql)
+        self.assertIn("tenant_id LIKE 'gwload-tenant-%'", sql)
+        self.assertIn("missing_request_log", sql)
+        self.assertIn("db_total", sql)
+        with self.assertRaises(ValueError):
+            reconcile.convergence_query("2026-12-21 00:00:00", "2026-12-21T01:00:00Z")
+
+    def test_wait_for_reconcile_convergence_waits_until_drained(self) -> None:
+        snapshots = [
+            {"outbox_pending": 12, "missing_request_log": 4526, "db_total": 20940},
+            {"outbox_pending": 3, "missing_request_log": 100, "db_total": 25800},
+            {"outbox_pending": 0, "missing_request_log": 0, "db_total": 25862},
+        ]
+        calls: list[tuple[str, str]] = []
+        sleeps: list[int] = []
+
+        def runner(since: str, until: str) -> dict:
+            calls.append((since, until))
+            return snapshots[min(len(calls) - 1, len(snapshots) - 1)]
+
+        result = campaign_ctl.wait_for_reconcile_convergence(
+            {"started_at_utc": "2026-12-24T22:55:17Z",
+             "runner_totals": {"total": 25862, "ok": 21202, "fail": 4660}},
+            timeout_seconds=60,
+            poll_seconds=30,
+            query_runner=runner,
+            sleep=sleeps.append,
+        )
+        self.assertTrue(result["converged"])
+        self.assertEqual(result["polls"], 3)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0][0], "2026-12-24T22:55:17Z")
+        self.assertEqual(sleeps, [30, 30])
+        self.assertEqual(result["runner_total"], 25862)
+        self.assertEqual(result["final"], {
+            "outbox_pending": 0, "missing_request_log": 0, "db_total": 25862,
+        })
+        self.assertEqual(len(result["readings"]), 3)
+        self.assertEqual(result["readings"][0]["outbox_pending"], 12)
+        self.assertIsNone(result["last_error"])
+        self.assertRegex(result["until_utc"], reconcile.TS_RE)
+
+    def test_wait_for_reconcile_convergence_times_out_and_records_readings(self) -> None:
+        sleeps: list[int] = []
+        result = campaign_ctl.wait_for_reconcile_convergence(
+            {"started_at_utc": "2026-12-24T22:55:17Z",
+             "runner_totals": {"total": 100, "ok": 90, "fail": 10}},
+            timeout_seconds=0,
+            poll_seconds=30,
+            query_runner=lambda since, until: {
+                "outbox_pending": 4, "missing_request_log": 7, "db_total": 80,
+            },
+            sleep=sleeps.append,
+        )
+        self.assertFalse(result["converged"])
+        self.assertEqual(result["polls"], 1)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(result["final"], {
+            "outbox_pending": 4, "missing_request_log": 7, "db_total": 80,
+        })
+        self.assertEqual(result["readings"][0]["missing_request_log"], 7)
+
+    def test_wait_for_reconcile_convergence_tolerates_query_errors(self) -> None:
+        state = {"n": 0}
+
+        def runner(since: str, until: str) -> dict:
+            state["n"] += 1
+            if state["n"] == 1:
+                raise RuntimeError("ssh blip")
+            return {"outbox_pending": 0, "missing_request_log": 0, "db_total": 5}
+
+        result = campaign_ctl.wait_for_reconcile_convergence(
+            {"started_at_utc": "2026-12-24T22:55:17Z",
+             "runner_totals": {"total": 5, "ok": 5, "fail": 0}},
+            timeout_seconds=10,
+            poll_seconds=1,
+            query_runner=runner,
+            sleep=lambda _s: None,
+        )
+        self.assertTrue(result["converged"])
+        self.assertEqual(result["polls"], 2)
+        self.assertEqual(result["readings"][0].get("error"), "RuntimeError: ssh blip")
+        self.assertIsNone(result["last_error"])
+
+    def test_wait_for_reconcile_convergence_needs_stable_total_when_short(self) -> None:
+        # outbox/missing 已清零但落库行数仍低于 runner 计数：需连续稳定读数
+        # （CONVERGE_STABLE_READINGS_REQUIRED）才判定收敛，避免把 still-flushing
+        # 的中间态当终态。
+        result = campaign_ctl.wait_for_reconcile_convergence(
+            {"started_at_utc": "2026-12-24T22:55:17Z",
+             "runner_totals": {"total": 100, "ok": 90, "fail": 10}},
+            timeout_seconds=10,
+            poll_seconds=1,
+            query_runner=lambda since, until: {
+                "outbox_pending": 0, "missing_request_log": 0, "db_total": 90,
+            },
+            sleep=lambda _s: None,
+        )
+        self.assertTrue(result["converged"])
+        self.assertEqual(result["polls"], 3)
 
 
 class ReconcileTests(unittest.TestCase):
