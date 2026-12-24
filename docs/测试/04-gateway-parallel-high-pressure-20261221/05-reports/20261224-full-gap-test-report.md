@@ -3,7 +3,7 @@
 - 目标环境：`existing211`（`http://192.168.31.211:8783`，在役构建 `2.6.21-a706a974-20261224-3548`，build_seq 3548）
 - 执行边界：不重建隔离栈、不改 211 schema/settings/凭据、不调用真实 provider、仅使用 mock 池（`.30` 19080–19091）与 campaign 前缀数据（`gwload-*`）；所有只读取证在 211 `acc-pg17/llm_gateway` 完成
 - 证据与口径：`05-reports/run-summary.json`、`05-reports/runs/20261224T102130-416952000/run-summary.json`、`05-reports/reconciliation.json`、`05-reports/rounds/*`、`05-reports/routing-reliability/*`
-- **总结论：未通过（FAIL）**。full 执行到第 15/16 步（L6 soak）以 FAIL 结束，L7 由编排器因基础设施错误（rotation_error）跳过；随后对 full 窗口执行只读回顾对账（L7），结果 **8 PASS / 2 FAIL / 1 UNKNOWN**，总体仍为 **FAIL**。未放宽任何断言，也未将 FAIL/UNKNOWN 记作通过。
+- **总结论：未通过（FAIL）**。full 执行到第 15/16 步（L6 soak）以 FAIL 结束，L7 由编排器因基础设施错误（rotation_error）跳过；随后对 full 窗口执行只读回顾对账（L7），结果 **8 PASS / 2 FAIL / 1 UNKNOWN**，总体仍为 **FAIL**。未将任何 FAIL/UNKNOWN 记作通过；full 与 R-LIVE 首跑的断言口径未放宽（R-12 首跑暴露的 2 处 harness 缺陷属脚本错误修正：`affected_sessions` 映射与故障端口尝试上限改按受影响流量 1.5× 缩放；首跑原始读数 19090=357 / 固定上限 160 仍保留在 §3.2，修复后重跑结果仍为 FAIL）。
 
 ## 1. 执行总览
 

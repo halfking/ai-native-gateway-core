@@ -91,7 +91,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>阶段</th><th>run_id</th><th>结果</th><th>关键读数</th></tr></thead>
       <tbody>
-        <tr><td>离线门禁</td><td><code>—</code></td><td><span class="pill ok">PASS</span></td><td><code>py_compile</code> 通过；<code>unittest</code> 104 条全绿</td></tr>
+        <tr><td>离线门禁</td><td><code>—</code></td><td><span class="pill ok">PASS</span></td><td><code>py_compile</code> 通过；<code>unittest</code> 105 条全绿（含 R-12 修复回归）</td></tr>
         <tr><td>只读预检 <code>preflight --live</code></td><td><code>—</code></td><td><span class="pill ok">PASS</span></td><td>11/11：活跃槽 8783 healthz 200、schema 20/20、30/32 Python 与 curl 就绪</td></tr>
         <tr><td>smoke</td><td><code>20261224T084244-011058000</code></td><td><span class="pill ok">PASS</span></td><td>3 步 2,222/2,222/0；p95 1,932 / 6,952 / 2,114 ms</td></tr>
         <tr><td>R-LIVE 全 12 场景（首跑）</td><td><code>20261224T164710-44238</code></td><td><span class="pill fail">FAIL</span></td><td>5 PASS；5 条仅 switchback FAIL；R-11/R-12 因 <code>.30</code> SSH banner timeout 未执行</td></tr>
