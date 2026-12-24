@@ -3,6 +3,9 @@
 // 技术术语保持不译：catalog_code、routing_tier、offer、mail.tm、OAuth、secret_ciphertext。
 export default {
   registeredModels: {
+    test: '测试',
+    unsupported: '暂不支持此协议的测试',
+    testHint: '每次测试会发送一个短请求，消耗少量免费额度。',
     manage: '管理注册',
     legacy: '旧版 FreeLLM',
     global: '全局路由模式',

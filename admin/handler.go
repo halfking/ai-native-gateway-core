@@ -2111,6 +2111,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	h.RegisterCapabilityRoutes(mux)
 
 	mux.HandleFunc("GET /api/free-pool/registered", h.modelCatalogRead(h.handleRegisteredFreeModels))
+	mux.HandleFunc("POST /api/free-pool/registered/test", h.superAdmin(h.handleRegisteredFreeProbe))
 	mux.HandleFunc("GET /api/free-pool/routing-mode", h.modelCatalogRead(h.handleFreeMode))
 	mux.HandleFunc("PUT /api/free-pool/routing-mode", h.superAdmin(h.handleFreeMode))
 }

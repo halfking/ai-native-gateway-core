@@ -101,6 +101,8 @@ WITH official(alias, endpoint, seed_code) AS (VALUES
  ('cloudflare-ai-free','https://api.cloudflare.com/client/v4/accounts','cloudflare-ai')
 ), configured AS (
  SELECT coalesce(nullif(trim(p.catalog_code),''),p.code) AS provider_code, mo.raw_model_name AS model_id,
+ min(c.id) AS credential_id,
+ (array_agg(coalesce(nullif(trim(mo.outbound_model_name),''),mo.raw_model_name) ORDER BY c.id))[1] AS outbound,
  coalesce(max(a.seed_code),nullif(trim(p.catalog_code),'')) AS seed_code
  FROM providers p
  LEFT JOIN official a ON a.alias=p.catalog_code
@@ -117,17 +119,29 @@ WITH official(alias, endpoint, seed_code) AS (VALUES
  GROUP BY p.catalog_code,p.code,mo.raw_model_name
  HAVING bool_and(a.endpoint IS NULL OR rtrim(p.base_url,'/')=a.endpoint)
 ), offers AS (
- SELECT provider_code,model_id,CASE WHEN count(seed_code)=count(*) THEN min(seed_code) END AS seed_code
+ SELECT provider_code,model_id,min(credential_id) AS credential_id,
+ (array_agg(outbound ORDER BY credential_id))[1] AS outbound,
+ CASE WHEN count(seed_code)=count(*) THEN min(seed_code) END AS seed_code
  FROM configured GROUP BY provider_code,model_id
 )`
+
+const registeredFrom = ` FROM free_resource_catalog JOIN offers USING(provider_code,model_id)
+ WHERE tenant_id=$1 AND enabled AND tos_verdict<>'avoid' AND free_type<>'discontinued'`
+
+// RegisteredProbeSQL selects one matching free credential in the same snapshot
+// as the catalog check. Never resolve the model through a fallback router.
+const RegisteredProbeSQL = configuredOffers + `
+ SELECT p.base_url,p.protocol,coalesce(p.kind,''),c.secret_ciphertext,r.outbound
+ FROM (SELECT offers.credential_id,offers.outbound` + registeredFrom + ` AND provider_code=$2 AND model_id=$3) r
+ JOIN credentials c ON c.id=r.credential_id AND c.tenant_id=$1
+ JOIN providers p ON p.id=c.provider_id AND p.tenant_id=$1`
 
 // RegisteredModelsSQL excludes seed-only rows with no matching free credential.
 const RegisteredModelsSQL = configuredOffers + `
 SELECT provider_code, model_id,
  CASE WHEN constraints_json->>'quota'='unknown' THEN 'unknown' ELSE free_type END,
  tos_verdict, CASE WHEN constraints_json->>'training'='unknown' THEN NULL ELSE trains_on_prompts END, enabled
- FROM free_resource_catalog JOIN offers USING(provider_code,model_id)
- WHERE tenant_id=$1 AND enabled AND tos_verdict<>'avoid' AND free_type<>'discontinued'
+` + registeredFrom + `
  ORDER BY provider_code,model_id`
 
 const syncSQL = configuredOffers + `, eligible AS (

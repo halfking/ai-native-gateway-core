@@ -1,6 +1,11 @@
 package admin
 
-import "testing"
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestProbeSuccessEnrollsDiscoveredModels(t *testing.T) {
 	tests := []struct {
@@ -22,5 +27,32 @@ func TestProbeSuccessEnrollsDiscoveredModels(t *testing.T) {
 				t.Fatalf("probeModelsEligibleForRouting(%q, %v) = %v, want %v", tt.source, tt.models, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRegisteredFreeProbeCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		field, body string
+		want        bool
+	}{
+		{"choices", `{"choices":[{"message":{"content":"ok"}}]}`, true},
+		{"content", `{"content":[{"type":"text","text":"ok"}]}`, true},
+		{"output", `{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}`, true},
+		{"output", `{"output":[{"type":"message"}]}`, false},
+		{"output", `{"status":"incomplete","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}`, false},
+		{"content", `{"content":[{"type":"text"}]}`, false},
+		{"output", `{"content":[{"type":"text"}]}`, false},
+		{"output", `{"status":"failed","output":[{"type":"message"}]}`, false},
+		{"choices", `{"choices":[]}`, false},
+		{"choices", `{"choices":[{"message":{"role":"assistant"}}]}`, false},
+		{"output", `{"status":"cancelled","output":[{"type":"message"}]}`, false},
+		{"output", `{"status":"in_progress","output":[{"type":"message"}]}`, false},
+		{"content", `{"content":[{"type":"text"}],"error":{}}`, false},
+		{"content", `{"content":[{"type":"text"}]}` + strings.Repeat(" ", 1<<20), false},
+	} {
+		resp := &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}
+		if readModelProbe(resp, tc.field).validCompletion != tc.want {
+			t.Errorf("%s %.100s want %t", tc.field, tc.body, tc.want)
+		}
 	}
 }

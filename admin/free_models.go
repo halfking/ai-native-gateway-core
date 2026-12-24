@@ -3,13 +3,16 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/internal/omnifree"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -92,4 +95,66 @@ func (h *Handler) handleRegisteredFreeModels(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	respPkg.WriteJSON(w, 200, map[string]any{"models": models})
+}
+
+func (h *Handler) handleRegisteredFreeProbe(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Provider string `json:"provider_code"`
+		Model    string `json:"model_id"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Provider == "" || body.Model == "" {
+		respPkg.WriteJSONError(w, 400, "invalid free model", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	fail := func() { respPkg.WriteJSONError(w, 503, "free probe unavailable", nil) }
+	if h.db == nil {
+		fail()
+		return
+	}
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		fail()
+		return
+	}
+	defer tx.Rollback(ctx)
+	tenant := GetTenantID(r)
+	if _, err = tx.Exec(ctx, "SELECT set_config('app.current_tenant', $1, true)", tenant); err != nil {
+		fail()
+		return
+	}
+	var base, protocol, kind, outbound string
+	var secret []byte
+	err = tx.QueryRow(ctx, omnifree.RegisteredProbeSQL, tenant, body.Provider, body.Model).Scan(&base, &protocol, &kind, &secret, &outbound)
+	if errors.Is(err, pgx.ErrNoRows) {
+		respPkg.WriteJSONError(w, 404, "free model unavailable", nil)
+		return
+	}
+	if err != nil || tx.Commit(ctx) != nil {
+		fail()
+		return
+	}
+	protocol, _ = providercatalog.NormalizeProviderProtocol(protocol)
+	switch protocol {
+	case providercatalog.ProtocolOpenAICompletions, providercatalog.ProtocolOpenAIResponses, providercatalog.ProtocolAnthropicMessages:
+	default:
+		respPkg.WriteJSON(w, 200, map[string]any{"ok": false, "status": 0, "latency_ms": 0, "unsupported": true})
+		return
+	}
+	key, err := h.decryptCredStrForProviderKind(string(secret), kind)
+	if err != nil {
+		fail()
+		return
+	}
+	url, probe := credentialProbeDispatch(protocol, base)
+	start := time.Now()
+	result, err := probe(ctx, url, key, outbound)
+	status := 0
+	if err == nil && result != nil {
+		status = result.statusCode
+	}
+	respPkg.WriteJSON(w, 200, map[string]any{"ok": err == nil && result != nil && result.validCompletion, "latency_ms": time.Since(start).Milliseconds(), "status": status})
 }

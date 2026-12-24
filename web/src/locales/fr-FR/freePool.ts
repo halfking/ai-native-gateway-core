@@ -1,5 +1,8 @@
 export default {
   registeredModels: {
+    test: 'Tester',
+    unsupported: 'Test indisponible pour ce protocole',
+    testHint: 'Chaque test envoie une courte requête et consomme une partie du quota gratuit.',
     manage: 'Gérer les inscriptions',
     legacy: 'Ancien FreeLLM',
     global: 'Routage global',

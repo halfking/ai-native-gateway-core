@@ -1,5 +1,8 @@
 export default {
   registeredModels: {
+    test: 'Probar',
+    unsupported: 'Prueba no disponible para este protocolo',
+    testHint: 'Cada prueba envía una solicitud breve y consume parte de la cuota gratuita.',
     manage: 'Gestionar registros',
     legacy: 'FreeLLM anterior',
     global: 'Modo de enrutamiento global',

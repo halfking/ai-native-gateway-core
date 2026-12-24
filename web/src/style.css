@@ -748,7 +748,12 @@ input, select, textarea {
   font-size: 13px;
   outline: none;
   transition: border-color .15s var(--kx-motion-ease-out);
-  width: 100%;
+}
+input, textarea { width: 100%; }
+/* Intrinsic sizing also prevents stretching in grid and column flex layouts. */
+select, .btn {
+  width: fit-content;
+  max-width: 100%;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 select option { background: var(--sidebar); }
@@ -1227,7 +1232,7 @@ tbody tr:hover { background: var(--row-hover); }
   .provider-detail-grid { grid-template-columns: 1fr; }
 }
 
-/* Horizontal compact filter bar (overrides global input/select width:100%) */
+/* Horizontal compact filter bar (overrides global input width) */
 .compact-filter-bar {
   display: flex;
   flex-wrap: wrap;

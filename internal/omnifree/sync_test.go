@@ -31,7 +31,7 @@ func TestSyncConfiguredFreeModels(t *testing.T) {
  INSERT INTO providers(id,tenant_id,catalog_code) VALUES(1,'a','openrouter'),(2,'b','openrouter');
  CREATE TEMP TABLE credentials(id int,tenant_id text,provider_id int,status text,lifecycle_status text,manual_disabled bool,expires_at timestamptz,quota_state text);
  INSERT INTO credentials(id,tenant_id,provider_id) VALUES(1,'a',1),(2,'b',2),(3,'b',1);
- CREATE TEMP TABLE model_offers(credential_id int,raw_model_name text,billing_mode text,available bool default true,unavailable_reason text,unit_price_in_per_1m numeric,unit_price_out_per_1m numeric);
+ CREATE TEMP TABLE model_offers(credential_id int,raw_model_name text,outbound_model_name text,billing_mode text,available bool default true,unavailable_reason text,unit_price_in_per_1m numeric,unit_price_out_per_1m numeric);
  INSERT INTO model_offers(credential_id,raw_model_name,billing_mode) VALUES
  (1,'auto','free'),(1,'auto','free'),(1,'new','free'),(1,'paid:free','per_token'),(2,'auto','free'),(3,'tenant-leak','free');
  CREATE TEMP TABLE free_resource_catalog(LIKE public.free_resource_catalog INCLUDING DEFAULTS INCLUDING INDEXES);

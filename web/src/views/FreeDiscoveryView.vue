@@ -1160,6 +1160,7 @@ onMounted(loadAll)
   color: var(--success);
 }
 .tab-bar {
+  flex-wrap: wrap;
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--border);
@@ -1216,6 +1217,7 @@ onMounted(loadAll)
   flex-wrap: wrap;
 }
 .head-actions {
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -1224,7 +1226,7 @@ onMounted(loadAll)
 /* Presets */
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
   gap: 12px;
 }
 .preset-card {
@@ -1234,6 +1236,10 @@ onMounted(loadAll)
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.preset-card > .btn {
+  align-self: flex-start;
+  max-width: 100%;
 }
 .preset-head {
   display: flex;
@@ -1320,6 +1326,7 @@ onMounted(loadAll)
   border-radius: 8px;
 }
 .inline-form label {
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1328,7 +1335,7 @@ onMounted(loadAll)
 }
 .inline-form label.grow {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
 }
 .inline-form input,
 .inline-form select {
@@ -1450,12 +1457,21 @@ onMounted(loadAll)
 
 /* Scan bar */
 .scan-bar {
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
   align-items: center;
 }
+.inline-form select {
+  align-self: flex-start;
+}
+.inline-form select,
+.policy-label select,
 .scan-select {
-  min-width: 260px;
+  width: auto;
+  max-width: 100%;
+}
+.scan-select {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1473,6 +1489,8 @@ onMounted(loadAll)
   margin-top: 12px;
 }
 .policy-label {
+  flex-wrap: wrap;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 4px;
