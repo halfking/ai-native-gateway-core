@@ -71,7 +71,11 @@ func TestUpstreamViews(t *testing.T) {
 		}
 		for _, route := range []string{path, detail} {
 			for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
-				if status, _, _ := keyReq(t, srv.URL, method, "/mcp/control/"+route, key, "{}"); status != 405 {
+				want := 405
+				if route == path && method == "POST" || route == detail && (method == "PUT" || method == "DELETE") {
+					want = 403
+				}
+				if status, _, _ := keyReq(t, srv.URL, method, "/mcp/control/"+route, key, "{}"); status != want {
 					t.Fatalf("%s %s status=%d", method, route, status)
 				}
 			}
