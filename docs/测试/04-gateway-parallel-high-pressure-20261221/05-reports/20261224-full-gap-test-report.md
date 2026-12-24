@@ -135,7 +135,7 @@
 
 ### 4.3 资源采样（J4/H2）
 
-- 15 步共 1,289 个样本（interval 15s；各步 `resources.jsonl`）。峰值：gateway `llm-gateway-211-b` CPU ≈2,375%（200 clients 步）、RSS 最高 1,164.9 MiB、goroutines 最高 2,398、open FDs 最高 948；PG connections 最高 58（active 最高 32）；Redis 内存从开跑 ~1,939 MiB 增至结束 ~3,412 MiB；`request_wal_events_total` 全 0（无 fallback/queue_overflow/replay 事件）。采样曲线与明细见 `campaign-summary.md` 及 `rounds/*/resources.jsonl`。
+- 15 步共 1,289 个样本（interval 15s；各步 `resources.jsonl`）。峰值：gateway `llm-gateway-211-b` CPU ≈2,516%（12-L5-broken_stream 步；200 clients 的 04-L2-healthy 步为 ≈2,181%、150 clients 的 03-L2-healthy 步为 ≈2,375%）、RSS 最高 1,164.9 MiB、goroutines 最高 2,398、open FDs 最高 948；PG connections 最高 58（active 最高 32）；Redis 内存从开跑 ~1,805 MiB 增至结束 ~3,236 MiB（窗内峰值 ~3,412 MiB，14-L6-soak_mixed 步）；`request_wal_events_total` 全 0（无 fallback/queue_overflow/replay 事件）。采样曲线与明细见 `campaign-summary.md` 及 `rounds/*/resources.jsonl`。
 
 ## 5. L7 回顾对账（只读，窗口 `10:21:30Z → 16:47:11Z`）
 

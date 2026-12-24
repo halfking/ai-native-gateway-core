@@ -126,7 +126,7 @@
         <tr><td><code>15-L7-converge</code></td><td>0</td><td class="num">—</td><td>—</td><td class="num">—</td><td>—</td><td><span class="pill unk">NOT_EXECUTED</span></td></tr>
       </tbody>
     </table></div>
-    <p class="note" style="margin-top:10px">注：计划时长 600s / 600s×4 / 1800s / 7200s / 1200s×7 / 21600s / 60s；实际按 elapsed 计 15 步合计 6h24m。L6 在 3h 被 `error_rate_window:0.0538` 早停。资源采样 15 步 / 1,289 次：gateway CPU 峰值 ≈2,375%、RSS 1,164.9 MiB、goroutines 2,398、FD 948、PG 连接 58、Redis 内存 1,939→3,412 MiB、WAL 事件全 0。</p>
+    <p class="note" style="margin-top:10px">注：计划时长 600s / 600s×4 / 1800s / 7200s / 1200s×7 / 21600s / 60s；实际按 elapsed 计 15 步合计 6h24m。L6 在 3h 被 `error_rate_window:0.0538` 早停。资源采样 15 步 / 1,289 次：gateway CPU 峰值 ≈2,516%（12-L5-broken_stream 步）、RSS 1,164.9 MiB、goroutines 2,398、FD 948、PG 连接 58、Redis 内存 1,805→3,236 MiB（峰值 3,412）、WAL 事件全 0。</p>
   </div>
 
   <h2>失败解剖：7 个 FAIL 步骤各自发生了什么</h2>
