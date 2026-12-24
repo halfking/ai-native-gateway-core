@@ -885,8 +885,8 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 			})
 			next(w, authReq)
 			return
-		case claims.Role == "user":
-			// 普通 role=user：仅 GET/HEAD（读）。
+		case claims.Role == "user" || (claims.Role == "org_admin" && (r.URL.Path == "/api/free-pool/registered" || r.URL.Path == "/api/free-pool/routing-mode")):
+			// 组织管理员仅新增免费模型的两个读取入口，仍必须绑定租户。
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				respPkg.WriteJSONError(w, http.StatusForbidden, "write operations require super_admin", nil)
 				return

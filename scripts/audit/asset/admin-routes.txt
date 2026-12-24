@@ -1,9 +1,12 @@
-# admin-routes.txt —— 仓内路由清单快照 | 本文件由 scripts/audit/extract-admin-routes.sh 生成，不要手改 | 口径：源码里 mux.HandleFunc/mux.Handle 的字面量首参（path<TAB>method<TAB>file:line；method=ANY 表示源码无方法前缀；口径与已知偏差见生成器头部注释）| 数据行数=865
+# admin-routes.txt —— 仓内路由清单快照 | 本文件由 scripts/audit/extract-admin-routes.sh 生成，不要手改 | 口径：源码里 mux.HandleFunc/mux.Handle 的字面量首参（path<TAB>method<TAB>file:line；method=ANY 表示源码无方法前缀；口径与已知偏差见生成器头部注释）| 数据行数=871
 /	ANY	cmd/gateway/main.go:8383
 /	ANY	cmd/gateway/main.go:8386
 /	ANY	installer-gui/cmd/http-gui/main.go:70
-/	GET	mcp/upstreams.go:50
-/	GET	mcp/upstreams.go:51
+/	DELETE	mcp/upstreams.go:58
+/	GET	mcp/upstreams.go:62
+/	GET	mcp/upstreams.go:63
+/	POST	mcp/upstreams.go:56
+/	PUT	mcp/upstreams.go:57
 /.well-known/oauth-protected-resource	ANY	cmd/gateway/mcp_gateway.go:92
 /.well-known/oauth-protected-resource	GET	cmd/mcp-gateway/main.go:87
 /.well-known/oauth-protected-resource	GET	mcp/http.go:45
@@ -576,6 +579,9 @@
 /api/free-pool/quick-entry	ANY	admin/handler.go:1925
 /api/free-pool/register	ANY	admin/handler.go:1909
 /api/free-pool/register-all	ANY	admin/handler.go:1913
+/api/free-pool/registered	GET	admin/handler.go:2113
+/api/free-pool/routing-mode	GET	admin/handler.go:2114
+/api/free-pool/routing-mode	PUT	admin/handler.go:2115
 /api/free-pool/signup-hub	ANY	admin/handler.go:1921
 /api/free-pool/status	ANY	admin/handler.go:1891
 /api/free-pool/stream	ANY	admin/handler.go:1945
