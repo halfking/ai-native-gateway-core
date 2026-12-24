@@ -4,14 +4,18 @@
 Produce an approval-ready Markdown and HTML plan for a long-duration, high-pressure gateway campaign that uses mock clients and mock providers, isolates all state from 211 production, and proves routing, sessions, and three-tier billing attribution before any execution.
 
 ## Next Step
-2026-12-22 06:00 CST 定时任务已执行：smoke 第 3 轮 PASS（另有一次部署后回归 smoke PASS）；
-full 3 轮（初始 + 2 次重跑）均 FAIL，重试预算已用尽，停在 full #3 `03-L2-healthy`（150 clients，
-单条 503 `concurrent`，根因 URSM v2 authoritative 读取瞬时失败 fail-closed，未修复）。
-等待 owner 决策：是否授权修复该根因并追加 full 轮次，或接受现状并保留报告。
-最终报告：`docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/final-report-20261222.md`。
+2026-12-24/25 设计对照补强轮已收口：**smoke PASS**；R-LIVE 全 12 场景**首次取得真机取证**（首跑 5 PASS / 7 FAIL，
+补跑 R-11 FAIL、R-12 修复后重跑 FAIL）；full L1–L7 执行 15/16 步、**8 PASS / 7 FAIL**，L7 回顾对账
+**8 PASS / 2 FAIL / 1 UNKNOWN** ⇒ **总体 FAIL**（未放宽任何断言）。
+待 owner 拍板的**产品缺陷**（本轮不改产品代码）：① 请求日志/账本一致性（`missing_request_log=258`，
+并发出现 `trace.FlushToPG: request log row not found`）；② 服务端 success 但客户端 30s 读超时（响应收尾阻塞）；
+③ 全挂场景首批失败 78–93s 而非快速 503；④ 恢复后**不自动回钉原凭据**（R-02/04/07/08/10 + R-11 + R-12）。
+**下一轮建议**：产品缺陷修复并重新部署后，在资源可控窗口重跑 full（完整 11.7h，不缩短）＋复跑 R-LIVE 全 12 场景；
+重跑前确认 `.30` SSH 稳定与 mock 快照可用。
+最终报告：`docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261224-full-gap-test-report.md`（＋同名 `.html`）。
 
 ## Current Phase
-Phase 8
+Phase 11
 
 ## Phases
 
@@ -80,6 +84,20 @@ Phase 8
 - [x] Extend schema preflight to 20 objects; enhance report phase matrix and L7 counts
 - [x] Add 16 regression tests (77 total pass) and update docs (harness-audit-20261222.md)
 - **Status:** offline-verified; new pipeline/live end-to-end not yet executed (full #9 started before changes)
+
+### Phase 11: 2026-12-24/25 设计对照补强与 full L1–L7 + R-LIVE 全矩阵执行
+- [x] 对照方案 F2/F3/H1/H2/I3/I4/J1/J4 逐项列出遗漏路径（`01-test-cases/20261224-gap-analysis-and-supplement-plan.md`）
+- [x] harness 补强 10 项：keep-going、资源采样、fault_evidence、配额注入修正、seed 自愈、白名单对账、ghost 拆分、跨轮对账防串签等
+- [x] 离线门禁：`py_compile` ＋ `unittest` **105 条全绿**
+- [x] 只读预检 `preflight --live` 11/11 PASS
+- [x] smoke 门禁 PASS（`20261224T084244-011058000`）
+- [x] R-LIVE 全 12 场景首跑（`20261224T164710-44238`）——R-08..R-12 首次覆盖
+- [x] R-11/R-12 补跑（`20261225T005313-15463`）——消除 `.30` SSH banner timeout 未执行缺口
+- [x] 修复 R-12 两处 harness 缺陷（`affected_sessions` 映射方向错误 ＋ 故障端口固定尝试上限）＋ 补回归用例
+- [x] 修复后重跑 R-12（`20261225T012115-14139`）——两缺陷不再出现，FAIL 仅由真实 switchback 触发
+- [x] full L1–L7（`20261224T102130-416952000`）执行 15/16 步 ＋ L7 只读回顾对账
+- [x] 报告与 HTML 总结落盘；env-down 完成（12 mock 端口全停、`.32` keys 文件删除）
+- **Status:** executed — 总体 **FAIL**（8 PASS / 7 FAIL 步；L7 8 PASS / 2 FAIL / 1 UNKNOWN）；L5/L6/L7 首次取得真机取证
 
 
 ## Decisions Made

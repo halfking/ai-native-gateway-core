@@ -185,3 +185,45 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - 未改动：网关产品代码、211 数据/schema/凭据/配置；未将运行中 full #9 的 `05-reports/` 产物纳入本次提交。
 - 尚未验证：新 `pipeline`/归档/换槽自动重试尚未在真实 full 周期端到端执行（full #9 加载优化前脚本，
   审计时正在 L4）；真实 full #9 最终结果以 `05-reports/run-summary.json` 为准。
+
+### Phase 11: 2026-12-24/25 设计对照补强与 full L1–L7 + R-LIVE 全矩阵执行（总体 FAIL）
+
+- 设计对照：`01-test-cases/20261224-gap-analysis-and-supplement-plan.md` —— 对照方案 F2/F3（阶段顺序）、
+  H1/H2（观测）、I3/I4（对账与计费矩阵）、J1/J4（通过标准与容量结论）逐项列出 11 处遗漏路径与处置。
+- harness 补强 10 项（`runner/campaign_ctl.py` ＋ `campaign_lib.py` ＋ `reconcile.py` ＋ `seed_campaign.py`
+  ＋ `routing_reliability.py` ＋ 2 份单测）：keep-going（失败继续跑后续步，总判定仍 FAIL）、J4 资源采样、
+  `fault_evidence` 注入生效校验、配额注入改 token-window periodic、smoke recovery 30s→90s、三层断言感知白名单、
+  ghost 拆 `failed_billed`/`missing_request_log`、seed 对 campaign 凭据清运行态、report 跨轮对账防串签、
+  R-12 两处缺陷修复。
+- 离线门禁：`py_compile` 通过 ＋ `unittest` **105 条全绿**（`test_campaign.py` ＋ `test_routing_reliability.py`）。
+- 只读预检：`preflight --live` 11/11 PASS（活跃槽 8783 healthz 200、schema 20/20、`.30/.32` 工具链就绪）。
+- smoke：`20261224T084244-011058000` **PASS**（3 步 2,222/2,222/0；p95 1,932 / 6,952 / 2,114 ms）。
+- R-LIVE 首跑 `20261224T164710-44238` **FAIL（5 PASS / 7 FAIL）**：R-01/03/05/06/09 PASS；
+  R-02/04/07/08/10 仅 recovery switchback FAIL（warmup/fault 全 PASS）；R-11/R-12 因 `.30` SSH banner
+  timeout `scenario_exception` 未真正执行 ⇒ 补跑。
+- R-LIVE 补跑 `20261225T005313-15463` **FAIL（0 PASS / 2 FAIL）**：两场景真正执行完毕（infra 缺口消除）。
+  R-11 switchback 0/3（495.8s/480s）；R-12 暴露 2 处 harness 缺陷（`port_by_cred` 当 port→cred 查 ⇒
+  `affected_sessions=[]`；故障端口沿用固定上限 `heavy_clients*4=160`）⇒ 修复（新增纯函数
+  `affected_sessions_for_ports` ＋ 改 `max_fault_port_attempts_per_affected=1.5` ＋ 补 3 条回归用例）。
+- R-12 修复后重跑 `20261225T012115-14139` **FAIL**：两缺陷不再出现（`affected_sessions` 13 个、attempts 按缩放口径
+  PASS：732×1.5=1,098 上限）；fault 2,607/2,607 ok、recovery 4,185/4,185 ok；**switchback 6/13（0.4615 < 0.8，
+  549.5s/540s）** ⇒ 99563(19080 server_error)/99573(19090 concurrency) 各 3/3 回归，99569(19086 rate_limited)
+  与 99570(19087 periodic quota) 共 7 个未回归（与 R-04/R-07 同形态）。
+- full `20261224T102130-416952000` **FAIL**：18:21:30 → 00:46:11 CST（6h24m41s）执行 15/16 步，8 PASS / 7 FAIL；
+  runner total=299,032 / ok=295,079 / fail=3,953（timeout 1,340 ＋ upstream_blocked 2,613，98.68%）；
+  mock total=280,660 / success=279,096 / error=1,564；L6 跑满 10,797s（3h 计划时长）后由 16:45 单分钟 56 条
+  timeout 触发 `error_rate_window:0.0538` 早停；轮换线程另在第二轮因 `rotation_error`（`.30` SSH banner timeout）
+  中断 ⇒ 该 infra 错误触发 `must_stop_after_step_failure` ⇒ 编排器跳过第 16 步 L7。
+- L7 回顾对账（只读，同 run_id 窗口 10:21:30Z → 16:47:11Z）**FAIL（8 PASS / 2 FAIL / 1 UNKNOWN）**：
+  `no_ghost_bills` FAIL（`failed_billed=0`、`missing_request_log=258`）、`mock_receipt_aggregate` FAIL
+  （步骤 09/11 mock 快照因 `.30` SSH 缺失）、`wallet_delta_reconciles` UNKNOWN（`wallet_before` 未落盘）。
+- 资源采样（J4）：15 步 1,289 个样本（15s 间隔）全部 COLLECTED；gateway CPU 峰值 ≈2,516%（12-L5-broken_stream 步）、RSS 1,164.9 MiB、
+  goroutines 2,398、open FDs 948、PG connections 58；`request_wal_events_total` 全 0。
+- 清理：`env-down` 停 12 个 mock 端口（`still_up_ports=[]`）、`.32` keys 文件删除（`keys_file_removed=true`）；
+  211 在役构建仍为 `2.6.21-a706a974-20261224-3548`（未部署、未改 211 schema/settings/凭据）。
+- 本轮新发现（待 owner 拍板，均**未改产品代码**）：① 服务端记录 success 且 <5s、客户端 30s 读到超时，
+  同时段 `recorder queue is full` / `trace.FlushToPG: request log row not found`；② 扣费无日志 258 条
+  （12-22 窗口 33 条）；③ rate_429 的 30s 客户端 timeout 短于 L465 限流排队 120s 预算；④ all_bad 首批请求
+  78.5–93.0s 才失败；⑤ 恢复后不自动回钉原凭据。
+- 文档：`05-reports/20261224-full-gap-test-report.md` ＋ 同名 `.html`；`INDEX.md` status 更新为
+  `EXECUTED_20261224_GAP_SUPPLEMENT_FULL_FAIL`。
