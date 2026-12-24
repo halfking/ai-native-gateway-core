@@ -137,8 +137,19 @@ type PartitionManager struct {
 	db              partitionDB
 	interval        time.Duration
 	promoteInterval time.Duration
-	errorAggregator *ProviderErrorAggregator      // 2026-08-29: provider error aggregation
-	supplierStats   *SupplierErrorStatsAggregator // 2026-09-05: supplier_errors_hot → stats 预聚合（审计闭环1）
+	// promoteStartupDelay 是进程启动（且 run 完成首次 ensure/archive、关闭
+	// ready）之后，到首个 promote 周期前的等待时间。零值回退到
+	// DefaultPromoteInterval（1h）。
+	//
+	// ★ 2026-12-25（L474）：旧实现 runPromote 在 ready 关闭后**立刻**跑一次
+	// promoteDefaultToPartitions ⇒ 每次网关启动（蓝绿候选槽启动、并行副节点
+	// 重启）都会立即对 hot 表执行整表 promote。211 实测 session_turns_hot
+	// 约 18 万行 / 5 GB，单批 5000 行约 1 分钟；候选槽一启动就搬运 ⇒ 同库的
+	// V2 对账覆盖率查询被拖过 30s 超时 ⇒ 部署验收 503 回退（本轮两次实测）。
+	// 改为启动后等待一个周期再进入常规小时节奏。
+	promoteStartupDelay time.Duration
+	errorAggregator     *ProviderErrorAggregator      // 2026-08-29: provider error aggregation
+	supplierStats       *SupplierErrorStatsAggregator // 2026-09-05: supplier_errors_hot → stats 预聚合（审计闭环1）
 
 	mu            sync.Mutex
 	cancel        context.CancelFunc
@@ -208,16 +219,25 @@ func NewPartitionManager(db partitionDB, interval time.Duration) *PartitionManag
 		supplierStats = NewSupplierErrorStatsAggregator(pool, 5*time.Minute)
 	}
 	return &PartitionManager{
-		db:              db,
-		interval:        interval,
-		promoteInterval: DefaultPromoteInterval,
-		errorAggregator: errorAggregator,
-		supplierStats:   supplierStats,
-		done:            make(chan struct{}),
-		promoteDone:     make(chan struct{}),
-		cleanupDone:     make(chan struct{}),
-		ready:           make(chan struct{}),
+		db:                  db,
+		interval:            interval,
+		promoteInterval:     DefaultPromoteInterval,
+		promoteStartupDelay: DefaultPromoteInterval,
+		errorAggregator:     errorAggregator,
+		supplierStats:       supplierStats,
+		done:                make(chan struct{}),
+		promoteDone:         make(chan struct{}),
+		cleanupDone:         make(chan struct{}),
+		ready:               make(chan struct{}),
 	}
+}
+
+// promoteDelay 返回启动延迟的有效值（零值回退到 DefaultPromoteInterval）。
+func (pm *PartitionManager) promoteDelay() time.Duration {
+	if pm.promoteStartupDelay > 0 {
+		return pm.promoteStartupDelay
+	}
+	return DefaultPromoteInterval
 }
 
 // SetPromoteInterval overrides the default promote cycle (1h). A non-positive
@@ -325,7 +345,23 @@ func (pm *PartitionManager) runPromote(ctx context.Context) {
 	case <-ctx.Done():
 		return
 	}
-	pm.promoteDefaultToPartitions(ctx)
+	// ★ 2026-12-25（L474）：启动后不立刻 promote。旧实现在这里直接调用
+	// promoteDefaultToPartitions ⇒ 每次进程启动/蓝绿候选启动都会马上整表
+	// 搬运 session_turns_hot（211 实测 18 万行 / 5 GB），把同库的对账覆盖率
+	// 查询拖过 30s ⇒ 部署验收 503。禁用（interval<=0）时不等待。
+	pm.mu.Lock()
+	disabled := pm.promoteInterval <= 0
+	pm.mu.Unlock()
+	if !disabled {
+		startupTimer := time.NewTimer(pm.promoteDelay())
+		select {
+		case <-ctx.Done():
+			startupTimer.Stop()
+			return
+		case <-startupTimer.C:
+		}
+		pm.promoteDefaultToPartitions(ctx)
+	}
 
 	for {
 		pm.mu.Lock()
