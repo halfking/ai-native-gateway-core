@@ -1,5 +1,8 @@
 export default {
   registeredModels: {
+    test: 'اختبار',
+    unsupported: 'الاختبار غير متاح لهذا البروتوكول',
+    testHint: 'يرسل كل اختبار طلبًا قصيرًا ويستهلك جزءًا من الحصة المجانية.',
     manage: 'إدارة التسجيل',
     legacy: 'FreeLLM القديم',
     global: 'نمط التوجيه العام',

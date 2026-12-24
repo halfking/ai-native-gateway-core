@@ -1,5 +1,8 @@
 export default {
   registeredModels: {
+    test: 'Testen',
+    unsupported: 'Test für dieses Protokoll nicht verfügbar',
+    testHint: 'Jeder Test sendet eine kurze Anfrage und verbraucht etwas Freikontingent.',
     manage: 'Registrierungen verwalten',
     legacy: 'Bisheriges FreeLLM',
     global: 'Globaler Routingmodus',

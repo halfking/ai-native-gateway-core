@@ -3,6 +3,9 @@
 // Technical terms kept untranslated: catalog_code, routing_tier, offer, mail.tm, OAuth, secret_ciphertext.
 export default {
   registeredModels: {
+    test: 'Test',
+    unsupported: 'Testing is unavailable for this protocol',
+    testHint: 'Each test sends a short request and uses some free quota.',
     manage: 'Manage registrations',
     legacy: 'Legacy FreeLLM',
     global: 'Global routing mode',

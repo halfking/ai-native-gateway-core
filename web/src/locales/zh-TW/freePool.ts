@@ -1,5 +1,8 @@
 export default {
   registeredModels: {
+    test: '測試',
+    unsupported: '暫不支援此協定的測試',
+    testHint: '每次測試會傳送一個短請求，消耗少量免費額度。',
     manage: '管理註冊',
     legacy: '舊版 FreeLLM',
     global: '全域路由模式',

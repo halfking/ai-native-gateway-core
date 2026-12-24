@@ -435,3 +435,14 @@ export function setFreeRoutingMode(mode: FreeRoutingMode) {
 export function getRegisteredFreeModels() {
   return req<{ models: RegisteredFreeModel[] }>('GET', '/api/free-pool/registered')
 }
+
+export interface FreeModelTestResult {
+  unsupported?: boolean
+  ok: boolean
+  status: number
+  latency_ms: number
+}
+
+export function testRegisteredFreeModel({ provider_code, model_id }: RegisteredFreeModel) {
+  return req<FreeModelTestResult>('POST', '/api/free-pool/registered/test', { provider_code, model_id })
+}

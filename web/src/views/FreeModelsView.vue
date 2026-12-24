@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import PageHeader from '../components/ui/PageHeader.vue'
 import { isSuperAdmin } from '../store'
 import {
-  getFreeRoutingMode, getRegisteredFreeModels, setFreeRoutingMode,
+  getFreeRoutingMode, getRegisteredFreeModels, setFreeRoutingMode, testRegisteredFreeModel,
   type FreeRoutingMode, type FreeRoutingSettings, type RegisteredFreeModel,
 } from '../api/free-pool'
 
@@ -23,7 +23,32 @@ const saving = ref(false)
 const loadFailed = ref(false)
 const saveStatus = ref<'success' | 'failed'>()
 
+const testing = ref('')
+const results = ref(new Map<string, string>())
+const rowKey = (m: RegisteredFreeModel) => JSON.stringify([m.provider_code, m.model_id])
+
+async function runTest(model: RegisteredFreeModel) {
+  if (!isSuperAdmin() || testing.value || loading.value) return
+  const key = rowKey(model)
+  testing.value = key
+  results.value.delete(key)
+  try {
+    const { ok, status, latency_ms, unsupported } = await testRegisteredFreeModel(model)
+    if (unsupported) {
+      results.value.set(key, t('freePool.registeredModels.unsupported'))
+      return
+    }
+    const label = ok ? t('common.status.success') : t('common.status.failed')
+    results.value.set(key, [label, status && `HTTP ${status}`, `${latency_ms} ms`].filter(Boolean).join(' · '))
+  } catch {
+    results.value.set(key, t('common.status.failed'))
+  } finally {
+    testing.value = ''
+  }
+}
+
 async function load() {
+  results.value.clear()
   loading.value = true
   saveStatus.value = undefined
   const [routing, catalog] = await Promise.allSettled([getFreeRoutingMode(), getRegisteredFreeModels()])
@@ -55,41 +80,49 @@ onMounted(load)
 <template>
   <main>
     <PageHeader :title="t('nav.item.freellm')" />
-    <div class="actions">
+    <section class="card actions model-toolbar">
       <RouterLink v-if="isSuperAdmin()" class="btn btn-primary" to="/free-pool">{{ t('freePool.registeredModels.manage') }}</RouterLink>
-      <button class="btn" :disabled="loading || saving" @click="load">{{ t('common.button.refresh') }}</button>
+      <button class="btn" :disabled="loading || saving || !!testing" @click="load">{{ t('common.button.refresh') }}</button>
       <a class="btn btn-ghost" href="/api/auth/app-entry?app=freellmapi" target="_blank" rel="noopener noreferrer">{{ t('freePool.registeredModels.legacy') }} ↗</a>
-    </div>
-    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
-    <template v-else>
-      <section class="card">
-        <form v-if="settings" class="actions" @submit.prevent="save">
-          <label for="routing">{{ t('freePool.registeredModels.global') }}</label>
-          <template v-if="isSuperAdmin()">
-            <select id="routing" v-model="selected" :disabled="saving" @change="saveStatus = undefined">
-              <option v-for="(name, mode) in modes" :key="mode" :value="mode">{{ name }}</option>
-            </select>
-            <button class="btn btn-primary" :disabled="saving || selected === settings.mode">{{ t('common.button.save') }}</button>
-            <span v-if="saveStatus" role="status">{{ saveStatus === 'success' ? t('common.status.success') : t('common.feedback.saveFailed') }}</span>
-          </template>
-          <strong v-else>{{ modes[settings.mode] }}</strong>
-          <code v-if="!settings.enabled">OMNIFREE_ENABLED=false · {{ t('common.status.disabled') }}</code>
-        </form>
-        <p v-else role="alert">{{ t('freePool.registeredModels.global') }} · {{ t('common.feedback.loadFailed') }}</p>
-      </section>
+      <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+      <form v-else-if="settings" class="actions" @submit.prevent="save">
+        <label for="routing">{{ t('freePool.registeredModels.global') }}</label>
+        <template v-if="isSuperAdmin()">
+          <select id="routing" v-model="selected" :disabled="saving" @change="saveStatus = undefined">
+            <option v-for="(name, mode) in modes" :key="mode" :value="mode">{{ name }}</option>
+          </select>
+          <button class="btn btn-primary" :disabled="saving || selected === settings.mode">{{ t('common.button.save') }}</button>
+          <span v-if="saveStatus" role="status">{{ saveStatus === 'success' ? t('common.status.success') : t('common.feedback.saveFailed') }}</span>
+        </template>
+        <strong v-else>{{ modes[settings.mode] }}</strong>
+        <code v-if="!settings.enabled">OMNIFREE_ENABLED=false · {{ t('common.status.disabled') }}</code>
+      </form>
+      <p v-else role="alert">{{ t('freePool.registeredModels.global') }} · {{ t('common.feedback.loadFailed') }}</p>
+    </section>
+    <template v-if="!loading">
       <section class="card">
         <p v-if="loadFailed" role="alert">{{ t('common.feedback.loadFailed') }}</p>
         <p v-else-if="!models.length">{{ t('freePool.registeredModels.empty') }}</p>
         <table v-else>
-          <caption>{{ t('freePool.tab.models', { n: models.length }) }}</caption>
+          <caption>
+            {{ t('freePool.tab.models', { n: models.length }) }}
+            <small v-if="isSuperAdmin()">{{ t('freePool.registeredModels.testHint') }}</small>
+          </caption>
           <thead><tr>
             <th>{{ t('common.terms.model') }}</th><th>{{ t('common.terms.provider') }}</th>
             <th>{{ t('common.terms.type') }}</th><th>{{ t('freePool.registeredModels.terms') }}</th><th>{{ t('freePool.registeredModels.training') }}</th>
+            <th v-if="isSuperAdmin()">{{ t('common.actions') }}</th>
           </tr></thead>
-          <tbody><tr v-for="m in models" :key="JSON.stringify([m.provider_code, m.model_id])">
+          <tbody><tr v-for="m in models" :key="rowKey(m)">
             <td><code>{{ m.model_id }}</code></td><td>{{ m.provider_code }}</td>
             <td>{{ m.free_type && m.free_type !== 'unknown' ? m.free_type : t('common.status.unknown') }}</td><td>{{ m.tos_verdict || t('common.status.unknown') }}</td>
             <td>{{ m.trains_on_prompts == null ? t('common.status.unknown') : m.trains_on_prompts ? t('common.button.yes') : t('common.button.no') }}</td>
+            <td v-if="isSuperAdmin()">
+              <button class="btn" type="button" :disabled="!!testing" :aria-label="[t('freePool.registeredModels.test'), m.provider_code, m.model_id].join(' ')" @click="runTest(m)">
+                {{ testing === rowKey(m) ? t('common.loading') : t('freePool.registeredModels.test') }}
+              </button>
+              <span role="status">{{ results.get(rowKey(m)) }}</span>
+            </td>
           </tr></tbody>
         </table>
       </section>
@@ -99,6 +132,10 @@ onMounted(load)
 
 <style scoped>
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+form.actions { min-width: 0; }
+form code { overflow-wrap: anywhere; }
+caption small, td span { display: block; color: var(--muted); font-weight: normal; margin-top: 4px; }
+td .btn { white-space: nowrap; }
 .card { margin-top: 16px; padding: 16px; overflow-x: auto; }
 select { padding: 7px 12px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 table { width: 100%; border-collapse: collapse; }

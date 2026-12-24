@@ -1,5 +1,8 @@
 export default {
   registeredModels: {
+    test: 'テスト',
+    unsupported: 'このプロトコルのテストには未対応です',
+    testHint: 'テストごとに短いリクエストを送信し、無料枠を少量消費します。',
     manage: '登録管理',
     legacy: '従来の FreeLLM',
     global: '全体のルーティング方式',

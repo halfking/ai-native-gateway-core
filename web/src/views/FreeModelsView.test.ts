@@ -69,3 +69,49 @@ it('sorts models by name before provider', async () => {
     : { mode: 'standard', enabled: true })
   expect((await render()).get('tbody code').text()).toBe('a')
 })
+
+it('hides paid-impact operations from readers', async () => {
+  expect((await render()).find('tbody button').exists()).toBe(false)
+})
+
+it('tests only the selected pair once and allows retry after rate limiting', async () => {
+  mocks.super = true
+  const view = await render()
+  const button = view.get('tbody button')
+  let finish!: (response: unknown) => void
+  mocks.req.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  await button.trigger('click')
+  await button.trigger('click')
+  expect(mocks.req).toHaveBeenCalledTimes(3)
+  expect(mocks.req).toHaveBeenLastCalledWith('POST', '/api/free-pool/registered/test', { provider_code: 'demo', model_id: 'example' })
+  finish({ ok: false, status: 429, latency_ms: 65 })
+  await flushPromises()
+  expect(view.get('tbody').text()).toContain('429')
+  mocks.req.mockResolvedValueOnce({ ok: true, status: 200, latency_ms: 123 })
+  await button.trigger('click')
+  await flushPromises()
+  expect(view.get('tbody').text()).toContain('123 ms')
+  expect(view.get('tbody').text()).not.toContain('429')
+  mocks.req.mockRejectedValueOnce(new Error('private upstream detail'))
+  await button.trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('private upstream detail')
+  expect(button.attributes('disabled')).toBeUndefined()
+})
+
+it('distinguishes unsupported protocols from provider failures', async () => {
+  mocks.super = true
+  const view = await render()
+  mocks.req.mockResolvedValueOnce({ ok: false, status: 0, latency_ms: 0, unsupported: true })
+  await view.get('tbody button').trigger('click')
+  await flushPromises()
+  expect(view.get('tbody').text()).toContain('freePool.registeredModels.unsupported')
+})
+
+it('groups registration, refresh and routing in one wrapping toolbar', async () => {
+  mocks.super = true
+  const toolbar = (await render()).get('.model-toolbar')
+  expect(toolbar.find('router-link-stub').exists()).toBe(true)
+  expect(toolbar.find('form select').exists()).toBe(true)
+  expect(toolbar.text()).toContain('common.button.refresh')
+})
