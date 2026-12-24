@@ -646,8 +646,9 @@
 /api/free-pool/register	ANY	admin/handler.go:1449	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/free-pool/register-all	ANY	admin/handler.go:1453	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/free-pool/registered	GET	admin/handler.go:2113	read				not-probed-not-reached	源码复核，未探测。免费模型。只读查询。
-/api/free-pool/routing-mode	GET	admin/handler.go:2114	read				not-probed-not-reached	源码复核，未探测。免费模型。只读查询。
-/api/free-pool/routing-mode	PUT	admin/handler.go:2115	write				not-probed-writes	源码复核，未探测。免费模型。修改配置或资源。
+/api/free-pool/registered/test	POST	admin/handler.go:2114	external	json-decode			not-probed-external	免费模型测试会向供应商发送短请求。
+/api/free-pool/routing-mode	GET	admin/handler.go:2115	read				not-probed-not-reached	源码复核，未探测。免费模型。只读查询。
+/api/free-pool/routing-mode	PUT	admin/handler.go:2116	write				not-probed-writes	源码复核，未探测。免费模型。修改配置或资源。
 /api/free-pool/signup-hub	ANY	admin/handler.go:1461	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/free-pool/status	ANY	admin/handler.go:1431	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/free-pool/stream	ANY	admin/handler.go:1485	unknown				not-probed-unresolved	★ 静态分级：解析不出
