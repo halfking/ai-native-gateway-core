@@ -246,9 +246,9 @@ memora 两个面的入站校验**不同**：
 | `auth_mode=api_key_ref` | 跳过并登记缺口（ADR R3：ref 解析属部署面），看板标 `credential=unresolved` |
 | `enabled=false` | 软删保位（Adapter disabled，审计/bindings 不断） |
 
-## MCP 上游只读视图
+## MCP 上游查询与旧 Adapter 映射
 
-沿用 Adapter 注册与存储。持有 `mcp.register` 的调用方可通过 GET 读取以下列表，在路径后追加 `/{id}` 可读取单条记录。列表响应包含与路径末段同名的数组及 `count`。请直接使用返回的 ID，名称或归属变化可能改变 ID。
+原有 Adapter 继续通过原接口注册与存储。以下映射适用于旧记录。持有 `mcp.register` 的调用方可通过 GET 读取以下列表，在路径后追加 `/{id}` 可读取单条记录。列表响应包含与路径末段同名的数组及 `count`。请直接使用返回的 ID，名称或归属变化可能改变 ID。
 
 | 路径 | 映射规则 |
 |---|---|
@@ -257,3 +257,31 @@ memora 两个面的入站校验**不同**：
 | `/mcp/control/credentials` | bearer、apikey、llm_gateway 各按连接生成一条出站认证元数据，通过 `connection_id` 关联连接。匿名连接无凭据记录。 |
 
 凭据记录仅说明认证方式，不保证密钥已配置或可用。三个视图均不返回密钥、请求头或 URL 路径与参数。无权查看的记录不参与列表统计，按 ID 查询返回 404。旧客户端更新 Adapter 时省略或传空 `provider_name` 会保留已有分组。
+
+### 独立管理供应商、连接和凭据
+
+新建的资源带有 `managed: true`，与旧 Adapter 的派生记录共用查询接口。旧记录仍通过 `/mcp/control/adapters` 修改，旧 ID 无法用于新资源的绑定或写操作。受管连接在调用时按名称解析为 Adapter，同租户及共享 Adapter 不得与其重名。注册中心遇到同名受管连接会跳过并记录 `skip_managed`。
+
+三个集合均支持 POST 创建（201），在路径后追加 `/{id}` 可 PUT 局部更新（200）或 DELETE 删除（204）。GET 需要 `mcp.register`，写入需要租户范围的 `mcp.manage`。带有后端、工具或绑定限制的业务密钥不能写入。管理令牌可通过 `X-Tenant-Id` 选择租户。写权限允许选择凭据的投递地址，只应授予可信管理员。生产连接请使用 HTTPS。
+
+| 集合 | 创建字段 | 更新行为 |
+|---|---|---|
+| `providers` | `name` | 可改 `description` |
+| `credentials` | `name`、`auth_mode`，静态模式还需 `auth_secret` | 通过 `auth_secret` 传入新令牌即可轮换，切换到另一静态模式需同时传新令牌 |
+| `connections` | `name`、`provider_id`、`endpoint`，可选 `credential_id`、`enabled`（默认关闭） | 可更换供应商、地址、凭据和启用状态。传 `{"credential_id":""}` 解绑 |
+
+三类资源均可设置 `description`。名称创建后固定，同租户同类型名称重复返回 409。连接名不能含 `__` 或以 `_` 结尾。地址只接受 HTTP(S)，不得包含用户信息、查询参数和片段。受管请求不跟随重定向。跨租户或不存在的引用返回 404，删除仍有连接引用的供应商或凭据返回 409。
+
+例如，先 POST `providers` 并传入 `{"name":"search"}`，再 POST `credentials` 创建 bearer 或 apikey 凭据。将两次返回的 ID 填入下面的请求体，POST 到 `/mcp/control/connections`。
+
+```json
+{"name":"search-east","provider_id":"<供应商ID>","credential_id":"<凭据ID>","endpoint":"https://east.example.org/mcp","enabled":true}
+```
+
+再用另一名称和地址创建第二条连接，复用同一凭据 ID。凭据的 `connection_ids` 仅列出当前调用者可见的绑定。轮换后各连接从下一次解析起使用新令牌，在途请求可能仍持有旧值。动态模式 `llm_gateway` 由现有签发器生成服务 JWT，禁止传入静态令牌。
+
+### 文件存储与回退
+
+内存模式重启后不保留资源。启用 `MCP_GATEWAY_STORE_FILE` 后，保存静态凭据需要通过安全配置提供 `MCP_GATEWAY_CREDENTIAL_KEY`（32 字节随机值的标准 Base64 编码）。文件中使用 AES-GCM 保存加密后的令牌。缺少密钥会拒绝静态凭据写入，已有密文无法解密时文件存储拒绝打开。妥善分开备份文件和密钥，勿直接更换加密密钥。该密钥与通过 PUT 轮换的上游令牌用途不同。
+
+升级前备份原文件。回退时停止写入，保留新文件及配套密钥，并让旧版本使用升级前的备份。旧版本重新保存文件时会丢弃新增字段。
