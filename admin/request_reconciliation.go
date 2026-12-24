@@ -18,6 +18,15 @@ import (
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
+// requestReconciliationTimeout 是请求对账（含 V2 投影覆盖率）读路径的查询预算。
+//
+// ★ 2026-12-25（L474）：与 generalize 的 usageAggregateTimeout（30s）分开。
+// 原因：coverage 是整日全量证据对账（211 实测：request_metrics 220 万行、
+// request_wal 208 万行、单日 keys 36.7 万），实测单次 17~27s；若 DB 统计
+// 陈旧/负载偏高会贴到 30s 边界，导致蓝绿候选槽的 V2 日对账验收 503 并回退
+// （本轮两次实测）。断言与数据契约不变，仅此处给重分析端点更宽的预算。
+const requestReconciliationTimeout = 120 * time.Second
+
 func (h *Handler) handleRequestReconciliation(w http.ResponseWriter, r *http.Request) {
 	h.serveRequestReconciliation(w, r, false)
 }
@@ -66,7 +75,7 @@ func (h *Handler) serveRequestReconciliation(w http.ResponseWriter, r *http.Requ
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), requestReconciliationTimeout)
 	defer cancel()
 	read := reconciliation.ReadReport
 	if projected {

@@ -20,7 +20,10 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
 def read_candidate(port, token, path, content_type, query=None, payload=None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=35)
+    # ★ 2026-12-25（L474）：V2 coverage 是整日全量对账（211 实测 17~27s，
+    #   统计陈旧/负载高时会超过 30s）；服务端对账预算已单独放到 120s，
+    #   这里客户端超时对齐到 150s。数据/投影/表头断言完全不变。
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=150)
     target = path if query is None else f"{path}?{urlencode(query)}"
     try:
         if payload is None:
