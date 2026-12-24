@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -237,8 +238,8 @@ var acquisitionMethods = []map[string]any{
 	{
 		"mode":      "signup",
 		"title":     "官方注册 + 环境变量",
-		"summary":   "在厂商控制台完成新手注册，将 API Key 写入 71 的 config/free-pool.env，由定时任务或「导入环境变量 Key」注入池子。",
-		"steps":     []string{"在模板目录点击「注册」完成厂商 signup", "将 Key 写入 /opt/llm-gateway/config/free-pool.env（如 OPENROUTER_API_KEY=sk-...）", "重启 llm-gateway 或 POST /api/free-pool/import-env"},
+		"summary":   "从厂商控制台获取 API Key，将它注入网关进程的环境变量，再选择「导入环境变量 Key」。",
+		"steps":     []string{"在厂商控制台注册并创建 Key", "通过部署配置注入对应环境变量，例如 OPENROUTER_API_KEY", "重启网关使变量生效，再点击导入"},
 		"risk":      "low",
 		"automated": true,
 	},
@@ -298,7 +299,7 @@ var auditRules = []map[string]any{
 	{"id": "db-encrypted-keys", "title": "Key 加密入库", "status": "enforced",
 		"detail": "免费池 API Key 存入 credentials.secret_ciphertext（AES）；acquisition_source/detail 记录来源；UI 仅展示掩码。"},
 	{"id": "no-git-secrets", "title": "Key 不入库", "status": "enforced",
-		"detail": "凭据仅通过 config/free-pool.env（gitignore）或运行时环境变量注入，encrypt_secret 写入 DB。"},
+		"detail": "可通过快速注册或网关进程环境变量导入凭据。密钥加密入库，请勿提交到 Git。"},
 	{"id": "discovered-probe", "title": "发现端点必须探活", "status": "enforced",
 		"detail": "discovered provider 注册前 GET /models；blocklist 拦截内网/回环/自家域名。"},
 	{"id": "pool-cap", "title": "池子上限", "status": "enforced",
@@ -1104,17 +1105,9 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 	}
 
 	models := req.Models
-	if len(models) == 0 && probeResult != nil {
-		if pm, ok := probeResult["models"].([]string); ok {
-			models = pm
-		}
-	}
-	if len(models) == 0 && platform != nil && platform.ModelsHint != "" {
-		for _, m := range strings.Split(platform.ModelsHint, ",") {
-			if t := strings.TrimSpace(m); t != "" {
-				models = append(models, t)
-			}
-		}
+	if len(models) == 0 {
+		probed, _ := probeResult["models"].([]string)
+		models = freeRegistrationModels(catalogCode, req.BaseURL, probed)
 	}
 
 	sourceDetail := req.SourceDetail
@@ -1141,14 +1134,14 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if req.BaseURL == "" {
-		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-			"status": "error",
-			"error":  "base_url required",
-		})
+	if !isAllowedPublicURL(req.BaseURL) {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "public base_url required", nil)
 		return
 	}
-
+	if tpl, ok := freeProviders[catalogCode]; ok && tpl.needsKey && strings.TrimSpace(req.APIKey) == "" {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key required", nil)
+		return
+	}
 	displayName := req.DisplayName
 	if displayName == "" {
 		displayName = catalogCode
@@ -1186,21 +1179,20 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 		cfg.proxySubscriptionID = req.ProxySubscriptionID
 	}
 
-	h.logAudit(r, "free_pool_quick_entry", map[string]any{
-		"catalog_code": catalogCode,
-		"platform_id":  req.PlatformID,
-		"probed":       req.ProbeFirst,
-		"use_proxy":    req.UseProxy,
-	})
-
-	resp := map[string]any{
-		"status":       "ok",
-		"probe":        probeResult,
-		"catalog_code": catalogCode,
-		"message":      "use POST /api/free-pool/keys to persist credential",
-		"config":       cfg,
-		"egress":       cfg.egressProfileOrDefault(),
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	resp := h.registerFreeProviderWithCtx(ctx, cfg)
+	if resp["status"] != "registered" {
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "free pool registration failed", nil)
+		return
 	}
+	h.logAudit(r, "free_pool_quick_entry", map[string]any{
+		"catalog_code": catalogCode, "credential_id": resp["credential_id"],
+		"platform_id": req.PlatformID, "probed": req.ProbeFirst, "use_proxy": req.UseProxy,
+	})
+	resp["status"] = "ok"
+	resp["probe"] = probeResult
+	resp["egress"] = cfg.egressProfileOrDefault()
 	if req.UseProxy && probeProxyLabel != "" {
 		resp["proxy_node"] = probeProxyLabel
 	}
@@ -1381,12 +1373,8 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 	}
 	protocol = normalized
 	models := req.Models
-	if len(models) == 0 && platform != nil && platform.ModelsHint != "" {
-		for _, m := range strings.Split(platform.ModelsHint, ",") {
-			if t := strings.TrimSpace(m); t != "" {
-				models = append(models, t)
-			}
-		}
+	if len(models) == 0 {
+		models = freeRegistrationModels(req.CatalogCode, baseURL, nil)
 	}
 	label := req.Label
 	if label == "" {
@@ -1490,13 +1478,7 @@ func (h *Handler) handleFreePoolAddKeysBulk(w http.ResponseWriter, r *http.Reque
 		if platform != nil {
 			baseURL = platform.BaseURL
 			displayName = platform.DisplayName
-			if platform.ModelsHint != "" {
-				for _, m := range strings.Split(platform.ModelsHint, ",") {
-					if t := strings.TrimSpace(m); t != "" {
-						models = append(models, t)
-					}
-				}
-			}
+			models = freeRegistrationModels(item.CatalogCode, baseURL, nil)
 		}
 
 		source := item.Source
@@ -1567,6 +1549,25 @@ func (h *Handler) registerFreeProviderWithCtx(ctx context.Context, cfg freeProvi
 		"catalog_code": cfg.catalogCode, "status": "registered", "provider_id": providerID,
 		"credential_id": credID, "models": count, "extra_keys": len(cfg.extraKeys),
 	}
+}
+
+// A probe lists accessible models, not their prices. Restrict automatic
+// enrollment to the matching free template or an explicit :free model.
+func freeRegistrationModels(code, base string, probed []string) []string {
+	tpl, ok := freeProviders[code]
+	if !ok || strings.TrimRight(base, "/") != strings.TrimRight(tpl.baseURL, "/") {
+		tpl.models = nil
+	}
+	if len(probed) == 0 {
+		return tpl.models
+	}
+	var models []string
+	for _, m := range probed {
+		if strings.HasSuffix(m, ":free") || slices.Contains(tpl.models, m) {
+			models = append(models, m)
+		}
+	}
+	return models
 }
 
 func lookupFreeTemplate(code string) *signupPlatform {
