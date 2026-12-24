@@ -10,6 +10,8 @@ import (
 )
 
 type MCPProviderView struct {
+	Managed            bool   `json:"managed,omitempty"`
+	Description        string `json:"description,omitempty"`
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
 	TenantID           string `json:"tenant_id"`
@@ -18,6 +20,8 @@ type MCPProviderView struct {
 }
 
 type MCPConnectionView struct {
+	Managed         bool   `json:"managed,omitempty"`
+	Description     string `json:"description,omitempty"`
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	TenantID        string `json:"tenant_id"`
@@ -29,11 +33,15 @@ type MCPConnectionView struct {
 }
 
 type MCPCredentialView struct {
-	ID           string `json:"id"`
-	TenantID     string `json:"tenant_id"`
-	ProviderID   string `json:"provider_id"`
-	ConnectionID string `json:"connection_id"`
-	AuthMode     string `json:"auth_mode"`
+	Name          string   `json:"name,omitempty"`
+	ConnectionIDs []string `json:"connection_ids,omitempty"`
+	Managed       bool     `json:"managed,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	ID            string   `json:"id"`
+	TenantID      string   `json:"tenant_id"`
+	ProviderID    string   `json:"provider_id,omitempty"`
+	ConnectionID  string   `json:"connection_id,omitempty"`
+	AuthMode      string   `json:"auth_mode"`
 }
 
 // Encode each component separately so arbitrary legacy names stay in one URL segment.
@@ -44,6 +52,10 @@ func upstreamID(kind, owner, name string) string {
 
 func (c *ControlPlane) mountUpstreamViews(mux *http.ServeMux) {
 	for _, resource := range []string{"providers", "connections", "credentials"} {
+		write := c.scoped(ScopeManage, func(w http.ResponseWriter, r *http.Request) { c.writeManaged(w, r, resource) })
+		mux.HandleFunc("POST /"+resource, write)
+		mux.HandleFunc("PUT /"+resource+"/{id}", write)
+		mux.HandleFunc("DELETE /"+resource+"/{id}", write)
 		handler := c.scoped(ScopeRegister, func(w http.ResponseWriter, r *http.Request) {
 			c.upstreamViews(w, r, resource)
 		})
@@ -55,13 +67,22 @@ func (c *ControlPlane) mountUpstreamViews(mux *http.ServeMux) {
 func (c *ControlPlane) upstreamViews(w http.ResponseWriter, r *http.Request, resource string) {
 	id := controlIdentity(r)
 	key := c.gateway.keyOf(id)
-	adapters, err := c.gateway.store.ListAdapters(r.Context(), c.tenantOf(r))
+	var adapters []Adapter
+	var err error
+	rows := map[string]any{}
+	if store, ok := c.gateway.store.(managedStore); ok {
+		legacy, items := store.inventory(c.tenantOf(r))
+		adapters = legacy
+		rows = managedRows(items, resource, key, id)
+	} else {
+		adapters, err = c.gateway.store.ListAdapters(r.Context(), c.tenantOf(r))
+	}
 	if err != nil {
 		_ = httpx.WriteJSON(w, 500, "application/json", map[string]string{"error": "upstream inventory unavailable"})
 		return
 	}
 	providers := map[string]*MCPProviderView{}
-	rows := map[string]any{}
+
 	for _, a := range adapters {
 		if !serviceVisible(&a, id) || !keyAllowsAdapter(key, a.Name) || !bindingEnabled(key, a.Name) {
 			continue
