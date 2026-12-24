@@ -434,13 +434,14 @@ func (rl *RequestLogger) Update(update *LogUpdate) {
 		}
 		return
 	}
-	switch update.Status {
-	case StatusSuccess, StatusFailure, StatusRateLimited, StatusCancelled, StatusUnknown:
-		if err := rl.UpdateSync(context.Background(), update); err != nil {
-			slog.Warn("request_logger: terminal update failed", "request_id", update.RequestID, "status", update.Status, "error", err)
-		}
-		return
-	}
+	// 2026-12-25: terminal updates go through the async queue like every
+	// other stage update. They used to call UpdateSync (5s DB timeout + 2s
+	// WAL fallback) inline on the handler's response tail, so a slow
+	// request_wal_hot write delayed the handler return (and the chunked
+	// terminating chunk) by up to 7s per request under load. The worker
+	// batch persists them through persistUpdateInTx, which carries the
+	// terminal-state guard; callers that truly need a synchronous write
+	// (client-disconnect safety net) call UpdateSync directly.
 	rl.lifecycleMu.RLock()
 	defer rl.lifecycleMu.RUnlock()
 	if rl.stopped {

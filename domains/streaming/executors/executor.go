@@ -3663,23 +3663,22 @@ func (e *Executor) pickStickyCredentialID(params *ExecParams) *int {
 			"level", level,
 			"request_id", params.RequestID,
 		)
-
-		// 2026-07-16: Health-aware sticky breaker
-		// If the sticky credential has recent consecutive failures, break the stickiness
-		if e.TTFBTracker != nil {
-			stats := e.TTFBTracker.Get(*stickyID)
-			// If no recent TTFB data (>5 min old or never recorded), it might be unhealthy
-			if stats == nil {
-				slog.Debug("sticky_routing: breaking stickiness due to no recent TTFB data",
-					"credential_id", *stickyID,
-					"model", params.Model,
-					"reason", "no_recent_activity",
-				)
-				return nil // Break stickiness, allow re-selection
-			}
-		}
 	}
 
+	// ★ 2026-12-25（full/R-LIVE 失败修正轮）：**不再用 TTFB 样本新鲜度破粘性**。
+	//
+	// 旧实现在这里查 TTFBTracker.Get(*stickyID)：该 Get 在「超过 5 分钟无新样本」
+	// 或「本进程从未记录过」时返回 nil，于是一路 `return nil` 直接打破粘性
+	// （reason=no_recent_activity）。后果：原节点因故障（429 / 周期配额 /
+	// 5xx / 并发 / 断网）被健康门/冷却/可用性门过滤期间不会再有成功 TTFB 样本；
+	// 超过 5 分钟后粘性失效 ⇒ 请求重新随机选路并成功写到兄弟节点 ⇒ 绑定被
+	// 迁移，原节点恢复后无法自动切回（R-11 0/3、R-12 中 99569/99570 共 7 个
+	// 会话未回归、R-02/04/07/08 0/x 的直接原因）。
+	//
+	// 健康判定属于候选过滤层（可用性门 / 熔断 / 冷却 / prioritizeSticky）：
+	// 原节点不可用期间不会进候选（不会出站烧首跳），恢复后重新进入候选池时
+	// prioritizeSticky 会把它置顶 ⇒ 自动切回。粘性在这一层只负责「记住最初
+	// 节点」，不负责判断节点当下是否健康。
 	return stickyID
 }
 

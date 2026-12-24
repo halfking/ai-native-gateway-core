@@ -264,6 +264,13 @@ type claimRow struct {
 }
 
 func (r *MirrorOutboxReaper) tick(ctx context.Context) error {
+	// 0. ★ 2026-12-25（missing_request_log 修正轮）：把 in-process backlog
+	//    里「outbox 登记本身失败（500ms 预算超时 / DB 不可用）」的条目补登记
+	//    进 durable outbox，再由本 tick 的 claim/replay 消化。此前 backlog 在
+	//    生产无任何 drainer ⇒ 进程重启即永久丢失（12-24 full 的 258 条）。
+	//    mirrorOutbox 未装配（单测 fake db / 降级启动）时整体 no-op。
+	drainBacklogToOutbox(backlogDrainBatch)
+
 	// 1. Recover crash orphans: rows stuck in 'claimed' beyond the lease go
 	// back to 'pending' (single statement, no claim contention).
 	if _, err := execBypass(ctx, r.db, `

@@ -545,3 +545,41 @@ func TestUpdateBuilder_AllFields(t *testing.T) {
 	assert.Equal(t, &pid, update.UpstreamProviderID)
 	assert.Equal(t, &cid, update.UpstreamCredentialID)
 }
+
+// TestRequestLogger_Update_TerminalIsAsync pins the 2026-12-25 fix: a
+// terminal status update (StageCompleted/StatusSuccess from the handler's
+// success path) must be enqueued for the worker instead of calling
+// UpdateSync inline on the request goroutine (which could block the
+// response tail for 5s DB + 2s WAL fallback under load).
+func TestRequestLogger_Update_TerminalIsAsync(t *testing.T) {
+	statuses := []string{StatusSuccess, StatusFailure, StatusRateLimited, StatusCancelled, StatusUnknown}
+	for _, status := range statuses {
+		t.Run(status, func(t *testing.T) {
+			queue := make(chan *LogUpdate, 4)
+			rl := &RequestLogger{
+				config:     &RequestLoggerConfig{Enabled: true, QueueSize: 4},
+				db:         nil,
+				asyncQueue: queue,
+				done:       make(chan struct{}),
+			}
+			done := make(chan struct{})
+			go func() {
+				rl.Update(&LogUpdate{RequestID: "req-terminal", Stage: StageCompleted, Status: status})
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(200 * time.Millisecond):
+				t.Fatal("Update blocked on terminal status")
+			}
+			select {
+			case got := <-queue:
+				if got.RequestID != "req-terminal" || got.Status != status || got.Stage != StageCompleted {
+					t.Fatalf("enqueued = %+v, want req-terminal/%s/StageCompleted", got, status)
+				}
+			default:
+				t.Fatal("terminal update was not enqueued")
+			}
+		})
+	}
+}

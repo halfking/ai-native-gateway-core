@@ -331,12 +331,16 @@ def existing_schema_check(runner: Any = None) -> tuple[bool, str]:
     return True, f"schema objects {found}/{expected} on {lib.EXISTING_211_DB_NAME}"
 
 
-def mock_pool(*args: str, timeout: int = 180, attempts: int = 2) -> dict[str, Any]:
+def mock_pool(*args: str, timeout: int = 180, attempts: int = 4) -> dict[str, Any]:
     """Invoke mock_pool.py with bounded retry on transient transport failures.
 
     Guard failures (rc=2) and approval failures (rc=3) are deterministic and
     are never retried. Timeouts, rc=1 mock/SSH errors and malformed JSON are
-    retried once; all mock operations are idempotent or read-only.
+    retried with a capped backoff; all mock operations are idempotent or
+    read-only. 2026-12-25: raised from 2 to 4 attempts with backoff because
+    host .30 intermittently failed the SSH banner exchange under load, which
+    previously dropped step mock snapshots (fault_evidence UNKNOWN) and left
+    the L6 rotation slot thread dead (L7 skipped inline).
     """
     last_error = ""
     for attempt in range(1, max(1, attempts) + 1):
@@ -349,7 +353,7 @@ def mock_pool(*args: str, timeout: int = 180, attempts: int = 2) -> dict[str, An
         except subprocess.TimeoutExpired as exc:
             last_error = f"timed out after {timeout}s"
             if attempt < attempts:
-                time.sleep(1.0)
+                time.sleep(min(3.0, 1.0 * attempt))
                 continue
             raise RuntimeError(
                 f"mock_pool {' '.join(args)} failed: {last_error}"
@@ -360,14 +364,14 @@ def mock_pool(*args: str, timeout: int = 180, attempts: int = 2) -> dict[str, An
             except json.JSONDecodeError as exc:
                 last_error = f"invalid JSON: {str(exc)[:200]}"
                 if attempt < attempts:
-                    time.sleep(1.0)
+                    time.sleep(min(3.0, 1.0 * attempt))
                     continue
                 raise RuntimeError(
                     f"mock_pool {' '.join(args)} failed: {last_error}"
                 ) from exc
         last_error = f"rc={rc}: {err.strip() or out.strip()}"
         if rc == 1 and attempt < attempts:
-            time.sleep(1.0)
+            time.sleep(min(3.0, 1.0 * attempt))
             continue
         raise RuntimeError(f"mock_pool {' '.join(args)} failed {last_error}")
     raise RuntimeError(f"mock_pool {' '.join(args)} failed: {last_error}")
@@ -2099,6 +2103,8 @@ def action_run(args: argparse.Namespace) -> int:
         if lib.is_existing_211():
             remote_env = f"GWLOAD_TARGET=existing211 {remote_env}"
         remote_out = f"{REMOTE_RUNNER_DIR}/results/{run_id}/{step_id}"
+        client_timeout = lib.client_timeout_seconds(str(step["scenario"]))
+        entry["client_timeout_seconds"] = client_timeout
         command = (
             f"mkdir -p {remote_out} && cd {REMOTE_RUNNER_DIR} && "
             f"{remote_env} python3 load_runner.py "
@@ -2106,6 +2112,7 @@ def action_run(args: argparse.Namespace) -> int:
             f"--clients {clients} --duration-seconds {duration} "
             f"--tiers {','.join(step.get('tiers', ['short', 'medium', 'long']))} "
             f"--scenario {step['scenario']} --run-seed {run_seed} "
+            f"--timeout-seconds {client_timeout} "
             f"--out-dir {remote_out} --keys-stdin "
             + " ".join(allow_args)
         )
@@ -2122,7 +2129,7 @@ def action_run(args: argparse.Namespace) -> int:
         try:
             rc, out, err = ssh_run(
                 lib.HOST_CLIENT, command, input_text=keys_json,
-                timeout=max(120, duration + 120),
+                timeout=max(120, duration + client_timeout + 60),
             )
         except Exception as exc:
             invocation_error = f"runner invocation failed: {type(exc).__name__}: {str(exc)[:300]}"
@@ -2260,7 +2267,13 @@ def action_run(args: argparse.Namespace) -> int:
                 break
             if must_stop_after_step_failure(entry, summary, rc):
                 break
-    if should_reconcile and not failed and reconciliation_status is None:
+    # 2026-12-25: reconcile even when an earlier step failed or the loop broke
+    # early (e.g. rotation_error / infra stop). The old `not failed` guard left
+    # reconciliation-input.json unwritten after an early exit, so L7 came back
+    # UNKNOWN with no wallet_before evidence. The reconciliation is read-only
+    # (DB queries + ledger evaluation); its verdict is reported alongside the
+    # step failures instead of being skipped.
+    if should_reconcile and reconciliation_status is None:
         until = now_utc()
         context = {
             "run_id": run_id,
@@ -2272,13 +2285,25 @@ def action_run(args: argparse.Namespace) -> int:
             "mock_totals": dict(mock_totals),
             "runner_totals": dict(runner_totals),
         }
+        if failed:
+            context["partial_run"] = True
         write_json(REPORTS_DIR / "reconciliation-input.json", context)
-        rec = run_reconciliation(context)
-        reconciliation_status = str(rec.get("status", "UNKNOWN"))
-        if reconciliation_status == "FAIL":
-            failed = True
-        elif reconciliation_status != "PASS":
+        try:
+            rec = run_reconciliation(context)
+        except Exception as exc:  # noqa: BLE001 - evidence gathering must not mask step failures
+            reconciliation_status = "UNKNOWN"
+            write_json(REPORTS_DIR / "reconciliation.json", {
+                "status": "UNKNOWN",
+                "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                "run_id": run_id,
+            })
             unknown = True
+        else:
+            reconciliation_status = str(rec.get("status", "UNKNOWN"))
+            if reconciliation_status == "FAIL":
+                failed = True
+            elif reconciliation_status != "PASS":
+                unknown = True
     if failed:
         overall = "FAIL"
     elif unknown:

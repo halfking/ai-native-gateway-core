@@ -382,10 +382,14 @@ def _remote_http_batch(items: list[dict[str, Any]], timeout: int = 90) -> list[d
 def _http_batch_with_retry(
     items: list[dict[str, Any]],
     label: str,
-    attempts: int = 3,
+    attempts: int = 5,
     response_limit: int | None = 400,
     raise_on_failure: bool = True,
 ) -> dict[tuple[int, str, str], dict[str, Any]]:
+    # 2026-12-25: host .30 intermittently failed the SSH banner exchange under
+    # load ("rc=255 ... Connection timed out during banner exchange"). 3 tries
+    # with 0.5s/1.0s backoff were too short to ride out the stall; 5 tries with
+    # capped 1..3s backoff keep mock profile/reset/snapshot operations reliable.
     pending = list(items)
     results: dict[tuple[int, str, str], dict[str, Any]] = {}
     tried = 0
@@ -395,7 +399,7 @@ def _http_batch_with_retry(
             batch = _remote_http_batch(pending)
         except Exception as exc:  # noqa: BLE001 - SSH/batch transport can fail transiently
             if tried < attempts:
-                time.sleep(0.5 * tried)
+                time.sleep(min(3.0, 1.0 * tried))
                 continue
             raise RuntimeError(
                 f"mock {label} batch failed after {tried} attempt(s): "
@@ -419,7 +423,7 @@ def _http_batch_with_retry(
                 next_pending.append(item)
         pending = next_pending
         if pending and tried < attempts:
-            time.sleep(0.5 * tried)
+            time.sleep(min(3.0, 1.0 * tried))
     if raise_on_failure:
         failed = [
             str(key[0])

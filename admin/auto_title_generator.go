@@ -107,7 +107,23 @@ func (g *AutoTitleGenerator) MaybeGenerateTitle(sessionID, tenantID, taskID, req
 	if !g.enabled || g.handler == nil || g.handler.db == nil {
 		return
 	}
-	if strings.TrimSpace(sessionID) == "" || !g.isFirstSuccessfulUserTurn(sessionID, tenantID, requestID) {
+	if strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	// 2026-12-25: run the whole eligibility path off the request goroutine.
+	// isFirstSuccessfulUserTurn issues a DB query (up to 2s against
+	// request_logs_with_current_month) and used to run synchronously inside
+	// MaybeGenerateTitle despite this function's fire-and-forget contract —
+	// it sat on the handler's response tail under load. The check order
+	// (first-turn guard → short-message gate → generate) is unchanged.
+	go g.maybeGenerateTitleAsync(sessionID, tenantID, taskID, requestBody, requestPreview, parentRequestID, requestID)
+}
+
+// maybeGenerateTitleAsync is the goroutine half of MaybeGenerateTitle: it
+// performs the first-turn DB check, the short-message gate and then runs
+// generateTitleAsync inline (already on the background goroutine).
+func (g *AutoTitleGenerator) maybeGenerateTitleAsync(sessionID, tenantID, taskID, requestBody, requestPreview, parentRequestID, requestID string) {
+	if !g.isFirstSuccessfulUserTurn(sessionID, tenantID, requestID) {
 		return
 	}
 
@@ -130,8 +146,7 @@ func (g *AutoTitleGenerator) MaybeGenerateTitle(sessionID, tenantID, taskID, req
 		return
 	}
 
-	// Run in a separate goroutine to avoid blocking
-	go g.generateTitleAsync(sessionID, tenantID, taskID, requestBody, requestPreview, parentRequestID)
+	g.generateTitleAsync(sessionID, tenantID, taskID, requestBody, requestPreview, parentRequestID)
 }
 
 // MaybeGenerateProvisionalMetadata implements the streaming arrival hook. The

@@ -201,4 +201,11 @@ func (d *deferredNonStreamWriter) commit(w http.ResponseWriter, body []byte) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+	// 2026-12-25: push the committed bytes to the socket immediately instead
+	// of waiting for the handler's tail work (telemetry, WAL update) to
+	// finish. Non-stream clients read Content-Length and return on their own,
+	// but flushing here keeps the wire timing independent of the tail.
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }

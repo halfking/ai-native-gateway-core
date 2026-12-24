@@ -317,6 +317,7 @@ async def run_async(args: argparse.Namespace, identities: list[dict[str, Any]]) 
         "clients": args.clients,
         "tiers": tiers,
         "duration_seconds": args.duration_seconds,
+        "timeout_seconds": args.timeout_seconds,
         "rounds": rounds if rounds > 0 else None,
         "run_seed": args.run_seed,
         "wall_seconds": round(wall_seconds, 2),

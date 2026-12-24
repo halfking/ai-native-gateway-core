@@ -205,6 +205,26 @@ def scenario_runtime(scenario: str) -> dict[str, Any]:
     }
 
 
+# 2026-12-25: 客户端超时口径对齐产品侧失败预算。
+# load_runner 默认 --timeout-seconds 30 短于产品侧整轮失败预算
+# （dispatch DefaultFailoverDeadlineMS=120000；L465 限流排队最长 120s），
+# 于是客户端在网关给出终态前先本地超时（status=0），runner 只记
+# "timeout" 错误类，既看不到真实终态错误类（upstream_blocked/503 等），
+# 又把未列入 allow_error_classes 的 timeout 计成未解释失败。
+# 只对失败预算确实 >30s 的场景抬高客户端超时，其余场景保持 30s 不变。
+CLIENT_TIMEOUT_DEFAULT_SECONDS = 30
+SCENARIO_CLIENT_TIMEOUTS: dict[str, int] = {
+    "rate_429": 130,    # L465 限流排队预算 120s
+    "all_bad": 130,     # dispatch failover 整轮预算 120s
+    "soak_mixed": 130,  # 轮换含 rate_429 slot
+}
+
+
+def client_timeout_seconds(scenario: str) -> int:
+    """Return the load_runner client timeout (seconds) for a scenario."""
+    return int(SCENARIO_CLIENT_TIMEOUTS.get(scenario, CLIENT_TIMEOUT_DEFAULT_SECONDS))
+
+
 # Phase matrix from plan section F2.  Durations are seconds.
 PHASES: dict[str, dict[str, Any]] = {
     "L1": {

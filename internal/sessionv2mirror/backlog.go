@@ -58,6 +58,23 @@ var (
 	backlog   []BacklogItem
 )
 
+// sessionV2MirrorBacklogRequeued counts entries the drainer successfully moved
+// from the in-process backlog into the durable session_mirror_outbox. Before
+// 2026-12-25 the backlog had no production drainer: every entry that failed
+// outbox registration (the 500ms INSERT under DB contention) stayed in memory
+// until the process restarted and was then lost forever. That is the exact
+// "billed but no request log" hole (missing_request_log=258 in the 12-24
+// full run, 33 in the 12-22 run).
+var sessionV2MirrorBacklogRequeued = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "session_v2_mirror_backlog_requeued_total",
+	Help: "In-process session V2 mirror backlog entries successfully re-registered into session_mirror_outbox by the background drainer.",
+})
+
+// backlogDrainBatch bounds one drain pass so a large backlog does not hold the
+// DB pool for an unbounded time. Called once per MirrorOutboxReaper tick
+// (default every 30s), so 200/tick drains the 10k cap in ~25 minutes.
+const backlogDrainBatch = 200
+
 // shadowWriteEnabledFn is the feature-flag seam the hook consults.
 // It is stored in an atomic.Value so concurrent hook invocations (the
 // telemetry onPersisted path runs under load) and a test override never
@@ -151,4 +168,75 @@ func resetBacklogForTest() {
 	defer backlogMu.Unlock()
 	backlog = nil
 	sessionV2MirrorBacklogPending.Set(0)
+}
+
+// requeueBacklogFront puts items back at the head of the backlog (FIFO order
+// preserved relative to the existing tail). Used when the durable outbox is
+// still unavailable: dropping them would recreate the permanent-loss hole.
+func requeueBacklogFront(items []BacklogItem) {
+	if len(items) == 0 {
+		return
+	}
+	backlogMu.Lock()
+	defer backlogMu.Unlock()
+	combined := make([]BacklogItem, 0, len(items)+len(backlog))
+	combined = append(combined, items...)
+	combined = append(combined, backlog...)
+	if len(combined) > mirrorBacklogCap {
+		// Same eviction policy as appendBacklog: keep the newest entries.
+		combined = combined[len(combined)-mirrorBacklogCap:]
+	}
+	backlog = combined
+	sessionV2MirrorBacklogPending.Set(float64(len(backlog)))
+}
+
+// drainBacklogWith pops up to max entries and hands each to enqueue. A false
+// return means the durable surface is unavailable right now: the failing entry
+// and everything behind it go back to the head of the backlog and the pass
+// stops (no spin, no loss). Returns how many entries were moved.
+func drainBacklogWith(enqueue func(BacklogItem) bool, max int) int {
+	if enqueue == nil || max <= 0 {
+		return 0
+	}
+	items := DrainBacklog(max)
+	if len(items) == 0 {
+		return 0
+	}
+	moved := 0
+	for i, item := range items {
+		if enqueue(item) {
+			moved++
+			continue
+		}
+		requeueBacklogFront(items[i:])
+		break
+	}
+	if moved > 0 {
+		sessionV2MirrorBacklogRequeued.Add(float64(moved))
+	}
+	return moved
+}
+
+// drainBacklogToOutbox moves in-process backlog entries into the durable
+// session_mirror_outbox so the existing MirrorOutboxReaper replays them.
+// No-op when the outbox pool is not wired (tests / degraded boot).
+func drainBacklogToOutbox(max int) int {
+	if mirrorOutbox.Load() == nil {
+		return 0
+	}
+	return drainBacklogWith(func(item BacklogItem) bool {
+		if item.Entry == nil {
+			// Nothing replayable left (diagnostics-only item): drop it rather
+			// than blocking the drain head forever.
+			return true
+		}
+		sessionID := ""
+		if item.Req != nil {
+			sessionID = item.Req.SessionID
+		}
+		if sessionID == "" {
+			return true
+		}
+		return EnqueueMirrorFailure(item.Entry, sessionID, "backlog_drained")
+	}, max)
 }

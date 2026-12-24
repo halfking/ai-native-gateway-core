@@ -187,6 +187,16 @@ class SessionPlanTests(unittest.TestCase):
         self.assertTrue(headers["Authorization"].startswith("Bearer "))
 
 
+class ClientTimeoutTests(unittest.TestCase):
+    def test_client_timeout_aligns_with_product_budget(self) -> None:
+        self.assertEqual(lib.client_timeout_seconds("healthy"), 30)
+        self.assertEqual(lib.client_timeout_seconds("quota_exhausted"), 30)
+        self.assertEqual(lib.client_timeout_seconds("single_provider_slow"), 30)
+        self.assertEqual(lib.client_timeout_seconds("rate_429"), 130)
+        self.assertEqual(lib.client_timeout_seconds("all_bad"), 130)
+        self.assertEqual(lib.client_timeout_seconds("soak_mixed"), 130)
+
+
 class SummaryTests(unittest.TestCase):
     def test_classify(self) -> None:
         self.assertEqual(lib.classify_response(200), "ok")
@@ -588,8 +598,10 @@ class RunWiringTests(unittest.TestCase):
             calls: list[tuple[str, ...]] = []
 
             fake_mock, _modes = make_stateful_mock(calls)
+            ssh_commands: list[str] = []
 
             def fake_ssh(host: str, command: str, input_text: str | None = None, timeout: int = 60):
+                ssh_commands.append(command)
                 scenario = command.split("--scenario ")[1].split()[0]
                 return 0, json.dumps({
                     "total": 10, "ok": 10, "fail": 0, "exit_code": 0, "scenario": scenario,
@@ -646,6 +658,92 @@ class RunWiringTests(unittest.TestCase):
             self.assertGreaterEqual(summary["mock_totals"]["requests_total"], 100)
             seeds = [step["run_seed"] for step in summary["steps"]]
             self.assertEqual(len(seeds), len(set(seeds)))
+            # 2026-12-25 客户端超时口径：rate_429 / all_bad / soak_mixed 对齐产品
+            # 120s 失败预算 -> 130s；其余场景保持 30s。
+            by_scenario = {s["scenario"]: s for s in summary["steps"]}
+            self.assertEqual(by_scenario["rate_429"].get("client_timeout_seconds"), 130)
+            self.assertEqual(by_scenario["all_bad"].get("client_timeout_seconds"), 130)
+            self.assertEqual(by_scenario["soak_mixed"].get("client_timeout_seconds"), 130)
+            self.assertEqual(by_scenario["healthy"].get("client_timeout_seconds"), 30)
+            rate_cmds = [c for c in ssh_commands if "--scenario rate_429 " in c]
+            self.assertTrue(rate_cmds)
+            self.assertIn("--timeout-seconds 130", rate_cmds[0])
+            healthy_cmds = [c for c in ssh_commands if "--scenario healthy " in c]
+            self.assertTrue(healthy_cmds)
+            self.assertIn("--timeout-seconds 30", healthy_cmds[0])
+
+    def test_action_run_writes_reconciliation_input_after_early_failure(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-run-earlyfail-") as tmp:
+            reports = Path(tmp) / "reports"
+            rounds = reports / "rounds"
+            fake_mock, _modes = make_stateful_mock()
+            reconcile_calls: list[dict] = []
+            steps = [
+                {
+                    "phase": "L1", "scenario": "healthy", "clients": 1,
+                    "duration_seconds": 1, "tiers": ["short"],
+                    "allow_error_classes": [], "rotation": None, "reconcile": False,
+                },
+                {
+                    "phase": "L7", "scenario": "converge", "clients": 0,
+                    "duration_seconds": 0, "tiers": [],
+                    "allow_error_classes": [], "rotation": None, "reconcile": True,
+                },
+            ]
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None, timeout: int = 60):
+                return 2, json.dumps({
+                    "total": 5, "ok": 0, "fail": 5, "exit_code": 2,
+                    "scenario": "healthy", "error_classes": {"guard_violation": 5},
+                }), ""
+
+            def fake_reconcile(context: dict, write: bool = True):
+                reconcile_calls.append(context)
+                result = {
+                    "status": "PASS",
+                    "assertions": [],
+                    "window": {
+                        "since_utc": context["started_at_utc"],
+                        "until_utc": context["until_utc"],
+                    },
+                }
+                if write:
+                    campaign_ctl.write_json(campaign_ctl.REPORTS_DIR / "reconciliation.json", result)
+                return result
+
+            patches = [
+                mock.patch.object(campaign_ctl, "REPORTS_DIR", reports),
+                mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds),
+                mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"),
+                mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None),
+                mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock),
+                mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh),
+                mock.patch.object(campaign_ctl, "collect_wallet_snapshot",
+                                  return_value={"tenants": {}, "orgs": {}, "users": {}}),
+                mock.patch.object(campaign_ctl, "run_reconciliation", side_effect=fake_reconcile),
+                mock.patch.object(campaign_ctl, "wait_reconcile_window", return_value=None),
+                mock.patch.object(lib, "load_phase_plan", return_value=steps),
+                mock.patch.dict(os.environ, {
+                    lib.APPROVAL_ENV: "1",
+                    campaign_ctl.RESOURCE_SAMPLING_ENV: "0",
+                }),
+            ]
+            with contextlib.ExitStack() as stack:
+                for patcher in patches:
+                    stack.enter_context(patcher)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = campaign_ctl.action_run(argparse.Namespace(mode="full"))
+            self.assertEqual(rc, 1)
+            input_path = reports / "reconciliation-input.json"
+            self.assertTrue(input_path.exists())
+            context = json.loads(input_path.read_text(encoding="utf-8"))
+            self.assertTrue(context.get("partial_run"))
+            self.assertEqual(context["wallet_before"], {"tenants": {}, "orgs": {}, "users": {}})
+            self.assertEqual(len(reconcile_calls), 1)
+            summary = json.loads((reports / "run-summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "FAIL")
+            self.assertEqual(summary["reconciliation_status"], "PASS")
+            self.assertEqual(len(summary["steps"]), 1)
 
 
 class ReconcileTests(unittest.TestCase):
@@ -1624,6 +1722,27 @@ class CliOfflineTests(unittest.TestCase):
         self.assertIn(str(port), message)
         self.assertIn("rc=22", message)
         self.assertIn("HTTP 500", message)
+        # 2026-12-25: default attempts raised 3 -> 5 to ride out .30 SSH banner stalls.
+        self.assertEqual(len(calls), 5)
+
+    def test_mock_pool_http_batch_retries_ssh_banner_failure(self) -> None:
+        port = lib.MOCK_PORTS[0]
+        calls: list[str] = []
+
+        def fake_ssh(host: str, command: str, timeout: int = 20) -> tuple[int, str]:
+            calls.append(command)
+            if len(calls) <= 2:
+                return 255, "Connection timed out during banner exchange"
+            return 0, json.dumps([
+                {"port": port, "path": "/admin/profile", "name": "", "rc": 0,
+                 "response": '{"status":"ok"}'}
+            ])
+
+        with mock.patch.object(mock_pool, "ssh", side_effect=fake_ssh), \
+                mock.patch.object(mock_pool.time, "sleep"):
+            result = mock_pool._post_profile([port], {"mode": "healthy"})
+        self.assertEqual(result[str(port)]["rc"], 0)
+        self.assertEqual(result[str(port)]["attempts"], 3)
         self.assertEqual(len(calls), 3)
 
     def test_mock_pool_down_batches_ports_in_one_ssh(self) -> None:

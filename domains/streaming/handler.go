@@ -11215,10 +11215,22 @@ func emitProfileFromLogCtx(emitter interface {
 		UpstreamModel: logCtx.OutboundModel,
 	}
 	identityHash := logCtx.meta.IdentityHash
-	if err := emitter.EmitRequestCompleted(context.Background(), sc, identityHash, success, tokens, latency); err != nil {
-		slog.Debug("profile emitter: EmitRequestCompleted failed",
-			"request_id", logCtx.RequestID, "error", err)
-	}
+	requestID := logCtx.RequestID
+	// 2026-12-25: emit asynchronously with a bounded timeout. The emitter
+	// (clientprofile.EventEmitter → analysis/bus.PGPublisher) writes a DB
+	// transaction through the shared pool; running it synchronously with
+	// context.Background() on the request tail let DB pool contention stall
+	// the handler return for tens of seconds (and chunked clients never saw
+	// the terminating chunk). The comment above already promised "not
+	// blocking the request path".
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := emitter.EmitRequestCompleted(ctx, sc, identityHash, success, tokens, latency); err != nil {
+			slog.Debug("profile emitter: EmitRequestCompleted failed",
+				"request_id", requestID, "error", err)
+		}
+	}()
 }
 
 // sessionTenantID / sessionID 私有 helper：从 RequestLogContext 派生最小 SessionContext。
