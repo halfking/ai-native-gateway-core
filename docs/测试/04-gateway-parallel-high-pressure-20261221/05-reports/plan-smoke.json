@@ -83,7 +83,7 @@
       "phase": "L1",
       "scenario": "recovery_healthy",
       "clients": 20,
-      "duration_seconds": 30,
+      "duration_seconds": 90,
       "tiers": [
         "short",
         "medium",
@@ -100,6 +100,6 @@
       "reconcile": false
     }
   ],
-  "estimated_total_seconds": 120,
+  "estimated_total_seconds": 180,
   "plan_only": true
 }

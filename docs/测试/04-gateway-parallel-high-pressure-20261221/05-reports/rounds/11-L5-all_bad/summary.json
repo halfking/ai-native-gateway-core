@@ -1,0 +1,254 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "total": 169,
+  "ok": 0,
+  "fail": 169,
+  "ok_rate": 0.0,
+  "p50_ms": 30524.8,
+  "p95_ms": 30851.5,
+  "p99_ms": 30892.0,
+  "error_classes": {
+    "timeout": 150,
+    "upstream_blocked": 19
+  },
+  "missing_server_request_id": 75,
+  "unknown_credential_id": 169,
+  "by_model": {
+    "__gwload_20261221__mini-alpha": {
+      "count": 100,
+      "ok": 0,
+      "fail": 100,
+      "errors": {
+        "timeout": 100
+      },
+      "p50_ms": 30547.2,
+      "p95_ms": 30849.7,
+      "p99_ms": 30886.9
+    },
+    "__gwload_20261221__standard-beta": {
+      "count": 65,
+      "ok": 0,
+      "fail": 65,
+      "errors": {
+        "timeout": 50,
+        "upstream_blocked": 15
+      },
+      "p50_ms": 30500.0,
+      "p95_ms": 30855.2,
+      "p99_ms": 30892.0
+    },
+    "__gwload_20261221__pro-gamma": {
+      "count": 4,
+      "ok": 0,
+      "fail": 4,
+      "errors": {
+        "upstream_blocked": 4
+      },
+      "p50_ms": 2515.1,
+      "p95_ms": 2560.9,
+      "p99_ms": 2560.9
+    }
+  },
+  "by_endpoint": {
+    "chat": {
+      "count": 29,
+      "ok": 0,
+      "fail": 29,
+      "errors": {
+        "timeout": 26,
+        "upstream_blocked": 3
+      },
+      "p50_ms": 30537.0,
+      "p95_ms": 30849.7,
+      "p99_ms": 30892.0
+    },
+    "chat_stream": {
+      "count": 79,
+      "ok": 0,
+      "fail": 79,
+      "errors": {
+        "timeout": 75,
+        "upstream_blocked": 4
+      },
+      "p50_ms": 30544.2,
+      "p95_ms": 30851.5,
+      "p99_ms": 30886.9
+    },
+    "messages": {
+      "count": 27,
+      "ok": 0,
+      "fail": 27,
+      "errors": {
+        "timeout": 24,
+        "upstream_blocked": 3
+      },
+      "p50_ms": 30517.5,
+      "p95_ms": 30804.2,
+      "p99_ms": 30855.2
+    },
+    "responses": {
+      "count": 34,
+      "ok": 0,
+      "fail": 34,
+      "errors": {
+        "timeout": 25,
+        "upstream_blocked": 9
+      },
+      "p50_ms": 30474.8,
+      "p95_ms": 30843.2,
+      "p99_ms": 30894.3
+    }
+  },
+  "by_shape": {
+    "plain": {
+      "count": 150,
+      "ok": 0,
+      "fail": 150,
+      "errors": {
+        "timeout": 150
+      },
+      "p50_ms": 30568.3,
+      "p95_ms": 30855.2,
+      "p99_ms": 30894.3
+    },
+    "mixed-language": {
+      "count": 15,
+      "ok": 0,
+      "fail": 15,
+      "errors": {
+        "upstream_blocked": 15
+      },
+      "p50_ms": 1711.9,
+      "p95_ms": 2539.2,
+      "p99_ms": 2598.4
+    },
+    "code": {
+      "count": 4,
+      "ok": 0,
+      "fail": 4,
+      "errors": {
+        "upstream_blocked": 4
+      },
+      "p50_ms": 2515.1,
+      "p95_ms": 2560.9,
+      "p99_ms": 2560.9
+    }
+  },
+  "by_tenant": {
+    "gwload-tenant-01": {
+      "count": 68,
+      "ok": 0,
+      "fail": 68,
+      "errors": {
+        "timeout": 60,
+        "upstream_blocked": 8
+      },
+      "p50_ms": 30586.5,
+      "p95_ms": 30887.2,
+      "p99_ms": 30894.3
+    },
+    "gwload-tenant-02": {
+      "count": 61,
+      "ok": 0,
+      "fail": 61,
+      "errors": {
+        "timeout": 50,
+        "upstream_blocked": 11
+      },
+      "p50_ms": 30514.1,
+      "p95_ms": 30784.2,
+      "p99_ms": 30794.3
+    },
+    "gwload-tenant-03": {
+      "count": 40,
+      "ok": 0,
+      "fail": 40,
+      "errors": {
+        "timeout": 40
+      },
+      "p50_ms": 30648.1,
+      "p95_ms": 30701.5,
+      "p99_ms": 30706.4
+    }
+  },
+  "by_tier": {
+    "short": {
+      "count": 58,
+      "ok": 0,
+      "fail": 58,
+      "errors": {
+        "timeout": 50,
+        "upstream_blocked": 8
+      },
+      "p50_ms": 30517.5,
+      "p95_ms": 30843.2,
+      "p99_ms": 30858.1
+    },
+    "long": {
+      "count": 57,
+      "ok": 0,
+      "fail": 57,
+      "errors": {
+        "timeout": 50,
+        "upstream_blocked": 7
+      },
+      "p50_ms": 30519.5,
+      "p95_ms": 30808.0,
+      "p99_ms": 30880.1
+    },
+    "medium": {
+      "count": 54,
+      "ok": 0,
+      "fail": 54,
+      "errors": {
+        "timeout": 50,
+        "upstream_blocked": 4
+      },
+      "p50_ms": 30549.0,
+      "p95_ms": 30855.2,
+      "p99_ms": 30892.0
+    }
+  },
+  "by_scenario": {
+    "all_bad": {
+      "count": 169,
+      "ok": 0,
+      "fail": 169,
+      "errors": {
+        "timeout": 150,
+        "upstream_blocked": 19
+      },
+      "p50_ms": 30524.8,
+      "p95_ms": 30851.5,
+      "p99_ms": 30892.0
+    }
+  },
+  "meta": {
+    "scenario": "all_bad",
+    "clients": 150,
+    "tiers": [
+      "short",
+      "medium",
+      "long"
+    ],
+    "duration_seconds": 1200.0,
+    "rounds": null,
+    "run_seed": 6293549,
+    "wall_seconds": 33.15,
+    "allowed_error_classes": [
+      "gateway_5xx",
+      "upstream_blocked"
+    ],
+    "max_error_rate": 0.05,
+    "models": [
+      "__gwload_20261221__mini-alpha",
+      "__gwload_20261221__pro-gamma",
+      "__gwload_20261221__standard-beta",
+      "__gwload_20261221__tool-gamma",
+      "__gwload_20261221__ultra-alpha",
+      "__gwload_20261221__vision-beta"
+    ]
+  },
+  "stopped_reason": "error_rate_window:1.0000",
+  "exit_code": 1
+}

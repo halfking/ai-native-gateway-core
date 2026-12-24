@@ -15,10 +15,10 @@
 | preflight | `bash scripts/gateway-parallel-verify.sh preflight --write-evidence` | 否 | 隔离模式校验 L0 gate、模型/身份/隔离 compose 及 Compose 语法、无占位符（8 项）；`GWLOAD_TARGET=existing211` 校验目标模式、管理员 env 文件、模型/身份/mock 计划（6 项）；产出 `05-reports/preflight.json` |
 | preflight --live | `... campaign_ctl.py preflight --live [--write-evidence]` | 只读 SSH | 隔离模式检查 211 镜像/Compose、30 python3、32 python3/curl；existing211 检查 211 活跃端口 `/healthz`、`acc-pg17/llm_gateway` 20 个 schema 对象、30/32 python3、32 curl；不启动任何服务、不写库 |
 | plan | `bash scripts/gateway-parallel-verify.sh plan --mode smoke` | 否 | 输出阶段计划 JSON（含 `target`、`gateway_url`、`inject`/`allow_error_classes`/`rotation`/`reconcile`，不执行） |
-| 单测 | `python3 -m unittest .../runner/test_campaign.py` | 否 | 77 条离线单测（含 existing211、mock 控制批量/重试/核验、换槽分类、SSH 摘要回捞、pipeline 重试门禁、报告阶段矩阵等） |
-| smoke / verify | `bash scripts/gateway-parallel-verify.sh verify` | 需审批 | `preflight --live` + 120s 压缩校准（healthy → 500 故障 → 恢复）→ `report`；全程持有 campaign 互斥锁 |
+| 单测 | `python3 -m unittest .../runner/test_campaign.py .../runner/test_routing_reliability.py` | 否 | 105 条离线单测（含 existing211、mock 控制批量/重试/核验、换槽分类、SSH 摘要回捞、pipeline 重试门禁、报告阶段矩阵、fault_evidence、资源采样、白名单对账、seed 凭据状态自愈、R-12 受影响会话映射回归等） |
+| smoke / verify | `bash scripts/gateway-parallel-verify.sh verify` | 需审批 | `preflight --live` + 180s 压缩校准（healthy 60s → 500 故障 30s → 恢复 90s）→ `report`；全程持有 campaign 互斥锁 |
 | pipeline | `... campaign_ctl.py pipeline [--smoke-attempts 3] [--full-attempts 3]` | 需审批 | 先跑 smoke 门禁，通过后自动跑 full；仅对基础设施失败（mock/SSH 异常、211 换槽）做有界重试，流量/产品失败立即停止；产出 `pipeline-summary.json` |
-| full | `... campaign_ctl.py run --mode full`（前置 env-up/seed） | 需审批 | 方案 L1–L7：L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言） |
+| full | `... campaign_ctl.py run --mode full`（前置 env-up/seed；完整证据可加 `GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1`） | 需审批 | 方案 L1–L7：L5 注入 7 个故障场景与注入/恢复证据校验、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言）；existing211 每步 15s 资源采样 |
 | reconcile | `... campaign_ctl.py reconcile`（前置 run 或 `--input/--since/--until`） | 需审批 | 只读查询目标网关库（隔离模式走 compose `gw-loadtest-pg`；existing211 走 `acc-pg17` 的 `llm_gateway`，SQL 均按 `gwload-tenant-` 过滤），产出/刷新 `05-reports/reconciliation.json`；退出码 0/1/3 |
 | report | `bash scripts/gateway-parallel-verify.sh report` | 否 | 汇总 `run-summary.json` 与 `reconciliation.json`（若有）生成 `05-reports/campaign-summary.md` |
 
@@ -101,17 +101,24 @@
 - 每条断言输出 `PASS / FAIL / UNKNOWN`，总体按 `FAIL > UNKNOWN > PASS` 取状态。
 - 账本读取 `credit_ledger_hot UNION ALL credit_ledger`；请求/会话读取
   `request_logs_with_current_month` / `session_turns_with_current_month`；三层断言按当前
-  `billing.three_tier*` 开关自适应。
-- 已知限制：mock-v3 只有聚合计数器，无逐请求回执索引；J4 资源曲线未采集，容量保持 UNKNOWN；
-  I4 回落分支矩阵未逐场景独立采样。
+  `billing.three_tier*` 开关与 `tenant_whitelist` 自适应（不在白名单要求 org/user=0；
+  在白名单严格三层对齐；部分白名单 UNKNOWN）。
+- `no_ghost_bills` 拆分 `failed_billed` 与 `missing_request_log`（任一 >0 仍 FAIL）；
+  `report` 只采纳 `run.run_id == 当前 run_id` 的对账文件。
+- 已知限制：mock-v3 只有聚合计数器，无逐请求回执索引；J4 资源曲线在 existing211 由
+  15s 采样器采集（未采集保持 UNKNOWN）；I4 回落分支矩阵未逐场景独立采样。
+- 2026-12-24 设计对照与补测方案见
+  `20261224-gap-analysis-and-supplement-plan.md`。
 
 ## 本地已验证 / 未验证
 
 已执行：
 - `python3 -m py_compile .../runner/*.py`
-- `unittest` 77 条全绿（2026-12-22 测试后审计优化后复跑：含 mock 批量/重试/导入自检/down 核验、
+- `unittest` 105 条全绿（2026-12-24 设计对照补强后 104 条；2026-12-25 R-12 harness 修复新增
+  `affected_sessions_for_ports` 回归与缩放阈值规格断言后 105 条：含 mock 批量/重试/导入自检/down 核验、
   env-up 残留 mock 回收、runner 活跃时拒绝回收、换槽分类、SSH 摘要回捞、pipeline 仅 infra 重试、报告阶段矩阵、
-  schema 20 对象等新增回归；原 61 条基线全保留）
+  schema 20 对象、fault_evidence、资源采样解析、白名单三层断言、ghost 拆分、seed 凭据状态自愈等；
+  原 61 条基线全保留）
 - `campaign_ctl.py preflight --write-evidence`：隔离模式 `PASS`（8 项本地检查）；
   `GWLOAD_TARGET=existing211 ... preflight`：`PASS`（6 项）
 - `GWLOAD_TARGET=existing211 ... preflight --live`：2026-12-21 实跑 `PASS`（11 项：活跃端口 8783 健康、

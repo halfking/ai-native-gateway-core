@@ -250,6 +250,62 @@ def validate_existing_credential(
         raise lib.CampaignGuardError(f"existing credential {label} has unexpected capacity limits")
 
 
+def credential_state_reset_issues(credential: dict[str, Any]) -> dict[str, Any]:
+    """Stale runtime state a rerun must clear before validating the credential.
+
+    Previous fault-injection runs (quota windows, cooldowns, probes while the
+    mock pool was down) leave campaign credentials in unavailable states.
+    These are runtime states, not configuration; `reset-state` clears exactly
+    them for the 12 campaign-owned credentials. Provider/credential identity,
+    key match and capacity limits are still validated strictly.
+    """
+    issues: dict[str, Any] = {}
+    availability = str(credential.get("availability_state") or "ready").strip().lower()
+    if availability not in ("", "ready"):
+        issues["availability_state"] = availability
+    lifecycle = str(credential.get("lifecycle_status") or "active").strip().lower()
+    if lifecycle not in ("", "active"):
+        issues["lifecycle_status"] = lifecycle
+    quota = str(credential.get("quota_state") or "ok").strip().lower()
+    if quota not in ("", "ok"):
+        issues["quota_state"] = quota
+    if credential.get("manual_disabled") is True:
+        issues["manual_disabled"] = True
+    return issues
+
+
+def reset_campaign_credential_state(
+    base: str,
+    token: str,
+    credential: dict[str, Any],
+    port: int,
+    http: Callable[..., tuple[int, Any]] = http_json,
+) -> dict[str, Any] | None:
+    """Clear stale runtime state on a campaign credential via reset-state."""
+    issues = credential_state_reset_issues(credential)
+    if not issues:
+        return None
+    label = f"gwload-cred-{port}"
+    credential_id = int(credential.get("id") or 0)
+    if credential_id <= 0:
+        raise lib.CampaignGuardError(f"credential {label} has no id for state reset")
+    status, body = http(
+        "POST",
+        f"{base}/api/routing/credentials/{credential_id}/reset-state",
+        token,
+        {
+            "reason": "gwload seed reset stale runtime state: "
+                      + json.dumps(issues, sort_keys=True, ensure_ascii=False),
+        },
+    )
+    if status != 200 or not isinstance(body, dict):
+        raise RuntimeError(f"reset-state for {label} failed status={status}")
+    details = body.get("details") if isinstance(body.get("details"), dict) else {}
+    if details.get("db_committed") is False:
+        raise RuntimeError(f"reset-state for {label} not committed")
+    return {"label": label, "issues": issues, "endpoint": "reset-state"}
+
+
 def ensure_key_limits(
     base: str,
     token: str,
@@ -387,6 +443,7 @@ def admin_seed(
 
     provider_count = 0
     credential_count = 0
+    credential_state_resets: list[dict[str, Any]] = []
     model_offer_count = 0
     credential_models_cleared = 0
     extra_models_removed = 0
@@ -429,8 +486,24 @@ def admin_seed(
             if isinstance(c, dict) and c.get("label") and c.get("id")
         }
         if label in existing_rows:
-            validate_existing_credential(existing_rows[label], provider_id, port)
-            credential_id = int(existing_rows[label]["id"])
+            credential_row = existing_rows[label]
+            reset_info = reset_campaign_credential_state(base, token, credential_row, port, http=http)
+            if reset_info is not None:
+                credential_state_resets.append(reset_info)
+                status, refreshed = http(
+                    "GET", f"{base}/api/providers/{provider_id}/credentials", token
+                )
+                if status != 200 or not isinstance(refreshed, list):
+                    raise RuntimeError(f"list credentials after reset failed status={status}")
+                refreshed_rows = {
+                    str(c.get("label")): c for c in refreshed
+                    if isinstance(c, dict) and c.get("label") and c.get("id")
+                }
+                if label not in refreshed_rows:
+                    raise RuntimeError(f"credential {label} missing after state reset")
+                credential_row = refreshed_rows[label]
+            validate_existing_credential(credential_row, provider_id, port)
+            credential_id = int(credential_row["id"])
             status, revealed = http(
                 "POST", f"{base}/api/providers/{provider_id}/credentials/{credential_id}/reveal", token
             )
@@ -560,6 +633,8 @@ def admin_seed(
         "status": "seeded",
         "providers": provider_count,
         "credentials": credential_count,
+        "credential_state_resets": len(credential_state_resets),
+        "credential_state_reset_details": credential_state_resets,
         "model_offers": model_offer_count,
         "credential_models_cleared": credential_models_cleared,
         "extra_models_removed": extra_models_removed,

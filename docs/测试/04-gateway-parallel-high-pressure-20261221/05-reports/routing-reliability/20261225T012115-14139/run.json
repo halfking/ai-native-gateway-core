@@ -1,0 +1,20 @@
+{
+  "run_id": "20261225T012115-14139",
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "started_at_utc": "2026-12-24T17:21:15Z",
+  "gateway_url": "http://192.168.31.211:8783",
+  "gateway_build": {
+    "version": "2.6.21-a706a974-20261224-3548",
+    "git_sha": "a706a974",
+    "build_seq": 3548,
+    "ready": true
+  },
+  "model": "__gwload_20261221__standard-beta",
+  "run_seed": 32810,
+  "heavy_clients": 40,
+  "heavy_duration": 300,
+  "scenarios": [
+    "R-12-mixed-heavy"
+  ],
+  "environment_started_by_runner": true
+}

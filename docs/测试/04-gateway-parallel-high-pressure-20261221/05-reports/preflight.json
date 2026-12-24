@@ -1,8 +1,8 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
-  "checked_at_utc": "2026-12-22T01:25:28Z",
+  "checked_at_utc": "2026-12-24T10:20:58Z",
   "status": "PASS",
-  "live": false,
+  "live": true,
   "checks": [
     {
       "id": "TARGET-MODE",
@@ -30,9 +30,34 @@
       "detail": "instances=12"
     },
     {
+      "id": "EXISTING-211-GATEWAY",
+      "ok": true,
+      "detail": "active gateway http://192.168.31.211:8783 healthz=200 via 192.168.31.32"
+    },
+    {
+      "id": "EXISTING-211-DB",
+      "ok": true,
+      "detail": "schema objects 20/20 on llm_gateway"
+    },
+    {
+      "id": "LIVE-30-PYTHON",
+      "ok": true,
+      "detail": "Python 3.9.6"
+    },
+    {
+      "id": "LIVE-32-PYTHON",
+      "ok": true,
+      "detail": "Python 3.9.6"
+    },
+    {
+      "id": "LIVE-32-CURL",
+      "ok": true,
+      "detail": "curl 8.7.1 (x86_64-apple-darwin25.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.68.1"
+    },
+    {
       "id": "NO-SERVICE-TOUCHED",
       "ok": true,
-      "detail": "preflight is offline; no SSH/docker/network calls"
+      "detail": "preflight --live is read-only; no service started, no DB write"
     }
   ]
 }

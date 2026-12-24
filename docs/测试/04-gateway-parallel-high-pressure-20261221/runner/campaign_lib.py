@@ -96,7 +96,21 @@ SCENARIO_INJECTIONS: dict[str, dict[str, Any]] = {
         "allow_error_classes": ["rate_limited_upstream", "upstream_blocked", "gateway_5xx"],
     },
     "quota_exhausted": {
-        "inject": [{"role": "quota", "profile": {"mode": "quota_exceeded"}}],
+        # Do NOT use mode=quota_exceeded here: its bare {"type":"insufficient_quota"}
+        # 429 body is classified by the gateway as rate_limit (errorsx
+        # classify_quota_code_characterization_test pins that behavior), so it
+        # never exercises the quota_periodic path. Use the same token-window
+        # profile as R-LIVE-06: 402 + "quota will reset at ..." within 300s,
+        # so the 1200s L5 step covers exhaustion, failover and recovery.
+        "inject": [{
+            "role": "quota",
+            "profile": {
+                "mode": "healthy",
+                "token_quota_total": 1,
+                "token_quota_window_seconds": 300,
+                "token_quota_exhausted_mode": "periodic",
+            },
+        }],
         "allow_error_classes": ["quota_exhausted", "rate_limited_upstream", "upstream_blocked"],
     },
     "all_bad": {
@@ -273,7 +287,10 @@ MODE_PHASES: dict[str, dict[str, Any]] = {
              "allow_error_classes": ["gateway_5xx", "upstream_blocked"],
              "rotation": None, "reconcile": False},
             {"phase": "L1", "scenario": "recovery_healthy", "clients": 20,
-             "duration_seconds": 30, "tiers": ["short", "medium", "long"],
+             # 90s > upstream_down initial cooling (30s) + probe interval, so
+             # the injected provider can be observed re-entering candidates
+             # (J1: success rate alone is not enough).
+             "duration_seconds": 90, "tiers": ["short", "medium", "long"],
              "inject": [{"role": "reset_all", "profile": {}}],
              "allow_error_classes": [], "rotation": None, "reconcile": False},
         ],

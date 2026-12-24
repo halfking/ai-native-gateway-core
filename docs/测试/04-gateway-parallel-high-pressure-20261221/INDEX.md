@@ -8,10 +8,19 @@
 > `http://192.168.31.30:<19080..19091>`。隔离方案文档与 L0 证据仅作历史保留，不用于本次执行。
 
 - campaign_id: `gateway-parallel-high-pressure-20261221`
-- status: `EXECUTED_20261222_SMOKE_PASS_FULL_FAIL`（10:16 快照：smoke 第 3 轮 PASS；前 3 轮 full FAIL；
-  后续缺陷修复后 full #9 于 14:39 重跑，审计时（16:3x）已通过 00–05 步、L4 运行中，最终结果以
-  `05-reports/run-summary.json` 为准；历史报告见 `05-reports/final-report-20261222.md`，缺陷见 `06-defects/`）
+- status: `EXECUTED_20261224_GAP_SUPPLEMENT_FULL_FAIL`（2026-12-24/25：smoke PASS（`20261224T084244-011058000`）；
+  R-LIVE 首跑 5 PASS / 7 FAIL（`20261224T164710-44238`）；R-11/R-12 补跑（`20261225T005313-15463`）R-11
+  FAIL（switchback 0/3，495.8s/480s）、R-12 首跑暴露 2 处 harness 缺陷（mixed_heavy `affected_sessions` 映射、
+  故障端口固定尝试上限）→ 修复并补回归用例（离线 `unittest` 105 条全绿）→ 修复后重跑 R-12
+  （`20261225T012115-14139`）FAIL（switchback 6/13=0.4615 < 0.8，549.5s/540s；fault 2,607/2,607 ok）；
+  full `20261224T102130-416952000` 15/16 步 8 PASS / 7 FAIL，L6 因 rotation_error 早停且 L7 inline 未执行，
+  回顾对账 FAIL（8 PASS / 2 FAIL / 1 UNKNOWN），总体 **FAIL**；详见 `05-reports/20261224-full-gap-test-report.md` / 同名 `.html`；
+  历史状态 `EXECUTED_20261222_SMOKE_PASS_FULL_FAIL` 与报告见 `05-reports/final-report-20261222.md`、`06-defects/`）
 - harness 审计/自动化：`05-reports/harness-audit-20261222.md`（2026-12-22 实际测试后的脚本审计与优化）
+- 设计对照/遗漏路径/补测方案：`01-test-cases/20261224-gap-analysis-and-supplement-plan.md`
+  （2026-12-24：keep-going、fault_evidence、J4 资源采样、白名单对账、ghost 拆分、配额注入修正、seed 自愈）
+- 补强后执行报告（full + R-LIVE + 回顾对账）：`05-reports/20261224-full-gap-test-report.md`
+  （HTML 可视化：`05-reports/20261224-full-gap-test-report.html`）
 - source_plan: `../../../.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval-plan.md`
 - model_prefix: `__gwload_20261221__`
 - pressure_traffic_started: `false`
@@ -53,7 +62,7 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 - 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|pipeline|env-up|seed|run|reconcile|report|env-down`
 - 离线模式：`preflight`（默认隔离模式 8 项本地检查；`GWLOAD_TARGET=existing211` 时为 6 项本地检查 PASS）、
   `preflight --live`（只读追加检查；existing211 下探测活跃端口、20 个 schema 对象、30/32 python3、32 curl）、
-  `plan --mode smoke|full`、77 条 `unittest`
+  `plan --mode smoke|full`、105 条 `unittest`（`test_campaign.py` + `test_routing_reliability.py`）
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
 - 自动化流水线：`pipeline` 先跑 smoke 门禁再跑 full，仅对基础设施失败（mock/SSH 异常、并行部署换槽）

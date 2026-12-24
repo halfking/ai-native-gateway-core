@@ -1,0 +1,33 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "started_at_utc": "2026-12-24T16:46:14Z",
+  "target": "existing211",
+  "compose_down": {
+    "skipped": true
+  },
+  "mock": {
+    "status": "down",
+    "stopped_ports": [
+      19080,
+      19081,
+      19082,
+      19083,
+      19084,
+      19085,
+      19086,
+      19087,
+      19088,
+      19089,
+      19090,
+      19091
+    ],
+    "still_up_ports": []
+  },
+  "keys_file_removed": true,
+  "keys_file_detail": "",
+  "remote_config_removed": false,
+  "remote_config_skipped": true,
+  "remote_source_removed": false,
+  "remote_source_skipped": true,
+  "finished_at_utc": "2026-12-24T16:46:14Z"
+}

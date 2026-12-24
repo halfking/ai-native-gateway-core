@@ -1,0 +1,12 @@
+{
+  "id": "R-11-oscillation",
+  "status": "FAIL",
+  "checks": [
+    {
+      "name": "scenario_exception",
+      "status": "FAIL",
+      "detail": "RuntimeError: mock rr metrics snapshot batch failed after 3 attempt(s): RuntimeError: mock http batch failed rc=255 expected=12 got=0: Connection timed out during banner exchange"
+    }
+  ],
+  "evidence": {}
+}

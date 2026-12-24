@@ -32,6 +32,61 @@ MODEL_REGISTRY = RUNNER_DIR.parent / "02-test-data" / "seeds" / "model-registry.
 IDENTITY_MATRIX = RUNNER_DIR.parent / "02-test-data" / "seeds" / "identity-matrix.json"
 
 
+def make_stateful_mock(calls: list[tuple[str, ...]] | None = None,
+                       total: int = 10, success: int = 8):
+    """Fake mock_pool that tracks role profiles and reports all 12 ports."""
+    modes = {port: "healthy" for port in lib.MOCK_PORTS}
+    quota_ports: set[int] = set()
+
+    def fake_mock(*args: str):
+        if calls is not None:
+            calls.append(args)
+        if args and args[0] == "reset":
+            for port in modes:
+                modes[port] = "healthy"
+            quota_ports.clear()
+            return {"status": "ok"}
+        if args and args[0] == "profile":
+            role = args[args.index("--role") + 1] if "--role" in args else ""
+            raw = args[args.index("--profile-json") + 1] if "--profile-json" in args else "{}"
+            try:
+                parsed = json.loads(raw)
+                mode = parsed.get("mode", "healthy")
+                quota_total = int(parsed.get("token_quota_total") or 0)
+            except (json.JSONDecodeError, AttributeError, TypeError, ValueError):
+                mode = "healthy"
+                quota_total = 0
+            ports = (list(lib.MOCK_PORTS) if role in ("all", "")
+                     else campaign_ctl.MOCK_ROLE_PORTS.get(role, []))
+            for port in ports:
+                modes[port] = mode
+                if quota_total > 0:
+                    quota_ports.add(port)
+                else:
+                    quota_ports.discard(port)
+            return {"status": "ok"}
+        if args and args[0] == "snapshot":
+            ports = {}
+            for port in lib.MOCK_PORTS:
+                error = 2 if (
+                    modes[port] in campaign_ctl.INJECTION_ERROR_MODES or port in quota_ports
+                ) else 0
+                ports[str(port)] = {
+                    "metrics": {"counters": {
+                        "requests_total": total,
+                        "requests_success": max(total - error, 0),
+                        "requests_error": error,
+                    }},
+                    "profile": {"mode": modes[port]},
+                }
+            return {"ports": ports}
+        if args and args[0] == "status":
+            return {"up_count": len(lib.MOCK_PORTS)}
+        return {}
+
+    return fake_mock, modes
+
+
 class GuardTests(unittest.TestCase):
     def test_model_registry_and_guard(self) -> None:
         models = lib.load_model_registry(MODEL_REGISTRY)
@@ -172,7 +227,7 @@ class SummaryTests(unittest.TestCase):
     def test_modes(self) -> None:
         smoke = lib.load_phase_plan("smoke")
         self.assertEqual(len(smoke), 3)
-        self.assertEqual(sum(s["duration_seconds"] for s in smoke), 120)
+        self.assertEqual(sum(s["duration_seconds"] for s in smoke), 180)
         full = lib.load_phase_plan("full")
         self.assertIn("L1", {s["phase"] for s in full})
         self.assertIn("L7", {s["phase"] for s in full})
@@ -232,6 +287,44 @@ class SeedTests(unittest.TestCase):
         seed_campaign.validate_existing_credential(credential, 1, port)
         with self.assertRaises(lib.CampaignGuardError):
             seed_campaign.validate_existing_credential({**credential, "status": "disabled"}, 1, port)
+
+    def test_existing_credential_runtime_state_is_reset_before_validation(self) -> None:
+        port = lib.MOCK_PORTS[1]
+        stale = {
+            "id": 99564,
+            "provider_id": 1,
+            "status": "active",
+            "availability_state": "unreachable",
+            "lifecycle_status": "active",
+            "quota_state": "periodic_exhausted",
+            "manual_disabled": False,
+            "concurrency_limit": seed_campaign.CAMPAIGN_CREDENTIAL_CONCURRENCY,
+            "fp_slot_limit": seed_campaign.CAMPAIGN_CREDENTIAL_FP_SLOTS,
+        }
+        issues = seed_campaign.credential_state_reset_issues(stale)
+        self.assertEqual(issues, {
+            "availability_state": "unreachable", "quota_state": "periodic_exhausted"})
+        calls: list[tuple[str, str, dict | None]] = []
+
+        def fake_http(method: str, url: str, token: str, body: dict | None = None):
+            calls.append((method, url, body))
+            if url.endswith("/reset-state"):
+                return 200, {"message": "credential state reset",
+                             "details": {"db_committed": True}}
+            return 200, []
+
+        info = seed_campaign.reset_campaign_credential_state("http://gw", "tok", stale, port,
+                                                              http=fake_http)
+        self.assertIsNotNone(info)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "POST")
+        self.assertTrue(calls[0][1].endswith("/api/routing/credentials/99564/reset-state"))
+        self.assertIn("periodic_exhausted", calls[0][2]["reason"])
+
+        ready = dict(stale, availability_state="ready", quota_state="ok")
+        self.assertIsNone(seed_campaign.reset_campaign_credential_state(
+            "http://gw", "tok", ready, port, http=fake_http))
+        self.assertEqual(len(calls), 1)
 
     def test_plan_counts_and_sql(self) -> None:
         result = seed_campaign.plan(IDENTITY_MATRIX)
@@ -494,13 +587,7 @@ class RunWiringTests(unittest.TestCase):
             rounds = reports / "rounds"
             calls: list[tuple[str, ...]] = []
 
-            def fake_mock(*args: str):
-                calls.append(args)
-                if args and args[0] == "snapshot":
-                    return {"ports": {"19080": {"metrics": {"counters": {
-                        "requests_total": 10, "requests_success": 8, "requests_error": 2,
-                    }}}}}
-                return {}
+            fake_mock, _modes = make_stateful_mock(calls)
 
             def fake_ssh(host: str, command: str, input_text: str | None = None, timeout: int = 60):
                 scenario = command.split("--scenario ")[1].split()[0]
@@ -533,7 +620,10 @@ class RunWiringTests(unittest.TestCase):
                                   return_value={"tenants": {}, "orgs": {}, "users": {}}),
                 mock.patch.object(campaign_ctl, "run_reconciliation", side_effect=fake_reconcile),
                 mock.patch.object(campaign_ctl, "wait_reconcile_window", return_value=None),
-                mock.patch.dict(os.environ, {lib.APPROVAL_ENV: "1"}),
+                mock.patch.dict(os.environ, {
+                    lib.APPROVAL_ENV: "1",
+                    campaign_ctl.RESOURCE_SAMPLING_ENV: "0",
+                }),
             ]
             with patches[0], patches[1], patches[2], patches[3], patches[4], \
                     patches[5], patches[6], patches[7], patches[8], patches[9], \
@@ -665,6 +755,278 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(wallet_fail["status"], "FAIL")
         by_id = {a["id"]: a for a in wallet_fail["assertions"]}
         self.assertEqual(by_id["wallet_delta_reconciles"]["status"], "FAIL")
+
+    def test_three_tier_assertion_respects_tenant_whitelist(self) -> None:
+        wallet_before = {"tenants": {"gwload-tenant-01": "180"}, "orgs": {}, "users": {}}
+        mock_totals = {"requests_total": 12, "requests_success": 9}
+        runner_totals = {"total": 10, "ok": 8, "fail": 2}
+
+        not_wl = self._pass_snapshot()
+        not_wl["data"]["settings"]["platform"].update({
+            "billing.three_tier_deduction_enabled": "true",
+            "billing.three_tier_tenant_whitelist": '"quota-e2e-20261216"',
+        })
+        align = not_wl["data"]["ledger_request_alignment"]
+        align["tenant_ids"] = ["gwload-tenant-01"]
+        result = reconcile.evaluate(not_wl, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["three_tier_ledger_consistency"]["status"], "PASS")
+        self.assertIn("not_whitelisted", by_id["three_tier_ledger_consistency"]["detail"])
+
+        in_wl = self._pass_snapshot()
+        in_wl["data"]["settings"]["platform"].update({
+            "billing.three_tier_deduction_enabled": "true",
+            "billing.three_tier_tenant_whitelist": '"gwload-tenant-01"',
+        })
+        in_wl["data"]["ledger_request_alignment"]["tenant_ids"] = ["gwload-tenant-01"]
+        in_wl["data"]["ledger_request_alignment"]["org_present"] = 8
+        in_wl["data"]["ledger_request_alignment"]["user_present"] = 8
+        result = reconcile.evaluate(in_wl, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["three_tier_ledger_consistency"]["status"], "PASS")
+
+        missing_org = self._pass_snapshot()
+        missing_org["data"]["settings"]["platform"].update({
+            "billing.three_tier_deduction_enabled": "true",
+            "billing.three_tier_tenant_whitelist": '"gwload-tenant-01"',
+        })
+        missing_org["data"]["ledger_request_alignment"]["tenant_ids"] = ["gwload-tenant-01"]
+        result = reconcile.evaluate(missing_org, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["three_tier_ledger_consistency"]["status"], "FAIL")
+
+        partial = self._pass_snapshot()
+        partial["data"]["settings"]["platform"].update({
+            "billing.three_tier_deduction_enabled": "true",
+            "billing.three_tier_tenant_whitelist": '"gwload-tenant-01"',
+        })
+        partial["data"]["ledger_request_alignment"]["tenant_ids"] = [
+            "gwload-tenant-01", "gwload-tenant-02"]
+        result = reconcile.evaluate(partial, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["three_tier_ledger_consistency"]["status"], "UNKNOWN")
+
+    def test_no_ghost_bills_splits_failed_vs_missing_log(self) -> None:
+        wallet_before = {"tenants": {"gwload-tenant-01": "180"}, "orgs": {}, "users": {}}
+        mock_totals = {"requests_total": 12, "requests_success": 9}
+        runner_totals = {"total": 10, "ok": 8, "fail": 2}
+
+        missing_log = self._pass_snapshot()
+        missing_log["data"]["ledger_request_alignment"]["billable_success"] = 8
+        missing_log["data"]["ghost_bills"] = {
+            "ghost_bills": 3, "failed_billed": 0, "missing_request_log": 3,
+            "ghost_samples": ["req-a"], "missing_request_log_samples": ["req-a"],
+        }
+        missing_log["data"]["requests"]["success"] = 8
+        result = reconcile.evaluate(missing_log, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["no_ghost_bills"]["status"], "FAIL")
+        self.assertIn("missing_request_log=3", by_id["no_ghost_bills"]["detail"])
+        self.assertIn("failed_billed=0", by_id["no_ghost_bills"]["detail"])
+
+        failed_billed = self._pass_snapshot()
+        failed_billed["data"]["ghost_bills"] = {
+            "ghost_bills": 1, "failed_billed": 1, "missing_request_log": 0,
+            "ghost_samples": ["req-b"], "failed_billed_samples": ["req-b"],
+        }
+        result = reconcile.evaluate(failed_billed, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["no_ghost_bills"]["status"], "FAIL")
+        self.assertIn("failed_billed=1", by_id["no_ghost_bills"]["detail"])
+
+        legacy = self._pass_snapshot()
+        legacy["data"]["ghost_bills"] = {"ghost_bills": 2, "ledger_requests": 8}
+        result = reconcile.evaluate(legacy, wallet_before, mock_totals, runner_totals)
+        by_id = {a["id"]: a for a in result["assertions"]}
+        self.assertEqual(by_id["no_ghost_bills"]["status"], "FAIL")
+        self.assertIn("failed_billed=2", by_id["no_ghost_bills"]["detail"])
+
+    def test_as_tenant_list_parses_storage_shapes(self) -> None:
+        self.assertEqual(reconcile._as_tenant_list('"quota-e2e-20261216"'), ["quota-e2e-20261216"])
+        self.assertEqual(reconcile._as_tenant_list('["a", "b"]'), ["a", "b"])
+        self.assertEqual(reconcile._as_tenant_list("a, b\nc"), ["a", "b", "c"])
+        self.assertEqual(reconcile._as_tenant_list(""), [])
+        self.assertEqual(reconcile._as_tenant_list(None), [])
+
+
+class EvidenceAndResourceTests(unittest.TestCase):
+    def test_evaluate_step_evidence_ignores_non_fault_steps(self) -> None:
+        healthy = {"phase": "L1", "scenario": "healthy",
+                   "inject": [{"role": "reset_all", "profile": {}}]}
+        # healthy steps reset_all => treated as recovery evidence
+        self.assertIsNotNone(campaign_ctl.evaluate_step_evidence(healthy, {"ports": {}}))
+        soak = {"phase": "L6", "scenario": "soak_mixed", "inject": None}
+        self.assertIsNone(campaign_ctl.evaluate_step_evidence(soak, {"ports": {}}))
+
+    def test_evaluate_step_evidence_injection_and_recovery(self) -> None:
+        snapshot = {"ports": {}}
+        for port in lib.MOCK_PORTS:
+            snapshot["ports"][str(port)] = {
+                "metrics": {"counters": {
+                    "requests_total": 5, "requests_error": 0,
+                }},
+                "profile": {"mode": "healthy"},
+            }
+        recovery = {"scenario": "recovery", "inject": [{"role": "reset_all", "profile": {}}]}
+        ok = campaign_ctl.evaluate_step_evidence(recovery, snapshot)
+        self.assertEqual(ok["status"], "PASS")
+        missing = copy.deepcopy(snapshot)
+        missing["ports"]["19091"]["metrics"]["counters"]["requests_total"] = 0
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(recovery, missing)["status"], "FAIL")
+
+        fault = {"scenario": "single_provider_500",
+                 "inject": [{"role": "flaky", "profile": {"mode": "server_error"}}]}
+        fault_snapshot = copy.deepcopy(snapshot)
+        for port in (19088, 19089):
+            fault_snapshot["ports"][str(port)]["profile"]["mode"] = "server_error"
+            fault_snapshot["ports"][str(port)]["metrics"]["counters"]["requests_error"] = 2
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(fault, fault_snapshot)["status"], "PASS")
+        no_error = copy.deepcopy(fault_snapshot)
+        no_error["ports"]["19088"]["metrics"]["counters"]["requests_error"] = 0
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(fault, no_error)["status"], "FAIL")
+        wrong_mode = copy.deepcopy(fault_snapshot)
+        wrong_mode["ports"]["19089"]["profile"]["mode"] = "healthy"
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(fault, wrong_mode)["status"], "FAIL")
+
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(fault, {"ports": {}})["status"], "UNKNOWN")
+
+        # quota_exhausted injects a token-window profile (mode stays healthy);
+        # the evidence must still require real error responses on the quota port.
+        quota_step = {
+            "scenario": "quota_exhausted",
+            "inject": [{"role": "quota", "profile": {
+                "mode": "healthy", "token_quota_total": 1,
+                "token_quota_window_seconds": 300, "token_quota_exhausted_mode": "periodic",
+            }}],
+        }
+        quota_snapshot = copy.deepcopy(snapshot)
+        quota_snapshot["ports"]["19087"]["metrics"]["counters"]["requests_error"] = 1
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(quota_step, quota_snapshot)["status"], "PASS")
+        quota_snapshot["ports"]["19087"]["metrics"]["counters"]["requests_error"] = 0
+        self.assertEqual(
+            campaign_ctl.evaluate_step_evidence(quota_step, quota_snapshot)["status"], "FAIL")
+        self.assertEqual(
+            lib.SCENARIO_INJECTIONS["quota_exhausted"]["inject"][0]["profile"]["mode"], "healthy")
+        self.assertEqual(
+            lib.SCENARIO_INJECTIONS["quota_exhausted"]["inject"][0]["profile"]["token_quota_total"], 1)
+
+    def test_must_stop_after_step_failure(self) -> None:
+        self.assertTrue(campaign_ctl.must_stop_after_step_failure(
+            {"failure_class": "infra_slot_switch"}, {}, 1))
+        self.assertTrue(campaign_ctl.must_stop_after_step_failure(
+            {"infra_error": "ssh"}, {}, 1))
+        self.assertTrue(campaign_ctl.must_stop_after_step_failure(
+            {}, {"error_classes": {"auth_error": 1}}, 0))
+        self.assertFalse(campaign_ctl.must_stop_after_step_failure(
+            {}, {"error_classes": {"gateway_5xx": 5}}, 1))
+
+    def test_resource_sample_parse_and_summary(self) -> None:
+        text = "\n".join([
+            "2026-12-24T08:00:00Z",
+            "###docker",
+            "llm-gateway-211-b|123.5%|1.5GiB / 4GiB|42",
+            "acc-pg17|12.5%|512MiB / 2GiB|15",
+            "salesdecorate-redis|2.0%|100MiB / 1GiB|5",
+            "###metrics",
+            "go_goroutines 321",
+            "process_resident_memory_bytes 104857600",
+            "process_open_fds 77",
+            'request_wal_events_total{event="written"} 12',
+            'request_wal_events_total{event="dropped"} 0',
+            "###pg",
+            "20|3|0",
+            "GWEOF",
+        ])
+        record = campaign_ctl.parse_resource_sample(text, 8783)
+        self.assertEqual(record["ts_utc"], "2026-12-24T08:00:00Z")
+        self.assertEqual(record["docker"]["llm-gateway-211-b"]["cpu_percent"], 123.5)
+        self.assertEqual(record["docker"]["llm-gateway-211-b"]["mem_mib"], 1536.0)
+        self.assertEqual(record["gateway_metrics"]["go_goroutines"], 321)
+        self.assertEqual(record["gateway_metrics"]["rss_mib"], 100.0)
+        self.assertEqual(record["gateway_metrics"]["process_open_fds"], 77)
+        self.assertEqual(record["request_wal_events"], {"written": 12, "dropped": 0})
+        self.assertEqual(record["pg"], {"connections": 20, "active": 3, "lock_wait": 0})
+        summary = campaign_ctl.summarize_resource_samples([record])
+        self.assertEqual(summary["status"], "COLLECTED")
+        self.assertEqual(summary["series"]["gateway.go_goroutines"]["max"], 321.0)
+        self.assertEqual(summary["request_wal_event_max"]["written"], 12)
+        unknown = campaign_ctl.summarize_resource_samples([{"error": "ssh timeout"}])
+        self.assertEqual(unknown["status"], "UNKNOWN")
+        self.assertEqual(campaign_ctl._parse_mem_mib("2GiB"), 2048.0)
+        self.assertEqual(campaign_ctl._parse_mem_mib("512KiB"), 0.5)
+        self.assertIsNone(campaign_ctl._parse_mem_mib("n/a"))
+
+    def test_resource_sampler_writes_jsonl_and_tolerates_errors(self) -> None:
+        calls: list[int | None] = []
+        state = {"n": 0}
+
+        def sampler(port):
+            calls.append(port)
+            state["n"] += 1
+            if state["n"] == 2:
+                raise RuntimeError("ssh exploded")
+            return {"ts_utc": "2026-12-24T08:00:00Z", "gateway_metrics": {"go_goroutines": 10}}
+
+        with tempfile.TemporaryDirectory(prefix="gwload-res-") as tmp:
+            out = Path(tmp) / "resources.jsonl"
+            rs = campaign_ctl.ResourceSampler(
+                "http://192.168.31.211:8783", out, interval=1.0, sampler_fn=sampler)
+            rs.start()
+            time.sleep(1.6)
+            summary = rs.stop()
+            lines = out.read_text(encoding="utf-8").strip().splitlines()
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(summary["status"], "COLLECTED")
+        self.assertEqual(summary["valid_samples"], len(lines) - 1)
+        self.assertEqual(summary["errors"], 1)
+
+    def test_keep_going_continues_after_traffic_failure(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gwload-keepgoing-") as tmp:
+            reports = Path(tmp) / "reports"
+            rounds = reports / "rounds"
+            fake_mock, _modes = make_stateful_mock(total=5, success=5)
+            calls = {"n": 0}
+
+            def fake_ssh(host: str, command: str, input_text: str | None = None,
+                         timeout: int = 60):
+                calls["n"] += 1
+                scenario = command.split("--scenario ")[1].split()[0]
+                if calls["n"] == 1:
+                    return 1, json.dumps({
+                        "total": 5, "ok": 0, "fail": 5, "exit_code": 1,
+                        "scenario": scenario, "error_classes": {"gateway_5xx": 5},
+                    }), ""
+                return 0, json.dumps({
+                    "total": 5, "ok": 5, "fail": 0, "exit_code": 0, "scenario": scenario,
+                }), ""
+
+            args = argparse.Namespace(mode="smoke")
+            with mock.patch.dict(os.environ, {
+                lib.APPROVAL_ENV: "1",
+                campaign_ctl.KEEP_GOING_ENV: "1",
+                campaign_ctl.RESOURCE_SAMPLING_ENV: "0",
+            }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
+                    mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
+                    mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
+                    mock.patch.object(campaign_ctl, "copy_runner_to_client", return_value=None), \
+                    mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
+                    mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = campaign_ctl.action_run(args)
+            self.assertEqual(rc, 1)
+            summary = json.loads((reports / "run-summary.json").read_text(encoding="utf-8"))
+            self.assertTrue(summary["keep_going"])
+            self.assertEqual(len(summary["steps"]), 3)
+            self.assertEqual(summary["status"], "FAIL")
+            self.assertEqual(summary["steps"][0]["status"], "FAIL")
+            self.assertEqual(summary["steps"][0]["summary"]["error_classes"],
+                             {"gateway_5xx": 5})
 
 
 class Existing211Tests(unittest.TestCase):
@@ -1141,12 +1503,7 @@ class Existing211Tests(unittest.TestCase):
             rounds = reports / "rounds"
             ssh_commands: list[str] = []
 
-            def fake_mock(*args: str):
-                if args and args[0] == "snapshot":
-                    return {"ports": {"19080": {"metrics": {"counters": {
-                        "requests_total": 1, "requests_success": 1, "requests_error": 0,
-                    }}}}}
-                return {}
+            fake_mock, _modes = make_stateful_mock(total=1, success=1)
 
             def fake_ssh(host: str, command: str, input_text: str | None = None,
                          timeout: int = 60):
@@ -1160,6 +1517,7 @@ class Existing211Tests(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 lib.TARGET_ENV: lib.TARGET_EXISTING_211,
                 lib.APPROVAL_ENV: "1",
+                campaign_ctl.RESOURCE_SAMPLING_ENV: "0",
             }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
                     mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
                     mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
@@ -1386,7 +1744,7 @@ class CliOfflineTests(unittest.TestCase):
         plan_proc = self.run_cli(str(RUNNER_DIR / "campaign_ctl.py"), "plan", "--mode", "smoke")
         self.assertEqual(plan_proc.returncode, 0, plan_proc.stderr)
         plan_data = json.loads(plan_proc.stdout)
-        self.assertEqual(plan_data["estimated_total_seconds"], 120)
+        self.assertEqual(plan_data["estimated_total_seconds"], 180)
         self.assertEqual(len(plan_data["steps"]), 3)
 
     def test_campaign_ctl_approval_gate(self) -> None:
@@ -1470,6 +1828,7 @@ class CliOfflineTests(unittest.TestCase):
                 self.assertIn("保持 `UNKNOWN`", text)
             (reports / "reconciliation.json").write_text(json.dumps({
                 "status": "PASS",
+                "run": {"run_id": "test-run"},
                 "window": {"since_utc": "2026-12-21T00:00:00Z", "until_utc": "2026-12-21T01:00:00Z"},
                 "assertions": [{"id": "request_log_presence", "status": "PASS", "detail": "ok"}],
                 "limitations": ["aggregate only"],
@@ -1482,6 +1841,19 @@ class CliOfflineTests(unittest.TestCase):
                 self.assertIn("`PASS`", text)
                 self.assertIn("request_log_presence", text)
                 self.assertIn("aggregate only", text)
+
+            # A stale reconciliation (missing/foreign run_id) must not sign this run.
+            (reports / "reconciliation.json").write_text(json.dumps({
+                "status": "FAIL",
+                "run": {"run_id": None},
+                "window": {"since_utc": "2026-12-22T06:40:00Z", "until_utc": "2026-12-22T09:08:08Z"},
+                "assertions": [],
+            }), encoding="utf-8")
+            with mock.patch.object(campaign_ctl, "REPORTS_DIR", reports):
+                rc = campaign_ctl.action_report(mock.Mock())
+                self.assertEqual(rc, 0)
+                text = (reports / "campaign-summary.md").read_text(encoding="utf-8")
+                self.assertIn("`NOT_EXECUTED`", text)
 
 
 class AutomationTests(unittest.TestCase):
@@ -1702,6 +2074,7 @@ class AutomationTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 lib.TARGET_ENV: lib.TARGET_EXISTING_211,
                 lib.APPROVAL_ENV: "1",
+                campaign_ctl.RESOURCE_SAMPLING_ENV: "0",
             }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
                     mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
                     mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
@@ -1733,10 +2106,7 @@ class AutomationTests(unittest.TestCase):
             reports = Path(tmp) / "reports"
             rounds = reports / "rounds"
 
-            def fake_mock(*args: str):
-                if args and args[0] == "snapshot":
-                    return {"ports": {}}
-                return {}
+            fake_mock, _modes = make_stateful_mock(total=5, success=5)
 
             def fake_ssh(host: str, command: str, input_text: str | None = None,
                          timeout: int = 60):
@@ -1752,6 +2122,7 @@ class AutomationTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 lib.TARGET_ENV: lib.TARGET_EXISTING_211,
                 lib.APPROVAL_ENV: "1",
+                campaign_ctl.RESOURCE_SAMPLING_ENV: "0",
             }), mock.patch.object(campaign_ctl, "REPORTS_DIR", reports), \
                     mock.patch.object(campaign_ctl, "ROUNDS_DIR", rounds), \
                     mock.patch.object(campaign_ctl, "read_keys_from_client", return_value="[]"), \
@@ -1759,7 +2130,7 @@ class AutomationTests(unittest.TestCase):
                     mock.patch.object(campaign_ctl, "mock_pool", side_effect=fake_mock), \
                     mock.patch.object(campaign_ctl, "ssh_run", side_effect=fake_ssh), \
                     mock.patch.object(campaign_ctl, "discover_existing_gateway_url",
-                                      return_value="http://192.168.31.211:8781"), \
+                                      return_value="http://192.168.31.211:8783"), \
                     contextlib.redirect_stdout(io.StringIO()):
                 rc = campaign_ctl.action_run(args)
             self.assertEqual(rc, 0)

@@ -1,0 +1,241 @@
+{
+  "status": "FAIL",
+  "assertions": [
+    {
+      "id": "request_log_presence",
+      "status": "PASS",
+      "detail": "db_total=298733 db_success=295307 runner_total=299032 runner_ok=295079"
+    },
+    {
+      "id": "request_log_key_coverage",
+      "status": "PASS",
+      "detail": "total=298733 client_request_id_present=298733 campaign_prefixed=298733"
+    },
+    {
+      "id": "request_log_runner_accounting",
+      "status": "PASS",
+      "detail": "db_success=295307 runner_ok=295079 diff=228 tolerance=5901"
+    },
+    {
+      "id": "session_turn_complete",
+      "status": "PASS",
+      "detail": "success=295307 success_with_session=295307 missing=0 multi_session=0 duplicate_rows=0"
+    },
+    {
+      "id": "idempotency_no_duplicate_consume",
+      "status": "PASS",
+      "detail": "consume_rows=295522 consume_requests=295522 duplicate_groups=0"
+    },
+    {
+      "id": "tenant_ledger_matches_credits",
+      "status": "PASS",
+      "detail": "billable_success=295264 tenant_charge_ok=295264"
+    },
+    {
+      "id": "three_tier_ledger_consistency",
+      "status": "PASS",
+      "detail": "three-tier tenant-only fallback verified (not_whitelisted): billable=295264 org_present=0 user_present=0 enabled=True observe_only=False whitelist=['quota-e2e-20261216']"
+    },
+    {
+      "id": "no_ghost_bills",
+      "status": "FAIL",
+      "detail": "failed_billed=0 missing_request_log=258 samples=['018bf4b9e22bcec50345b65f3642f627', '02bf84f47fbef44a9678d12952480cd2', '0332ef017c954578d978d461c14e7b2a', '048e9ee77c1af8880573950264b9418b', '0507aac9e08a2869caf374b9c52eb968'] failed_samples=[] missing_samples=['018bf4b9e22bcec50345b65f3642f627', '02bf84f47fbef44a9678d12952480cd2', '0332ef017c954578d978d461c14e7b2a', '048e9ee77c1af8880573950264b9418b', '0507aac9e08a2869caf374b9c52eb968']"
+    },
+    {
+      "id": "retry_queue_converged",
+      "status": "PASS",
+      "detail": "pending=0 failed=0 completed=5"
+    },
+    {
+      "id": "wallet_delta_reconciles",
+      "status": "UNKNOWN",
+      "detail": "wallet_before snapshot missing; rerun campaign with run context"
+    },
+    {
+      "id": "mock_receipt_aggregate",
+      "status": "FAIL",
+      "detail": "mock_total=280660 mock_success=279096 < db_success=295307"
+    }
+  ],
+  "limitations": [
+    "mock-v3 只暴露聚合计数器，没有逐请求回执索引；mock 断言只能做聚合覆盖，不能逐个 request ID 对齐。",
+    "J4 资源曲线（CPU/RSS/goroutine/FD/PG 连接池/Redis memory）在 existing211 模式由 campaign_ctl 资源采样器采集（若采集失败或隔离模式则容量结论保持 UNKNOWN）。",
+    "I4 的回落分支矩阵（开关关/observe-only/白名单/组织黑名单/缺钱包）未逐场景独立采样；三层断言按 platform settings 与 billing.three_tier_tenant_whitelist 判定 campaign 租户的期望口径。"
+  ],
+  "window": {
+    "since_utc": "2026-12-24T10:21:30Z",
+    "until_utc": "2026-12-24T16:47:11Z"
+  },
+  "query_errors": {},
+  "data": {
+    "settings": {
+      "platform": {
+        "billing.three_tier_org_blacklist": "",
+        "billing.three_tier_deduction_enabled": true,
+        "billing.three_tier_observe_only": false,
+        "billing.three_tier_tenant_whitelist": "quota-e2e-20261216"
+      },
+      "tenant": {}
+    },
+    "requests": {
+      "total": 298733,
+      "success": 295307,
+      "fail": 3426,
+      "with_session": 298733,
+      "success_with_session": 295307,
+      "credits_sum": 295264,
+      "client_req_present": 298733,
+      "client_req_campaign": 298733,
+      "distinct_tenants": 3,
+      "distinct_models": 6,
+      "unknown_credential": 2674
+    },
+    "sessions": {
+      "requests_total": 298733,
+      "success_requests": 295307,
+      "requests_with_session": 298733,
+      "success_with_session": 295307,
+      "covered": 298733,
+      "success_covered": 295307,
+      "success_missing": 0,
+      "multi_session": 0,
+      "duplicate_turn_rows": 0
+    },
+    "ledger_summary": {
+      "consume_rows": 295522,
+      "consume_requests": 295522,
+      "duplicate_keys": 0,
+      "hot_rows": 295522,
+      "hot_consume_rows": 295522,
+      "parent_consume_rows": 0,
+      "non_request_consume": 0
+    },
+    "ledger_request_alignment": {
+      "requests": 298733,
+      "success_requests": 295307,
+      "billable_success": 295264,
+      "success_zero_credits": 43,
+      "tenant_charge_ok": 295264,
+      "tenant_mismatch": 0,
+      "tenant_mismatch_samples": [],
+      "org_present": 0,
+      "org_mismatch": 0,
+      "user_present": 0,
+      "user_mismatch": 0,
+      "failed_with_consume": 0,
+      "failed_with_consume_samples": [],
+      "tenant_ids": [
+        "gwload-tenant-01",
+        "gwload-tenant-02",
+        "gwload-tenant-03"
+      ]
+    },
+    "ghost_bills": {
+      "ledger_requests": 295522,
+      "ghost_bills": 258,
+      "failed_billed": 0,
+      "missing_request_log": 258,
+      "ghost_samples": [
+        "018bf4b9e22bcec50345b65f3642f627",
+        "02bf84f47fbef44a9678d12952480cd2",
+        "0332ef017c954578d978d461c14e7b2a",
+        "048e9ee77c1af8880573950264b9418b",
+        "0507aac9e08a2869caf374b9c52eb968"
+      ],
+      "failed_billed_samples": [],
+      "missing_request_log_samples": [
+        "018bf4b9e22bcec50345b65f3642f627",
+        "02bf84f47fbef44a9678d12952480cd2",
+        "0332ef017c954578d978d461c14e7b2a",
+        "048e9ee77c1af8880573950264b9418b",
+        "0507aac9e08a2869caf374b9c52eb968"
+      ]
+    },
+    "retry_queue": {
+      "total": 5,
+      "pending": 0,
+      "completed": 5,
+      "failed": 0,
+      "failed_samples": []
+    },
+    "wallet_now": {
+      "tenants": {
+        "gwload-tenant-03": "999842435",
+        "gwload-tenant-01": "999615385",
+        "gwload-tenant-02": "999828415"
+      },
+      "orgs": {
+        "865502": "1000000000",
+        "865503": "1000000000",
+        "865504": "1000000000",
+        "865505": "1000000000",
+        "865506": "1000000000",
+        "865507": "1000000000"
+      },
+      "users": {
+        "1704655": "1000000000",
+        "1704656": "1000000000",
+        "1704657": "1000000000",
+        "1704658": "1000000000",
+        "1704659": "1000000000",
+        "1704660": "1000000000",
+        "1704661": "1000000000",
+        "1704662": "1000000000",
+        "1704663": "1000000000",
+        "1704664": "1000000000",
+        "1704665": "1000000000",
+        "1704666": "1000000000",
+        "1704667": "1000000000",
+        "1704668": "1000000000",
+        "1704669": "1000000000",
+        "1704670": "1000000000",
+        "1704671": "1000000000",
+        "1704672": "1000000000",
+        "1704673": "1000000000",
+        "1704674": "1000000000",
+        "1704675": "1000000000",
+        "1704676": "1000000000",
+        "1704677": "1000000000",
+        "1704678": "1000000000",
+        "1704679": "1000000000",
+        "1704680": "1000000000",
+        "1704681": "1000000000",
+        "1704682": "1000000000",
+        "1704683": "1000000000",
+        "1704684": "1000000000"
+      }
+    },
+    "ledger_wallet_deltas": {
+      "tenants_delta": {
+        "gwload-tenant-03": "-86097",
+        "gwload-tenant-02": "-93380",
+        "gwload-tenant-01": "-116045"
+      },
+      "orgs_delta": {},
+      "users_delta": {}
+    }
+  },
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "target": "existing211",
+  "generated_at_utc": "2026-12-24T16:51:44Z",
+  "run": {
+    "run_id": "20261224T102130-416952000",
+    "mode": "full",
+    "started_at_utc": "2026-12-24T10:21:30Z",
+    "until_utc": "2026-12-24T16:47:11Z"
+  },
+  "inputs": {
+    "wallet_before_present": false,
+    "wallet_before_error": "not persisted: full run stopped early due to rotation_error before writing reconciliation-input.json",
+    "mock_totals": {
+      "requests_total": 280660,
+      "requests_success": 279096,
+      "requests_error": 1564
+    },
+    "runner_totals": {
+      "total": 299032,
+      "ok": 295079,
+      "fail": 3953
+    }
+  }
+}

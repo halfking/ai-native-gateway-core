@@ -1,0 +1,754 @@
+{
+  "id": "R-12-mixed-heavy",
+  "status": "FAIL",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=181/181 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "db_coverage",
+      "status": "UNKNOWN",
+      "detail": "matched_ok=144/181 coverage=0.7956",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "PASS",
+      "detail": "stable=40/40 rate=1.0",
+      "phase": "warmup"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=2466/2466 rate=1.0 min=0.98",
+      "phase": "fault"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "fault"
+    },
+    {
+      "name": "bounded_latency",
+      "status": "PASS",
+      "detail": "max_ms=37117.3 bound=135000",
+      "phase": "fault"
+    },
+    {
+      "name": "fault_port_attempts_bounded",
+      "status": "FAIL",
+      "detail": "fault_ports=[19080, 19086, 19087, 19090] delta={'19080': 71, '19086': 58, '19087': 10, '19090': 357} max_allowed=160",
+      "phase": "fault"
+    },
+    {
+      "name": "sibling_nodes_serving",
+      "status": "PASS",
+      "detail": "sibling_upstream_requests=2216",
+      "phase": "fault"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=4080/4080 rate=1.0 min=0.99",
+      "phase": "recovery"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "recovery"
+    },
+    {
+      "name": "switchback",
+      "status": "UNKNOWN",
+      "detail": "no affected sessions tracked",
+      "phase": "recovery"
+    },
+    {
+      "name": "switchback_detected",
+      "status": "FAIL",
+      "detail": "detected=False elapsed_seconds=563.8 max_wait=540 chunks=15 ratio=0.0",
+      "phase": "recovery"
+    }
+  ],
+  "evidence": {
+    "id": "R-12-mixed-heavy",
+    "kind": "mixed_heavy",
+    "description": "40 clients x 300s mixed faults on 4 ports (server_error / rate_limited / quota periodic / concurrency reject)",
+    "warmup": {
+      "stats": {
+        "total": 181,
+        "ok": 181,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 6628.1,
+        "max_ms": 7018.2,
+        "started_at_utc": "2026-12-24T17:02:49Z",
+        "finished_at_utc": "2026-12-24T17:03:10Z"
+      },
+      "db_error": null,
+      "matched_ok": 144,
+      "ok_total": 181,
+      "db_coverage": 0.7956,
+      "pinned": {
+        "9b9d6c33157964f3": 99571,
+        "5f823f27e0fb1a8d": 99567,
+        "0606d24b82317c16": 99569,
+        "8306fb1eca60b9ca": 99570,
+        "e8f78751ec3f84df": 99566,
+        "79f7933092e0c1e4": 99566,
+        "7eb70715adf1f198": 99570,
+        "e6721a51457bda86": 99567,
+        "dc18782776810013": 99572,
+        "1f832dec053d2fc3": 99574,
+        "e550ce51b1226207": 99563,
+        "aae5bfae3ba9eafd": 99574,
+        "1d6daad3ed2e50a7": 99568,
+        "6ecae243d33eb4b6": 99565,
+        "4bbbaab663879a29": 99565,
+        "8ded671ab86d4597": 99572,
+        "a7e27e8426530aed": 99573,
+        "f5f33722e2000052": 99571,
+        "f2d46647a9c82f87": 99569,
+        "7d9e602c049dfd1c": 99566,
+        "6cbef3c87595a8c6": 99572,
+        "71dc6a6c2809bfbd": 99573,
+        "59082aae8e427d60": 99568,
+        "a5ee52338fc745db": 99570,
+        "f7221ded19572ee4": 99569,
+        "6e108f1228b5d2e3": 99573,
+        "d6128c1f5895da84": 99569,
+        "21da84d2abc8e88c": 99574,
+        "2a18e2876873c60a": 99563,
+        "3f1e082699f329b3": 99567,
+        "df695130c99a2533": 99571,
+        "7713c964076848d7": 99574,
+        "56adb5e2fe498d52": 99570,
+        "915a0879c9db2ce7": 99566,
+        "e06bc2f2b9fbfe01": 99567,
+        "0e093e4227cbbb03": 99567,
+        "bff901e86d229c72": 99565,
+        "f0db4f9e8e856c99": 99573,
+        "7423775de4a67b2d": 99571,
+        "c0903011cedc1c06": 99568
+      },
+      "cred_sessions": {
+        "99571": [
+          "9b9d6c33157964f3",
+          "f5f33722e2000052",
+          "df695130c99a2533",
+          "7423775de4a67b2d"
+        ],
+        "99567": [
+          "5f823f27e0fb1a8d",
+          "e6721a51457bda86",
+          "3f1e082699f329b3",
+          "e06bc2f2b9fbfe01",
+          "0e093e4227cbbb03"
+        ],
+        "99569": [
+          "0606d24b82317c16",
+          "f2d46647a9c82f87",
+          "f7221ded19572ee4",
+          "d6128c1f5895da84"
+        ],
+        "99570": [
+          "8306fb1eca60b9ca",
+          "7eb70715adf1f198",
+          "a5ee52338fc745db",
+          "56adb5e2fe498d52"
+        ],
+        "99566": [
+          "e8f78751ec3f84df",
+          "79f7933092e0c1e4",
+          "7d9e602c049dfd1c",
+          "915a0879c9db2ce7"
+        ],
+        "99572": [
+          "dc18782776810013",
+          "8ded671ab86d4597",
+          "6cbef3c87595a8c6"
+        ],
+        "99574": [
+          "1f832dec053d2fc3",
+          "aae5bfae3ba9eafd",
+          "21da84d2abc8e88c",
+          "7713c964076848d7"
+        ],
+        "99563": [
+          "e550ce51b1226207",
+          "2a18e2876873c60a"
+        ],
+        "99568": [
+          "1d6daad3ed2e50a7",
+          "59082aae8e427d60",
+          "c0903011cedc1c06"
+        ],
+        "99565": [
+          "6ecae243d33eb4b6",
+          "4bbbaab663879a29",
+          "bff901e86d229c72"
+        ],
+        "99573": [
+          "a7e27e8426530aed",
+          "71dc6a6c2809bfbd",
+          "6e108f1228b5d2e3",
+          "f0db4f9e8e856c99"
+        ]
+      },
+      "sticky_stable_rate": 1.0,
+      "mock_delta": {
+        "19080": 9,
+        "19081": 0,
+        "19082": 14,
+        "19083": 19,
+        "19084": 22,
+        "19085": 13,
+        "19086": 18,
+        "19087": 18,
+        "19088": 18,
+        "19089": 14,
+        "19090": 18,
+        "19091": 18
+      }
+    },
+    "target": {
+      "fault_ports": [
+        19080,
+        19086,
+        19087,
+        19090
+      ],
+      "affected_sessions": []
+    },
+    "fault": {
+      "stats": {
+        "total": 2466,
+        "ok": 2466,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 13732.9,
+        "max_ms": 37117.3,
+        "started_at_utc": "2026-12-24T17:03:15Z",
+        "finished_at_utc": "2026-12-24T17:08:24Z"
+      },
+      "mock_delta": {
+        "19080": 71,
+        "19081": 0,
+        "19082": 264,
+        "19083": 341,
+        "19084": 395,
+        "19085": 276,
+        "19086": 58,
+        "19087": 10,
+        "19088": 334,
+        "19089": 267,
+        "19090": 357,
+        "19091": 339
+      },
+      "mock_error_delta": {
+        "19080": 35,
+        "19081": 0,
+        "19082": 0,
+        "19083": 0,
+        "19084": 0,
+        "19085": 0,
+        "19086": 58,
+        "19087": 9,
+        "19088": 0,
+        "19089": 0,
+        "19090": 115,
+        "19091": 0
+      },
+      "affected_requests": 0,
+      "db_error": null,
+      "port_profiles": {
+        "19080": {
+          "mode": "server_error"
+        },
+        "19086": {
+          "mode": "rate_limited"
+        },
+        "19087": {
+          "mode": "healthy",
+          "token_quota_total": 1,
+          "token_quota_window_seconds": 360,
+          "token_quota_exhausted_mode": "periodic"
+        },
+        "19090": {
+          "mode": "healthy",
+          "concurrency_limit": 1,
+          "concurrency_overflow": "reject"
+        }
+      }
+    },
+    "recovery": {
+      "stats": {
+        "total": 4080,
+        "ok": 4080,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 10589.2,
+        "max_ms": 20917.2
+      },
+      "ratio": {
+        "matched": 0,
+        "total": 0,
+        "rate": 0.0,
+        "detail": {}
+      },
+      "chunks": [
+        {
+          "phase": "recovery-1",
+          "stats": {
+            "total": 305,
+            "ok": 305,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 8895.6,
+            "max_ms": 11721.7,
+            "started_at_utc": "2026-12-24T17:08:28Z",
+            "finished_at_utc": "2026-12-24T17:09:03Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 38,
+            "19083": 29,
+            "19084": 62,
+            "19085": 30,
+            "19086": 1,
+            "19087": 0,
+            "19088": 44,
+            "19089": 23,
+            "19090": 40,
+            "19091": 39
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-2",
+          "stats": {
+            "total": 247,
+            "ok": 247,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 10427.6,
+            "max_ms": 11098.3,
+            "started_at_utc": "2026-12-24T17:09:04Z",
+            "finished_at_utc": "2026-12-24T17:09:39Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 31,
+            "19083": 25,
+            "19084": 48,
+            "19085": 25,
+            "19086": 0,
+            "19087": 1,
+            "19088": 37,
+            "19089": 19,
+            "19090": 31,
+            "19091": 31
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-3",
+          "stats": {
+            "total": 323,
+            "ok": 323,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 7677.0,
+            "max_ms": 8406.1,
+            "started_at_utc": "2026-12-24T17:09:41Z",
+            "finished_at_utc": "2026-12-24T17:10:17Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 1,
+            "19082": 41,
+            "19083": 34,
+            "19084": 64,
+            "19085": 32,
+            "19086": 1,
+            "19087": 0,
+            "19088": 48,
+            "19089": 24,
+            "19090": 40,
+            "19091": 40
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-4",
+          "stats": {
+            "total": 314,
+            "ok": 314,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 6965.3,
+            "max_ms": 7988.1,
+            "started_at_utc": "2026-12-24T17:10:19Z",
+            "finished_at_utc": "2026-12-24T17:10:56Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 39,
+            "19083": 32,
+            "19084": 64,
+            "19085": 31,
+            "19086": 0,
+            "19087": 0,
+            "19088": 48,
+            "19089": 23,
+            "19090": 37,
+            "19091": 40
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-5",
+          "stats": {
+            "total": 282,
+            "ok": 282,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 8540.5,
+            "max_ms": 9175.9,
+            "started_at_utc": "2026-12-24T17:10:57Z",
+            "finished_at_utc": "2026-12-24T17:11:32Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 35,
+            "19083": 28,
+            "19084": 56,
+            "19085": 29,
+            "19086": 0,
+            "19087": 0,
+            "19088": 42,
+            "19089": 21,
+            "19090": 35,
+            "19091": 36
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-6",
+          "stats": {
+            "total": 283,
+            "ok": 283,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 8575.8,
+            "max_ms": 8875.0,
+            "started_at_utc": "2026-12-24T17:11:34Z",
+            "finished_at_utc": "2026-12-24T17:12:09Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 35,
+            "19083": 28,
+            "19084": 58,
+            "19085": 29,
+            "19086": 0,
+            "19087": 0,
+            "19088": 42,
+            "19089": 21,
+            "19090": 35,
+            "19091": 35
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-7",
+          "stats": {
+            "total": 243,
+            "ok": 243,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 10503.8,
+            "max_ms": 11273.9,
+            "started_at_utc": "2026-12-24T17:12:11Z",
+            "finished_at_utc": "2026-12-24T17:12:46Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 30,
+            "19083": 26,
+            "19084": 48,
+            "19085": 24,
+            "19086": 0,
+            "19087": 0,
+            "19088": 36,
+            "19089": 18,
+            "19090": 30,
+            "19091": 31
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-8",
+          "stats": {
+            "total": 270,
+            "ok": 270,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 7574.8,
+            "max_ms": 8892.6,
+            "started_at_utc": "2026-12-24T17:12:48Z",
+            "finished_at_utc": "2026-12-24T17:13:22Z"
+          },
+          "mock_delta": {
+            "19080": 1,
+            "19081": 0,
+            "19082": 34,
+            "19083": 28,
+            "19084": 55,
+            "19085": 28,
+            "19086": 1,
+            "19087": 0,
+            "19088": 40,
+            "19089": 19,
+            "19090": 33,
+            "19091": 33
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-9",
+          "stats": {
+            "total": 242,
+            "ok": 242,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 14231.0,
+            "max_ms": 14864.3,
+            "started_at_utc": "2026-12-24T17:13:23Z",
+            "finished_at_utc": "2026-12-24T17:13:57Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 30,
+            "19083": 24,
+            "19084": 49,
+            "19085": 24,
+            "19086": 0,
+            "19087": 0,
+            "19088": 36,
+            "19089": 18,
+            "19090": 30,
+            "19091": 31
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-10",
+          "stats": {
+            "total": 319,
+            "ok": 319,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 10139.8,
+            "max_ms": 11702.7,
+            "started_at_utc": "2026-12-24T17:13:59Z",
+            "finished_at_utc": "2026-12-24T17:14:34Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 6,
+            "19082": 39,
+            "19083": 33,
+            "19084": 65,
+            "19085": 31,
+            "19086": 0,
+            "19087": 0,
+            "19088": 50,
+            "19089": 23,
+            "19090": 39,
+            "19091": 39
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-11",
+          "stats": {
+            "total": 322,
+            "ok": 322,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 7924.8,
+            "max_ms": 8531.1,
+            "started_at_utc": "2026-12-24T17:14:36Z",
+            "finished_at_utc": "2026-12-24T17:15:12Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 41,
+            "19083": 36,
+            "19084": 64,
+            "19085": 32,
+            "19086": 0,
+            "19087": 0,
+            "19088": 48,
+            "19089": 24,
+            "19090": 40,
+            "19091": 41
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-12",
+          "stats": {
+            "total": 201,
+            "ok": 201,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 11604.1,
+            "max_ms": 12938.8,
+            "started_at_utc": "2026-12-24T17:15:15Z",
+            "finished_at_utc": "2026-12-24T17:15:50Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 25,
+            "19083": 20,
+            "19084": 40,
+            "19085": 20,
+            "19086": 0,
+            "19087": 0,
+            "19088": 30,
+            "19089": 15,
+            "19090": 25,
+            "19091": 26
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-13",
+          "stats": {
+            "total": 202,
+            "ok": 202,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 11333.2,
+            "max_ms": 12243.1,
+            "started_at_utc": "2026-12-24T17:15:52Z",
+            "finished_at_utc": "2026-12-24T17:16:25Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 25,
+            "19083": 21,
+            "19084": 41,
+            "19085": 20,
+            "19086": 0,
+            "19087": 0,
+            "19088": 30,
+            "19089": 15,
+            "19090": 25,
+            "19091": 25
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-14",
+          "stats": {
+            "total": 287,
+            "ok": 287,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 14571.7,
+            "max_ms": 14916.3,
+            "started_at_utc": "2026-12-24T17:16:27Z",
+            "finished_at_utc": "2026-12-24T17:17:05Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 35,
+            "19083": 28,
+            "19084": 57,
+            "19085": 29,
+            "19086": 0,
+            "19087": 0,
+            "19088": 42,
+            "19089": 21,
+            "19090": 37,
+            "19091": 38
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-15",
+          "stats": {
+            "total": 240,
+            "ok": 240,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 20204.2,
+            "max_ms": 20917.2,
+            "started_at_utc": "2026-12-24T17:17:06Z",
+            "finished_at_utc": "2026-12-24T17:17:51Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 30,
+            "19083": 24,
+            "19084": 48,
+            "19085": 24,
+            "19086": 0,
+            "19087": 0,
+            "19088": 36,
+            "19089": 18,
+            "19090": 30,
+            "19091": 30
+          },
+          "db_error": null
+        }
+      ],
+      "elapsed_seconds": 563.8,
+      "detected": false
+    }
+  }
+}

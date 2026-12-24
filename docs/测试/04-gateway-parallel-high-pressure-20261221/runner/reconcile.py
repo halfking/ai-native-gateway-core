@@ -35,8 +35,8 @@ ASSERTION_IDS = (
 
 LIMITATIONS = [
     "mock-v3 只暴露聚合计数器，没有逐请求回执索引；mock 断言只能做聚合覆盖，不能逐个 request ID 对齐。",
-    "J4 资源曲线（CPU/RSS/goroutine/FD/PG 连接池/Redis memory）未在本 runner 中采集，容量结论保持 UNKNOWN。",
-    "I4 的回落分支矩阵（开关关/observe-only/白名单/组织黑名单/缺钱包）未逐场景独立采样；三层断言按当前 settings 判定启用状态。",
+    "J4 资源曲线（CPU/RSS/goroutine/FD/PG 连接池/Redis memory）在 existing211 模式由 campaign_ctl 资源采样器采集（若采集失败或隔离模式则容量结论保持 UNKNOWN）。",
+    "I4 的回落分支矩阵（开关关/observe-only/白名单/组织黑名单/缺钱包）未逐场景独立采样；三层断言按 platform settings 与 billing.three_tier_tenant_whitelist 判定 campaign 租户的期望口径。",
 ]
 
 
@@ -226,7 +226,8 @@ SELECT json_build_object(
       (array_agg(r.request_id ORDER BY r.request_id)
        FILTER (WHERE r.success IS FALSE
                  AND (COALESCE(a.tenant_rows, 0) > 0 OR COALESCE(a.org_rows, 0) > 0 OR COALESCE(a.user_rows, 0) > 0)))[1:5],
-      '{}'::text[])
+      '{}'::text[]),
+  'tenant_ids', COALESCE(json_agg(DISTINCT r.tenant_id ORDER BY r.tenant_id), '[]'::json)
 ) FROM r
 LEFT JOIN a ON a.tenant_id = r.tenant_id AND a.request_id = r.request_id
 """,
@@ -263,9 +264,19 @@ x AS (
 SELECT json_build_object(
   'ledger_requests', count(*),
   'ghost_bills', count(*) FILTER (WHERE missing OR NOT req_success),
+  'failed_billed', count(*) FILTER (WHERE NOT missing AND NOT req_success),
+  'missing_request_log', count(*) FILTER (WHERE missing),
   'ghost_samples', COALESCE(
       (array_agg(request_id ORDER BY request_id)
        FILTER (WHERE missing OR NOT req_success))[1:5],
+      '{}'::text[]),
+  'failed_billed_samples', COALESCE(
+      (array_agg(request_id ORDER BY request_id)
+       FILTER (WHERE NOT missing AND NOT req_success))[1:5],
+      '{}'::text[]),
+  'missing_request_log_samples', COALESCE(
+      (array_agg(request_id ORDER BY request_id)
+       FILTER (WHERE missing))[1:5],
       '{}'::text[])
 ) FROM x
 """,
@@ -376,6 +387,32 @@ def _as_int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _as_tenant_list(value: Any) -> list[str]:
+    """Parse a settings value that may be a JSON string/array or comma list.
+
+    `settings_kv` stores strings, so a JSON-encoded string arrives as
+    `"tenant-a"`; a JSON array arrives as `["tenant-a","tenant-b"]`.
+    """
+    if value is None:
+        return []
+    parsed: Any = value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            parsed = text
+    if isinstance(parsed, str):
+        items = [item.strip() for item in re.split(r"[\s,]+", parsed) if item.strip()]
+    elif isinstance(parsed, (list, tuple)):
+        items = [str(item).strip() for item in parsed if str(item).strip()]
+    else:
+        return []
+    return [item for item in items if item]
 
 
 def _assertion(assertion_id: str, status: str, detail: str) -> dict[str, Any]:
@@ -538,6 +575,22 @@ def evaluate(
             platform = {}
         enabled = _as_bool(platform.get("billing.three_tier_deduction_enabled"))
         observe = _as_bool(platform.get("billing.three_tier_observe_only"))
+        whitelist = _as_tenant_list(platform.get("billing.three_tier_tenant_whitelist"))
+        campaign_tenants = align.get("tenant_ids")
+        if not isinstance(campaign_tenants, list):
+            campaign_tenants = []
+        campaign_tenants = [str(item) for item in campaign_tenants if str(item)]
+        if whitelist and campaign_tenants:
+            eligible_tenants = [t for t in campaign_tenants if t in whitelist]
+            expected_three_tier = bool(eligible_tenants) and len(eligible_tenants) == len(campaign_tenants)
+            mixed_whitelist = bool(eligible_tenants) and len(eligible_tenants) != len(campaign_tenants)
+        elif whitelist:
+            # Backward-compatible inference when tenant_ids is unavailable.
+            expected_three_tier = any(t.startswith(TENANT_PREFIX) for t in whitelist)
+            mixed_whitelist = False
+        else:
+            expected_three_tier = True
+            mixed_whitelist = False
         billable = _as_int(align.get("billable_success"))
         org_present = _as_int(align.get("org_present"))
         user_present = _as_int(align.get("user_present"))
@@ -547,7 +600,12 @@ def evaluate(
             assertions.append(_assertion(
                 "three_tier_ledger_consistency", "FAIL",
                 f"org_mismatch={org_mismatch} user_mismatch={user_mismatch}"))
-        elif enabled and not observe:
+        elif mixed_whitelist:
+            assertions.append(_assertion(
+                "three_tier_ledger_consistency", "UNKNOWN",
+                "billing.three_tier_tenant_whitelist covers only part of campaign tenants "
+                f"(whitelist={whitelist} tenants={campaign_tenants}); aggregate alignment cannot decide"))
+        elif enabled and not observe and expected_three_tier:
             if billable == 0:
                 assertions.append(_assertion(
                     "three_tier_ledger_consistency", "UNKNOWN",
@@ -563,30 +621,49 @@ def evaluate(
                     f"three-tier enabled: billable={billable} org_present={org_present} "
                     f"user_present={user_present}"))
         else:
+            reason = (
+                "not_whitelisted"
+                if bool(whitelist) and not expected_three_tier
+                else ("observe_only" if observe else "disabled")
+            )
             if org_present > 0 or user_present > 0:
                 assertions.append(_assertion(
                     "three_tier_ledger_consistency", "FAIL",
-                    f"three-tier disabled/observe-only but org_present={org_present} "
-                    f"user_present={user_present}"))
+                    f"three-tier expected tenant-only ({reason}) but org_present={org_present} "
+                    f"user_present={user_present} whitelist={whitelist}"))
             else:
                 assertions.append(_assertion(
                     "three_tier_ledger_consistency", "PASS",
-                    f"three-tier disabled/observe-only: tenant-only fallback verified "
-                    f"(org_present=0 user_present=0 enabled={enabled} observe_only={observe})"))
+                    f"three-tier tenant-only fallback verified ({reason}): "
+                    f"billable={billable} org_present=0 user_present=0 enabled={enabled} "
+                    f"observe_only={observe} whitelist={whitelist}"))
 
     # 8. no ghost bills (consume rows only for successful requests)
     if "ghost_bills" in errors or ghost is None:
         assertions.append(unknown("no_ghost_bills", "ghost_bills"))
     else:
         ghost_bills = _as_int(ghost.get("ghost_bills"))
-        if ghost_bills > 0:
+        raw_failed = ghost.get("failed_billed")
+        raw_missing = ghost.get("missing_request_log")
+        if raw_failed is None and raw_missing is None:
+            failed_billed = ghost_bills
+            missing_log = 0
+        else:
+            failed_billed = _as_int(raw_failed)
+            missing_log = _as_int(raw_missing)
+        total_bad = failed_billed + missing_log
+        if total_bad > 0:
             assertions.append(_assertion(
                 "no_ghost_bills", "FAIL",
-                f"ghost_bills={ghost_bills} samples={ghost.get('ghost_samples')}"))
+                f"failed_billed={failed_billed} missing_request_log={missing_log} "
+                f"samples={ghost.get('ghost_samples')} "
+                f"failed_samples={ghost.get('failed_billed_samples')} "
+                f"missing_samples={ghost.get('missing_request_log_samples')}"))
         else:
             assertions.append(_assertion(
                 "no_ghost_bills", "PASS",
-                f"ledger_requests={_as_int(ghost.get('ledger_requests'))} ghost_bills=0"))
+                f"ledger_requests={_as_int(ghost.get('ledger_requests'))} "
+                f"failed_billed=0 missing_request_log=0"))
 
     # 9. retry queue convergence
     if "retry_queue" in errors or retry is None:

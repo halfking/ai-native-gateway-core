@@ -120,6 +120,27 @@ class PureHelperTests(unittest.TestCase):
         self.assertEqual(rr.select_target_cred({99564: ["a"], 99563: ["b"]}), 99563)
         self.assertEqual(rr.select_target_cred({99564: ["a"], 99563: ["b", "c"]}), 99563)
 
+    def test_affected_sessions_for_ports_maps_cred_to_port(self):
+        # port_by_cred is credential_id -> mock port; fault_ports are ports.
+        port_by_cred = {99563: 19080, 99564: 19081, 99569: 19086, 99570: 19087, 99573: 19090}
+        cred_sessions = {
+            99563: ["a", "b"],
+            99569: ["c"],
+            99570: ["d", "e"],
+            99573: ["f"],
+            99564: ["healthy"],
+        }
+        affected = rr.affected_sessions_for_ports(
+            cred_sessions, port_by_cred, [19080, 19086, 19087, 19090]
+        )
+        self.assertEqual(sorted(affected), ["a", "b", "c", "d", "e", "f"])
+        self.assertNotIn("healthy", affected)
+        # Regression: looking up by port returned None -> empty affected set.
+        self.assertEqual(rr.affected_sessions_for_ports(cred_sessions, port_by_cred, []), [])
+        self.assertEqual(
+            rr.affected_sessions_for_ports(cred_sessions, port_by_cred, [19099]), []
+        )
+
     def test_compute_mock_delta(self):
         before = {str(p): {"requests_total": 5} for p in lib.MOCK_PORTS}
         after = {str(p): {"requests_total": 5} for p in lib.MOCK_PORTS}
@@ -298,6 +319,13 @@ class ScenarioSpecTests(unittest.TestCase):
         self.assertEqual(
             sorted(specs["R-12-mixed-heavy"]["fault"]["port_profiles"]),
             ["19080", "19086", "19087", "19090"],
+        )
+        # R-12 fault attempts bound scales with affected traffic (R-05 convention),
+        # not a fixed constant that ignores pinned sessions.
+        self.assertIsNone(specs["R-12-mixed-heavy"]["fault"]["max_fault_port_requests"])
+        self.assertEqual(
+            specs["R-12-mixed-heavy"]["fault"]["max_fault_port_attempts_per_affected"],
+            1.5,
         )
         for sid, spec in specs.items():
             self.assertIn("warmup", spec, sid)

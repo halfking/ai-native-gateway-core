@@ -1,0 +1,318 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "total": 15813,
+  "ok": 13216,
+  "fail": 2597,
+  "ok_rate": 0.8358,
+  "p50_ms": 10844.9,
+  "p95_ms": 19405.1,
+  "p99_ms": 23462.3,
+  "error_classes": {
+    "upstream_blocked": 2594,
+    "timeout": 3
+  },
+  "missing_server_request_id": 3,
+  "unknown_credential_id": 15813,
+  "by_model": {
+    "__gwload_20261221__mini-alpha": {
+      "count": 2580,
+      "ok": 2144,
+      "fail": 436,
+      "errors": {
+        "upstream_blocked": 436
+      },
+      "p50_ms": 11287.0,
+      "p95_ms": 20325.4,
+      "p99_ms": 24477.1
+    },
+    "__gwload_20261221__standard-beta": {
+      "count": 4476,
+      "ok": 3739,
+      "fail": 737,
+      "errors": {
+        "upstream_blocked": 737
+      },
+      "p50_ms": 10577.2,
+      "p95_ms": 18897.4,
+      "p99_ms": 22852.6
+    },
+    "__gwload_20261221__pro-gamma": {
+      "count": 2350,
+      "ok": 1937,
+      "fail": 413,
+      "errors": {
+        "upstream_blocked": 411,
+        "timeout": 2
+      },
+      "p50_ms": 10528.9,
+      "p95_ms": 19295.0,
+      "p99_ms": 23176.3
+    },
+    "__gwload_20261221__tool-gamma": {
+      "count": 2679,
+      "ok": 2305,
+      "fail": 374,
+      "errors": {
+        "upstream_blocked": 374
+      },
+      "p50_ms": 10978.6,
+      "p95_ms": 19058.2,
+      "p99_ms": 23462.3
+    },
+    "__gwload_20261221__ultra-alpha": {
+      "count": 2238,
+      "ok": 1863,
+      "fail": 375,
+      "errors": {
+        "upstream_blocked": 375
+      },
+      "p50_ms": 10842.5,
+      "p95_ms": 19901.0,
+      "p99_ms": 23773.5
+    },
+    "__gwload_20261221__vision-beta": {
+      "count": 1490,
+      "ok": 1228,
+      "fail": 262,
+      "errors": {
+        "upstream_blocked": 261,
+        "timeout": 1
+      },
+      "p50_ms": 10899.7,
+      "p95_ms": 19045.9,
+      "p99_ms": 23107.4
+    }
+  },
+  "by_endpoint": {
+    "messages": {
+      "count": 3697,
+      "ok": 3088,
+      "fail": 609,
+      "errors": {
+        "upstream_blocked": 609
+      },
+      "p50_ms": 9169.5,
+      "p95_ms": 16864.5,
+      "p99_ms": 19993.4
+    },
+    "responses": {
+      "count": 3556,
+      "ok": 2954,
+      "fail": 602,
+      "errors": {
+        "upstream_blocked": 602
+      },
+      "p50_ms": 9200.3,
+      "p95_ms": 16509.8,
+      "p99_ms": 20248.6
+    },
+    "chat_stream": {
+      "count": 4842,
+      "ok": 4070,
+      "fail": 772,
+      "errors": {
+        "upstream_blocked": 772
+      },
+      "p50_ms": 11715.0,
+      "p95_ms": 20048.8,
+      "p99_ms": 24262.1
+    },
+    "chat": {
+      "count": 3718,
+      "ok": 3104,
+      "fail": 614,
+      "errors": {
+        "upstream_blocked": 611,
+        "timeout": 3
+      },
+      "p50_ms": 12837.6,
+      "p95_ms": 21463.7,
+      "p99_ms": 25153.4
+    }
+  },
+  "by_shape": {
+    "plain": {
+      "count": 3270,
+      "ok": 2716,
+      "fail": 554,
+      "errors": {
+        "upstream_blocked": 554
+      },
+      "p50_ms": 11020.3,
+      "p95_ms": 20090.2,
+      "p99_ms": 24477.1
+    },
+    "mixed-language": {
+      "count": 3102,
+      "ok": 2590,
+      "fail": 512,
+      "errors": {
+        "upstream_blocked": 512
+      },
+      "p50_ms": 10610.1,
+      "p95_ms": 18703.5,
+      "p99_ms": 22426.5
+    },
+    "code": {
+      "count": 2350,
+      "ok": 1937,
+      "fail": 413,
+      "errors": {
+        "upstream_blocked": 411,
+        "timeout": 2
+      },
+      "p50_ms": 10528.9,
+      "p95_ms": 19295.0,
+      "p99_ms": 23176.3
+    },
+    "json-tool": {
+      "count": 2893,
+      "ok": 2448,
+      "fail": 445,
+      "errors": {
+        "upstream_blocked": 445
+      },
+      "p50_ms": 10944.8,
+      "p95_ms": 19274.2,
+      "p99_ms": 23462.3
+    },
+    "long-context": {
+      "count": 2174,
+      "ok": 1805,
+      "fail": 369,
+      "errors": {
+        "upstream_blocked": 368,
+        "timeout": 1
+      },
+      "p50_ms": 10861.2,
+      "p95_ms": 19135.2,
+      "p99_ms": 23399.9
+    },
+    "streaming": {
+      "count": 2024,
+      "ok": 1720,
+      "fail": 304,
+      "errors": {
+        "upstream_blocked": 304
+      },
+      "p50_ms": 10923.7,
+      "p95_ms": 19893.5,
+      "p99_ms": 23733.1
+    }
+  },
+  "by_tenant": {
+    "gwload-tenant-03": {
+      "count": 4216,
+      "ok": 3521,
+      "fail": 695,
+      "errors": {
+        "upstream_blocked": 692,
+        "timeout": 3
+      },
+      "p50_ms": 10893.9,
+      "p95_ms": 19300.8,
+      "p99_ms": 23786.0
+    },
+    "gwload-tenant-02": {
+      "count": 5259,
+      "ok": 4403,
+      "fail": 856,
+      "errors": {
+        "upstream_blocked": 856
+      },
+      "p50_ms": 10853.9,
+      "p95_ms": 19663.4,
+      "p99_ms": 23176.3
+    },
+    "gwload-tenant-01": {
+      "count": 6338,
+      "ok": 5292,
+      "fail": 1046,
+      "errors": {
+        "upstream_blocked": 1046
+      },
+      "p50_ms": 10816.7,
+      "p95_ms": 19237.5,
+      "p99_ms": 23499.0
+    }
+  },
+  "by_tier": {
+    "short": {
+      "count": 1944,
+      "ok": 1710,
+      "fail": 234,
+      "errors": {
+        "upstream_blocked": 234
+      },
+      "p50_ms": 11101.7,
+      "p95_ms": 19237.5,
+      "p99_ms": 22966.7
+    },
+    "long": {
+      "count": 9817,
+      "ok": 8086,
+      "fail": 1731,
+      "errors": {
+        "upstream_blocked": 1728,
+        "timeout": 3
+      },
+      "p50_ms": 10840.5,
+      "p95_ms": 18991.0,
+      "p99_ms": 23379.0
+    },
+    "medium": {
+      "count": 4052,
+      "ok": 3420,
+      "fail": 632,
+      "errors": {
+        "upstream_blocked": 632
+      },
+      "p50_ms": 10707.5,
+      "p95_ms": 20077.5,
+      "p99_ms": 23773.5
+    }
+  },
+  "by_scenario": {
+    "broken_stream": {
+      "count": 15813,
+      "ok": 13216,
+      "fail": 2597,
+      "errors": {
+        "upstream_blocked": 2594,
+        "timeout": 3
+      },
+      "p50_ms": 10844.9,
+      "p95_ms": 19405.1,
+      "p99_ms": 23462.3
+    }
+  },
+  "meta": {
+    "scenario": "broken_stream",
+    "clients": 150,
+    "tiers": [
+      "short",
+      "medium",
+      "long"
+    ],
+    "duration_seconds": 1200.0,
+    "rounds": null,
+    "run_seed": 1707440965,
+    "wall_seconds": 1207.4,
+    "allowed_error_classes": [
+      "gateway_5xx",
+      "stream_truncated",
+      "upstream_blocked"
+    ],
+    "max_error_rate": 0.05,
+    "models": [
+      "__gwload_20261221__mini-alpha",
+      "__gwload_20261221__pro-gamma",
+      "__gwload_20261221__standard-beta",
+      "__gwload_20261221__tool-gamma",
+      "__gwload_20261221__ultra-alpha",
+      "__gwload_20261221__vision-beta"
+    ]
+  },
+  "stopped_reason": null,
+  "exit_code": 1
+}

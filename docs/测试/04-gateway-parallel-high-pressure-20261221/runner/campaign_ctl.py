@@ -1527,6 +1527,371 @@ def step_run_seed(run_id: str, step_id: str) -> int:
     return int.from_bytes(digest[:8], "big") % 2_000_000_000 or 1
 
 
+KEEP_GOING_ENV = "GWLOAD_KEEP_GOING"
+RESOURCE_SAMPLING_ENV = "GWLOAD_RESOURCE_SAMPLING"
+RESOURCE_SAMPLE_SECONDS_ENV = "GWLOAD_RESOURCE_SAMPLE_SECONDS"
+MOCK_ROLE_PORTS: dict[str, list[int]] = {
+    "healthy": [19080, 19081, 19082, 19083],
+    "slow": [19084, 19085],
+    "rate": [19086],
+    "quota": [19087],
+    "flaky": [19088, 19089],
+    "constrained": [19090, 19091],
+}
+INJECTION_ERROR_MODES = {
+    "server_error", "rate_limited", "quota_exceeded", "connection_refused",
+    "broken_stream", "auth_error",
+}
+
+
+def _snapshot_port_view(snapshot: Any) -> dict[str, dict[str, Any]]:
+    ports = snapshot.get("ports") if isinstance(snapshot, dict) else {}
+    view: dict[str, dict[str, Any]] = {}
+    if not isinstance(ports, dict):
+        return view
+    for raw_port, entry in ports.items():
+        if not isinstance(entry, dict):
+            continue
+        metrics = entry.get("metrics") if isinstance(entry.get("metrics"), dict) else {}
+        counters = metrics.get("counters") if isinstance(metrics.get("counters"), dict) else {}
+        profile = entry.get("profile") if isinstance(entry.get("profile"), dict) else {}
+        view[str(raw_port)] = {
+            "requests_total": _to_int(counters.get("requests_total")),
+            "requests_error": _to_int(counters.get("requests_error")),
+            "mode": str(profile.get("mode") or ""),
+        }
+    return view
+
+
+def step_injection_items(step: dict[str, Any]) -> list[dict[str, Any]]:
+    inject = step.get("inject")
+    if "inject" not in step:
+        inject = lib.scenario_runtime(step.get("scenario", "")).get("inject")
+    return [
+        item for item in _injection_items(inject)
+        if str(item.get("role", "")) not in ("", "reset_all")
+    ]
+
+
+def evaluate_step_evidence(step: dict[str, Any], snapshot: Any) -> dict[str, Any] | None:
+    """Check that L5 fault injection was exercised and recovery re-admitted nodes.
+
+    A step that never touches the injected mock ports proves nothing about
+    failover; a recovery step that leaves any of the 12 ports without traffic
+    did not show the recovered provider re-entering the candidate pool (J1).
+    """
+    scenario = str(step.get("scenario", ""))
+    inject = step.get("inject")
+    injections = step_injection_items(step)
+    is_recovery = scenario == "recovery" or (
+        not injections and inject is not None and "reset_all" in str(inject)
+    )
+    if not injections and not is_recovery:
+        return None
+    ports = _snapshot_port_view(snapshot)
+    if not ports:
+        return {"status": "UNKNOWN", "checks": [], "detail": "mock snapshot unavailable"}
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "status": "PASS" if ok else "FAIL", "detail": detail})
+
+    if is_recovery:
+        missing: list[str] = []
+        serving = 0
+        for port in lib.MOCK_PORTS:
+            info = ports.get(str(port)) or {}
+            got = _to_int(info.get("requests_total"))
+            mode = str(info.get("mode") or "")
+            if got > 0 and mode == "healthy":
+                serving += 1
+            else:
+                missing.append(f"{port}:total={got}:mode={mode or '?'}")
+        add(
+            "recovery_all_ports_serving", not missing,
+            f"ports_serving={serving}/{len(lib.MOCK_PORTS)}"
+            + (f" missing={missing}" if missing else ""),
+        )
+    else:
+        for item in injections:
+            role = str(item.get("role", ""))
+            profile = item.get("profile") if isinstance(item.get("profile"), dict) else {}
+            mode = str(profile.get("mode") or "healthy")
+            target_ports = list(MOCK_ROLE_PORTS.get(role) or (
+                lib.MOCK_PORTS if role == "all" else []
+            ))
+            if not target_ports:
+                add(f"injection_{role}", False, f"unknown mock role: {role}")
+                continue
+            issues: list[str] = []
+            total = 0
+            errors = 0
+            for port in target_ports:
+                info = ports.get(str(port)) or {}
+                got = _to_int(info.get("requests_total"))
+                err = _to_int(info.get("requests_error"))
+                got_mode = str(info.get("mode") or "")
+                total += got
+                errors += err
+                if got <= 0:
+                    issues.append(f"{port}:no_requests")
+                if mode and got_mode != mode:
+                    issues.append(f"{port}:mode={got_mode or '?'}!=expected={mode}")
+                expects_errors = mode in INJECTION_ERROR_MODES or (
+                    _to_int(profile.get("token_quota_total")) > 0
+                )
+                if expects_errors and err <= 0:
+                    issues.append(f"{port}:no_error_responses")
+            add(
+                f"injection_{role}", not issues,
+                f"role={role} mode={mode} ports={target_ports} requests={total} "
+                f"errors={errors}" + (f" issues={issues}" if issues else ""),
+            )
+    status = "PASS" if all(c["status"] == "PASS" for c in checks) else "FAIL"
+    return {"status": status, "checks": checks}
+
+
+def must_stop_after_step_failure(
+    entry: dict[str, Any], summary: dict[str, Any], rc: int,
+) -> bool:
+    """Return True when failure is a guard/infra condition that must halt the run."""
+    if entry.get("infra_error") or entry.get("rotation_error") or entry.get("restore_healthy_error"):
+        return True
+    if entry.get("failure_class") == "infra_slot_switch":
+        return True
+    if rc == 2 or _to_int(summary.get("exit_code")) == 2:
+        return True
+    error_classes = summary.get("error_classes")
+    if isinstance(error_classes, dict) and (
+        _to_int(error_classes.get("auth_error")) > 0
+        or _to_int(error_classes.get("guard_violation")) > 0
+    ):
+        return True
+    return False
+
+
+def _parse_mem_mib(text: str) -> float | None:
+    match = re.match(r"^\s*([0-9.]+)\s*([KMGTP]?i?B)\s*", text or "")
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).upper()
+    factors = {
+        "B": 1.0 / 1048576.0,
+        "KB": 1.0 / 1024.0, "KIB": 1.0 / 1024.0,
+        "MB": 1.0, "MIB": 1.0,
+        "GB": 1024.0, "GIB": 1024.0,
+        "TB": 1048576.0, "TIB": 1048576.0,
+    }
+    return round(value * factors.get(unit, 1.0), 2)
+
+
+def _resource_command(port: int) -> str:
+    return (
+        "bash -s <<'GWEOF'\n"
+        "date -u +%Y-%m-%dT%H:%M:%SZ\n"
+        "echo '###docker'\n"
+        "docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}' "
+        "llm-gateway-211-b llm-gateway-211-s acc-pg17 salesdecorate-redis 2>/dev/null || true\n"
+        "echo '###metrics'\n"
+        "KEY=$(sed -n 's/^export LLM_GATEWAY_ADMIN_API_KEY=//p' "
+        "/opt/llm-gateway-go-211/env/gateway.env | tr -d '\"' | tr -d \"'\" | head -1)\n"
+        "printf 'Authorization: Bearer %s\\n' \"$KEY\" | curl -s -m 5 -H @- "
+        f"http://127.0.0.1:{port}/metrics | "
+        "grep -E '^(go_goroutines |process_resident_memory_bytes |process_open_fds |"
+        "go_gc_duration_seconds_count |request_wal_events_total\\{)' || true\n"
+        "echo '###pg'\n"
+        "docker exec acc-pg17 psql -U postgres -d llm_gateway -At -F '|' -c "
+        "\"select count(*), count(*) filter (where state='active'), "
+        "count(*) filter (where wait_event_type='Lock') from pg_stat_activity "
+        "where datname='llm_gateway';\" 2>/dev/null || true\n"
+        "GWEOF\n"
+    )
+
+
+def parse_resource_sample(text: str, gateway_port: int | None = None) -> dict[str, Any]:
+    lines = (text or "").splitlines()
+    record: dict[str, Any] = {
+        "ts_utc": lines[0].strip() if lines and lines[0].strip().endswith("Z") else now_utc(),
+        "gateway_port": gateway_port,
+        "docker": {},
+        "gateway_metrics": {},
+        "request_wal_events": {},
+        "pg": {},
+    }
+    section = ""
+    for raw_line in lines[1:]:
+        line = raw_line.strip()
+        if line.startswith("###"):
+            section = line[3:].strip()
+            continue
+        if not line:
+            continue
+        if section == "docker":
+            parts = line.split("|")
+            if len(parts) < 4:
+                continue
+            name = parts[0].strip()
+            try:
+                cpu = float(parts[1].strip().rstrip("%"))
+            except ValueError:
+                cpu = None
+            try:
+                pids = int(parts[3].strip())
+            except ValueError:
+                pids = None
+            record["docker"][name] = {
+                "cpu_percent": cpu,
+                "mem_mib": _parse_mem_mib(parts[2]),
+                "pids": pids,
+            }
+        elif section == "metrics":
+            if line.startswith("request_wal_events_total{"):
+                match = re.match(
+                    r'^request_wal_events_total\{event="([^"]+)"\}\s+([0-9.eE+-]+)$', line
+                )
+                if match:
+                    record["request_wal_events"][match.group(1)] = int(float(match.group(2)))
+            elif " " in line:
+                name, value = line.split(" ", 1)
+                try:
+                    number = float(value.strip())
+                except ValueError:
+                    continue
+                if name in ("go_goroutines", "process_open_fds", "go_gc_duration_seconds_count"):
+                    record["gateway_metrics"][name] = int(number)
+                elif name == "process_resident_memory_bytes":
+                    record["gateway_metrics"]["rss_mib"] = round(number / 1048576.0, 2)
+        elif section == "pg":
+            parts = line.split("|")
+            if len(parts) >= 3 and all(p.strip().isdigit() for p in parts[:3]):
+                record["pg"] = {
+                    "connections": int(parts[0]),
+                    "active": int(parts[1]),
+                    "lock_wait": int(parts[2]),
+                }
+    return record
+
+
+def summarize_resource_samples(records: list[dict[str, Any]]) -> dict[str, Any]:
+    valid = [r for r in records if isinstance(r, dict) and not r.get("error")]
+    series: dict[str, list[float]] = {}
+    wal_max: dict[str, int] = {}
+
+    def add(key: str, value: Any) -> None:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            series.setdefault(key, []).append(float(value))
+
+    for record in valid:
+        docker = record.get("docker")
+        if isinstance(docker, dict):
+            for name, values in docker.items():
+                if not isinstance(values, dict):
+                    continue
+                add(f"docker.{name}.cpu_percent", values.get("cpu_percent"))
+                add(f"docker.{name}.mem_mib", values.get("mem_mib"))
+                add(f"docker.{name}.pids", values.get("pids"))
+        metrics = record.get("gateway_metrics")
+        if isinstance(metrics, dict):
+            for key, value in metrics.items():
+                add(f"gateway.{key}", value)
+        pg = record.get("pg")
+        if isinstance(pg, dict):
+            for key, value in pg.items():
+                add(f"pg.{key}", value)
+        wal = record.get("request_wal_events")
+        if isinstance(wal, dict):
+            for key, value in wal.items():
+                wal_max[key] = max(wal_max.get(key, 0), _to_int(value))
+    summary_series: dict[str, dict[str, float]] = {}
+    for key in sorted(series):
+        values = series[key]
+        if values:
+            summary_series[key] = {
+                "min": round(min(values), 2),
+                "max": round(max(values), 2),
+                "avg": round(sum(values) / len(values), 2),
+                "last": round(values[-1], 2),
+            }
+    result: dict[str, Any] = {
+        "status": "COLLECTED" if valid else "UNKNOWN",
+        "samples": len(records),
+        "valid_samples": len(valid),
+        "errors": len(records) - len(valid),
+        "series": summary_series,
+    }
+    if wal_max:
+        result["request_wal_event_max"] = wal_max
+    return result
+
+
+def _sample_existing_211_resources(port: int | None) -> dict[str, Any]:
+    if not port:
+        raise RuntimeError("gateway port unavailable for resource sampling")
+    rc, out, err = ssh_run(lib.HOST_GATEWAY, _resource_command(port), timeout=15)
+    if rc != 0 and not out.strip():
+        raise RuntimeError(f"resource sample ssh rc={rc}: {(err or out)[:120]}")
+    record = parse_resource_sample(out, port)
+    if not record.get("docker") and not record.get("gateway_metrics") and not record.get("pg"):
+        raise RuntimeError(f"empty resource sample: {(err or out)[:120]}")
+    return record
+
+
+class ResourceSampler:
+    """Periodic 211-side resource/metrics sampler for J4/H2 evidence."""
+
+    def __init__(self, gateway_url: str, out_path: Path, interval: float | None = None,
+                 sampler_fn: Any = None):
+        match = re.search(r":(\d+)(?:/|$)", gateway_url or "")
+        self.port = int(match.group(1)) if match else None
+        self.out_path = Path(out_path)
+        if interval is None:
+            raw = os.environ.get(RESOURCE_SAMPLE_SECONDS_ENV, "15")
+            try:
+                interval = float(raw)
+            except ValueError:
+                interval = 15.0
+        self.interval = max(1.0, float(interval))
+        self.sampler_fn = sampler_fn or _sample_existing_211_resources
+        self.records: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self.error: str | None = None
+        self._thread = threading.Thread(target=self._run, name="resource-sampler", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                record = self.sampler_fn(self.port)
+            except Exception as exc:  # noqa: BLE001 - recorded in evidence, not fatal
+                record = {"ts_utc": now_utc(), "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+            with self._lock:
+                self.records.append(record)
+            if self._stop.wait(self.interval):
+                break
+
+    def stop(self) -> dict[str, Any]:
+        self._stop.set()
+        self._thread.join(timeout=max(5.0, min(self.interval, 30.0)))
+        with self._lock:
+            records = list(self.records)
+        try:
+            self.out_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.out_path.open("w", encoding="utf-8") as fh:
+                for record in records:
+                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError as exc:
+            self.error = f"{type(exc).__name__}: {str(exc)[:200]}"
+        summary = summarize_resource_samples(records)
+        summary["interval_seconds"] = self.interval
+        if self.error:
+            summary["write_error"] = self.error
+        return summary
+
+
 def run_reconciliation(context: dict[str, Any], write: bool = True) -> dict[str, Any]:
     since = str(context.get("started_at_utc") or "")
     until = str(context.get("until_utc") or now_utc())
@@ -1572,6 +1937,10 @@ def action_run(args: argparse.Namespace) -> int:
     failed = False
     unknown = False
     should_reconcile = any(bool(step.get("reconcile")) for step in steps)
+    keep_going = os.environ.get(KEEP_GOING_ENV) == "1"
+    sampling_enabled = (
+        lib.is_existing_211() and os.environ.get(RESOURCE_SAMPLING_ENV, "1") != "0"
+    )
     run_started_at = now_utc()
     wallet_before: dict[str, Any] | None = None
     wallet_before_error: str | None = None
@@ -1595,6 +1964,7 @@ def action_run(args: argparse.Namespace) -> int:
             "mode": mode,
             "run_id": run_id,
             "status": status,
+            "keep_going": keep_going,
             "started_at_utc": run_started_at,
             "runner_totals": dict(runner_totals),
             "mock_totals": dict(mock_totals),
@@ -1741,6 +2111,14 @@ def action_run(args: argparse.Namespace) -> int:
         )
         invocation_error: str | None = None
         recovered_summary: dict[str, Any] | None = None
+        resource_sampler: ResourceSampler | None = None
+        if sampling_enabled:
+            try:
+                resource_sampler = ResourceSampler(gateway_url, step_dir / "resources.jsonl")
+                resource_sampler.start()
+            except Exception as exc:  # noqa: BLE001 - sampling must not block traffic
+                entry["resource_sampling_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+                resource_sampler = None
         try:
             rc, out, err = ssh_run(
                 lib.HOST_CLIENT, command, input_text=keys_json,
@@ -1772,6 +2150,10 @@ def action_run(args: argparse.Namespace) -> int:
                     err = ""
                     rc = int(parsed.get("exit_code", 1))
                     entry["invocation_error"] = invocation_error
+        finally:
+            if resource_sampler is not None:
+                entry["resources"] = resource_sampler.stop()
+                resource_sampler = None
         rotation_error: str | None = None
         restore_error: str | None = None
         if rotation_runner is not None:
@@ -1838,8 +2220,10 @@ def action_run(args: argparse.Namespace) -> int:
                             "active 211 gateway slot changed during step: "
                             f"{gateway_url} -> {url_after}"
                         )
+        mock_snapshot: Any = None
         try:
             snapshot = mock_pool("snapshot")
+            mock_snapshot = snapshot
             write_json(step_dir / "mock-snapshot.json", snapshot)
             post = mock_totals_from_snapshot(snapshot)
             baseline = ({"requests_total": 0, "requests_success": 0, "requests_error": 0}
@@ -1854,11 +2238,28 @@ def action_run(args: argparse.Namespace) -> int:
             }
         except Exception as exc:
             entry["mock_snapshot_error"] = str(exc)
+        fault_evidence = evaluate_step_evidence(step, mock_snapshot)
+        if fault_evidence is not None:
+            entry["fault_evidence"] = fault_evidence
+            if fault_evidence["status"] == "FAIL":
+                if entry.get("status") == "PASS":
+                    entry["status"] = "FAIL"
+                entry["fault_evidence_failure"] = True
+            elif fault_evidence["status"] == "UNKNOWN":
+                if entry.get("status") == "PASS":
+                    entry["status"] = "UNKNOWN"
+                entry["fault_evidence_unknown"] = True
         entry["finished_at_utc"] = now_utc()
         record_step(entry, step_id, index)
         if entry["status"] != "PASS":
-            failed = True
-            break
+            if entry["status"] == "FAIL":
+                failed = True
+            else:
+                unknown = True
+            if not keep_going:
+                break
+            if must_stop_after_step_failure(entry, summary, rc):
+                break
     if should_reconcile and not failed and reconciliation_status is None:
         until = now_utc()
         context = {
@@ -1944,10 +2345,11 @@ def action_report(_args: argparse.Namespace) -> int:
         except json.JSONDecodeError:
             reconciliation = None
     current_run_id = run_summary.get("run_id")
-    if reconciliation:
+    if reconciliation and current_run_id:
         rec_run_id = (reconciliation.get("run") or {}).get("run_id")
-        if rec_run_id and current_run_id and rec_run_id != current_run_id:
-            # A reconciliation from an earlier run must not sign the current run.
+        if rec_run_id != current_run_id:
+            # A reconciliation from an earlier/manual window (or one without
+            # run context) must not sign the current run.
             reconciliation = None
     run_status = str(run_summary.get("status", "UNKNOWN"))
     rec_status = str(reconciliation.get("status", "UNKNOWN")) if reconciliation else "NOT_EXECUTED"
@@ -1960,6 +2362,19 @@ def action_report(_args: argparse.Namespace) -> int:
     steps = run_summary.get("steps", [])
     runner_totals = run_summary.get("runner_totals") or {}
     mock_totals = run_summary.get("mock_totals") or {}
+    resource_steps = [
+        step for step in steps
+        if isinstance(step.get("resources"), dict)
+        and step["resources"].get("status") == "COLLECTED"
+    ]
+    resource_samples = sum(
+        int((step.get("resources") or {}).get("valid_samples") or 0) for step in resource_steps
+    )
+    j4_line = (
+        f"- J4 容量/资源曲线：`COLLECTED`（{len(resource_steps)} 步，采样 {resource_samples} 次）"
+        if resource_steps
+        else "- J4 容量/资源曲线：`UNKNOWN`（未采集到资源样本，容量结论保持 `UNKNOWN`）"
+    )
     lines = [
         "# 网关并行高压 campaign 摘要（自动生成）",
         "",
@@ -1975,7 +2390,7 @@ def action_report(_args: argparse.Namespace) -> int:
         f"- mock 总计：requests_total={mock_totals.get('requests_total', 0)} "
         f"requests_success={mock_totals.get('requests_success', 0)} "
         f"requests_error={mock_totals.get('requests_error', 0)}",
-        "- J4 容量/资源曲线：`UNKNOWN`（本 runner 未采集 CPU/RSS/goroutine/FD/PG/Redis 曲线）",
+        j4_line,
         "",
         "| 步骤 | scenario | clients | duration_s | total | ok_rate | p95_ms | p99_ms | error_classes | 结论 |",
         "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
@@ -2011,6 +2426,55 @@ def action_report(_args: argparse.Namespace) -> int:
             )
             suffix = f" [failure_class={step.get('failure_class')}]" if step.get("failure_class") else ""
             lines.append(f"- `{step.get('step_id')}`: {detail[:300]}{suffix}")
+    fault_steps = [step for step in steps if isinstance(step.get("fault_evidence"), dict)]
+    if fault_steps:
+        lines += [
+            "",
+            "## L5 故障注入 / 恢复证据",
+            "",
+            "| 步骤 | scenario | 证据结论 | 检查 |",
+            "|---|---|---|---|",
+        ]
+        for step in fault_steps:
+            evidence = step["fault_evidence"]
+            check_text = "; ".join(
+                f"{item.get('name')}={item.get('status')}:{item.get('detail')}"
+                for item in evidence.get("checks", [])
+                if isinstance(item, dict)
+            ).replace("|", "\\|")
+            lines.append(
+                f"| {step.get('step_id')} | {step.get('scenario')} | "
+                f"{evidence.get('status')} | {check_text[:500]} |"
+            )
+    if resource_steps:
+        lines += [
+            "",
+            "## 资源采样（J4/H2）",
+            "",
+            "| 步骤 | 样本 | gateway_cpu_max% | gateway_rss_max_MiB | goroutines_max | fds_max | pg_conn_max | redis_mem_max_MiB | wal_event_max |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+        ]
+        for step in resource_steps:
+            resources = step["resources"]
+            series = resources.get("series") if isinstance(resources.get("series"), dict) else {}
+
+            def _peak(*keys: str) -> Any:
+                values = [
+                    float(series[key]["max"]) for key in keys
+                    if isinstance(series.get(key), dict) and series[key].get("max") is not None
+                ]
+                return round(max(values), 2) if values else "-"
+
+            wal = resources.get("request_wal_event_max") or {}
+            wal_text = json.dumps(wal, ensure_ascii=False) if wal else "-"
+            lines.append(
+                f"| {step.get('step_id')} | {resources.get('valid_samples', 0)} | "
+                f"{_peak('docker.llm-gateway-211-b.cpu_percent', 'docker.llm-gateway-211-s.cpu_percent')} | "
+                f"{_peak('gateway.rss_mib', 'docker.llm-gateway-211-b.mem_mib', 'docker.llm-gateway-211-s.mem_mib')} | "
+                f"{_peak('gateway.go_goroutines')} | {_peak('gateway.process_open_fds')} | "
+                f"{_peak('pg.connections')} | {_peak('docker.salesdecorate-redis.mem_mib')} | "
+                f"{wal_text[:200]} |"
+            )
     if str(run_summary.get("mode")) == "full":
         phase_steps: dict[str, list[dict[str, Any]]] = {}
         for step in steps:
@@ -2084,7 +2548,12 @@ def action_report(_args: argparse.Namespace) -> int:
         "## 结论边界",
         "",
         "- 流量结论来自 runner 侧汇总；账务/会话结论来自目标网关库只读对账（PASS/FAIL/UNKNOWN 分开签署）。",
-        "- mock-v3 只提供聚合计数器，不能逐 request ID 对账；J4 容量/资源曲线不在本 runner 采集范围。",
+        "- mock-v3 只提供聚合计数器，不能逐 request ID 对账；"
+        + (
+            "J4 资源曲线由 existing211 资源采样器采集（见上表），容量结论需按 J4 阈值另行判定。"
+            if resource_steps
+            else "J4 容量/资源曲线未采集（保持 UNKNOWN）。"
+        ),
     ]
     if str(run_summary.get("target", lib.campaign_target())) == lib.TARGET_EXISTING_211:
         lines += [

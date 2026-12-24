@@ -202,6 +202,29 @@ def select_target_cred(cred_sessions: dict[int, list[str]]) -> int | None:
     )[0][0]
 
 
+def affected_sessions_for_ports(
+    cred_sessions: dict[int, list[str]],
+    port_by_cred: dict[int, int],
+    fault_ports: list[int],
+) -> list[str]:
+    """Sessions pinned to any credential serving one of the fault ports.
+
+    port_by_cred is credential_id -> mock port (fetch_credential_map), so the
+    lookup must invert it. Looking up by port returns None for every port and
+    silently yields an empty affected set (R-12 run 20261225T005313-15463).
+    """
+    wanted_ports = set(fault_ports)
+    fault_creds = {
+        cred for cred, port in port_by_cred.items() if port in wanted_ports
+    }
+    return [
+        sess
+        for cred, sessions in cred_sessions.items()
+        if cred in fault_creds
+        for sess in sessions
+    ]
+
+
 def check(name: str, status: str, detail: str) -> dict[str, Any]:
     return {"name": name, "status": status, "detail": detail}
 
@@ -718,7 +741,13 @@ def scenario_specs(
                 "timeout_seconds": 150,
                 "allow_error_classes": [],
                 "min_ok_rate": 0.98,
-                "max_fault_port_requests": heavy_clients * 4,
+                # Scale with traffic sent by sessions pinned to the 4 faulted
+                # credentials (same convention as R-05). A fixed constant
+                # (heavy_clients*4=160) ignored 14 pinned sessions / 764
+                # affected requests and flagged 19090=357 attempts in run
+                # 20261225T005313-15463 even though that is <0.5 per request.
+                "max_fault_port_requests": None,
+                "max_fault_port_attempts_per_affected": 1.5,
                 "max_latency_ms": 135000,
             },
             "recovery": {
@@ -1202,11 +1231,9 @@ def execute_scenario(
         elif kind == "mixed_heavy":
             port_profiles = phase_effective_ports(spec["fault"], [])
             fault_ports = sorted(port_profiles)
-            fault_creds = {port_by_cred.get(port) for port in fault_ports}
-            affected_sessions = [
-                sess for cred, sessions in warm["cred_sessions"].items()
-                if cred in fault_creds for sess in sessions
-            ]
+            affected_sessions = affected_sessions_for_ports(
+                warm["cred_sessions"], port_by_cred, fault_ports
+            )
             evidence["target"] = {
                 "fault_ports": fault_ports,
                 "affected_sessions": affected_sessions,

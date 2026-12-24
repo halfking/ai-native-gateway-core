@@ -33,12 +33,14 @@
 | L6 | 60 clients soak（每 1800s 轮换 healthy/故障/恢复 profile） | 21600s（12 周期） | full |
 | L7 | 收敛与对账（runner 不产生流量） | 60s 等待窗 | full 自动执行只读对账；也可单独 `reconcile` |
 
-`smoke` / `ci` 模式是面向发布门禁的压缩版（总计约 120s）：
+`smoke` / `ci` 模式是面向发布门禁的压缩版（总计约 180s）：
 
 1. `healthy`：20 clients × 60s，覆盖 6 模型、3 档会话、4 种入口
    （`/v1/chat/completions` 非流式与 SSE、`/v1/messages`、`/v1/responses`）。
 2. `fault_500_recovery`：flaky mock 组切到 `server_error`，允许 `gateway_5xx`/`upstream_blocked`。
-3. `recovery_healthy`：重置 mock profile 后恢复 healthy，不允许任何未解释错误。
+3. `recovery_healthy`：重置 mock profile 后恢复 healthy，不允许任何未解释错误；
+   时长 90s（> `upstream_down` 初始冷却 30s + 探针间隔），否则恢复窗内无法观察被注入
+   凭据重新进入候选（J1）。
 
 ### L5 / L6 故障注入语义
 
@@ -47,11 +49,29 @@
   - `single_provider_500`：flaky 组 `mode=server_error`
   - `single_provider_slow`：slow 组 `mode=slow`
   - `rate_429`：rate 组 `mode=rate_limited`
-  - `quota_exhausted`：quota 组 `mode=quota_exceeded`
+  - `quota_exhausted`：quota 组用 token 窗口 profile（`mode=healthy`、
+    `token_quota_total=1`、`token_quota_window_seconds=300`、
+    `token_quota_exhausted_mode=periodic`）返回 402 + 真实 reset 时刻。
+    注：mock `mode=quota_exceeded` 的裸 `insufficient_quota` 429 body 会被网关
+    `errorsx` 归为 `rate_limit`（不是配额族），不能用它覆盖配额路径。
   - `all_bad`：全部 12 端口 `mode=connection_refused`
   - `broken_stream`：flaky 组 `mode=broken_stream`
   - `recovery`：`reset_all` 恢复 healthy
 - 注入错误类通过 `--allow-error-class` 传给 runner，未解释错误仍按停止条件失败。
+- **故障注入/恢复证据（`fault_evidence`）**：每步结束后按 mock snapshot 校验——
+  注入角色端口必须 `requests_total>0`、`profile.mode` 与注入一致；错误类或 token-quota
+  注入必须 `requests_error>0`；healthy/recovery 步骤要求 12 个端口均 `mode=healthy`
+  且 `requests_total>0`（只看成功率不足以通过 J1）。snapshot 不可用记 `UNKNOWN`；
+  证据 FAIL/UNKNOWN 会把步骤标为 FAIL/UNKNOWN。报告输出 `L5 故障注入 / 恢复证据` 表。
+- **失败后继续（可选）**：`GWLOAD_KEEP_GOING=1`（默认关）时，流量失败/证据失败/对账失败
+  会继续执行后续步骤以便收集全阶段证据，但总体仍为 FAIL；`infra_error`、
+  `failure_class=infra_slot_switch`、`auth_error`/`guard_violation`、runner exit 2 仍立即停止。
+- **资源采样（J4/H2）**：existing211 默认每 15s 采集一次（`GWLOAD_RESOURCE_SAMPLING=0`
+  可关闭，`GWLOAD_RESOURCE_SAMPLE_SECONDS` 调间隔）：gateway 容器 `docker stats`（b/s）、
+  `/metrics`（`go_goroutines`、`process_resident_memory_bytes`、`process_open_fds`、
+  `go_gc_duration_seconds_count`、`request_wal_events_total{event}`）、
+  `pg_stat_activity`（连接/活跃/锁等待）、Redis 内存；写 `rounds/<step>/resources.jsonl`
+  并在步骤摘要与报告中给出峰值。隔离模式不采集（J4 保持 `UNKNOWN`）。
 - L6 在 21600s 内按 1800s 周期（healthy 600s → 500 300s → rate_429 300s → broken_stream 300s
   → recovery 300s）用后台线程轮换 mock profile；轮换不调用 `/admin/reset`（保留聚合计数器），
   结束后恢复 healthy。允许错误类取各故障槽位并集。
@@ -66,9 +86,17 @@
   `retry_queue_converged`、`wallet_delta_reconciles`、`mock_receipt_aggregate`。
 - 状态分 `PASS / FAIL / UNKNOWN`，总体按 `FAIL > UNKNOWN > PASS`；`run` 退出码 `0/1/3`。
 - 对账产物：`05-reports/reconciliation-input.json`（run 窗口/钱包 before/runner+mock 汇总）与
-  `05-reports/reconciliation.json`（断言、限制、查询错误）。
-- 限制：mock-v3 只有聚合计数器无逐请求回执索引；J4 资源曲线未采集，容量保持 `UNKNOWN`；
-  I4 回落矩阵未逐场景独立采样。
+  `05-reports/reconciliation.json`（断言、限制、查询错误）。`report` 只在
+  `reconciliation.run.run_id == 当前 run_id` 时采纳对账，缺失/异轮/手工窗口的旧文件不签当前报告。
+- `three_tier_ledger_consistency` 按 211 当前 settings 判定：读取
+  `billing.three_tier_deduction_enabled` / `observe_only` / `tenant_whitelist` 与窗口内
+  campaign `tenant_ids`；全部不在白名单 ⇒ 期望 tenant-only（org/user=0 才 PASS，
+  detail 记 `not_whitelisted`）；在白名单 ⇒ 严格三层对齐；部分在白名单 ⇒ `UNKNOWN`。
+- `no_ghost_bills` 区分 `failed_billed`（失败请求却扣费）与 `missing_request_log`
+  （有 consume 但无 request log），任一 >0 仍 FAIL 并附样本；旧口径 `ghost_bills` 保留。
+- 限制：mock-v3 只有聚合计数器无逐请求回执索引；J4 资源曲线在 existing211 由采样器采集
+  （未采集时保持 `UNKNOWN`）；I4 回落矩阵（开关关/observe-only/org blacklist/缺钱包）
+  未逐场景独立采样，当前 211 仅覆盖白名单回落（`not_whitelisted`）。
 
 ## 每个请求记录什么（G1 契约）
 
@@ -112,6 +140,12 @@ GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
 GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
   python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode smoke
 GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
+  python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode full
+
+# 完整测试（全阶段证据）：中途流量/证据失败继续跑后续步骤但总体保留 FAIL；
+# 默认开启 15s 资源采样（隔离模式不采样）
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 \
+  GWLOAD_RESOURCE_SAMPLING=1 PYTHONDONTWRITEBYTECODE=1 \
   python3 docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode full
 
 # 全自动流水线（推荐给后续定时/CI）：smoke 门禁通过后自动跑 full；

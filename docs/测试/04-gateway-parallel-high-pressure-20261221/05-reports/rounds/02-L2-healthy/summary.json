@@ -1,232 +1,232 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
-  "total": 13125,
-  "ok": 13125,
+  "total": 10827,
+  "ok": 10827,
   "fail": 0,
   "ok_rate": 1.0,
-  "p50_ms": 2643.8,
-  "p95_ms": 3937.9,
-  "p99_ms": 4848.9,
+  "p50_ms": 3127.9,
+  "p95_ms": 5002.3,
+  "p99_ms": 7458.1,
   "error_classes": {},
   "missing_server_request_id": 0,
-  "unknown_credential_id": 13125,
+  "unknown_credential_id": 10827,
   "by_model": {
-    "__gwload_20261221__mini-alpha": {
-      "count": 2155,
-      "ok": 2155,
-      "fail": 0,
-      "errors": {},
-      "p50_ms": 2748.5,
-      "p95_ms": 3971.2,
-      "p99_ms": 5046.5
-    },
     "__gwload_20261221__standard-beta": {
-      "count": 3650,
-      "ok": 3650,
+      "count": 3032,
+      "ok": 3032,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2641.6,
-      "p95_ms": 3889.0,
-      "p99_ms": 4646.8
+      "p50_ms": 3098.8,
+      "p95_ms": 5258.6,
+      "p99_ms": 8298.2
+    },
+    "__gwload_20261221__mini-alpha": {
+      "count": 1764,
+      "ok": 1764,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 3291.0,
+      "p95_ms": 5219.3,
+      "p99_ms": 8637.3
     },
     "__gwload_20261221__pro-gamma": {
-      "count": 1941,
-      "ok": 1941,
+      "count": 1598,
+      "ok": 1598,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2631.4,
-      "p95_ms": 4021.4,
-      "p99_ms": 4753.2
+      "p50_ms": 3109.5,
+      "p95_ms": 4849.5,
+      "p99_ms": 7102.8
     },
     "__gwload_20261221__tool-gamma": {
-      "count": 2235,
-      "ok": 2235,
+      "count": 1843,
+      "ok": 1843,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2586.2,
-      "p95_ms": 3838.0,
-      "p99_ms": 4930.1
+      "p50_ms": 3091.7,
+      "p95_ms": 4994.6,
+      "p99_ms": 7384.0
     },
     "__gwload_20261221__ultra-alpha": {
-      "count": 1863,
-      "ok": 1863,
+      "count": 1543,
+      "ok": 1543,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2618.7,
-      "p95_ms": 3915.9,
-      "p99_ms": 4836.7
+      "p50_ms": 3088.3,
+      "p95_ms": 4871.6,
+      "p99_ms": 7060.7
     },
     "__gwload_20261221__vision-beta": {
-      "count": 1281,
-      "ok": 1281,
+      "count": 1047,
+      "ok": 1047,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2653.6,
-      "p95_ms": 4052.7,
-      "p99_ms": 4929.7
+      "p50_ms": 3170.7,
+      "p95_ms": 4823.3,
+      "p99_ms": 6737.0
     }
   },
   "by_endpoint": {
     "responses": {
-      "count": 2947,
-      "ok": 2947,
+      "count": 2434,
+      "ok": 2434,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2500.4,
-      "p95_ms": 3680.3,
-      "p99_ms": 4485.7
-    },
-    "messages": {
-      "count": 3079,
-      "ok": 3079,
-      "fail": 0,
-      "errors": {},
-      "p50_ms": 2574.6,
-      "p95_ms": 3764.5,
-      "p99_ms": 4386.9
-    },
-    "chat": {
-      "count": 3078,
-      "ok": 3078,
-      "fail": 0,
-      "errors": {},
-      "p50_ms": 2817.0,
-      "p95_ms": 4237.4,
-      "p99_ms": 5476.7
+      "p50_ms": 2952.2,
+      "p95_ms": 4554.5,
+      "p99_ms": 7238.6
     },
     "chat_stream": {
-      "count": 4021,
-      "ok": 4021,
+      "count": 3315,
+      "ok": 3315,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2703.2,
-      "p95_ms": 3918.2,
-      "p99_ms": 4926.6
+      "p50_ms": 3188.3,
+      "p95_ms": 5105.0,
+      "p99_ms": 7930.2
+    },
+    "messages": {
+      "count": 2538,
+      "ok": 2538,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 2964.1,
+      "p95_ms": 4633.5,
+      "p99_ms": 6818.9
+    },
+    "chat": {
+      "count": 2540,
+      "ok": 2540,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 3509.3,
+      "p95_ms": 5699.0,
+      "p99_ms": 10119.0
     }
   },
   "by_shape": {
     "plain": {
-      "count": 2700,
-      "ok": 2700,
+      "count": 2223,
+      "ok": 2223,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2746.3,
-      "p95_ms": 4035.6,
-      "p99_ms": 5020.5
-    },
-    "mixed-language": {
-      "count": 2567,
-      "ok": 2567,
-      "fail": 0,
-      "errors": {},
-      "p50_ms": 2632.7,
-      "p95_ms": 3780.3,
-      "p99_ms": 4582.8
+      "p50_ms": 3272.9,
+      "p95_ms": 5167.3,
+      "p99_ms": 8737.6
     },
     "code": {
-      "count": 1941,
-      "ok": 1941,
+      "count": 1598,
+      "ok": 1598,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2631.4,
-      "p95_ms": 4021.4,
-      "p99_ms": 4753.2
+      "p50_ms": 3109.5,
+      "p95_ms": 4849.5,
+      "p99_ms": 7102.8
+    },
+    "mixed-language": {
+      "count": 2120,
+      "ok": 2120,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 3098.0,
+      "p95_ms": 5384.3,
+      "p99_ms": 7527.3
     },
     "long-context": {
-      "count": 1819,
-      "ok": 1819,
+      "count": 1500,
+      "ok": 1500,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2639.9,
-      "p95_ms": 4009.1,
-      "p99_ms": 4929.7
+      "p50_ms": 3126.5,
+      "p95_ms": 4843.2,
+      "p99_ms": 6948.5
     },
     "json-tool": {
-      "count": 2399,
-      "ok": 2399,
+      "count": 1985,
+      "ok": 1985,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2592.5,
-      "p95_ms": 3890.9,
-      "p99_ms": 4834.8
+      "p50_ms": 3035.8,
+      "p95_ms": 4849.3,
+      "p99_ms": 6993.2
     },
     "streaming": {
-      "count": 1699,
-      "ok": 1699,
+      "count": 1401,
+      "ok": 1401,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2622.6,
-      "p95_ms": 3878.1,
-      "p99_ms": 4932.7
+      "p50_ms": 3163.9,
+      "p95_ms": 5008.4,
+      "p99_ms": 7971.6
     }
   },
   "by_tenant": {
-    "gwload-tenant-03": {
-      "count": 4369,
-      "ok": 4369,
-      "fail": 0,
-      "errors": {},
-      "p50_ms": 2653.7,
-      "p95_ms": 3914.0,
-      "p99_ms": 4726.3
-    },
     "gwload-tenant-01": {
-      "count": 4377,
-      "ok": 4377,
+      "count": 3583,
+      "ok": 3583,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2629.3,
-      "p95_ms": 3934.4,
-      "p99_ms": 4906.8
+      "p50_ms": 3143.8,
+      "p95_ms": 5084.8,
+      "p99_ms": 7531.3
     },
     "gwload-tenant-02": {
-      "count": 4379,
-      "ok": 4379,
+      "count": 3639,
+      "ok": 3639,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2651.4,
-      "p95_ms": 3953.1,
-      "p99_ms": 4932.7
+      "p50_ms": 3104.8,
+      "p95_ms": 5008.4,
+      "p99_ms": 7263.5
+    },
+    "gwload-tenant-03": {
+      "count": 3605,
+      "ok": 3605,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 3134.9,
+      "p95_ms": 4983.5,
+      "p99_ms": 7807.2
     }
   },
   "by_tier": {
-    "short": {
-      "count": 1600,
-      "ok": 1600,
-      "fail": 0,
-      "errors": {},
-      "p50_ms": 2664.4,
-      "p95_ms": 3823.6,
-      "p99_ms": 4506.7
-    },
     "medium": {
-      "count": 3216,
-      "ok": 3216,
+      "count": 2714,
+      "ok": 2714,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2630.1,
-      "p95_ms": 3984.2,
-      "p99_ms": 4808.5
+      "p50_ms": 3089.1,
+      "p95_ms": 5175.7,
+      "p99_ms": 8628.3
     },
     "long": {
-      "count": 8309,
-      "ok": 8309,
+      "count": 6796,
+      "ok": 6796,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2647.1,
-      "p95_ms": 3945.8,
-      "p99_ms": 4932.7
+      "p50_ms": 3147.3,
+      "p95_ms": 4987.4,
+      "p99_ms": 7193.3
+    },
+    "short": {
+      "count": 1317,
+      "ok": 1317,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 3104.0,
+      "p95_ms": 4932.6,
+      "p99_ms": 7265.4
     }
   },
   "by_scenario": {
     "healthy": {
-      "count": 13125,
-      "ok": 13125,
+      "count": 10827,
+      "ok": 10827,
       "fail": 0,
       "errors": {},
-      "p50_ms": 2643.8,
-      "p95_ms": 3937.9,
-      "p99_ms": 4848.9
+      "p50_ms": 3127.9,
+      "p95_ms": 5002.3,
+      "p99_ms": 7458.1
     }
   },
   "meta": {
@@ -239,8 +239,8 @@
     ],
     "duration_seconds": 600.0,
     "rounds": null,
-    "run_seed": 520249933,
-    "wall_seconds": 601.4,
+    "run_seed": 366498305,
+    "wall_seconds": 602.92,
     "allowed_error_classes": [],
     "max_error_rate": 0.05,
     "models": [

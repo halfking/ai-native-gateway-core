@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>网关并行高压压测｜设计对照补强与 full L1–L7 执行总结</title>
+<style>
+  :root{
+    --bg:#f3f5f9; --card:#ffffff; --ink:#14213d; --muted:#5c6b82; --line:#e2e8f0;
+    --ok:#0f9d70; --okbg:#e7f7f0; --fail:#d92d20; --failbg:#fdeceb; --unk:#b26a00; --unkbg:#fff4dd;
+    --blue:#2557d6; --bluebg:#eaf0ff; --code:#0f172a; --shadow:0 10px 30px rgba(20,33,61,.08);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+  header.hero{background:linear-gradient(135deg,#13294b,#1f4e8c);color:#fff;border-radius:20px;padding:28px 30px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+  header.hero::after{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;background:rgba(255,255,255,.07)}
+  .hero h1{margin:0 0 8px;font-size:26px;line-height:1.3;letter-spacing:.2px}
+  .hero .sub{margin:0;color:#d6e4ff;font-size:13px}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:4px 11px;font-size:12px}
+  .verdict{position:absolute;right:28px;top:26px;background:#fff;color:var(--fail);font-weight:800;font-size:20px;letter-spacing:1px;padding:8px 18px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+  h2{font-size:18px;margin:34px 0 12px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:5px;height:18px;border-radius:3px;background:var(--blue);display:inline-block}
+  .note{color:var(--muted);font-size:13px;margin:6px 0 14px}
+  .grid{display:grid;gap:14px}
+  .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .label{font-size:12px;color:var(--muted);letter-spacing:.3px}
+  .kpi .value{font-size:24px;font-weight:800;margin:4px 0 2px;line-height:1.2}
+  .kpi .desc{font-size:12px;color:var(--muted)}
+  .kpi.fail .value{color:var(--fail)} .kpi.ok .value{color:var(--ok)} .kpi.warn .value{color:var(--unk)} .kpi.blue .value{color:var(--blue)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.2px;white-space:nowrap}
+  .pill.ok{background:var(--okbg);color:var(--ok)} .pill.fail{background:var(--failbg);color:var(--fail)} .pill.unk{background:var(--unkbg);color:var(--unk)} .pill.blue{background:var(--bluebg);color:var(--blue)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:#f8fafc}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#fff}
+  .table-wrap table th:first-child,.table-wrap table td:first-child{padding-left:14px}
+  .bar{height:7px;border-radius:999px;background:#edf1f7;overflow:hidden;min-width:70px}
+  .bar>i{display:block;height:100%;background:var(--ok)}
+  .bar.bad>i{background:var(--fail)}
+  .two{grid-template-columns:1.2fr .8fr}
+  .three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .finding{border-left:4px solid var(--fail);padding:10px 12px;background:#fff;border-radius:0 10px 10px 0;border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);margin:10px 0}
+  .finding.warn{border-left-color:var(--unk)} .finding.info{border-left-color:var(--blue)}
+  .finding b{display:block;font-size:14px;margin-bottom:3px}
+  .finding p{margin:0;color:#34445c;font-size:13px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:5px;padding:1px 5px;word-break:break-word}
+  ul{margin:6px 0 0 18px;padding:0} li{margin:4px 0}
+  .rr-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .rr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+  .rr .id{font-weight:700;font-size:13px}
+  .rr .why{font-size:11px;color:var(--muted);margin-top:3px}
+  .footer{margin-top:34px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.three,.split{grid-template-columns:1fr}.rr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.verdict{position:static;display:inline-block;margin-top:12px}}
+  @media(max-width:520px){.kpis{grid-template-columns:1fr}.rr-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="verdict">总体 FAIL</div>
+    <h1>网关并行高压压测｜设计对照补强与 full L1–L7 执行总结</h1>
+    <p class="sub">2026-12-24 18:21 → 2026-12-25 00:46 CST（6h24m41s） · existing211 活跃槽 8783 · 在役构建 <code>2.6.21-a706a974-20261224-3548</code></p>
+    <div class="hero-meta">
+      <span class="chip">run_id：20261224T102130-416952000</span>
+      <span class="chip">边界：不重建隔离栈 / 不改 211 / 不调真实 provider</span>
+      <span class="chip">口径：FAIL 与 UNKNOWN 绝不记通过</span>
+      <span class="chip">smoke PASS · R-LIVE FAIL · full FAIL</span>
+    </div>
+  </header>
+
+  <h2>一页结论</h2>
+  <div class="grid kpis">
+    <div class="kpi fail"><div class="label">full L1–L7</div><div class="value">15 / 16 步</div><div class="desc">8 PASS · 7 FAIL；L7 inline 被跳过，回顾对账 FAIL</div></div>
+    <div class="kpi fail"><div class="label">流量结果</div><div class="value">3,953 失败</div><div class="desc">总请求 299,032 · ok 295,079（98.68%）</div></div>
+    <div class="kpi warn"><div class="label">失败构成</div><div class="value">1,340 timeout</div><div class="desc">+ 2,613 upstream_blocked（客户端无 429/402/5xx）</div></div>
+    <div class="kpi fail"><div class="label">L7 回顾对账</div><div class="value">8 / 2 / 1</div><div class="desc">PASS / FAIL / UNKNOWN；258 条扣费无 request_log</div></div>
+    <div class="kpi ok"><div class="label">smoke 门禁</div><div class="value">PASS</div><div class="desc">2,222 / 2,222 / 0（healthy → 500 注入 → recovery）</div></div>
+    <div class="kpi fail"><div class="label">R-LIVE 首跑（12 场景）</div><div class="value">5 PASS / 7 FAIL</div><div class="desc">5 条 switchback 断言 + 2 条 SSH 异常未执行</div></div>
+    <div class="kpi fail"><div class="label">R-11 / R-12 补跑</div><div class="value">R-11 FAIL · R-12 FAIL</div><div class="desc">R-11 switchback 0/3；R-12 修复重跑 switchback 6/13（0.4615）</div></div>
+    <div class="kpi warn"><div class="label">执行环境</div><div class="value">共享主机</div><div class="desc">结束时 load：211≈42 · .30≈31 · .32≈51</div></div>
+  </div>
+
+  <h2>执行链路与覆盖进展</h2>
+  <div class="card">
+    <div class="table-wrap"><table>
+      <thead><tr><th>阶段</th><th>run_id</th><th>结果</th><th>关键读数</th></tr></thead>
+      <tbody>
+        <tr><td>离线门禁</td><td><code>—</code></td><td><span class="pill ok">PASS</span></td><td><code>py_compile</code> 通过；<code>unittest</code> 104 条全绿</td></tr>
+        <tr><td>只读预检 <code>preflight --live</code></td><td><code>—</code></td><td><span class="pill ok">PASS</span></td><td>11/11：活跃槽 8783 healthz 200、schema 20/20、30/32 Python 与 curl 就绪</td></tr>
+        <tr><td>smoke</td><td><code>20261224T084244-011058000</code></td><td><span class="pill ok">PASS</span></td><td>3 步 2,222/2,222/0；p95 1,932 / 6,952 / 2,114 ms</td></tr>
+        <tr><td>R-LIVE 全 12 场景（首跑）</td><td><code>20261224T164710-44238</code></td><td><span class="pill fail">FAIL</span></td><td>5 PASS；5 条仅 switchback FAIL；R-11/R-12 因 <code>.30</code> SSH banner timeout 未执行</td></tr>
+        <tr><td>R-LIVE 补跑 R-11/R-12</td><td><code>20261225T005313-15463</code></td><td><span class="pill fail">FAIL</span></td><td>R-11 switchback 0/3（495.8s / 480s）；R-12 首跑 2 处 harness 缺陷（<code>affected_sessions=[]</code>、固定上限 160）→ 修复</td></tr>
+        <tr><td>R-LIVE 补跑 R-12（harness 修复后重跑）</td><td><code>20261225T012115-14139</code></td><td><span class="pill fail">FAIL</span></td><td>fault 2,607/2,607 ok（attempts PASS）；switchback 6/13（0.4615 &lt; 0.8，549.5s / 540s）</td></tr>
+        <tr><td>full L1–L7</td><td><code>20261224T102130-416952000</code></td><td><span class="pill fail">FAIL</span></td><td>执行 15/16 步；L6 在 3h/6h 因 <code>rotation_error</code> 早停并跳过 L7；回顾对账 FAIL</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" style="margin-top:10px">相对 12-22：此前 full 停在 L4，L5/L6/L7 从未取得真机证据。本轮 <b>L5 全部 7 场景、L6 soak、L7 对账均为首次真机执行/取证</b>（结果为 FAIL/UNKNOWN，不是通过）。</p>
+  </div>
+
+  <h2>full 各步骤</h2>
+  <div class="card">
+    <div class="table-wrap"><table>
+      <thead><tr><th>步骤</th><th>clients</th><th class="num">total</th><th>ok_rate</th><th class="num">p95 / p99 (ms)</th><th>error_classes</th><th>结论</th></tr></thead>
+      <tbody>
+        <tr><td><code>00-L1-healthy</code></td><td>20</td><td class="num">7,136</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">2,132 / 2,554</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>01-L2-healthy</code></td><td>20</td><td class="num">7,129</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">2,200 / 2,591</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>02-L2-healthy</code></td><td>60</td><td class="num">10,827</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">5,002 / 7,458</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>03-L2-healthy</code></td><td>150</td><td class="num">12,074</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">11,385 / 13,415</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>04-L2-healthy</code></td><td>200</td><td class="num">11,874</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">14,886 / 17,190</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>05-L3-healthy</code></td><td>60</td><td class="num">30,523</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">5,198 / 7,219</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>06-L4-healthy</code>（221s 早停）</td><td>150</td><td class="num">3,414</td><td><span class="bar bad"><i style="width:97.86%"></i></span> 97.86%</td><td class="num">19,827 / 30,606</td><td>timeout=73</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>07-L5-single_provider_500</code></td><td>150</td><td class="num">18,424</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td class="num">15,026 / 18,417</td><td>{} </td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>08-L5-single_provider_slow</code></td><td>150</td><td class="num">18,207</td><td><span class="bar"><i style="width:95.73%"></i></span> 95.73%</td><td class="num">29,536 / 30,790</td><td>timeout=777（场景允许）</td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td><code>09-L5-rate_429</code></td><td>150</td><td class="num">17,714</td><td><span class="bar bad"><i style="width:99.34%"></i></span> 99.34%</td><td class="num">14,549 / 23,730</td><td>timeout=117</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>10-L5-quota_exhausted</code></td><td>150</td><td class="num">18,107</td><td><span class="bar bad"><i style="width:99.97%"></i></span> 99.97%</td><td class="num">15,880 / 20,550</td><td>timeout=6</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>11-L5-all_bad</code>（135s 早停）</td><td>150</td><td class="num">169</td><td><span class="bar bad"><i style="width:0%"></i></span> 0%</td><td class="num">30,852 / 30,892</td><td>timeout=150, upstream_blocked=19</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>12-L5-broken_stream</code></td><td>150</td><td class="num">15,813</td><td><span class="bar bad"><i style="width:83.58%"></i></span> 83.58%</td><td class="num">19,405 / 23,462</td><td>upstream_blocked=2,594, timeout=3</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>13-L5-recovery</code>（867s 早停）</td><td>150</td><td class="num">9,581</td><td><span class="bar bad"><i style="width:98.42%"></i></span> 98.42%</td><td class="num">19,744 / 30,339</td><td>timeout=151</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>14-L6-soak_mixed</code>（10797s 早停）</td><td>60</td><td class="num">118,040</td><td><span class="bar bad"><i style="width:99.95%"></i></span> 99.95%</td><td class="num">9,402 / 12,932</td><td>timeout=63</td><td><span class="pill fail">FAIL</span></td></tr>
+        <tr><td><code>15-L7-converge</code></td><td>0</td><td class="num">—</td><td>—</td><td class="num">—</td><td>—</td><td><span class="pill unk">NOT_EXECUTED</span></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" style="margin-top:10px">注：计划时长 600s / 600s×4 / 1800s / 7200s / 1200s×7 / 21600s / 60s；实际按 elapsed 计 15 步合计 6h24m。L6 在 3h 被 `error_rate_window:0.0538` 早停。资源采样 15 步 / 1,289 次：gateway CPU 峰值 ≈2,375%、RSS 1,164.9 MiB、goroutines 2,398、FD 948、PG 连接 58、Redis 内存 1,939→3,412 MiB、WAL 事件全 0。</p>
+  </div>
+
+  <h2>失败解剖：7 个 FAIL 步骤各自发生了什么</h2>
+  <div class="split">
+    <div class="card">
+      <div class="finding"><b>① L4 healthy：73 timeout，全部集中在 11:45 UTC（服务端多为快速 success）</b>
+        <p>runner 221s 时因 <code>error_rate_window:0.0508</code> 早停；mock 端 3,435 请求全成功。44 条 timeout 带 <code>X-Request-Id</code>，42 条匹配 <code>request_logs</code>：<b>30 条 success（p50 1.09s，30/42 &lt;5s）</b>，2 条缺失；同分钟 19 条扣费无日志。</p></div>
+      <div class="finding"><b>② L5-rate_429：117 timeout（104 条在 12:45）</b>
+        <p>12 条带服务端 ID 的超时中 9 条 success，<b>8/12 服务端耗时 ≥30s（max 98.6s，p50 35.0s）</b>——与 L465 新「限流排队」120s 预算一致，而压测客户端 timeout=30s 且该场景未允许 timeout。mock 快照因 .30 SSH banner timeout 缺失 ⇒ fault_evidence UNKNOWN。</p></div>
+      <div class="finding"><b>③ L5-quota_exhausted：6 timeout / 18,107（0.03%）</b>
+        <p>均为 chat 端点、30s 未拿到响应头；fault_evidence PASS（quota 端口 93 次错误）。按计划「零未解释失败」口径判 FAIL，未发现系统性 402 错误。</p></div>
+      <div class="finding"><b>④ L5-all_bad：150 timeout + 19 upstream_blocked（135s 早停）</b>
+        <p>150 请求全部 30s 超时；75 条带请求 ID 的服务端记录全部失败，<b>延迟 78.5–93.0s（p50 85.5s）</b>：全挂场景首批请求不是快速 503，而是约 85–93s 的失败重试路径；之后才快速 503。mock 快照缺失 ⇒ fault_evidence UNKNOWN。</p></div>
+    </div>
+    <div class="card">
+      <div class="finding"><b>⑤ L5-broken_stream：2,594 允许的 503 + 3 timeout → FAIL</b>
+        <p>2,594 条 <code>upstream_blocked</code>（13:11–13:13，约 3s，属允许类）+ fault_evidence PASS（510/510 错误注入生效）；仅 3 条没带响应头的 timeout 落在允许类外，严格口径判 FAIL。</p></div>
+      <div class="finding"><b>⑥ L5-recovery：151 timeout（13:45 单分钟 138 条）</b>
+        <p>mock 9,538 请求 0 错误，12/12 healthy PASS。19 条带服务端 ID：16 条匹配，<b>15 条 success、15/16 &lt;5s（p50 0.93s）</b>——与 L4 同形态：服务端记录成功、客户端 30s 未读完响应。</p></div>
+      <div class="finding"><b>⑦ L6-soak_mixed：3h/6h，63 timeout，56 条集中在 16:45</b>
+        <p>14:01–14:05 仅 8 条；16:45 单分钟 56 条触发 <code>error_rate_window:0.0538</code>。轮换只完成 1 个 cycle（5 slot）后第二轮 mock profile 更新遇 SSH banner timeout 异常退出（<code>rotation_error</code>），直接触发编排器停止并跳过 L7。</p></div>
+      <div class="finding info"><b>网关侧证据（16:44–16:46Z 日志）</b>
+        <p>两分钟内：<code>recorder queue is full</code> 4,912 次、<code>trace.FlushToPG: request log row not found</code> 768 次、<code>flush attempt failed</code> 789 次、<code>attempt outcome persistence failed</code> 312 次；<code>http_request duration_ms</code> 常见 3–4s（mock 仅 20–120ms）。</p></div>
+    </div>
+  </div>
+
+  <h2>L7 回顾对账（只读，窗口 10:21:30Z → 16:47:11Z）</h2>
+  <div class="card">
+    <p class="note" style="margin-top:0">full 因 rotation_error 提前退出，未写 <code>reconciliation-input.json</code>；用同 run_id 最小上下文手工调用 <code>campaign_ctl.py reconcile --input</code>（只读），不伪造缺失的 <code>wallet_before</code>。结果：<span class="pill fail">FAIL</span> 8 PASS / 2 FAIL / 1 UNKNOWN。</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>断言</th><th>状态</th><th>关键证据</th></tr></thead>
+      <tbody>
+        <tr><td><code>request_log_presence</code></td><td><span class="pill ok">PASS</span></td><td>DB total=298,733 success=295,307 vs runner total=299,032 ok=295,079</td></tr>
+        <tr><td><code>request_log_key_coverage</code></td><td><span class="pill ok">PASS</span></td><td>298,733/298,733 全部为 <code>gwload-req-*</code></td></tr>
+        <tr><td><code>request_log_runner_accounting</code></td><td><span class="pill ok">PASS</span></td><td>diff=228（容差 5,901）</td></tr>
+        <tr><td><code>session_turn_complete</code></td><td><span class="pill ok">PASS</span></td><td>success_with_session=295,307/295,307，missing=0 multi=0 dup=0</td></tr>
+        <tr><td><code>idempotency_no_duplicate_consume</code></td><td><span class="pill ok">PASS</span></td><td>consume_rows=295,522，duplicate_groups=0</td></tr>
+        <tr><td><code>tenant_ledger_matches_credits</code></td><td><span class="pill ok">PASS</span></td><td>billable=295,264；tenant_charge_ok=295,264</td></tr>
+        <tr><td><code>three_tier_ledger_consistency</code></td><td><span class="pill ok">PASS</span></td><td>not_whitelisted（白名单仅 quota-e2e-20261216）⇒ org=0 user=0</td></tr>
+        <tr><td><code>no_ghost_bills</code></td><td><span class="pill fail">FAIL</span></td><td><b>failed_billed=0，missing_request_log=258</b>（每条 1 credit；76 个分钟桶；峰值 11:45=19 / 12:45=20 / 12:55=20 / 13:35=17）</td></tr>
+        <tr><td><code>retry_queue_converged</code></td><td><span class="pill ok">PASS</span></td><td>pending=0 failed=0 completed=5</td></tr>
+        <tr><td><code>wallet_delta_reconciles</code></td><td><span class="pill unk">UNKNOWN</span></td><td>wallet_before 快照缺失（full 提前退出未写 reconciliation-input）</td></tr>
+        <tr><td><code>mock_receipt_aggregate</code></td><td><span class="pill fail">FAIL</span></td><td>mock 280,660 / 279,096 &lt; db_success 295,307；步骤 09/11 快照因 SSH 失败未计入（合计 17,883 请求）</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" style="margin-top:10px">真实产品问题：12-22 窗口已出现 33 条同类缺失，本轮扩大到 <b>258 条</b>；与容器日志 <code>trace.FlushToPG: request log row not found</code> 对应，表现为「成功扣费但请求日志缺失」。</p>
+  </div>
+
+  <h2>R-LIVE 路由可靠性套件</h2>
+  <div class="card">
+    <div class="rr-grid">
+      <div class="rr"><div class="id">R-01-healthy <span class="pill ok">PASS</span></div></div>
+      <div class="rr"><div class="id">R-02-transient-500 <span class="pill fail">FAIL</span></div><div class="why">switchback 0/4，elapsed 487.3s / 480s</div></div>
+      <div class="rr"><div class="id">R-03-slow <span class="pill ok">PASS</span></div></div>
+      <div class="rr"><div class="id">R-04-rate-429 <span class="pill fail">FAIL</span></div><div class="why">switchback 0/3，elapsed 487.8s / 480s</div></div>
+      <div class="rr"><div class="id">R-05-concurrency-503 <span class="pill ok">PASS</span></div></div>
+      <div class="rr"><div class="id">R-06-quota-periodic-402 <span class="pill ok">PASS</span></div></div>
+      <div class="rr"><div class="id">R-07-quota-permanent-402 <span class="pill fail">FAIL</span></div><div class="why">switchback 0/5，elapsed 483.9s / 480s</div></div>
+      <div class="rr"><div class="id">R-08-auth-401 <span class="pill fail">FAIL</span></div><div class="why">switchback 0/4，elapsed 1083.0s / 1080s</div></div>
+      <div class="rr"><div class="id">R-09-network-refused <span class="pill ok">PASS</span></div></div>
+      <div class="rr"><div class="id">R-10-all-down <span class="pill fail">FAIL</span></div><div class="why">switchback 8/12（0.667 &lt; 0.8），elapsed 601.0s / 600s</div></div>
+      <div class="rr"><div class="id">R-11-oscillation <span class="pill fail">FAIL</span></div><div class="why">补跑：switchback 0/3，495.8s / 480s；fault 全 PASS</div></div>
+      <div class="rr"><div class="id">R-12-mixed-heavy <span class="pill fail">FAIL</span></div><div class="why">修复重跑：switchback 6/13（0.4615 &lt; 0.8，549.5s / 540s）；fault 全 PASS</div></div>
+    </div>
+    <p class="note" style="margin-top:10px">首跑 <code>20261224T164710-44238</code>：5 PASS / 7 FAIL。5 条断言 FAIL 的 warmup/fault 成功率、注入与边界检查全部 PASS，只挂在 recovery switchback：恢复/冷却时长（node_probe 5min 抑制、429 绑定退避、quota permanent ≈30min、auth 5→10→20min）超过 480–1080s 轮询窗，且 TTFBTracker 5min 无样本打破粘性。</p>
+    <p class="note"><b>R-11 / R-12 补跑（<code>20261225T005313-15463</code>）：</b>R-11 <b>FAIL</b>：warmup 20/20、fault-c1 219/219（19081 delta=11≤40）全 PASS，recovery-c1 1,884/1,884 ok 但 switchback 0/3（elapsed 495.8s / max_wait 480s，chunks=18，原凭据 99564 → latest 99566/99571/99567），cycle 1 失败后终止。R-12 首跑 FAIL：warmup 181/181、fault 2,466/2,466（max 37.1s）、recovery 4,080/4,080 均 ok，但暴露 2 处 harness 缺陷——① mixed_heavy 把 cred→port 映射当 port→cred 查致 <code>affected_sessions=[]</code>（switchback UNKNOWN、switchback_detected 误报 FAIL）；② 故障端口尝试上限用固定 <code>heavy_clients*4=160</code>（19090=357，但受影响请求 764 条，0.47 倍，缩放口径 1.5×=1,146）。已修复（新增 <code>affected_sessions_for_ports</code>、R-12 改用 <code>max_fault_port_attempts_per_affected=1.5</code>）并用 105 条离线测试护航。</p>
+    <p class="note"><b>R-12 harness 修复后重跑（<code>20261225T012115-14139</code>）：</b><b>FAIL</b> —— warmup 95/95（db_coverage 1.0）、sticky 40/40；fault 2,607/2,607 ok（max 95.7s ≤ 135s；<code>fault_port_attempts_bounded</code> PASS：affected_requests=732×1.5 ⇒ 上限 1,098，delta 19080=105/19086=11/19087=21/19090=293；sibling 2,372）；recovery 4,185/4,185 ok，但 <b>switchback 6/13 = 0.4615 &lt; 0.8</b>（549.5s / 540s，15 chunks）。明细：13 个受影响会话中，99563(19080) 3/3 与 99573(19090) 3/3 回归；<b>99569(19086 rate_limited) 3 个与 99570(19087 periodic quota) 4 个共 7 个 540s 内未回归</b>（与 R-04/R-07 一致）。本次修复后两处缺陷不再出现，FAIL 只由真实 switchback 触发；env-down 已停 12 个 mock（still_up=[]）、keys 文件删除、211 未部署保持 build 3548。</p>
+  </div>
+
+  <h2>根因判定：事实 vs 推断</h2>
+  <div class="split">
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px">事实（可复核）</h3>
+      <ul>
+        <li>3,953 失败全部为 timeout（1,340）与 upstream_blocked（2,613），客户端无 429/402/5xx。</li>
+        <li>L4 / recovery / L6 大量 timeout 在服务端记录 success 且 &lt;5s；同时刻有队列满/日志落库失败告警与 258 条扣费无日志。</li>
+        <li>rate_429 超时请求服务端多为 30–98.6s，与限流排队（最长 120s）一致；客户端 30s 超时且未允许 timeout。</li>
+        <li>all_bad 首批失败耗时 78.5–93.0s，不是快速 503。</li>
+        <li><code>.30</code> SSH banner timeout 导致 R-11/R-12 首跑未执行、full 09/11 快照缺失、L6 轮换异常退出（并跳过 L7）。</li>
+        <li>R 补跑：R-11 switchback 0/3（495.8s/480s）；R-12 修复重跑 switchback 6/13=0.4615（549.5s/540s）——99563(19080)/99573(19090) 共 6 会话回归，99569(19086)/99570(19087) 共 7 会话未回归。</li>
+        <li>211/.30/.32 为共享主机非空载（load 约 42 / 31 / 51）。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px">推断（需产品侧定位）</h3>
+      <ul>
+        <li>「服务端 success 但客户端读超时」疑似 handler 完成后响应最终 chunk/连接收尾被持久化/审计队列阻塞，或高负载响应写回背压；需代码级定位 flush 与阻塞点。</li>
+        <li>258 条 missing request log 是高并发 + 持久化背压下账务-日志一致性缺陷（12-22 已 33 条，本轮放大）。</li>
+        <li>限流排队预算（120s）与 30s 客户端 timeout 是测试口径错配，不应把 timeout 当网关 429 错误。</li>
+        <li>all_bad 85–93s 失败可能与 failover 尝试矩阵/重试退避预算相关；建议全部候选确定不可用时快速 503。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>结论与后续建议</h2>
+  <div class="card">
+    <p><b>本轮未达到通过标准：</b>full 15/16 步 8 PASS / 7 FAIL（L6 早停、L7 inline 未执行且回顾对账 FAIL）；R-LIVE 首跑 FAIL（5 PASS / 7 FAIL），R-11/R-12 补跑亦 FAIL（R-11 0/3；R-12 修复重跑 6/13 = 0.4615）；仅 smoke PASS。任何「通过」表述不成立。</p>
+    <ol>
+      <li><b>优先产品修复/验证</b>：① 请求日志/账本一致性（258 条 missing log，目标 0）；② 响应收尾阻塞（服务端 success 但客户端 30s 超时）；③ 全挂快速失败（all_bad 78–93s → 503）；④ R switchback（首跑 5 场景 + R-11 0/3 + R-12 6/13 在 480–1080s / 540s 窗内不回原凭据；rate_limited 与 periodic quota 路径 7 会话不回归）。</li>
+      <li><b>测试方案/环境</b>：压测窗口资源隔离或清场（211/.30/.32 共享负载）；根治 <code>.30</code> SSH banner timeout；rate_429 客户端 timeout 与 120s 队列预算对齐（≥130s）或明确预期口径；失败时仍落盘 wallet_before / 最小 reconciliation-input；客户端对 timeout 补采服务端 request_id。</li>
+      <li><b>下一轮</b>：产品缺陷修复并部署后，在资源可控窗口完整重跑 full（默认 11.7h，不缩短）并复跑 R-LIVE 12 场景；重跑前确认 <code>.30</code> SSH 与 mock 快照稳定。</li>
+    </ol>
+  </div>
+
+  <div class="footer">
+    证据索引：<code>05-reports/campaign-summary.md</code> · <code>05-reports/runs/20261224T102130-416952000/</code> · <code>05-reports/reconciliation.json</code> · <code>05-reports/rounds/*</code> · <code>05-reports/routing-reliability/20261224T164710-44238/</code> · <code>05-reports/routing-reliability/20261225T005313-15463/</code> · <code>05-reports/routing-reliability/20261225T012115-14139/</code> · 方案 <code>01-test-cases/20261224-gap-analysis-and-supplement-plan.md</code> · 报告 <code>05-reports/20261224-full-gap-test-report.md</code>
+  </div>
+</div>
+</body>
+</html>

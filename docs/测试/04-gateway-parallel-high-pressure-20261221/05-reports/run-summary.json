@@ -2,18 +2,19 @@
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "target": "existing211",
   "mode": "full",
-  "run_id": "20261222T012619-920596000",
+  "run_id": "20261224T102130-416952000",
   "status": "FAIL",
-  "started_at_utc": "2026-12-22T01:26:19Z",
+  "keep_going": true,
+  "started_at_utc": "2026-12-24T10:21:30Z",
   "runner_totals": {
-    "total": 43066,
-    "ok": 43065,
-    "fail": 1
+    "total": 299032,
+    "ok": 295079,
+    "fail": 3953
   },
   "mock_totals": {
-    "requests_total": 43133,
-    "requests_success": 43133,
-    "requests_error": 0
+    "requests_total": 280660,
+    "requests_success": 279096,
+    "requests_error": 1564
   },
   "reconciliation_status": null,
   "wallet_before_error": null,
@@ -29,29 +30,172 @@
         "medium",
         "long"
       ],
-      "started_at_utc": "2026-12-22T01:26:20Z",
-      "run_seed": 929254615,
+      "started_at_utc": "2026-12-24T10:21:31Z",
+      "run_seed": 558593197,
       "mock_reset": true,
       "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 35,
+        "valid_samples": 35,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 347.53,
+            "max": 954.99,
+            "avg": 555.24,
+            "last": 532.45
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 12144.64,
+            "max": 12666.88,
+            "avg": 12491.92,
+            "last": 12503.04
+          },
+          "docker.acc-pg17.pids": {
+            "min": 123.0,
+            "max": 137.0,
+            "avg": 128.34,
+            "last": 130.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 247.49,
+            "max": 921.59,
+            "avg": 461.27,
+            "last": 374.66
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 508.5,
+            "max": 671.9,
+            "avg": 603.45,
+            "last": 642.1
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 57.0,
+            "max": 57.0,
+            "avg": 57.0,
+            "last": 57.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 33.56,
+            "max": 284.13,
+            "avg": 129.63,
+            "last": 104.27
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 416.2,
+            "max": 588.2,
+            "avg": 473.7,
+            "last": 435.0
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 39.0,
+            "max": 39.0,
+            "avg": 39.0,
+            "last": 39.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 9.01,
+            "max": 181.76,
+            "avg": 58.16,
+            "last": 17.32
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 1804.29,
+            "max": 1939.46,
+            "avg": 1852.21,
+            "last": 1847.3
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 13.0,
+            "avg": 7.43,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 24304.0,
+            "max": 26580.0,
+            "avg": 25454.97,
+            "last": 26580.0
+          },
+          "gateway.go_goroutines": {
+            "min": 535.0,
+            "max": 1355.0,
+            "avg": 1294.11,
+            "last": 1309.0
+          },
+          "gateway.process_open_fds": {
+            "min": 221.0,
+            "max": 460.0,
+            "avg": 439.49,
+            "last": 454.0
+          },
+          "gateway.rss_mib": {
+            "min": 513.47,
+            "max": 669.21,
+            "avg": 603.44,
+            "last": 640.64
+          },
+          "pg.active": {
+            "min": 6.0,
+            "max": 24.0,
+            "avg": 14.29,
+            "last": 7.0
+          },
+          "pg.connections": {
+            "min": 49.0,
+            "max": 54.0,
+            "avg": 50.6,
+            "last": 50.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.17,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
       "runner_rc": 0,
       "summary": {
-        "total": 7803,
-        "ok": 7803,
+        "total": 7136,
+        "ok": 7136,
         "fail": 0,
         "ok_rate": 1.0,
-        "p95_ms": 2106.5,
-        "p99_ms": 2727.4,
+        "p95_ms": 2132.0,
+        "p99_ms": 2553.8,
         "error_classes": {},
         "stopped_reason": null,
         "exit_code": 0
       },
       "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
       "mock_totals_step": {
-        "requests_total": 7803,
-        "requests_success": 7803,
+        "requests_total": 7169,
+        "requests_success": 7169,
         "requests_error": 0
       },
-      "finished_at_utc": "2026-12-22T01:36:53Z"
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T10:31:36Z"
     },
     {
       "step_id": "01-L2-healthy",
@@ -64,29 +208,172 @@
         "medium",
         "long"
       ],
-      "started_at_utc": "2026-12-22T01:36:53Z",
-      "run_seed": 1728094888,
+      "started_at_utc": "2026-12-24T10:31:36Z",
+      "run_seed": 1553473578,
       "mock_reset": true,
       "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 35,
+        "valid_samples": 35,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 287.1,
+            "max": 891.05,
+            "avg": 546.03,
+            "last": 453.11
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 12154.88,
+            "max": 12707.84,
+            "avg": 12503.33,
+            "last": 12421.12
+          },
+          "docker.acc-pg17.pids": {
+            "min": 126.0,
+            "max": 137.0,
+            "avg": 130.57,
+            "last": 127.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 80.53,
+            "max": 759.52,
+            "avg": 463.06,
+            "last": 528.16
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 559.8,
+            "max": 772.4,
+            "avg": 635.11,
+            "last": 671.1
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 57.0,
+            "max": 57.0,
+            "avg": 57.0,
+            "last": 57.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 22.5,
+            "max": 383.6,
+            "avg": 141.83,
+            "last": 114.07
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 420.2,
+            "max": 558.1,
+            "avg": 477.99,
+            "last": 501.4
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 39.0,
+            "max": 45.0,
+            "avg": 39.29,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 12.59,
+            "max": 196.94,
+            "avg": 58.87,
+            "last": 33.38
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 1854.46,
+            "max": 2009.09,
+            "avg": 1897.0,
+            "last": 1902.59
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.26,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 26615.0,
+            "max": 28726.0,
+            "avg": 27677.77,
+            "last": 28726.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1275.0,
+            "max": 1349.0,
+            "avg": 1305.51,
+            "last": 1335.0
+          },
+          "gateway.process_open_fds": {
+            "min": 432.0,
+            "max": 456.0,
+            "avg": 443.23,
+            "last": 443.0
+          },
+          "gateway.rss_mib": {
+            "min": 556.71,
+            "max": 785.51,
+            "avg": 634.23,
+            "last": 666.7
+          },
+          "pg.active": {
+            "min": 7.0,
+            "max": 22.0,
+            "avg": 14.09,
+            "last": 10.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 52.0,
+            "avg": 49.83,
+            "last": 47.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 3.0,
+            "avg": 0.29,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
       "runner_rc": 0,
       "summary": {
-        "total": 7752,
-        "ok": 7752,
+        "total": 7129,
+        "ok": 7129,
         "fail": 0,
         "ok_rate": 1.0,
-        "p95_ms": 2198.6,
-        "p99_ms": 2756.3,
+        "p95_ms": 2200.2,
+        "p99_ms": 2590.5,
         "error_classes": {},
         "stopped_reason": null,
         "exit_code": 0
       },
       "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
       "mock_totals_step": {
-        "requests_total": 7788,
-        "requests_success": 7788,
+        "requests_total": 7143,
+        "requests_success": 7143,
         "requests_error": 0
       },
-      "finished_at_utc": "2026-12-22T01:47:24Z"
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T10:41:43Z"
     },
     {
       "step_id": "02-L2-healthy",
@@ -99,29 +386,172 @@
         "medium",
         "long"
       ],
-      "started_at_utc": "2026-12-22T01:47:24Z",
-      "run_seed": 520249933,
+      "started_at_utc": "2026-12-24T10:41:43Z",
+      "run_seed": 366498305,
       "mock_reset": true,
       "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 35,
+        "valid_samples": 35,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 392.66,
+            "max": 1362.44,
+            "avg": 689.67,
+            "last": 440.54
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 12021.76,
+            "max": 12677.12,
+            "avg": 12445.4,
+            "last": 12021.76
+          },
+          "docker.acc-pg17.pids": {
+            "min": 125.0,
+            "max": 137.0,
+            "avg": 131.94,
+            "last": 130.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 167.47,
+            "max": 1906.68,
+            "avg": 827.14,
+            "last": 592.17
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 609.8,
+            "max": 933.2,
+            "avg": 773.41,
+            "last": 775.0
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 94.0,
+            "max": 94.0,
+            "avg": 94.0,
+            "last": 94.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 9.61,
+            "max": 314.13,
+            "avg": 141.24,
+            "last": 157.46
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 430.1,
+            "max": 550.6,
+            "avg": 484.34,
+            "last": 482.9
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 7.82,
+            "max": 200.02,
+            "avg": 74.25,
+            "last": 54.8
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 1880.06,
+            "max": 2076.67,
+            "avg": 1952.33,
+            "last": 1952.77
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.31,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 28755.0,
+            "max": 30805.0,
+            "avg": 29782.4,
+            "last": 30805.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1480.0,
+            "max": 1781.0,
+            "avg": 1577.86,
+            "last": 1589.0
+          },
+          "gateway.process_open_fds": {
+            "min": 551.0,
+            "max": 631.0,
+            "avg": 601.51,
+            "last": 605.0
+          },
+          "gateway.rss_mib": {
+            "min": 607.33,
+            "max": 857.41,
+            "avg": 748.94,
+            "last": 761.48
+          },
+          "pg.active": {
+            "min": 10.0,
+            "max": 24.0,
+            "avg": 17.6,
+            "last": 22.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 51.0,
+            "avg": 48.23,
+            "last": 48.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 2.0,
+            "avg": 0.43,
+            "last": 1.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
       "runner_rc": 0,
       "summary": {
-        "total": 13125,
-        "ok": 13125,
+        "total": 10827,
+        "ok": 10827,
         "fail": 0,
         "ok_rate": 1.0,
-        "p95_ms": 3937.9,
-        "p99_ms": 4848.9,
+        "p95_ms": 5002.3,
+        "p99_ms": 7458.1,
         "error_classes": {},
         "stopped_reason": null,
         "exit_code": 0
       },
       "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
       "mock_totals_step": {
-        "requests_total": 13158,
-        "requests_success": 13158,
+        "requests_total": 10881,
+        "requests_success": 10881,
         "requests_error": 0
       },
-      "finished_at_utc": "2026-12-22T01:57:57Z"
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T10:51:49Z"
     },
     {
       "step_id": "03-L2-healthy",
@@ -134,32 +564,2126 @@
         "medium",
         "long"
       ],
-      "started_at_utc": "2026-12-22T01:57:57Z",
-      "run_seed": 1900334902,
+      "started_at_utc": "2026-12-24T10:51:49Z",
+      "run_seed": 1465519946,
       "mock_reset": true,
       "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 34,
+        "valid_samples": 34,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 281.34,
+            "max": 1088.35,
+            "avg": 679.25,
+            "last": 990.5
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11202.56,
+            "max": 12328.96,
+            "avg": 12073.86,
+            "last": 11632.64
+          },
+          "docker.acc-pg17.pids": {
+            "min": 128.0,
+            "max": 140.0,
+            "avg": 131.71,
+            "last": 131.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 279.27,
+            "max": 2375.37,
+            "avg": 856.62,
+            "last": 382.62
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 763.5,
+            "max": 1014.0,
+            "avg": 902.56,
+            "last": 876.6
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 94.0,
+            "max": 157.0,
+            "avg": 155.15,
+            "last": 157.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 24.95,
+            "max": 294.8,
+            "avg": 114.69,
+            "last": 189.66
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 429.2,
+            "max": 531.9,
+            "avg": 468.45,
+            "last": 495.7
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 10.21,
+            "max": 195.45,
+            "avg": 66.45,
+            "last": 10.21
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 1951.74,
+            "max": 2122.75,
+            "avg": 2008.82,
+            "last": 2008.06
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.26,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 30834.0,
+            "max": 32442.0,
+            "avg": 31666.26,
+            "last": 32442.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1444.0,
+            "max": 2211.0,
+            "avg": 1941.53,
+            "last": 2054.0
+          },
+          "gateway.process_open_fds": {
+            "min": 656.0,
+            "max": 837.0,
+            "avg": 790.84,
+            "last": 791.0
+          },
+          "gateway.rss_mib": {
+            "min": 735.02,
+            "max": 1054.24,
+            "avg": 893.06,
+            "last": 859.96
+          },
+          "pg.active": {
+            "min": 5.0,
+            "max": 23.0,
+            "avg": 18.12,
+            "last": 22.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 51.0,
+            "avg": 48.18,
+            "last": 51.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 5.0,
+            "avg": 0.74,
+            "last": 1.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 0,
+      "summary": {
+        "total": 12074,
+        "ok": 12074,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 11384.8,
+        "p99_ms": 13415.3,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 12074,
+        "requests_success": 12074,
+        "requests_error": 0
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T11:01:57Z"
+    },
+    {
+      "step_id": "04-L2-healthy",
+      "phase": "L2",
+      "scenario": "healthy",
+      "clients": 200,
+      "duration_seconds": 600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T11:01:57Z",
+      "run_seed": 1786020844,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 35,
+        "valid_samples": 35,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 254.35,
+            "max": 1451.11,
+            "avg": 723.28,
+            "last": 545.01
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11581.44,
+            "max": 12072.96,
+            "avg": 11768.69,
+            "last": 11909.12
+          },
+          "docker.acc-pg17.pids": {
+            "min": 125.0,
+            "max": 135.0,
+            "avg": 129.66,
+            "last": 127.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 104.32,
+            "max": 2181.02,
+            "avg": 896.02,
+            "last": 2181.02
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 824.7,
+            "max": 1157.12,
+            "avg": 945.64,
+            "last": 1013.0
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 157.0,
+            "max": 157.0,
+            "avg": 157.0,
+            "last": 157.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 27.38,
+            "max": 219.48,
+            "avg": 99.31,
+            "last": 28.6
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 413.2,
+            "max": 525.7,
+            "avg": 453.93,
+            "last": 435.0
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 5.01,
+            "max": 191.85,
+            "avg": 73.49,
+            "last": 111.82
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2001.92,
+            "max": 2183.17,
+            "avg": 2065.2,
+            "last": 2162.69
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.31,
+            "last": 8.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 32494.0,
+            "max": 33955.0,
+            "avg": 33201.29,
+            "last": 33955.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1454.0,
+            "max": 2398.0,
+            "avg": 2153.4,
+            "last": 2090.0
+          },
+          "gateway.process_open_fds": {
+            "min": 719.0,
+            "max": 948.0,
+            "avg": 906.4,
+            "last": 934.0
+          },
+          "gateway.rss_mib": {
+            "min": 832.98,
+            "max": 1164.89,
+            "avg": 931.33,
+            "last": 923.42
+          },
+          "pg.active": {
+            "min": 5.0,
+            "max": 29.0,
+            "avg": 17.17,
+            "last": 22.0
+          },
+          "pg.connections": {
+            "min": 46.0,
+            "max": 52.0,
+            "avg": 48.57,
+            "last": 50.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 7.0,
+            "avg": 0.77,
+            "last": 2.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 0,
+      "summary": {
+        "total": 11874,
+        "ok": 11874,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 14885.6,
+        "p99_ms": 17189.7,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 11910,
+        "requests_success": 11910,
+        "requests_error": 0
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T11:12:07Z"
+    },
+    {
+      "step_id": "05-L3-healthy",
+      "phase": "L3",
+      "scenario": "healthy",
+      "clients": 60,
+      "duration_seconds": 1800,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T11:12:07Z",
+      "run_seed": 1653746891,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 103,
+        "valid_samples": 103,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 313.73,
+            "max": 1624.98,
+            "avg": 814.12,
+            "last": 1624.98
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11776.0,
+            "max": 12492.8,
+            "avg": 12111.83,
+            "last": 12124.16
+          },
+          "docker.acc-pg17.pids": {
+            "min": 125.0,
+            "max": 142.0,
+            "avg": 131.28,
+            "last": 135.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 208.4,
+            "max": 1512.22,
+            "avg": 753.51,
+            "last": 354.34
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 741.5,
+            "max": 1004.0,
+            "avg": 862.25,
+            "last": 829.7
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 157.0,
+            "max": 157.0,
+            "avg": 157.0,
+            "last": 157.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 16.26,
+            "max": 306.12,
+            "avg": 112.93,
+            "last": 74.96
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 427.3,
+            "max": 563.6,
+            "avg": 493.88,
+            "last": 470.8
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 9.21,
+            "max": 186.53,
+            "avg": 70.93,
+            "last": 124.22
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2066.43,
+            "max": 2353.15,
+            "avg": 2183.98,
+            "last": 2327.55
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.26,
+            "last": 8.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 33986.0,
+            "max": 39514.0,
+            "avg": 36772.99,
+            "last": 39514.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1435.0,
+            "max": 1657.0,
+            "avg": 1540.17,
+            "last": 1613.0
+          },
+          "gateway.process_open_fds": {
+            "min": 563.0,
+            "max": 683.0,
+            "avg": 610.52,
+            "last": 598.0
+          },
+          "gateway.rss_mib": {
+            "min": 725.22,
+            "max": 980.96,
+            "avg": 843.53,
+            "last": 819.57
+          },
+          "pg.active": {
+            "min": 9.0,
+            "max": 29.0,
+            "avg": 18.51,
+            "last": 24.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 52.0,
+            "avg": 48.56,
+            "last": 49.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 3.0,
+            "avg": 0.39,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 0,
+      "summary": {
+        "total": 30523,
+        "ok": 30523,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 5198.4,
+        "p99_ms": 7219.3,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 30571,
+        "requests_success": 30571,
+        "requests_error": 0
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T11:42:19Z"
+    },
+    {
+      "step_id": "06-L4-healthy",
+      "phase": "L4",
+      "scenario": "healthy",
+      "clients": 150,
+      "duration_seconds": 7200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T11:42:19Z",
+      "run_seed": 57885620,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 13,
+        "valid_samples": 13,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 408.71,
+            "max": 1157.87,
+            "avg": 741.54,
+            "last": 572.62
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11253.76,
+            "max": 12011.52,
+            "avg": 11764.18,
+            "last": 11284.48
+          },
+          "docker.acc-pg17.pids": {
+            "min": 125.0,
+            "max": 135.0,
+            "avg": 129.08,
+            "last": 128.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 94.34,
+            "max": 1771.03,
+            "avg": 840.5,
+            "last": 94.34
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 864.4,
+            "max": 1041.41,
+            "avg": 943.84,
+            "last": 864.4
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 157.0,
+            "max": 158.0,
+            "avg": 157.92,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 16.72,
+            "max": 308.13,
+            "avg": 97.74,
+            "last": 27.88
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 420.5,
+            "max": 543.1,
+            "avg": 479.72,
+            "last": 483.2
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 15.18,
+            "max": 168.66,
+            "avg": 75.56,
+            "last": 20.39
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2255.87,
+            "max": 2409.47,
+            "avg": 2300.61,
+            "last": 2281.47
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.31,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 39546.0,
+            "max": 40026.0,
+            "avg": 39814.77,
+            "last": 40026.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1389.0,
+            "max": 2141.0,
+            "avg": 1843.23,
+            "last": 1675.0
+          },
+          "gateway.process_open_fds": {
+            "min": 636.0,
+            "max": 815.0,
+            "avg": 779.54,
+            "last": 720.0
+          },
+          "gateway.rss_mib": {
+            "min": 872.62,
+            "max": 1022.85,
+            "avg": 925.96,
+            "last": 874.68
+          },
+          "pg.active": {
+            "min": 10.0,
+            "max": 21.0,
+            "avg": 14.54,
+            "last": 10.0
+          },
+          "pg.connections": {
+            "min": 48.0,
+            "max": 53.0,
+            "avg": 49.15,
+            "last": 49.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 4.0,
+            "avg": 0.54,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
       "runner_rc": 1,
       "summary": {
-        "total": 14386,
-        "ok": 14385,
-        "fail": 1,
-        "ok_rate": 0.9999,
-        "p95_ms": 9028.2,
-        "p99_ms": 10374.5,
+        "total": 3414,
+        "ok": 3341,
+        "fail": 73,
+        "ok_rate": 0.9786,
+        "p95_ms": 19826.8,
+        "p99_ms": 30605.6,
         "error_classes": {
-          "upstream_blocked": 1
+          "timeout": 73
+        },
+        "stopped_reason": "error_rate_window:0.0508",
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 3435,
+        "requests_success": 3435,
+        "requests_error": 0
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T11:46:00Z"
+    },
+    {
+      "step_id": "07-L5-single_provider_500",
+      "phase": "L5",
+      "scenario": "single_provider_500",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T11:46:00Z",
+      "run_seed": 1769412683,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 69,
+        "valid_samples": 69,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 301.6,
+            "max": 1530.49,
+            "avg": 827.91,
+            "last": 566.77
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11233.28,
+            "max": 12288.0,
+            "avg": 11836.85,
+            "last": 12277.76
+          },
+          "docker.acc-pg17.pids": {
+            "min": 125.0,
+            "max": 143.0,
+            "avg": 132.59,
+            "last": 131.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 126.05,
+            "max": 2347.11,
+            "avg": 741.13,
+            "last": 411.2
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 790.3,
+            "max": 1046.53,
+            "avg": 926.67,
+            "last": 863.3
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 160.0,
+            "avg": 158.03,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 7.03,
+            "max": 437.11,
+            "avg": 119.42,
+            "last": 42.93
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 425.2,
+            "max": 549.6,
+            "avg": 473.83,
+            "last": 452.3
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 9.57,
+            "max": 193.33,
+            "avg": 69.13,
+            "last": 43.57
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2273.28,
+            "max": 2476.03,
+            "avg": 2353.0,
+            "last": 2373.63
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.29,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 40048.0,
+            "max": 42807.0,
+            "avg": 41464.29,
+            "last": 42807.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1417.0,
+            "max": 2126.0,
+            "avg": 1910.39,
+            "last": 1977.0
+          },
+          "gateway.process_open_fds": {
+            "min": 696.0,
+            "max": 835.0,
+            "avg": 796.41,
+            "last": 797.0
+          },
+          "gateway.rss_mib": {
+            "min": 802.98,
+            "max": 1031.8,
+            "avg": 915.12,
+            "last": 905.3
+          },
+          "pg.active": {
+            "min": 7.0,
+            "max": 25.0,
+            "avg": 17.62,
+            "last": 19.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 55.0,
+            "avg": 49.39,
+            "last": 50.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 7.0,
+            "avg": 0.54,
+            "last": 2.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 0,
+      "summary": {
+        "total": 18424,
+        "ok": 18424,
+        "fail": 0,
+        "ok_rate": 1.0,
+        "p95_ms": 15025.7,
+        "p99_ms": 18416.8,
+        "error_classes": {},
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 19182,
+        "requests_success": 18591,
+        "requests_error": 591
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "injection_flaky",
+            "status": "PASS",
+            "detail": "role=flaky mode=server_error ports=[19088, 19089] requests=1199 errors=591"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T12:06:13Z"
+    },
+    {
+      "step_id": "08-L5-single_provider_slow",
+      "phase": "L5",
+      "scenario": "single_provider_slow",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T12:06:13Z",
+      "run_seed": 162755938,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 71,
+        "valid_samples": 71,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 427.21,
+            "max": 1437.83,
+            "avg": 811.98,
+            "last": 471.58
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11571.2,
+            "max": 12195.84,
+            "avg": 11959.74,
+            "last": 12083.2
+          },
+          "docker.acc-pg17.pids": {
+            "min": 127.0,
+            "max": 145.0,
+            "avg": 133.15,
+            "last": 137.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 109.31,
+            "max": 2263.18,
+            "avg": 684.41,
+            "last": 280.46
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 822.7,
+            "max": 1077.25,
+            "avg": 948.17,
+            "last": 823.5
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 159.0,
+            "avg": 158.01,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 5.49,
+            "max": 273.99,
+            "avg": 110.07,
+            "last": 84.77
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 438.3,
+            "max": 567.9,
+            "avg": 481.93,
+            "last": 506.3
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 5.71,
+            "max": 195.75,
+            "avg": 68.54,
+            "last": 35.27
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2365.44,
+            "max": 2589.7,
+            "avg": 2452.47,
+            "last": 2482.18
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 9.0,
+            "avg": 7.3,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 42859.0,
+            "max": 45925.0,
+            "avg": 44395.93,
+            "last": 45925.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1217.0,
+            "max": 2158.0,
+            "avg": 1988.28,
+            "last": 1217.0
+          },
+          "gateway.process_open_fds": {
+            "min": 469.0,
+            "max": 844.0,
+            "avg": 793.61,
+            "last": 469.0
+          },
+          "gateway.rss_mib": {
+            "min": 803.06,
+            "max": 1051.34,
+            "avg": 937.06,
+            "last": 810.18
+          },
+          "pg.active": {
+            "min": 9.0,
+            "max": 28.0,
+            "avg": 18.04,
+            "last": 19.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 54.0,
+            "avg": 48.32,
+            "last": 49.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 5.0,
+            "avg": 0.58,
+            "last": 1.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 0,
+      "summary": {
+        "total": 18207,
+        "ok": 17430,
+        "fail": 777,
+        "ok_rate": 0.9573,
+        "p95_ms": 29536.0,
+        "p99_ms": 30789.6,
+        "error_classes": {
+          "timeout": 777
+        },
+        "stopped_reason": null,
+        "exit_code": 0
+      },
+      "status": "PASS",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 18256,
+        "requests_success": 18256,
+        "requests_error": 0
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "injection_slow",
+            "status": "PASS",
+            "detail": "role=slow mode=slow ports=[19084, 19085] requests=3151 errors=0"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T12:27:00Z"
+    },
+    {
+      "step_id": "09-L5-rate_429",
+      "phase": "L5",
+      "scenario": "rate_429",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T12:27:00Z",
+      "run_seed": 91129193,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 66,
+        "valid_samples": 66,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 324.22,
+            "max": 1495.79,
+            "avg": 811.27,
+            "last": 576.13
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11366.4,
+            "max": 12288.0,
+            "avg": 11907.72,
+            "last": 11489.28
+          },
+          "docker.acc-pg17.pids": {
+            "min": 134.0,
+            "max": 148.0,
+            "avg": 141.08,
+            "last": 137.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 64.98,
+            "max": 2297.24,
+            "avg": 730.66,
+            "last": 145.65
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 792.0,
+            "max": 1154.05,
+            "avg": 943.43,
+            "last": 792.0
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 160.0,
+            "avg": 158.03,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 2.54,
+            "max": 297.01,
+            "avg": 105.16,
+            "last": 191.77
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 423.3,
+            "max": 537.3,
+            "avg": 475.42,
+            "last": 462.4
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 8.33,
+            "max": 187.35,
+            "avg": 65.42,
+            "last": 94.74
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2464.77,
+            "max": 2681.86,
+            "avg": 2553.16,
+            "last": 2569.22
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 13.0,
+            "avg": 7.41,
+            "last": 13.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 45949.0,
+            "max": 48609.0,
+            "avg": 47312.21,
+            "last": 48609.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1237.0,
+            "max": 2096.0,
+            "avg": 1896.38,
+            "last": 1237.0
+          },
+          "gateway.process_open_fds": {
+            "min": 556.0,
+            "max": 878.0,
+            "avg": 836.53,
+            "last": 556.0
+          },
+          "gateway.rss_mib": {
+            "min": 792.99,
+            "max": 1135.05,
+            "avg": 935.81,
+            "last": 792.99
+          },
+          "pg.active": {
+            "min": 6.0,
+            "max": 25.0,
+            "avg": 17.21,
+            "last": 13.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 56.0,
+            "avg": 48.94,
+            "last": 48.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 5.0,
+            "avg": 0.52,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 1,
+      "summary": {
+        "total": 17714,
+        "ok": 17597,
+        "fail": 117,
+        "ok_rate": 0.9934,
+        "p95_ms": 14549.1,
+        "p99_ms": 23729.5,
+        "error_classes": {
+          "timeout": 117
+        },
+        "stopped_reason": "error_rate_window:0.0510",
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_snapshot_error": "mock_pool snapshot failed rc=1: MOCK_POOL_ERROR RuntimeError: mock snapshot batch failed after 3 attempt(s): RuntimeError: mock http batch failed rc=255 expected=36 got=0: Connection timed out during banner exchange",
+      "fault_evidence": {
+        "status": "UNKNOWN",
+        "checks": [],
+        "detail": "mock snapshot unavailable"
+      },
+      "fault_evidence_unknown": true,
+      "finished_at_utc": "2026-12-24T12:47:18Z"
+    },
+    {
+      "step_id": "10-L5-quota_exhausted",
+      "phase": "L5",
+      "scenario": "quota_exhausted",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T12:47:18Z",
+      "run_seed": 1358650910,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 65,
+        "valid_samples": 65,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 297.92,
+            "max": 1477.86,
+            "avg": 842.87,
+            "last": 620.07
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11458.56,
+            "max": 12277.76,
+            "avg": 11853.51,
+            "last": 11878.4
+          },
+          "docker.acc-pg17.pids": {
+            "min": 132.0,
+            "max": 144.0,
+            "avg": 137.42,
+            "last": 142.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 124.61,
+            "max": 1538.88,
+            "avg": 639.21,
+            "last": 404.93
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 748.6,
+            "max": 994.8,
+            "avg": 908.87,
+            "last": 852.6
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 164.0,
+            "avg": 158.09,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 7.39,
+            "max": 263.67,
+            "avg": 93.15,
+            "last": 167.26
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 459.3,
+            "max": 611.7,
+            "avg": 526.26,
+            "last": 481.0
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 15.07,
+            "max": 186.36,
+            "avg": 70.13,
+            "last": 23.66
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2571.26,
+            "max": 2784.26,
+            "avg": 2645.65,
+            "last": 2646.02
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.31,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 48723.0,
+            "max": 50955.0,
+            "avg": 49916.89,
+            "last": 50955.0
+          },
+          "gateway.go_goroutines": {
+            "min": 850.0,
+            "max": 2134.0,
+            "avg": 1902.23,
+            "last": 1587.0
+          },
+          "gateway.process_open_fds": {
+            "min": 440.0,
+            "max": 837.0,
+            "avg": 803.12,
+            "last": 677.0
+          },
+          "gateway.rss_mib": {
+            "min": 744.55,
+            "max": 978.87,
+            "avg": 890.16,
+            "last": 839.17
+          },
+          "pg.active": {
+            "min": 5.0,
+            "max": 26.0,
+            "avg": 17.32,
+            "last": 22.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 54.0,
+            "avg": 49.14,
+            "last": 50.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 5.0,
+            "avg": 0.63,
+            "last": 1.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 1,
+      "summary": {
+        "total": 18107,
+        "ok": 18101,
+        "fail": 6,
+        "ok_rate": 0.9997,
+        "p95_ms": 15880.4,
+        "p99_ms": 20550.2,
+        "error_classes": {
+          "timeout": 6
         },
         "stopped_reason": null,
         "exit_code": 1
       },
       "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
       "mock_totals_step": {
-        "requests_total": 14384,
-        "requests_success": 14384,
+        "requests_total": 18220,
+        "requests_success": 18127,
+        "requests_error": 93
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "injection_quota",
+            "status": "PASS",
+            "detail": "role=quota mode=healthy ports=[19087] requests=98 errors=93"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T13:08:29Z"
+    },
+    {
+      "step_id": "11-L5-all_bad",
+      "phase": "L5",
+      "scenario": "all_bad",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T13:08:29Z",
+      "run_seed": 6293549,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 2,
+        "valid_samples": 2,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 367.79,
+            "max": 728.14,
+            "avg": 547.97,
+            "last": 728.14
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11878.4,
+            "max": 11960.32,
+            "avg": 11919.36,
+            "last": 11960.32
+          },
+          "docker.acc-pg17.pids": {
+            "min": 138.0,
+            "max": 138.0,
+            "avg": 138.0,
+            "last": 138.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 198.49,
+            "max": 203.05,
+            "avg": 200.77,
+            "last": 198.49
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 811.9,
+            "max": 981.9,
+            "avg": 896.9,
+            "last": 981.9
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 158.0,
+            "avg": 158.0,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 22.89,
+            "max": 105.98,
+            "avg": 64.44,
+            "last": 105.98
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 455.0,
+            "max": 540.7,
+            "avg": 497.85,
+            "last": 455.0
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 2.17,
+            "max": 24.87,
+            "avg": 13.52,
+            "last": 2.17
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2663.42,
+            "max": 2672.64,
+            "avg": 2668.03,
+            "last": 2663.42
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 7.0,
+            "avg": 7.0,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 51006.0,
+            "max": 51028.0,
+            "avg": 51017.0,
+            "last": 51028.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1407.0,
+            "max": 1796.0,
+            "avg": 1601.5,
+            "last": 1796.0
+          },
+          "gateway.process_open_fds": {
+            "min": 652.0,
+            "max": 809.0,
+            "avg": 730.5,
+            "last": 809.0
+          },
+          "gateway.rss_mib": {
+            "min": 795.73,
+            "max": 971.44,
+            "avg": 883.59,
+            "last": 971.44
+          },
+          "pg.active": {
+            "min": 7.0,
+            "max": 16.0,
+            "avg": 11.5,
+            "last": 16.0
+          },
+          "pg.connections": {
+            "min": 48.0,
+            "max": 48.0,
+            "avg": 48.0,
+            "last": 48.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 1,
+      "summary": {
+        "total": 169,
+        "ok": 0,
+        "fail": 169,
+        "ok_rate": 0.0,
+        "p95_ms": 30851.5,
+        "p99_ms": 30892.0,
+        "error_classes": {
+          "timeout": 150,
+          "upstream_blocked": 19
+        },
+        "stopped_reason": "error_rate_window:1.0000",
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_snapshot_error": "mock_pool snapshot failed rc=1: MOCK_POOL_ERROR RuntimeError: mock snapshot batch failed after 3 attempt(s): RuntimeError: mock http batch failed rc=255 expected=36 got=0: Connection timed out during banner exchange",
+      "fault_evidence": {
+        "status": "UNKNOWN",
+        "checks": [],
+        "detail": "mock snapshot unavailable"
+      },
+      "fault_evidence_unknown": true,
+      "finished_at_utc": "2026-12-24T13:10:44Z"
+    },
+    {
+      "step_id": "12-L5-broken_stream",
+      "phase": "L5",
+      "scenario": "broken_stream",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T13:10:44Z",
+      "run_seed": 1707440965,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 69,
+        "valid_samples": 69,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 337.91,
+            "max": 1688.64,
+            "avg": 939.74,
+            "last": 849.79
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11407.36,
+            "max": 12144.64,
+            "avg": 11860.15,
+            "last": 11919.36
+          },
+          "docker.acc-pg17.pids": {
+            "min": 128.0,
+            "max": 146.0,
+            "avg": 137.99,
+            "last": 144.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 105.24,
+            "max": 2515.99,
+            "avg": 619.09,
+            "last": 316.52
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 841.0,
+            "max": 1091.58,
+            "avg": 966.09,
+            "last": 949.1
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 160.0,
+            "avg": 158.03,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 12.77,
+            "max": 339.34,
+            "avg": 125.55,
+            "last": 109.94
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 473.3,
+            "max": 585.4,
+            "avg": 531.36,
+            "last": 556.8
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 10.16,
+            "max": 181.17,
+            "avg": 62.44,
+            "last": 21.69
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2666.5,
+            "max": 2849.79,
+            "avg": 2725.18,
+            "last": 2731.01
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.25,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 51097.0,
+            "max": 53666.0,
+            "avg": 52380.26,
+            "last": 53666.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1024.0,
+            "max": 2031.0,
+            "avg": 1850.06,
+            "last": 1853.0
+          },
+          "gateway.process_open_fds": {
+            "min": 526.0,
+            "max": 847.0,
+            "avg": 780.68,
+            "last": 794.0
+          },
+          "gateway.rss_mib": {
+            "min": 855.64,
+            "max": 1072.2,
+            "avg": 956.03,
+            "last": 936.96
+          },
+          "pg.active": {
+            "min": 10.0,
+            "max": 28.0,
+            "avg": 17.72,
+            "last": 17.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 56.0,
+            "avg": 49.14,
+            "last": 56.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 4.0,
+            "avg": 0.36,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 1,
+      "summary": {
+        "total": 15813,
+        "ok": 13216,
+        "fail": 2597,
+        "ok_rate": 0.8358,
+        "p95_ms": 19405.1,
+        "p99_ms": 23462.3,
+        "error_classes": {
+          "upstream_blocked": 2594,
+          "timeout": 3
+        },
+        "stopped_reason": null,
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 13759,
+        "requests_success": 13249,
+        "requests_error": 510
+      },
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "injection_flaky",
+            "status": "PASS",
+            "detail": "role=flaky mode=broken_stream ports=[19088, 19089] requests=510 errors=510"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T13:31:47Z"
+    },
+    {
+      "step_id": "13-L5-recovery",
+      "phase": "L5",
+      "scenario": "recovery",
+      "clients": 150,
+      "duration_seconds": 1200,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T13:31:47Z",
+      "run_seed": 1433539060,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 49,
+        "valid_samples": 49,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 581.49,
+            "max": 1623.03,
+            "avg": 1150.6,
+            "last": 940.14
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11458.56,
+            "max": 12236.8,
+            "avg": 11915.81,
+            "last": 11458.56
+          },
+          "docker.acc-pg17.pids": {
+            "min": 137.0,
+            "max": 149.0,
+            "avg": 143.65,
+            "last": 137.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 70.5,
+            "max": 1960.74,
+            "avg": 640.45,
+            "last": 275.07
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 874.1,
+            "max": 1100.8,
+            "avg": 995.06,
+            "last": 874.1
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 158.0,
+            "avg": 158.0,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 14.4,
+            "max": 234.06,
+            "avg": 131.66,
+            "last": 26.51
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 446.9,
+            "max": 568.2,
+            "avg": 491.83,
+            "last": 528.2
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 40.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 11.05,
+            "max": 188.66,
+            "avg": 75.3,
+            "last": 31.91
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2737.15,
+            "max": 2895.87,
+            "avg": 2797.84,
+            "last": 2768.9
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 8.0,
+            "avg": 7.39,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 53712.0,
+            "max": 55352.0,
+            "avg": 54540.61,
+            "last": 55352.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1313.0,
+            "max": 2055.0,
+            "avg": 1885.16,
+            "last": 1313.0
+          },
+          "gateway.process_open_fds": {
+            "min": 576.0,
+            "max": 856.0,
+            "avg": 824.31,
+            "last": 576.0
+          },
+          "gateway.rss_mib": {
+            "min": 875.49,
+            "max": 1084.56,
+            "avg": 972.99,
+            "last": 875.49
+          },
+          "pg.active": {
+            "min": 14.0,
+            "max": 27.0,
+            "avg": 21.22,
+            "last": 24.0
+          },
+          "pg.connections": {
+            "min": 50.0,
+            "max": 57.0,
+            "avg": 52.84,
+            "last": 52.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 3.0,
+            "avg": 0.59,
+            "last": 1.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "runner_rc": 1,
+      "summary": {
+        "total": 9581,
+        "ok": 9430,
+        "fail": 151,
+        "ok_rate": 0.9842,
+        "p95_ms": 19744.2,
+        "p99_ms": 30339.0,
+        "error_classes": {
+          "timeout": 151
+        },
+        "stopped_reason": "error_rate_window:0.0506",
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 9538,
+        "requests_success": 9538,
         "requests_error": 0
       },
-      "finished_at_utc": "2026-12-22T02:08:32Z"
+      "fault_evidence": {
+        "status": "PASS",
+        "checks": [
+          {
+            "name": "recovery_all_ports_serving",
+            "status": "PASS",
+            "detail": "ports_serving=12/12"
+          }
+        ]
+      },
+      "finished_at_utc": "2026-12-24T13:46:14Z"
+    },
+    {
+      "step_id": "14-L6-soak_mixed",
+      "phase": "L6",
+      "scenario": "soak_mixed",
+      "clients": 60,
+      "duration_seconds": 21600,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T13:46:14Z",
+      "run_seed": 379347553,
+      "mock_reset": true,
+      "gateway_url": "http://192.168.31.211:8783",
+      "resources": {
+        "status": "COLLECTED",
+        "samples": 608,
+        "valid_samples": 608,
+        "errors": 0,
+        "series": {
+          "docker.acc-pg17.cpu_percent": {
+            "min": 200.17,
+            "max": 2041.7,
+            "avg": 1114.57,
+            "last": 1184.52
+          },
+          "docker.acc-pg17.mem_mib": {
+            "min": 11479.04,
+            "max": 13076.48,
+            "avg": 12177.45,
+            "last": 11499.52
+          },
+          "docker.acc-pg17.pids": {
+            "min": 128.0,
+            "max": 151.0,
+            "avg": 137.12,
+            "last": 135.0
+          },
+          "docker.llm-gateway-211-b.cpu_percent": {
+            "min": 42.15,
+            "max": 1388.66,
+            "avg": 551.13,
+            "last": 96.42
+          },
+          "docker.llm-gateway-211-b.mem_mib": {
+            "min": 789.5,
+            "max": 1142.78,
+            "avg": 959.52,
+            "last": 945.9
+          },
+          "docker.llm-gateway-211-b.pids": {
+            "min": 158.0,
+            "max": 160.0,
+            "avg": 158.0,
+            "last": 158.0
+          },
+          "docker.llm-gateway-211-s.cpu_percent": {
+            "min": 3.43,
+            "max": 504.5,
+            "avg": 123.47,
+            "last": 107.13
+          },
+          "docker.llm-gateway-211-s.mem_mib": {
+            "min": 396.1,
+            "max": 638.0,
+            "avg": 492.63,
+            "last": 499.7
+          },
+          "docker.llm-gateway-211-s.pids": {
+            "min": 40.0,
+            "max": 41.0,
+            "avg": 40.0,
+            "last": 40.0
+          },
+          "docker.salesdecorate-redis.cpu_percent": {
+            "min": 4.39,
+            "max": 203.71,
+            "avg": 76.37,
+            "last": 9.89
+          },
+          "docker.salesdecorate-redis.mem_mib": {
+            "min": 2771.97,
+            "max": 3411.97,
+            "avg": 3086.35,
+            "last": 3235.84
+          },
+          "docker.salesdecorate-redis.pids": {
+            "min": 7.0,
+            "max": 13.0,
+            "avg": 7.38,
+            "last": 7.0
+          },
+          "gateway.go_gc_duration_seconds_count": {
+            "min": 55376.0,
+            "max": 76852.0,
+            "avg": 66325.75,
+            "last": 76852.0
+          },
+          "gateway.go_goroutines": {
+            "min": 1189.0,
+            "max": 1638.0,
+            "avg": 1509.65,
+            "last": 1189.0
+          },
+          "gateway.process_open_fds": {
+            "min": 438.0,
+            "max": 652.0,
+            "avg": 582.45,
+            "last": 438.0
+          },
+          "gateway.rss_mib": {
+            "min": 778.07,
+            "max": 1143.06,
+            "avg": 942.11,
+            "last": 936.04
+          },
+          "pg.active": {
+            "min": 7.0,
+            "max": 32.0,
+            "avg": 20.69,
+            "last": 17.0
+          },
+          "pg.connections": {
+            "min": 47.0,
+            "max": 58.0,
+            "avg": 51.02,
+            "last": 55.0
+          },
+          "pg.lock_wait": {
+            "min": 0.0,
+            "max": 9.0,
+            "avg": 0.53,
+            "last": 0.0
+          }
+        },
+        "request_wal_event_max": {
+          "fallback_write_failure": 0,
+          "queue_overflow": 0,
+          "replay_attempt": 0,
+          "replay_failure": 0,
+          "replay_marker": 0,
+          "replay_success": 0,
+          "unrecoverable_fallback": 0
+        },
+        "interval_seconds": 15.0
+      },
+      "rotation_slots": 5,
+      "rotation_cycles": 1,
+      "rotation_error": "RuntimeError: mock_pool profile --role all --profile-json {\"mode\":\"healthy\",\"latency_distribution\":\"uniform\",\"latency_min_ms\":20,\"latency_max_ms\":120,\"concurrency_limit\":0,\"rpm_limit\":0,\"token_quota_total\":0,\"token_quota_window_seconds\":0} failed rc=1: MOCK_POOL_ERROR RuntimeError: mock profile update batch faile",
+      "runner_rc": 1,
+      "summary": {
+        "total": 118040,
+        "ok": 117977,
+        "fail": 63,
+        "ok_rate": 0.9995,
+        "p95_ms": 9402.4,
+        "p99_ms": 12931.9,
+        "error_classes": {
+          "timeout": 63
+        },
+        "stopped_reason": "error_rate_window:0.0538",
+        "exit_code": 1
+      },
+      "status": "FAIL",
+      "gateway_url_after": "http://192.168.31.211:8783",
+      "mock_totals_step": {
+        "requests_total": 118522,
+        "requests_success": 118152,
+        "requests_error": 370
+      },
+      "finished_at_utc": "2026-12-24T16:46:11Z"
     }
   ],
-  "finished_at_utc": "2026-12-22T02:08:32Z"
+  "finished_at_utc": "2026-12-24T16:46:11Z"
 }

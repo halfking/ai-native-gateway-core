@@ -276,7 +276,10 @@
         {
           "role": "quota",
           "profile": {
-            "mode": "quota_exceeded"
+            "mode": "healthy",
+            "token_quota_total": 1,
+            "token_quota_window_seconds": 300,
+            "token_quota_exhausted_mode": "periodic"
           }
         }
       ],

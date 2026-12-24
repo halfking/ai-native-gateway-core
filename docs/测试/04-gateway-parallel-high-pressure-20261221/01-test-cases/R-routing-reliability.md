@@ -109,8 +109,8 @@
 
 ### 5.2 L1 独立真机场景（R-LIVE，新增）
 
-设计为由独立脚本 `runner/routing_reliability.py`（不改写既有 `campaign_ctl.py`/`load_runner.py`，避免与并行
-车道冲突）执行：每个场景前 `/admin/reset` 全 12 端口为 healthy，按场景灌入一个或多个 mock profile，
+由独立脚本 `runner/routing_reliability.py` + 客户端代理 `runner/routing_reliability_agent.py`
+（不改写既有 `campaign_ctl.py`/`load_runner.py`，避免与并行车道冲突）执行：每个场景前 `/admin/reset` 全 12 端口为 healthy，按场景灌入一个或多个 mock profile，
 跑固定客户端/时长，收集三类证据：
 
 1. `requests.jsonl`（逐请求 `status/ok/error_class/latency_ms/server_request_id/session_hash/client_id/turn`）
@@ -127,9 +127,9 @@
 | R-LIVE-02 | 瞬时 500 转移 + 恢复切回 | 先 warmup 确定目标会话绑定凭据 P；对端口 P 注入 `server_error` 60s → 恢复 healthy 60s | 20 clients（其中 ≥6 个会话已绑定 P） | 故障窗：绑定 P 的会话仍 100% 成功，`chosen_credential_id` 切到兄弟节点；端口 P 上游请求增量≈0（或仅冷却到期后的重试/探针）；恢复窗：原会话**自动回到 P**（端口 P 计数回升且 per-session 轨迹回到 P）；无 5xx 泄漏给客户端 |
 | R-LIVE-03 | 超时/慢节点转移 | P 注入 `timeout`（或 `slow` 配小客户端超时） | 20 clients × 60s×2 窗 | 故障窗无挂死（请求有界完成）；切兄弟成功；恢复后切回 |
 | R-LIVE-04 | 限流 429 | P 注入 `rate_limited`（Retry-After 30）或 `rate_limit_burst` | 20 clients × 90s×2 窗 | 故障窗：429 不穿透给客户端（除 all-down）；兄弟承接；恢复后切回；`dispatch_failover_total` 对应 kind 计数增长 |
-| R-LIVE-05 | 并发限制 503 | P 注入 `concurrency_limit=1` + `concurrency_overflow=reject` | 20 clients × 60s×2 窗 | 故障窗：overloaded 节点被换走，成功迁到兄弟；恢复后切回 |
-| R-LIVE-06 | 余额用尽（周期） | P 注入 `token_quota_total=1`（小额度）+ `token_quota_exhausted_mode=periodic`（402） | 20 clients × 90s×2 窗 | 故障窗：402 节点凭据级熔断/候选退场，兄弟承接 100%；`failure_detail_code` 可见 quota 族；重置额度/恢复后探针或窗口到期切回（记录等待耗时） |
-| R-LIVE-07 | 余额用尽（永久） | P 注入 `token_quota_exhausted_mode=permanent`（402 `balance_exhausted`） | 20 clients × 90s | 故障窗兄弟承接；记录「无自动恢复」符合永久语义；恢复（reset）后切回 |
+| R-LIVE-05 | 并发限制 503 | P 注入 `concurrency_limit=1` + `concurrency_overflow=reject` + `latency 1000–1400ms`（保证钉扎会话并发碰撞真正产生 503） | 20 clients × 60s×2 窗 | 注入生效（mock 该端口 `requests_error` 增量 ≥1）；故障窗：overloaded 节点被换走，成功迁到兄弟；原端口尝试次数 ≤ 受影响会话请求数×1.5（粘性记忆每请求原端口首跳，按比例有界而非固定常数）；恢复后切回 |
+| R-LIVE-06 | 余额用尽（周期） | P 注入 `token_quota_total=1` + `token_quota_window_seconds=90` + `token_quota_exhausted_mode=periodic`（402；短窗口 error detail 输出真实 `quota will reset at ...` 时刻） | 20 clients × 60s 故障 + ≤720s 恢复轮询 | 故障窗：402 节点凭据级退场，兄弟承接 100%；`failure_detail_code`/DB `quota_state` 可见 quota 族；窗口到期 + 探针/恢复任务确认后切回（记录等待耗时） |
+| R-LIVE-07 | 余额用尽（永久） | P 注入 `token_quota_exhausted_mode=permanent`（402 `balance_exhausted`） | 20 clients × 60s 故障 + ≤480s 恢复轮询 | 故障窗兄弟承接；`QUARANTINED` 隔离保持到探针确认为止；restore 后余额配额探针成功 ⇒ 自动解除隔离并切回（修复前 DB ready 但路由永不切回，见审计报告） |
 | R-LIVE-08 | 认证失败/永久停止 | P 注入 `auth_error`（401） | 20 clients × 90s×2 窗 | 401 不重试同节点（端口 P 仅 1 次失败尝试）；兄弟承接；reset 后探针恢复并切回 |
 | R-LIVE-09 | 网络/拒绝 | P 注入 `connection_refused`（或停该端口进程前先登记批准边界） | 20 clients × 60s×2 窗 | 失败归类 `network`/`upstream_down`；切兄弟成功；恢复切回 |
 | R-LIVE-10 | 全节点故障（all-down） | 全部 12 端口注入同族故障（先 500/timeout 短窗，再 402/401） | 10 clients × 45s | 每请求有界失败（不挂死、不超 failover 总预算 120s）；返回客户端错误类属于允许集合且保留真实 `ErrorKind`（`gateway_5xx` / `upstream_blocked` / `quota` 等），不塌成无意义错误；恢复 reset 后自动恢复 2xx |
@@ -189,7 +189,7 @@
 
 ---
 
-## 9. 命令入口（待资源可用后执行）
+## 9. 命令入口
 
 ```bash
 # 离线 Go 矩阵（本轮已跑）
@@ -199,7 +199,19 @@ go test ./domains/streaming/executors/ ./domains/dispatch/ ./autoroute/ ./errors
 GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
   python3 -B docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
 
-# R-LIVE（新增脚本，执行前需资源独占）
+# R-LIVE 离线单测（无副作用；已跑 17 条 OK）
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest \
+  docs/测试/04-gateway-parallel-high-pressure-20261221/runner/test_routing_reliability.py
+
+# R-LIVE 实机（需资源独占；脚本自动 env-up/seed/测后恢复 healthy 与 env-down）
 GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
-  python3 -B docs/测试/04-gateway-parallel-high-pressure-20261221/runner/routing_reliability.py --scenario R-LIVE-02
+  python3 -B docs/测试/04-gateway-parallel-high-pressure-20261221/runner/routing_reliability.py \
+  --scenario R-01-healthy --scenario R-02-transient-500 --scenario R-12-mixed-heavy \
+  --heavy-clients 40 --heavy-duration 300
+
+# 离线场景清单/计划
+python3 -B .../runner/routing_reliability.py --list
+python3 -B .../runner/routing_reliability.py --plan
 ```
+
+实机场景由 runner 写入 `05-reports/routing-reliability/<run_id>/`；退出码 `0 PASS / 1 FAIL / 2 guard / 3 UNKNOWN`。
