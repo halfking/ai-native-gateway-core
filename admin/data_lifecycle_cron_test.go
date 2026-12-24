@@ -197,3 +197,76 @@ func TestMaybeRunAt_MatchTime(t *testing.T) {
 		t.Fatalf("hot cron 正常路径不该产生 ERROR；日志：\n%s", logs.String())
 	}
 }
+
+// ★ 2026-12-25（L474）：启动时不再无条件立即执行 promote。
+// 旧实现 Start 里直接调 maybeRun ⇒ 每次重启/蓝绿候选槽启动都会立刻对
+// session_turns_hot（211 实测 18 万行 / 5 GB）执行整表迁移，把同库的对账
+// 覆盖率查询拖过 30s 超时，导致部署 V2 对账验收 503 回退。
+func TestHotCronNextRunAt(t *testing.T) {
+	s := &HotCronScheduler{cfg: HotCronConfig{RunAtHour: 2, RunAtMinute: 0}}
+	loc := time.FixedZone("CST", 8*3600)
+	cases := []struct {
+		name string
+		now  time.Time
+		want time.Time
+	}{
+		{
+			name: "same day before scheduled time",
+			now:  time.Date(2026, 12, 25, 1, 59, 0, 0, loc),
+			want: time.Date(2026, 12, 25, 2, 0, 0, 0, loc),
+		},
+		{
+			name: "same day after scheduled time waits until next day",
+			now:  time.Date(2026, 12, 25, 6, 15, 0, 0, loc),
+			want: time.Date(2026, 12, 26, 2, 0, 0, 0, loc),
+		},
+		{
+			name: "exactly at scheduled time is not strictly after -> next day",
+			now:  time.Date(2026, 12, 25, 2, 0, 0, 0, loc),
+			want: time.Date(2026, 12, 26, 2, 0, 0, 0, loc),
+		},
+		{
+			name: "month rollover",
+			now:  time.Date(2026, 12, 31, 6, 15, 0, 0, loc),
+			want: time.Date(2027, 1, 1, 2, 0, 0, 0, loc),
+		},
+	}
+	for _, tc := range cases {
+		if got := s.nextRunAt(tc.now); !got.Equal(tc.want) {
+			t.Errorf("%s: nextRunAt(%v) = %v, want %v", tc.name, tc.now, got, tc.want)
+		}
+	}
+}
+
+func TestHotCronStartWaitsForScheduledTime(t *testing.T) {
+	logs := captureHotCronLogs(t)
+	// 把触发时刻放在 6 小时后（按当前本地时间推导），避免测试运行正好撞上
+	// RunAt 那一分钟造成瞬时抖动。
+	now := time.Now()
+	runAt := now.Add(6 * time.Hour)
+	db := &fakeHotCronDB{probePresent: false}
+	s := NewHotCronScheduler(&Handler{hotJobMgr: newHotJobManager()}, HotCronConfig{
+		Enabled:     true,
+		RunAtHour:   runAt.Hour(),
+		RunAtMinute: runAt.Minute(),
+		// 注意：NewHotCronScheduler 会把 MaxRetries=0 转成默认 3；此处不影响。
+	})
+	s.db = db
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.Start(ctx)
+	time.Sleep(150 * time.Millisecond)
+
+	if got := s.Stats().RunCount; got != 0 {
+		t.Fatalf("Start 后未到触发时刻不应立即执行，runCount=%d", got)
+	}
+	probes, promotes := db.snapshot()
+	if len(probes) != 0 || len(promotes) != 0 {
+		t.Fatalf("Start 后未到触发时刻不应触碰 DB，probes=%v promotes=%v", probes, promotes)
+	}
+	s.Stop()
+	if strings.Contains(logs.String(), "hot cron run start") {
+		t.Fatalf("startup 不应产生 hot cron run start 日志；日志：\n%s", logs.String())
+	}
+}

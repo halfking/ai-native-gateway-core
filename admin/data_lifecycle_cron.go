@@ -124,26 +124,32 @@ func NewHotCronScheduler(h *Handler, cfg HotCronConfig) *HotCronScheduler {
 
 // Start 启动 cron 调度 goroutine。
 //
-// 立即检查一次（应对服务启动时已经过了 RunAtHour:RunAtMinute 的情况），
-// 然后每分钟 ticker 一次。
+// ★ 2026-12-25（L474）：启动时**不再无条件立即补跑**。
+// 旧实现在 goroutine 开头直接调 maybeRun(ctx)，注释写的是「补跑上次错过的」，
+// 但没有任何时间判定 ⇒ 每次进程重启、蓝绿候选槽启动、副节点重启都会立刻对
+// hot 表执行整表 promote。211 实测 session_turns_hot 约 18 万行 / 5 GB，候选槽
+// 一启动就开始 promote ⇒ 同库的 V2 对账覆盖率查询被拖过 30s 超时 ⇒ 部署验收
+// 503 回退（本轮两次实测）。
+//
+// 现在按本地 RunAtHour:RunAtMinute 计算下一次触发时刻，等到点才跑。
+// 错过的时间点不补：调度状态本就不持久化（见结构体注释），且蓝绿/双槽下另一
+// 在役实例仍在运行，下一次到点会照常执行；宁可推迟一天，也不在任意时刻对
+// 大 hot 表发起整表迁移。
 func (s *HotCronScheduler) Start(parentCtx context.Context) {
 	ctx, cancel := context.WithCancel(parentCtx)
 	s.cancel = cancel
 
 	go func() {
 		defer close(s.stopped)
-		// 启动时检查是否需要立即补跑（如果上次 cron 错过了）
-		s.maybeRun(ctx)
-
-		// 1 分钟 ticker
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
+		timer := time.NewTimer(time.Until(s.nextRunAt(time.Now())))
+		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case t := <-ticker.C:
-				s.maybeRunAt(ctx, t)
+			case <-timer.C:
+				s.maybeRun(ctx)
+				timer.Reset(time.Until(s.nextRunAt(time.Now())))
 			}
 		}
 	}()
@@ -152,6 +158,16 @@ func (s *HotCronScheduler) Start(parentCtx context.Context) {
 		"retention_hours", s.cfg.RetentionHours,
 		"batch_size", s.cfg.BatchSize,
 		"max_retries", s.cfg.MaxRetries)
+}
+
+// nextRunAt 返回严格晚于 now 的下一次本地 RunAtHour:RunAtMinute 时刻。
+func (s *HotCronScheduler) nextRunAt(now time.Time) time.Time {
+	loc := now.Location()
+	next := time.Date(now.Year(), now.Month(), now.Day(), s.cfg.RunAtHour, s.cfg.RunAtMinute, 0, 0, loc)
+	if !next.After(now) {
+		next = time.Date(now.Year(), now.Month(), now.Day()+1, s.cfg.RunAtHour, s.cfg.RunAtMinute, 0, 0, loc)
+	}
+	return next
 }
 
 // Stop 停止 cron 调度；等待当前 run 结束
