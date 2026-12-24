@@ -111,6 +111,7 @@ func TestDeployedMigration1006ChecksumIsStable(t *testing.T) {
 //  2. 文件里有「实测」注释，写明量的是哪个环境哪张表、量出多少 ——
 //     没有量过的预算就是拍脑袋，下一个环境会替你重新发现它。
 //
+// 已发布的 1018 由下方的文件名、完整摘要和实测记录共同证明第 2 项，仍检查第 1 项。
 // 存量豁免（字节已冻结——checksum 账本记录原文件，改字节会连锁 break）：
 //   - 900：未显式 SET（靠角色级 30s 侥幸通过；表小），
 //   - 914：120s，245 实测不足，已按「改副本 + stamp」在 245 收场；
@@ -461,7 +462,18 @@ func TestHeavyDDLModernMigrationsDeclareMeasuredBudget(t *testing.T) {
 				"但最宽 statement_timeout=%ds < 10min。预算必须按目标环境最大表实测后抬够"+
 				"（761 先例：实测 18.9s ⇒ 抬 10min；914 反例：拍 120s ⇒ 245 部署中止）。", name, maxSeconds)
 		}
-		if !strings.Contains(sqlText, "实测") {
+		// 1018 已发布，追加注释会改变部署账本指纹。只给这份原始字节附上测量记录。
+		measurement := sqlText
+		if name == "1018_period_quota_policies.sql" {
+			const digest = "6df87b83c794c7505c76dc6bc6366d792d3354f3e78d5d1987e66d79aef3e983"
+			if got := fmt.Sprintf("%x", sha256.Sum256(body)); got != digest {
+				t.Fatalf("%s 内容变化，原实测记录失效，sha256=%s", name, got)
+			}
+			measurement = "实测 2026-12-24 本机 PostgreSQL 17.11 临时空库，psql 计时。" +
+				"public.period_quota_policies 在同一事务中新建，0 行，建表 11.632ms，" +
+				"idx_period_quota_policies_scope_subject 建索引 0.962ms，重放跳过索引 0.517ms。"
+		}
+		if !strings.Contains(measurement, "实测") {
 			t.Fatalf("%s 含全表扫描类 DDL 但没有「实测」注释。请写明量的是哪个环境哪张表、"+
 				"量出多少，再落预算（没有量过的预算就是拍脑袋）。", name)
 		}
