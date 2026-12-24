@@ -568,6 +568,9 @@ github.com/kaixuan/llm-gateway-go/plugin-runtime/reconciler
 # github.com/kaixuan/llm-gateway-go/plugin-runtime/supervisor v0.0.0 => ./plugin-runtime/supervisor
 ## explicit; go 1.27.4
 github.com/kaixuan/llm-gateway-go/plugin-runtime/supervisor
+# github.com/kaixuan/llm-gateway/sdk/secplug v0.0.0 => ../sdk/secplug
+## explicit; go 1.24
+github.com/kaixuan/llm-gateway/sdk/secplug
 # github.com/klauspost/compress v1.20.2
 ## explicit; go 1.25
 github.com/klauspost/compress
@@ -1212,3 +1215,4 @@ gopkg.in/yaml.v3
 # github.com/kaixuan/llm-gateway-go/plugin-runtime/ipc => ./plugin-runtime/ipc
 # github.com/kaixuan/llm-gateway-go/plugin-runtime/reconciler => ./plugin-runtime/reconciler
 # github.com/kaixuan/llm-gateway-go/plugin-runtime/supervisor => ./plugin-runtime/supervisor
+# github.com/kaixuan/llm-gateway/sdk/secplug => ../sdk/secplug

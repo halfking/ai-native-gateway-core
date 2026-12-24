@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -76,5 +77,82 @@ func TestInitSecurityKernelEvalTimeoutFromEnv(t *testing.T) {
 	k2 := initSecurityKernel()
 	if k2.Config().ConfigError == "" {
 		t.Fatalf("expected a config error for a non-positive timeout, got %+v", k2.Config())
+	}
+}
+
+func TestInitSecurityKernelRegistersBuiltinDefaults(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_ENABLED", "true")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_MODE", "shadow")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_TENANTS", "*")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_POINTS", "P3,P4,P5,P6")
+
+	k := initSecurityKernel()
+	ids := map[string]bool{}
+	for _, ref := range k.RegisteredPlugins() {
+		ids[ref.PluginID] = true
+	}
+	for _, want := range []string{
+		"builtin.sanitize.smart-sani-guard",
+		"builtin.policy.mcp-allowlist",
+		"builtin.tool.egress-guard",
+		"builtin.output.compliance",
+	} {
+		if !ids[want] {
+			t.Fatalf("builtin plugin %q not registered; got %v", want, ids)
+		}
+	}
+
+	// Disabled kernel still registers builtins so a later config flip cannot
+	// fall into bank_no_plugin_registered_fail_closed.
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_ENABLED", "")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_MODE", "")
+	off := initSecurityKernel()
+	if got := len(off.RegisteredPlugins()); got < 4 {
+		t.Fatalf("off kernel builtins = %d, want >= 4", got)
+	}
+}
+
+func TestBankActiveBuiltinMirrorsLegacyInsteadOfBlanketBlock(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_ENABLED", "true")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_MODE", "active")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_TENANTS", "*")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_POINTS", "P3")
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "true")
+
+	k := initSecurityKernel()
+	meta := seckernel.RequestMeta{RequestID: "req-bank-1", TenantID: "bank-t"}
+	snap := k.PinRequest(meta)
+	if snap.Profile != seckernel.ProfileBank {
+		t.Fatalf("expected bank profile, got %s", snap.Profile)
+	}
+	mode, v := k.ObserveLegacy(context.Background(), snap, meta, seckernel.P3InputSanitize,
+		seckernel.Verdict{Point: seckernel.P3InputSanitize, Action: seckernel.ActionAllow}, 0)
+	if mode != seckernel.ModeActive || v.Action != seckernel.ActionAllow {
+		t.Fatalf("bank active builtin should mirror legacy allow, got mode=%s verdict=%+v", mode, v)
+	}
+	if v.Reason == "bank_no_plugin_registered_fail_closed" {
+		t.Fatalf("bank active should not fall into no_plugin_registered block")
+	}
+	_, v = k.ObserveLegacy(context.Background(), snap, meta, seckernel.P3InputSanitize,
+		seckernel.Verdict{Point: seckernel.P3InputSanitize, Action: seckernel.ActionBlock}, 0)
+	if v.Action != seckernel.ActionBlock {
+		t.Fatalf("bank active builtin should mirror legacy block, got %+v", v)
+	}
+}
+
+func TestBuiltinLegacyCompatMissingLegacyFailsClosedUnderBank(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_ENABLED", "true")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_MODE", "active")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_TENANTS", "*")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_POINTS", "P3")
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "true")
+
+	k := initSecurityKernel()
+	v, _ := k.Evaluate(context.Background(), nil, seckernel.EvalRequest{
+		Meta:  seckernel.RequestMeta{RequestID: "req-bank-2", TenantID: "bank-t"},
+		Point: seckernel.P3InputSanitize,
+	}, nil)
+	if v.Action != seckernel.ActionBlock || v.Reason != "builtin_v1_compat_legacy_missing" {
+		t.Fatalf("bank active builtin without legacy verdict must fail closed, got %+v", v)
 	}
 }

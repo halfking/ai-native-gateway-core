@@ -2261,6 +2261,15 @@ func (h *ChatHandler) serveWithExecutor(
 		}
 	}
 
+	// Pin the kernel snapshot once the caller identity is known so the armor
+	// judge and the response/SSE chain reuse the same P1 bindings even when
+	// the input-sanitize middleware is not installed.
+	kernelTenant := ""
+	if keyInfo != nil {
+		kernelTenant = keyInfo.TenantID
+	}
+	r = attachKernelSnapshotForTenant(r, h.securityKernel, kernelTenantOrDefault(kernelTenant))
+
 	// ── Status checks (throttled key → hard rate-limit) ────────────────
 	if keyInfo != nil && keyInfo.Status == "throttled" {
 		captureAndEmitRateLimited("key_throttled", "api key throttled due to anomalous usage", nil, nil)
@@ -3558,6 +3567,19 @@ func (h *ChatHandler) serveWithExecutor(
 			judgeLatency := time.Since(judgeStart)
 
 			if judgeErr != nil {
+				var blockErr *kernelArmorBlockedError
+				if errors.As(judgeErr, &blockErr) {
+					logCtx.SetError("security_policy_blocked", "request blocked by security kernel at P3")
+					slog.Warn("security_kernel: armor stage blocked request",
+						"request_id", requestID,
+						"point", string(blockErr.verdict.Point),
+						"reason", blockErr.verdict.Reason,
+						"policy_version", blockErr.verdict.PolicyVersion,
+						"latency_ms", judgeLatency.Milliseconds())
+					writeErrorJSON(w, http.StatusForbidden, requestID,
+						"Request blocked by security policy", "security_policy_blocked", "security_policy_blocked")
+					return
+				}
 				slog.Warn("armor: judge call failed",
 					"request_id", requestID,
 					"error", judgeErr,

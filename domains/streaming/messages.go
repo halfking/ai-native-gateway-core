@@ -273,6 +273,15 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	// Pin the kernel snapshot once the caller identity is known so the
+	// response/SSE chain reuses the same P1 bindings even when the
+	// input-sanitize middleware is not installed.
+	kernelTenant := ""
+	if keyInfo != nil {
+		kernelTenant = keyInfo.TenantID
+	}
+	r = attachKernelSnapshotForTenant(r, h.chatHandler.securityKernel, kernelTenantOrDefault(kernelTenant))
+
 	bodyBytes, err := readRequestBodyRestore(r, maxBodySize)
 	if err != nil {
 		if len(bodyBytes) > 0 {

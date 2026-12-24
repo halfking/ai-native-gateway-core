@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/kaixuan/llm-gateway/sdk/secplug"
 )
 
 // Evaluator executes a security check at a specific enforcement point.
@@ -206,8 +209,52 @@ func (k *Kernel) RegisterExternal(point EnforcementPoint, ref PluginRef, eval Ev
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	// Signature gate: a bank-profile deployment must never accept an external
+	// plugin whose signature has not been verified.
+	//
+	// ★ Bank 判定走 Config.BankProfileActive()（与 env 解析同源），不在这里
+	//   另写一份 `BankProfileEnabled || len(BankProfileTenants) > 0` ⇒ 避免
+	//   同一个概念出现两套写法而各自漂移。
+	if !ref.SignatureVerified && k.cfg.BankProfileActive() {
+		return fmt.Errorf("external plugin %q requires a verified signature under bank profile", ref.PluginID)
+	}
+	// Priority gate: lower value wins. A different plugin with a lower priority
+	// (higher number) may not silently override the incumbent binding, whether
+	// the incumbent is another external plugin or the built-in default.
+	if existing, ok := k.externals[point]; ok {
+		if existing.ref.PluginID != ref.PluginID && existing.ref.Priority < ref.Priority {
+			return fmt.Errorf("external plugin %q priority %d is lower than incumbent %q priority %d at %s",
+				ref.PluginID, ref.Priority, existing.ref.PluginID, existing.ref.Priority, point)
+		}
+	} else if builtin, ok := k.builtins[point]; ok {
+		if builtin.ref.PluginID != ref.PluginID && builtin.ref.Priority < ref.Priority {
+			return fmt.Errorf("external plugin %q priority %d is lower than incumbent %q priority %d at %s",
+				ref.PluginID, ref.Priority, builtin.ref.PluginID, builtin.ref.Priority, point)
+		}
+	}
 	k.externals[point] = pluginBinding{ref: ref, eval: eval}
 	return nil
+}
+
+// RegisteredPlugins returns a stable snapshot of all registered built-in and
+// external plugins. It is used for startup observability and tests.
+func (k *Kernel) RegisteredPlugins() []PluginRef {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	out := make([]PluginRef, 0, len(k.builtins)+len(k.externals))
+	for _, b := range k.builtins {
+		out = append(out, b.ref)
+	}
+	for _, b := range k.externals {
+		out = append(out, b.ref)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PluginID != out[j].PluginID {
+			return out[i].PluginID < out[j].PluginID
+		}
+		return out[i].Version < out[j].Version
+	})
+	return out
 }
 
 // PinRequest creates an immutable P1 snapshot of the active profile, policy
@@ -313,6 +360,9 @@ func Execute[T any](
 	}
 
 	if snap == nil {
+		snap = RequestSnapshotFromContext(ctx)
+	}
+	if snap == nil {
 		snap = k.PinRequest(req.Meta)
 	}
 	if req.PolicyVersion == "" {
@@ -386,7 +436,7 @@ func Execute[T any](
 		}
 		return res, verdict, handledErr
 	}
-	if verdict.Action == ActionAllow || verdict.Action == ActionObserve || verdict.Action == ActionModify {
+	if verdict.Action == ActionAllow || verdict.Action == ActionAlertOnly || verdict.Action == ActionRedact {
 		if legacyFn != nil {
 			res, _, err := legacyFn(ctx)
 			return res, verdict, err
@@ -455,7 +505,16 @@ func (k *Kernel) evalKernelSafe(
 		}, ""
 	}
 
-	v, err := k.callPlugin(ctx, cfg, snap, req, *active)
+	var (
+		v       Verdict
+		err     error
+		eligErr error
+	)
+	if eligErr = secplug.RegistrationEligible(snap.Profile, active.ref.secplugRegistration()); eligErr != nil {
+		err = eligErr
+	} else {
+		v, err = k.callPlugin(ctx, cfg, snap, req, *active)
+	}
 	if err != nil {
 		var builtinRef *PluginRef
 		if builtin != nil {
@@ -463,7 +522,7 @@ func (k *Kernel) evalKernelSafe(
 			builtinRef = &ref
 		}
 		dec := HandleFailure(req.Point, snap.Profile, active.ref, builtinRef, FailureOptions{
-			AllowLocalFallback: cfg.AllowLocalFallback,
+			AllowLocalFallback: cfg.AllowLocalFallback && eligErr == nil,
 			LocalApprovedModel: cfg.LocalApprovedModel,
 			OutputGuardHealthy: outputGuardHealthy,
 			Err:                err,
@@ -480,6 +539,7 @@ func (k *Kernel) evalKernelSafe(
 			TargetModel:   dec.TargetModel,
 		}, errCode
 	}
+	v = gateRouteLocalVerdict(v, req.Point, cfg, outputGuardHealthy)
 	if v.PolicyVersion == "" {
 		v.PolicyVersion = snap.PolicyVersion
 	}
@@ -564,8 +624,17 @@ func (k *Kernel) evalActive(
 	}
 	activeRef = active.ref
 
-	v, err := k.callPlugin(ctx, cfg, snap, req, *active)
+	var (
+		v       Verdict
+		eligErr error
+	)
+	if eligErr = secplug.RegistrationEligible(snap.Profile, active.ref.secplugRegistration()); eligErr != nil {
+		err = eligErr
+	} else {
+		v, err = k.callPlugin(ctx, cfg, snap, req, *active)
+	}
 	if err == nil {
+		v = gateRouteLocalVerdict(v, req.Point, cfg, outputGuardHealthy)
 		if v.PolicyVersion == "" {
 			v.PolicyVersion = snap.PolicyVersion
 		}
@@ -581,7 +650,7 @@ func (k *Kernel) evalActive(
 		builtinRef = &ref
 	}
 	dec := HandleFailure(req.Point, snap.Profile, active.ref, builtinRef, FailureOptions{
-		AllowLocalFallback: cfg.AllowLocalFallback,
+		AllowLocalFallback: cfg.AllowLocalFallback && eligErr == nil,
 		LocalApprovedModel: cfg.LocalApprovedModel,
 		OutputGuardHealthy: outputGuardHealthy,
 		Err:                err,

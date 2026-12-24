@@ -2318,6 +2318,11 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   幂等 DDL ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ＋ 自登记台账；
 			//   位置放末尾：清单首列是下标，插中间会把后续条目序号整体后移。
 			"1018_period_quota_policies.sql",
+			// ★ 1019（2026-12-25 T-05 / S-W4 P0）：models_canonical.residency
+			//   模型归属标签（供安全内核 P5 出域闸）。幂等 DDL ＋ 自带
+			//   BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ＋ 自登记台账；位置放末尾：
+			//   清单首列是下标，插中间会把后续条目序号整体后移。
+			"1019_model_residency.sql",
 		},
 	}
 }

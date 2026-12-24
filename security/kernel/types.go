@@ -10,25 +10,31 @@
 //   - Bank Security Profile is fail-closed: security failures at P0/P1/P6/P7
 //     always block; P2-P5 may route to a local approved model only when
 //     explicitly enabled and P6 OutputGuard is healthy.
+//
+// The shared vocabulary (enforcement points, profiles, actions, data access,
+// trust domains, failure policy) is defined once in sdk/secplug and aliased
+// here so the kernel and standalone plugins cannot drift.
 package kernel
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/kaixuan/llm-gateway/sdk/secplug"
 )
 
 // EnforcementPoint identifies an unbypassable kernel Policy Enforcement Point (P0-P7).
-type EnforcementPoint string
+type EnforcementPoint = secplug.EnforcementPoint
 
 const (
-	P0Auth          EnforcementPoint = "P0"
-	P1Profile       EnforcementPoint = "P1"
-	P2Classify      EnforcementPoint = "P2"
-	P3InputSanitize EnforcementPoint = "P3"
-	P4PolicyDecide  EnforcementPoint = "P4"
-	P5EgressGate    EnforcementPoint = "P5"
-	P6OutputGuard   EnforcementPoint = "P6"
-	P7Restore       EnforcementPoint = "P7"
+	P0Auth          = secplug.P0Auth
+	P1Profile       = secplug.P1Profile
+	P2Classify      = secplug.P2Classify
+	P3InputSanitize = secplug.P3InputSanitize
+	P4PolicyDecide  = secplug.P4PolicyDecide
+	P5EgressGate    = secplug.P5EgressGate
+	P6OutputGuard   = secplug.P6OutputGuard
+	P7Restore       = secplug.P7Restore
 )
 
 // AllEnforcementPoints returns all 8 kernel enforcement points in pipeline order.
@@ -45,17 +51,6 @@ func AllEnforcementPoints() []EnforcementPoint {
 	}
 }
 
-// Valid reports whether p is a known enforcement point.
-func (p EnforcementPoint) Valid() bool {
-	switch p {
-	case P0Auth, P1Profile, P2Classify, P3InputSanitize,
-		P4PolicyDecide, P5EgressGate, P6OutputGuard, P7Restore:
-		return true
-	default:
-		return false
-	}
-}
-
 // ParseEnforcementPoint parses a case-insensitive point name (e.g. "P3", "p6").
 func ParseEnforcementPoint(raw string) (EnforcementPoint, error) {
 	p := EnforcementPoint(strings.ToUpper(strings.TrimSpace(raw)))
@@ -66,41 +61,42 @@ func ParseEnforcementPoint(raw string) (EnforcementPoint, error) {
 }
 
 // Profile selects the security enforcement profile.
-type Profile string
+type Profile = secplug.Profile
 
 const (
-	ProfileDefault Profile = "default"
-	ProfileBank    Profile = "bank"
+	ProfileDefault = secplug.ProfileDefault
+	ProfileBank    = secplug.ProfileBank
 )
 
 // Action is the normalized verdict action produced by a security evaluation.
-type Action string
+type Action = secplug.Action
 
 const (
-	ActionAllow      Action = "allow"
-	ActionModify     Action = "modify"
-	ActionBlock      Action = "block"
-	ActionRouteLocal Action = "route_local"
-	ActionObserve    Action = "observe"
+	ActionAllow      = secplug.ActionAllow
+	ActionRedact     = secplug.ActionRedact
+	ActionBlock      = secplug.ActionBlock
+	ActionRouteLocal = secplug.ActionRouteLocal
+	ActionAlertOnly  = secplug.ActionAlertOnly
 )
 
 // DataAccess declares the highest level of content visibility a plugin requires.
-type DataAccess string
+type DataAccess = secplug.DataAccess
 
 const (
-	DataAccessNone         DataAccess = "none"
-	DataAccessMetadataOnly DataAccess = "metadata_only"
-	DataAccessRedactedText DataAccess = "redacted_text"
-	DataAccessOriginalText DataAccess = "original_text"
+	DataAccessNone      = secplug.DataAccessNone
+	DataAccessMetadata  = secplug.DataAccessMetadata
+	DataAccessRedacted  = secplug.DataAccessRedacted
+	DataAccessPlaintext = secplug.DataAccessPlaintext
 )
 
 // TrustDomain declares the execution trust boundary of a plugin.
-type TrustDomain string
+type TrustDomain = secplug.TrustDomain
 
 const (
-	TrustDomainInProcess       TrustDomain = "in_process"
-	TrustDomainSameTrustZone   TrustDomain = "same_trust_zone"
-	TrustDomainExternalSidecar TrustDomain = "external_sidecar"
+	TrustDomainInProcess   = secplug.TrustDomainInProcess
+	TrustDomainSameHost    = secplug.TrustDomainSameHost
+	TrustDomainInternalNet = secplug.TrustDomainInternalNet
+	TrustDomainExternal    = secplug.TrustDomainExternal
 )
 
 // Residency describes the jurisdictional/deployment residency of an upstream model.
@@ -124,6 +120,13 @@ const (
 )
 
 // PluginRef identifies a concrete plugin binding registered at an enforcement point.
+// Priority follows secplug semantics: lower value wins. Healthy and
+// SignatureVerified feed the shared secplug eligibility gates.
+//
+// The Kind / OverridesBuiltin / Points fields carry the security.json
+// declaration of an external plugin into the kernel binding (see
+// PluginRefFromSecurityManifest) so the manifest and the kernel cannot
+// describe different plugins.
 type PluginRef struct {
 	PluginID              string
 	CapabilityID          string
@@ -133,6 +136,21 @@ type PluginRef struct {
 	DataAccess            DataAccess
 	TrustDomain           TrustDomain
 	RequiresNetworkEgress bool
+	Priority              int
+	SignatureVerified     bool
+	Healthy               bool
+	FailurePolicy         secplug.FailurePolicy
+
+	// Kind is the plugin role declared by security.json (classifier,
+	// redactor, session_service, …). Empty for synthetic built-in refs.
+	Kind secplug.PluginKind
+
+	// OverridesBuiltin records whether the plugin declared that it may take
+	// over a built-in default plugin at the same enforcement point.
+	OverridesBuiltin bool
+
+	// Points are the enforcement points the plugin declared (external only).
+	Points []EnforcementPoint
 }
 
 // Verdict is the structured decision returned by a kernel or legacy security check.
@@ -186,4 +204,8 @@ type EvalRequest struct {
 	Point         EnforcementPoint
 	PolicyVersion string
 	Payload       any
+	// Legacy carries the v1 verdict already produced by the request path when
+	// the kernel is invoked via ObserveLegacy. It contains metadata only and
+	// lets built-in default evaluators mirror the legacy decision.
+	Legacy *Verdict
 }

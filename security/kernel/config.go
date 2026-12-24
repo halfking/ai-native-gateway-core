@@ -166,10 +166,76 @@ func (c Config) ProfileForTenant(tenantID string) Profile {
 	return ProfileDefault
 }
 
+// Bank 安全档案的环境变量名（**唯一事实源**）。
+//
+// ★ 为什么把它们抽成常量并只留一个解析器：Bank 判定被三处消费——
+// ① 内核 profile 解析（Config.ProfileForTenant）；
+// ② plugin-runtime 的 manifest 强制验签门禁（缺公钥 ⇒ 拒载）；
+// ③ 启动日志 / 可观测端点。
+// 三处若各自解析这两个 key，任何一处漂移就会出现
+// 「内核以为是 default、运行时却按 bank 拒载」这类**互相打架的语义**。
+const (
+	// BankProfileEnvKey 全局开启 Bank Security Profile。
+	BankProfileEnvKey = "LLM_GATEWAY_BANK_SECURITY_PROFILE"
+	// BankProfileTenantsEnvKey 按租户开启 Bank Security Profile。
+	BankProfileTenantsEnvKey = "LLM_GATEWAY_BANK_SECURITY_TENANTS"
+)
+
 // LoadConfigFromEnv loads Config from process environment variables.
 // When no variables are set, it returns DefaultConfig() with nil error.
 func LoadConfigFromEnv() (Config, error) {
 	return LoadConfigFromLookup(os.LookupEnv)
+}
+
+// BankProfileActive reports whether the Bank Security Profile is in force for
+// at least one tenant: either globally (BankProfileEnvKey=true) or for one or
+// more specific tenants (BankProfileTenantsEnvKey non-empty).
+//
+// 这是「本进程是否处于 Bank 部署口径」的**唯一判定入口**：plugin-runtime 的
+// manifest 验签门禁必须用同一个函数，否则会出现两套漂移的 Bank 语义。
+func (c Config) BankProfileActive() bool {
+	return c.BankProfileEnabled || len(c.BankProfileTenants) > 0
+}
+
+// BankProfileActiveFromEnv reports whether the Bank Security Profile is in
+// force for at least one tenant, using the same env keys and the same parser
+// as LoadConfigFromLookup.
+//
+// An invalid value is an error: the caller must NOT silently treat a
+// malformed Bank switch as "not a bank deployment" — that would turn a
+// fail-closed gate into a fail-open one.
+func BankProfileActiveFromEnv() (bool, error) {
+	enabled, tenants, err := parseBankProfileEnv(os.LookupEnv)
+	if err != nil {
+		return false, err
+	}
+	return enabled || len(tenants) > 0, nil
+}
+
+// parseBankProfileEnv parses the two Bank switches. It is the only parser for
+// these keys; every consumer (kernel config, runtime signature gate, startup
+// log) goes through it so the semantics cannot drift apart.
+func parseBankProfileEnv(lookup func(string) (string, bool)) (bool, map[string]bool, error) {
+	enabled := false
+	tenants := map[string]bool{}
+
+	if raw, ok := lookup(BankProfileEnvKey); ok && strings.TrimSpace(raw) != "" {
+		v, err := parseBoolStrict(raw)
+		if err != nil {
+			return false, nil, fmt.Errorf("%s: %w", BankProfileEnvKey, err)
+		}
+		enabled = v
+	}
+
+	if raw, ok := lookup(BankProfileTenantsEnvKey); ok && strings.TrimSpace(raw) != "" {
+		for _, item := range strings.Split(raw, ",") {
+			if t := strings.TrimSpace(item); t != "" {
+				tenants[t] = true
+			}
+		}
+	}
+
+	return enabled, tenants, nil
 }
 
 // LoadConfigFromLookup parses Config using a custom env lookup function.
@@ -238,21 +304,13 @@ func LoadConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
-	if raw, ok := lookup("LLM_GATEWAY_BANK_SECURITY_PROFILE"); ok && strings.TrimSpace(raw) != "" {
-		v, err := parseBoolStrict(raw)
-		if err != nil {
-			return fail(fmt.Errorf("LLM_GATEWAY_BANK_SECURITY_PROFILE: %w", err))
-		}
-		cfg.BankProfileEnabled = v
+	// Bank 开关走唯一解析器（与 BankProfileActiveFromEnv 同源）。
+	bankEnabled, bankTenants, err := parseBankProfileEnv(lookup)
+	if err != nil {
+		return fail(err)
 	}
-
-	if raw, ok := lookup("LLM_GATEWAY_BANK_SECURITY_TENANTS"); ok && strings.TrimSpace(raw) != "" {
-		for _, item := range strings.Split(raw, ",") {
-			if t := strings.TrimSpace(item); t != "" {
-				cfg.BankProfileTenants[t] = true
-			}
-		}
-	}
+	cfg.BankProfileEnabled = bankEnabled
+	cfg.BankProfileTenants = bankTenants
 
 	if raw, ok := lookup("LLM_GATEWAY_SECURITY_KERNEL_ALLOW_LOCAL_FALLBACK"); ok && strings.TrimSpace(raw) != "" {
 		v, err := parseBoolStrict(raw)

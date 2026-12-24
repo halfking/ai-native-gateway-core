@@ -384,7 +384,15 @@ func TestChannelFileSetBaseline(t *testing.T) {
 		//   ⇒ ★ 交集 380 → 381 = **+1**（1018 双腿齐）
 		//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
 		//   「新落两通道的文件」⇒ 钉住的不变量依然成立。
-		wantBoth          = 381
+		// ★ 2026-12-25（T-05 模型 residency 标签投递）：
+		//   **基线 381/25/63 → 382/25/63**
+		//   起因：1019_model_residency（models_canonical.residency 列 ＋ CHECK
+		//   约束）**双腿齐**（部署通道 files=() ＋ 安装器 StartupFiles／embeddata／
+		//   go:embed／embeddedSQLFiles）。
+		//   ⇒ ★ 交集 381 → 382 = **+1**（1019 双腿齐）
+		//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
+		//   「新落两通道的文件」⇒ 钉住的不变量依然成立。
+		wantBoth          = 382
 		wantOnlyDeploy    = 25
 		wantOnlyInstaller = 63
 	)

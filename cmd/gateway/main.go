@@ -7087,6 +7087,10 @@ func main() {
 	// earlier revision did) made the kernel unreachable — the switch then had no
 	// effect at all, without saying so.
 	securityKernel = initSecurityKernel()
+	// T-05: P5 residency egress gate on routing candidate resolution. Always
+	// installed (default-profile tenants hit the always-allow fast path) so a
+	// runtime Bank Profile change takes effect without restart.
+	wireSecurityKernelEgressGate(securityKernel)
 
 	slog.Info("CHECKPOINT: before static handler init")
 
@@ -7204,6 +7208,11 @@ func main() {
 	mux.Handle("/readyz/request-metrics",
 		middleware.NewAdminTokenMiddleware(cfg.AdminAPIKey).Wrap(metricsstore.ProjectionReadinessHandler(requestMetricsDB)))
 	mux.Handle("/version", healthHandler)
+	// S-W4/F3：内核实际配置与已注册插件清单的可观测端点。
+	// 完整口径（含租户名单与插件 ID）走**管理员鉴权**；匿名 /version 只带
+	// 公开子集（enabled/mode/points/bank）—— 见 securityKernelObservabilityHandler。
+	mux.Handle("GET /api/admin/security/kernel",
+		middleware.NewAdminTokenMiddleware(cfg.AdminAPIKey).Wrap(securityKernelObservabilityHandler(securityKernel)))
 	// 2026-07-14: 30s system-health JSON for the GDRT H badge on the
 	// homepage. CORS open (no auth) so the SPA login page can show
 	// the indicator. Returns "suspect" when the worker is not
@@ -7479,6 +7488,21 @@ func main() {
 					_ = sup.Stop(pluginID)
 				}
 			}()
+		}
+
+		// F5：把每个插件的 security.json 映射成内核 PluginRef 并注册为外置
+		// 安全插件（此前清单只被加载校验，从未被内核消费）。
+		//
+		// 必须在插件进程起来**之后**登记：注册的前提是插件有可调用的 socket，
+		// 否则注册进去的只是一个永远调不通的绑定。
+		externalSecurityPlugins := registerExternalSecurityPlugins(securityKernel, pluginManifests, func(pluginID string) string {
+			if pluginController != nil {
+				return pluginController.BaseURL(pluginID)
+			}
+			return pluginBases[pluginID] // "" ⇒ 插件没起来
+		})
+		if len(externalSecurityPlugins) > 0 {
+			slog.Info("security_kernel: external security plugins registered", "plugins", externalSecurityPlugins)
 		}
 	}
 	wirePluginAuthExtractor()

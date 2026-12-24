@@ -234,6 +234,11 @@ func (h *HealthHandler) serveLivez(w http.ResponseWriter) {
 
 // serveVersion — /version 端点：仅 build metadata，anon 可访问。
 // scripts/lifecycle/preflight.sh 用它与切完后的 bundle version.json 比对。
+//
+// ★ 这里**刻意不**附带内核姿态：/version 是「构建元数据」端点，而内核姿态
+//
+//	含租户名单与插件 ID（部署姿态）⇒ 匿名端点不披露。完整口径走管理员鉴权的
+//	GET /api/admin/security/kernel（cmd/gateway/security_kernel_observability.go）。
 func (h *HealthHandler) serveVersion(w http.ResponseWriter) {
 	v := resolveGatewayVersionInfo()
 	w.Header().Set("Content-Type", "application/json")

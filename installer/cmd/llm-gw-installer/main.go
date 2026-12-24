@@ -2106,6 +2106,18 @@ var periodQuotaPolicies1018 []byte
 //go:embed embeddata/startup/1018_period_quota_policies.down.sql
 var periodQuotaPolicies1018Down []byte
 
+// ★ 1019（2026-12-25 T-05 / S-W4 P0）：
+//
+//	models_canonical.residency 模型归属标签（local/domestic_cloud/overseas/unknown），
+//	供安全内核 P5 出域闸使用；ADD COLUMN IF NOT EXISTS ＋ 约束 DO 块 ＋ 自登记
+//	⇒ 重放安全；有配套 down 件。
+//
+//go:embed embeddata/startup/1019_model_residency.sql
+var modelResidency1019 []byte
+
+//go:embed embeddata/startup/1019_model_residency.down.sql
+var modelResidency1019Down []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
 //
 //	★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
@@ -3145,6 +3157,9 @@ var embeddedSQLFiles = map[string][]byte{
 	// ★ 1018（2026-12-23 管理台三级额度与用量轮）：period_quota_policies 表（有 down 件）。
 	"startup/1018_period_quota_policies.sql":      periodQuotaPolicies1018,
 	"startup/1018_period_quota_policies.down.sql": periodQuotaPolicies1018Down,
+	// ★ 1019（2026-12-25 T-05 / S-W4 P0）：models_canonical.residency 标签（有 down 件）。
+	"startup/1019_model_residency.sql":      modelResidency1019,
+	"startup/1019_model_residency.down.sql": modelResidency1019Down,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
 	"startup/1004A_default_org_support.sql":  defaultOrgSupport1004A,
 	"startup/1004B_enforce_org_not_null.sql": enforceOrgNotNull1004B,

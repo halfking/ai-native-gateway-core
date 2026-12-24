@@ -17,6 +17,19 @@ func VerifyManifestSignature(manifestPath, pubkeyHex string) error {
 		slog.Warn("plugin manifest signature verification skipped (LLM_GATEWAY_PLUGIN_SIGNING_PUBKEY unset — dev mode)", "manifest", manifestPath)
 		return nil
 	}
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return fmt.Errorf("read manifest for verify: %w", err)
+	}
+	return VerifyManifestSignatureBytes(manifestBytes, manifestPath+".sig", pubkeyHex)
+}
+
+// VerifyManifestSignatureBytes 用**已经读到的** manifest 字节校验签名文件 sigPath。
+//
+// ★ 为什么要拆出「字节版」：调用方（LoadManifest）本来就把清单读进内存了，
+// 若再按路径读一次去验签，就凭空造出一个 TOCTOU 窗口——被验的字节与解析用的
+// 字节可能不是同一份 ⇒ 验签通过 ≠ 解析的就是那份内容。
+func VerifyManifestSignatureBytes(manifestBytes []byte, sigPath, pubkeyHex string) error {
 	pub, err := hex.DecodeString(pubkeyHex)
 	if err != nil {
 		return fmt.Errorf("invalid signing pubkey hex: %w", err)
@@ -24,11 +37,7 @@ func VerifyManifestSignature(manifestPath, pubkeyHex string) error {
 	if len(pub) != ed25519.PublicKeySize {
 		return fmt.Errorf("invalid signing pubkey size: got %d want %d", len(pub), ed25519.PublicKeySize)
 	}
-	manifestBytes, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return fmt.Errorf("read manifest for verify: %w", err)
-	}
-	sig, err := os.ReadFile(manifestPath + ".sig")
+	sig, err := os.ReadFile(sigPath)
 	if err != nil {
 		return fmt.Errorf("read manifest signature (missing .sig file): %w", err)
 	}

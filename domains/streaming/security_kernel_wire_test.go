@@ -3,6 +3,7 @@ package streaming
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
+	"github.com/kaixuan/llm-gateway-go/security/armor"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 )
 
@@ -39,7 +41,7 @@ func sw2Kernel(mode seckernel.Mode, tenants []string, points []seckernel.Enforce
 func sw2BlockPlugin(k *seckernel.Kernel, p seckernel.EnforcementPoint) {
 	_ = k.RegisterBuiltin(p, seckernel.PluginRef{
 		PluginID: "test.block." + string(p), Version: "1", SecurityClass: true,
-		DataAccess: seckernel.DataAccessMetadataOnly, TrustDomain: seckernel.TrustDomainInProcess,
+		DataAccess: seckernel.DataAccessMetadata, TrustDomain: seckernel.TrustDomainInProcess, Healthy: true,
 	}, func(context.Context, *seckernel.RequestSnapshot, seckernel.EvalRequest) (seckernel.Verdict, error) {
 		return seckernel.Verdict{Point: p, Action: seckernel.ActionBlock, Reason: "test_block"}, nil
 	})
@@ -117,7 +119,7 @@ func TestSW2InputShadowKeepsResponseAndNoPlaintext(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(events) != 1 || events[0].KernelAction != seckernel.ActionBlock || events[0].LegacyAction != seckernel.ActionModify {
+	if len(events) != 1 || events[0].KernelAction != seckernel.ActionBlock || events[0].LegacyAction != seckernel.ActionRedact {
 		t.Fatalf("unexpected diff events: %+v", events)
 	}
 	for _, ev := range events {
@@ -275,7 +277,7 @@ func sw2DrainDownstream(w http.ResponseWriter, r *http.Request) {
 //
 // ★ 原缺陷：改写判定用的是 legacy.ServeHTTP **返回之后**再读一次 body，而此时
 // ★ 下游已经把 body 读空（readRequestBody 不还原）⇒ ⇒ before≠after 恒成立
-// ⇒ ⇒ **每个请求**都被记成 ActionModify ⇒ ⇒ shadow diff 信号 100% 误报。
+// ⇒ ⇒ **每个请求**都被记成 ActionRedact ⇒ ⇒ shadow diff 信号 100% 误报。
 func TestSW2InputShadowNoFalsePositiveOnUnchangedBody(t *testing.T) {
 	var mu sync.Mutex
 	var events []seckernel.ShadowDiffEvent
@@ -295,7 +297,7 @@ func TestSW2InputShadowNoFalsePositiveOnUnchangedBody(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	for _, ev := range events {
-		if ev.LegacyAction == seckernel.ActionModify {
+		if ev.LegacyAction == seckernel.ActionRedact {
 			t.Fatalf("shadow reported a false Modify diff for an unchanged body: %+v", ev)
 		}
 	}
@@ -323,7 +325,174 @@ func TestSW2InputShadowStillDetectsRealRedaction(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(events) != 1 || events[0].LegacyAction != seckernel.ActionModify || !events[0].LegacyModified {
+	if len(events) != 1 || events[0].LegacyAction != seckernel.ActionRedact || !events[0].LegacyModified {
 		t.Fatalf("a real redaction must be reported as a Modify diff, got %+v", events)
+	}
+}
+
+func TestSW2ArmorActiveBlockSurfacesError(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeActive, []string{"tenant-bank"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, true, nil)
+	sw2BlockPlugin(k, seckernel.P3InputSanitize)
+	h := &ChatHandler{securityKernel: k, armorJudge: armor.Noop()}
+	_, err := h.kernelArmorScore(context.Background(), "req-armor-1", "tenant-bank", armor.ScoreRequest{Prompt: "hello"})
+	if err == nil {
+		t.Fatal("expected active kernel block to surface as error")
+	}
+	var blockErr *kernelArmorBlockedError
+	if !errors.As(err, &blockErr) {
+		t.Fatalf("expected *kernelArmorBlockedError, got %T: %v", err, err)
+	}
+	if blockErr.verdict.Point != seckernel.P3InputSanitize {
+		t.Fatalf("unexpected block verdict: %+v", blockErr.verdict)
+	}
+	// Shadow mode must keep the legacy judge result unchanged.
+	ks := sw2Kernel(seckernel.ModeShadow, []string{"tenant-bank"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, nil)
+	sw2BlockPlugin(ks, seckernel.P3InputSanitize)
+	hs := &ChatHandler{securityKernel: ks, armorJudge: armor.Noop()}
+	if _, err := hs.kernelArmorScore(context.Background(), "req-armor-2", "tenant-bank", armor.ScoreRequest{Prompt: "hello"}); err != nil {
+		t.Fatalf("shadow must not alter armor result: %v", err)
+	}
+}
+
+func TestSW2StreamEndIsObservedAndDeniedFollowUpStripped(t *testing.T) {
+	var mu sync.Mutex
+	var events []seckernel.ShadowDiffEvent
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, false, func(ev seckernel.ShadowDiffEvent) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+	})
+	sw2BlockPlugin(k, seckernel.P6OutputGuard)
+	o := &kernelChainObserver{inner: &sw2Chain{}, k: k}
+	end, err := o.InterceptStreamEnd(context.Background(), &response.StreamMeta{RequestID: "req-end-1", TenantID: "t1"})
+	if err != nil || end == nil || end.Action != "legacy_end" {
+		t.Fatalf("shadow must delegate stream end result: end=%+v err=%v", end, err)
+	}
+	mu.Lock()
+	got := len(events)
+	mu.Unlock()
+	if got != 1 || events[0].Point != seckernel.P6OutputGuard || events[0].KernelAction != seckernel.ActionBlock {
+		t.Fatalf("expected one P6 stream-end observation, got %+v", events)
+	}
+
+	// Active bank denial strips the follow-up injection.
+	ka := sw2Kernel(seckernel.ModeActive, []string{"bank-t"}, []seckernel.EnforcementPoint{seckernel.P6OutputGuard}, true, nil)
+	sw2BlockPlugin(ka, seckernel.P6OutputGuard)
+	oa := &kernelChainObserver{inner: &sw2EndFollowUpChain{}, k: ka}
+	end, err = oa.InterceptStreamEnd(context.Background(), &response.StreamMeta{RequestID: "req-end-2", TenantID: "bank-t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(end.InjectFollowUp) != 0 || end.Action != "security_kernel_blocked" {
+		t.Fatalf("expected follow-up stripped on active deny, got %+v", end)
+	}
+}
+
+type sw2EndFollowUpChain struct{ sw2Chain }
+
+func (c *sw2EndFollowUpChain) InterceptStreamEnd(context.Context, *response.StreamMeta) (*response.EndResult, error) {
+	return &response.EndResult{InjectFollowUp: []byte("follow-up"), Action: "goal_continue"}, nil
+}
+
+func TestSW2InputMiddlewareAttachesPinnedSnapshot(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, nil)
+	sw2BlockPlugin(k, seckernel.P3InputSanitize)
+	var sawSnap bool
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawSnap = seckernel.RequestSnapshotFromContext(r.Context()) != nil
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := kernelSanitizeInput(k, sw2LegacyMW, nil)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("id="+sw2Secret))
+	rr := httptest.NewRecorder()
+	mw(next).ServeHTTP(rr, req)
+	if !sawSnap {
+		t.Fatal("downstream request context must carry the pinned kernel snapshot")
+	}
+}
+
+type sw2ErrJudge struct{}
+
+func (sw2ErrJudge) Score(context.Context, armor.ScoreRequest) (armor.ScoreResponse, error) {
+	return armor.ScoreResponse{}, errors.New("judge timeout")
+}
+
+type sw2LegacyMirror struct{}
+
+func (sw2LegacyMirror) eval(_ context.Context, _ *seckernel.RequestSnapshot, req seckernel.EvalRequest) (seckernel.Verdict, error) {
+	if req.Legacy != nil {
+		return *req.Legacy, nil
+	}
+	return seckernel.Verdict{Point: req.Point, Action: seckernel.ActionAllow}, nil
+}
+
+func TestSW2ArmorJudgeErrorStaysObserveOnly(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeActive, []string{"bank-t"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, true, nil)
+	if err := k.RegisterBuiltin(seckernel.P3InputSanitize, seckernel.PluginRef{
+		PluginID: "builtin.test.mirror", Version: "1", SecurityClass: true, Healthy: true,
+		DataAccess: seckernel.DataAccessPlaintext, TrustDomain: seckernel.TrustDomainInProcess,
+	}, sw2LegacyMirror{}.eval); err != nil {
+		t.Fatal(err)
+	}
+	h := &ChatHandler{securityKernel: k, armorJudge: sw2ErrJudge{}}
+	_, err := h.kernelArmorScore(context.Background(), "req-armor-err", "bank-t", armor.ScoreRequest{Prompt: "hello"})
+	if err == nil {
+		t.Fatal("expected legacy judge error to be returned")
+	}
+	var blockErr *kernelArmorBlockedError
+	if errors.As(err, &blockErr) {
+		t.Fatalf("judge transport error must stay observe-only, got kernel block: %v", err)
+	}
+}
+
+func TestSW2PrepareSanitizeRequestAttachesKernelSnapshot(t *testing.T) {
+	k := sw2Kernel(seckernel.ModeShadow, []string{"default"}, []seckernel.EnforcementPoint{seckernel.P3InputSanitize}, false, nil)
+	h := &ChatHandler{securityKernel: k}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"x"}`))
+	r, ok := h.prepareSanitizeRequest(req)
+	if !ok {
+		t.Fatal("no-verifier mode should authorize the request")
+	}
+	snap := seckernel.RequestSnapshotFromContext(r.Context())
+	if snap == nil || snap.TenantID != "default" {
+		t.Fatalf("expected pinned snapshot for default tenant, got %+v", snap)
+	}
+}
+
+func TestSW2PinnedSnapshotReusedByArmorAndStreamEnd(t *testing.T) {
+	var mu sync.Mutex
+	var events []seckernel.ShadowDiffEvent
+	k := sw2Kernel(seckernel.ModeShadow, []string{"*"},
+		[]seckernel.EnforcementPoint{seckernel.P3InputSanitize, seckernel.P6OutputGuard}, false,
+		func(ev seckernel.ShadowDiffEvent) {
+			mu.Lock()
+			events = append(events, ev)
+			mu.Unlock()
+		})
+	k.UpdatePolicyVersion("v1")
+	sw2BlockPlugin(k, seckernel.P3InputSanitize)
+	sw2BlockPlugin(k, seckernel.P6OutputGuard)
+	snap := k.PinRequest(seckernel.RequestMeta{RequestID: "r-pin", TenantID: "t1"})
+	ctx := seckernel.WithRequestSnapshot(context.Background(), snap)
+	k.UpdatePolicyVersion("v2")
+
+	h := &ChatHandler{securityKernel: k, armorJudge: armor.Noop()}
+	if _, err := h.kernelArmorScore(ctx, "r-pin", "t1", armor.ScoreRequest{Prompt: "hello"}); err != nil {
+		t.Fatalf("shadow armor must not error: %v", err)
+	}
+	o := &kernelChainObserver{inner: &sw2Chain{}, k: k}
+	if _, err := o.InterceptStreamEnd(ctx, &response.StreamMeta{RequestID: "r-pin", TenantID: "t1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 2 {
+		t.Fatalf("expected 2 shadow diff events (armor + stream end), got %+v", events)
+	}
+	for i, ev := range events {
+		if ev.PolicyVersion != "v1" {
+			t.Fatalf("event %d drifted to policy %q, want pinned v1", i, ev.PolicyVersion)
+		}
 	}
 }

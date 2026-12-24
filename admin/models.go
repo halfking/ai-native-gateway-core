@@ -56,6 +56,28 @@ const aliasDemoteCompetitorsSQL = `
 	WHERE raw_name = $1 AND canonical_id <> $2 AND status = 'active'
 `
 
+// validModelResidencies is the closed residency vocabulary shared with the
+// security kernel P5 egress gate (security/kernel/egress.go). Stored rows
+// default to 'unknown', which the gate treats as restricted under Bank
+// Profile (fail-closed) — never silently allow an unlabelled model.
+var validModelResidencies = map[string]bool{
+	"local":          true,
+	"domestic_cloud": true,
+	"overseas":       true,
+	"unknown":        true,
+}
+
+// normalizeModelResidency trims/lowercases raw input and validates it against
+// the closed vocabulary. Unrecognized values are rejected at the admin write
+// boundary instead of being silently coerced to 'unknown'.
+func normalizeModelResidency(raw string) (string, bool) {
+	r := strings.ToLower(strings.TrimSpace(raw))
+	if !validModelResidencies[r] {
+		return "", false
+	}
+	return r, true
+}
+
 func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
@@ -225,7 +247,8 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 		       mc.version_rank,
 		       mc.cost_tier,
 		       mc.standard_iq::float8,
-		       COALESCE(mc.modality_source, '')
+		       COALESCE(mc.modality_source, ''),
+		       COALESCE(mc.residency, 'unknown')
 		FROM models_canonical mc
 		-- model_families.id 无唯一约束（历史数据存在同 id 多行）⇒ 直接 LEFT JOIN
 		-- 会把每个 canonical 模型按重复行数放大（211 实测 2211 行被放大成 4611 行，
@@ -291,6 +314,10 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 		// 出网语义核实过的，'manual' = 运维手工盖的章。前两者与第三者
 		// 的可信度不是一回事，列表里必须能分开看。
 		ModalitySource string `json:"modality_source"`
+		// Residency 是安全内核 P5 出域闸的模型归属事实（迁移 1019）：
+		// local | domestic_cloud | overseas | unknown。默认 unknown ⇒ Bank
+		// 画像下按受限目标处理（fail-closed）。
+		Residency string `json:"residency"`
 	}
 	models := make([]model, 0)
 	for rows.Next() {
@@ -303,7 +330,7 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 			&m.Tags, &m.TagsLocked, &m.TagsUpdatedAt, &m.UpdatedAt,
 			&dbVendor, &m.AliasCount, &m.OfferCount,
 			&m.ReleasedAt, &m.Strengths, &m.VersionRank, &m.CostTier,
-			&m.StandardIQ, &m.ModalitySource,
+			&m.StandardIQ, &m.ModalitySource, &m.Residency,
 		); err != nil {
 			warnRowSkip("models.list", err)
 			continue
@@ -343,6 +370,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		Modality       string   `json:"modality"`
 		InputPriceCNY  *float64 `json:"input_price_cny"`
 		OutputPriceCNY *float64 `json:"output_price_cny"`
+		Residency      string   `json:"residency"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
@@ -373,6 +401,18 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	if req.OutputPriceCNY != nil {
 		outputPrice = *req.OutputPriceCNY
 	}
+	// Residency defaults to 'unknown' (fail-closed under Bank Profile). An
+	// explicit value must be in the closed vocabulary shared with the kernel.
+	residency := "unknown"
+	if strings.TrimSpace(req.Residency) != "" {
+		normalized, ok := normalizeModelResidency(req.Residency)
+		if !ok {
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				"invalid residency: must be one of local, domestic_cloud, overseas, unknown", nil)
+			return
+		}
+		residency = normalized
+	}
 
 	// Dedup gate: the only DB-level uniqueness is exact-string
 	// (canonical_name), so variants that differ only by case or ./_/-/space//
@@ -399,11 +439,11 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 
 	var id int
 	err = h.db.QueryRow(ctx, `
-		INSERT INTO models_canonical (canonical_name, display_name, modality, status, input_price_cny, output_price_cny)
-		VALUES ($1, $2, $3, 'active', $4, $5)
+		INSERT INTO models_canonical (canonical_name, display_name, modality, status, input_price_cny, output_price_cny, residency)
+		VALUES ($1, $2, $3, 'active', $4, $5, $6)
 		ON CONFLICT (canonical_name) DO NOTHING
 		RETURNING id
-	`, canonicalName, displayName, modality, inputPrice, outputPrice).Scan(&id)
+	`, canonicalName, displayName, modality, inputPrice, outputPrice, residency).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -467,6 +507,8 @@ func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
 		ModalitySource     *string         `json:"modality_source"`
 		ModalityVerifiedAt *time.Time      `json:"modality_verified_at"`
 		ModalityEvidence   json.RawMessage `json:"modality_evidence"`
+		// Residency 是 P5 出域闸的模型归属事实（迁移 1019）。
+		Residency string `json:"residency"`
 	}
 	m := modelRow{}
 	err := h.db.QueryRow(ctx, `
@@ -478,14 +520,15 @@ func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
 		       COALESCE(input_price_cny,0), COALESCE(output_price_cny,0),
 		       released_at, COALESCE(array_to_json(strengths)::jsonb, '[]'::jsonb),
 		       version_rank, cost_tier,
-		       modality_source, modality_verified_at, modality_evidence
+		       modality_source, modality_verified_at, modality_evidence,
+		       COALESCE(residency, 'unknown')
 		FROM models_canonical WHERE id = $1
 	`, id).Scan(&m.ID, &m.CanonicalName, &m.DisplayName, &m.Family, &m.Modality,
 		&m.ContextWindow, &m.ParametersB, &m.Notes, &m.Status, &m.DisabledReason,
 		&m.Source, &m.Tags, &m.TagsLocked, &m.TagsUpdatedAt, &m.CreatedAt,
 		&m.UpdatedAt, &m.InputPriceCNY, &m.OutputPriceCNY,
 		&m.ReleasedAt, &m.Strengths, &m.VersionRank, &m.CostTier,
-		&m.ModalitySource, &m.ModalityVerifiedAt, &m.ModalityEvidence)
+		&m.ModalitySource, &m.ModalityVerifiedAt, &m.ModalityEvidence, &m.Residency)
 	if err != nil {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "model not found", nil)
 		return
@@ -634,8 +677,11 @@ func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
 		"modality_source":      m.ModalitySource,
 		"modality_verified_at": m.ModalityVerifiedAt,
 		"modality_evidence":    m.ModalityEvidence,
-		"aliases":              aliases,
-		"offers":               offers,
+		// ★ getModel 拼的是显式 map：residency 必须在这里出现，只加 struct
+		//   字段不会出现在响应体里（与上面三列同一个坑）。
+		"residency": m.Residency,
+		"aliases":   aliases,
+		"offers":    offers,
 	}
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
@@ -648,6 +694,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		Strengths   *[]string  `json:"strengths"`
 		VersionRank *int       `json:"version_rank"`
 		CostTier    *string    `json:"cost_tier"`
+		Residency   *string    `json:"residency"`
 		// ReasoningCaps uses a value json.RawMessage (not a pointer) so the
 		// handler can distinguish three client intents: field absent
 		// (len==0 → leave the column untouched) vs. explicit JSON null
@@ -663,6 +710,18 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+
+	// Validate residency before any partial update runs.
+	residency := ""
+	if req.Residency != nil {
+		normalized, ok := normalizeModelResidency(*req.Residency)
+		if !ok {
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				"invalid residency: must be one of local, domestic_cloud, overseas, unknown", nil)
+			return
+		}
+		residency = normalized
+	}
 
 	// R52：exec 失败必须浮出——此前整链 //nolint:errcheck 裸吞，735 的
 	// uq_models_canonical_active_folded_name 上线后，把 disabled 行改回
@@ -711,6 +770,12 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	if req.CostTier != nil {
 		if err := exec(`UPDATE models_canonical SET cost_tier = $1 WHERE id = $2`, *req.CostTier, id); err != nil {
+			h.writeUpdateModelError(w, err)
+			return
+		}
+	}
+	if req.Residency != nil {
+		if err := exec(`UPDATE models_canonical SET residency = $1 WHERE id = $2`, residency, id); err != nil {
 			h.writeUpdateModelError(w, err)
 			return
 		}

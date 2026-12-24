@@ -35,7 +35,8 @@ func (h *ChatHandler) prepareSanitizeRequest(r *http.Request) (*http.Request, bo
 			}
 		}
 		// Local no-verifier mode has one fixed tenant. Never use a caller header.
-		return r.WithContext(sanitize.WithAuthenticatedTenant(r.Context(), "default")), true
+		r = r.WithContext(sanitize.WithAuthenticatedTenant(r.Context(), "default"))
+		return attachKernelSnapshotForTenant(r, h.securityKernel, "default"), true
 	}
 	rawKey := extractBearerToken(r)
 	if rawKey == "" {
@@ -54,7 +55,10 @@ func (h *ChatHandler) prepareSanitizeRequest(r *http.Request) (*http.Request, bo
 		return r.WithContext(ctx), false
 	}
 	ctx = sanitize.WithAuthenticatedTenant(ctx, tenant(info))
-	return r.WithContext(ctx), true
+	r = r.WithContext(ctx)
+	// Pin the kernel snapshot here, after the key identity is verified, so the
+	// P3 middleware, armor judge and the whole response/SSE chain share it.
+	return attachKernelSnapshotForTenant(r, h.securityKernel, tenant(info)), true
 }
 
 func verifyRequestKey(r *http.Request, verifier requestKeyVerifier, rawKey string) (*authentication.KeyInfo, error) {

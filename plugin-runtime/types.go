@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/plugin-runtime/limiter"
+	"github.com/kaixuan/llm-gateway/sdk/secplug"
 )
 
 const (
@@ -153,6 +154,10 @@ type Manifest struct {
 
 	// ManifestPath 是 manifest 文件的绝对路径，由 LoadManifest 填充；不参与 JSON 序列化。
 	ManifestPath string `json:"-"`
+
+	// Security 是伴随文件 security.json 的解析结果（缺省为 nil）；由 LoadManifest
+	// 校验并填充，不参与 manifest JSON 序列化。
+	Security *secplug.SecurityManifest `json:"-"`
 }
 
 // 资源限制线协议类型：真实定义在 plugin-runtime/limiter 包（Supervisor 接线面），

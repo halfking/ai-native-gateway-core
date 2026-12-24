@@ -84,6 +84,51 @@ func chatTenantFromRequest(r *http.Request) string {
 	return ""
 }
 
+// attachKernelSnapshotForTenant pins the kernel snapshot once after the caller
+// identity resolves so the input middleware, armor judge and response
+// interceptor chain all reuse the same P1 profile/policy/plugin bindings
+// (including across a long-lived SSE stream). It is a no-op when the kernel is
+// not engaged, a snapshot is already present, or the tenant is unknown.
+func attachKernelSnapshotForTenant(r *http.Request, k *seckernel.Kernel, tenantID string) *http.Request {
+	if r == nil || !kernelEngaged(k) || seckernel.RequestSnapshotFromContext(r.Context()) != nil {
+		return r
+	}
+	if tenantID == "" {
+		return r
+	}
+	snap := k.PinRequest(kernelRequestMeta(r, tenantID))
+	return r.WithContext(seckernel.WithRequestSnapshot(r.Context(), snap))
+}
+
+// attachKernelSnapshot is the key-info variant used where the request already
+// carries verified key identity in its context.
+func attachKernelSnapshot(r *http.Request, k *seckernel.Kernel) *http.Request {
+	if r == nil {
+		return r
+	}
+	return attachKernelSnapshotForTenant(r, k, chatTenantFromRequest(r))
+}
+
+// kernelTenantOrDefault mirrors the handler's tenant convention: keyed
+// requests use the verified tenant, while static-key / no-verifier mode falls
+// back to the fixed "default" tenant.
+func kernelTenantOrDefault(verifiedTenant string) string {
+	if t := strings.TrimSpace(verifiedTenant); t != "" {
+		return t
+	}
+	return "default"
+}
+
+// kernelArmorBlockedError carries an active-mode kernel denial from the Armor
+// observe stage to the chat handler, which turns it into an HTTP 403.
+type kernelArmorBlockedError struct {
+	verdict seckernel.Verdict
+}
+
+func (e *kernelArmorBlockedError) Error() string {
+	return "security kernel blocked request at " + string(e.verdict.Point)
+}
+
 // writeKernelBlock writes the structured security denial used by active mode.
 func writeKernelBlock(w http.ResponseWriter, v seckernel.Verdict) {
 	w.Header().Set("Content-Type", "application/json")
@@ -186,7 +231,11 @@ func kernelSanitizeInput(k *seckernel.Kernel, mw func(http.Handler) http.Handler
 				legacy.ServeHTTP(w, r)
 				return
 			}
-			snap := k.PinRequest(meta)
+			snap := seckernel.RequestSnapshotFromContext(r.Context())
+			if snap == nil {
+				snap = k.PinRequest(meta)
+			}
+			r = r.WithContext(seckernel.WithRequestSnapshot(r.Context(), snap))
 			if mode == seckernel.ModeActive {
 				_, v := k.ObserveLegacy(r.Context(), snap, meta, seckernel.P3InputSanitize,
 					seckernel.Verdict{Point: seckernel.P3InputSanitize, Action: seckernel.ActionAllow}, 0)
@@ -226,7 +275,7 @@ func kernelSanitizeInput(k *seckernel.Kernel, mw func(http.Handler) http.Handler
 			case rec.status >= 400:
 				lv.Action = seckernel.ActionBlock
 			case beforeOK && capture.ok && beforeSum != capture.sum:
-				lv.Action = seckernel.ActionModify
+				lv.Action = seckernel.ActionRedact
 				lv.Modified = true
 			}
 			_, _ = k.ObserveLegacy(r.Context(), snap, meta, seckernel.P3InputSanitize, lv, elapsed)
@@ -265,8 +314,11 @@ func probeShadowBody(next http.Handler) http.Handler {
 }
 
 // kernelArmorScore runs the Armor judge (observe-only in v1) and applies the
-// dual-track kernel at P3. The returned (response, error) is exactly the legacy
-// judge result unless active mode enforces a denial.
+// dual-track kernel at P3. In shadow/off mode the returned (response, error) is
+// exactly the legacy judge result; in active mode a kernel denial is returned
+// as *kernelArmorBlockedError so the caller can stop the request with 403.
+// A judge transport error stays an observe-only alert (matching v1), so a
+// transient judge outage is logged by the caller instead of becoming a 403.
 func (h *ChatHandler) kernelArmorScore(ctx context.Context, requestID, tenantID string, req armor.ScoreRequest) (armor.ScoreResponse, error) {
 	resp, err := h.armorJudge.Score(ctx, req)
 	k := h.securityKernel
@@ -274,19 +326,20 @@ func (h *ChatHandler) kernelArmorScore(ctx context.Context, requestID, tenantID 
 		return resp, err
 	}
 	meta := seckernel.RequestMeta{RequestID: requestID, TenantID: tenantID}
-	lv := seckernel.Verdict{Point: seckernel.P3InputSanitize, Action: seckernel.ActionObserve, Reason: "legacy_armor_observe"}
+	lv := seckernel.Verdict{Point: seckernel.P3InputSanitize, Action: seckernel.ActionAlertOnly, Reason: "legacy_armor_observe"}
 	if err != nil {
-		lv.Action = seckernel.ActionBlock
+		lv.Action = seckernel.ActionAlertOnly
 		lv.Reason = "legacy_armor_error"
 	} else if resp.Decision == armor.DecisionSafe {
 		lv.Action = seckernel.ActionAllow
 	}
-	mode, v := k.ObserveLegacy(ctx, nil, meta, seckernel.P3InputSanitize, lv, 0)
-	if mode == seckernel.ModeActive && v.Action == seckernel.ActionBlock {
-		// Armor itself stays observe-only; the kernel denial is surfaced as an
-		// error to the caller, which in v1 only logs judge errors. Therefore an
-		// armor-stage active denial is recorded but does not alter relay.
-		return resp, err
+	snap := seckernel.RequestSnapshotFromContext(ctx)
+	if snap == nil {
+		snap = k.PinRequest(meta)
+	}
+	mode, v := k.ObserveLegacy(ctx, snap, meta, seckernel.P3InputSanitize, lv, 0)
+	if mode == seckernel.ModeActive && activeDenies(k, snap, v) {
+		return resp, &kernelArmorBlockedError{verdict: v}
 	}
 	return resp, err
 }
@@ -339,9 +392,12 @@ func (o *kernelChainObserver) observeChain(ctx context.Context, meta seckernel.R
 	case blocked || failed:
 		lv.Action = seckernel.ActionBlock
 	case modified:
-		lv.Action = seckernel.ActionModify
+		lv.Action = seckernel.ActionRedact
 	}
-	snap := o.k.PinRequest(meta)
+	snap := seckernel.RequestSnapshotFromContext(ctx)
+	if snap == nil {
+		snap = o.k.PinRequest(meta)
+	}
 	deny := false
 	if mode, v := o.k.ObserveLegacy(ctx, snap, meta, seckernel.P6OutputGuard, lv, 0); mode == seckernel.ModeActive && activeDenies(o.k, snap, v) {
 		deny = true
@@ -403,7 +459,27 @@ func (o *kernelChainObserver) InterceptStreamChunk(ctx context.Context, chunk []
 }
 
 func (o *kernelChainObserver) InterceptStreamEnd(ctx context.Context, meta *response.StreamMeta) (*response.EndResult, error) {
-	return o.inner.InterceptStreamEnd(ctx, meta)
+	res, err := o.inner.InterceptStreamEnd(ctx, meta)
+	m := seckernel.RequestMeta{Stream: true}
+	if meta != nil {
+		m = responseMeta(meta.RequestID, meta.TenantID, true)
+	}
+	modified := false
+	var rules []string
+	if res != nil {
+		modified = len(res.InjectFollowUp) > 0 || len(res.Metadata) > 0
+		rules = ruleIDsFrom(res.Metadata)
+	}
+	if o.observeChain(ctx, m, false, modified, rules, err != nil) && err == nil {
+		if res == nil {
+			res = &response.EndResult{}
+		}
+		res.InjectFollowUp = nil
+		res.ClientSignalKind = ""
+		res.ClientSignalPayload = nil
+		res.Action = "security_kernel_blocked"
+	}
+	return res, err
 }
 
 func (o *kernelChainObserver) FailClosedOnNonStreamError() bool {

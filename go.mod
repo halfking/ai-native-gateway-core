@@ -26,6 +26,7 @@ require (
 	github.com/kaixuan/llm-gateway-go/plugin-runtime/ipc v0.0.0
 	github.com/kaixuan/llm-gateway-go/plugin-runtime/reconciler v0.0.0
 	github.com/kaixuan/llm-gateway-go/plugin-runtime/supervisor v0.0.0
+	github.com/kaixuan/llm-gateway/sdk/secplug v0.0.0
 	github.com/klauspost/compress v1.20.2
 	github.com/labstack/echo/v5 v5.4.5
 	github.com/lib/pq v1.12.3
@@ -214,3 +215,5 @@ replace github.com/kaixuan/llm-gateway-go/plugin-runtime/ipc => ./plugin-runtime
 replace github.com/kaixuan/llm-gateway-go/plugin-runtime/reconciler => ./plugin-runtime/reconciler
 
 replace github.com/kaixuan/llm-gateway-go/plugin-runtime/supervisor => ./plugin-runtime/supervisor
+
+replace github.com/kaixuan/llm-gateway/sdk/secplug => ../sdk/secplug

@@ -12,8 +12,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/kaixuan/llm-gateway-go/security/armor"
 )
 
 func TestDefaultConfigAllOff(t *testing.T) {
@@ -98,8 +96,9 @@ func TestModeOffByteIdenticalPassthrough(t *testing.T) {
 		PluginID:      "builtin.output",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		kernelCalled.Add(1)
 		return Verdict{Point: P6OutputGuard, Action: ActionBlock}, nil
@@ -109,44 +108,31 @@ func TestModeOffByteIdenticalPassthrough(t *testing.T) {
 	}
 
 	const legacyPayload = "exact-legacy-bytes-你好世界-12345"
-	adapter := NewOutputComplianceAdapter(k, func(ctx context.Context, text string) (string, bool, bool, error) {
-		return text + "::legacy", false, true, nil
-	})
 
-	out, verdict, err := adapter.Check(context.Background(), nil, RequestMeta{
-		RequestID: "req-off-1",
-		TenantID:  "tenant-a",
-	}, legacyPayload)
+	// ★ 这里直接用生产真正调用的原语 Execute（而不是已删除的适配器）：
+	// off 模式下 Execute 必须逐字返回 legacy 结果，且**一次都不调用**内核求值器。
+	out, verdict, err := Execute(k, context.Background(), nil, EvalRequest{
+		Meta:    RequestMeta{RequestID: "req-off-1", TenantID: "tenant-a"},
+		Point:   P6OutputGuard,
+		Payload: legacyPayload,
+	}, func(context.Context) (string, Verdict, error) {
+		return legacyPayload + "::legacy", Verdict{
+			Point:    P6OutputGuard,
+			Action:   ActionRedact,
+			Modified: true,
+		}, nil
+	}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if out != legacyPayload+"::legacy" {
 		t.Fatalf("expected exact legacy output, got %q", out)
 	}
-	if verdict.Action != ActionModify || !verdict.Modified {
+	if verdict.Action != ActionRedact || !verdict.Modified {
 		t.Fatalf("unexpected verdict: %+v", verdict)
 	}
 	if kernelCalled.Load() != 0 {
 		t.Fatalf("expected kernel evaluator never called in off mode, got %d", kernelCalled.Load())
-	}
-
-	// InputSanitizerAdapter returns legacy middleware untouched when OFF.
-	var mwHit bool
-	legacyMW := func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mwHit = true
-			next.ServeHTTP(w, r)
-		})
-	}
-	inAdapter := NewInputSanitizerAdapter(k, legacyMW)
-	h := inAdapter.Middleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok-off"))
-	}))
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
-	if !mwHit || rr.Code != http.StatusOK || rr.Body.String() != "ok-off" {
-		t.Fatalf("unexpected off middleware behavior: mwHit=%v code=%d body=%q", mwHit, rr.Code, rr.Body.String())
 	}
 }
 
@@ -175,8 +161,9 @@ func TestModeShadowDiffCountZeroPlaintextAndExactLegacyReturn(t *testing.T) {
 		PluginID:      "builtin.output.strict",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		return Verdict{
 			Point:    P6OutputGuard,
@@ -194,19 +181,24 @@ func TestModeShadowDiffCountZeroPlaintextAndExactLegacyReturn(t *testing.T) {
 		PluginID:      "builtin.input.panic",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		panic("simulated kernel bug")
 	}); err != nil {
 		t.Fatalf("register P3 failed: %v", err)
 	}
 
-	outAdapter := NewOutputComplianceAdapter(k, func(ctx context.Context, text string) (string, bool, bool, error) {
-		return text, false, false, nil
-	})
+	// ★ 生产真正调用的原语：Execute（响应链）与 ObserveLegacy（输入/armor 轨）。
 	meta := RequestMeta{RequestID: "req-shadow-1", TenantID: "tenant-shadow"}
-	out, verdict, err := outAdapter.Check(context.Background(), nil, meta, secretPlaintext)
+	out, verdict, err := Execute(k, context.Background(), nil, EvalRequest{
+		Meta:    meta,
+		Point:   P6OutputGuard,
+		Payload: secretPlaintext,
+	}, func(context.Context) (string, Verdict, error) {
+		return secretPlaintext, Verdict{Point: P6OutputGuard, Action: ActionAllow}, nil
+	}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -217,11 +209,22 @@ func TestModeShadowDiffCountZeroPlaintextAndExactLegacyReturn(t *testing.T) {
 		t.Fatalf("shadow mode must return exact legacy verdict, got %+v", verdict)
 	}
 
-	// Also exercise panicking P3 in shadow mode via ArmorObserveAdapter.
-	armorAdapter := NewArmorObserveAdapter(k, armor.Noop())
-	resp, av, aerr := armorAdapter.Score(context.Background(), nil, meta, armor.ScoreRequest{Prompt: secretPlaintext})
-	if aerr != nil || resp.Decision != armor.DecisionSafe || av.Action != ActionAllow {
-		t.Fatalf("shadow panic must not affect legacy armor path: resp=%+v av=%+v err=%v", resp, av, aerr)
+	// P3 上装一个会 panic 的求值器：shadow 轨必须吞掉 panic、把它记成差异事件，
+	// 并且**不把 panic 变成请求链路上的错误**。
+	//
+	// ★ ObserveLegacy 在 shadow 轨返回的是**内核裁决**（供差异比对），
+	//   调用方仍按 legacy 行为走 —— 所以这里断言「panic 被收敛成
+	//   kernel_shadow_panic 裁决 + legacy 裁决原样不变」。
+	legacyP3 := Verdict{Point: P3InputSanitize, Action: ActionAlertOnly, Reason: "legacy_armor_observe"}
+	mode, av := k.ObserveLegacy(context.Background(), nil, meta, P3InputSanitize, legacyP3, 0)
+	if mode != ModeShadow {
+		t.Fatalf("expected shadow mode, got %s", mode)
+	}
+	if av.Action != ActionBlock || av.Reason != "kernel_shadow_panic" {
+		t.Fatalf("shadow panic must be contained as a kernel verdict, got %+v", av)
+	}
+	if legacyP3.Action != ActionAlertOnly || legacyP3.Reason != "legacy_armor_observe" {
+		t.Fatalf("shadow must leave the legacy verdict untouched, got %+v", legacyP3)
 	}
 
 	metrics := k.Metrics()
@@ -261,35 +264,50 @@ func TestModeActiveTenantAndPointCanary(t *testing.T) {
 		PluginID:      "builtin.egress",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessMetadataOnly,
+		DataAccess:    DataAccessMetadata,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		return Verdict{Point: P5EgressGate, Action: ActionBlock, Reason: "blocked_by_kernel"}, nil
 	}); err != nil {
 		t.Fatalf("register failed: %v", err)
 	}
 
-	toolAdapter := NewToolEgressAdapter(k, func(ctx context.Context, toolName string, argKeys []string) (bool, string, error) {
-		return true, "legacy_allow", nil
-	})
-	mcpAdapter := NewMCPAllowlistAdapter(k, func(ctx context.Context, keyID, toolName string) (bool, string, error) {
-		return true, "legacy_mcp_allow", nil
-	})
-
 	// 1. Canary tenant + enabled point P5 -> blocked by kernel.
-	allowed, v, err := toolAdapter.CheckTool(context.Background(), nil, RequestMeta{TenantID: "tenant-canary"}, "http_post", []string{"url"})
+	allowed, v, err := Execute(k, context.Background(), nil, EvalRequest{
+		Meta:  RequestMeta{TenantID: "tenant-canary"},
+		Point: P5EgressGate,
+	}, func(context.Context) (bool, Verdict, error) {
+		return true, Verdict{Point: P5EgressGate, Action: ActionAllow, Reason: "legacy_allow"}, nil
+	}, func(_ context.Context, verdict Verdict) (bool, error) {
+		return verdict.Action != ActionBlock, nil
+	})
 	if err != nil || allowed || v.Action != ActionBlock {
 		t.Fatalf("expected canary tenant P5 block, got allowed=%v v=%+v err=%v", allowed, v, err)
 	}
 
 	// 2. Non-canary tenant + P5 -> passthrough to legacy allow.
-	allowed, v, err = toolAdapter.CheckTool(context.Background(), nil, RequestMeta{TenantID: "tenant-other"}, "http_post", []string{"url"})
+	allowed, v, err = Execute(k, context.Background(), nil, EvalRequest{
+		Meta:  RequestMeta{TenantID: "tenant-other"},
+		Point: P5EgressGate,
+	}, func(context.Context) (bool, Verdict, error) {
+		return true, Verdict{Point: P5EgressGate, Action: ActionAllow, Reason: "legacy_allow"}, nil
+	}, func(_ context.Context, verdict Verdict) (bool, error) {
+		return verdict.Action != ActionBlock, nil
+	})
 	if err != nil || !allowed || v.Action != ActionAllow {
 		t.Fatalf("expected non-canary tenant passthrough allow, got allowed=%v v=%+v err=%v", allowed, v, err)
 	}
 
 	// 3. Canary tenant + disabled point P4 -> passthrough to legacy allow.
-	allowed, v, err = mcpAdapter.CheckMCPTool(context.Background(), nil, RequestMeta{TenantID: "tenant-canary"}, "key-1", "memory__search")
+	allowed, v, err = Execute(k, context.Background(), nil, EvalRequest{
+		Meta:  RequestMeta{TenantID: "tenant-canary"},
+		Point: P4PolicyDecide,
+	}, func(context.Context) (bool, Verdict, error) {
+		return true, Verdict{Point: P4PolicyDecide, Action: ActionAllow, Reason: "legacy_mcp_allow"}, nil
+	}, func(_ context.Context, verdict Verdict) (bool, error) {
+		return verdict.Action != ActionBlock, nil
+	})
 	if err != nil || !allowed || v.Action != ActionAllow {
 		t.Fatalf("expected disabled point P4 passthrough allow, got allowed=%v v=%+v err=%v", allowed, v, err)
 	}
@@ -301,16 +319,18 @@ func TestBankProfilePEPAwareHandleFailure(t *testing.T) {
 		Version:       "1.2.0",
 		SecurityClass: true,
 		Builtin:       false,
-		DataAccess:    DataAccessRedactedText,
-		TrustDomain:   TrustDomainSameTrustZone,
+		DataAccess:    DataAccessRedacted,
+		TrustDomain:   TrustDomainSameHost,
+		Healthy:       true,
 	}
 	builtinPlugin := &PluginRef{
 		PluginID:      "builtin.sani",
 		Version:       "1.0.0",
 		SecurityClass: true,
 		Builtin:       true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}
 
 	// Mandatory block points in Bank Profile: P0, P1, P6, P7 must ALWAYS block
@@ -374,17 +394,19 @@ func TestBankProfilePEPAwareHandleFailure(t *testing.T) {
 func TestValidatePluginAccessAndEgress(t *testing.T) {
 	if err := ValidatePluginAccess(PluginRef{
 		PluginID:              "bad.egress.plugin",
-		DataAccess:            DataAccessOriginalText,
+		DataAccess:            DataAccessPlaintext,
 		RequiresNetworkEgress: true,
 		TrustDomain:           TrustDomainInProcess,
+		Healthy:               true,
 	}); err == nil {
 		t.Fatalf("expected error for network-egress plugin requesting original_text")
 	}
 
 	if err := ValidatePluginAccess(PluginRef{
 		PluginID:    "bad.sidecar.plugin",
-		DataAccess:  DataAccessOriginalText,
-		TrustDomain: TrustDomainExternalSidecar,
+		DataAccess:  DataAccessPlaintext,
+		TrustDomain: TrustDomainExternal,
+		Healthy:     true,
 	}); err == nil {
 		t.Fatalf("expected error for external sidecar plugin requesting original_text")
 	}
@@ -416,8 +438,9 @@ func TestRequestSnapshotPinningConcurrency(t *testing.T) {
 		PluginID:      "builtin.sani",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		return Verdict{Point: P3InputSanitize, Action: ActionAllow, PolicyVersion: snap.PolicyVersion}, nil
 	}); err != nil {
@@ -446,8 +469,9 @@ func TestRequestSnapshotPinningConcurrency(t *testing.T) {
 				PluginID:      "ext.dlp",
 				Version:       fmt.Sprintf("2.0.%d", i),
 				SecurityClass: true,
-				DataAccess:    DataAccessRedactedText,
-				TrustDomain:   TrustDomainSameTrustZone,
+				DataAccess:    DataAccessRedacted,
+				TrustDomain:   TrustDomainSameHost,
+				Healthy:       true,
 			}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 				return Verdict{Point: P3InputSanitize, Action: ActionAllow, PolicyVersion: snap.PolicyVersion}, nil
 			})
@@ -498,8 +522,9 @@ func TestEvalTimeoutBoundsSlowPlugin(t *testing.T) {
 		PluginID:      "builtin.slow",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		<-ctx.Done() // 遵守 ctx 的慢插件
 		return Verdict{}, ctx.Err()
@@ -508,15 +533,15 @@ func TestEvalTimeoutBoundsSlowPlugin(t *testing.T) {
 	}
 
 	legacyText := "legacy-out"
-	adapter := NewOutputComplianceAdapter(k, func(ctx context.Context, text string) (string, bool, bool, error) {
-		return legacyText, false, false, nil
-	})
 
 	start := time.Now()
-	out, verdict, err := adapter.Check(context.Background(), nil, RequestMeta{
-		RequestID: "req-timeout-1",
-		TenantID:  "tenant-a",
-	}, "payload")
+	out, verdict, err := Execute(k, context.Background(), nil, EvalRequest{
+		Meta:    RequestMeta{RequestID: "req-timeout-1", TenantID: "tenant-a"},
+		Point:   P6OutputGuard,
+		Payload: "payload",
+	}, func(context.Context) (string, Verdict, error) {
+		return legacyText, Verdict{Point: P6OutputGuard, Action: ActionAllow}, nil
+	}, nil)
 	elapsed := time.Since(start)
 
 	if err != nil {
@@ -555,8 +580,9 @@ func TestActiveModePluginPanicFailsClosed(t *testing.T) {
 		PluginID:      "builtin.panic",
 		Version:       "1.0.0",
 		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
+		DataAccess:    DataAccessPlaintext,
 		TrustDomain:   TrustDomainInProcess,
+		Healthy:       true,
 	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
 		panic("plugin boom")
 	}); err != nil {
@@ -605,42 +631,24 @@ func TestEffectiveModeDoesNotCloneConfig(t *testing.T) {
 
 // TestRouteLocalModelHeaderIsReadable —— route-local 决策必须有一个明确的取值面，
 // 否则下游无从消费（决策会被静默丢弃）。
+//
+// ★ 本包只**定义**这个 header 契约；真正写入 header 的是生产接线
+// （domains/streaming/security_kernel_wire.go 的 kernelSanitizeInput），
+// 因此「写入 → 下游读到」的端到端断言放在 streaming 包
+// （security_kernel_routelocal_test.go），这里守的是取值面本身。
 func TestRouteLocalModelHeaderIsReadable(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Enabled = true
-	cfg.Mode = ModeActive
-	cfg.Tenants = map[string]bool{"*": true}
-	cfg.EnabledPoints = map[EnforcementPoint]bool{P3InputSanitize: true}
-	cfg.AllowLocalFallback = true
-	cfg.LocalApprovedModel = "local-qwen-bank"
-
-	k := New(cfg)
-	if err := k.RegisterBuiltin(P3InputSanitize, PluginRef{
-		PluginID:      "builtin.route",
-		Version:       "1.0.0",
-		SecurityClass: true,
-		DataAccess:    DataAccessOriginalText,
-		TrustDomain:   TrustDomainInProcess,
-	}, func(ctx context.Context, snap *RequestSnapshot, req EvalRequest) (Verdict, error) {
-		return Verdict{Point: P3InputSanitize, Action: ActionRouteLocal, TargetModel: "local-qwen-bank"}, nil
-	}); err != nil {
-		t.Fatalf("register builtin failed: %v", err)
+	if RouteLocalModelHeader == "" {
+		t.Fatal("route-local header name must not be empty")
 	}
-
-	var seen string
-	legacyMW := func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			seen = RouteLocalModelFromRequest(r)
-			next.ServeHTTP(w, r)
-		})
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	if got := RouteLocalModelFromRequest(r); got != "" {
+		t.Fatalf("expected empty route-local model before the kernel sets it, got %q", got)
 	}
-	h := NewInputSanitizerAdapter(k, legacyMW).Middleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
-
-	if seen != "local-qwen-bank" {
-		t.Fatalf("expected downstream to read the route-local model, got %q", seen)
+	r.Header.Set(RouteLocalModelHeader, "local-qwen-bank")
+	if got := RouteLocalModelFromRequest(r); got != "local-qwen-bank" {
+		t.Fatalf("expected the route-local model to be readable, got %q", got)
+	}
+	if got := RouteLocalModelFromRequest(nil); got != "" {
+		t.Fatalf("expected empty route-local model for a nil request, got %q", got)
 	}
 }

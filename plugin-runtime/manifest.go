@@ -16,6 +16,21 @@ func LoadManifest(path string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	// ★ Bank Security Profile 下强制验签：缺公钥 / 缺 <manifest>.sig /
+	//   验签失败 ⇒ 拒绝加载。
+	//
+	//   验签**必须发生在解析之前**：被篡改的清单连解析都不该发生。
+	//
+	//   非 Bank profile 下这里不校验（保持 v1 既有行为——验签在
+	//   Supervisor.Start，且未配公钥时跳过并 WARN），因此 default
+	//   开发/测试路径零行为变更。
+	if err := SignaturePolicyFromEnv().VerifyBytes(data, abs); err != nil {
+		return nil, fmt.Errorf("manifest signature: %w", err)
+	}
 	var m Manifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("parse manifest: %w", err)
@@ -40,11 +55,15 @@ func LoadManifest(path string) (*Manifest, error) {
 	if err := m.validate(); err != nil {
 		return nil, err
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
 	m.ManifestPath = abs
+	sec, err := LoadSecurityManifest(abs)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSecurityManifestIdentity(&m, sec); err != nil {
+		return nil, err
+	}
+	m.Security = sec
 	return &m, nil
 }
 

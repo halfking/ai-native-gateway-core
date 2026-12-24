@@ -20,7 +20,7 @@ func TestObserveLegacyModes(t *testing.T) {
 	cfg.EnabledPoints = map[EnforcementPoint]bool{P3InputSanitize: true}
 	var evs []ShadowDiffEvent
 	k := New(cfg, WithDiffObserver(func(e ShadowDiffEvent) { evs = append(evs, e) }))
-	_ = k.RegisterBuiltin(P3InputSanitize, PluginRef{PluginID: "b", Version: "1", DataAccess: DataAccessMetadataOnly, TrustDomain: TrustDomainInProcess},
+	_ = k.RegisterBuiltin(P3InputSanitize, PluginRef{PluginID: "b", Version: "1", DataAccess: DataAccessMetadata, TrustDomain: TrustDomainInProcess, Healthy: true},
 		func(context.Context, *RequestSnapshot, EvalRequest) (Verdict, error) {
 			return Verdict{Action: ActionBlock}, nil
 		})

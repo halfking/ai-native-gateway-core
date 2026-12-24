@@ -59,9 +59,12 @@ func (k *Kernel) ObserveLegacy(
 	}
 
 	if snap == nil {
+		snap = RequestSnapshotFromContext(ctx)
+	}
+	if snap == nil {
 		snap = k.PinRequest(meta)
 	}
-	req := EvalRequest{Meta: meta, Point: point, PolicyVersion: snap.PolicyVersion}
+	req := EvalRequest{Meta: meta, Point: point, PolicyVersion: snap.PolicyVersion, Legacy: &legacy}
 
 	if mode == ModeShadow {
 		k.shadowEvaluations.Add(1)

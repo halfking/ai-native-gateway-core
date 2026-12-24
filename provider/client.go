@@ -108,17 +108,22 @@ func (c Candidate) BindingRawModel() string {
 }
 
 type Candidate struct {
-	CredentialID     int     `json:"credential_id"`
-	ProviderID       int     `json:"provider_id"`
-	BaseURL          string  `json:"base_url"`
-	Protocol         string  `json:"protocol"`
-	CatalogCode      string  `json:"catalog_code"`
-	Tier             int     `json:"tier"`
-	Weight           int     `json:"weight"`
-	RawModel         string  `json:"model_name"`               // upstream name: COALESCE(outbound_model_name, raw_model_name)
-	OfferRawModel    string  `json:"raw_model_name,omitempty"` // mo.raw_model_name for transform templates
-	StandardizedName string  `json:"standardized_name"`
-	CanonicalID      *int    `json:"canonical_id,omitempty"`
+	CredentialID     int    `json:"credential_id"`
+	ProviderID       int    `json:"provider_id"`
+	BaseURL          string `json:"base_url"`
+	Protocol         string `json:"protocol"`
+	CatalogCode      string `json:"catalog_code"`
+	Tier             int    `json:"tier"`
+	Weight           int    `json:"weight"`
+	RawModel         string `json:"model_name"`               // upstream name: COALESCE(outbound_model_name, raw_model_name)
+	OfferRawModel    string `json:"raw_model_name,omitempty"` // mo.raw_model_name for transform templates
+	StandardizedName string `json:"standardized_name"`
+	CanonicalID      *int   `json:"canonical_id,omitempty"`
+	// Residency is the model catalog's residency tag
+	// (local | domestic_cloud | overseas | unknown), read from
+	// models_canonical.residency. It is a fact for the P5 egress gate; the
+	// gate itself lives in the security kernel, not in routing.
+	Residency        string  `json:"residency"`
 	SuccessRate      float64 `json:"success_rate"`
 	P95LatencyMs     int     `json:"p95_latency_ms"`
 	P50LatencyMs     int     `json:"p50_latency_ms"` // 2026-07-20: 用于 concurrency-aware latency scoring
@@ -1090,14 +1095,27 @@ func (c *Client) SetAvailabilityRedis(redisClient *redis.Client) {
 // GetCandidates returns all routable candidates for the given model.
 // tenantID: the tenant ID from the request context. Empty string falls back
 // to "default" tenant (see loadCandidatesDB) for backward compatibility.
+//
+// The installed P5 egress gate (if any) is applied here — after the candidate
+// cache — so a profile/config change takes effect on the next request without
+// waiting for the cache to expire.
 func (c *Client) GetCandidates(ctx context.Context, model, profile, tenantID string) ([]Candidate, *Policy, error) {
-	return c.getCandidates(ctx, model, profile, tenantID, "")
+	cands, policy, err := c.getCandidates(ctx, model, profile, tenantID, "")
+	if err != nil {
+		return nil, policy, err
+	}
+	return c.applyCandidateEgressGate(ctx, model, profile, tenantID, "", cands), policy, nil
 }
 
 // GetCandidatesByModality returns routable candidates whose canonical model
 // matches the requested modality.
 func (c *Client) GetCandidatesByModality(ctx context.Context, model, profile, tenantID, modality string) ([]Candidate, *Policy, error) {
-	return c.getCandidates(ctx, model, profile, tenantID, strings.TrimSpace(strings.ToLower(modality)))
+	modality = strings.TrimSpace(strings.ToLower(modality))
+	cands, policy, err := c.getCandidates(ctx, model, profile, tenantID, modality)
+	if err != nil {
+		return nil, policy, err
+	}
+	return c.applyCandidateEgressGate(ctx, model, profile, tenantID, modality, cands), policy, nil
 }
 
 func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, modality string) ([]Candidate, *Policy, error) {
@@ -2332,7 +2350,8 @@ func candidateQuerySQLBase() string {
 var candidateQuerySQLBaseTemplate = `
 		WITH matched AS MATERIALIZED (
 		SELECT mo.*, mc.id AS _mc_id, mc.context_window_override AS _mc_cw_override, mc.context_window AS _mc_cw,
-		       mc.released_at AS _mc_released_at, mc.family AS _mc_family
+		       mc.released_at AS _mc_released_at, mc.family AS _mc_family,
+		       COALESCE(mc.residency, 'unknown') AS _mc_residency
 		FROM model_offers mo
 		LEFT JOIN model_name_mapping mnm
 		       ON mnm.raw_model_name = mo.canonical_raw_name
@@ -2474,7 +2493,8 @@ SELECT
 			-- legacy single-endpoint fallback.
 			pep_lateral.endpoints AS native_endpoints,
 			mo.canonical_id,
-			mo._mc_family
+			mo._mc_family,
+			COALESCE(mo._mc_residency, 'unknown') AS residency
 			FROM matched mo
 			JOIN credential_model_bindings cmb_mode ON cmb_mode.id = mo.id
 			JOIN credentials c ON c.id = mo.credential_id
@@ -2852,6 +2872,7 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 			&nativeEndpointsJSON,
 			&cand.CanonicalID,
 			&modelFamily,
+			&cand.Residency,
 		); err != nil {
 			return nil, err
 		}
@@ -3044,6 +3065,7 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 		&cand.MaxQueueWaitMS,
 		&cand.BalanceUSD,
 		&cand.PlanQuotaUsedPercent,
+		&cand.Residency,
 	)
 	if err == pgx.ErrNoRows {
 		return nil, nil // 没有可用的半开候选
@@ -3196,7 +3218,8 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			-- 总余额与百分比用量，否则 enrichCandidateBalance 只能补到限时/计划
 			-- 字段，TotalUSD/PercentUsed 为空 ⇒ 归一化缺输入。
 			c.balance_usd::float8,
-			c.plan_quota_used_percent::float8
+			c.plan_quota_used_percent::float8,
+			COALESCE(mc.residency, 'unknown') AS residency
 		FROM v_routable_credential_models v
 		JOIN providers p ON p.id = v.provider_id
 		JOIN credentials c ON c.id = v.credential_id

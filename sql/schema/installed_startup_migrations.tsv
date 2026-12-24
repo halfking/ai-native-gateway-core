@@ -459,3 +459,4 @@
 441	1016_v_routable_credential_models_quota_reason_priority.sql
 442	1017_balance_routing_and_access_packages.sql
 443	1018_period_quota_policies.sql
+444	1019_model_residency.sql
