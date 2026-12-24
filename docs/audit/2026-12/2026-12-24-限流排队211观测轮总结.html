@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>限流排队 211 观测轮总结（L471／第 340 轮）</title>
+<style>
+  :root { --bg:#0f1720; --card:#16202b; --ink:#e6edf3; --mute:#93a1b1; --line:#25313f;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--mute); font-size:13px; margin-bottom:24px; }
+  h2 { font-size:18px; margin:32px 0 12px; padding-left:10px; border-left:3px solid var(--info); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin:16px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card .k { color:var(--mute); font-size:12px; }
+  .card .v { font-size:22px; font-weight:600; margin-top:4px; }
+  .card .n { color:var(--mute); font-size:12px; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; background:var(--card);
+          border:1px solid var(--line); border-radius:10px; overflow:hidden; margin:12px 0 18px; }
+  th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); font-size:13.5px; vertical-align:top; }
+  th { background:#1b2733; color:var(--mute); font-weight:600; font-size:12.5px; letter-spacing:.3px; }
+  tr:last-child td { border-bottom:none; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
+  .ok { color:var(--ok); border-color:#1f4a2c; background:#12261a; }
+  .warn { color:var(--warn); border-color:#4a3a12; background:#251d0b; }
+  .bad { color:var(--bad); border-color:#4a1f1f; background:#2a1414; }
+  .info { color:var(--info); border-color:#1f3a55; background:#101f2c; }
+  code { background:#1b2733; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  ul { margin:8px 0 8px 18px; padding:0; }
+  li { margin:4px 0; }
+  .foot { color:var(--mute); font-size:12px; margin-top:36px; border-top:1px solid var(--line); padding-top:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>限流排队 211 观测轮总结</h1>
+  <div class="sub">L471／第 340 轮 · 采集 2026-12-24 07:47–08:26Z（15:47–16:26 CST）· 固定评估时刻 T = 2026-12-24T07:54:00Z · 只读取证 · 零生产写 · 本轮新建（此前无 L471 报告）</div>
+
+  <div class="cards">
+    <div class="card"><div class="k">在役版本</div><div class="v">3548</div><div class="n">2.6.21-a706a974-20261224-3548 · b@8783 active ／ s@8784 traffic-only</div></div>
+    <div class="card"><div class="k">rate_limit_queue 24h</div><div class="v">37</div><div class="n">a 22 ／ s 15 ／ b 0 · changes a 22 ／ s 13</div></div>
+    <div class="card"><div class="k">queue_exhausted 24h</div><div class="v">0</div><div class="n">序列从未创建（NO_DATA）</div></div>
+    <div class="card"><div class="k">throttled_fallback 24h</div><div class="v">0</div><div class="n">b/s 绝对值 0 · 无日志行</div></div>
+    <div class="card"><div class="k">HTTP 429（chat）</div><div class="v">6</div><div class="n">a 2 ／ s 4 · 占 chat 0.011%</div></div>
+    <div class="card"><div class="k">HTTP 503（chat）</div><div class="v">69.0%</div><div class="n">38,259 / 55,435 · 全天稳态</div></div>
+  </div>
+
+  <h2>一、容器重启时间核对（结论：部署换代，非崩溃重启）</h2>
+  <table>
+    <tr><th>容器</th><th>端口</th><th>镜像</th><th>StartedAt</th><th>FinishedAt</th><th>RestartCount</th><th>状态</th></tr>
+    <tr><td>llm-gateway-211-a</td><td>8781</td><td>f66a3e020e3a（3547）</td><td>12-24 05:04:09Z</td><td>12-24 06:46:13Z</td><td><span class="tag ok">0</span></td><td>exited(0)</td></tr>
+    <tr><td>llm-gateway-211-b</td><td>8783</td><td>6f75895254f4（3548）</td><td>12-24 06:45:08Z</td><td>—</td><td><span class="tag ok">0</span></td><td>running（active）</td></tr>
+    <tr><td>llm-gateway-211-s</td><td>8784</td><td>6f75895254f4（3548）</td><td>12-24 06:47:05Z</td><td>—</td><td><span class="tag ok">0</span></td><td>running（traffic-only）</td></tr>
+  </table>
+
+  <table>
+    <tr><th>build</th><th>镜像</th><th>槽位世代</th><th>起</th><th>止</th></tr>
+    <tr><td>3542（942ff6f9）</td><td>1e0c0ec47d16</td><td>a</td><td>12-22 17:51Z</td><td>12-24 04:40:15Z</td></tr>
+    <tr><td>3542（942ff6f9）</td><td>1e0c0ec47d16</td><td>s</td><td>12-22 17:56Z</td><td>12-24 04:26:15Z（04:25:53Z shutdown）</td></tr>
+    <tr><td>3546（f4775b4a）</td><td>95fcf2c9ff8b</td><td>b</td><td>04:38Z</td><td>05:05:15Z</td></tr>
+    <tr><td>3546（f4775b4a）</td><td>95fcf2c9ff8b</td><td>s</td><td>04:45:38Z</td><td>05:00:00Z</td></tr>
+    <tr><td>3547（2b455ef2）</td><td>f66a3e020e3a</td><td>a</td><td>05:04:09Z</td><td>06:46:13Z（退役）</td></tr>
+    <tr><td>3547（2b455ef2）</td><td>f66a3e020e3a</td><td>s</td><td>05:06:50Z</td><td>06:45:36Z</td></tr>
+    <tr><td>3548（a706a974）</td><td>6f75895254f4</td><td>b</td><td>06:45:08Z</td><td>至今</td></tr>
+    <tr><td>3548（a706a974）</td><td>6f75895254f4</td><td>s</td><td>06:47:05Z</td><td>至今</td></tr>
+  </table>
+  <ul>
+    <li><code>changes(process_start_time_seconds[24h])</code>：a <b>1</b> ／ b <b>1</b> ／ s <b>3</b> —— 与逐槽换代次数吻合。</li>
+    <li>窗内共 <b>4 个 build</b> 滚动换代 ⇒ 指标跨代、计数器归零，24h 合计属下限口径。</li>
+    <li><b>实测 vs 推断</b>：a 现存容器日志版本实测 <code>2.6.21-2b455ef2-20261224-3547</code>；s 的 startup/shutdown 来自 <code>shutdown.log</code> 实测；<b>b 的 04:38–05:05 世代与 a 的 12-22 17:51Z 世代</b>因旧容器已删除、旧日志已轮转，仅按镜像构建时间与 process_start 分段对应 ⇒ <b>标注为推断</b>。</li>
+  </ul>
+
+  <h2>二、抓取连续性与服务可用性（不是一回事）</h2>
+  <table>
+    <tr><th>槽</th><th>采样点</th><th>up=1</th><th>up=0</th><th>不可用占比</th><th>down 区间（UTC）</th></tr>
+    <tr><td>a（8781）</td><td>5,760</td><td>5,391</td><td><b>369</b></td><td>6.4%</td><td>04:40:15–05:04:15；06:46:15–至今</td></tr>
+    <tr><td>b（8783）</td><td>5,760</td><td>380</td><td><b>5,380</b></td><td>93.4%</td><td>–04:39:15；05:05:15–06:45:15</td></tr>
+    <tr><td>s（8784）</td><td>5,760</td><td>5,647</td><td><b>113</b></td><td>2.0%</td><td>04:26:15–04:45:45；05:00:15–05:07:00；06:46:00–06:47:15</td></tr>
+  </table>
+  <ul>
+    <li><span class="tag ok">未中断</span> 15s 粒度并集上 <b>全槽同下 0 个采样点</b>；单槽承载合计 24 分钟（均为换代窗口），余下 1,416 分钟双槽。</li>
+    <li><span class="tag info">取数</span> up=0/1 三列在固定 T=07:54:00Z 下跑 <code>[24h:15s]</code> 子查询取得（复跑一致）；down 区间与并集/单槽分钟由 <code>query_range</code> 15s 原始序列分段本地推导。</li>
+    <li><span class="tag warn">口径陷阱</span> <code>count_over_time(up[24h])</code> 恒为 5,760 只证明抓取没断；<code>up == bool 0</code> 会保留序列（5,760 ≠ down 数），须用 <code>up == 0</code>。</li>
+  </ul>
+
+  <h2>三、24h failover 与排队指标（T = 07:54:00Z）</h2>
+  <table>
+    <tr><th>kind</th><th>a</th><th>b</th><th>s</th><th>合计</th></tr>
+    <tr><td>half_open_failed</td><td>3,313.66</td><td>267.47</td><td>3,844.67</td><td>7,425.80</td></tr>
+    <tr><td>cred_retry</td><td>183.04</td><td>4.04</td><td>212.04</td><td>399.12</td></tr>
+    <tr><td>failover_deadline</td><td>141.03</td><td>5.07</td><td>148.02</td><td>294.12</td></tr>
+    <tr><td>cred_switch</td><td>65.01</td><td>2.02</td><td>93.01</td><td>160.05</td></tr>
+    <tr><td><b>rate_limit_queue</b></td><td><b>22.00</b></td><td><b>0</b></td><td><b>15.00</b></td><td><b>37.01</b></td></tr>
+    <tr><td>rate_limit_queue_exhausted</td><td colspan="4">序列从未创建（NO_DATA）⇒ 0 次</td></tr>
+  </table>
+  <table>
+    <tr><th>HTTP 状态（chat 路径）</th><th>24h</th><th>占比</th></tr>
+    <tr><td>200</td><td>14,908.61</td><td>26.9%</td></tr>
+    <tr><td>429</td><td><b>6.00</b>（a 2 ／ s 4）</td><td>0.011%</td></tr>
+    <tr><td>503</td><td><b>38,259.03</b>（a 17,157.40 ／ b 1,253.19 ／ s 19,848.45）· 跨代合计</td><td><b>69.0%</b></td></tr>
+    <tr><td>合计</td><td>55,435.26</td><td>100%</td></tr>
+  </table>
+  <ul>
+    <li>503 按小时全天平稳（每槽 600–1,100/h），<b>非换代/排队尖峰</b>，属既有稳态现象（本轮只登记）。</li>
+    <li>429/503 均为<b>跨代合计</b>口径（窗内 4 个 build、计数器归零，按 <code>increase()</code> 累计）。</li>
+    <li>429 仅在 11:00 与 18:00 两个时段出现。</li>
+  </ul>
+
+  <h2>四、日志侧对账（含保留期限制）</h2>
+  <table>
+    <tr><th>槽</th><th>事件</th><th>时间（UTC）</th><th>round</th><th>delay</th></tr>
+    <tr><td>b</td><td>parked → resumed</td><td>07:15:44.768 → 07:15:49.764</td><td>1</td><td>5,000ms（间隔 5.0s）</td></tr>
+    <tr><td>s</td><td>parked → resumed</td><td>07:57:21.000 → 07:57:25.994</td><td>1</td><td>5,000ms（间隔 5.0s）</td></tr>
+  </table>
+  <table>
+    <tr><th>上一代（3547）排队请求</th><th>槽</th><th>round 1 delay</th><th>round 2</th><th>终态</th></tr>
+    <tr><td>…f0</td><td>a</td><td>5,000ms</td><td>有</td><td><span class="tag bad">503</span>（12.59s）</td></tr>
+    <tr><td>…24</td><td>a</td><td>5,000ms</td><td>无</td><td><span class="tag bad">503</span>（6.96s）</td></tr>
+    <tr><td>…20</td><td>a</td><td>7,999ms</td><td>无</td><td><span class="tag bad">503</span>（9.19s）</td></tr>
+    <tr><td>…13</td><td>s</td><td>5,000ms</td><td>有</td><td><span class="tag bad">503</span>（12.57s）</td></tr>
+  </table>
+  <ul>
+    <li>4 条终态均为 <b>503</b> 而非 429；无 refused、无 exhausted。7,999ms 高于 5s 轮询下限 ⇒ 来自 max(poll, 节流窗剩余, Retry-After 提示) 之一；该行 <code>wait_hint</code> 为空，<b>不作单支归因</b>（节流窗 hold_max=60000ms）。</li>
+    <li><span class="tag warn">保留期</span> docker json-file 10MB×3 ≈ 7 分钟；<code>raw_data</code> ≈ 40 分钟/文件 ⇒ 只能覆盖当前代际 + 快照，<b>不构成 24h 全量逐条对账</b>。</li>
+    <li><span class="tag info">字段名</span> 错误类型键为 <code>error.kind</code>（带点）；当前代际 0 条 429 ⇒ <b>24h 429 的 error_kind 分布不可得</b>（指标无该标签）。</li>
+  </ul>
+
+  <h2>五、B-1 / B-3 代码侧钉死</h2>
+  <table>
+    <tr><th>项</th><th>位置</th><th>值</th></tr>
+    <tr><td>failover 单轮预算</td><td>domains/dispatch/config.go:181</td><td>120,000ms（120s）</td></tr>
+    <tr><td>队列 poll / 轮数</td><td>domains/dispatch/rate_limit_queue.go:36 / :39</td><td>5,000ms ／ 24 轮</td></tr>
+    <tr><td>429 冷却基准 / 封顶</td><td>domains/credential/ratebackoff.go:76 / :84</td><td>3min ／ 30min（3→6→12→24→30）</td></tr>
+    <tr><td>Retry-After 信任上限</td><td>domains/credential/ratebackoff.go:95</td><td>1h</td></tr>
+    <tr><td>无 Retry-After 下限</td><td>settings/spec_rate_policy.go</td><td>window_refill_seconds=60，阈值 3</td></tr>
+    <tr><td>节点禁用冷却</td><td>settings/spec_thresholds.go:53</td><td>300s</td></tr>
+  </table>
+  <ul>
+    <li><b>B-1 成立</b>：绑定冷却（60s 起、基准 3min、封顶 30min）与禁用 300s 均可能长于 120s 预算 ⇒ 预算内等不到恢复仍落既有终态。</li>
+    <li><b>B-3 成立</b>：D-3 仅在「路由空集 ＋ 无 pin ＋ <code>isThrottled==true</code>」时触发（<code>executor_dispatch.go:414</code>）；节流窗过期而绑定仍在冷却 ⇒ 仍无候选。</li>
+  </ul>
+
+  <h2>六、建议与遗留</h2>
+  <table>
+    <tr><th>编号</th><th>内容</th><th>级别</th></tr>
+    <tr><td>R-L471-1</td><td>429 <code>error_kind</code> 分布 24h 不可得（指标无标签、日志保留 ~7 分钟）</td><td><span class="tag warn">P3</span></td></tr>
+    <tr><td>R-L471-2</td><td>HTTP 503 占 chat 请求 69%（全天稳态），未归因 ⇒ 建议另开轮次</td><td><span class="tag bad">P2</span></td></tr>
+    <tr><td>R-L471-3</td><td>B-1 冷却/禁用 300s &gt; 120s 预算（预算内恢复失败仍落终态）</td><td><span class="tag info">既有</span></td></tr>
+    <tr><td>R-L471-4</td><td>B-3 节流窗过期且绑定仍冷却 ⇒ 仍无候选；pin 存在时不走 D-3</td><td><span class="tag info">既有</span></td></tr>
+    <tr><td>R-L471-5</td><td>队列日志只保留 ~7 分钟 ⇒ 24h 逐条对账不可得</td><td><span class="tag warn">P3</span></td></tr>
+  </table>
+  <ul>
+    <li><b>未做</b>：未改代码、未部署、未重启容器、未做 schema 变更、未轮换凭据；未落 L471 主档块与完整性基线行（工作树存在他车道 19 个未提交改动）；未跑 ursmcheck 门禁。</li>
+    <li><b>权威采集输出</b>：原 <code>/tmp/l471_v2.out</code> 已被系统清理；本轮按同口径重采 <code>l471_obs_final.out</code> / <code>l471_obs2..obs6.out</code>（07:47–08:00Z），并补 08:10–08:26Z 现场复核。</li>
+  </ul>
+
+  <div class="foot">数据来源：211 本机 Prometheus（127.0.0.1:9091）· docker inspect · /version · /readyz · 容器日志与 shutdown.log。固定评估时刻 T=2026-12-24T07:54:00Z。</div>
+</div>
+</body>
+</html>
