@@ -892,7 +892,7 @@ if [[ -n "$VIA" ]]; then
             DD_LOCAL_IMAGE_BUILD DD_PREBUILT_IMAGE_FILE DD_PREBUILT_IMAGE_SHA256 \
             DD_PREBUILT_IMAGE_ID DD_PREBUILT_IMAGE_REF \
             DD_ALLOW_STALE_WEB DD_PUBLIC_PROBE_IP DD_ADMIN_USER \
-            DD_SKIP_LOGIN_SMOKE DD_SYNC_ADMIN_PASSWORD DD_REQUIRE_REQUEST_METRICS DD_REQUEST_METRICS_WAIT_SECS LLM_GATEWAY_HARD_BLOCK_RULES \
+            DD_SKIP_LOGIN_SMOKE DD_SYNC_ADMIN_PASSWORD DD_REQUIRE_REQUEST_METRICS DD_REQUEST_METRICS_WAIT_SECS OMNIFREE_ENABLED LLM_GATEWAY_HARD_BLOCK_RULES \
             LLM_GATEWAY_PROBE_LANE_PHYSICAL LLM_GATEWAY_INGRESS_MAX_CONCURRENT \
             LLM_GATEWAY_AUTO_TITLE_ENABLED LLM_GATEWAY_AUTO_SUMMARY_ENABLED \
             LLMGatewayAutoLLMEndpoint LLMGatewayAutoLLMApiKey LLMGatewayAutoLLMModel \
@@ -3967,6 +3967,11 @@ _dd_unq() {
 #
 # ⚠ env 文件每次部署都被重写 ⇒ 只在部署机 export 一次的话，下一次部署就没了。
 #   运维要长期改，就改 env 文件里的这一行（引擎会保留它）。
+# Keep the previous explicit setting when a later deployment omits the switch.
+if [[ -z "${OMNIFREE_ENABLED:-}" && -f "$ENV_FILE" ]]; then
+  OMNIFREE_ENABLED="$(sed -nE 's/^(export )?OMNIFREE_ENABLED=(true|false)$/\2/p' "$ENV_FILE" | tail -1)"
+fi
+case "${OMNIFREE_ENABLED:-}" in true|false|'') ;; *) die "OMNIFREE_ENABLED requires true or false" ;; esac
 HARD_BLOCK_RULES="${LLM_GATEWAY_HARD_BLOCK_RULES:-}"
 if [[ -z "$HARD_BLOCK_RULES" && -f "$ENV_FILE" ]]; then
   HARD_BLOCK_RULES="$(sed -nE 's/^(export )?LLM_GATEWAY_HARD_BLOCK_RULES=(.*)$/\2/p' "$ENV_FILE" | tail -1)"
@@ -4458,6 +4463,9 @@ fi
   printf 'export LLM_GATEWAY_SYSTEM_MONITOR_ENABLED=true\n'
   printf 'export URSM_V2_REDIS_DB=%q\n' "$URSM_REDIS_DB"
   printf 'export LLM_GATEWAY_ENV=production\n'
+  if [[ -n "${OMNIFREE_ENABLED:-}" ]]; then
+    printf 'export OMNIFREE_ENABLED=%q\n' "$OMNIFREE_ENABLED"
+  fi
   # 211 是机队内部部署（非客户 first-boot）：未激活时 SPA router 会把
   # / 与管理页软重定向到 /bootstrap 激活向导，表现为「llm.itestu.cn 打不开」。
   # licensing/bootstrap_api.go 认此开关；154/245 靠库内 license 行，211 独立
@@ -4629,6 +4637,9 @@ fi
 # ── ATTACHMENT-STORAGE-ENV-INJECT:END ──
 if [[ -n "$CRED_ENC_KEY" ]]; then
   GW_ENV+=( -e "LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY=${CRED_ENC_KEY}" )
+fi
+if [[ -n "${OMNIFREE_ENABLED:-}" ]]; then
+  GW_ENV+=( -e "OMNIFREE_ENABLED=$OMNIFREE_ENABLED" )
 fi
 # 硬阻断清单（r1037）：空值不注入 ⇒ 网关用内置默认（只有 input 允许硬阻断）。
 if [[ -n "$HARD_BLOCK_RULES" ]]; then
