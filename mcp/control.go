@@ -1380,11 +1380,71 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 	in.ID = fmt.Sprintf("apr_%d", now.UnixNano())
 	in.Status = ApprovalPending
 	in.CreatedAt = now
+	// ★ 2026-12-25（第二轮批判式审计轮 R-F6b）★：**申请人由服务端推导**，
+	//	不再接受请求体里的 `requester`。
+	//
+	//	修复前：`Approval.Requester` 直接来自请求体 ⇒ 调用方可��自填
+	//	（实测：置空即可让**任意**主体使用该审批 —— PROBE-L：
+	//	`user-b` 拿着 `requester=""` 的审批成功调用了高敏工具）。
+	//
+	//	修法：**申请人由服务端按调用者身份推导**：
+	//	· 业务 key ⇒ `requester` = 该 key 的**主体标识**
+	//	  （`approvalPrincipal`，见下）⇒ 请求体里的 requester **被忽略**
+	//	  （不能替别人申请、也不能申请成「无人」）。
+	//	· 管理令牌 ⇒ `requester` = **请求体给的值**（可为空 = 租户通用批）
+	//	  ⇒ 管理员仍能「代某主体申请/批准」（既有工作流需要）。
+	//
+	//	★ 关键细节：业务 key 的主体标识**不能退化成空串** ——
+	//	  空 requester 的审批只能由**管理令牌**使用（见 `checkApproval`），
+	//	  若一把**没有 UserID** 的业务 key 能创建它，就等于自己造了一把
+	//	  租户通用审批 ⇒ 自我放行 ⇒ 前面的自批禁令也会被绕过。
+	//	⇒ 无 UserID 时回退到 **KeyID**（仍是该 key 专属）。
+	if id := controlIdentity(r); id != nil && !id.Admin {
+		in.Requester = approvalPrincipal(id)
+	}
 	if err := c.gateway.store.PutApproval(r.Context(), in); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
+	// ★ 2026-12-25（A-4）★：审批**创建**留审计事件。
+	//
+	//	此前审批创建/裁决**零审计**（实测 PROBE-O：auditBefore=0 →
+	//	auditAfter=0）⇒ 审批是**高敏工具的唯一放行凭据**，而它的
+	//	「谁申请、谁批的」在审计环里**查无此记录** ⇒ 事后无法复盘
+	//	「这次高敏调用是被谁授权的」。
+	c.gateway.audit.Record(AuditEvent{
+		Kind:     AuditKindAdmin,
+		Outcome:  OutcomeAllowed,
+		TenantID: in.TenantID,
+		Tool:     in.Tool,
+		Reason:   "approval_created",
+		Detail: map[string]any{
+			"approval_id": in.ID,
+			"requester":   in.Requester,
+			"status":      in.Status,
+		},
+	})
 	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
+}
+
+// approvalPrincipal 取调用者的审批主体标识。
+//
+// ★ 管理令牌（Admin）⇒ 空串：全局运维身份，可为任意主体代批。
+//
+//	空串的审批是「租户内通用凭据」⇒ 只能由管理令牌创建
+//	（业务 key 永远拿不到空串 ⇒ 无法自造通用审批）。
+//
+// ★ 业务 key ⇒ UserID 优先；无 UserID 时回退 KeyID
+//
+//	（保证主体标识**非空** ⇒ 审批始终绑定到具体主体）。
+func approvalPrincipal(id *Identity) string {
+	if id == nil || id.Admin {
+		return ""
+	}
+	if id.UserID != "" {
+		return id.UserID
+	}
+	return id.KeyID
 }
 
 func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
@@ -1421,12 +1481,65 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 	now := c.gateway.now()
 	approval.Status = in.Decision
 	approval.DecidedAt = &now
-	approval.DecidedBy = in.DecidedBy
+	// ★ 2026-12-25（R-F6c）★：**裁决人由服务端推导**，不接受请求体里的
+	//	`decided_by`（实测：PROBE-K 里请求体填 `"someone-else-entirely"`
+	//	就被原样落库 ⇒ 审计里的「谁批的」可被任意伪造）。
+	//
+	//	修法：管理令牌 ⇒ `decided_by` 记为 `admin`（全局运维身份）；
+	//	业务 key ⇒ 记为该 key 的**主体标识**。
+	//
+	//	★ 口径统一（R-F6f）：主体标识一律走 `approvalPrincipal(id)`
+	//	  （UserID 优先、无 UserID 回退 KeyID）⇒ 与「申请人」侧、
+	//	  与 `checkApproval` 的主体比对**同一个函数**。
+	//	  此前裁决人记的是裸 `id.UserID` ⇒ 一把**没有 UserID** 的业务
+	//	  key 裁决后 `decided_by` 落成**空串** ⇒ 审计里「谁批的」丢失
+	//	  （实测 PROBE-C2：requester=<keyID> 但 decided_by=""）。
+	if id := controlIdentity(r); id != nil && !id.Admin {
+		approval.DecidedBy = approvalPrincipal(id)
+	} else {
+		approval.DecidedBy = "admin"
+	}
+	// ★ 2026-12-25（R-F6d）★：**自批禁令**。
+	//
+	//	修复前：一把只持有 `mcp.manage` + `mcp.execute` 的**业务 key**
+	//	可以：① 自建审批（请求体 `requester` 留空）⇒ ② 自批
+	//	（`decided_by` 随便填）⇒ ③ 用该审批调用**高敏工具**
+	//	（实测 PROBE-M：status=200，高敏工具被成功调用）
+	//	⇒ **审批闸被业务 key 自我放行**，高敏工具形同无闸。
+	//
+	//	修法：**审批申请人 ≠ 裁决人**。业务 key 不得裁决自己申请的审批
+	//	（`approval.Requester == 裁决人` ⇒ 403 `self_approval_denied`）。
+	//	管理令牌不受此限（全局运维身份可为任意主体代批）。
+	if id := controlIdentity(r); id != nil && !id.Admin {
+		requester := approval.Requester
+		principal := approvalPrincipal(id)
+		// 申请人未知（历史审批）或与裁决人同主体 ⇒ 拒绝。
+		//
+		// ★ `requester == ""` 的历史审批无法证明「申请人 ≠ 裁决人」
+		//   ⇒ 业务 key 一律不得裁决（fail-closed 方向）。
+		if requester == "" || requester == principal {
+			c.writeForbidden(w, ScopeManage, id.Scopes, "self_approval_denied")
+			return
+		}
+	}
 	approval.ExpiresAt = in.ExpiresAt
 	if err := c.gateway.store.PutApproval(r.Context(), *approval); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
+	// ★ 2026-12-25（A-4）★：审批**裁决**留审计事件（含裁决人）。
+	c.gateway.audit.Record(AuditEvent{
+		Kind:     AuditKindAdmin,
+		Outcome:  OutcomeAllowed,
+		TenantID: approval.TenantID,
+		Tool:     approval.Tool,
+		Reason:   "approval_" + approval.Status,
+		Detail: map[string]any{
+			"approval_id": approval.ID,
+			"decided_by":  approval.DecidedBy,
+			"requester":   approval.Requester,
+		},
+	})
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", approval)
 }
 

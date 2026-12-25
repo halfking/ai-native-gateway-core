@@ -211,7 +211,10 @@ func (g *Gateway) handleLocalToolCall(
 	//   响应体 ⇒ 脱敏闸只挂在「上游适配器」分支上 ⇒ 记忆原文可外泄
 	//   （既有审计 M-05）。此处与上游路径同口径补齐。
 	if g.cfg.Redactor != nil {
-		text = g.redactor.MaskToolResult(text)
+		// ★ 2026-12-25（A-2）★：结构化脱敏（数字型 PII 命中时换成
+		//   字符串占位符 ⇒ JSON 保持可解析）。文本级脱敏会把
+		//   `{"card":4111111111111111}` 变成非法 JSON。
+		text = g.redactor.MaskJSONResult(text)
 	}
 	g.audit.Record(auditEventForLocalTool(id, tool, AuditEvent{
 		Kind:      AuditKindCall,
@@ -272,8 +275,23 @@ func renderLocalToolResult(result any) string {
 //	上游分支按 `meta.Group != group` 过滤，而本地分支原本**无条件全列**
 //	⇒ 按 group 拉清单的客户端会拿到不属于该 group 的本地工具。
 //	⇒ 本地工具的 group 就是 LocalTool.Group（asTool 原样带过来）。
-func (g *Gateway) localToolViews(id *Identity, group string) []ToolView {
+func (g *Gateway) localToolViews(ctx context.Context, id *Identity, group string) []ToolView {
 	if g == nil || g.cfg.LocalTools == nil {
+		return nil
+	}
+	// ★ 2026-12-25（第二轮批判式审计轮 R-F5）★：**scope 闸**。
+	//
+	//	上游分支走 `visibleTo`（`mcp/server.go`），第一道就是
+	//	`!id.HasScope(ScopeRead) && !id.HasScope(ScopeExecute)` ⇒ 拒绝。
+	//	本地分支此前**没有这道闸** ⇒ 一把只有 `mcp.manage` 的 key
+	//	（无 read / 无 execute）也能在 tools/list 里看到本地工具
+	//	（实测：`sensitivity=high` 的本地工具出现在 manage-only key 的
+	//	清单里）⇒ 发现面与调用面口径分裂，且**泄露了高敏本地工具的
+	//	名字与描述**。
+	//
+	//	修法：与上游分支同口径 —— 没有 read / execute scope 就**不列**
+	//	本地工具。
+	if id == nil || (!id.HasScope(ScopeRead) && !id.HasScope(ScopeExecute)) {
 		return nil
 	}
 	var out []ToolView
@@ -282,7 +300,13 @@ func (g *Gateway) localToolViews(id *Identity, group string) []ToolView {
 		if !toolVisible(tool, id) {
 			continue
 		}
-		if !keyAllowsToolWithKernel(context.Background(), g.keyOf(id), tool.Name) {
+		// ★ 2026-12-25（A-5）★：用**请求 ctx**，不用 `context.Background()`。
+		//
+		//	`keyAllowsToolWithKernel` 会把裁决交给安全内核的
+		//	`ObserveLegacy(ctx, …)` ⇒ ctx 承载请求级上下文
+		//	（能力域、归因等）⇒ 用 `context.Background()` 会**丢掉**
+		//	请求级信息，内核裁决拿到的是空 ctx。
+		if !keyAllowsToolWithKernel(ctx, g.keyOf(id), tool.Name) {
 			continue
 		}
 		if group != "" && tool.Group != group {

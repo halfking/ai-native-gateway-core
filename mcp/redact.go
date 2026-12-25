@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/domains/secretmask"
@@ -89,6 +91,338 @@ func (r *Redactor) MaskToolResult(raw string) string {
 		return raw
 	}
 	return r.Mask(raw)
+}
+
+// MaskJSONResult 对 **JSON 结构**做脱敏，且**逐字节保真**。
+//
+// ★ 2026-12-25（第二轮批判式审计轮 A-2）★：为什么需要结构化脱敏
+//
+//	`MaskToolResult` 是**文本级**脱敏：它把命中形状替换成占位符文本
+//	（如 `[REDACTED_BANKCARD]`）。对**字符串**节点这是对的，但 JSON 里
+//	还可能有**数字型**敏感值（`{"card":4111111111111111}`）：
+//	数字被替换成**裸文本**后，JSON 立刻变成非法
+//	（`{"card":[REDACTED_BANKCARD]}` ⇒ 解析失败）。
+//
+//	实测（PROBE-Q）：上游 `tools/call` 返回数字型卡号／手机号 ⇒
+//	文本级脱敏后整个响应体**解析失败** ⇒ 网关写出 **HTTP 200 + 空 body**
+//	（客户端拿不到任何结果，也拿不到任何错误）。
+//
+// ★ 2026-12-25（A-2b）★：**逐字节保真**的实现约束
+//
+//	初版用「`json.Unmarshal` 成 `any` ⇒ 递归脱敏 ⇒ `json.Marshal` 回写」
+//	⇒ **改写了没被脱敏的数据**（实测 PROBE-R）：
+//
+//	· **精度丢失**：`12345678901234567890` ⇒ `12345678901234567000`
+//	  （`float64` 装不下 64 位整数）⇒ 脱敏**改了业务数据**。
+//	· **数字形态丢失**：`1.50` ⇒ `1.5`。
+//	· **键序被重排**：Go 的 `json.Marshal` 对 map **按键排序**
+//	  ⇒ 上游的字段顺序被改写。
+//	· **脱敏计数虚高**：`masked != out` 因**重排**而成立
+//	  ⇒ `redactionsTotal` 把「没脱敏」记成「脱敏了」。
+//
+//	★ 修法：**逐字面量重写**（不解析成 `any`）：
+//	· 扫描原始字节，只把**字符串字面量**与**数字字面量**替换掉；
+//	· 其余字节（结构、空白、键序、原始数字文本）**原样复制**；
+//	· 数字字面量按**原始文本**判定与占位（不经过 `float64`）
+//	  ⇒ 精度与形态都不丢。
+//
+//	★ 非 JSON 响应体（本地工具返回的纯文本）⇒ 回退文本级脱敏
+//	  （既有行为不变）。
+func (r *Redactor) MaskJSONResult(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	if !r.mayContainSensitive(raw) {
+		return raw
+	}
+	if !json.Valid([]byte(raw)) {
+		// 非 JSON（或 JSON 非法）⇒ 文本级脱敏（既有行为）。
+		return r.Mask(raw)
+	}
+	masked, ok := r.maskJSONPreserving(raw)
+	if !ok {
+		return r.Mask(raw)
+	}
+	return masked
+}
+
+// maskJSONPreserving 逐字面量重写 JSON，只替换**敏感值**。
+//
+// ★ 返回 (结果, 是否成功)：
+//
+//	· 成功 ⇒ 结果是**合法 JSON**，且除被替换的字面量外**逐字节等同**输入。
+//	· 失败 ⇒ 调用方回退到文本级脱敏。
+func (r *Redactor) maskJSONPreserving(raw string) (string, bool) {
+	var out strings.Builder
+	out.Grow(len(raw))
+	// ★ 2026-12-25（A-2c）★：**每个 JSON 对象**内的已发出键名集合
+	//	⇒ 防止**键名碰撞**。
+	//
+	//	两个**不同**的原键名脱敏后可能变成**同一个**占位符
+	//	（实测 PROBE-C4：`alice@example.com` 与 `bob@example.com`
+	//	都脱成 `[REDACTED_EMAIL]`）⇒ 输出 JSON 出现**重复键**。
+	//
+	//	★ 重复键的后果：RFC 8259 只说键「SHOULD be unique」⇒ 客户端
+	//	  按 map 解析时**后者覆盖前者** ⇒ **静默丢数据**（实测：2 个键
+	//	  解析后只剩 1 个）。
+	//
+	//	修法：**同一对象内**键名唯一 ⇒ 撞名时追加 `#2`／`#3` 后缀
+	//	（首次出现保持原样 ⇒ 既有契约「REDACTED_EMAIL」不变）。
+	//
+	//	★ 作用域必须是**每个对象**而不是全局：不同对象的同名键
+	//	  （例如两个 `{"email": ...}`）是**合法**的 JSON，不该被改写。
+	scopes := []map[string]bool{}
+	for i := 0; i < len(raw); {
+		c := raw[i]
+		switch {
+		case c == '"':
+			// 字符串字面量（含**键名**）：整体替换为脱敏后的字面量。
+			//
+			// ★ 键名也过脱敏：文本级脱敏同样会改键名
+			//   （`Mask` 作用于整段文本）⇒ 结构化路径若放过键名，
+			//   反而比既有口径更弱 ⇒ 口径必须一致。
+			//
+			// ★ 但键名脱敏后**必须保证唯一**（见 `scopes`）。
+			end, ok := scanJSONStringEnd(raw, i)
+			if !ok {
+				return "", false
+			}
+			literal := raw[i:end]
+			var value string
+			if err := json.Unmarshal([]byte(literal), &value); err != nil {
+				return "", false
+			}
+			masked := r.MaskToolResult(value)
+			// ★ 是否是**键名**：前一个非空白字节是 `{` 或 `,`，
+			//	且后一个非空白字节是 `:`。
+			isKey := isJSONKeyPosition(raw, i, end)
+			if isKey && len(scopes) > 0 {
+				masked = uniqueJSONKey(masked, scopes[len(scopes)-1])
+			}
+			if masked == value {
+				// ★ 逐字节保真：未脱敏且键名未改 ⇒ 原样写出。
+				out.WriteString(literal)
+			} else {
+				encoded, err := json.Marshal(masked)
+				if err != nil {
+					return "", false
+				}
+				out.Write(encoded)
+			}
+			i = end
+		case c == '{':
+			out.WriteByte(c)
+			scopes = append(scopes, map[string]bool{})
+			i++
+		case c == '}':
+			out.WriteByte(c)
+			if len(scopes) > 0 {
+				scopes = scopes[:len(scopes)-1]
+			}
+			i++
+		case c == '-' || (c >= '0' && c <= '9'):
+			// 数字字面量：按**原始文本**判定与占位（不经过 float64）
+			// ⇒ 精度与形态都不丢。
+			end := scanJSONNumberEnd(raw, i)
+			if end == i {
+				out.WriteByte(c)
+				i++
+				continue
+			}
+			literal := raw[i:end]
+			if hit, placeholder := r.numericPIIForLiteral(literal); hit {
+				encoded, err := json.Marshal(placeholder)
+				if err != nil {
+					return "", false
+				}
+				out.Write(encoded)
+			} else {
+				out.WriteString(literal)
+			}
+			i = end
+		default:
+			// 结构字符、空白、字面量外的任何字节 ⇒ 原样复制。
+			out.WriteByte(c)
+			i++
+		}
+	}
+	return out.String(), true
+}
+
+// isJSONKeyPosition 判定 raw[start:end) 这个字符串字面量是不是**键名**。
+//
+// ★ 判据（MCP 上游返回的都是标准 JSON ⇒ 语法可靠）：
+//
+//	· **前**一个非空白字节必须是 `{`（对象首键）或 `,`（后续键）
+//	  ⇒ 数组里的字符串**不是**键。
+//	· **后**一个非空白字节必须是 `:`。
+//
+// 两个条件都满足才算键名。
+func isJSONKeyPosition(raw string, start, end int) bool {
+	// 前一个非空白字节。
+	i := start - 1
+	for i >= 0 && isJSONSpace(raw[i]) {
+		i--
+	}
+	if i < 0 {
+		return false
+	}
+	if raw[i] != '{' && raw[i] != ',' {
+		return false
+	}
+	// 后一个非空白字节。
+	j := end
+	for j < len(raw) && isJSONSpace(raw[j]) {
+		j++
+	}
+	if j >= len(raw) {
+		return false
+	}
+	return raw[j] == ':'
+}
+
+// isJSONSpace 判定字节是否是 JSON 空白字符。
+func isJSONSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// uniqueJSONKey 保证键名在**同一个 JSON 对象内**唯一。
+//
+// ★ 2026-12-25（A-2c）★：不同原键名脱敏后可能撞成同一个占位符
+//
+//	（实测 PROBE-C4）⇒ 输出 JSON 出现重复键 ⇒ 客户端按 map 解析时
+//	**后者覆盖前者** ⇒ 静默丢数据。
+//
+//	修法：撞名时追加 `#2`／`#3` 后缀（首次出现保持原样）。
+func uniqueJSONKey(key string, used map[string]bool) string {
+	if !used[key] {
+		used[key] = true
+		return key
+	}
+	for n := 2; ; n++ {
+		candidate := key + "#" + strconv.Itoa(n)
+		if !used[candidate] {
+			used[candidate] = true
+			return candidate
+		}
+	}
+}
+
+// numericPIIForLiteral 判定一个 JSON 数字字面量是否命中 PII 数字规则。
+//
+// ★ 返回 (是否命中, 占位符)。
+//
+// ★ 只处理**整数**字面量：三条数字类 PII 规则（手机号／身份证／银行卡）
+//
+//	都是整数形状 ⇒ 带小数点或指数的字面量**不可能**命中
+//	⇒ 不做判定（避免误伤）。
+//
+// ★ 用 `Mask` 对「哨兵前缀 + 原始字面量」做一次判定（规则表是唯一事实源）
+//
+//	⇒ 规则表新增形状时这里自动跟随，不会与规则表漂移。
+//	哨兵前缀 `num:` 不含 `@`／凭据特征 ⇒ 不会引入凭据层误命中。
+func (r *Redactor) numericPIIForLiteral(literal string) (bool, string) {
+	if !r.maskPII {
+		return false, ""
+	}
+	if !isJSONIntegerLiteral(literal) {
+		return false, ""
+	}
+	masked := r.Mask("num:" + literal)
+	idx := strings.Index(masked, "[REDACTED_")
+	if idx < 0 {
+		return false, ""
+	}
+	end := strings.Index(masked[idx:], "]")
+	if end < 0 {
+		return true, "[REDACTED]"
+	}
+	return true, masked[idx : idx+end+1]
+}
+
+// isJSONIntegerLiteral 报告该字面量是否是**纯整数**（可带负号）。
+func isJSONIntegerLiteral(literal string) bool {
+	if literal == "" {
+		return false
+	}
+	start := 0
+	if literal[0] == '-' {
+		start = 1
+	}
+	if start >= len(literal) {
+		return false
+	}
+	for i := start; i < len(literal); i++ {
+		if literal[i] < '0' || literal[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// scanJSONStringEnd 返回该字符串字面量的**结束下标**（含收尾引号）。
+//
+// ★ 处理转义：`\"` 不会提前结束字面量。
+func scanJSONStringEnd(raw string, start int) (int, bool) {
+	if start >= len(raw) || raw[start] != '"' {
+		return 0, false
+	}
+	for i := start + 1; i < len(raw); i++ {
+		switch raw[i] {
+		case '\\':
+			i++
+			continue
+		case '"':
+			return i + 1, true
+		}
+	}
+	return 0, false
+}
+
+// scanJSONNumberEnd 返回该数字字面量的**结束下标**（不含）。
+//
+// ★ 按 JSON 数字文法扫描：`-? int frac? exp?`。
+func scanJSONNumberEnd(raw string, start int) int {
+	i := start
+	if i < len(raw) && raw[i] == '-' {
+		i++
+	}
+	digits := 0
+	for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+		i++
+		digits++
+	}
+	if digits == 0 {
+		return start
+	}
+	if i < len(raw) && raw[i] == '.' {
+		j := i + 1
+		frac := 0
+		for j < len(raw) && raw[j] >= '0' && raw[j] <= '9' {
+			j++
+			frac++
+		}
+		if frac == 0 {
+			return start
+		}
+		i = j
+	}
+	if i < len(raw) && (raw[i] == 'e' || raw[i] == 'E') {
+		j := i + 1
+		if j < len(raw) && (raw[j] == '+' || raw[j] == '-') {
+			j++
+		}
+		exp := 0
+		for j < len(raw) && raw[j] >= '0' && raw[j] <= '9' {
+			j++
+			exp++
+		}
+		if exp == 0 {
+			return start
+		}
+		i = j
+	}
+	return i
 }
 
 // mayContainSensitive 是脱敏前的**廉价预筛**：判断文本里是否**可能**存在

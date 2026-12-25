@@ -427,7 +427,7 @@ func (g *Gateway) handleToolsList(ctx context.Context, id *Identity, r *http.Req
 	views := make([]ToolView, 0, 32)
 	// ★ 网关本地工具也要出现在清单里 —— 否则客户端根本不知道有这条路可走。
 	//	group 过滤与上游分支同一口径（审计轮修复：本地分支原本无条件全列）。
-	views = append(views, g.localToolViews(id, group)...)
+	views = append(views, g.localToolViews(ctx, id, group)...)
 	for _, a := range adapters {
 		if !a.Enabled {
 			continue
@@ -751,7 +751,16 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	// ── 出参脱敏 ──
 	out := res.Result
 	if len(out) > 0 && g.cfg.Redactor != nil {
-		masked := g.redactor.MaskToolResult(string(out))
+		// ★ 2026-12-25（A-2）★：走**结构化**脱敏。
+		//
+		//	此前走文本级 `MaskToolResult` ⇒ 命中形状被替换成**裸文本**
+		//	占位符 ⇒ JSON 非法 ⇒ 整个响应体解析失败 ⇒ 网关写出
+		//	**HTTP 200 + 空 body**（实测 PROBE-Q：上游回数字型卡号／
+		//	手机号 ⇒ 客户端拿到空响应，既无结果也无错误）。
+		//
+		//	结构化脱敏：字符串节点走文本脱敏，数字节点命中 PII 时换成
+		//	**字符串占位符** ⇒ JSON 始终可解析。
+		masked := g.redactor.MaskJSONResult(string(out))
 		if masked != string(out) {
 			redactionsTotal.Inc()
 			out = json.RawMessage(masked)
@@ -963,6 +972,78 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		return nil, Errorf(CodeInternalError, "list adapters: %s", err.Error()), http.StatusInternalServerError
 	}
 	merged := map[string]any{}
+	// ★ 2026-12-25（第二轮批判式审计轮 R-F1/R-F2/R-F3/R-F4）★：
+	//
+	//	修复前这条转发路径有**四个**独立缺口，全部实测确认：
+	//
+	//	① **出参不过脱敏器**：上游 `resources`/`prompts` 返回体里的
+	//	   凭据/PII 原样回给调用方（实测：上游回的邮箱与 19 位卡号原样
+	//	   出现在 JSON-RPC 响应里）⇒ 与既有审计 M-05 同族，但 M-05 只
+	//	   修了本地工具分支，**转发分支**同样漏了。
+	//	② **不记审计**：一次真实的出站调用在审计环里查无此记录
+	//	   （实测：auditBefore=1 → auditAfter=1，环里只有 `kind=key`
+	//	   事件）⇒ 上游被调用了却无痕。
+	//	③ **吞掉上游错误**：上游 4xx/5xx ⇒ `continue` ⇒ 调用方拿到
+	//	   HTTP 200 + 空结果 ⇒ 上游故障被伪装成「没有资源/提示词」。
+	//	④ **结果形状被吞**：`mergeListResult` 只认 `resources`/`prompts`
+	//	   两个键 ⇒ MCP 规范的 `resources/read` 返回形状是 **`contents`**
+	//	   （实测：上游回 `{"contents":[...]}` ⇒ 网关回 `{"result":{}}`）
+	//	   ⇒ `resources/read` 恒空，功能不可用。
+	//
+	//	修法：脱敏与审计补齐；错误不再静默吞（全部适配器都失败 ⇒ 报错）；
+	//	结果合并认全 MCP 规范的三种列表/单值形状。
+	var (
+		forwarded int
+		failed    int
+		lastErr   error
+		lastAdapt string
+	)
+	// ★ 2026-12-25（第二轮批判式审计轮 R-F7 → A-1）★：`resources/read`
+	//	**按 URI 路由**，不再无差别广播给所有上游。
+	//
+	//	修复前：`resources/list` / `prompts/list` 广播是**对的**（它们就是
+	//	聚合清单）；但 `resources/read` 是**按 URI 取单个资源** ⇒ 广播
+	//	会把**每个上游**对同一 URI 的响应都合并进结果
+	//	（实测 PROBE-N：两个上游都回 `mem://doc` ⇒ 网关回
+	//	`{"contents":[{"text":"FROM-A"},{"text":"FROM-B"}]}`）
+	//	⇒ **同名 URI 的跨上游内容被混在一起**，客户端无法分辨哪条来自
+	//	哪个上游，且上游 B 的内容可能**根本不是调用方要的那个资源**。
+	//
+	//	★ 口径订正（A-1）：初版「判不中 ⇒ 不广播」是**错的**
+	//	（URI 的 host 段是上游自命名空间 ⇒ 几乎永远判不中 ⇒
+	//	 `resources/read` 恒空）⇒ 改为「判不中 ⇒ 广播 ＋ 按 URI 去重」。
+	target := resolveForwardTarget(req)
+	// ★ 2026-12-25（A-1）★：两段式路由 —— 先判归属，判不中才广播。
+	//
+	//   `routedAdapter` 非空 ⇒ 归属已判定 ⇒ 只打那一个上游。
+	//   `routedAdapter` 为空 ⇒ 归属不可判定 ⇒ 广播（并由合并层按 URI 去重）。
+	routedAdapter := ""
+	if target.uri != "" {
+		if name, ok := matchForwardAdapter(adapters, target.uri); ok {
+			routedAdapter = name
+		}
+	}
+	// ★ 2026-12-25（A-1c）★：**归属已判定但目标上游对调用方不可见** ⇒
+	//
+	//	必须**明确报错**，不能回 200 + 空结果。
+	//
+	//	根因：循环体用 `continue` 跳过不可见的上游 ⇒ `forwarded == 0`
+	//	且 `failed == 0` ⇒ 落不到「全部上游都失败 ⇒ 报错」那个分支
+	//	⇒ 调用方拿到 **HTTP 200 + `{"result":{}}`**。
+	//
+	//	实测 PROBE-C1：归属命中 `memora`，但该 key 的 `bindings` 把
+	//	`memora` 禁用了 ⇒ `upstreamCalls=0` 且 `status=200`。
+	//
+	//	★ 口径：归属判定为「这个资源属于某个上游」⇒ 若该上游对调用方
+	//	  不可见，语义是**无权访问**，而不是「该资源不存在」⇒ 403
+	//  `forward_target_forbidden`（fail-closed，且不泄露资源是否存在）。
+	if routedAdapter != "" {
+		if !g.forwardAdapterVisible(id, adapters, routedAdapter) {
+			return nil, Errorf(CodeToolNotAllowed, "forward target %q is not accessible", routedAdapter).
+					WithData(map[string]any{"adapter": routedAdapter}),
+				http.StatusForbidden
+		}
+	}
 	for _, a := range adapters {
 		if !a.Enabled || !serviceVisible(&a, id) || !keyAllowsAdapter(g.keyOf(id), a.Name) {
 			continue
@@ -972,6 +1053,11 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		//   显式禁用的适配器**仍被真实调用**（实测：上游收到 1 次请求，而
 		//   同 key 的 tools/call 正确 403）⇒ 绑定禁用被转发面绕过。
 		if !bindingEnabled(g.keyOf(id), a.Name) {
+			continue
+		}
+		// ★ 2026-12-25（A-1）★：归属**已判定** ⇒ 只打目标上游；
+		//   归属**不可判定** ⇒ 广播（回退既有语义）。
+		if routedAdapter != "" && !strings.EqualFold(routedAdapter, a.Name) {
 			continue
 		}
 		res, err := g.upstream.Call(ctx, CallContext{
@@ -984,15 +1070,222 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 			RequestID:       id2Raw(reqID()),
 		})
 		if err != nil {
+			failed++
+			lastErr = err
+			lastAdapt = a.Name
+			g.audit.Record(auditEventForTool(ctx, id, a, nil, AuditEvent{
+				Kind:    AuditKindUpstream,
+				Outcome: OutcomeError,
+				Method:  req.Method,
+				Adapter: a.Name,
+				Reason:  "forward_failed",
+				Detail:  map[string]any{"error": err.Error()},
+			}))
 			continue
 		}
+		forwarded++
 		mergeListResult(merged, res.Result)
+		// ★ 2026-12-25（A-3）★：转发面的**成功**事件用 `AuditKindUpstream`
+		//	而不是 `AuditKindCall`。
+		//
+		//	`AuditKindCall` 是**工具调用**的语义：`AnalysisReport.Calls` /
+		//	`SuccessRate` / `analyzeRisks` 都只按 `AuditKindCall` 累加
+		//	⇒ 把一次 `resources/list` 记成 `call` ⇒ 用量分析里
+		//	「工具调用数 / 成功率」被**资源读取**污染
+		//	（实测 PROBE-I：一次 resources/list 产生了 kind=call 事件）。
+		//
+		//	★ 口径：转发成功 ⇒ `AuditKindUpstream` + `OutcomeAllowed`
+		//	  （出站调用发生了且成功）；转发失败 ⇒ `AuditKindUpstream`
+		//	  + `OutcomeError`（既有写法）。
+		//	  ⇒ **出站转发不计入工具调用口径**，但仍在审计环里可查。
+		g.audit.Record(auditEventForTool(ctx, id, a, nil, AuditEvent{
+			Kind:    AuditKindUpstream,
+			Outcome: OutcomeAllowed,
+			Method:  req.Method,
+			Adapter: a.Name,
+			Reason:  "forwarded",
+		}))
+	}
+	// ★ 全部适配器都失败（且至少尝试过一个）⇒ 报错而不是回空结果。
+	//   上游故障被伪装成「没有资源」会让客户端拿到错误的成功语义。
+	if forwarded == 0 && failed > 0 {
+		return nil, Errorf(CodeUpstreamError, "forward to upstream failed: %s", lastErr.Error()).
+				WithData(map[string]any{"adapter": lastAdapt, "failed_adapters": failed}),
+			http.StatusBadGateway
+	}
+	// ★ 出参脱敏（R-F1）：与 `tools/call` 分支同口径。
+	//   合并结果里的**所有**字符串值都要过一遍脱敏器（结构保持不变）。
+	if g.cfg.Redactor != nil && len(merged) > 0 {
+		merged = maskForwardResult(merged, g.redactor)
 	}
 	raw, _ := json.Marshal(merged)
 	return raw, nil, http.StatusOK
 }
 
+// forwardTarget 判定一次转发请求的**目标上游**。
+//
+// ★ 2026-12-25（R-F7）★：
+//
+//	· `resources/list` / `prompts/list` ⇒ broadcast=true（聚合清单，
+//	  广播是正确语义）。
+//	· `resources/read` ⇒ 按 params.uri 解析命名空间 ⇒ broadcast=false
+//	  （单资源取回，广播会把不同上游的同名资源混在一起）。
+//
+//	返回的 target 为零值时（broadcast=true）不参与筛选。
+type forwardTarget struct {
+	uri string
+}
+
+// resolveForwardTarget 解析转发请求的**目标资源 URI**。
+//
+// ★ 2026-12-25（第二轮批判式审计轮 A-1）★：口径订正
+//
+//	初版（R-F7）在这里返回「是否广播」，并把 `resources/read` 定为
+//	**不广播**。但实测（PROBE-H／PROBE-N）证明该口径是错的：
+//
+//	MCP 资源 URI 的 **host 段是上游自己定义的命名空间**
+//	（上游 A 用 `mem://doc`、上游 B 用 `doc://x`），**与本网关的
+//	适配器名没有必然对应关系** ⇒ 按 host 段等值匹配适配器几乎永远
+//	判不中 ⇒ 全部上游被跳过 ⇒ `resources/read` **恒返回 `{}`**
+//	（⇒ R-F7 与 R-F4 互相抵消，功能整体不可用）。
+//
+//	★ 现口径（两段式路由）：
+//
+//	① **归属可判定**（URI 带 `<adapter>__` 规范化前缀，或 host 段
+//	  等于某个适配器名）⇒ 只打那一个上游（见 `matchForwardAdapter`）。
+//	② **归属不可判定** ⇒ **回退广播**（保留可用性：上游自报的 URI
+//	  命名空间不透明时仍能把资源取回来），并由 `mergeListResult`
+//	  按 URI 去重 ⇒ 不重复堆叠同名内容。
+//
+//	⇒ 本函数只负责**取出 URI**；广播与否由 `matchForwardAdapter`
+//	  的命中结果决定（命中 ⇒ 单播；未命中 ⇒ 广播）。
+//
+// 返回空串表示「没有可判定的 URI」（⇒ 广播）。
+func resolveForwardTarget(req jsonrpcRequest) forwardTarget {
+	if req.Method != "resources/read" {
+		return forwardTarget{}
+	}
+	var params struct {
+		URI string `json:"uri"`
+	}
+	if len(req.Params) > 0 {
+		_ = json.Unmarshal(req.Params, &params)
+	}
+	return forwardTarget{uri: strings.TrimSpace(params.URI)}
+}
+
+// matchForwardAdapter 在候选适配器里判定某个资源 URI 的**归属**。
+//
+// ★ 2026-12-25（第二轮批判式审计轮 A-1）★：**两段式路由**。
+//
+//	根因：MCP 资源 URI 的 **host 段是上游自己定义的命名空间**
+//	（上游 A 用 `mem://doc`、上游 B 用 `doc://x`），**与本网关的
+//	适配器名（`memora`）没有必然对应关系**。初版（R-F7）把 host 段
+//	直接当适配器名做等值匹配 ⇒ 几乎永远判不中 ⇒ 全部上游被跳过
+//	⇒ 实测 `resources/read` 恒返回 `{}`（PROBE-H／PROBE-N：
+//	上游调用数 0）⇒ **R-F7 与 R-F4 互相抵消**，功能整体不可用。
+//
+//	★ 订正口径：
+//
+//	① **归属可判定** ⇒ 只打那一个上游（保留 R-F7 的收益：
+//	  不再把不同上游的同名资源混在一起）。
+//	② **归属不可判定** ⇒ **回退广播**（保留既有可用性：上游自报的
+//	  URI 命名空间不透明时仍能把资源取回来），并由 `mergeListResult`
+//	  按 URI 去重 ⇒ 不会重复堆叠同名内容。
+//
+//	归属判定信号：
+//	· URI 以 `<adapter>__` 开头 ⇒ 本网关的规范化前缀 ⇒ 归属明确。
+//	· URI 的 host 段**等值**等于某个适配器名 ⇒ 归属明确。
+func matchForwardAdapter(adapters []Adapter, uri string) (string, bool) {
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return "", false
+	}
+	for _, a := range adapters {
+		if !a.Enabled {
+			continue
+		}
+		if strings.HasPrefix(uri, a.Name+"__") {
+			return a.Name, true
+		}
+	}
+	host := adapterForResourceURI(uri)
+	if host == "" {
+		return "", false
+	}
+	for _, a := range adapters {
+		if !a.Enabled {
+			continue
+		}
+		if strings.EqualFold(host, a.Name) {
+			return a.Name, true
+		}
+	}
+	return "", false
+}
+
+// forwardAdapterVisible 判断某个**已判定归属**的上游对调用方是否可见。
+//
+// ★ 2026-12-25（A-1c）★：与转发循环体里的可见性判据**同口径**：
+//
+//	· `a.Enabled`（上游本身启用）
+//	· `serviceVisible(&a, id)`（服务级可见性）
+//	· `keyAllowsAdapter(key, a.Name)`（key 的适配器允许表）
+//	· `bindingEnabled(key, a.Name)`（key 的绑定开关）
+//
+// ★ 四条判据必须**与循环体逐条一致** ⇒ 否则就会出现
+//
+//	「循环体跳过了它（不可见）但这里判定可见」⇒ 仍然回 200 + 空结果
+//	⇒ 或者反过来「循环体调它但这里判不可见」⇒ 误报 403。
+func (g *Gateway) forwardAdapterVisible(id *Identity, adapters []Adapter, name string) bool {
+	for _, a := range adapters {
+		if !strings.EqualFold(a.Name, name) {
+			continue
+		}
+		if !a.Enabled {
+			return false
+		}
+		if !serviceVisible(&a, id) {
+			return false
+		}
+		key := g.keyOf(id)
+		if !keyAllowsAdapter(key, a.Name) {
+			return false
+		}
+		if !bindingEnabled(key, a.Name) {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+// adapterForResourceURI 从资源 URI 推导目标适配器名。
+//
+// ★ 口径：取 URI 的 **host 段**（`scheme://host/path`）作为候选适配器名。
+//
+//	若无 host 段 ⇒ 返回空串（⇒ 目标不可判定 ⇒ 不广播）。
+func adapterForResourceURI(uri string) string {
+	rest := strings.TrimSpace(uri)
+	if idx := strings.Index(rest, "://"); idx >= 0 {
+		rest = rest[idx+3:]
+	}
+	if idx := strings.IndexAny(rest, "/?#"); idx >= 0 {
+		rest = rest[:idx]
+	}
+	return rest
+}
+
 // mergeListResult 把上游的列表型结果合并进聚合结果。
+//
+// ★ 2026-12-25（R-F4）★：此前只认 `resources` / `prompts` 两个键，
+//
+//	而 MCP 规范里：
+//	· `resources/list`   ⇒ `{"resources":[…]}`
+//	· `prompts/list`    ⇒ `{"prompts":[…]}`
+//	· `resources/read`  ⇒ `{"contents":[…]}`（**单值形状，不是列表**）
+//	⇒ 此前 `resources/read` 的结果被整段丢掉 ⇒ 恒回 `{}`。
+//	修法：认全三种键；`contents` 是**单对象**形态时也包成数组合并。
 func mergeListResult(dst map[string]any, raw json.RawMessage) {
 	if len(raw) == 0 {
 		return
@@ -1001,18 +1294,138 @@ func mergeListResult(dst map[string]any, raw json.RawMessage) {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return
 	}
-	for _, key := range []string{"resources", "prompts"} {
+	for _, key := range []string{"resources", "prompts", "contents"} {
 		items, ok := payload[key]
 		if !ok {
 			continue
 		}
 		var list []any
-		if err := json.Unmarshal(items, &list); err != nil {
+		if err := decodeJSONUseNumber(items, &list); err != nil {
+			// ★ `contents` 在 `resources/read` 里是**单对象**（不是数组）
+			//   ⇒ 包成单元素数组再合并。
+			var single map[string]any
+			if err := decodeJSONUseNumber(items, &single); err != nil {
+				continue
+			}
+			list = []any{single}
+		}
+		if len(list) == 0 {
 			continue
 		}
 		existing, _ := dst[key].([]any)
 		dst[key] = append(existing, list...)
 	}
+	dedupeForwardEntries(dst)
+}
+
+// decodeJSONUseNumber 解码 JSON，**数字保留原始字面量**。
+//
+// ★ 2026-12-25（第二轮批判式审计轮 A-6）★：为什么转发面必须用 `UseNumber`
+//
+//	默认 `json.Unmarshal` 把 JSON 数字解成 **`float64`** ⇒ 64 位整数
+//	装不下 ⇒ **静默改写业务数据**（实测 PROBE-S）：
+//
+//	· `9007199254740993` ⇒ `9007199254740992`（2^53 边界外丢 1）
+//	· `12345678901234567890`（20 位 ID）⇒ `12345678901234567000`
+//
+//	★ 为什么这类 ID 会**活到客户端**：`[REDACTED_BANKCARD]` 规则只覆盖
+//	  **16–19** 位（`\b\d{16,19}\b`）⇒ **20 位及以上**的 ID 不被脱敏
+//	  ⇒ 精度损失**直接到达调用方**。
+//
+//	修法：`UseNumber()` ⇒ 数字解成 `json.Number`（保留**原始文本**）
+//	⇒ 回写时逐字还原（精度、指数形态、小数尾零都不丢）。
+func decodeJSONUseNumber(raw []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(dst)
+}
+
+// dedupeForwardEntries 按**稳定标识**去重转发聚合结果里的条目。
+//
+// ★ 2026-12-25（A-1）★：归属不可判定 ⇒ 广播回退时，多个上游可能
+//
+//		返回**同一个 URI**（上游各自声明的命名空间可能重叠）⇒ 直接 append
+//		会把同名内容重复堆叠（实测 PROBE-N：同一 URI 的 FROM-A／FROM-B
+//		同时出现在 `contents` 里，客户端无法分辨哪条来自哪个上游）。
+//
+//		★ 去重键：条目里的 `uri`（资源）／`name`（提示词）⇒ 同名只留
+//	  **首次出现**的那条（保序、确定性）。
+//
+//		★ 没有稳定标识的条目（既无 uri 也无 name）⇒ **保留**
+//	  （无法判定重复 ⇒ 不误删内容）。
+func dedupeForwardEntries(dst map[string]any) {
+	for _, key := range []string{"resources", "prompts", "contents"} {
+		list, ok := dst[key].([]any)
+		if !ok || len(list) < 2 {
+			continue
+		}
+		seen := make(map[string]bool, len(list))
+		out := make([]any, 0, len(list))
+		for _, item := range list {
+			ident := forwardEntryIdentity(item)
+			if ident == "" {
+				out = append(out, item)
+				continue
+			}
+			if seen[ident] {
+				continue
+			}
+			seen[ident] = true
+			out = append(out, item)
+		}
+		dst[key] = out
+	}
+}
+
+// forwardEntryIdentity 取一条转发结果条目的**稳定标识**。
+func forwardEntryIdentity(item any) string {
+	obj, ok := item.(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, field := range []string{"uri", "name"} {
+		if v, ok := obj[field].(string); ok && v != "" {
+			return field + ":" + v
+		}
+	}
+	return ""
+}
+
+// maskForwardResult 对转发聚合结果做**结构化**脱敏。
+//
+// ★ 2026-12-25（R-F1）★：转发面的出参此前**完全不脱敏**
+//
+//	（实测：上游回的邮箱与 19 位卡号原样出现在响应里）⇒ 与既有审计
+//	M-05 同族（M-05 修了本地工具分支，转发分支同样漏了）。
+//
+// ★ 2026-12-25（A-2）★：改走**结构化**脱敏（`MaskJSONResult`），
+//
+//	而不是逐节点替换字符串：
+//	· **数字型**敏感值（`{"card":4111111111111111}`）在逐节点
+//	  路径下会**漏过**（只处理 string 分支）。
+//	· 结构化路径下数字命中 PII 时换成**字符串占位符** ⇒ JSON 合法。
+//
+// ★ 结构保持不变：键名与 JSON 结构不动，只替换敏感**值**。
+func maskForwardResult(value map[string]any, r *Redactor) map[string]any {
+	if value == nil || r == nil {
+		return value
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return value
+	}
+	masked := r.MaskJSONResult(string(raw))
+	var out map[string]any
+	// ★ 2026-12-25（A-6）★：用 `UseNumber` 解码 ⇒ 数字保留原始字面量
+	//	（默认 `float64` 会把 20 位 ID 改写成 `...67000` ⇒ 精度损失
+	//	直达调用方；见 `decodeJSONUseNumber`）。
+	if err := decodeJSONUseNumber([]byte(masked), &out); err != nil {
+		// ★ 脱敏后不可解析 ⇒ **不写**不可解析的结果（fail-closed）：
+		//   回退到原始结构（结构本身合法，只可能含未脱敏的敏感值）
+		//   比写一个客户端解析不了的响应体更可控。
+		return value
+	}
+	return out
 }
 
 // rateLimitFor 返回工具的每分钟限额（工具级 > 类别级 > 默认级）。
@@ -1061,13 +1474,39 @@ func (g *Gateway) checkApproval(r *http.Request, id *Identity, tool *Tool) error
 	if approval.Status != ApprovalApproved {
 		return fmt.Errorf("%w: approval %q is %s", ErrForbidden, grantID, approval.Status)
 	}
-	if approval.Tool != "" && approval.Tool != tool.Name && !matchPattern(approval.Tool, tool.Name) {
+	// ★ 2026-12-25（第二轮批判式审计轮 R-F6）★：**审批必须绑定工具**。
+	//
+	//	修复前：`approval.Tool == ""` ⇒ **跳过**工具覆盖校验
+	//	（`approval.Tool != "" && ...` 的短路）⇒ 一条**不指定工具**的
+	//	审批可以放行**任意**工具（实测：一条 Tool="" 的审批放行了
+	//	`memora__search_memory`）。
+	//
+	//	★ 为什么 `Tool=""` 是危险形状：`Approval.Tool` 由控制面
+	//	  `POST /approvals` 的**请求体**决定 ⇒ 调用方可以留空 ⇒
+	//	  「为 A 工具申请的审批」就变成了「万能审批」。
+	//
+	//	修法：审批必须显式覆盖目标工具（精确名或通配模式）⇒
+	//	  `Tool == ""` 一律拒绝（fail-closed 方向）。
+	if approval.Tool == "" {
+		return fmt.Errorf("%w: approval %q does not cover any tool", ErrForbidden, grantID)
+	}
+	if approval.Tool != tool.Name && !matchPattern(approval.Tool, tool.Name) {
 		return fmt.Errorf("%w: approval %q does not cover tool %q", ErrForbidden, grantID, tool.Name)
 	}
 	if approval.ExpiresAt != nil && g.now().After(*approval.ExpiresAt) {
 		return fmt.Errorf("%w: approval %q expired", ErrForbidden, grantID)
 	}
-	if approval.Requester != "" && approval.Requester != id.UserID {
+	// ★ 2026-12-25（R-F6e）★：**审批凭据的主体绑定**。
+	//
+	//	修复前：`approval.Requester != "" && approval.Requester != id.UserID`
+	//	⇒ `Requester == ""`（租户通用批）**跳过**主体校验 ⇒ 任意主体可用。
+	//	实测 PROBE-L：`user-b` 拿着 `requester=""` 的审批成功调用了高敏工具。
+	//
+	//	修法：主体标识统一用 `approvalPrincipal(id)`（UserID 优先、
+	//	无 UserID 回退 KeyID）⇒ 通用批（空 requester）**只对管理令牌
+	//	身份生效**（`approvalPrincipal` 对 Admin 返回空串 ⇒ 相等 ⇒ 放行）；
+	//	业务 key 的主体标识**永远非空** ⇒ 与空 requester 不等 ⇒ 拒绝。
+	if approval.Requester != approvalPrincipal(id) {
 		return fmt.Errorf("%w: approval %q belongs to another principal", ErrForbidden, grantID)
 	}
 	return nil
