@@ -1,0 +1,109 @@
+{
+  "id": "R-01-healthy",
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=187/187 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "PASS",
+      "detail": "stable=12/12 rate=1.0",
+      "phase": "warmup"
+    }
+  ],
+  "evidence": {
+    "id": "R-01-healthy",
+    "kind": "healthy",
+    "description": "healthy baseline + per-session sticky credential stability",
+    "warmup": {
+      "stats": {
+        "total": 187,
+        "ok": 187,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 7587.2,
+        "max_ms": 8105.3,
+        "started_at_utc": "2026-12-25T11:03:36Z",
+        "finished_at_utc": "2026-12-25T11:04:09Z"
+      },
+      "db_error": null,
+      "matched_ok": 187,
+      "ok_total": 187,
+      "db_coverage": 1.0,
+      "pinned": {
+        "81f28022fc1539d1": 99570,
+        "d9f67250f71b602c": 99563,
+        "36cadd06c0218ea3": 99566,
+        "757e9f50413907a6": 99565,
+        "9a177d6ee6099738": 99564,
+        "25660de608f4610a": 99573,
+        "73416af82d9174da": 99572,
+        "b916f3ae12984eda": 99570,
+        "f3d382fcad10786d": 99571,
+        "78a66e19f8dc0589": 99572,
+        "7030f0a82bb852fb": 99574,
+        "6ab4ec606b7a61a3": 99568
+      },
+      "cred_sessions": {
+        "99570": [
+          "81f28022fc1539d1",
+          "b916f3ae12984eda"
+        ],
+        "99563": [
+          "d9f67250f71b602c"
+        ],
+        "99566": [
+          "36cadd06c0218ea3"
+        ],
+        "99565": [
+          "757e9f50413907a6"
+        ],
+        "99564": [
+          "9a177d6ee6099738"
+        ],
+        "99573": [
+          "25660de608f4610a"
+        ],
+        "99572": [
+          "73416af82d9174da",
+          "78a66e19f8dc0589"
+        ],
+        "99571": [
+          "f3d382fcad10786d"
+        ],
+        "99574": [
+          "7030f0a82bb852fb"
+        ],
+        "99568": [
+          "6ab4ec606b7a61a3"
+        ]
+      },
+      "sticky_stable_rate": 1.0,
+      "mock_delta": {
+        "19080": 16,
+        "19081": 16,
+        "19082": 16,
+        "19083": 16,
+        "19084": 0,
+        "19085": 16,
+        "19086": 0,
+        "19087": 32,
+        "19088": 14,
+        "19089": 31,
+        "19090": 15,
+        "19091": 15
+      }
+    }
+  }
+}

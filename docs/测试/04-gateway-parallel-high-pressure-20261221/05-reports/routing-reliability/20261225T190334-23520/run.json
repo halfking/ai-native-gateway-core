@@ -1,0 +1,31 @@
+{
+  "run_id": "20261225T190334-23520",
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "started_at_utc": "2026-12-25T11:03:34Z",
+  "gateway_url": "http://192.168.31.211:8783",
+  "gateway_build": {
+    "version": "2.6.22-3020acf3-20261225-3557",
+    "git_sha": "3020acf3",
+    "build_seq": 3557,
+    "ready": true
+  },
+  "model": "__gwload_20261221__standard-beta",
+  "run_seed": 96611,
+  "heavy_clients": 40,
+  "heavy_duration": 300,
+  "scenarios": [
+    "R-01-healthy",
+    "R-02-transient-500",
+    "R-03-slow",
+    "R-04-rate-429",
+    "R-05-concurrency-503",
+    "R-06-quota-periodic-402",
+    "R-07-quota-permanent-402",
+    "R-08-auth-401",
+    "R-09-network-refused",
+    "R-10-all-down",
+    "R-11-oscillation",
+    "R-12-mixed-heavy"
+  ],
+  "environment_started_by_runner": false
+}
