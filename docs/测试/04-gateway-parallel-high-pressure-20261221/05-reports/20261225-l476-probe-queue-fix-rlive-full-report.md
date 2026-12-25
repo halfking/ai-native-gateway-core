@@ -15,6 +15,7 @@
 | R-LIVE 单 run 复跑（`20261225T203928-40631` @3559） | **8 PASS / 4 FAIL**（FAIL：R-05、R-08、R-09、R-10，归因见 §4） |
 | full L1–L7（默认时长 42060s，不缩短，`ci --mode full`） | **FAIL**：`run_id=20261225T134051-790513000`，`2026-12-25T13:40:51Z → 21:54:45Z`，16 步 **4 PASS / 12 FAIL**；runner 177173（ok 168636）· mock 178853（ok 170308）；`reconciliation.json` **9 PASS / 2 FAIL**（`missing_request_log=4`、`request_log_key_coverage` 缺 1 条 client_request_id） |
 | full 对比 v8 | `missing_request_log` **258 → 4**（大幅减少但**未归零**）；L6 soak 全程 p95 20.79s < ct 150s、无 timeout（**响应尾超时未复现**）；健康路径 ct=30s 在 ≥150 clients 大量 timeout（与共享 PG 延迟放大 ~4× 相关，见 §5.5） |
+| full FAIL 根因（机制，见 §5.5.1） | **211 `request_journey_observation_outbox` 积压 1,379,083 行且一行未被认领**（`attempts=0`/`claim_owner=NULL`）；claim 查询退化为 Seq Scan + 860 MB 外排（单事务 **6.69 s**）而 drainer 轮询 1 s/批 32 ⇒ 认领上限 ≈4.8 行/s vs 到达峰值 **55.3 行/s** ⇒ 积压自我维持；且**积压自 12-24 18:00Z 起从未排空**（v8 full 跑在空表上，本轮开跑前已积 912,003 行）⇒ 归因非本轮引入 |
 | 结束环境 | `ci` finally `env-down` 21:54:50Z：mock 12 端口 stopped、`still_up_ports=[]`、`.32` `api_keys.json` 已删；211 在役 build 3559 `/version` 正常 |
 
 ## 1. 起点与上游对齐
@@ -216,6 +217,104 @@ GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
 - 既有/并行改动核对：`f78070989f`（并入 build 3554）把 `middleware/quota_check_mw.go` 4 条串行 DB 往返合 1 条 LEFT JOIN（其注释实测 handler 入口到派发入队 20.9s）；`eefc6f7d45`（Casdoor）不改 middleware/API key 链路；`6ed7e6219f`（S-W0/S-W4/T-05）egress gate 为纯函数；本车道 `bg/probe_queue.go` 改动仅在探测入队支路（step 07 fault 窗内 cred 99569 `node_probe_runs=0` 佐证无关）。
 - 结论：本轮 full 流量 FAIL 主因归为 **211 共享 PG 积压（journey outbox 126 万行、metrics pending/refresh 31 万条、projection 批 30s 超时）+ 既有后台 worker 重查询**放大了请求预处理延迟；本轮未改这些路径、未清 211 DB（只读边界）。
 
+### 5.5.1 补充取证（只读，211）：journey outbox 积压的**机制**——claim 查询退化为 Seq Scan，drainer 从未认领过这些行
+
+> §5.5 已定位「211 共享 PG 积压」这一现象。本小节给出积压**为什么自我维持**的机制证据：
+> outbox 不是「写得慢」，而是 **drainer 认领不动**，且该表在 12-24 18:00Z 之后**从未被清空过**。
+
+**(a) 幸存行从未被认领（attempts=0 / claim_owner=NULL / last_error=''）**
+
+```sql
+SELECT status, count(*), count(*) FILTER (WHERE attempts>0) AS claimed,
+       count(*) FILTER (WHERE claim_owner IS NOT NULL) AS has_owner,
+       count(*) FILTER (WHERE last_error<>'') AS has_err
+FROM request_journey_observation_outbox GROUP BY 1;
+-- => pending | 1379083 | 0 | 0 | 0   （failed=0, processing=0）
+```
+
+- 1,379,083 行幸存记录**全部** `attempts=0`、`claim_owner IS NULL`、`last_error=''` ⇒ **一行都没被 claim 过**（不是「claim 了但 delivery 失败」）。
+- 与 §5.5 的 Prometheus 计数不矛盾：`claim`/`ack` 计数器在**事务提交后**自增，而 ack 成功会 `DELETE` 该行（`domains/requestjourney/observation_outbox.go:334`）⇒ 被成功处理的行根本不在表里。
+- 反推：到达总量 ≈ 1,379,083（幸存）＋ 44,386（已 ack 删除）≈ **1,423,469**；drainer 只认领 **56,768** ⇒ **认领率 3.99%，即 96% 的持久化观测从未被认领**。
+
+**(b) claim 查询退化为 Seq Scan（EXPLAIN ANALYZE，只读事务内）**
+
+```sql
+BEGIN;
+SELECT set_config('app.bypass_rls','true',true);
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT id, payload, payload_hash, attempts, claim_fencing_token
+FROM request_journey_observation_outbox
+WHERE ((status IN ('pending','failed') AND next_retry_at <= now())
+    OR (status='processing' AND (claim_until IS NULL OR claim_until < now())))
+ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 32;
+ROLLBACK;
+```
+
+```
+Limit (actual rows=32 loops=1)
+  ->  LockRows (actual rows=32 loops=1)
+        ->  Sort (actual rows=64 loops=1)
+              Sort Method: external merge  Disk: 860848kB     ← 860 MB 磁盘外排
+              ->  Seq Scan on request_journey_observation_outbox (actual rows=1380512 loops=1)
+Planning Time: 26.358 ms
+Execution Time: 7753.809 ms
+```
+
+- 表体 3,882 MB + 索引 1,614 MB（合计 5,496 MB），`n_dead_tup=3,547,503`、**自 12-24 18:28 起未再 autovacuum**（`last_autovacuum=2026-12-24 18:28:56`）。
+- 现有部分索引 `idx_request_journey_observation_outbox_due ON (next_retry_at, created_at) WHERE status IN ('pending','failed')` **用不上**：查询带 `ORDER BY created_at … FOR UPDATE SKIP LOCKED`，规划器选了 Seq Scan + 外排。
+
+**(c) 单次 claim 事务耗时 6.69 s，而 drainer 轮询间隔 1 s ⇒ 结构性亏损**
+
+```sql
+\timing on
+BEGIN; SELECT set_config('app.bypass_rls','true',true);
+SELECT count(*) FROM (SELECT id FROM request_journey_observation_outbox
+ WHERE ((status IN ('pending','failed') AND next_retry_at <= now()) OR (status='processing' AND (claim_until IS NULL OR claim_until < now())))
+ ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 32) x;
+ROLLBACK;
+-- count=32, Time: 6690.997 ms
+```
+
+| 项 | 值 | 来源 |
+|---|---:|---|
+| drainer 轮询间隔 | 1 s | `domains/requestjourney/observation_outbox.go:18#defaultObservationOutboxPollInterval` |
+| 单批上限 | 32 行 | `domains/requestjourney/observation_outbox.go:19#defaultObservationOutboxBatch` |
+| 单次 claim 事务实测 | **6.69 s** | 上文只读复现（表小/热时 4.3 s，冷时 6.7–7.8 s） |
+| ⇒ 实际认领吞吐上限 | ≈ **4.8 行/s** | 32 ÷ 6.69 |
+| 到达峰值 | **55.3 行/s** | `12-25 05` 小时 199,112 行 |
+| ⇒ 结构性亏损 | **≈ 50 行/s** | 积压必然单调增长 |
+
+- 即使 claim 查询是瞬时的，名义上限 32 行/s 也**低于** 55.3 行/s 的到达峰值 ⇒ **批量大小/轮询间隔本身就不足以排空**，Seq Scan 只是把它从 32/s 压到 4.8/s。
+- 现场佐证：`pg_stat_activity` 连续采样恒有 **2 条** claim 查询在跑、age 3–8 s；`outbox dispatch paused: destination backpressure` 每分钟一条；`session_aggregate_outbox: tick error — claim row: timeout: context deadline exceeded` 每约 2 分钟一条。
+
+**(d) 对请求面的传导（为何 CT=30 s 在 ≥150 clients 时全量 timeout）**
+
+- claim 事务在 6.69 s 内持有行锁与连接，**同一 PG 实例**上 `session_aggregate_outbox`（1,163,640 行 / 3,151 MB，pending 221,365，最早 2026-11-06 起累积）与 `sessionv2mirror` 的 per-request `pool.Begin(ctx)`（500 ms 预算，`internal/sessionv2mirror/outbox.go:93`）同步抢同一连接池 ⇒ 网关日志 `sessionv2mirror: outbox registration begin failed, degrading to in-process backlog` / `session_aggregate_outbox: tick error`。
+- 服务端 `request_logs` 侧读数印证：00-L1（20 clients）窗内服务端 p95 **825 ms**，客户端 p95 **9,402.6 ms**（差 ≈**11.4×**）⇒ 客户端看到的 30 s timeout 多数是**服务端已算完、响应尾被 DB 往返拖住**，与 §5.5 单请求分解（5.9 s 花在中间件/认证/配额 DB 往返）一致。（02-L2 60 clients 窗服务端 p95 1,015 ms，同向。）
+- 网关日志 `request journey observation degraded — request journey durable outbox enqueue: request journey recorder queue is full` 3 小时内 **9,927** 条、`trace.FlushToPG: request log row not found` **1,942** 条 ⇒ recorder 有界队列（cap 4096，`domains/requestjourney/recorder.go:14`）被 durable outbox 泵（单写者、每写 5 s 超时）持续压满。
+
+**(e) 积压的时间线（为何 12-24 v8 基线 PASS、本轮 FAIL）**
+
+| 时点（UTC） | 事件 | outbox 行数 |
+|---|---|---:|
+| 12-24 10:21:30–16:47:11 | v8 full 压测（AGENTS.md L472 记的 full run） | **0**（表为空） |
+| 12-24 17:36–18:00 | durable observation outbox 首次出现写入 | 0 → 12,428（18 时） |
+| 12-25 02:00–13:40 | 非压测期持续累积（夜间批次 + 12-25 05 峰值 199,112） | 912,003（开跑前） |
+| 12-25 13:40:51–21:54:45 | 本轮 full（`run_id=20261225T134051-790513000`） | 1,379,083（收尾） |
+
+- v8 full 跑在**空表**上（12-24 10:21Z 时表内 0 行）⇒ L2 150/200 clients 可 PASS；本轮开跑前已积 **912,003** 行 ⇒ 03/04 步在 327/219 请求即早停。
+- 结论：**积压是 12-24 压测自身留下的、且此后从未被排空**，不是本轮引入；本轮把它放大成 ≥150 clients 的全面 timeout。
+
+**(f) 本轮未做（只读边界）与建议处置**
+
+- 本轮**零 DB 写**（未 DELETE/TRUNCATE、未改索引、未 VACUUM）、**零 schema 变更**、**零部署**；上述全部为只读取证（`SELECT` / `EXPLAIN ANALYZE` 在显式 `BEGIN…ROLLBACK` 内执行，不落写）。
+- 建议处置（待 owner 拍板，本轮未执行）：
+  1. **给 claim 查询补可用的索引路径**：现有 `idx_..._due(next_retry_at, created_at) WHERE status IN ('pending','failed')` 与 `ORDER BY created_at FOR UPDATE SKIP LOCKED` 不匹配；按 `(created_at)` 或 `(status, created_at)` 侧补索引/改排序键，让 planner 走 Index Scan 而非 Seq Scan + 860 MB 外排；
+  2. **修「积压自我维持」**：drainer 需按 backlog 自适应批量与轮询间隔（当前 32 行/1 s 恒定），且到达峰值 55.3/s 高于名义 32/s；
+  3. **补 drainer 失败可观测**：`RunOnce` 对 claim 错误**静默 return**（`domains/requestjourney/observation_outbox.go:186-188`，无 `slog`）⇒ 积压期间无任何告警，只能靠 DB 侧计数反推；
+  4. **清历史积压**：1.38M 行 / 5.5 GB（含 3.5M dead tuple、12-24 起未 autovacuum）需独立处置窗口（DELETE + VACUUM 或分区裁剪），不宜与压测同窗；
+  5. **复跑 full 的前置**：①②③落地并清掉积压后重跑；在此之前不重跑拼通过、不放宽任何阈值/断言（同 §5.7 第 4 条）。
+
 ### 5.6 资源采样（J4，`campaign-summary.md`：15 步、1643 次采样，`COLLECTED`）
 
 - 活跃槽 b@8783 采样已生效（a/s 恒 0）：`llm-gateway-211-b` CPU max **2495.33%**（03-L2）/ avg 峰值 793.49%（04-L2）；mem max **964.0 MiB**（14-L6）；goroutines max 2234（04-L2）；open fds max 902（08 slow）；`pg.active` max 33（14-L6）/ 32（12）；`pg.lock_wait` max 11（01-L2）；redis mem max 2900.99 MiB（14-L6）；各步 `request_wal_event_max` 全 0（无 fallback/overflow/replay）。
@@ -225,7 +324,9 @@ GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
 1. **`missing_request_log`**：v8 258 → 本轮 **4**（未归零；4 条全在 L6 soak、账本 consume 已成、其中 2 条 `billing_retry_queue` `deduct_credits` 超时重试 completed；request_log 无补写路径，§5.4）。
 2. **响应尾超时**：v8 的响应尾阻塞**未复现**——L6 soak 跑满 21600s、PASS，p95 20,785.4ms、p99 32,666.5ms（ct=150s），error_classes 仅 `gateway_5xx:2`、无 timeout。
 3. **但健康路径在 ct=30s 下 ≥150 clients 大量 timeout**（03/04 步 timeout 38/200，p95 ~30.8s）⇒ full 总体 FAIL、L2–L5 多步 `error_rate_window` 提前停止；与共享 PG 积压（§5.5）一致，非本轮改动引入。
-4. **复跑 full 通过的前置**：先处置 211 共享 PG 积压（request_journey_observation_outbox / request_metrics 积压与 projection 超时、重后台查询）并补 request_log 超时写入补偿；在此之前 full 不重跑拼通过、不放宽任何阈值/断言。
+4. **积压的机制已定位（§5.5.1）**：journey outbox 的 claim 查询退化为 Seq Scan（1,380,512 行 / 860 MB 磁盘外排 / 单事务 6.69 s），而 drainer 轮询 1 s、批 32 ⇒ 认领上限 ≈4.8 行/s，到达峰值 55.3 行/s ⇒ **积压自我维持**；1,379,083 行幸存记录 `attempts=0`、`claim_owner=NULL` ⇒ **一行都没被认领**。且积压**自 12-24 18:00Z 起从未排空**（v8 full 跑在空表上）⇒ 12-24 基线 PASS、本轮 FAIL 的差异由「DB 是否空」解释，而非本轮代码改动。
+5. **复跑 full 通过的前置**：先处置 211 共享 PG 积压（request_journey_observation_outbox / request_metrics 积压与 projection 超时、重后台查询）并补 request_log 超时写入补偿；在此之前 full 不重跑拼通过、不放宽任何阈值/断言。
+6. **本轮新增待处置项（§5.5.1(f)，本轮未执行）**：① claim 查询补可用索引路径（现 `idx_..._due(next_retry_at, created_at) WHERE status IN ('pending','failed')` 与 `ORDER BY created_at FOR UPDATE SKIP LOCKED` 不匹配 ⇒ planner 走 Seq Scan）；② drainer 按 backlog 自适应批量/轮询（名义 32 行/s 本就 < 到达峰值 55.3 行/s）；③ 补 drainer 失败可观测（`RunOnce` 对 claim 错误**静默 return**，积压期间零告警）；④ 1.38M 行 / 5.5 GB 历史积压独立处置窗口（DELETE + VACUUM 或分区裁剪）；⑤ `request_log` 写入超时后无补写路径（§5.4 的 4 条 ghost bill 同源）。
 
 ## 6. 测试命令与结果（本轮）
 

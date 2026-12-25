@@ -231,7 +231,31 @@ ul{margin:6px 0 0 18px;padding:0} li{margin:4px 0}
     <div class="item"><div class="k">projection batch failed（timeout）</div><div class="v">6 次</div></div>
     <div class="item"><div class="k">billing engine gate fail-open 日志</div><div class="v">1,109 次</div></div>
   </div>
+  <div class="finding warn"><b>积压为什么自我维持：outbox claim 退化为 Seq Scan（只读取证）</b>
+    <p><code>request_journey_observation_outbox</code> 幸存 <b>1,379,083</b> 行全部 <code>attempts=0 / claim_owner=NULL / last_error=''</code>（一行都没被认领）；只读 <code>EXPLAIN ANALYZE</code>（BEGIN…ROLLBACK）：Seq Scan 1,380,512 行 + <b>860 MB 磁盘外排</b>，单事务实测 <b>6.69 s</b>；而 drainer 轮询 1 s / 批 32 ⇒ 认领上限 <b>≈4.8 行/s</b>，到达峰值 <b>55.3 行/s</b>（12-25 05 时 199,112 行）⇒ 积压单调增长。表 3,882 MB + 索引 1,614 MB、<code>n_dead_tup=3,547,503</code>、自 12-24 18:28 起未 autovacuum。时间线：v8 full（12-24 10:21–16:47Z）跑在空表上；12-24 17:36 起写入 → 18:00 12,428 行 → 12-25 13:40 开跑前 <b>912,003</b> 行 → 收尾 1,379,083 行 ⇒ 积压是 12-24 压测自身留下且从未排空，非本轮引入。建议（本轮未执行）：① 补可用索引路径（现 <code>idx_..._due(next_retry_at, created_at)</code> 与 <code>ORDER BY created_at FOR UPDATE SKIP LOCKED</code> 不匹配）；② drainer 自适应批量/轮询；③ 补 claim 失败可观测（<code>RunOnce</code> 静默 return）；④ 1.38M 行/5.5 GB 独立清积压窗口；⑤ ⑥ 复跑 full 前先落地①–④并补 request_log 超时补偿。</p>
+  </div>
   <div class="finding info"><b>单请求日志分解（总 9.67s）</b><p>request start 18:27:04.969 → candidates_resolved 18:27:11.606（elapsed 741ms；此前约 5.9s 在中间件/认证/配额等 DB 往返）→ session_compressor_prepare_done 12.410（516ms）→ upstream_call_starting 12.886 → upstream_http_attempt 13.347 → audit completed 14.610（latency_ms 549）→ http_request 14.641（duration_ms 9672）。既有 <code>f78070989f</code> 已把 <code>middleware/quota_check_mw.go</code> 4 条串行 DB 往返合 1 条 LEFT JOIN；本车道 <code>bg/probe_queue.go</code> 只在探测入队支路（step 07 窗内 cred 99569 <code>node_probe_runs=0</code>）。</p></div>
+
+  <h3 style="margin-top:20px">补充取证：积压的<b>机制</b>——claim 查询退化为 Seq Scan，drainer 一行都没认领</h3>
+  <p class="note">上一段定位到「211 共享 PG 积压」这一现象。本段给出积压<b>为什么自我维持</b>的机制证据：outbox 不是「写得慢」，而是 <b>drainer 认领不动</b>，且该表自 12-24 18:00Z 起<b>从未被排空过</b>。全部为 211 只读取证（<code>SELECT</code> / <code>EXPLAIN ANALYZE</code> 在显式 <code>BEGIN…ROLLBACK</code> 内执行，零 DB 写）。</p>
+  <div class="grid kv">
+    <div class="item"><div class="k">outbox 幸存行 / 其中被认领</div><div class="v">1,379,083 / <b>0</b>（attempts=0）</div></div>
+    <div class="item"><div class="k">claim_owner 非空 / last_error 非空</div><div class="v">0 / 0</div></div>
+    <div class="item"><div class="k">claim 事务实测耗时</div><div class="v"><b>6.69 s</b>（EXPLAIN 冷态 7.75 s）</div></div>
+    <div class="item"><div class="k">drainer 轮询 / 单批</div><div class="v">1 s / 32 行</div></div>
+    <div class="item"><div class="k">⇒ 认领吞吐上限</div><div class="v">≈ <b>4.8 行/s</b></div></div>
+    <div class="item"><div class="k">到达峰值（12-25 05 时）</div><div class="v"><b>55.3 行/s</b></div></div>
+    <div class="item"><div class="k">⇒ 结构性亏损</div><div class="v">≈ 50 行/s（积压单调增长）</div></div>
+    <div class="item"><div class="k">实际认领率</div><div class="v">3.99%（<b>96% 从未被认领</b>）</div></div>
+    <div class="item"><div class="k">表体 / 索引 / dead tuple</div><div class="v">3,882 MB / 1,614 MB / 3,547,503</div></div>
+    <div class="item"><div class="k">last_autovacuum</div><div class="v">2026-12-24 18:28（此后未再触发）</div></div>
+    <div class="item"><div class="k">claim 查询规划</div><div class="v">Seq Scan + <b>860 MB 磁盘外排</b></div></div>
+  </div>
+  <div class="finding warn"><b>claim 查询为何用不上现有索引</b><p>表上已有部分索引 <code>idx_request_journey_observation_outbox_due ON (next_retry_at, created_at) WHERE status IN ('pending','failed')</code>，但 claim 语句带 <code>ORDER BY created_at … FOR UPDATE SKIP LOCKED</code>，规划器退化为 <code>Seq Scan</code> ＋ <code>Sort Method: external merge (Disk: 860848kB)</code>，单次事务 <b>6.69–7.75 s</b>；而 drainer 轮询间隔 <b>1 s</b> ⇒ claim 事务全程持有行锁与连接。即便 claim 瞬时，名义上限 32 行/s 也低于到达峰值 55.3 行/s ⇒ <b>批量/轮询本身就不足以排空</b>，Seq Scan 只是把它从 32/s 压到 4.8/s。</p></div>
+  <div class="finding info"><b>幸存行为何「attempts=0」——与 Prometheus 计数不矛盾</b><p><code>claim</code>/<code>ack</code> 计数器在<b>事务提交后</b>自增，而 ack 成功会 <code>DELETE</code> 该行（<code>domains/requestjourney/observation_outbox.go:334</code>）⇒ 被成功处理的行根本不在表里。反推到达总量 ≈ 1,379,083（幸存）＋ 44,386（已 ack 删除）≈ <b>1,423,469</b>，drainer 只认领 <b>56,768</b> ⇒ 认领率 3.99%。</p></div>
+  <div class="finding info"><b>时间线：为何 12-24 v8 基线 PASS、本轮 FAIL</b><p>12-24 10:21:30–16:47:11 的 v8 full 跑在<b>空表</b>上（开跑时 outbox 0 行）⇒ L2 150/200 clients 可 PASS；12-24 18:00Z 起 outbox 首次写入且<b>此后从未排空</b>；本轮 full 开跑前（12-25 13:40:51Z）已积 <b>912,003</b> 行，收尾 <b>1,379,083</b> 行 ⇒ 03/04 步在 327/219 请求即早停。差异由「DB 是否空」解释，<b>非本轮代码改动</b>。</p></div>
+  <div class="finding info"><b>对请求面的传导</b><p>claim 事务在 6.69 s 内持有行锁与连接，同一 PG 实例上 <code>session_aggregate_outbox</code>（1,163,640 行 / 3,151 MB，pending 221,365，最早 2026-11-06 起累积）与 <code>sessionv2mirror</code> 的 per-request <code>pool.Begin(ctx)</code>（500 ms 预算）抢同一连接池 ⇒ 网关日志 <code>sessionv2mirror: outbox registration begin failed</code> / <code>session_aggregate_outbox: tick error — claim row: timeout: context deadline exceeded</code>。服务端 <code>request_logs</code> 侧印证：00-L1（20 clients）服务端 p95 <b>825 ms</b> vs 客户端 p95 <b>9,402.6 ms</b>（差 ≈11.4×）⇒ 客户端的 30 s timeout 多数是<b>服务端已算完、响应尾被 DB 往返拖住</b>。另：3 小时内 <code>request journey observation degraded … recorder queue is full</code> <b>9,927</b> 条、<code>trace.FlushToPG: request log row not found</code> <b>1,942</b> 条。</p></div>
+  <div class="finding warn"><b>本轮新增待处置项（本轮未执行，只读边界）</b><p>① claim 查询补可用索引路径（现索引与 <code>ORDER BY created_at FOR UPDATE SKIP LOCKED</code> 不匹配）；② drainer 按 backlog 自适应批量与轮询间隔（名义 32 行/s 本就 &lt; 到达峰值 55.3 行/s）；③ 补 drainer 失败可观测——<code>RunOnce</code> 对 claim 错误<b>静默 return</b>（<code>domains/requestjourney/observation_outbox.go:186-187</code>，无 <code>slog</code>）⇒ 积压期间零告警，只能靠 DB 侧计数反推；④ 1.38M 行 / 5.5 GB 历史积压需独立处置窗口（DELETE + VACUUM 或分区裁剪），不宜与压测同窗；⑤ <code>request_log</code> 写入超时后无补写路径（§L7 的 4 条 ghost bill 同源）。</p></div>
 
   <div class="grid two" style="margin-top:10px">
     <div class="card">
