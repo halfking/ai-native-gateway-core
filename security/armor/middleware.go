@@ -134,7 +134,8 @@ func WrapMiddleware(next http.Handler, cfg MiddlewareConfig) http.Handler {
 			threshold := defaultThreshold(CheckPromptInject)
 			decision := resolveDecision(resp.Score, threshold, ModeObserve)
 
-			reason := resp.Reason
+			// 审计只落元数据（T-06）：reason 不用判官自由文本（可能回显 prompt），
+			// snippet 不落错误详情（可能夹带判官回显的原文）。
 			judgment := Judgment{
 				RequestID:  reqID,
 				TenantID:   tenant,
@@ -146,11 +147,11 @@ func WrapMiddleware(next http.Handler, cfg MiddlewareConfig) http.Handler {
 				Threshold:  threshold,
 				Mode:       ModeObserve,
 				LatencyMS:  int(resp.LatencyMs),
-				Reason:     reason,
+				Reason:     MetadataOnlyReason(decision, resp.Score, threshold),
 				CreatedAt:  time.Now().UTC(),
 			}
 			if judgeErr != nil {
-				judgment.Snippet = "judge_error: " + judgeErr.Error()
+				judgment.Snippet = "judge_error"
 			}
 
 			if cfg.Logger != nil {

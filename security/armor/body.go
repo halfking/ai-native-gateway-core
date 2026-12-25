@@ -100,7 +100,9 @@ func parseJudgeJSON(raw []byte) (score float64, reason string, err error) {
 		return clampScore(*inner.Score), strings.TrimSpace(inner.Reason), nil
 	}
 
-	return 0, "", fmt.Errorf("could not parse judge response (first 80 bytes): %q", truncateForLog(raw, 80))
+	// 不回显响应体片段：判官可能把 prompt 原文复述在回复里，错误文本会被
+	// 调用方写日志/审计 ⇒ 只报长度，不落内容（T-06 Armor 核查）。
+	return 0, "", fmt.Errorf("could not parse judge response (%d bytes)", len(raw))
 }
 
 // parseContentJSON unwraps the inner judge JSON from a chat-completion
@@ -111,7 +113,7 @@ func parseContentJSON(content string) (float64, string, error) {
 
 	var inner judgeReply
 	if err := json.Unmarshal([]byte(s), &inner); err != nil {
-		return 0, "", fmt.Errorf("parse judge content JSON: %w (content head %q)", err, truncateForLog([]byte(s), 80))
+		return 0, "", fmt.Errorf("parse judge content JSON: %w", err)
 	}
 	if inner.Score == nil {
 		return 0, "", errors.New("judge response missing score field")
@@ -131,13 +133,4 @@ func stripCodeFence(s string) string {
 		s = strings.TrimSpace(s)
 	}
 	return s
-}
-
-// truncateForLog returns at most n bytes of b as a %-q string, for error
-// messages only. NEVER use this for the prompt itself.
-func truncateForLog(b []byte, n int) string {
-	if len(b) > n {
-		b = b[:n]
-	}
-	return string(b)
 }

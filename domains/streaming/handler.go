@@ -548,6 +548,10 @@ type ChatHandler struct {
 	// When non-nil, handler calls Logger.Log after armor scoring.
 	// nil disables armor audit (judgments are not persisted).
 	armorLogger *armor.Logger
+	// promptInjectionGuard（T-06，2026-12-25）是可选的 v1 输入侧提示词注入
+	// 防护。nil（默认）⇒ 不启用、零行为变更；仅在全局 enforce 总闸
+	// （LLM_GATEWAY_PROMPT_INJECTION_ENFORCE）开启时由 main 装配。
+	promptInjectionGuard PromptInjectionGuard
 	// lastSystemSession enables 5-minute no-id session reuse.
 	lastSystemSession *session.LastSystemSessionIndex
 	// sessionPref tracks session -> credential preference for model switch handling.
@@ -3531,6 +3535,39 @@ func (h *ChatHandler) serveWithExecutor(
 	// every conformant SSE parser silently ignores, so it is wire-safe
 	// even for non-streaming clients (they'll just see the comments
 	// before the actual error envelope).
+	// ── Input prompt-injection guard（T-06，2026-12-25，默认关）──────────
+	// 总闸（LLM_GATEWAY_PROMPT_INJECTION_ENFORCE）开启时 main 才装配 guard；
+	// guard 未装配 ⇒ 这段零开销、零行为变更。租户策略
+	// prompt_injection_policies.detection_mode=enforce 时检测器才会给出
+	// Blocked=true；guard 报错按 fail-closed 处理（见 prompt_injection_guard.go）。
+	if h.promptInjectionGuard != nil {
+		guardTenant := "default"
+		if keyInfo != nil && keyInfo.TenantID != "" {
+			guardTenant = keyInfo.TenantID
+		}
+		out := h.runPromptInjectionGuard(ctx, r, requestID, guardTenant, sessionID, bodyBytes)
+		if out.Blocked {
+			if out.GuardError {
+				slog.Warn("prompt_injection: v1 input guard failed, failing closed",
+					"request_id", requestID, "tenant_id", guardTenant)
+				logCtx.SetError("prompt_injection_guard_error", "prompt injection guard unavailable")
+			} else {
+				slog.Warn("prompt_injection: v1 input guard blocked request",
+					"request_id", requestID, "tenant_id", guardTenant,
+					"risk_level", out.RiskLevel, "score", out.Score, "action", out.ActionTaken)
+				logCtx.SetError("prompt_injection_blocked", "request blocked by prompt injection policy")
+			}
+			writeErrorJSON(w, http.StatusForbidden, requestID,
+				"Request blocked by security policy", "security_policy_blocked", "security_policy_blocked")
+			return
+		}
+		if out.RiskLevel == "high" || out.RiskLevel == "critical" {
+			slog.Warn("prompt_injection: v1 input guard detected elevated risk (tenant policy did not block)",
+				"request_id", requestID, "tenant_id", guardTenant,
+				"risk_level", out.RiskLevel, "score", out.Score, "action", out.ActionTaken)
+		}
+	}
+
 	// ── Armor security check (Track A B1-5, 2026-06-25) ──────────────────
 	// Score prompt for prompt-injection before provider resolution.
 	// v1 observe-only: even if score > threshold, never block (only log).
@@ -3587,28 +3624,13 @@ func (h *ChatHandler) serveWithExecutor(
 					"latency_ms", judgeLatency.Milliseconds())
 			}
 
-			// Construct judgment for audit
-			judgment := armor.Judgment{
-				RequestID:  requestID,
-				TenantID:   keyInfo.TenantID,
-				CheckType:  armor.CheckPromptInject,
-				Decision:   armor.ResolveDecision(scoreResp.Score, scoreReq.Threshold, armor.ModeObserve),
-				Source:     "judge",
-				Score:      scoreResp.Score,
-				Threshold:  scoreReq.Threshold,
-				Mode:       armor.ModeObserve,
-				JudgeModel: scoreResp.JudgeModel,
-				LatencyMS:  int(judgeLatency.Milliseconds()),
-				Reason:     scoreResp.Reason,
-				CreatedAt:  time.Now(),
-			}
-			// ★ 2026-11-23（L2）：判官未配置时，这行**不是安全结论**。
-			//   judge_model 已经是 'unconfigured'（占位判官自报家门），
-			//   这里再把 reason 写死一次，保证「行内自解释」——
-			//   统计安全通过率时必须排除 judge_model='unconfigured'。
-			if armor.IsUnconfigured(h.armorJudge) {
-				judgment.Reason = "armor judge not configured — no verdict (not a safety pass)"
-			}
+			// Construct judgment for audit (metadata-only, T-06):
+			//   - Snippet 恒为空、Reason 不落判官自由文本（可能回显 prompt 原文）；
+			//   - PromptSHA256 记录 prompt 的 SHA-256（可关联、不可逆）；
+			//   - 判官未配置时 judge_model='unconfigured' 且 reason 行内自解释
+			//     （统计安全通过率时必须排除 judge_model='unconfigured'）。
+			judgment := buildArmorJudgment(requestID, keyInfo.TenantID, promptText,
+				scoreReq, scoreResp, judgeLatency, armor.IsUnconfigured(h.armorJudge))
 
 			// Async write to armor_judgments (never blocks relay)
 			go h.armorLogger.Log(context.Background(), judgment)

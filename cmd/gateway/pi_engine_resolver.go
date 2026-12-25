@@ -46,6 +46,11 @@ type piEngineResolver struct {
 	db        *sql.DB
 	keyring   *secret.Keyring
 	fernetKey []byte
+
+	// T-06（2026-12-25）：Bank Profile 下 PI LLM 判官端点必须同信任域。
+	// 默认 profile 恒不限制（既有行为零变更）。
+	bankProfileActive bool
+	trustedJudgeHosts []string
 }
 
 // newPIEngineResolver 构造判官端点解析器。
@@ -54,6 +59,16 @@ type piEngineResolver struct {
 // keyring / fernetKey 是凭据解密材料（与 provider profile / 探测面同源）。
 func newPIEngineResolver(db *sql.DB, keyring *secret.Keyring, fernetKey []byte) *piEngineResolver {
 	return &piEngineResolver{db: db, keyring: keyring, fernetKey: fernetKey}
+}
+
+// SetJudgeTrustPolicy 装配判官端点信任策略（Bank 同信任域闸）。
+func (r *piEngineResolver) SetJudgeTrustPolicy(bankActive bool, trustedHosts []string) *piEngineResolver {
+	if r == nil {
+		return r
+	}
+	r.bankProfileActive = bankActive
+	r.trustedJudgeHosts = append([]string(nil), trustedHosts...)
+	return r
 }
 
 // ResolveEngineEndpoint 解析判官引擎的上游调用信息。
@@ -94,6 +109,11 @@ func (r *piEngineResolver) ResolveEngineEndpoint(
 	if strings.TrimSpace(baseURL) == "" {
 		return nil, fmt.Errorf(
 			"pi judge endpoint: credential %d has no provider base_url (provider %d)", credentialID, providerID)
+	}
+	// T-06：Bank Profile 下 PI LLM 判官端点必须同信任域（loopback/内网/白名单）；
+	// 否则显式报错，由策略的 llm_detection_fail_closed 决定阻断或降级。
+	if err := piJudgeEndpointTrustError(r.bankProfileActive, baseURL, r.trustedJudgeHosts); err != nil {
+		return nil, fmt.Errorf("pi judge endpoint: credential %d (provider %d): %w", credentialID, providerID, err)
 	}
 
 	// 供应商侧模型名（拿不到就退回 canonical_name —— 那是**正典名**，

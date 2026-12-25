@@ -1040,6 +1040,10 @@ dl_write_env() {
     dl_emit_env_line LLM_GATEWAY_SECURITY_KERNEL_POLICY_VERSION "${LLM_GATEWAY_SECURITY_KERNEL_POLICY_VERSION:-}"
     dl_emit_env_line LLM_GATEWAY_BANK_SECURITY_PROFILE "${LLM_GATEWAY_BANK_SECURITY_PROFILE:-}"
     dl_emit_env_line LLM_GATEWAY_BANK_SECURITY_TENANTS "${LLM_GATEWAY_BANK_SECURITY_TENANTS:-}"
+    # ★★ T-06（2026-12-25）：v1 输入侧提示词注入防护总闸（默认关）与判官同信任域
+    # 白名单（逗号分隔主机/IP/CIDR，无空白）。缺省为空 ⇒ 总闸关、白名单空。
+    dl_emit_env_line LLM_GATEWAY_PROMPT_INJECTION_ENFORCE "${LLM_GATEWAY_PROMPT_INJECTION_ENFORCE:-}"
+    dl_emit_env_line LLM_GATEWAY_TRUSTED_JUDGE_HOSTS "${LLM_GATEWAY_TRUSTED_JUDGE_HOSTS:-}"
   } > "$file"
   chmod 0600 "$file"
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/secret"
 	"github.com/kaixuan/llm-gateway-go/security/armor"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
+	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 // baselineItem 是一条不变式的登记条目。
@@ -45,6 +46,18 @@ type baselineItem struct {
 	// GuardTests 是**已经存在**的守卫用例文件（相对模块根目录）。
 	// 这些用例承担该不变式的行为断言；本包只负责保证它们还在、还指向它。
 	GuardTests []string
+	// GuardFuncs 钉死守卫文件里**具体**的契约测试函数（格式 "file::TestName"）：
+	// 文件还在但测试函数被改名/删除/掏空时，基线必须当场报出来。
+	GuardFuncs []string
+	// DirectTests 是本基线文件与 domains/streaming 基线文件里的直接断言
+	// （格式 "file::TestName"）：防止直接断言被静默改名或移除。
+	DirectTests []string
+}
+
+// directBaselineFiles 是允许出现在 DirectTests 里的基线文件集合。
+var directBaselineFiles = map[string]bool{
+	"tests/securitykernel/baseline_c1_c13_test.go":         true,
+	"domains/streaming/security_kernel_baseline_c_test.go": true,
 }
 
 // c1c13Baseline 是 C1–C13 的机器可读登记表。
@@ -65,6 +78,17 @@ var c1c13Baseline = []baselineItem{
 			"domains/streaming/anthropic_bridge_test.go",
 			"domains/streaming/responses_bridge_test.go",
 		},
+		GuardFuncs: []string{
+			"domains/streaming/upstream_bytes_golden_test.go::TestUpstreamBodiesUnchanged",
+			"domains/streaming/sse_frame_validator_test.go::TestValidateSSEDataFrame",
+			"domains/streaming/streaming_test.go::TestSSEStreamer_ThreeChunks",
+			"domains/streaming/anthropic_bridge_test.go::TestStreamAnthropicSSEToOpenAI_WrappedEOFWithoutMessageStopIsInterrupted",
+			"domains/streaming/responses_bridge_test.go::TestStreamAnthropicSSEToResponses_FullFlow",
+		},
+		DirectTests: []string{
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC1KernelOffRequestAndResponseBytesUnchanged",
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC1KernelOffSSEFramesUnchanged",
+		},
 	},
 	{
 		ID:   "C2",
@@ -79,6 +103,17 @@ var c1c13Baseline = []baselineItem{
 			"security/sanitize/map_key_normalisation_test.go",
 			"domains/streaming/sanitize_handler_integration_test.go",
 		},
+		GuardFuncs: []string{
+			"security/sanitize/detector_test.go::TestPatternDetector_Detect",
+			"security/sanitize/chat_restore_test.go::TestChatNonStreamRestoresAllVisibleTextLanes",
+			"security/sanitize/hop_test.go::TestHopWithoutPeerDeclarationIsUnchanged",
+			"security/sanitize/map_key_normalisation_test.go::TestSanitizeMapKeyNormalisation",
+			"domains/streaming/sanitize_handler_integration_test.go::TestProtocolHandlersSanitizeBeforeExecutor",
+		},
+		DirectTests: []string{
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC2KernelOffRedactionPlaceholderUnchanged",
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC2ShadowModeRecordsMetadataOnly",
+		},
 	},
 	{
 		ID:   "C3",
@@ -91,6 +126,15 @@ var c1c13Baseline = []baselineItem{
 			"security/sanitize/chat_restore_test.go",
 			"security/multilayer/rule_detector_test.go",
 			"domains/streaming/r25_output_interception_test.go",
+		},
+		GuardFuncs: []string{
+			"cmd/gateway/goal_control_test.go::TestSanitizeRestoreRunsBeforeOutputCompliance",
+			"cmd/gateway/sanitize_guard_order_test.go::TestOutputSensitiveGuardRunsBeforeSanitizeRestore",
+			"security/multilayer/rule_detector_test.go::TestRuleDetector_PromptInjection",
+			"domains/streaming/r25_output_interception_test.go::TestChatNonStreamBlockDecisionHoldsBodyOffWire",
+		},
+		DirectTests: []string{
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC3KernelOffResponseChainOrderAndResultUnchanged",
 		},
 	},
 	{
@@ -105,6 +149,13 @@ var c1c13Baseline = []baselineItem{
 			"security/sanitize/r1039_tool_coverage_test.go",
 			"domains/streaming/tool_call_validator_test.go",
 		},
+		GuardFuncs: []string{
+			"security/sanitize/r1013_egress_private_with_production_config_test.go::TestProductionEgressGuardStillBlocksPublicAddress",
+			"security/sanitize/r1016_egress_host_destination_test.go::TestR1016PublicHostDestinationInToolArgsIsBlocked",
+			"security/sanitize/r1022_tool_args_stream_integrity_test.go::TestR1022ToolArgsContinuationKeepsJSONStructure",
+			"security/sanitize/r1039_tool_coverage_test.go::TestR1039PreviouslyCoveredToolNamesUnchanged",
+			"domains/streaming/tool_call_validator_test.go::TestToolCallValidator_Complete",
+		},
 	},
 	{
 		ID:        "C5",
@@ -115,6 +166,13 @@ var c1c13Baseline = []baselineItem{
 			"mcp/legacy_contract_test.go",
 			"mcp/auth_shared_test.go",
 			"mcp/security_kernel_test.go",
+		},
+		GuardFuncs: []string{
+			"mcp/policy_test.go::TestKeyAllowsToolDenyWins",
+			"mcp/policy_test.go::TestValidateParamsWhitelistAndSchema",
+			"mcp/legacy_contract_test.go::TestLegacyBindingDeniedUsesLegacyCode",
+			"mcp/auth_shared_test.go::TestSharedCredentialWithoutMCPCapabilityFailsClosed",
+			"mcp/security_kernel_test.go::TestMCPKernelActiveBankFailClosed",
 		},
 	},
 	{
@@ -129,6 +187,16 @@ var c1c13Baseline = []baselineItem{
 			"security/armor/armor_judge_exclusion_gate_test.go",
 			"security/armor/design_intent_test.go",
 			"domains/streaming/r1047_shadow_judge_hook_test.go",
+		},
+		GuardFuncs: []string{
+			"security/armor/unconfigured_judge_gate_test.go::TestUnconfiguredJudgeIsIdentifiable",
+			"security/armor/policy_test.go::TestNormalize_ForcesObserve",
+			"security/armor/armor_judge_exclusion_gate_test.go::TestNoUnfilteredArmorSafetyRateSiteInRepo",
+			"security/armor/design_intent_test.go::TestV1ObserveOnly_Documented",
+			"domains/streaming/r1047_shadow_judge_hook_test.go::TestR1047ShadowJudgeSettingsSwitchOff",
+		},
+		DirectTests: []string{
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC6ArmorStaysObserveOnlyWithKernelOff",
 		},
 	},
 	{
@@ -146,6 +214,19 @@ var c1c13Baseline = []baselineItem{
 			"security/kernel/contract_test.go",
 			"security/kernel/kernel_test.go",
 		},
+		GuardFuncs: []string{
+			"cmd/gateway/main_v2_pipeline_test.go::TestV2Pipeline_DefaultOff_NoRoutes",
+			"cmd/gateway/external_hook_init_test.go::TestLoadExternalHookConfigDefaultOff",
+			"cmd/gateway/security_kernel_init_test.go::TestInitSecurityKernelDefaultOff",
+			"security/kernel/contract_test.go::TestDefaultProfileFailureMatchesSecplug",
+			"security/kernel/kernel_test.go::TestDefaultConfigAllOff",
+			"security/kernel/kernel_test.go::TestModeOffByteIdenticalPassthrough",
+		},
+		DirectTests: []string{
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC7KernelSwitchesDefaultOffKeepLegacyPath",
+			"tests/securitykernel/baseline_c1_c13_test.go::TestC1C13BaselineKernelSwitchesDefaultOff",
+			"tests/securitykernel/baseline_c1_c13_test.go::TestC1C13BaselineExistingEnvDefaultsUnchanged",
+		},
 	},
 	{
 		ID:   "C8",
@@ -158,6 +239,16 @@ var c1c13Baseline = []baselineItem{
 			"cmd/gateway/dataplane_guard_surface_test.go",
 			"admin/plugins_contract_test.go",
 		},
+		GuardFuncs: []string{
+			"domains/streaming/handler_test.go::TestHealthHandlerReadyzJSONContract",
+			"domains/streaming/handler_test.go::TestHealthHandlerVersionDoesNotRequireDependencies",
+			"domains/streaming/static_test.go::TestStaticFallbackNeverMasksMaintainPaths",
+			"cmd/gateway/dataplane_guard_surface_test.go::TestDataplaneGuardSurfaceParity",
+			"admin/plugins_contract_test.go::TestPluginManagement_ListUsesFrontendEnvelope",
+		},
+		DirectTests: []string{
+			"domains/streaming/security_kernel_baseline_c_test.go::TestC8VersionResponseKeysUnchanged",
+		},
 	},
 	{
 		ID:        "C9",
@@ -165,6 +256,14 @@ var c1c13Baseline = []baselineItem{
 		Invariant: "录制同意的缺省仍是 false（未显式同意 ⇒ 不录）。",
 		GuardTests: []string{
 			"settings/recording_consent_test.go",
+		},
+		GuardFuncs: []string{
+			"settings/recording_consent_test.go::TestRecordingConsentSpecs_DefaultOff",
+			"settings/recording_consent_test.go::TestRecordingConsentEnabled_FailClosedWithoutRegistry",
+			"settings/recording_consent_test.go::TestTenantSpecsIncludesRecordingConsent",
+		},
+		DirectTests: []string{
+			"tests/securitykernel/baseline_c1_c13_test.go::TestC9RecordingConsentDefaultOff",
 		},
 	},
 	{
@@ -180,6 +279,15 @@ var c1c13Baseline = []baselineItem{
 			"cmd/gateway/plugin_lifecycle_wiring_guard_test.go",
 			"cmd/gateway/plugin_runtime_init_test.go",
 		},
+		GuardFuncs: []string{
+			"plugin-runtime/plugins_yml_test.go::TestLoadPluginsFile_RoundTrip",
+			"plugin-runtime/reconcile_test.go::TestReconcile_ReverseDisposeAndCascade",
+			"plugin-runtime/reconciler/reconciler_test.go::TestReconcile_PluginCrashed",
+			"plugin-runtime/controller/controller_test.go::TestControllerFailedUpgradeRestoresActualBundle",
+			"cmd/gateway/plugin_lifecycle_e2e_test.go::TestPluginLifecycleE2EIsolated",
+			"cmd/gateway/plugin_lifecycle_wiring_guard_test.go::TestPluginLifecycleRoutesDelegateToPluginAPIHandler",
+			"cmd/gateway/plugin_runtime_init_test.go::TestScanPlugins_PopulatesRegistry",
+		},
 	},
 	{
 		ID:        "C11",
@@ -190,6 +298,13 @@ var c1c13Baseline = []baselineItem{
 			"autoupdate/autoupdate_integration_test.go",
 			"autoupdate/rollout_gate_test.go",
 			"autoupdate/selfupdate_test.go",
+		},
+		GuardFuncs: []string{
+			"installer/internal/upgrader/upgrade_test.go::TestApplyOfflinePackage",
+			"installer/internal/upgrader/upgrade_test.go::TestRollback",
+			"autoupdate/autoupdate_integration_test.go::TestAutoUpdateIntegration",
+			"autoupdate/rollout_gate_test.go::TestEvaluateRolloutGate_RollbackThreshold",
+			"autoupdate/selfupdate_test.go::TestChecker_CheckOnce_RaisesOpsAlert",
 		},
 	},
 	{
@@ -203,6 +318,13 @@ var c1c13Baseline = []baselineItem{
 			"domains/streaming/billing_test.go",
 			"domains/streaming/billing_gate_test.go",
 		},
+		GuardFuncs: []string{
+			"maas/billing/factory_test.go::TestNewBillingEngineFactory",
+			"maas/billing/pay_as_you_go_engine_test.go::TestPayAsYouGoEngine_Calculate",
+			"maas/billing/token_plan_engine_test.go::TestTokenPlanEngine_Calculate",
+			"domains/streaming/billing_test.go::TestShouldChargeUsage",
+			"domains/streaming/billing_gate_test.go::TestApplyBillingEngineGate_UnknownMode_Allows",
+		},
 	},
 	{
 		ID:        "C13",
@@ -213,6 +335,15 @@ var c1c13Baseline = []baselineItem{
 			"cmd/gateway/v2_dispatch_registration_guard_test.go",
 			"cmd/gateway/external_hook_init_test.go",
 			"domains/streaming/handler_external_hooks_integration_test.go",
+		},
+		GuardFuncs: []string{
+			"cmd/gateway/main_v2_pipeline_test.go::TestV2Pipeline_DefaultOff_NoRoutes",
+			"cmd/gateway/v2_dispatch_registration_guard_test.go::TestV1ChatRegistrationGuardedByV2Flag",
+			"cmd/gateway/external_hook_init_test.go::TestLoadExternalHookConfigDefaultOff",
+			"domains/streaming/handler_external_hooks_integration_test.go::TestSetExternalHooks",
+		},
+		DirectTests: []string{
+			"tests/securitykernel/baseline_c1_c13_test.go::TestC1C13BaselineExistingEnvDefaultsUnchanged",
 		},
 	},
 }
@@ -227,7 +358,44 @@ func repoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", ".."))
 }
 
-// TestC1C13BaselineGuardsExist —— 登记表自身的形状与守卫文件的存在性。
+// topLevelTestFuncs 解析一个 Go 测试文件，返回顶层 func TestXxx 名字集合。
+func topLevelTestFuncs(t *testing.T, root, rel string) map[string]bool {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Errorf("cannot read %s: %v", rel, err)
+		return nil
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, src, 0)
+	if err != nil {
+		t.Errorf("cannot parse %s: %v", rel, err)
+		return nil
+	}
+	out := map[string]bool{}
+	for _, decl := range file.Decls {
+		fd, ok := decl.(*ast.FuncDecl)
+		if !ok || fd.Recv != nil || fd.Body == nil {
+			continue
+		}
+		if strings.HasPrefix(fd.Name.Name, "Test") {
+			out[fd.Name.Name] = true
+		}
+	}
+	return out
+}
+
+// splitTestRef 拆分 "file::TestName" 形式的测试函数引用。
+func splitTestRef(ref string) (string, string, bool) {
+	file, fn, ok := strings.Cut(ref, "::")
+	if !ok || file == "" || fn == "" {
+		return "", "", false
+	}
+	return file, fn, true
+}
+
+// TestC1C13BaselineGuardsExist —— 登记表自身的形状、守卫文件与契约测试函数的存在性。
 func TestC1C13BaselineGuardsExist(t *testing.T) {
 	root := repoRoot(t)
 
@@ -252,6 +420,16 @@ func TestC1C13BaselineGuardsExist(t *testing.T) {
 		}
 	}
 
+	parsed := map[string]map[string]bool{}
+	funcsOf := func(rel string) map[string]bool {
+		if f, ok := parsed[rel]; ok {
+			return f
+		}
+		f := topLevelTestFuncs(t, root, rel)
+		parsed[rel] = f
+		return f
+	}
+
 	for _, item := range c1c13Baseline {
 		if strings.TrimSpace(item.Area) == "" || strings.TrimSpace(item.Invariant) == "" {
 			t.Errorf("%s: area/invariant must not be empty", item.ID)
@@ -260,7 +438,9 @@ func TestC1C13BaselineGuardsExist(t *testing.T) {
 			t.Errorf("%s: no guard test file registered", item.ID)
 			continue
 		}
+		guardSet := map[string]bool{}
 		for _, guard := range item.GuardTests {
+			guardSet[guard] = true
 			path := filepath.Join(root, filepath.FromSlash(guard))
 			st, err := os.Stat(path)
 			if err != nil {
@@ -273,16 +453,53 @@ func TestC1C13BaselineGuardsExist(t *testing.T) {
 			}
 			if !strings.HasSuffix(guard, "_test.go") {
 				t.Errorf("%s: guard must be a Go test file: %s", item.ID, guard)
+				continue
 			}
+			if funcs := funcsOf(guard); funcs != nil && len(funcs) == 0 {
+				t.Errorf("%s: guard test file has no top-level Test functions: %s", item.ID, guard)
+			}
+		}
+		if len(item.GuardFuncs) == 0 {
+			t.Errorf("%s: no guard test function pinned (GuardFuncs)", item.ID)
+		}
+		for _, ref := range item.GuardFuncs {
+			file, fn, ok := splitTestRef(ref)
+			if !ok {
+				t.Errorf("%s: malformed GuardFuncs ref %q (want file::TestName)", item.ID, ref)
+				continue
+			}
+			if !guardSet[file] {
+				t.Errorf("%s: GuardFuncs references %s which is not registered in GuardTests", item.ID, file)
+			}
+			if funcs := funcsOf(file); funcs != nil && !funcs[fn] {
+				t.Errorf("%s: guard test function missing: %s", item.ID, ref)
+			}
+		}
+		for _, ref := range item.DirectTests {
+			file, fn, ok := splitTestRef(ref)
+			if !ok {
+				t.Errorf("%s: malformed DirectTests ref %q (want file::TestName)", item.ID, ref)
+				continue
+			}
+			if !directBaselineFiles[file] {
+				t.Errorf("%s: DirectTests references %s outside the baseline test files", item.ID, file)
+			}
+			if funcs := funcsOf(file); funcs != nil && !funcs[fn] {
+				t.Errorf("%s: direct baseline test function missing: %s", item.ID, ref)
+			}
+		}
+		if len(item.GuardFuncs) == 0 && len(item.DirectTests) == 0 {
+			t.Errorf("%s: must pin at least one guard function or direct baseline test", item.ID)
 		}
 	}
 
-	// 汇总表：每条 C 项 → 守卫文件。
+	// 汇总表：每条 C 项 → 守卫文件 / 函数级钉数 / 直接断言数。
 	for _, item := range c1c13Baseline {
-		t.Logf("%-4s %-38s guards=%d  %s", item.ID, item.Area, len(item.GuardTests), strings.Join(item.GuardTests, ", "))
+		t.Logf("%-4s %-38s guards=%d funcs=%d direct=%d", item.ID, item.Area,
+			len(item.GuardTests), len(item.GuardFuncs), len(item.DirectTests))
 	}
-	t.Log("C4/C5/C9–C13 只由守卫文件覆盖（重子系统，行为断言在既有 v1 契约用例里）；" +
-		"C1/C2/C3/C6/C7/C8 另有直接断言，见 domains/streaming/security_kernel_baseline_c_test.go")
+	t.Log("C4/C5/C10–C12 由守卫文件 + 函数级钉死覆盖（重子系统，行为断言在既有 v1 契约用例里）；" +
+		"C1/C2/C3/C6/C7/C8/C9/C13 另有直接断言，见本文件与 domains/streaming/security_kernel_baseline_c_test.go")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -557,5 +774,36 @@ func TestC1C13BaselineExistingEnvDefaultsUnchanged(t *testing.T) {
 	}
 	if kr == nil {
 		t.Fatal("KEYRING_JSON must yield a keyring")
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// C9：租户录制同意默认值 —— 未显式同意 ⇒ 不录
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestC9RecordingConsentDefaultOff(t *testing.T) {
+	var consent *settings.Spec
+	for _, sp := range settings.RecordingConsentSpecs() {
+		if sp.Key == settings.KeySessionRecordingConsent {
+			consent = sp
+			break
+		}
+	}
+	if consent == nil {
+		t.Fatal("session_recording_consent missing from RecordingConsentSpecs")
+	}
+	if consent.Scope != settings.ScopeTenant {
+		t.Errorf("recording consent scope = %q, want %q", consent.Scope, settings.ScopeTenant)
+	}
+	if consent.Default != false {
+		t.Errorf("recording consent default = %v, want false (fail-closed)", consent.Default)
+	}
+
+	// 未接入设置注册表时必须 fail-closed：不允许落正文。
+	prev := settings.Global
+	settings.Global = nil
+	t.Cleanup(func() { settings.Global = prev })
+	if settings.RecordingConsentEnabled("tenant-1") {
+		t.Error("RecordingConsentEnabled must be false with a nil settings registry")
 	}
 }
