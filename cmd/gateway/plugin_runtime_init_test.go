@@ -199,3 +199,46 @@ func TestScanPluginsCurrentShadowsFlat(t *testing.T) {
 		t.Errorf("version = %q, want 0.3.0 (current/ must shadow flat)", manifests[0].PluginVersion)
 	}
 }
+
+// Q4-b T-07 启动拒启闸（2026-12-26）：scanPluginsWithReport 如实报告候选清单数；
+// Bank 下缺签名公钥时逐插件拒载（manifests 为空）但候选数仍 > 0 ⇒ 启动闸拒绝启动；
+// default 画像同一目录照常加载（既有行为零变更）。
+func TestScanPluginsWithReport_CandidatesCountedUnderBankRejection(t *testing.T) {
+	dir := t.TempDir()
+	writeTestManifest(t, filepath.Join(dir, "demo-a", "plugin-manifest.json"), "demo-a", "0.1.0")
+	writeTestManifest(t, filepath.Join(dir, "demo-b", "plugin-manifest.json"), "demo-b", "0.1.0")
+
+	t.Run("default profile loads both", func(t *testing.T) {
+		t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "")
+		t.Setenv("LLM_GATEWAY_BANK_SECURITY_TENANTS", "")
+		manifests, report, err := scanPluginsWithReport(dir, pluginruntime.NewRegistry())
+		if err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		if report.Candidates != 2 {
+			t.Fatalf("candidates = %d, want 2", report.Candidates)
+		}
+		if len(manifests) != 2 {
+			t.Fatalf("loaded manifests = %d, want 2", len(manifests))
+		}
+	})
+
+	t.Run("bank profile without signing pubkey rejects plugins but reports candidates", func(t *testing.T) {
+		t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "true")
+		t.Setenv("LLM_GATEWAY_BANK_SECURITY_TENANTS", "")
+		t.Setenv(pluginruntime.PluginSigningPubkeyEnvKey, "")
+		manifests, report, err := scanPluginsWithReport(dir, pluginruntime.NewRegistry())
+		if err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		if report.Candidates != 2 {
+			t.Fatalf("candidates = %d, want 2", report.Candidates)
+		}
+		if len(manifests) != 0 {
+			t.Fatalf("loaded manifests = %d, want 0 (bank without pubkey rejects per plugin)", len(manifests))
+		}
+		if err := bankPluginSignatureStartupError(os.LookupEnv, nil, report.Candidates, os.Getenv(pluginruntime.PluginSigningPubkeyEnvKey)); err == nil {
+			t.Fatalf("expected startup refusal under bank + candidates + missing signing pubkey")
+		}
+	})
+}

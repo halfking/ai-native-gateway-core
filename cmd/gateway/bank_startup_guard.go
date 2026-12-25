@@ -1,19 +1,35 @@
-// cmd/gateway/bank_startup_guard.go — T-04（2026-12-25）Q4-b 启动装配闸。
+// cmd/gateway/bank_startup_guard.go — Q4-b 启动装配闸（T-04 2026-12-25；T-06/T-07 统一收口 2026-12-26）。
 //
 // 口径来源：03 §五 Q4（**问卷超时自动选中推荐项，非 owner 显式确认；可随时改**）：
 //
 //	Q4-b：Bank Profile 下启动装配失败 ⇒ 拒绝启动（fail-closed）。
 //
-// T-04 的装配面＝管理面「正文查看分权与审计」闸：
+// 各装配面：
 //
-//	① Bank 开关 env（LLM_GATEWAY_BANK_SECURITY_PROFILE /
-//	   LLM_GATEWAY_BANK_SECURITY_TENANTS）解析失败 ⇒ 无法判定哪些租户按 Bank
-//	   口径走 ⇒ **拒绝启动**（不能带着含糊画像继续跑：请求期虽然会按 Bank
-//	   fail-closed，但启动期就必须把配置错误暴露给启动脚本/探针）。
-//	② Bank 画像生效（全局或按租户任一）且管理面审计 sink（数据库）不可用 ⇒
-//	   content_auditor 的正文访问审计写不进去 ⇒ **拒绝启动**（正文审计是
-//	   Bank 下查看正文的前置条件，缺 sink 等于该面恒不可用，早失败优于
-//	   启动后在请求期逐个 503）。
+//	T-04（管理面「正文查看分权与审计」闸）：
+//	  ① Bank 开关 env（LLM_GATEWAY_BANK_SECURITY_PROFILE /
+//	     LLM_GATEWAY_BANK_SECURITY_TENANTS）解析失败 ⇒ 无法判定哪些租户按 Bank
+//	     口径走 ⇒ **拒绝启动**（不能带着含糊画像继续跑：请求期虽然会按 Bank
+//	     fail-closed，但启动期就必须把配置错误暴露给启动脚本/探针）。
+//	  ② Bank 画像生效（全局或按租户任一）且管理面审计 sink（数据库）不可用 ⇒
+//	     content_auditor 的正文访问审计写不进去 ⇒ **拒绝启动**（正文审计是
+//	     Bank 下查看正文的前置条件，缺 sink 等于该面恒不可用，早失败优于
+//	     启动后在请求期逐个 503）。
+//
+//	T-06（v1 输入侧提示词注入防护 guard，2026-12-26 统一收口）：
+//	  ③ Bank 画像生效且全局总闸 LLM_GATEWAY_PROMPT_INJECTION_ENFORCE 已开，但
+//	     guard 装配失败（数据库不可用或 guard 构造报错）⇒ **拒绝启动**（否则
+//	     总闸开了却没有任何阻断，请求面静默 fail-open）。总闸关或 default 画像
+//	     ⇒ 既有行为零变更（仅打 ERROR 日志）。
+//
+//	T-07（plugin-runtime 签名门禁，2026-12-26 统一收口）：
+//	  ④ Bank 画像生效且 plugins 目录扫描失败（目录存在但读取失败）⇒ 启动期
+//	     无法完成插件清单发现 ⇒ **拒绝启动**。
+//	  ⑤ Bank 画像生效且 plugins 目录里存在待扫描的插件清单候选，但未配置签名
+//	     公钥 LLM_GATEWAY_PLUGIN_SIGNING_PUBKEY ⇒ 签名门禁整体装配不起来 ⇒
+//	     **拒绝启动**（不能静默跳过所有插件继续跑）。
+//	  ★ 单个插件清单缺 .sig / 验签失败仍维持 T-07 既有「逐插件拒载」口径，
+//	    不在此处拒启（见 plugin-runtime/signature_policy.go）。
 //
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
@@ -23,7 +39,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strings"
 
+	pluginruntime "github.com/kaixuan/llm-gateway-go/plugin-runtime"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 )
 
@@ -42,6 +60,55 @@ func bankContentAccessStartupError(lookup func(string) (string, bool), adminDBAv
 	if !adminDBAvailable {
 		return errors.New("bank security profile is active but the admin database " +
 			"(content-access audit sink) is unavailable; refusing to start with content auditing disabled")
+	}
+	return nil
+}
+
+// bankPromptInjectionStartupError 判 T-06 输入防护装配面在启动期是否必须拒绝启动。
+//
+// 口径：Bank 画像生效且全局 enforce 总闸已开，但 guard 装配失败
+// （guardErr != nil：数据库不可用或 guard 构造报错）⇒ 拒绝启动。
+// default 画像或总闸关 ⇒ 恒 nil（既有行为：只打 ERROR 日志，不拒启）。
+// Bank env 解析失败 ⇒ error（无法判定画像，与 T-04 闸同口径）。
+func bankPromptInjectionStartupError(lookup func(string) (string, bool), enforceOn bool, guardErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || !enforceOn || guardErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active and %s is ON, but the v1 prompt-injection guard "+
+		"failed to assemble: %w; refusing to start with input protection silently disabled",
+		promptInjectionEnforceEnvKey, guardErr)
+}
+
+// bankPluginSignatureStartupError 判 T-07 插件签名门禁在启动装配期是否必须拒绝启动。
+//
+// manifestCandidates：pluginsDir 下发现的插件清单候选数（含随后加载失败的）。
+// scanErr：plugins 目录读取/扫描错误（目录不存在不算错误，返回 nil）。
+//
+// 口径：Bank 画像生效时——
+//   - 目录扫描失败 ⇒ 拒绝启动；
+//   - 存在候选清单但签名公钥为空 ⇒ 拒绝启动；
+//   - 单个插件清单缺 .sig / 验签失败 ⇒ 维持 T-07 既有「逐插件拒载」，不拒启；
+//   - default 画像或无候选清单 ⇒ 恒 nil。
+func bankPluginSignatureStartupError(lookup func(string) (string, bool), scanErr error, manifestCandidates int, signingPubkey string) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive {
+		return nil
+	}
+	if scanErr != nil {
+		return fmt.Errorf("bank security profile is active but the plugins directory scan failed: %w; "+
+			"refusing to start without plugin signature verification", scanErr)
+	}
+	if manifestCandidates > 0 && strings.TrimSpace(signingPubkey) == "" {
+		return fmt.Errorf("bank security profile is active and %d plugin manifest candidate(s) are present, "+
+			"but %s is not set; refusing to start with the plugin signature gate unassembled",
+			manifestCandidates, pluginruntime.PluginSigningPubkeyEnvKey)
 	}
 	return nil
 }
