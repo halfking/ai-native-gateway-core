@@ -327,9 +327,21 @@ class ScenarioSpecTests(unittest.TestCase):
             specs["R-12-mixed-heavy"]["fault"]["max_fault_port_attempts_per_affected"],
             1.5,
         )
+        # R-11 oscillation fault attempts bound also scales with affected traffic
+        # (run 20261225T135453-22837 cycle 2: 41 attempts > fixed 40 though all
+        # failovers succeeded).
+        self.assertIsNone(specs["R-11-oscillation"]["fault"]["max_fault_port_requests"])
+        self.assertEqual(
+            specs["R-11-oscillation"]["fault"]["max_fault_port_attempts_per_affected"],
+            1.5,
+        )
         for sid, spec in specs.items():
             self.assertIn("warmup", spec, sid)
             self.assertIn("description", spec, sid)
+            # 15s warmup only produced 1 request/session under an observed ~17s
+            # gateway latency (run 20261225T135958-35578 -> sticky_stable
+            # UNKNOWN). 30s gives >=2 rounds per session within timeout.
+            self.assertGreaterEqual(spec["warmup"]["duration_seconds"], 30, sid)
 
     def test_phase_effective_ports(self):
         specs = rr.scenario_specs()
@@ -383,6 +395,103 @@ class ScenarioSpecTests(unittest.TestCase):
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = val
+
+
+class OscillationMockRestoreTests(unittest.TestCase):
+    """R-11 recovery must poll with the pinned mock port restored to healthy.
+
+    Regression for run 20261225T124657-61001: restore_ports_healthy() was
+    called *after* run_recovery_poll(), so recovery polled for up to 480s
+    while the pinned port still returned server_error (switchback 1/3).
+    """
+
+    def test_oscillation_restores_pinned_port_before_recovery_poll(self):
+        from unittest import mock
+
+        spec = dict(rr.scenario_specs()["R-11-oscillation"])
+        spec["cycles"] = 1
+        profiles: dict[int, dict] = {}
+        calls = []
+        poll_profiles = []
+        phase_res = {
+            "stats": {
+                "total": 2,
+                "ok": 2,
+                "failed": 0,
+                "ok_rate": 1.0,
+                "p95_ms": 10.0,
+                "error_classes": {},
+            },
+            "records": [],
+            "decisions": {},
+            "db_error": None,
+            "mock_delta": {},
+            "mock_error_delta": {},
+        }
+
+        judge_calls = []
+
+        def fake_execute_phase(runtime, scenario_id, phase_name, **kw):
+            setup = kw.get("setup")
+            if setup is not None:
+                setup()
+            out = dict(phase_res)
+            if phase_name.startswith("fault"):
+                out["records"] = [
+                    {"session_hash": "sess-1"},
+                    {"session_hash": "sess-1"},
+                    {"session_hash": "other"},
+                ]
+            return out
+
+        def fake_judge_fault(*args, **kwargs):
+            judge_calls.append(kwargs)
+            return []
+
+        def fake_apply_port_profile(port, profile):
+            profiles[port] = dict(profile)
+            calls.append((port, profile.get("mode")))
+
+        def fake_restore(ports):
+            for port in ports:
+                fake_apply_port_profile(port, rr.HEALTHY_PROFILE)
+
+        def fake_recovery_poll(*args, **kwargs):
+            poll_profiles.append(dict(profiles))
+            return {
+                "stats": dict(phase_res["stats"]),
+                "ratio": {"matched": 1, "total": 1, "rate": 1.0, "detail": {}},
+                "chunks": [],
+                "elapsed_seconds": 1.0,
+                "detected": True,
+                "checks": [],
+            }
+
+        warm = {
+            "pinned": {"sess-1": 42},
+            "cred_sessions": {42: ["sess-1"]},
+            "matched_ok": 1,
+            "ok_total": 1,
+            "db_coverage": 1.0,
+            "sticky_stable_rate": 1.0,
+        }
+        with mock.patch.object(rr, "reset_all_mock_healthy", lambda: None), \
+                mock.patch.object(rr, "execute_phase", side_effect=fake_execute_phase), \
+                mock.patch.object(rr, "analyze_warmup", return_value=warm), \
+                mock.patch.object(rr, "judge_warmup", return_value=[]), \
+                mock.patch.object(rr, "judge_fault", side_effect=fake_judge_fault), \
+                mock.patch.object(rr, "apply_port_profile", side_effect=fake_apply_port_profile), \
+                mock.patch.object(rr, "restore_ports_healthy", side_effect=fake_restore), \
+                mock.patch.object(rr, "run_recovery_poll", side_effect=fake_recovery_poll):
+            res = rr.execute_scenario(spec, {}, {42: 19083})
+
+        self.assertEqual(res["status"], "PASS")
+        self.assertEqual(calls[0], (19083, "server_error"))
+        self.assertEqual(len(poll_profiles), 1)
+        self.assertEqual(poll_profiles[0][19083], rr.HEALTHY_PROFILE)
+        # fault bound must be evaluated against the affected sessions' traffic
+        self.assertEqual(judge_calls[0]["affected_requests"], 2)
+        self.assertEqual(judge_calls[0]["max_attempts_per_affected"], 1.5)
 
 
 class AgentTests(unittest.TestCase):
