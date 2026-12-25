@@ -38,6 +38,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -294,12 +295,32 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	return amount, nil
 }
 
+// availableCredits 返回租户可用积分（赠送+购买余额 + 有效订阅剩余额度）。
+//
+// ★ 2026-12-25（部署压测定位）：原实现复用 GetWallet，每请求串行 4 次
+// DB 往返（ensureWalletDirect INSERT + 钱包 SELECT + 订阅额度 SELECT +
+// 订阅行 JOIN 查询），而唯一调用方 PreCheckCredits 只消费 TotalAvailable。
+// 合并为 1 条 SELECT，口径与 GetWallet.TotalAvailable
+// （quota_remaining + granted_balance + purchased_balance）逐字一致。
+// 查询失败沿用原行为（GetWallet 忽略查询错误、字段保持 0）返回 0，
+// 让 PreCheckCredits 维持原有的 fail-closed 判定。
 func (s *Service) availableCredits(ctx context.Context, tenantID string) (int64, error) {
-	w, err := s.GetWallet(ctx, tenantID)
+	var avail int64
+	err := s.pool.QueryRow(ctx, `
+		SELECT
+			COALESCE((SELECT COALESCE(granted_balance, 0) + COALESCE(purchased_balance, 0)
+			            FROM tenant_credit_wallets WHERE tenant_id = $1), 0)
+			+ COALESCE((SELECT COALESCE(quota_remaining, 0)
+			              FROM tenant_subscriptions
+			             WHERE tenant_id = $1 AND status = 'active' AND period_end > now()
+			             ORDER BY period_end DESC LIMIT 1), 0)
+	`, tenantID).Scan(&avail)
 	if err != nil {
-		return 0, err
+		slog.Warn("availableCredits query failed, treating tenant credits as 0",
+			"tenant_id", tenantID, "error", err)
+		return 0, nil
 	}
-	return w.TotalAvailable, nil
+	return avail, nil
 }
 
 func (s *Service) activeSubscriptionQuota(ctx context.Context, tx pgx.Tx, tenantID string) (subID int, quota int64, err error) {

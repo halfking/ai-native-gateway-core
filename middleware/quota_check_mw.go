@@ -7,9 +7,16 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
+
+// quotaRowQuerier 是 QuotaCheckMiddleware 对 pgxpool 的最小依赖面（单次
+// QueryRow）。抽成接口只为离线用 pgxmock 单测；生产仍传 *pgxpool.Pool。
+type quotaRowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 // QuotaCheckMiddleware 三级配额检查中间件（2026-12-08）
 //
@@ -26,7 +33,7 @@ import (
 //	Retry-After: 建议重试间隔（秒）
 type QuotaCheckMiddleware struct {
 	BaseMiddleware
-	pool *pgxpool.Pool
+	pool quotaRowQuerier
 }
 
 // NewQuotaCheckMiddleware 创建配额检查中间件
@@ -127,6 +134,12 @@ func (m *QuotaCheckMiddleware) Wrap(next http.Handler) http.Handler {
 }
 
 // checkThreeTierQuota 检查三级配额（租户→组织→用户）
+//
+// ★ 2026-12-25（部署压测定位）：原实现每请求 4 条串行 DB 往返（解析
+// user+org、tenant 钱包、org 钱包、user 钱包）。共享 PG 负载下 4 次往返
+// 放大预处理排队（压测实测 handler 入口到派发入队 20.9s，客户端 30s 超时）。
+// 合并为 1 条 LEFT JOIN 查询，判定顺序（tenant → org → user）、钱包缺失
+// 降级（Warn + 放行）与阻断时结果字段填充语义与拆分版逐字一致。
 func (m *QuotaCheckMiddleware) checkThreeTierQuota(
 	ctx context.Context,
 	tenantID, ownerUser string,
@@ -136,116 +149,119 @@ func (m *QuotaCheckMiddleware) checkThreeTierQuota(
 		Allowed: true, // 默认允许
 	}
 
-	// 1. 解析用户和组织
-	var userID, orgID int
+	// 1. 解析用户/组织 + 三级钱包（单次往返）
+	// credit_limit_credits 可空（NULL=不限额）：SQL 侧拆成 has_*_limit 布尔 +
+	// COALESCE(...,0)，避免把 NULL 与 0 混淆，也避免扫描 **int64。
+	var (
+		orgID           int
+		hasTenantWallet bool
+		tenantBalance   int64
+		hasTenantLimit  bool
+		tenantLimit     int64
+		tenantPolicy    string
+		hasOrgWallet    bool
+		orgBalance      int64
+		hasOrgLimit     bool
+		orgLimit        int64
+		orgPolicy       string
+		hasUserWallet   bool
+		userBalance     int64
+		hasUserLimit    bool
+		userLimit       int64
+		userPolicy      string
+	)
 	err := m.pool.QueryRow(ctx, `
-		SELECT u.id, COALESCE(u.org_id, o.id)
+		SELECT
+			COALESCE(COALESCE(u.org_id, o.id), 0),
+			(tw.tenant_id IS NOT NULL),
+			COALESCE(tw.balance_credits, 0),
+			(tw.credit_limit_credits IS NOT NULL),
+			COALESCE(tw.credit_limit_credits, 0),
+			COALESCE(tw.credit_policy, 'warn'),
+			(ow.org_id IS NOT NULL),
+			COALESCE(ow.balance_credits, 0),
+			(ow.credit_limit_credits IS NOT NULL),
+			COALESCE(ow.credit_limit_credits, 0),
+			COALESCE(ow.credit_policy, 'warn'),
+			(uw.user_id IS NOT NULL),
+			COALESCE(uw.balance_credits, 0),
+			(uw.credit_limit_credits IS NOT NULL),
+			COALESCE(uw.credit_limit_credits, 0),
+			COALESCE(uw.credit_policy, 'warn')
 		FROM users u
 		LEFT JOIN organizations o ON o.tenant_id = u.tenant_id AND o.is_default = true
+		LEFT JOIN tenant_credit_wallets tw ON tw.tenant_id = u.tenant_id
+		LEFT JOIN org_credit_wallets ow ON ow.org_id = COALESCE(u.org_id, o.id)
+		LEFT JOIN user_credit_wallets uw ON uw.user_id = u.id
 		WHERE u.username = $1 AND u.tenant_id = $2
 		LIMIT 1
-	`, ownerUser, tenantID).Scan(&userID, &orgID)
+	`, ownerUser, tenantID).Scan(
+		&orgID,
+		&hasTenantWallet, &tenantBalance, &hasTenantLimit, &tenantLimit, &tenantPolicy,
+		&hasOrgWallet, &orgBalance, &hasOrgLimit, &orgLimit, &orgPolicy,
+		&hasUserWallet, &userBalance, &hasUserLimit, &userLimit, &userPolicy,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("resolve user org: %w", err)
 	}
 
 	// 2. 检查租户配额
-	// 2026-12-08 12h 审计轮 F1：原 SELECT 引用 used_credits 列，
-	// 但 tenant_credit_wallets（007 建 + 1000 补列）全通道均无该列
-	// ⇒ QueryRow 恒报 42703 ⇒ Wrap 降级放行 ⇒ 中间件已接线却生产恒失效。
-	// 判定只依赖 balance_credits，used_credits 引用属画蛇添足 ⇒ 删列引用。
-	var tenantBalance int64
-	var tenantLimit *int64
-	var tenantPolicy string
-	err = m.pool.QueryRow(ctx, `
-		SELECT
-			COALESCE(balance_credits, 0),
-			credit_limit_credits,
-			COALESCE(credit_policy, 'warn')
-		FROM tenant_credit_wallets
-		WHERE tenant_id = $1
-	`, tenantID).Scan(&tenantBalance, &tenantLimit, &tenantPolicy)
-	if err != nil {
+	if hasTenantWallet {
+		result.TenantBalance = tenantBalance
+		if hasTenantLimit {
+			v := tenantLimit
+			result.TenantLimit = &v
+		}
+		if tenantPolicy == "block" && tenantBalance < estimatedCost {
+			result.Allowed = false
+			result.BlockedLevel = "tenant"
+			result.BlockedReason = "tenant insufficient balance"
+			return result, nil
+		}
+	} else {
 		// 租户钱包不存在，允许通过（降级策略）
 		slog.Warn("tenant wallet not found, allowing request",
 			"tenant_id", tenantID)
-	} else {
-		result.TenantBalance = tenantBalance
-		result.TenantLimit = tenantLimit
-
-		// 检查租户策略
-		if tenantPolicy == "block" {
-			if tenantBalance < estimatedCost {
-				result.Allowed = false
-				result.BlockedLevel = "tenant"
-				result.BlockedReason = "tenant insufficient balance"
-				return result, nil
-			}
-		}
 	}
 
 	// 3. 检查组织配额
-	var orgBalance int64
-	var orgLimit *int64
-	var orgPolicy string
-	err = m.pool.QueryRow(ctx, `
-		SELECT
-			COALESCE(balance_credits, 0),
-			credit_limit_credits,
-			COALESCE(credit_policy, 'warn')
-		FROM org_credit_wallets
-		WHERE org_id = $1
-	`, orgID).Scan(&orgBalance, &orgLimit, &orgPolicy)
-	if err != nil {
+	if orgID > 0 && hasOrgWallet {
+		result.OrgBalance = orgBalance
+		if hasOrgLimit {
+			v := orgLimit
+			result.OrgLimit = &v
+		}
+		if orgPolicy == "block" && orgBalance < estimatedCost {
+			result.Allowed = false
+			result.BlockedLevel = "org"
+			result.BlockedReason = "organization insufficient balance"
+			return result, nil
+		}
+	} else if orgID > 0 {
 		// 组织钱包不存在，允许通过（降级策略）
 		slog.Warn("org wallet not found, allowing request",
 			"org_id", orgID,
 			"tenant_id", tenantID)
-	} else {
-		result.OrgBalance = orgBalance
-		result.OrgLimit = orgLimit
-
-		// 检查组织策略
-		if orgPolicy == "block" {
-			if orgBalance < estimatedCost {
-				result.Allowed = false
-				result.BlockedLevel = "org"
-				result.BlockedReason = "organization insufficient balance"
-				return result, nil
-			}
-		}
 	}
 
 	// 4. 检查用户配额
-	var userBalance int64
-	var userLimit *int64
-	var userPolicy string
-	err = m.pool.QueryRow(ctx, `
-		SELECT
-			COALESCE(balance_credits, 0),
-			credit_limit_credits,
-			COALESCE(credit_policy, 'warn')
-		FROM user_credit_wallets
-		WHERE user_id = $1
-	`, userID).Scan(&userBalance, &userLimit, &userPolicy)
-	if err != nil {
+	if hasUserWallet {
+		result.UserBalance = userBalance
+		if hasUserLimit {
+			v := userLimit
+			result.UserLimit = &v
+		}
+		if userPolicy == "block" && userBalance < estimatedCost {
+			result.Allowed = false
+			result.BlockedLevel = "user"
+			result.BlockedReason = "user insufficient balance"
+			return result, nil
+		}
+	} else {
 		// 用户钱包不存在，允许通过（优雅降级）
 		slog.Warn("user wallet not found, allowing request",
-			"user_id", userID,
-			"tenant_id", tenantID)
-	} else {
-		result.UserBalance = userBalance
-		result.UserLimit = userLimit
-
-		// 检查用户策略
-		if userPolicy == "block" {
-			if userBalance < estimatedCost {
-				result.Allowed = false
-				result.BlockedLevel = "user"
-				result.BlockedReason = "user insufficient balance"
-				return result, nil
-			}
-		}
+			"tenant_id", tenantID,
+			"user", ownerUser)
 	}
 
 	return result, nil

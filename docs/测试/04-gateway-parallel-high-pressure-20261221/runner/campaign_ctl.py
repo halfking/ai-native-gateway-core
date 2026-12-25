@@ -1498,6 +1498,127 @@ def collect_wallet_snapshot() -> dict[str, Any]:
     return data
 
 
+RECONCILE_CONVERGE_TIMEOUT_ENV = "GWLOAD_RECONCILE_CONVERGE_SECONDS"
+RECONCILE_CONVERGE_POLL_ENV = "GWLOAD_RECONCILE_CONVERGE_POLL_SECONDS"
+DEFAULT_RECONCILE_CONVERGE_TIMEOUT = 900
+DEFAULT_RECONCILE_CONVERGE_POLL = 30
+CONVERGE_MAX_RECORDED_POLLS = 120
+CONVERGE_STABLE_READINGS_REQUIRED = 2
+
+
+def _env_nonnegative_int(name: str, default: int, minimum: int = 0) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+def collect_convergence_snapshot(since: str, until: str) -> dict[str, Any]:
+    data = psql_json(reconcile.convergence_query(since, until))
+    if not isinstance(data, dict):
+        raise RuntimeError("convergence query did not return a JSON object")
+    return data
+
+
+def wait_for_reconcile_convergence(
+    context: dict[str, Any],
+    *,
+    timeout_seconds: int | None = None,
+    poll_seconds: int | None = None,
+    query_runner: Any = None,
+    sleep: Any = None,
+) -> dict[str, Any]:
+    """Wait until the V2 mirror / request log lag has drained before reconciling.
+
+    2026-12-25（L7 收敛等待）：request_logs_with_current_month 由 V2 会话镜像
+    派生，镜像写失败进 session_mirror_outbox 异步重放；压测结束后 outbox 需要
+    数分钟才排空 ⇒ 立刻对账会把「尚未落库」误判成
+    request_log_runner_accounting / no_ghost_bills FAIL（定向复测实测 4,526 条
+    缺日志，数分钟后自动追平）。本函数只等待、不改断言：有界超时内轮询
+    outbox 待重放行数 + 账本指向但缺 request_log 的行数 + 已落库行数，
+    读数写入 reconciliation 输出。
+    """
+    since = str(context.get("started_at_utc") or "")
+    runner_total = _to_int((context.get("runner_totals") or {}).get("total"))
+    timeout = (
+        _env_nonnegative_int(RECONCILE_CONVERGE_TIMEOUT_ENV, DEFAULT_RECONCILE_CONVERGE_TIMEOUT)
+        if timeout_seconds is None else timeout_seconds
+    )
+    poll = (
+        _env_nonnegative_int(RECONCILE_CONVERGE_POLL_ENV, DEFAULT_RECONCILE_CONVERGE_POLL, 1)
+        if poll_seconds is None else poll_seconds
+    )
+    runner = query_runner or collect_convergence_snapshot
+    sleeper = sleep or time.sleep
+    started = time.monotonic()
+    deadline = started + max(0, timeout)
+    polls: list[dict[str, Any]] = []
+    prev_total: int | None = None
+    stable_readings = 0
+    converged = False
+    last_error: str | None = None
+    final_snapshot: dict[str, int] | None = None
+    while True:
+        elapsed = round(time.monotonic() - started, 3)
+        probe_until = now_utc()
+        reading: dict[str, Any] = {"at_utc": probe_until, "elapsed_seconds": elapsed}
+        try:
+            snapshot = runner(since, probe_until)
+            if not isinstance(snapshot, dict):
+                raise RuntimeError("convergence snapshot is not a JSON object")
+            last_error = None
+            final_snapshot = {
+                "outbox_pending": _to_int(snapshot.get("outbox_pending")),
+                "missing_request_log": _to_int(snapshot.get("missing_request_log")),
+                "db_total": _to_int(snapshot.get("db_total")),
+            }
+            reading.update(final_snapshot)
+            total = final_snapshot["db_total"]
+            if prev_total is not None and total == prev_total:
+                stable_readings += 1
+            else:
+                stable_readings = 0
+            prev_total = total
+            total_settled = (
+                runner_total <= 0
+                or total >= runner_total
+                or stable_readings >= CONVERGE_STABLE_READINGS_REQUIRED
+            )
+            if (
+                final_snapshot["outbox_pending"] == 0
+                and final_snapshot["missing_request_log"] == 0
+                and total_settled
+            ):
+                converged = True
+        except Exception as exc:  # noqa: BLE001 - best effort wait; assertions still decide
+            last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+            reading["error"] = last_error
+            stable_readings = 0
+        reading["converged"] = converged
+        polls.append(reading)
+        if converged:
+            break
+        if time.monotonic() >= deadline:
+            break
+        sleeper(poll)
+    return {
+        "converged": converged,
+        "polls": len(polls),
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "timeout_seconds": timeout,
+        "poll_seconds": poll,
+        "runner_total": runner_total,
+        "final": final_snapshot,
+        "last_error": last_error,
+        "readings": polls[-CONVERGE_MAX_RECORDED_POLLS:],
+        "until_utc": now_utc(),
+    }
+
+
 def mock_totals_from_snapshot(snapshot: dict[str, Any]) -> dict[str, int]:
     totals = {"requests_total": 0, "requests_success": 0, "requests_error": 0}
     ports = snapshot.get("ports") if isinstance(snapshot, dict) else {}
@@ -1915,6 +2036,7 @@ def run_reconciliation(context: dict[str, Any], write: bool = True) -> dict[str,
         "wallet_before_error": context.get("wallet_before_error"),
         "mock_totals": context.get("mock_totals"),
         "runner_totals": context.get("runner_totals"),
+        "convergence": context.get("convergence"),
     }
     if write:
         write_json(REPORTS_DIR / "reconciliation.json", result)
@@ -2052,17 +2174,23 @@ def action_run(args: argparse.Namespace) -> int:
         if clients <= 0:
             wait_reconcile_window(duration)
             if step.get("reconcile"):
-                until = now_utc()
                 context = {
                     "run_id": run_id,
                     "mode": mode,
                     "started_at_utc": run_started_at,
-                    "until_utc": until,
+                    "until_utc": now_utc(),
                     "wallet_before": wallet_before,
                     "wallet_before_error": wallet_before_error,
                     "mock_totals": dict(mock_totals),
                     "runner_totals": dict(runner_totals),
                 }
+                # 2026-12-25: wait for the V2 mirror outbox / request-log lag to
+                # drain before the accounting window is closed; the final
+                # until_utc is stamped after convergence so late rows count.
+                convergence = wait_for_reconcile_convergence(context)
+                context["until_utc"] = convergence.pop("until_utc", now_utc())
+                context["convergence"] = convergence
+                entry["reconcile_convergence"] = convergence
                 write_json(REPORTS_DIR / "reconciliation-input.json", context)
                 rec = run_reconciliation(context)
                 reconciliation_status = str(rec.get("status", "UNKNOWN"))
@@ -2274,12 +2402,11 @@ def action_run(args: argparse.Namespace) -> int:
     # (DB queries + ledger evaluation); its verdict is reported alongside the
     # step failures instead of being skipped.
     if should_reconcile and reconciliation_status is None:
-        until = now_utc()
         context = {
             "run_id": run_id,
             "mode": mode,
             "started_at_utc": run_started_at,
-            "until_utc": until,
+            "until_utc": now_utc(),
             "wallet_before": wallet_before,
             "wallet_before_error": wallet_before_error,
             "mock_totals": dict(mock_totals),
@@ -2287,6 +2414,9 @@ def action_run(args: argparse.Namespace) -> int:
         }
         if failed:
             context["partial_run"] = True
+        convergence = wait_for_reconcile_convergence(context)
+        context["until_utc"] = convergence.pop("until_utc", now_utc())
+        context["convergence"] = convergence
         write_json(REPORTS_DIR / "reconciliation-input.json", context)
         try:
             rec = run_reconciliation(context)
