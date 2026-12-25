@@ -1925,4 +1925,4 @@ docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
 docs/测试/04-gateway-parallel-high-pressure-20261221/06-defects/20261222-full-r3-L2-concurrent-no-candidates.md	4756779c019f39b001a8c993c86ef029baeb74f3	2026-12-22	3	0	★ 2026-12-22 owner 指令补登（★ 并行车道缺陷文档；★ 此前未登记 ⇒ 快照门红 ★）★
 docs/audit/2026-12/2026-12-24-限流排队211观测轮报告.md	d4a575be052d1e63b2ff3304427465640839df27	2026-12-24	14	3	★ L472／第 341 轮「限流排队 211 观测轮」报告（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★；★ sha＝该档最后修改提交 d4a575be05（★ 改号 L472 后重钉唯一行 ★）★）★
-docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md	7ac9997432a47f548e9fc79893e3b0a6adab8624	2026-12-26	1	0	L478／第 347 轮 full 结果回填重钉（missing_request_log=4、L7 9/11、共享 PG 积压归因）
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md	c49400bffa1cab8637140c0f3d1ef1794d156638	2026-12-26	7	2	L478／第 347 轮 full 回填 ＋ §5.5.1 outbox claim 机制取证重钉（missing_request_log=4、L7 9/11）
