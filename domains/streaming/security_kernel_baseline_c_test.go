@@ -6,11 +6,12 @@ package streaming
 // kernelResponseInterceptor / kernelChainObserver）全是未导出的装配缝隙，只有在
 // 同包内才能断言「内核关掉 ⇒ v1 逐字节不变」。
 //
-// 覆盖范围（直接断言）：C1（请求/响应/SSE 字节）、C2（脱敏占位符 + 影子元数据）、
-// C3（响应链顺序与结果）、C6（Armor observe-only）、C7（新增开关默认关）、
-// C8（/version 契约）。
-// C4/C5/C9–C13 依赖重子系统，不在这里伪造断言 —— 由
-// tests/securitykernel/baseline_c1_c13_test.go 的守卫文件登记表覆盖。
+// 覆盖范围（直接断言）：C1（chat/messages/responses 请求/响应字节与 SSE 字节）、
+// C2（脱敏占位符 + 影子元数据）、C3（响应链顺序与结果）、C6（Armor observe-only）、
+// C7（新增开关默认关）、C8（/version 契约）。
+// C9/C13 的直接断言在 tests/securitykernel/baseline_c1_c13_test.go（录制同意默认关 /
+// v2 与外部钩子默认值源码钉）；C4/C5/C10–C12 依赖重子系统，不在这里伪造断言 ——
+// 由该文件的守卫文件 + 测试函数级钉死登记表覆盖。
 
 import (
 	"bytes"
@@ -65,7 +66,12 @@ var cbEcho = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 // cbRun 走一遍 chat 入口形状的请求，返回响应记录器。
 func cbRun(h http.Handler) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("id="+cbSentinel))
+	return cbRunPath(h, "/v1/chat/completions")
+}
+
+// cbRunPath 以指定协议入口路径发一次基线请求。
+func cbRunPath(h http.Handler, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("id="+cbSentinel))
 	req.Header.Set("X-Request-Id", "req-baseline")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
@@ -99,31 +105,35 @@ func (c *cbChain) InterceptStreamEnd(context.Context, *response.StreamMeta) (*re
 // ─────────────────────────────────────────────────────────────────────────────
 
 func TestC1KernelOffRequestAndResponseBytesUnchanged(t *testing.T) {
-	// 参照物：完全不经内核的 v1 链路。
-	want := cbRun(cbLegacyMW(cbEcho))
-	if want.Code != http.StatusOK {
-		t.Fatalf("legacy request failed: %d", want.Code)
-	}
-	// 脱敏必须真的发生：下游看到的是占位符，不是明文。
-	if !strings.Contains(want.Body.String(), "{SENSITIVE:id:1}") {
-		t.Fatalf("legacy path did not redact: %q", want.Body.String())
-	}
-	if strings.Contains(want.Body.String(), cbSentinel) {
-		t.Fatalf("legacy path leaked the sentinel: %q", want.Body.String())
-	}
-
 	off := sw2Kernel(seckernel.ModeOff, []string{"*"},
 		[]seckernel.EnforcementPoint{seckernel.P3InputSanitize, seckernel.P6OutputGuard}, false, nil)
-	for name, k := range map[string]*seckernel.Kernel{"nil": nil, "off": off} {
-		got := cbRun(kernelSanitizeInput(k, cbLegacyMW, nil)(cbEcho))
-		if got.Code != want.Code {
-			t.Fatalf("%s kernel changed the status code: %d want %d", name, got.Code, want.Code)
+
+	// C1 覆盖三类协议入口：OpenAI chat / Anthropic messages / Responses。
+	for _, path := range []string{"/v1/chat/completions", "/v1/messages", "/v1/responses"} {
+		// 参照物：完全不经内核的 v1 链路。
+		want := cbRunPath(cbLegacyMW(cbEcho), path)
+		if want.Code != http.StatusOK {
+			t.Fatalf("%s: legacy request failed: %d", path, want.Code)
 		}
-		if got.Body.String() != want.Body.String() {
-			t.Fatalf("%s kernel changed the response bytes: %q want %q", name, got.Body.String(), want.Body.String())
+		// 脱敏必须真的发生：下游看到的是占位符，不是明文。
+		if !strings.Contains(want.Body.String(), "{SENSITIVE:id:1}") {
+			t.Fatalf("%s: legacy path did not redact: %q", path, want.Body.String())
 		}
-		if got.Header().Get("X-Legacy") != "1" {
-			t.Fatalf("%s kernel changed the downstream headers", name)
+		if strings.Contains(want.Body.String(), cbSentinel) {
+			t.Fatalf("%s: legacy path leaked the sentinel: %q", path, want.Body.String())
+		}
+
+		for name, k := range map[string]*seckernel.Kernel{"nil": nil, "off": off} {
+			got := cbRunPath(kernelSanitizeInput(k, cbLegacyMW, nil)(cbEcho), path)
+			if got.Code != want.Code {
+				t.Fatalf("%s %s kernel changed the status code: %d want %d", path, name, got.Code, want.Code)
+			}
+			if got.Body.String() != want.Body.String() {
+				t.Fatalf("%s %s kernel changed the response bytes: %q want %q", path, name, got.Body.String(), want.Body.String())
+			}
+			if got.Header().Get("X-Legacy") != "1" {
+				t.Fatalf("%s %s kernel changed the downstream headers", path, name)
+			}
 		}
 	}
 
@@ -533,8 +543,10 @@ func TestC8VersionResponseKeysUnchanged(t *testing.T) {
 // installer、计费引擎、网关装配），在这里硬造断言只会得到"真由构造成立"的假判据。
 // 它们由 tests/securitykernel/baseline_c1_c13_test.go 的登记表 + 守卫文件承担。
 func TestCBaselineGuardFileOnlyItems(t *testing.T) {
-	t.Log("仅由守卫文件覆盖（无本包直接断言）：C4、C5、C9、C10、C11、C12、C13")
-	t.Log("本包直接断言：C1（请求/响应/SSE 字节）、C2（占位符与影子元数据）、" +
-		"C3（响应链顺序与结果）、C6（Armor observe-only）、C7（新增开关默认关）、C8（/version 契约）")
+	t.Log("仅由守卫文件 + 测试函数级钉死覆盖（无本包直接断言）：C4、C5、C10、C11、C12")
+	t.Log("本包直接断言：C1（chat/messages/responses 请求/响应字节与 SSE 字节）、" +
+		"C2（占位符与影子元数据）、C3（响应链顺序与结果）、C6（Armor observe-only）、" +
+		"C7（新增开关默认关）、C8（/version 契约）")
+	t.Log("tests/securitykernel 直接断言：C7、C9（录制同意默认关）、C13（v2/外部钩子默认值）")
 	t.Log("登记表与守卫文件：tests/securitykernel/baseline_c1_c13_test.go")
 }
