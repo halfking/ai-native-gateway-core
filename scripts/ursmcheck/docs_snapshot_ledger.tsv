@@ -1441,7 +1441,7 @@ docs/completion-audit-auto-model-fix.md	019dcbbaf0944cf7ccaddc72792fa5404f992272
 docs/data-consistency-analysis.md	5344f8bc6b2ceedd144499d8f442fd1b7cfe6c2c	2026-11-19	9	0	
 docs/database/2026-09-17-db-audit/README.md	efc0a758b39091617388ae11b574af6cb06d1f72	2026-09-18	101	0	
 docs/database/2026-10-02-db-audit-34pg17-and-optimization.md	5c1f92dcf47bbe752d190849464c6ab08322fac4	2026-10-03	5	0	
-docs/db-changelog.md	1e25d65980499e1fe402086f9a3bb7a3851e118b	2026-12-21	133	0	
+docs/db-changelog.md	7a7b6a5a5f05fee5233794466a69dc491218c64b	2026-12-25	133	0	
 docs/deploy/2026-12-20-部署故障复盘与下一步方案.md	87d72a9dc650334eb9a138ead054fb1839b94a21	2026-12-20	1	0	
 docs/deploy/lock-recovery.md	3e42cf3d9c10f324c97552767bc50fe1f4666cf2	2026-09-01	1	0	
 docs/deployment/credential-monitor-heatmap-deployment-guide.md	dc8f170b832730647d605b6c16088329bc9cbaec	2026-10-20	6	0	

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP 网关批判式审计第三轮总结（L480／第 349 轮）</title>
+<style>
+  :root { --bg:#0f1720; --card:#16202b; --ink:#e6edf3; --mute:#93a1b1; --line:#25313f;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; --purple:#bc8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1120px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--mute); font-size:13px; margin-bottom:24px; }
+  h2 { font-size:18px; margin:34px 0 12px; padding-left:10px; border-left:3px solid var(--info); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:16px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card .k { color:var(--mute); font-size:12px; }
+  .card .v { font-size:24px; font-weight:600; margin-top:4px; }
+  .card .n { color:var(--mute); font-size:12px; margin-top:2px; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); gap:14px; margin:16px 0; }
+  .chart { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .chart .title { font-size:13.5px; font-weight:600; margin-bottom:10px; }
+  table { width:100%; border-collapse:collapse; background:var(--card);
+          border:1px solid var(--line); border-radius:10px; overflow:hidden; margin:12px 0 18px; }
+  th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); font-size:13.5px; vertical-align:top; }
+  th { background:#1b2733; color:var(--mute); font-weight:600; font-size:12.5px; letter-spacing:.3px; }
+  tr:last-child td { border-bottom:none; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); white-space:nowrap; }
+  .ok { color:var(--ok); border-color:#1f4a2c; background:#12261a; }
+  .warn { color:var(--warn); border-color:#4a3a12; background:#251d0b; }
+  .bad { color:var(--bad); border-color:#4a1f1f; background:#2a1414; }
+  .info { color:var(--info); border-color:#1f3a55; background:#101f2c; }
+  .purple { color:var(--purple); border-color:#432f63; background:#1d1529; }
+  code { background:#1b2733; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  ul { margin:8px 0 8px 18px; padding:0; }
+  li { margin:4px 0; }
+  .foot { color:var(--mute); font-size:12px; margin-top:36px; border-top:1px solid var(--line); padding-top:14px; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:11.5px; color:var(--mute); margin-top:6px; }
+  .legend span::before { content:"■ "; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MCP 网关批判式审计 · 第三轮总结</h1>
+  <div class="sub">L477／第 346 轮 · 2026-12-26 · 第二轮修复的复审轮 · 基线 <code>2dfc471c09</code> · 零生产写／零 schema／零凭据轮换</div>
+
+  <div class="cards">
+    <div class="card"><div class="k">定案事实</div><div class="v">14</div><div class="n">9 确认缺陷 ＋ 4 证伪 ＋ 1 源码损坏</div></div>
+    <div class="card"><div class="k">探针证伪</div><div class="v">4</div><div class="n">R3-4 ／ R3-5 ／ R3-8 ／ R3-9 ⇒ 不改</div></div>
+    <div class="card"><div class="k">负控实跑</div><div class="v">8 / 8</div><div class="n">全部变红 · 还原后复绿</div></div>
+    <div class="card"><div class="k">本轮回归用例</div><div class="v">10</div><div class="n">＋ 前两轮 40 条</div></div>
+    <div class="card"><div class="k">改动面</div><div class="v">3 + 1</div><div class="n">生产 Go 3 文件 ＋ 测试 1 文件</div></div>
+    <div class="card"><div class="k">新增遗留</div><div class="v">3</div><div class="n">R-L480-1..3</div></div>
+  </div>
+
+  <h2>一、事实定案分布</h2>
+  <div class="charts">
+    <div class="chart">
+      <div class="title">按判定分布</div>
+      <svg viewBox="0 0 320 170" width="100%" height="170" role="img" aria-label="按判定分布：确认缺陷 6、源码损坏 1、探针证伪 4">
+        <g transform="translate(20,18)">
+          <rect x="0" y="0" width="110" height="26" rx="5" fill="#f85149" opacity="0.85"/>
+          <text x="8" y="18" fill="#0f1720" font-size="13" font-weight="700">确认缺陷 · 6</text>
+          <rect x="0" y="34" width="32" height="26" rx="5" fill="#d29922" opacity="0.85"/>
+          <text x="40" y="52" fill="#93a1b1" font-size="12.5">源码损坏 · 1</text>
+          <rect x="0" y="68" width="73" height="26" rx="5" fill="#3fb950" opacity="0.8"/>
+          <text x="81" y="86" fill="#93a1b1" font-size="12.5">探针证伪（不改）· 4</text>
+          <text x="0" y="122" fill="#93a1b1" font-size="11">判定为「事实」的口径：可执行探针读数，不是读源码臆断</text>
+          <text x="0" y="140" fill="#93a1b1" font-size="11">本轮是第二轮修复的复审轮 ⇒ 重点看「改完还剩什么」</text>
+        </g>
+      </svg>
+    </div>
+    <div class="chart">
+      <div class="title">按域分布（9 条已修事实）</div>
+      <svg viewBox="0 0 320 200" width="100%" height="200" role="img" aria-label="按域分布：审批闸 3、转发路由 1、脱敏计量 1、审计归因 3、内存上界 1">
+        <g transform="translate(20,18)">
+          <text x="0" y="12" fill="#93a1b1" font-size="11.5">审批闸</text>
+          <rect x="70" y="2" width="92" height="16" rx="4" fill="#bc8cff" opacity="0.85"/>
+          <text x="167" y="15" fill="#e6edf3" font-size="11.5">3</text>
+          <text x="0" y="40" fill="#93a1b1" font-size="11.5">转发路由</text>
+          <rect x="70" y="30" width="31" height="16" rx="4" fill="#58a6ff" opacity="0.85"/>
+          <text x="106" y="43" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="68" fill="#93a1b1" font-size="11.5">脱敏计量</text>
+          <rect x="70" y="58" width="31" height="16" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="106" y="71" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="96" fill="#93a1b1" font-size="11.5">审计归因</text>
+          <rect x="70" y="86" width="93" height="16" rx="4" fill="#d29922" opacity="0.85"/>
+          <text x="168" y="99" fill="#e6edf3" font-size="11.5">3</text>
+          <text x="0" y="124" fill="#93a1b1" font-size="11.5">内存上界</text>
+          <rect x="70" y="114" width="31" height="16" rx="4" fill="#bc8cff" opacity="0.85"/>
+          <text x="106" y="127" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="152" fill="#93a1b1" font-size="11.5">源码洁净度</text>
+          <rect x="70" y="142" width="31" height="16" rx="4" fill="#58a6ff" opacity="0.85"/>
+          <text x="106" y="155" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="184" fill="#93a1b1" font-size="11">R3-15（源码含 U+FFFD）计入源码洁净度；审计归因 3 条＝R3-13／R3-17／R3-18</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <h2>二、★ 本轮最重要的三条</h2>
+  <table>
+    <tr><th>编号</th><th>缺陷</th><th>改前行为</th><th>改后</th></tr>
+    <tr>
+      <td><span class="tag bad">R3-1</span></td>
+      <td>通配审批 ＝ <b>万能钥匙</b></td>
+      <td>R-F6 堵住了 <code>Tool == ""</code>，但 <code>Tool = "*"</code> 仍放行<b>任意</b>高敏工具（status=200）</td>
+      <td>创建侧 <code>400</code> ＋ 使用侧 <code>403</code> ⇒ 通配一律拒；<br>★ 与「工具允许表」的 <code>memora__*</code> <b>刻意不同</b>（配置面 vs 运行时凭据）</td>
+    </tr>
+    <tr>
+      <td><span class="tag bad">R3-2</span></td>
+      <td>裁决<b>清空</b>过期时间</td>
+      <td><code>approval.ExpiresAt = in.ExpiresAt</code> 无条件覆盖 ⇒ 请求体不带该字段 ⇒ nil ⇒ 一条<b>已过期</b>的审批被裁决后变成<b>永不过期</b></td>
+      <td>条件赋值：不带 ⇒ <b>保留原值</b>；显式给了 ⇒ 用裁决人给的值</td>
+    </tr>
+    <tr>
+      <td><span class="tag bad">R3-14</span></td>
+      <td>转发归属<b>可被上游左右</b></td>
+      <td>归属信号取自 URI 字符串（<b>上游自己声明</b>）⇒ 上游 A 声明 <code>memora2__secret</code> ⇒ 网关单播给 memora2 ⇒ 客户端拿到的是 <b>B 的内容</b>（<code>FROM-B-THE-OWNER</code>，want <code>FROM-A</code>）</td>
+      <td>移除 host 段信号 ＋ 新增<b>网关观测表</b>（resources/list 时记「谁发布了哪个 URI」）⇒ 观测表优先、<code>&lt;adapter&gt;__</code> 前缀兜底、都判不中 ⇒ 广播</td>
+    </tr>
+  </table>
+
+  <h2>三、审批闸四道口 · 改前改后</h2>
+  <div class="charts">
+    <div class="chart">
+      <div class="title">审批闸：逐道口收口</div>
+      <svg viewBox="0 0 320 200" width="100%" height="200" role="img" aria-label="审批闸五道口：空工具名与主体绑定上一轮已堵，通配工具名、过期时间、审批状态机本轮补齐">
+        <g transform="translate(18,14)">
+          <text x="0" y="12" fill="#93a1b1" font-size="11">空工具名</text>
+          <rect x="72" y="2" width="72" height="15" rx="4" fill="#3fb950" opacity="0.8"/>
+          <text x="150" y="14" fill="#e6edf3" font-size="11">第二轮已堵</text>
+          <text x="0" y="44" fill="#93a1b1" font-size="11">通配工具名</text>
+          <rect x="72" y="34" width="26" height="15" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="150" y="46" fill="#e6edf3" font-size="11">本轮补齐</text>
+          <text x="0" y="76" fill="#93a1b1" font-size="11">过期时间</text>
+          <rect x="72" y="66" width="26" height="15" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="150" y="78" fill="#e6edf3" font-size="11">本轮修复</text>
+          <text x="0" y="108" fill="#93a1b1" font-size="11">审批状态机</text>
+          <rect x="72" y="98" width="26" height="15" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="150" y="110" fill="#e6edf3" font-size="11">本轮新增</text>
+          <text x="0" y="140" fill="#93a1b1" font-size="11">主体绑定</text>
+          <rect x="72" y="130" width="72" height="15" rx="4" fill="#3fb950" opacity="0.8"/>
+          <text x="150" y="142" fill="#e6edf3" font-size="11">第二轮已堵</text>
+          <text x="0" y="172" fill="#93a1b1" font-size="10.5">红＝本轮新增／修复的缺口；绿＝上一轮已收口</text>
+        </g>
+      </svg>
+    </div>
+    <div class="chart">
+      <div class="title">转发归属判定：三层信号</div>
+      <svg viewBox="0 0 320 200" width="100%" height="200" role="img" aria-label="转发归属判定三层：观测表优先、前缀兜底、host 段信号已移除">
+        <g transform="translate(18,14)">
+          <rect x="0" y="0" width="284" height="44" rx="7" fill="#3fb950" opacity="0.22" stroke="#3fb950"/>
+          <text x="12" y="19" fill="#e6edf3" font-size="12" font-weight="600">① 观测表（新增 · 最可信）</text>
+          <text x="12" y="36" fill="#93a1b1" font-size="10.5">网关自己在 resources/list 时记「谁发布了哪个 URI」</text>
+          <rect x="0" y="56" width="284" height="44" rx="7" fill="#58a6ff" opacity="0.2" stroke="#58a6ff"/>
+          <text x="12" y="75" fill="#e6edf3" font-size="12" font-weight="600">② &lt;adapter&gt;__ 前缀（兜底 · 网关侧格式）</text>
+          <text x="12" y="92" fill="#93a1b1" font-size="10.5">与 NormalizeToolName 同格式 ⇒ 仍是网关自己的信号</text>
+          <rect x="0" y="112" width="284" height="38" rx="7" fill="#f85149" opacity="0.2" stroke="#f85149"/>
+          <text x="12" y="131" fill="#e6edf3" font-size="12" font-weight="600">③ host 段信号（已移除）</text>
+          <text x="12" y="145" fill="#93a1b1" font-size="10.5">上游自称的命名空间 ⇒ 可被冒充 ⇒ 内容被跨适配器替换</text>
+          <text x="0" y="176" fill="#93a1b1" font-size="10.5">①②都判不中 ⇒ 回退广播（沿用 A-1 的可用性口径）</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <h2>四、负控实跑（8 组全部变红）</h2>
+  <table>
+    <tr><th>组</th><th>撤掉的修复点</th><th>实跑读数</th><th>还原</th></tr>
+    <tr><td><span class="tag bad">NC-A</span></td><td>使用侧通配审批闸</td><td><code>a stored wildcard approval granted a high-sensitivity tool: status=200</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-B</span></td><td>裁决的条件过期赋值</td><td><code>deciding an expired approval cleared its expiry</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-C</span></td><td>审批状态机闸</td><td><code>an already-approved approval was re-decided to rejected</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-D</span></td><td>审批审计的调用方归因</td><td>用例变红</td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-E</span></td><td>转发面的脱敏计数</td><td>用例变红</td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-F</span></td><td>观测表路由（改回 host 段信号）</td><td><code>the URI published by upstream A was served from upstream B</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-G</span></td><td><code>writeForbidden</code> 的身份归因（改成 <code>auditEventForIdentity(nil, …)</code>）</td><td><code>a 403 audit event has no caller attribution (tenant=&quot;&quot; key=&quot;&quot; user=&quot;&quot;)</code></td><td><span class="tag ok">还原后复绿</span></td></tr>
+    <tr><td><span class="tag bad">NC-H</span></td><td>审批创建拒绝的审计事件（<code>reason</code> 改成别的值）</td><td><code>rejected approval creations audited 0 times, want 3</code></td><td><span class="tag ok">还原后复绿</span></td></tr>
+  </table>
+
+  <h2>五、★ 方法论自省（本轮两处探针自己写错）</h2>
+  <div class="charts">
+    <div class="chart">
+      <div class="title">探针红了 ≠ 产品红了</div>
+      <svg viewBox="0 0 320 186" width="100%" height="186" role="img" aria-label="方法论自省：两处探针自身缺陷">
+        <g transform="translate(18,14)">
+          <rect x="0" y="0" width="284" height="72" rx="7" fill="#d29922" opacity="0.18" stroke="#d29922"/>
+          <text x="12" y="19" fill="#e6edf3" font-size="12" font-weight="600">① PROBE-R3-1 初版：探针自己写错</text>
+          <text x="12" y="37" fill="#93a1b1" font-size="10.5">用 newTestGateway(t, nil) ⇒ 工具不在目录里</text>
+          <text x="12" y="52" fill="#93a1b1" font-size="10.5">⇒ 读数是 404 not found ⇒ 探针红了，产品没红</text>
+          <text x="12" y="66" fill="#93a1b1" font-size="10.5">⇒ 改接真实上游后读数才是 200（与上轮 PROBE-S 同族）</text>
+          <rect x="0" y="84" width="284" height="72" rx="7" fill="#58a6ff" opacity="0.18" stroke="#58a6ff"/>
+          <text x="12" y="103" fill="#e6edf3" font-size="12" font-weight="600">② PROBE-R3-14 初版：判据选错</text>
+          <text x="12" y="121" fill="#93a1b1" font-size="10.5">断言「拥有者 B 没被调用」⇒ 但正确判据是</text>
+          <text x="12" y="136" fill="#93a1b1" font-size="10.5">内容归属（谁发布 ≠ 谁应答）</text>
+          <text x="12" y="150" fill="#93a1b1" font-size="10.5">⇒ 改断言内容后才抓住真缺陷</text>
+        </g>
+      </svg>
+    </div>
+    <div class="chart">
+      <div class="title">改前改后对照：脱敏计量</div>
+      <svg viewBox="0 0 320 186" width="100%" height="186" role="img" aria-label="脱敏计量对照：改前计数 0，改后计数 1">
+        <g transform="translate(18,14)">
+          <text x="0" y="12" fill="#93a1b1" font-size="11.5">改前：脱敏发生，但计数 0 ⇒ 0</text>
+          <rect x="0" y="20" width="2" height="22" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="10" y="36" fill="#f85149" font-size="11">0</text>
+          <text x="0" y="66" fill="#93a1b1" font-size="11.5">改后：计数 1 ⇒ 脱敏覆盖面可见</text>
+          <rect x="0" y="74" width="180" height="22" rx="4" fill="#3fb950" opacity="0.85"/>
+          <text x="188" y="90" fill="#3fb950" font-size="11">1</text>
+          <text x="0" y="120" fill="#93a1b1" font-size="10.5">三个分支同口径计数：</text>
+          <text x="0" y="136" fill="#93a1b1" font-size="10.5">上游工具 ／ 本地工具 ／ 转发面</text>
+          <text x="0" y="158" fill="#93a1b1" font-size="10.5">指标：mcp_gateway_redactions_total</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <h2>六、遗留问题（待裁决）</h2>
+  <table>
+    <tr><th>编号</th><th>遗留</th><th>级别</th><th>说明</th></tr>
+    <tr><td><span class="tag warn">R-L480-1</span></td><td>转发归属的残留边界</td><td>P3</td><td>客户端<b>未先拉清单</b>就按上游声明的命名空间读 URI 时，归属仍可能落到同名适配器上（已拉过清单的场景由观测表接管）</td></tr>
+    <tr><td><span class="tag warn">R-L480-2</span></td><td>同 UserID 的多把 key 共享审批主体</td><td>P3</td><td><code>approvalPrincipal</code> 以 UserID 优先 ⇒ 同一 UserID 视作<b>同一主体</b> ⇒ 主体语义（非 key 语义）的既有取舍 ⇒ 本轮不改（改则牵动既有契约）</td></tr>
+    <tr><td><span class="tag warn">R-L480-3</span></td><td>转发面部分上游失败静默降级</td><td>P3</td><td>1 成功 + 1 个 500 ⇒ 调用方拿到 200 + 成功内容 ⇒ 失败只在审计里 ⇒ 既有设计取舍 ⇒ 建议后续在响应 <code>data</code> 里回 <code>partial_failures</code></td></tr>
+    <tr><td><span class="tag info">R-MCP-1..3</span></td><td>业务 key 直连恒 401／共享 key 无工具级收口／智能体未进入授权裁决</td><td>P2</td><td>沿用第一轮登记，本轮未动</td></tr>
+    <tr><td><span class="tag info">R-L479-1..3</span></td><td>广播去重只留首条／管理令牌裁决人恒为 admin／contents 单对象被包成数组</td><td>P3</td><td>沿用第二轮登记，本轮未动</td></tr>
+  </table>
+
+  <h2>七、边界</h2>
+  <ul>
+    <li><b>零生产写、零 schema 变更、零凭据轮换</b>（报告落笔时）。</li>
+    <li>既有行为未改：未登记工具由上游裁定、<code>resources/list</code> 广播聚合、fail-open 只用于外部账本、工具允许表的通配语义。</li>
+    <li>回滚：<code>git revert</code> 即可（无 schema／无配置／无凭据变更 ⇒ 一行回滚成立）。</li>
+  </ul>
+
+  <div class="legend">
+    <span class="bad">确认缺陷（已修）</span>
+    <span class="warn">源码损坏／遗留</span>
+    <span class="ok">已收口／证伪</span>
+    <span class="info">沿用登记</span>
+  </div>
+
+  <div class="foot">
+    MCP 网关批判式审计第三轮总结 · L477／第 346 轮 · 2026-12-26 ·
+    报告：<code>docs/audit/2026-12/2026-12-26-MCP网关批判式审计报告-第三轮.md</code> ·
+    回归用例 10 条：<code>mcp/critical_audit_round3_test.go</code>
+  </div>
+</div>
+</body>
+</html>

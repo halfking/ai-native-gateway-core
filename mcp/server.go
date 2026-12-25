@@ -110,6 +110,34 @@ type Gateway struct {
 	catalogMu sync.RWMutex
 	catalog   map[string]*Tool
 
+	// forwardOwnerMu 保护 forwardOwner（网关观测到的资源归属表）。
+	//
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：转发面的**归属判定**
+	//	不能信**上游自称的 URI**（上游可以声明别的适配器的命名空间
+	//	⇒ 把读取请求单播到别的适配器 ⇒ 内容被跨适配器替换）。
+	//	⇒ 归属只信本网关**自己观测到的清单**：`resources/list` /
+	//	`prompts/list` 聚合时顺手记下「哪个适配器发布了哪个 URI」。
+	forwardOwnerMu sync.RWMutex
+	// forwardOwner 是 URI → 适配器名的归属表。
+	//
+	// ★ 作用域：按**租户**隔离（不同租户可能发布同名 URI）⇒
+	//	键 = `<tenant>|<uri>`。
+	//
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-15 收口）★：**有界**。
+	//	这张表随 `resources/list` 的观测**只增不减** ⇒ 上游持续
+	//	发布新 URI（或上游被停用后其 URI 仍留在表里）⇒ 长跑进程
+	//	的内存**单调增长** ⇒ 属内存泄漏（与 `internal/paramledger`
+	//	的 `maxEntries` 同一类问题、同一种修法）。
+	//	⇒ 超过 `maxForwardOwnerEntries` 时按**插入序**淘汰最旧的
+	//	（与 paramledger 的 FIFO 同口径 ⇒ 表内始终保留最近观测到的
+	//	归属 ⇒ 刚拉过清单就立刻读 URI 的主路径不受影响）。
+	forwardOwner map[string]string
+	// forwardOwnerOrder 是 forwardOwner 的**插入序**（FIFO 淘汰用）。
+	//
+	// ★ 与 forwardOwner 同锁保护（forwardOwnerMu）⇒ 不会出现
+	//	「map 已淘汰但 order 未同步」的半状态。
+	forwardOwnerOrder []string
+
 	toolCacheMu sync.Mutex
 	toolCache   map[toolCacheKey]toolCacheEntry
 	// Serialize registration existence checks with their writes so concurrent
@@ -220,6 +248,7 @@ func NewGateway(cfg Config) (*Gateway, error) {
 		now:            cfg.Now,
 		startedAt:      cfg.Now(),
 		catalog:        map[string]*Tool{},
+		forwardOwner:   map[string]string{},
 		toolCache:      map[toolCacheKey]toolCacheEntry{},
 	}
 	g.bootstrap = NewBootstrapService(g, cfg.Bootstrap)
@@ -1019,7 +1048,34 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	//   `routedAdapter` 为空 ⇒ 归属不可判定 ⇒ 广播（并由合并层按 URI 去重）。
 	routedAdapter := ""
 	if target.uri != "" {
-		if name, ok := matchForwardAdapter(adapters, target.uri); ok {
+		// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：归属**优先信网关
+		//	自己观测到的清单**（`forwardOwner`）⇒ 上游自称的 URI 形状
+		//	**不再决定路由**。
+		//
+		//	★ 为什么不能只靠 URI 形状（上一轮 A-1 的口径）：
+		//	  URI 字符串是**上游自己声明**的 ⇒ 上游 M 可以声明
+		//	  `otheradapter__x` ⇒ 网关把读取**单播**给 otheradapter
+		//	  ⇒ 客户端拿到的是**别的上游的内容**（实测 PROBE-R3-14：
+		//	  发布者 A 的 URI 被 B 应答）。
+		//
+		//	★ 归属判定分**两层**（两层都要）：
+		//	  ① **观测表**（`forwardOwner`）：网关自己在 `resources/list`
+		//	    时记下「哪个适配器发布了哪个 URI」⇒ **最可信**
+		//	    （是网关的观测，不是上游的自称）。
+		//	  ② **规范化前缀**（`<adapter>__`）：网关自己的命名格式
+		//	    （与 `NormalizeToolName` 同格式）⇒ 仍属网关侧信号。
+		//
+		//	★ 兜底：两层都判不中 ⇒ 回退**广播**（保留可用性）
+		//	  ⇒ 与 A-1 的「归属不可判定 ⇒ 广播」口径一致。
+		//
+		//	★ 为什么两层**都要**：只留观测表 ⇒ 客户端**未先拉清单**
+		//	  直接读 URI 时恒判不中 ⇒ 恒广播 ⇒ A-1 的「同名 URI 跨上游
+		//	  混在一起」的收益整个丢掉；只留前缀 ⇒ 上游仍可用
+		//	  `<adapter>__` 形状**冒充**别的适配器（R3-14 的根因）。
+		//	  ⇒ 观测表优先、前缀兜底 ⇒ 两者各取所长。
+		if name, ok := g.forwardOwnerLookup(id.TenantID, target.uri); ok {
+			routedAdapter = name
+		} else if name, ok := matchForwardAdapter(adapters, target.uri); ok {
 			routedAdapter = name
 		}
 	}
@@ -1085,6 +1141,17 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		}
 		forwarded++
 		mergeListResult(merged, res.Result)
+		// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：记下**这个上游
+		//	发布了哪些 URI**（网关自己观测到的归属）⇒ 后续
+		//	`resources/read` 按这张表路由 ⇒ 上游自称的 URI 形状
+		//	不再能左右路由。
+		//
+		//	★ 只在**列表类**方法上记（`resources/read` 的响应是单条内容，
+		//	  它的 URI 是**读取目标**而非「发布声明」⇒ 记它会把
+		//	  「我回了这个 URI」误当成「我拥有这个 URI」）。
+		if req.Method == "resources/list" || req.Method == "prompts/list" {
+			g.recordForwardOwner(id.TenantID, a.Name, res.Result)
+		}
 		// ★ 2026-12-25（A-3）★：转发面的**成功**事件用 `AuditKindUpstream`
 		//	而不是 `AuditKindCall`。
 		//
@@ -1116,7 +1183,21 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	// ★ 出参脱敏（R-F1）：与 `tools/call` 分支同口径。
 	//   合并结果里的**所有**字符串值都要过一遍脱敏器（结构保持不变）。
 	if g.cfg.Redactor != nil && len(merged) > 0 {
-		merged = maskForwardResult(merged, g.redactor)
+		// ★ 2026-12-26（第三轮批判式审计轮 R3-11）★：**计入脱敏计数**。
+		//
+		//	修复前：转发面脱敏了，但**不** `redactionsTotal.Inc()`
+		//	⇒ 运维在指标上看到的「出参脱敏次数」**只统计工具调用**，
+		//	  **不含转发面** ⇒ 脱敏覆盖面在指标上**不可见**
+		//	  （实测 PROBE-R3-11：脱敏确实发生，但计数 0 ⇒ 0）。
+		//
+		//	★ 口径：与 `tools/call` 分支同口径 ⇒ **每次**脱敏记一次。
+		before, _ := json.Marshal(merged)
+		masked := maskForwardResult(merged, g.redactor)
+		after, _ := json.Marshal(masked)
+		if string(before) != string(after) {
+			redactionsTotal.Inc()
+		}
+		merged = masked
 	}
 	raw, _ := json.Marshal(merged)
 	return raw, nil, http.StatusOK
@@ -1209,19 +1290,168 @@ func matchForwardAdapter(adapters []Adapter, uri string) (string, bool) {
 			return a.Name, true
 		}
 	}
-	host := adapterForResourceURI(uri)
-	if host == "" {
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：**host 段信号被移除**。
+	//
+	//	原因：URI 的 host 段是**上游自己声明的命名空间**（上游 A 用
+	//	`mem://doc`、上游 B 用 `doc://x`）⇒ 既**几乎永远判不中**
+	//	（上一轮 A-1 实测 ⇒ `resources/read` 恒空 ⇒ 功能整体不可用），
+	//	又是一个**上游可控**的路由信号（上游声明 `memora://x` ⇒
+	//	网关把读取单播给 memora ⇒ 内容被跨适配器替换）。
+	//
+	//	⇒ 两头都不划算 ⇒ **只保留网关自己的规范化前缀**信号
+	//	  （`<adapter>__`，与 `NormalizeToolName` 同一格式）
+	//	  ⇒ 归属判定不再受上游自称的 URI 形状左右。
+	//
+	//	★ 残留边界（R-L480-1）：客户端**未先拉清单**就按上游声明的
+	//	  命名空间读某个 URI 时，归属仍可能落到同名适配器上
+	//	  ⇒ 已拉过清单的场景由 `forwardOwner` 表**优先**接管。
+	return "", false
+}
+
+// matchForwardAdapterObserved 在**网关自己观测到**的归属表里判定 URI 的归属。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：**上游自称的 URI 不得决定路由**。
+//
+//	上一轮（A-1）的归属判定信号有两个：
+//	① URI 以 `<adapter>__` 开头；
+//	② URI 的 host 段**等值**等于某个适配器名。
+//
+//	★ 根因：这两个信号**都取自 URI 字符串**，而 URI 字符串是
+//	  **上游自己声明**的（上游在 `resources/list` 里回什么 URI 就是什么）
+//	  ⇒ 上游 M 可以声明 `otheradapter__x` ⇒ 网关把后续对该 URI 的
+//	  读取**单播**给 otheradapter ⇒ **内容被跨适配器替换**。
+//
+//	实测（PROBE-R3-14）：上游 A 发布 `memora2__secret`，上游 B 也持有
+//	同名 URI ⇒ 网关单播给 B ⇒ 客户端拿到的是 **B 的内容**（"FROM-B-THE-OWNER"）
+//	而不是**发布者 A 的内容**（"FROM-A"）⇒ 归属被上游左右。
+//
+//	★ 修法：归属只信**网关自己观测到的清单**：
+//	  `resources/list` / `prompts/list` 聚合时，网关顺手记下
+//	  「哪个适配器发布了哪个 URI」⇒ 后续 `resources/read` 只按这张表路由。
+//	  ⇒ 上游自称的 URI 形状**不再影响路由**（它只是 URI 的一部分）。
+//
+//	★ 兜底：表里查不到 ⇒ **回退广播**（保留可用性）⇒
+//	  与 A-1 的「归属不可判定 ⇒ 广播」口径一致。
+func matchForwardAdapterObserved(observed map[string]string, uri string) (string, bool) {
+	uri = strings.TrimSpace(uri)
+	if uri == "" || len(observed) == 0 {
 		return "", false
 	}
-	for _, a := range adapters {
-		if !a.Enabled {
-			continue
-		}
-		if strings.EqualFold(host, a.Name) {
-			return a.Name, true
-		}
+	if adapter, ok := observed[uri]; ok && adapter != "" {
+		return adapter, true
 	}
 	return "", false
+}
+
+// maxForwardOwnerEntries 是归属表的**条目上限**（进程内）。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-15 收口）★：归属表只增不减
+//
+//	⇒ 长跑进程内存单调增长 ⇒ 必须有界。
+//
+// ★ 取值依据：与 `internal/paramledger` 的 `maxEntries = 20000` 同量级
+//
+//	（同一仓的「进程内映射必须有界」约定）⇒ 上界在**几 MB** 量级
+//	⇒ 不构成内存压力。
+const maxForwardOwnerEntries = 20000
+
+// forwardOwnerKey 生成归属表的键（按租户隔离）。
+func forwardOwnerKey(tenantID, uri string) string {
+	return tenantID + "|" + uri
+}
+
+// forwardOwnerRecord 记下「**哪个适配器发布了哪个 URI**」。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：这是**网关自己观测到的**
+//
+//	归属 ⇒ 后续 `resources/read` 只按这张表路由 ⇒ 上游自称的 URI
+//	形状不再影响路由。
+//
+//	★ 首次写入优先（先到先得）：两个上游发布**同名 URI** 时，
+//	  归属留在**先发布**的那个 ⇒ 与「广播去重只留首条」的既有口径
+//	  **一致**（客户端看到的首条内容 = 归属指向的那个上游的内容）。
+func (g *Gateway) forwardOwnerRecord(tenantID, uri, adapter string) {
+	uri = strings.TrimSpace(uri)
+	adapter = strings.TrimSpace(adapter)
+	if uri == "" || adapter == "" {
+		return
+	}
+	key := forwardOwnerKey(tenantID, uri)
+	g.forwardOwnerMu.Lock()
+	defer g.forwardOwnerMu.Unlock()
+	if g.forwardOwner == nil {
+		g.forwardOwner = map[string]string{}
+	}
+	if _, ok := g.forwardOwner[key]; ok {
+		return
+	}
+	g.forwardOwner[key] = adapter
+	g.forwardOwnerOrder = append(g.forwardOwnerOrder, key)
+	// ★ 有界：超上限则按插入序淘汰最旧的一条（FIFO）。
+	//
+	// ★ 与 paramledger 的 maxEntries 同口径 ⇒ 表内始终保留**最近**
+	//	观测到的归属 ⇒「刚拉过清单就立刻读 URI」的主路径不受影响。
+	for len(g.forwardOwnerOrder) > maxForwardOwnerEntries {
+		oldest := g.forwardOwnerOrder[0]
+		g.forwardOwnerOrder = g.forwardOwnerOrder[1:]
+		delete(g.forwardOwner, oldest)
+	}
+}
+
+// forwardOwnerLookup 查归属表。
+func (g *Gateway) forwardOwnerLookup(tenantID, uri string) (string, bool) {
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return "", false
+	}
+	g.forwardOwnerMu.RLock()
+	defer g.forwardOwnerMu.RUnlock()
+	adapter, ok := g.forwardOwner[forwardOwnerKey(tenantID, uri)]
+	if !ok || adapter == "" {
+		return "", false
+	}
+	return adapter, true
+}
+
+// recordForwardOwner 从一个**列表类**上游响应里抽出「资源 URI」，
+// 记进归属表。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：
+//
+//	认两个键：`resources`（资源，字段 `uri`）与 `prompts`（提示词，
+//	字段 `name`）⇒ 与 `mergeListResult` 认的键**同口径**。
+//
+//	★ 为什么提示词记 `name` 而不是 `uri`：MCP 规范的提示词条目用
+//	  `name` 标识 ⇒ 与 `forwardEntryIdentity` 的「资源用 uri／提示词
+//	  用 name」口径一致。
+func (g *Gateway) recordForwardOwner(tenantID, adapter string, raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return
+	}
+	for _, spec := range []struct {
+		key   string
+		field string
+	}{
+		{"resources", "uri"},
+		{"prompts", "name"},
+	} {
+		items, ok := payload[spec.key]
+		if !ok {
+			continue
+		}
+		var list []map[string]any
+		if err := decodeJSONUseNumber(items, &list); err != nil {
+			continue
+		}
+		for _, item := range list {
+			uri, _ := item[spec.field].(string)
+			g.forwardOwnerRecord(tenantID, uri, adapter)
+		}
+	}
 }
 
 // forwardAdapterVisible 判断某个**已判定归属**的上游对调用方是否可见。
@@ -1258,22 +1488,6 @@ func (g *Gateway) forwardAdapterVisible(id *Identity, adapters []Adapter, name s
 		return true
 	}
 	return false
-}
-
-// adapterForResourceURI 从资源 URI 推导目标适配器名。
-//
-// ★ 口径：取 URI 的 **host 段**（`scheme://host/path`）作为候选适配器名。
-//
-//	若无 host 段 ⇒ 返回空串（⇒ 目标不可判定 ⇒ 不广播）。
-func adapterForResourceURI(uri string) string {
-	rest := strings.TrimSpace(uri)
-	if idx := strings.Index(rest, "://"); idx >= 0 {
-		rest = rest[idx+3:]
-	}
-	if idx := strings.IndexAny(rest, "/?#"); idx >= 0 {
-		rest = rest[:idx]
-	}
-	return rest
 }
 
 // mergeListResult 把上游的列表型结果合并进聚合结果。
@@ -1489,6 +1703,17 @@ func (g *Gateway) checkApproval(r *http.Request, id *Identity, tool *Tool) error
 	//	  `Tool == ""` 一律拒绝（fail-closed 方向）。
 	if approval.Tool == "" {
 		return fmt.Errorf("%w: approval %q does not cover any tool", ErrForbidden, grantID)
+	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-1）★：**通配审批一律拒绝**。
+	//
+	//	创建侧已拒（`approvalToolIsExact`），这里再拒一次是为了
+	//	**存量**审批：已落库的老审批里可能已经有 `Tool="*"` ⇒
+	//	不拒 ⇒ 万能钥匙继续生效 ⇒ 修法不生效。
+	//
+	//	口径：审批是**运行时放行凭据** ⇒ 必须绑定到**一个**具体工具
+	//	⇒ 与「工具允许表」那套通配语义（运维配置面）**刻意不同**。
+	if !approvalToolIsExact(approval.Tool) {
+		return fmt.Errorf("%w: approval %q covers a wildcard tool set", ErrForbidden, grantID)
 	}
 	if approval.Tool != tool.Name && !matchPattern(approval.Tool, tool.Name) {
 		return fmt.Errorf("%w: approval %q does not cover tool %q", ErrForbidden, grantID, tool.Name)

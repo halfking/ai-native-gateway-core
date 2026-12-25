@@ -214,7 +214,14 @@ func (g *Gateway) handleLocalToolCall(
 		// ★ 2026-12-25（A-2）★：结构化脱敏（数字型 PII 命中时换成
 		//   字符串占位符 ⇒ JSON 保持可解析）。文本级脱敏会把
 		//   `{"card":4111111111111111}` 变成非法 JSON。
-		text = g.redactor.MaskJSONResult(text)
+		// ★ 2026-12-26（第三轮批判式审计轮 R3-11）★：**计入脱敏计数**
+		//   （与上游工具分支同口径 ⇒ 转发面/本地面的脱敏在指标上
+		//   同样可见；修复前本地面**不计数** ⇒ 实测 PROBE-R3-12）。
+		masked := g.redactor.MaskJSONResult(text)
+		if masked != text {
+			redactionsTotal.Inc()
+		}
+		text = masked
 	}
 	g.audit.Record(auditEventForLocalTool(id, tool, AuditEvent{
 		Kind:      AuditKindCall,

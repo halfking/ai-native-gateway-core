@@ -1274,7 +1274,7 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !delegationWithinIssuer(issuer, spec) {
-			c.writeForbidden(w, ScopeManage, issuer.Scopes, "delegation_escalation")
+			c.writeForbidden(w, issuer, ScopeManage, issuer.Scopes, "delegation_escalation")
 			return
 		}
 	}
@@ -1370,6 +1370,20 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if in.Tool == "" {
+		// ★ 2026-12-26（第三轮批判式审计轮 R3-18）★：**审批创建被拒 ⇒ 也要落审计**。
+		//
+		//	修复前：审批**创建成功**有审计事件（R-F6），但**创建被拒**
+		//	（400）**一条审计都不落** ⇒ 「有人尝试用通配/空工具名申请
+		//	万能审批」在审计环里**查无此记录** ⇒ 被拒的攻击尝试不可复盘。
+		//
+		//	实测 PROBE4-2：通配审批创建被拒（400）时
+		//	auditBefore=1 → auditAfter=1 ⇒ **拒绝事件零审计**。
+		c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
+			Kind:    AuditKindAuthz,
+			Outcome: OutcomeDenied,
+			Reason:  "approval_create_rejected",
+			Detail:  map[string]any{"requested_tool": in.Tool, "reject_reason": "tool_required"},
+		}))
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": "tool is required"})
 		return
 	}
@@ -1383,7 +1397,7 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 	// ★ 2026-12-25（第二轮批判式审计轮 R-F6b）★：**申请人由服务端推导**，
 	//	不再接受请求体里的 `requester`。
 	//
-	//	修复前：`Approval.Requester` 直接来自请求体 ⇒ 调用方可��自填
+	//	修复前：`Approval.Requester` 直接来自请求体 ⇒ 调用方可自填
 	//	（实测：置空即可让**任意**主体使用该审批 —— PROBE-L：
 	//	`user-b` 拿着 `requester=""` 的审批成功调用了高敏工具）。
 	//
@@ -1402,6 +1416,40 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 	if id := controlIdentity(r); id != nil && !id.Admin {
 		in.Requester = approvalPrincipal(id)
 	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-1）★：**审批必须绑定到具体工具**。
+	//
+	//	修复前：R-F6 只堵了 `Tool == ""` ⇒ 但 `Tool = "*"`（或
+	//	`memora__*`）仍是**通配** ⇒ 一条 `Tool="*"` 的审批放行了
+	//	**任意**高敏工具（实测 PROBE-R3-1：status=200）⇒ 与 R-F6
+	//	想堵的「万能审批」是同一个洞，只是换了写法。
+	//
+	//	★ 为什么不能沿用「工具允许表」那套通配语义：
+	//	  `AllowedTools` 的通配是**运维配置面**的既有契约（见
+	//	  `mcp/policy.go#matchPattern` 的 `memora__*` 前缀匹配、
+	//	  `control_delegation_boundaries_test.go` 的既有断言）；
+	//	  而审批是**运行时放行凭据** ⇒ 一条通配审批 = 永久万能钥匙
+	//	  ⇒ 与「一次授权、一次工具」的语义相反。
+	//
+	//	修法：审批的 `Tool` 必须是**精确工具名**（不允许通配）。
+	//	  创建时拒绝通配形态 ⇒ 存量通配审批在使用侧也拒绝
+	//	  （fail-closed ⇒ 宁可要人重新申请，也不能让万能钥匙继续生效）。
+	if !approvalToolIsExact(in.Tool) {
+		// ★ 2026-12-26（第三轮批判式审计轮 R3-18）★：拒绝也留审计。
+		//
+		//	实测 PROBE4-2：通配审批创建被拒（400）时 audit 环**零增量**
+		//	⇒ 「尝试申请万能审批」被静默吞掉 ⇒ 与 R3-17 同族。
+		c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
+			Kind:    AuditKindAuthz,
+			Outcome: OutcomeDenied,
+			Tool:    in.Tool,
+			Reason:  "approval_create_rejected",
+			Detail:  map[string]any{"requested_tool": in.Tool, "reject_reason": "wildcard_tool_not_allowed"},
+		}))
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
+			"error": "tool must be an exact tool name (wildcard approval grants are not allowed)",
+		})
+		return
+	}
 	if err := c.gateway.store.PutApproval(r.Context(), in); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
@@ -1412,7 +1460,7 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 	//	auditAfter=0）⇒ 审批是**高敏工具的唯一放行凭据**，而它的
 	//	「谁申请、谁批的」在审计环里**查无此记录** ⇒ 事后无法复盘
 	//	「这次高敏调用是被谁授权的」。
-	c.gateway.audit.Record(AuditEvent{
+	c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
 		Kind:     AuditKindAdmin,
 		Outcome:  OutcomeAllowed,
 		TenantID: in.TenantID,
@@ -1423,7 +1471,7 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 			"requester":   in.Requester,
 			"status":      in.Status,
 		},
-	})
+	}))
 	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
 }
 
@@ -1445,6 +1493,36 @@ func approvalPrincipal(id *Identity) string {
 		return id.UserID
 	}
 	return id.KeyID
+}
+
+// approvalToolIsExact 判定审批的工具名是否为**精确名**（非通配）。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-1）★：
+//
+//	审批是**运行时放行凭据** ⇒ 一条 `Tool="*"` 的审批 = 永久万能钥匙
+//	⇒ 与「一次授权、一次工具」的语义相反。
+//
+//	★ 与「工具允许表」的口径**刻意不同**：`AllowedTools` 的通配是
+//	  **运维配置面**的既有契约（`memora__*` 前缀匹配，见
+//	  `mcp/policy.go#matchPattern`）⇒ 保留；审批侧收紧为精确名。
+//
+//	判据：空串 ⇒ 不精确；含 `*` ⇒ 通配 ⇒ 不精确；其余 ⇒ 精确。
+//	（`matchPattern` 只支持 `*` 与「前缀*」两种通配形态 ⇒ 含 `*`
+//	  即等价于「可覆盖多工具」。）
+func approvalToolIsExact(tool string) bool {
+	tool = strings.TrimSpace(tool)
+	if tool == "" {
+		return false
+	}
+	return !strings.Contains(tool, "*")
+}
+
+// controlScopes 取控制面请求者的能力位（用于写禁止响应）。
+func controlScopes(r *http.Request) []string {
+	if id := controlIdentity(r); id != nil {
+		return id.Scopes
+	}
+	return nil
 }
 
 func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
@@ -1476,6 +1554,20 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
 			"error": "decision must be approved or rejected",
 		})
+		return
+	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-3）★：**状态机闸**。
+	//
+	//	修复前：只校验 `in.Decision` 的取值 ⇒ 一条**已裁决**的审批
+	//	（approved/rejected）可以被**再次裁决**（实测 PROBE-R3-3：
+	//	已 approved 的审批被改成 rejected，status=200）⇒
+	//	「谁批的、批成什么」这条链在审计环里**可被反复覆写**。
+	//
+	//	修法：只允许 `pending` 的审批被裁决 ⇒ 已裁决的审批**不可改判**
+	//	  （改判要重新申请一条新的审批 ⇒ 审计链上留下新的一条，
+	//	  而不是把旧的那条悄悄改掉）。
+	if approval.Status != ApprovalPending {
+		c.writeForbidden(w, controlIdentity(r), ScopeManage, controlScopes(r), "approval_already_decided")
 		return
 	}
 	now := c.gateway.now()
@@ -1518,17 +1610,30 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 		// ★ `requester == ""` 的历史审批无法证明「申请人 ≠ 裁决人」
 		//   ⇒ 业务 key 一律不得裁决（fail-closed 方向）。
 		if requester == "" || requester == principal {
-			c.writeForbidden(w, ScopeManage, id.Scopes, "self_approval_denied")
+			c.writeForbidden(w, id, ScopeManage, id.Scopes, "self_approval_denied")
 			return
 		}
 	}
-	approval.ExpiresAt = in.ExpiresAt
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-2）★：**过期时间不被清空**。
+	//
+	//	修复前：`approval.ExpiresAt = in.ExpiresAt` **无条件覆盖**
+	//	⇒ 请求体不带 `expires_at` ⇒ nil ⇒ 一条**已过期**的审批
+	//	在被裁决后**过期时间被清空** ⇒ 变成**永不过期**的凭据
+	//	（实测 PROBE-R3-2：裁决后 ExpiresAt=nil）。
+	//
+	//	修法：
+	//	· 请求体**显式给了** `expires_at` ⇒ 用它（裁决人有权设定到期）。
+	//	· 请求体**没给** ⇒ **保留原值**（不因「裁决」这一动作延长凭据寿命）。
+	//	  仍为 nil（原本就是永不过期）⇒ 保持 nil ⇒ 既有限行为不变。
+	if in.ExpiresAt != nil {
+		approval.ExpiresAt = in.ExpiresAt
+	}
 	if err := c.gateway.store.PutApproval(r.Context(), *approval); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
 	// ★ 2026-12-25（A-4）★：审批**裁决**留审计事件（含裁决人）。
-	c.gateway.audit.Record(AuditEvent{
+	c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
 		Kind:     AuditKindAdmin,
 		Outcome:  OutcomeAllowed,
 		TenantID: approval.TenantID,
@@ -1539,7 +1644,7 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 			"decided_by":  approval.DecidedBy,
 			"requester":   approval.Requester,
 		},
-	})
+	}))
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", approval)
 }
 

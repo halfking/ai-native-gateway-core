@@ -40,7 +40,7 @@ func (c *ControlPlane) canReplaceRegistration(w http.ResponseWriter, r *http.Req
 		return false
 	}
 	if id := controlIdentity(r); id != nil && !id.HasScope(ScopeManage) {
-		c.writeForbidden(w, ScopeManage, id.Scopes, "scope_denied")
+		c.writeForbidden(w, id, ScopeManage, id.Scopes, "scope_denied")
 		return false
 	}
 	return true

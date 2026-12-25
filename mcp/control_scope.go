@@ -116,13 +116,13 @@ func (c *ControlPlane) authorize(w http.ResponseWriter, r *http.Request, require
 
 	// ③ 熔断开关：关掉后控制面**只认管理令牌**（回退到改造前口径）。
 	if c.gateway.cfg.ControlScopeDisabled {
-		c.writeForbidden(w, requiredScope, id.Scopes, "control_scope_disabled")
+		c.writeForbidden(w, id, requiredScope, id.Scopes, "control_scope_disabled")
 		return nil, false
 	}
 
 	// ④ scope 判定。
 	if !id.HasScope(requiredScope) {
-		c.writeForbidden(w, requiredScope, id.Scopes, "scope_denied")
+		c.writeForbidden(w, id, requiredScope, id.Scopes, "scope_denied")
 		return nil, false
 	}
 
@@ -168,7 +168,21 @@ func (c *ControlPlane) writeAuthFailure(w http.ResponseWriter, adminToken string
 }
 
 // writeForbidden 写「身份有效但权限不足」的失败响应（403）。
-func (c *ControlPlane) writeForbidden(w http.ResponseWriter, requiredScope string, granted []string, reason string) {
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-17）★：**403 审计必须带身份归因**。
+//
+//	修复前：`writeForbidden` 记的 `AuditEvent{Kind,Outcome,Reason,Detail}`
+//	**不带任何身份字段**（TenantID/UserID/KeyID/AgentID 全空）⇒
+//	「谁被拒绝了」在审计环里**查不到**（实测 PROBE4-3：
+//	`approval_already_decided` 事件 kind=authz、reason 正确，
+//	但 tenant/key/user 全空）⇒ 与本轮已修的 R3-13「审批审计不可归因」
+//	**同族**，只是落在**拒绝路径**上 ⇒ 第三轮报告未覆盖。
+//
+//	修法：`writeForbidden` 显式接收**身份**（`controlIdentity(r)` 或
+//	上游已解析出的 `id`/`issuer`）⇒ 审计事件统一走
+//	`auditEventForIdentity` 补全归因字段 ⇒ 拒绝事件与放行事件
+//	**同一条审计链**可归因。
+func (c *ControlPlane) writeForbidden(w http.ResponseWriter, id *Identity, requiredScope string, granted []string, reason string) {
 	body := map[string]any{
 		"error":          "forbidden",
 		"reason":         reason,
@@ -178,12 +192,12 @@ func (c *ControlPlane) writeForbidden(w http.ResponseWriter, requiredScope strin
 		body["granted_scopes"] = granted
 	}
 	_ = httpx.WriteJSON(w, http.StatusForbidden, "application/json", body)
-	c.gateway.audit.Record(AuditEvent{
+	c.gateway.audit.Record(auditEventForIdentity(id, AuditEvent{
 		Kind:    AuditKindAuthz,
 		Outcome: OutcomeDenied,
 		Reason:  reason,
 		Detail:  map[string]any{"required_scope": requiredScope, "granted_scopes": granted},
-	})
+	}))
 }
 
 // writeTenantMismatch 写「跨租户访问」的失败响应（403）。
