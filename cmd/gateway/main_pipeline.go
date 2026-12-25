@@ -622,9 +622,12 @@ func buildV2DispatchPipeline(deps *v2DispatchDeps) *pipeline.RequestPipeline {
 	secRegistry.MustRegister(sensitive.NewSensitiveWordOutputPlugin(swEngine))
 
 	secRegistry.MustRegister(securityplugins.NewPromptInjectionChecker())
-	secRegistry.MustRegister(securityplugins.NewPolicyComplianceChecker())
-	secRegistry.MustRegister(securityplugins.NewToolRiskChecker())
-	secRegistry.MustRegister(securityplugins.NewDataExfiltrationChecker())
+	// T-06（2026-12-25）：5 个占位检查器（sensitive_input / sensitive_output /
+	// policy_compliance / tool_risk / data_exfiltration）已清理。
+	//   - sensitive_input/output 早已由 security/sensitive 的敏感词插件替代；
+	//   - policy_compliance / tool_risk / data_exfiltration 恒返回
+	//     Allow=true + Code="stub"，注册它们只会在治理判定里制造「检查过」的
+	//     假象 ⇒ 删除注册与实现（见 domains/security/plugins 守卫测试）。
 
 	// 增强版提示词注入检测插件（延迟初始化，依赖 DB + LLM caller）
 	enhancedPIPlugin := securityplugins.NewPromptInjectionEnhancedPlugin()

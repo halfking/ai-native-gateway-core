@@ -170,6 +170,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/secret"
 	"github.com/kaixuan/llm-gateway-go/security/armor"
 	"github.com/kaixuan/llm-gateway-go/security/ipblocklist"
+	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 	"github.com/kaixuan/llm-gateway-go/security/sensitive"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -7019,21 +7020,26 @@ func main() {
 		const armorJudgeMode = "observe-only"
 		const armorJudgeThreshold = 0.7
 		if judgeEndpoint != "" && judgeModel != "" && judgeAPIKey != "" {
-			var err error
-			armorJudge, err = armor.NewHTTPJudge(armor.HTTPOptions{
-				BaseURL: judgeEndpoint,
-				Model:   judgeModel,
-				APIKey:  judgeAPIKey,
-			})
-			if err != nil {
+			// T-06（2026-12-25）：Bank Profile 下判官端点必须同信任域
+			// （loopback / 内网私有地址 / LLM_GATEWAY_TRUSTED_JUDGE_HOSTS 白名单），
+			// 否则禁用判官（回落 unconfigured）。默认 Profile 不限制。
+			initRes := buildArmorJudge(judgeEndpoint, judgeModel, judgeAPIKey,
+				bankProfileActiveForJudgeTrust(), seckernel.TrustedJudgeHostsFromEnv())
+			armorJudge = initRes.Judge
+			switch {
+			case initRes.DisabledByTrustPolicy:
+				slog.Warn("armor judge disabled under bank profile: endpoint not in same trust domain",
+					"mode", armorJudgeMode, "threshold", armorJudgeThreshold,
+					"judge", "unconfigured(判定恒 0；写入 armor_judgments 时 judge_model=unconfigured —— 不代表安全)",
+					"fix", "use a loopback/internal judge endpoint or list the host in "+seckernel.TrustedJudgeHostsEnvKey)
+			case initRes.InitErr != nil:
 				slog.Error("armor judge init failed",
-					"error", err,
+					"error", initRes.InitErr,
 					"mode", armorJudgeMode,
 					"threshold", armorJudgeThreshold,
 					"judge", "unconfigured(判定恒 0；写入 armor_judgments 时 judge_model=unconfigured —— 不代表安全)",
 					"fix", "check ARMOR_JUDGE_ENDPOINT/MODEL/API_KEY")
-				armorJudge = armor.NewUnconfiguredJudge() // fallback: always safe, but NOT a verdict
-			} else {
+			default:
 				slog.Info("armor judge initialized",
 					"endpoint", judgeEndpoint, "model", judgeModel,
 					"mode", armorJudgeMode, "threshold", armorJudgeThreshold)
@@ -8126,6 +8132,26 @@ func main() {
 				"error_type", promptinjection.ErrorTypeOutputGuardBlocked)
 		}
 
+		// T-06（2026-12-25）：v1 输入侧提示词注入防护。总闸默认关 ⇒ 不构造
+		// detector、不装配 guard（零开销、零行为变更）。开启后 v1 请求路径
+		// 对最后一条 user 文本运行检测，是否阻断由租户
+		// prompt_injection_policies.detection_mode 决定（enforce ⇒ 403）；
+		// guard 报错 fail-closed。回滚 = 关闭总闸。
+		if promptInjectionEnforceEnabled() {
+			guard, guardErr := newV1PromptInjectionGuard(
+				piSQLDB, keyring, fernetKey, piCollector,
+				bankProfileActiveForJudgeTrust(), seckernel.TrustedJudgeHostsFromEnv())
+			if guardErr != nil {
+				slog.Error("prompt_injection: v1 input guard init failed (enforce switch ON; guard not wired)",
+					"error", guardErr)
+			} else {
+				chatHandler.SetPromptInjectionGuard(guard)
+				slog.Info("prompt_injection: v1 input guard wired",
+					"enforce_switch", promptInjectionEnforceEnvKey,
+					"blocking", "tenant prompt_injection_policies.detection_mode=enforce")
+			}
+		}
+
 		// ★ 2026-11-20 错误处理手册轮：与 PI 智能体共用 piSQLDB（同一分析库
 		//   连接面）与 piAgentCtx（停机时随 PI 智能体一起收口，先于 DB 关闭）。
 		//   组件经进程内全局传给管理 API 注册点（worker 默认关：
@@ -8158,6 +8184,10 @@ func main() {
 			errorPlaybookActionsGlobal = pbActions
 			errorPlaybookEngineGlobal = pbEngine
 		}
+	} else if promptInjectionEnforceEnabled() {
+		// 总闸已开但数据库不可用 ⇒ guard 无法装配；显式报错，避免
+		// LLM_GATEWAY_PROMPT_INJECTION_ENFORCE=true 被静默忽略。
+		slog.Error("prompt_injection: v1 input guard not wired: enforce switch ON but database is disabled")
 	}
 
 	var v2SecurityRegistry *security.Registry
@@ -8218,7 +8248,9 @@ func main() {
 					//	⇒ 注入实现（cmd/gateway/pi_engine_resolver.go）：
 					//	  base_url ← 凭据的 provider；model ← provider_models
 					//	  的出站模型名（退回 canonical_name）；api_key ← 解密凭据。
-					d.SetLLMEngineResolver(newPIEngineResolver(piSQLDB, keyring, fernetKey))
+					// T-06：Bank Profile 下 PI LLM 判官端点必须同信任域。
+					d.SetLLMEngineResolver(newPIEngineResolver(piSQLDB, keyring, fernetKey).
+						SetJudgeTrustPolicy(bankProfileActiveForJudgeTrust(), seckernel.TrustedJudgeHostsFromEnv()))
 					v2Deps.AnalysisSQLDBs = append(v2Deps.AnalysisSQLDBs, piSQLDB) // 随 v2ShutdownPipeline 统一关闭
 
 					// ★ 2026-11-17 审计轮 P1：把**已在 V2 块外构造好的**采集器
