@@ -1,0 +1,168 @@
+{
+  "id": "R-12-mixed-heavy",
+  "status": "FAIL",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=269/269 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "FAIL",
+      "detail": "stable=36/40 rate=0.9",
+      "phase": "warmup"
+    }
+  ],
+  "evidence": {
+    "id": "R-12-mixed-heavy",
+    "kind": "mixed_heavy",
+    "description": "40 clients x 300s mixed faults on 4 ports (server_error / rate_limited / quota periodic / concurrency reject)",
+    "warmup": {
+      "stats": {
+        "total": 269,
+        "ok": 269,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 8970.7,
+        "max_ms": 9315.5,
+        "started_at_utc": "2026-12-25T11:49:20Z",
+        "finished_at_utc": "2026-12-25T11:49:53Z"
+      },
+      "db_error": null,
+      "matched_ok": 226,
+      "ok_total": 269,
+      "db_coverage": 0.8401,
+      "pinned": {
+        "73416af82d9174da": 99572,
+        "25660de608f4610a": 99573,
+        "89941f1821750a84": 99563,
+        "a320991c68a0a9b3": 99568,
+        "78a66e19f8dc0589": 99572,
+        "b916f3ae12984eda": 99570,
+        "757e9f50413907a6": 99565,
+        "6ab4ec606b7a61a3": 99568,
+        "24383f51f114faa1": 99565,
+        "fb1cbb73be6b9db9": 99571,
+        "492665c460d1483b": 99573,
+        "36cadd06c0218ea3": 99566,
+        "f3d382fcad10786d": 99571,
+        "41ceaa31857e8e10": 99568,
+        "7030f0a82bb852fb": 99563,
+        "d9f67250f71b602c": 99563,
+        "81f28022fc1539d1": 99570,
+        "9a177d6ee6099738": 99567,
+        "fc0712bf833f21d6": 99570,
+        "cec2e9977adb3e99": 99563,
+        "eef274c7d26cf4ad": 99563,
+        "92dec578ef78e791": 99570,
+        "e404484a5d5a4371": 99565,
+        "8deb166e9b6979fb": 99567,
+        "3d886716905e71fa": 99570,
+        "fba8b8fcb4fe4f3c": 99572,
+        "1aa782b434d49e9d": 99568,
+        "61bcc5de0a1a9471": 99567,
+        "fba5266e873880cf": 99569,
+        "fb114c7e14243d14": 99573,
+        "7cb1278a867b165f": 99563,
+        "655151cdc05b0cac": 99565,
+        "1992af183cf06c28": 99571,
+        "7c258a6deabe53d6": 99573,
+        "df454215ca90b37d": 99574,
+        "154776f278de3adc": 99566,
+        "a154404a18f66791": 99569,
+        "bd2e2627b39e2628": 99566,
+        "d01fa95a8a07dbe7": 99569,
+        "18caaba106c5e99a": 99574
+      },
+      "cred_sessions": {
+        "99572": [
+          "73416af82d9174da",
+          "78a66e19f8dc0589",
+          "fba8b8fcb4fe4f3c"
+        ],
+        "99573": [
+          "25660de608f4610a",
+          "492665c460d1483b",
+          "fb114c7e14243d14",
+          "7c258a6deabe53d6"
+        ],
+        "99563": [
+          "89941f1821750a84",
+          "7030f0a82bb852fb",
+          "d9f67250f71b602c",
+          "cec2e9977adb3e99",
+          "eef274c7d26cf4ad",
+          "7cb1278a867b165f"
+        ],
+        "99568": [
+          "a320991c68a0a9b3",
+          "6ab4ec606b7a61a3",
+          "41ceaa31857e8e10",
+          "1aa782b434d49e9d"
+        ],
+        "99570": [
+          "b916f3ae12984eda",
+          "81f28022fc1539d1",
+          "fc0712bf833f21d6",
+          "92dec578ef78e791",
+          "3d886716905e71fa"
+        ],
+        "99565": [
+          "757e9f50413907a6",
+          "24383f51f114faa1",
+          "e404484a5d5a4371",
+          "655151cdc05b0cac"
+        ],
+        "99571": [
+          "fb1cbb73be6b9db9",
+          "f3d382fcad10786d",
+          "1992af183cf06c28"
+        ],
+        "99566": [
+          "36cadd06c0218ea3",
+          "154776f278de3adc",
+          "bd2e2627b39e2628"
+        ],
+        "99567": [
+          "9a177d6ee6099738",
+          "8deb166e9b6979fb",
+          "61bcc5de0a1a9471"
+        ],
+        "99569": [
+          "fba5266e873880cf",
+          "a154404a18f66791",
+          "d01fa95a8a07dbe7"
+        ],
+        "99574": [
+          "df454215ca90b37d",
+          "18caaba106c5e99a"
+        ]
+      },
+      "sticky_stable_rate": 0.9,
+      "mock_delta": {
+        "19080": 29,
+        "19081": 0,
+        "19082": 25,
+        "19083": 22,
+        "19084": 20,
+        "19085": 26,
+        "19086": 22,
+        "19087": 35,
+        "19088": 21,
+        "19089": 22,
+        "19090": 29,
+        "19091": 18
+      }
+    },
+    "note": "warmup baseline failed; fault/recovery not executed"
+  }
+}

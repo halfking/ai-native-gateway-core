@@ -205,11 +205,45 @@ func (c Config) BankProfileActive() bool {
 // malformed Bank switch as "not a bank deployment" — that would turn a
 // fail-closed gate into a fail-open one.
 func BankProfileActiveFromEnv() (bool, error) {
-	enabled, tenants, err := parseBankProfileEnv(os.LookupEnv)
+	return BankProfileActiveFromLookup(os.LookupEnv)
+}
+
+// BankProfileActiveFromLookup is BankProfileActiveFromEnv with an injectable
+// lookup (used by startup guards and tests). Same parser, same error contract:
+// a malformed switch value is an error, never a silent "not Bank".
+func BankProfileActiveFromLookup(lookup func(string) (string, bool)) (bool, error) {
+	enabled, tenants, err := parseBankProfileEnv(lookup)
 	if err != nil {
 		return false, err
 	}
 	return enabled || len(tenants) > 0, nil
+}
+
+// BankProfileActiveForTenantFromEnv reports whether the Bank Security Profile
+// is in force for tenantID, using the same env keys and parser as
+// Config.ProfileForTenant (global switch on ⇒ every tenant is Bank; per-tenant
+// switch on for tenantID ⇒ that tenant is Bank).
+//
+// ★ 消费面（T-04，2026-12-25）：管理面「正文查看分权」需按租户判 Bank，不能
+//
+//	只看全局开关 —— 按租户开启时（LLM_GATEWAY_BANK_SECURITY_TENANTS=bank-a）
+//	只有 bank-a 进入正文禁止口径，其余租户保持 default 画像零行为变更。
+//
+// 解析失败返回 error：调用方必须 fail-closed（按 Bank 处理），不得把格式
+// 错误的开关静默读成「非 Bank」——那会把 fail-closed 闸门变成 fail-open。
+func BankProfileActiveForTenantFromEnv(tenantID string) (bool, error) {
+	return bankProfileActiveForTenantLookup(os.LookupEnv, tenantID)
+}
+
+func bankProfileActiveForTenantLookup(lookup func(string) (string, bool), tenantID string) (bool, error) {
+	enabled, tenants, err := parseBankProfileEnv(lookup)
+	if err != nil {
+		return false, err
+	}
+	if enabled {
+		return true, nil
+	}
+	return tenantID != "" && tenants[tenantID], nil
 }
 
 // parseBankProfileEnv parses the two Bank switches. It is the only parser for

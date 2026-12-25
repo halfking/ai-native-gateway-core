@@ -1,0 +1,144 @@
+{
+  "run_id": "20261225T135453-22837",
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "started_at_utc": "2026-12-25T05:54:53Z",
+  "gateway_url": "http://192.168.31.211:8781",
+  "gateway_build": {
+    "version": "2.6.21-81ac511f-dirty-20261225-3555",
+    "git_sha": "81ac511f-dirty",
+    "build_seq": 3555,
+    "ready": true
+  },
+  "model": "__gwload_20261221__standard-beta",
+  "run_seed": 78090,
+  "heavy_clients": 40,
+  "heavy_duration": 300,
+  "scenarios": [
+    "R-11-oscillation"
+  ],
+  "environment_started_by_runner": false,
+  "finished_at_utc": "2026-12-25T05:58:24Z",
+  "overall_status": "FAIL",
+  "results": [
+    {
+      "id": "R-11-oscillation",
+      "status": "FAIL",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=40/40 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=308/308 rate=1.0 min=0.99",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19080] delta={'19080': 11} max_allowed=40",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=304",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=219/219 rate=1.0 min=0.99",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=53.2 max_wait=480 chunks=2 ratio=1.0",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=353/353 rate=1.0 min=0.99",
+          "phase": "fault-c2"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault-c2"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "FAIL",
+          "detail": "fault_ports=[19080] delta={'19080': 41} max_allowed=40",
+          "phase": "fault-c2"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=330",
+          "phase": "fault-c2"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=125/125 rate=1.0 min=0.99",
+          "phase": "recovery-c2"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery-c2"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery-c2"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=25.7 max_wait=480 chunks=1 ratio=1.0",
+          "phase": "recovery-c2"
+        }
+      ]
+    }
+  ]
+}

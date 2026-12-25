@@ -23,12 +23,25 @@ import (
 //
 // 优先读取 current/ 版本；若不存在则回退扁平布局，保证已有部署不会被破坏。
 func ScanPlugins(pluginsDir string, reg *pluginruntime.Registry) ([]*pluginruntime.Manifest, error) {
+	manifests, _, err := scanPluginsWithReport(pluginsDir, reg)
+	return manifests, err
+}
+
+// pluginScanReport 记录目录扫描期的装配事实（Q4-b T-07 启动拒启闸用）。
+// Candidates 是发现 plugin-manifest.json 的候选插件数（含随后加载/校验失败的）。
+type pluginScanReport struct {
+	Candidates int
+}
+
+// scanPluginsWithReport 与 ScanPlugins 同源，额外返回扫描报告。
+func scanPluginsWithReport(pluginsDir string, reg *pluginruntime.Registry) ([]*pluginruntime.Manifest, pluginScanReport, error) {
+	var report pluginScanReport
 	entries, err := os.ReadDir(pluginsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, report, nil
 		}
-		return nil, fmt.Errorf("read plugins dir: %w", err)
+		return nil, report, fmt.Errorf("read plugins dir: %w", err)
 	}
 	var manifests []*pluginruntime.Manifest
 	for _, e := range entries {
@@ -45,6 +58,7 @@ func ScanPlugins(pluginsDir string, reg *pluginruntime.Registry) ([]*pluginrunti
 				continue
 			}
 		}
+		report.Candidates++
 		m, err := pluginruntime.LoadManifest(manifestPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "plugin %s manifest invalid: %v\n", e.Name(), err)
@@ -64,7 +78,7 @@ func ScanPlugins(pluginsDir string, reg *pluginruntime.Registry) ([]*pluginrunti
 		reg.SetNav(m.PluginID, m.PluginVersion, m.Pages)
 		manifests = append(manifests, m)
 	}
-	return manifests, nil
+	return manifests, report, nil
 }
 
 // wirePluginAuthExtractor bridges admin.AuthContext → plugin-runtime AuthExtractor.

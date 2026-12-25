@@ -1,0 +1,893 @@
+{
+  "run_id": "20261225T124657-61001",
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "started_at_utc": "2026-12-25T04:46:57Z",
+  "gateway_url": "http://192.168.31.211:8781",
+  "gateway_build": {
+    "version": "2.6.21-81ac511f-dirty-20261225-3555",
+    "git_sha": "81ac511f-dirty",
+    "build_seq": 3555,
+    "ready": true
+  },
+  "model": "__gwload_20261221__standard-beta",
+  "run_seed": 74014,
+  "heavy_clients": 40,
+  "heavy_duration": 300,
+  "scenarios": [
+    "R-01-healthy",
+    "R-02-transient-500",
+    "R-03-slow",
+    "R-04-rate-429",
+    "R-05-concurrency-503",
+    "R-06-quota-periodic-402",
+    "R-07-quota-permanent-402",
+    "R-08-auth-401",
+    "R-09-network-refused",
+    "R-10-all-down",
+    "R-11-oscillation",
+    "R-12-mixed-heavy"
+  ],
+  "environment_started_by_runner": false,
+  "finished_at_utc": "2026-12-25T05:53:58Z",
+  "overall_status": "FAIL",
+  "results": [
+    {
+      "id": "R-01-healthy",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=133/133 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=12/12 rate=1.0",
+          "phase": "warmup"
+        }
+      ]
+    },
+    {
+      "id": "R-02-transient-500",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=121/121 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=463/463 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 10} max_allowed=40",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=460",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=141/141 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=24.6 max_wait=480 chunks=1 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-03-slow",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=145/145 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=414/414 rate=1.0 min=0.95",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=35945.8 bound=60000",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=406",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=142/142 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=25.8 max_wait=480 chunks=1 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-04-rate-429",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=100/100 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=402/402 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=93634.6 bound=130000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 6} max_allowed=40",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=402",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=2205/2205 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=377.8 max_wait=480 chunks=14 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-05-concurrency-503",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=61/61 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=411/411 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=15581.7 bound=130000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 44} affected_requests=31 factor=1.5 max_allowed=47",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_injection_observed",
+          "status": "PASS",
+          "detail": "fault_port=19083 upstream_errors=20 min_required=1",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=387",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=150/150 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=28.2 max_wait=480 chunks=1 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-06-quota-periodic-402",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=133/133 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=402/402 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=10967.2 bound=130000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 11} max_allowed=20",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=401",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=477/477 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=79.1 max_wait=720 chunks=3 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-07-quota-permanent-402",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=81/81 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=332/332 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=12863.6 bound=130000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 6} max_allowed=20",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=330",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=459/459 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=79.4 max_wait=480 chunks=3 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-08-auth-401",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=102/102 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=288/288 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=15798.0 bound=130000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 4} max_allowed=20",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=288",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=5451/5451 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=941.7 max_wait=1080 chunks=26 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-09-network-refused",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=86/86 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=315/315 rate=1.0 min=0.99",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=13348.1 bound=130000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 6} max_allowed=40",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=315",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=841/841 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=3/3 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=167.5 max_wait=480 chunks=6 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-10-all-down",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=110/110 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=12/12 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=85/85 rate=1.0 min=0.0",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=['gateway_5xx', 'upstream_blocked'] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=19245.4 bound=135000",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=1467/1467 rate=1.0 min=0.9",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=12/12 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=281.3 max_wait=600 chunks=8 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    },
+    {
+      "id": "R-11-oscillation",
+      "status": "FAIL",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=101/101 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=20/20 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=301/301 rate=1.0 min=0.99",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19083] delta={'19083': 11} max_allowed=40",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=299",
+          "phase": "fault-c1"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=2309/2309 rate=1.0 min=0.99",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "switchback",
+          "status": "FAIL",
+          "detail": "returned=1/3 rate=0.3333 min=0.8",
+          "phase": "recovery-c1"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "FAIL",
+          "detail": "detected=False elapsed_seconds=487.4 max_wait=480 chunks=18 ratio=0.3333",
+          "phase": "recovery-c1"
+        }
+      ]
+    },
+    {
+      "id": "R-12-mixed-heavy",
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=160/160 rate=1.0 min=0.99",
+          "phase": "warmup"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "warmup"
+        },
+        {
+          "name": "sticky_stable",
+          "status": "PASS",
+          "detail": "stable=40/40 rate=1.0",
+          "phase": "warmup"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=2202/2202 rate=1.0 min=0.98",
+          "phase": "fault"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "fault"
+        },
+        {
+          "name": "bounded_latency",
+          "status": "PASS",
+          "detail": "max_ms=97140.9 bound=135000",
+          "phase": "fault"
+        },
+        {
+          "name": "fault_port_attempts_bounded",
+          "status": "PASS",
+          "detail": "fault_ports=[19080, 19086, 19087, 19090] delta={'19080': 13, '19086': 11, '19087': 12, '19090': 383} affected_requests=736 factor=1.5 max_allowed=1104",
+          "phase": "fault"
+        },
+        {
+          "name": "sibling_nodes_serving",
+          "status": "PASS",
+          "detail": "sibling_upstream_requests=1939",
+          "phase": "fault"
+        },
+        {
+          "name": "ok_rate",
+          "status": "PASS",
+          "detail": "ok=1175/1175 rate=1.0 min=0.99",
+          "phase": "recovery"
+        },
+        {
+          "name": "unexplained_errors",
+          "status": "PASS",
+          "detail": "errors={} allowed=[] unexplained={}",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback",
+          "status": "PASS",
+          "detail": "returned=15/15 rate=1.0 min=0.8",
+          "phase": "recovery"
+        },
+        {
+          "name": "switchback_detected",
+          "status": "PASS",
+          "detail": "detected=True elapsed_seconds=183.6 max_wait=540 chunks=5 ratio=1.0",
+          "phase": "recovery"
+        }
+      ]
+    }
+  ]
+}

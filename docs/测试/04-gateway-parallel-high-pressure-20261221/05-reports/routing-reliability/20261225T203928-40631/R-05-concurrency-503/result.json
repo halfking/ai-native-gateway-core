@@ -1,0 +1,346 @@
+{
+  "id": "R-05-concurrency-503",
+  "status": "FAIL",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=102/102 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "PASS",
+      "detail": "stable=20/20 rate=1.0",
+      "phase": "warmup"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=242/242 rate=1.0 min=0.99",
+      "phase": "fault"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "fault"
+    },
+    {
+      "name": "bounded_latency",
+      "status": "PASS",
+      "detail": "max_ms=17587.2 bound=130000",
+      "phase": "fault"
+    },
+    {
+      "name": "fault_port_attempts_bounded",
+      "status": "FAIL",
+      "detail": "fault_ports=[19086] delta={'19086': 49} affected_requests=30 factor=1.5 max_allowed=45",
+      "phase": "fault"
+    },
+    {
+      "name": "fault_injection_observed",
+      "status": "PASS",
+      "detail": "fault_port=19086 upstream_errors=32 min_required=1",
+      "phase": "fault"
+    },
+    {
+      "name": "sibling_nodes_serving",
+      "status": "PASS",
+      "detail": "sibling_upstream_requests=225",
+      "phase": "fault"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=254/254 rate=1.0 min=0.99",
+      "phase": "recovery"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "recovery"
+    },
+    {
+      "name": "switchback",
+      "status": "PASS",
+      "detail": "returned=4/4 rate=1.0 min=0.8",
+      "phase": "recovery"
+    },
+    {
+      "name": "switchback_detected",
+      "status": "PASS",
+      "detail": "detected=True elapsed_seconds=51.2 max_wait=480 chunks=2 ratio=1.0",
+      "phase": "recovery"
+    }
+  ],
+  "evidence": {
+    "id": "R-05-concurrency-503",
+    "kind": "fault_recovery",
+    "description": "concurrency_limit reject 503 on pinned port -> failover -> switch back",
+    "warmup": {
+      "stats": {
+        "total": 102,
+        "ok": 102,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 16695.7,
+        "max_ms": 17021.0,
+        "started_at_utc": "2026-12-25T12:51:34Z",
+        "finished_at_utc": "2026-12-25T12:52:08Z"
+      },
+      "db_error": null,
+      "matched_ok": 102,
+      "ok_total": 102,
+      "db_coverage": 1.0,
+      "pinned": {
+        "595e00fab142873e": 99574,
+        "3272b1288e0d606b": 99568,
+        "1a243a39389c32dd": 99565,
+        "f386d677d42e7367": 99572,
+        "b488f50417aa62b7": 99571,
+        "eeab6d96195ff8dd": 99569,
+        "8ae09ff629c85395": 99574,
+        "2d2ad69bb69f308c": 99566,
+        "f2d23ec7d98bac9c": 99565,
+        "614101e398664586": 99564,
+        "b4816ae880240d74": 99569,
+        "9cd6f054e5296bb5": 99571,
+        "70c3ce3c0e0232b1": 99566,
+        "7c219d3bad619e22": 99570,
+        "4aa4e076ce450f28": 99569,
+        "f9aeef291e5a4346": 99563,
+        "379e8efd39b8b467": 99563,
+        "2ed14164d71e69b9": 99569,
+        "80780f6a612a471f": 99566,
+        "4411b13e5589cde9": 99572
+      },
+      "cred_sessions": {
+        "99574": [
+          "595e00fab142873e",
+          "8ae09ff629c85395"
+        ],
+        "99568": [
+          "3272b1288e0d606b"
+        ],
+        "99565": [
+          "1a243a39389c32dd",
+          "f2d23ec7d98bac9c"
+        ],
+        "99572": [
+          "f386d677d42e7367",
+          "4411b13e5589cde9"
+        ],
+        "99571": [
+          "b488f50417aa62b7",
+          "9cd6f054e5296bb5"
+        ],
+        "99569": [
+          "eeab6d96195ff8dd",
+          "b4816ae880240d74",
+          "4aa4e076ce450f28",
+          "2ed14164d71e69b9"
+        ],
+        "99566": [
+          "2d2ad69bb69f308c",
+          "70c3ce3c0e0232b1",
+          "80780f6a612a471f"
+        ],
+        "99564": [
+          "614101e398664586"
+        ],
+        "99570": [
+          "7c219d3bad619e22"
+        ],
+        "99563": [
+          "f9aeef291e5a4346",
+          "379e8efd39b8b467"
+        ]
+      },
+      "sticky_stable_rate": 1.0,
+      "mock_delta": {
+        "19080": 10,
+        "19081": 5,
+        "19082": 11,
+        "19083": 15,
+        "19084": 0,
+        "19085": 6,
+        "19086": 20,
+        "19087": 5,
+        "19088": 10,
+        "19089": 10,
+        "19090": 0,
+        "19091": 10
+      }
+    },
+    "target": {
+      "credential_id": 99569,
+      "port": 19086,
+      "affected_sessions": [
+        "eeab6d96195ff8dd",
+        "b4816ae880240d74",
+        "4aa4e076ce450f28",
+        "2ed14164d71e69b9"
+      ],
+      "fault_ports": [
+        19086
+      ]
+    },
+    "fault": {
+      "stats": {
+        "total": 242,
+        "ok": 242,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 10227.6,
+        "max_ms": 17587.2,
+        "started_at_utc": "2026-12-25T12:52:11Z",
+        "finished_at_utc": "2026-12-25T12:53:15Z"
+      },
+      "mock_delta": {
+        "19080": 28,
+        "19081": 14,
+        "19082": 27,
+        "19083": 42,
+        "19084": 1,
+        "19085": 14,
+        "19086": 49,
+        "19087": 14,
+        "19088": 27,
+        "19089": 29,
+        "19090": 2,
+        "19091": 27
+      },
+      "mock_error_delta": {
+        "19080": 0,
+        "19081": 0,
+        "19082": 0,
+        "19083": 0,
+        "19084": 0,
+        "19085": 0,
+        "19086": 32,
+        "19087": 0,
+        "19088": 0,
+        "19089": 0,
+        "19090": 0,
+        "19091": 0
+      },
+      "affected_requests": 30,
+      "db_error": null,
+      "port_profiles": {
+        "19086": {
+          "mode": "healthy",
+          "concurrency_limit": 1,
+          "concurrency_overflow": "reject",
+          "latency_min_ms": 1000,
+          "latency_max_ms": 1400
+        }
+      }
+    },
+    "recovery": {
+      "stats": {
+        "total": 254,
+        "ok": 254,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 10638.6,
+        "max_ms": 11068.3
+      },
+      "ratio": {
+        "matched": 4,
+        "total": 4,
+        "rate": 1.0,
+        "detail": {
+          "eeab6d96195ff8dd": {
+            "pinned": 99569,
+            "latest": 99569
+          },
+          "b4816ae880240d74": {
+            "pinned": 99569,
+            "latest": 99569
+          },
+          "4aa4e076ce450f28": {
+            "pinned": 99569,
+            "latest": 99569
+          },
+          "2ed14164d71e69b9": {
+            "pinned": 99569,
+            "latest": 99569
+          }
+        }
+      },
+      "chunks": [
+        {
+          "phase": "recovery-1",
+          "stats": {
+            "total": 151,
+            "ok": 151,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 7653.0,
+            "max_ms": 8079.8,
+            "started_at_utc": "2026-12-25T12:53:17Z",
+            "finished_at_utc": "2026-12-25T12:53:41Z"
+          },
+          "mock_delta": {
+            "19080": 21,
+            "19081": 10,
+            "19082": 17,
+            "19083": 25,
+            "19084": 3,
+            "19085": 12,
+            "19086": 0,
+            "19087": 9,
+            "19088": 17,
+            "19089": 18,
+            "19090": 1,
+            "19091": 18
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-2",
+          "stats": {
+            "total": 103,
+            "ok": 103,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 11015.2,
+            "max_ms": 11068.3,
+            "started_at_utc": "2026-12-25T12:53:42Z",
+            "finished_at_utc": "2026-12-25T12:54:07Z"
+          },
+          "mock_delta": {
+            "19080": 10,
+            "19081": 5,
+            "19082": 11,
+            "19083": 17,
+            "19084": 0,
+            "19085": 5,
+            "19086": 20,
+            "19087": 5,
+            "19088": 10,
+            "19089": 10,
+            "19090": 0,
+            "19091": 10
+          },
+          "db_error": null
+        }
+      ],
+      "elapsed_seconds": 51.2,
+      "detected": true
+    }
+  }
+}

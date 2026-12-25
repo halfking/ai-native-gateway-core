@@ -227,3 +227,50 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   78.5–93.0s 才失败；⑤ 恢复后不自动回钉原凭据。
 - 文档：`05-reports/20261224-full-gap-test-report.md` ＋ 同名 `.html`；`INDEX.md` status 更新为
   `EXECUTED_20261224_GAP_SUPPLEMENT_FULL_FAIL`。
+
+### Phase 12: 2026-12-25/26 探测队列远期行修复 ＋ R-LIVE/full 复核（L478／第 347 轮，总体 FAIL）
+
+- 根因（211 只读取证）：`credential_probe_queue` 行 id=8796705（cred 99564/19081、`standard-beta`、
+  `source=credential_recovery`、status=ready、attempt 1/5、`next_run_at`/`expires_at`=2027-01-01，
+  2026-12-23 遗留）占住 `dedup_key` ⇒ 周期入队 `inserted:false`、泵每 60s 顺延
+  `node_probe_state.next_retry_at` ⇒ **探测永不执行**（`rearmCredentialFailuresSQL`/
+  `clampRecoverableProbeSchedulesSQL` 只改 `node_probe_state`）。
+- 修复（产品代码，非写 211 DB）：`0eae27b0ea` 新增 `pullForwardFutureReadyTaskSQL()`，`Enqueue` 在
+  `pgx.ErrNoRows` 分支拉回远期 ready 行（带配额用尽 `NOT EXISTS` 守卫，失败只 WARN）＋
+  `bg/probe_queue_pull_forward_test.go`（SQL 形状 ＋ `TEST_PG_URL` 契约测试）；首版过宽（6h 协议停泊行
+  被每分钟拉回 8 次）⇒ 收紧 `8ec93e7389`（`probeQueuePullForwardHorizon = 24h`，谓词
+  `q.next_run_at > now() + $4::interval`）＋ 负例测试（cred 99601 不被拉）。
+- 211 部署（标准脚本 `deploy-211.sh`）：3558（`0eae27b0`，slot a@8781）→ 3559（`8ec93e73`，slot b@8783），
+  `DEPLOY_RC=0`，`/version` = `2.6.22-8ec93e73-dirty-20261225-3559`（`-dirty` 因工作区未提交
+  `env-up.json`/`seed.json`）；**上线即自愈**：20:20:53.986 `pulled forward future-scheduled duplicate
+  task queue_id=8796705` → 20:21:01 `direct round healthy` → 行转 `success` attempt 2（**无人工 DB 写**）；
+  12:32Z 起无 `pulled forward` 日志。
+- R-LIVE 首轮（`20261225T190334-23520` @3557）＝ 10 PASS / 2 FAIL（R-11/R-12 `sticky_stable` 0.8/0.9）
+  ⇒ 即上述根因的发现现场；单 run 复跑（`20261225T203928-40631` @3559，12:39:28Z→13:39:28Z）
+  ＝ **8 PASS / 4 FAIL**：PASS＝R-01/02/03/04/06/07/11/12；FAIL＝R-05（故障端口尝试 49 > 上限 45，边界方差）、
+  R-08（switchback 0/4；`error_kind=auth` 熔断 `cooling_duration_ms 1200000` 比窗早约 55s）、
+  R-09/R-10（级联：warmup `sticky_stable` 0.8／0.8333 跨熔断临界点）⇒ **未达一次全绿，如实保留**。
+- full L1–L7 重跑（`20261225T134051-790513000`，`ci --mode full`，16 步 42060s 不缩短，
+  13:40:51Z→21:54:45Z）＝ **总体 FAIL：4 PASS / 12 FAIL**；runner 177173（ok 168636）·
+  mock 178853（ok 170308）；L7 对账（`reconciliation.json` 绑定同一 `run_id`，`query_errors={}`）
+  ＝ **9 PASS / 2 FAIL**（`missing_request_log=4`、`request_log_key_coverage` 缺 1 条 client_request_id）。
+- 与 v8 full 对比：`missing_request_log` **258 → 4**（大幅减少但**未归零**）；L6 soak 全程 p95 20.79s < ct 150s
+  且无 timeout ⇒ **响应尾超时未复现**；健康路径 ct=30s 在 ≥150 clients 大量 timeout。
+- 机制取证（211 只读，`EXPLAIN (ANALYZE)` BEGIN…ROLLBACK）：`request_journey_observation_outbox` 幸存
+  1,379,083 行全部 `attempts=0`/`claim_owner IS NULL`/`last_error=''`（一行未被认领）；claim 查询退化为
+  Seq Scan 1,380,512 行 ＋ **860,848 kB 磁盘外排**、Execution 7,753.809ms，单次 claim 事务实测 6.69s；
+  drainer 轮询 1s/批 32 ⇒ 认领上限 ≈**4.8 行/s** vs 到达峰值 **55.3 行/s** ⇒ **积压自我维持**；
+  现有 `idx_..._due(next_retry_at, created_at)` 与 `ORDER BY created_at FOR UPDATE SKIP LOCKED` 不匹配
+  ⇒ Seq Scan；`RunOnce` claim 错误静默 return（`domains/requestjourney/observation_outbox.go:186-188`）。
+  时间线：v8 full（12-24 10:21–16:47Z）跑在空表；12-24 17:36 起写入 ⇒ 本轮开跑前已积 912,003 行、
+  收尾 1,379,083 ⇒ **积压自 12-24 起从未排空、非本轮引入**。
+- 资源采样（J4）：15 步 1643 次（`COLLECTED`；活跃槽 b：CPU max 2495.33%、mem max 964.0MiB、
+  goroutines 2234、fds 902；a/s 恒 0；`request_wal_events_total` 全 0）。
+- 结束环境：`ci` finally `env-down` 21:54:50Z：mock 12 端口 stopped、`still_up_ports=[]`、`.32`
+  `api_keys.json` 已删；211 在役 build 3559 `/version` 正常。
+- 文档：`05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md` ＋ 同名 `.html`；`01-test-cases/
+  L1-L7-campaign.md` 与 `INDEX.md` 同步 §5.5.1 outbox claim 机制取证。
+- **本轮未做**（登记为后续项）：① outbox claim 补可用索引路径；② drainer 按 backlog 自适应批量/轮询；
+  ③ 补 claim 失败可观测；④ 1.38M 行/5.5GB 独立清积压窗口；⑤ 补 `request_log` 超时写入补偿；
+  ⑥ 211 存量 `credential_probe_queue` 僵尸行批量对齐（修复只解 `dedup_key` 占用，存量行未清）；
+  ⑦ full 未 PASS 不复跑拼通过；R-05/R-08 阈值未调大。

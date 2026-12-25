@@ -1,7 +1,7 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "target": "existing211",
-  "started_at_utc": "2026-12-24T17:20:15Z",
+  "started_at_utc": "2026-12-25T13:39:53Z",
   "gateway_url": "http://192.168.31.211:8783",
   "admin_login": true,
   "db": {
@@ -30,5 +30,5 @@
   },
   "gateway_health": true,
   "gateway_health_detail": "http://192.168.31.211:8783/healthz ok via 192.168.31.32",
-  "finished_at_utc": "2026-12-24T17:20:28Z"
+  "finished_at_utc": "2026-12-25T13:40:02Z"
 }

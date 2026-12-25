@@ -414,6 +414,50 @@ func probeQueueNextRetryMs(t *time.Time) int64 {
 	return t.UnixMilli()
 }
 
+// pullForwardFutureReadyTaskSQL restores the dedup contract when a duplicate
+// hit is sitting far beyond the queue TTL window: a ready row scheduled past
+// now()+TTL cannot be claimed (Claim requires next_run_at <= now()), yet the
+// partial unique index on dedup_key keeps turning every fresh Enqueue into
+// inserted=false, so the pair is never probed again (2026-12-25 211 evidence:
+// credential 99564 / __gwload_20261221__standard-beta, row id 8796705,
+// next_run_at=2027-01-01 occupying the dedup key since 2026-12-23; the pump
+// logged inserted:false every 60s and aced through R-10 all-down, leaving the
+// credential permanently un-routable).
+//
+// The UPDATE pulls such a row forward to the submitted schedule and gives it a
+// fresh TTL. A deliberate far-future pin is preserved: when the credential is
+// still inside an active quota-exhaustion window with a future quota_recover_at
+// (same guard as rearmCredentialFailuresSQL), quotaResetAlignedBackoff pinned
+// the row on purpose and re-probing is wasted work.
+//
+// ★ 2026-12-25 收紧（部署后 211 实测）：初版以 TTL（5 分钟）为界，上线
+// 几秒内就把凭据 62 的 glm-4-9b-chat / glm-asr 等 6 小时停泊行也拉回重探
+// （连续失败 893/1240 次，http_400 模型不存在 / http_429 余额不足）⇒ 每
+// 1~3 分钟一轮空打。合法非配额停泊最长是 modelNotServedRecheckInterval
+// （6h），链尾 1h；因此只有排到 24h 之外的行才不可能属于任何活梯子/停泊。
+// 仍处于未来配额用尽窗口的行另有守卫（同 rearmCredentialFailuresSQL）。
+const probeQueuePullForwardHorizon = 24 * time.Hour
+
+// Params: $1 dedup_key, $2 submitted next_run_at, $3 TTL interval, $4 horizon interval.
+func pullForwardFutureReadyTaskSQL() string {
+	return `
+		UPDATE credential_probe_queue q
+		SET next_run_at = LEAST(q.next_run_at, $2),
+		    expires_at = GREATEST($2, now()) + $3::interval,
+		    updated_at = now()
+		WHERE q.dedup_key = $1
+		  AND q.status = 'ready'
+		  AND q.next_run_at > now() + $4::interval
+		  AND NOT EXISTS (
+		      SELECT 1 FROM credentials c
+		      WHERE c.id = q.credential_id
+		        AND c.quota_state IN ('periodic_exhausted', 'balance_exhausted', 'permanently_exhausted')
+		        AND c.quota_recover_at IS NOT NULL
+		        AND c.quota_recover_at > now()
+		  )
+		RETURNING q.id`
+}
+
 // Enqueue adds a task once for its active dedup key. A duplicate is a normal
 // outcome: another source already owns the same probe within the TTL window.
 func (q *ProbeQueue) Enqueue(ctx context.Context, task ProbeQueueTask) (int64, bool, error) {
@@ -488,6 +532,36 @@ func (q *ProbeQueue) Enqueue(ctx context.Context, task ProbeQueueTask) (int64, b
 		task.Source, nilString(task.SourceEvent), nilString(task.ParentReqID), task.DedupKey,
 		ProbeQueueTTL).Scan(&id)
 	if err == pgx.ErrNoRows {
+		// ★ 2026-12-25（R-LIVE 探测队列僵尸行根修）：dedup 命中 ≠「队列会在
+		//   TTL 内执行」。若占住 dedup_key 的 ready 行被排到 TTL 窗口之后，
+		//   Claim（next_run_at <= now()）永远取不走它，而每次 Enqueue 都返回
+		//   duplicate（inserted=false），泵据此认为「队列已接管」并推进
+		//   node_probe_state.next_retry_at ⇒ 该对永久不再探测（211 实测：
+		//   credential 99564 / __gwload_20261221__standard-beta，行 id
+		//   8796705，next_run_at=2027-01-01 占住 dedup_key 自 2026-12-23；
+		//   泵每 60s 打一行 inserted:false 空转；R-10 全断后该凭据再不可
+		//   路由）。这里把排到 24h 之外（超出任何合法停泊上界）的 ready 行
+		//   拉回本次提交的排期，恢复「活跃 dedup 行在 TTL 内执行」的契约；
+		//   6h 协议/模型停泊等正常停泊与仍处于未来配额用尽窗口的刻意钉住
+		//   （与 rearmCredentialFailuresSQL 同款守卫）都不动。
+		var pulledID int64
+		pErr := q.db.QueryRow(ctx, pullForwardFutureReadyTaskSQL(), task.DedupKey,
+			task.NextRunAt,
+			fmt.Sprintf("%d seconds", int(ProbeQueueTTL.Seconds())),
+			fmt.Sprintf("%d seconds", int(probeQueuePullForwardHorizon.Seconds()))).Scan(&pulledID)
+		switch {
+		case pErr == nil:
+			slog.Info("probe queue: pulled forward future-scheduled duplicate task",
+				"queue_id", pulledID, "credential_id", task.CredentialID,
+				"model", task.RawModel, "source", task.Source,
+				"next_run_at", task.NextRunAt)
+		case !errors.Is(pErr, pgx.ErrNoRows):
+			// 拉回是恢复性兜底：失败不得把本来正常的 duplicate 结果变成
+			// 入队失败（那会让泵写 queue_submit_failed 覆盖真实错误证据）。
+			slog.Warn("probe queue: pull forward future-scheduled duplicate failed",
+				"credential_id", task.CredentialID, "model", task.RawModel,
+				"dedup_key", task.DedupKey, "error", pErr)
+		}
 		return 0, false, nil
 	}
 	if err != nil {

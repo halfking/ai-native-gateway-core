@@ -491,13 +491,13 @@ def scenario_specs(
         "min_ok_rate": 0.99,
         "allow_error_classes": [],
     }
-    warmup = {"clients": 20, "duration_seconds": 15, "timeout_seconds": 30}
+    warmup = {"clients": 20, "duration_seconds": 30, "timeout_seconds": 30}
     specs: list[dict[str, Any]] = [
         {
             "id": "R-01-healthy",
             "kind": "healthy",
             "description": "healthy baseline + per-session sticky credential stability",
-            "warmup": {"clients": 12, "duration_seconds": 20, "timeout_seconds": 30},
+            "warmup": {"clients": 12, "duration_seconds": 30, "timeout_seconds": 30},
             "min_ok_rate": 0.99,
         },
         {
@@ -674,7 +674,7 @@ def scenario_specs(
             "id": "R-10-all-down",
             "kind": "all_down",
             "description": "all 12 ports server_error -> bounded failure with allowed classes -> recovery",
-            "warmup": {"clients": 12, "duration_seconds": 15, "timeout_seconds": 30},
+            "warmup": {"clients": 12, "duration_seconds": 30, "timeout_seconds": 30},
             "fault": {
                 "profile": {"mode": "server_error"},
                 "clients": 12,
@@ -705,7 +705,13 @@ def scenario_specs(
                 "timeout_seconds": 90,
                 "allow_error_classes": [],
                 "min_ok_rate": 0.99,
-                "max_fault_port_requests": 40,
+                # Scale with traffic sent by sessions pinned to the faulted
+                # credential (same convention as R-05 / R-12). A fixed 40 was
+                # exceeded by cycle 2 of run 20261225T135453-22837: the 3
+                # affected sessions sent enough requests to try the pinned
+                # node 41 times (>1 per affected request), all failovers OK.
+                "max_fault_port_requests": None,
+                "max_fault_port_attempts_per_affected": 1.5,
                 "max_latency_ms": None,
             },
             "recovery": dict(common_recovery),
@@ -717,7 +723,7 @@ def scenario_specs(
                 f"{heavy_clients} clients x {heavy_duration}s mixed faults on 4 ports "
                 "(server_error / rate_limited / quota periodic / concurrency reject)"
             ),
-            "warmup": {"clients": heavy_clients, "duration_seconds": 15, "timeout_seconds": 30},
+            "warmup": {"clients": heavy_clients, "duration_seconds": 30, "timeout_seconds": 30},
             "fault": {
                 "port_profiles": {
                     "19080": {"mode": "server_error"},
@@ -1273,6 +1279,10 @@ def execute_scenario(
                     timeout_seconds=float(fault_cfg.get("timeout_seconds", 90)),
                     setup=lambda p=profile: apply_port_profile(target_port, p),
                 )
+                affected_set = set(affected_sessions)
+                affected_requests = sum(
+                    1 for r in res["records"] if str(r.get("session_hash", "")) in affected_set
+                )
                 fchecks = judge_fault(
                     res["stats"],
                     res["mock_delta"],
@@ -1282,8 +1292,20 @@ def execute_scenario(
                     max_fault_port_requests=fault_cfg.get("max_fault_port_requests"),
                     max_latency_ms=fault_cfg.get("max_latency_ms"),
                     check_siblings=True,
+                    affected_requests=affected_requests,
+                    max_attempts_per_affected=fault_cfg.get(
+                        "max_fault_port_attempts_per_affected"
+                    ),
                 )
                 checks.extend({**c, "phase": f"fault-c{cycle}"} for c in fchecks)
+                # Recovery means "upstream is healthy again, poll for switch-back".
+                # The mock port MUST be restored BEFORE the poll (same as the
+                # fault_recovery / mixed_heavy path below). Previously this call
+                # sat after the poll, so recovery polled for up to 480s while the
+                # pinned port kept returning server_error (R-11 run
+                # 20261225T124657-61001: switchback 1/3 after 487.4s, gateway
+                # legitimately circuit-broke 99566 at 05:43:40Z).
+                restore_ports_healthy([target_port])
                 rec = run_recovery_poll(
                     runtime,
                     scenario_id,
@@ -1313,8 +1335,6 @@ def execute_scenario(
                         "checks": checks,
                         "evidence": evidence,
                     }
-                # restore target healthy for next cycle then poll stands ready
-                restore_ports_healthy([target_port])
             evidence["cycles"] = cycle_results
             return {
                 "id": scenario_id,

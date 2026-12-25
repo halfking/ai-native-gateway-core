@@ -1,0 +1,364 @@
+{
+  "id": "R-11-oscillation",
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=166/166 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "PASS",
+      "detail": "stable=20/20 rate=1.0",
+      "phase": "warmup"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=191/191 rate=1.0 min=0.99",
+      "phase": "fault-c1"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "fault-c1"
+    },
+    {
+      "name": "fault_port_attempts_bounded",
+      "status": "PASS",
+      "detail": "fault_ports=[19086] delta={'19086': 38} affected_requests=25 factor=1.5 max_allowed=38",
+      "phase": "fault-c1"
+    },
+    {
+      "name": "sibling_nodes_serving",
+      "status": "PASS",
+      "detail": "sibling_upstream_requests=172",
+      "phase": "fault-c1"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=81/81 rate=1.0 min=0.99",
+      "phase": "recovery-c1"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "recovery-c1"
+    },
+    {
+      "name": "switchback",
+      "status": "PASS",
+      "detail": "returned=4/4 rate=1.0 min=0.8",
+      "phase": "recovery-c1"
+    },
+    {
+      "name": "switchback_detected",
+      "status": "PASS",
+      "detail": "detected=True elapsed_seconds=24.7 max_wait=480 chunks=1 ratio=1.0",
+      "phase": "recovery-c1"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=265/265 rate=1.0 min=0.99",
+      "phase": "fault-c2"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "fault-c2"
+    },
+    {
+      "name": "fault_port_attempts_bounded",
+      "status": "PASS",
+      "detail": "fault_ports=[19086] delta={'19086': 7} affected_requests=54 factor=1.5 max_allowed=81",
+      "phase": "fault-c2"
+    },
+    {
+      "name": "sibling_nodes_serving",
+      "status": "PASS",
+      "detail": "sibling_upstream_requests=263",
+      "phase": "fault-c2"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=1452/1452 rate=1.0 min=0.99",
+      "phase": "recovery-c2"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "recovery-c2"
+    },
+    {
+      "name": "switchback",
+      "status": "PASS",
+      "detail": "returned=4/4 rate=1.0 min=0.8",
+      "phase": "recovery-c2"
+    },
+    {
+      "name": "switchback_detected",
+      "status": "PASS",
+      "detail": "detected=True elapsed_seconds=332.8 max_wait=480 chunks=12 ratio=1.0",
+      "phase": "recovery-c2"
+    }
+  ],
+  "evidence": {
+    "id": "R-11-oscillation",
+    "kind": "oscillation",
+    "description": "pinned port fault->recover->fault->recover twice; switch back each cycle",
+    "warmup": {
+      "stats": {
+        "total": 166,
+        "ok": 166,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 8509.1,
+        "max_ms": 8754.0,
+        "started_at_utc": "2026-12-25T13:21:59Z",
+        "finished_at_utc": "2026-12-25T13:22:35Z"
+      },
+      "db_error": null,
+      "matched_ok": 166,
+      "ok_total": 166,
+      "db_coverage": 1.0,
+      "pinned": {
+        "b4816ae880240d74": 99569,
+        "7c219d3bad619e22": 99570,
+        "b488f50417aa62b7": 99571,
+        "70c3ce3c0e0232b1": 99566,
+        "9cd6f054e5296bb5": 99571,
+        "4aa4e076ce450f28": 99569,
+        "80780f6a612a471f": 99566,
+        "f386d677d42e7367": 99572,
+        "2d2ad69bb69f308c": 99566,
+        "1a243a39389c32dd": 99565,
+        "614101e398664586": 99564,
+        "3272b1288e0d606b": 99568,
+        "379e8efd39b8b467": 99563,
+        "4411b13e5589cde9": 99572,
+        "f2d23ec7d98bac9c": 99565,
+        "eeab6d96195ff8dd": 99569,
+        "595e00fab142873e": 99574,
+        "f9aeef291e5a4346": 99563,
+        "8ae09ff629c85395": 99574,
+        "2ed14164d71e69b9": 99569
+      },
+      "cred_sessions": {
+        "99569": [
+          "b4816ae880240d74",
+          "4aa4e076ce450f28",
+          "eeab6d96195ff8dd",
+          "2ed14164d71e69b9"
+        ],
+        "99570": [
+          "7c219d3bad619e22"
+        ],
+        "99571": [
+          "b488f50417aa62b7",
+          "9cd6f054e5296bb5"
+        ],
+        "99566": [
+          "70c3ce3c0e0232b1",
+          "80780f6a612a471f",
+          "2d2ad69bb69f308c"
+        ],
+        "99572": [
+          "f386d677d42e7367",
+          "4411b13e5589cde9"
+        ],
+        "99565": [
+          "1a243a39389c32dd",
+          "f2d23ec7d98bac9c"
+        ],
+        "99564": [
+          "614101e398664586"
+        ],
+        "99568": [
+          "3272b1288e0d606b"
+        ],
+        "99563": [
+          "379e8efd39b8b467",
+          "f9aeef291e5a4346"
+        ],
+        "99574": [
+          "595e00fab142873e",
+          "8ae09ff629c85395"
+        ]
+      },
+      "sticky_stable_rate": 1.0,
+      "mock_delta": {
+        "19080": 17,
+        "19081": 8,
+        "19082": 16,
+        "19083": 24,
+        "19084": 0,
+        "19085": 9,
+        "19086": 36,
+        "19087": 8,
+        "19088": 16,
+        "19089": 16,
+        "19090": 0,
+        "19091": 16
+      }
+    },
+    "target": {
+      "credential_id": 99569,
+      "port": 19086,
+      "affected_sessions": [
+        "b4816ae880240d74",
+        "4aa4e076ce450f28",
+        "eeab6d96195ff8dd",
+        "2ed14164d71e69b9"
+      ],
+      "fault_ports": [
+        19086
+      ]
+    },
+    "cycles": [
+      {
+        "cycle": 1,
+        "fault_stats": {
+          "total": 191,
+          "ok": 191,
+          "failed": 0,
+          "ok_rate": 1.0,
+          "error_classes": {},
+          "p95_ms": 10807.8,
+          "max_ms": 16462.3,
+          "started_at_utc": "2026-12-25T13:22:37Z",
+          "finished_at_utc": "2026-12-25T13:23:33Z"
+        },
+        "fault_mock_delta": {
+          "19080": 22,
+          "19081": 10,
+          "19082": 20,
+          "19083": 31,
+          "19084": 0,
+          "19085": 11,
+          "19086": 38,
+          "19087": 12,
+          "19088": 23,
+          "19089": 21,
+          "19090": 1,
+          "19091": 21
+        },
+        "recovery": {
+          "stats": {
+            "total": 81,
+            "ok": 81,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 11858.9,
+            "max_ms": 11899.6
+          },
+          "ratio": {
+            "matched": 4,
+            "total": 4,
+            "rate": 1.0,
+            "detail": {
+              "b4816ae880240d74": {
+                "pinned": 99569,
+                "latest": 99569
+              },
+              "4aa4e076ce450f28": {
+                "pinned": 99569,
+                "latest": 99569
+              },
+              "eeab6d96195ff8dd": {
+                "pinned": 99569,
+                "latest": 99569
+              },
+              "2ed14164d71e69b9": {
+                "pinned": 99569,
+                "latest": 99569
+              }
+            }
+          },
+          "elapsed_seconds": 24.7,
+          "detected": true
+        }
+      },
+      {
+        "cycle": 2,
+        "fault_stats": {
+          "total": 265,
+          "ok": 265,
+          "failed": 0,
+          "ok_rate": 1.0,
+          "error_classes": {},
+          "p95_ms": 8773.0,
+          "max_ms": 9283.9,
+          "started_at_utc": "2026-12-25T13:24:00Z",
+          "finished_at_utc": "2026-12-25T13:24:50Z"
+        },
+        "fault_mock_delta": {
+          "19080": 31,
+          "19081": 20,
+          "19082": 29,
+          "19083": 43,
+          "19084": 4,
+          "19085": 22,
+          "19086": 7,
+          "19087": 15,
+          "19088": 28,
+          "19089": 34,
+          "19090": 6,
+          "19091": 31
+        },
+        "recovery": {
+          "stats": {
+            "total": 1452,
+            "ok": 1452,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 10875.2,
+            "max_ms": 14335.1
+          },
+          "ratio": {
+            "matched": 4,
+            "total": 4,
+            "rate": 1.0,
+            "detail": {
+              "b4816ae880240d74": {
+                "pinned": 99569,
+                "latest": 99569
+              },
+              "4aa4e076ce450f28": {
+                "pinned": 99569,
+                "latest": 99569
+              },
+              "eeab6d96195ff8dd": {
+                "pinned": 99569,
+                "latest": 99569
+              },
+              "2ed14164d71e69b9": {
+                "pinned": 99569,
+                "latest": 99569
+              }
+            }
+          },
+          "elapsed_seconds": 332.8,
+          "detected": true
+        }
+      }
+    ]
+  }
+}

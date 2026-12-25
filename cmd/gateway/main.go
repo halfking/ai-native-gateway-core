@@ -3282,6 +3282,15 @@ func main() {
 			}
 		}
 
+		// T-04（2026-12-25）Q4-b（问卷超时自动选中推荐项，非 owner 显式确认）：
+		// Bank 画像下正文访问闸装配失败 ⇒ 拒绝启动（fail-closed）：Bank 开关
+		// 解析失败，或 Bank 生效但管理面审计 sink（数据库）不可用。default 画像
+		// 恒 nil ⇒ 既有启动行为零变更。回滚：关闭 Bank 开关。
+		if bankErr := bankContentAccessStartupError(os.LookupEnv, adminDB != nil); bankErr != nil {
+			slog.Error("bank profile: content-access gate assembly failed; refusing to start (fail-closed)",
+				"error", bankErr)
+			os.Exit(1)
+		}
 		adminHandler = admin.NewHandler(adminDB, cfg.SecretKey, fernetKey, authRegistry)
 		if mobileNodeService, mobileNodeErr := admin.NewMobileNodeDescriptorServiceFromEnv(); mobileNodeErr != nil {
 			slog.Warn("mobile node QR provisioning disabled; check node descriptor and NetBird configuration")
@@ -7384,7 +7393,16 @@ func main() {
 
 	if pluginsDir != "" {
 		var err error
-		pluginManifests, err = ScanPlugins(pluginsDir, pluginRegistry)
+		var scanReport pluginScanReport
+		pluginManifests, scanReport, err = scanPluginsWithReport(pluginsDir, pluginRegistry)
+		// T-07 Q4-b 统一收口（2026-12-26）：Bank 画像下签名门禁装配失败
+		// （目录扫描失败，或存在待扫描清单却缺签名公钥）⇒ 拒绝启动；
+		// default 画像 / 无候选清单 ⇒ 恒 nil（既有行为零变更）。
+		if bankErr := bankPluginSignatureStartupError(os.LookupEnv, err, scanReport.Candidates, os.Getenv(pluginruntime.PluginSigningPubkeyEnvKey)); bankErr != nil {
+			slog.Error("bank profile: plugin signature gate assembly failed; refusing to start (fail-closed)",
+				"error", bankErr)
+			os.Exit(1)
+		}
 		if err != nil {
 			slog.Warn("plugin scan failed", "error", err, "dir", pluginsDir)
 		}
@@ -8141,6 +8159,14 @@ func main() {
 			guard, guardErr := newV1PromptInjectionGuard(
 				piSQLDB, keyring, fernetKey, piCollector,
 				bankProfileActiveForJudgeTrust(), seckernel.TrustedJudgeHostsFromEnv())
+			// T-06 Q4-b 统一收口（2026-12-26）：Bank 画像下总闸已开但 guard
+			// 装配失败 ⇒ 拒绝启动（不能静默 fail-open 继续跑）；default 画像
+			// 维持既有口径（仅打 ERROR 日志）。
+			if bankErr := bankPromptInjectionStartupError(os.LookupEnv, true, guardErr); bankErr != nil {
+				slog.Error("bank profile: prompt-injection guard assembly failed; refusing to start (fail-closed)",
+					"error", bankErr)
+				os.Exit(1)
+			}
 			if guardErr != nil {
 				slog.Error("prompt_injection: v1 input guard init failed (enforce switch ON; guard not wired)",
 					"error", guardErr)
@@ -8187,6 +8213,12 @@ func main() {
 	} else if promptInjectionEnforceEnabled() {
 		// 总闸已开但数据库不可用 ⇒ guard 无法装配；显式报错，避免
 		// LLM_GATEWAY_PROMPT_INJECTION_ENFORCE=true 被静默忽略。
+		// T-06 Q4-b 统一收口（2026-12-26）：Bank 画像下这是装配失败 ⇒ 拒绝启动。
+		if bankErr := bankPromptInjectionStartupError(os.LookupEnv, true, errors.New("database is disabled")); bankErr != nil {
+			slog.Error("bank profile: prompt-injection guard assembly failed; refusing to start (fail-closed)",
+				"error", bankErr)
+			os.Exit(1)
+		}
 		slog.Error("prompt_injection: v1 input guard not wired: enforce switch ON but database is disabled")
 	}
 

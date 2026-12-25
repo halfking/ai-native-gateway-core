@@ -64,14 +64,28 @@ func TestValidateAssignableRole_Matrix(t *testing.T) {
 }
 
 func TestRoleOptionsForTenant(t *testing.T) {
+	// T-04（2026-12-25）：闭集新增 content_auditor / ops_readonly 两档（仅
+	// super_admin 可授，见 ValidateRoleGrant）；tenant_admin/org_admin/user 顺序不变。
 	def := roleOptionsForTenant("default")
-	if len(def) != 4 || def[0] != RoleSuperAdmin || def[1] != RoleTenantAdmin || def[2] != RoleOrgAdmin || def[3] != RoleUser {
+	wantDef := []string{RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
+	if len(def) != len(wantDef) {
 		t.Fatalf("default 租户的角色闭集不对：%v", def)
 	}
+	for i := range wantDef {
+		if def[i] != wantDef[i] {
+			t.Fatalf("default 租户的角色闭集不对：%v", def)
+		}
+	}
+	wantNonDefault := []string{RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
 	for _, tenant := range []string{"chenb", "hansi", "acme", "kevin"} {
 		opts := roleOptionsForTenant(tenant)
-		if len(opts) != 3 {
-			t.Fatalf("非 default 租户 %s 的角色闭集应有 3 档，实际 %v", tenant, opts)
+		if len(opts) != len(wantNonDefault) {
+			t.Fatalf("非 default 租户 %s 的角色闭集应有 %d 档，实际 %v", tenant, len(wantNonDefault), opts)
+		}
+		for i := range wantNonDefault {
+			if opts[i] != wantNonDefault[i] {
+				t.Fatalf("非 default 租户 %s 的角色闭集不对：%v", tenant, opts)
+			}
 		}
 		for _, o := range opts {
 			if o == RoleSuperAdmin {

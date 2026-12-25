@@ -2,8 +2,8 @@
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "target": "existing211",
   "gateway_url": "http://192.168.31.211:8783",
-  "finished_at_utc": "2026-12-24T17:21:14Z",
-  "identity_sql_sha256": "261988924735e33d",
+  "finished_at_utc": "2026-12-25T13:40:50Z",
+  "identity_sql_sha256": "dea0a00e987dd9fd",
   "probe_pollution_cleanup_sql_sha256": "1257d24f3ed5221a",
   "admin_seed": {
     "status": "seeded",

@@ -1,0 +1,126 @@
+{
+  "id": "R-11-oscillation",
+  "status": "FAIL",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=134/134 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "FAIL",
+      "detail": "stable=17/20 rate=0.85",
+      "phase": "warmup"
+    }
+  ],
+  "evidence": {
+    "id": "R-11-oscillation",
+    "kind": "oscillation",
+    "description": "pinned port fault->recover->fault->recover twice; switch back each cycle",
+    "warmup": {
+      "stats": {
+        "total": 134,
+        "ok": 134,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 6068.1,
+        "max_ms": 6646.3,
+        "started_at_utc": "2026-12-25T03:23:55Z",
+        "finished_at_utc": "2026-12-25T03:24:13Z"
+      },
+      "db_error": null,
+      "matched_ok": 134,
+      "ok_total": 134,
+      "db_coverage": 1.0,
+      "pinned": {
+        "20173171e8c24254": 99569,
+        "b8691489ebe06a5d": 99573,
+        "969e4101fdb8e9aa": 99566,
+        "4ebbb29c6decfb50": 99569,
+        "057016ab259cddcb": 99571,
+        "dd8e60a76bb523e4": 99565,
+        "8210d25944cf14f8": 99567,
+        "8695f128f4a417ae": 99572,
+        "20cb6e2ab0470fc5": 99563,
+        "fad260ef9ee8e993": 99568,
+        "59e58225aceab6b8": 99568,
+        "f9cc3a6deb97d020": 99571,
+        "b273eba376874c6c": 99568,
+        "ac87995397d7e84d": 99563,
+        "6e5c8f405c063e84": 99574,
+        "44c92c38917e8b72": 99573,
+        "76a0094c3b353c08": 99567,
+        "92574f430c52dd43": 99565,
+        "bacda3784a893cfe": 99563,
+        "c6caed64ff0d50b0": 99572
+      },
+      "cred_sessions": {
+        "99569": [
+          "20173171e8c24254",
+          "4ebbb29c6decfb50"
+        ],
+        "99573": [
+          "b8691489ebe06a5d",
+          "44c92c38917e8b72"
+        ],
+        "99566": [
+          "969e4101fdb8e9aa"
+        ],
+        "99571": [
+          "057016ab259cddcb",
+          "f9cc3a6deb97d020"
+        ],
+        "99565": [
+          "dd8e60a76bb523e4",
+          "92574f430c52dd43"
+        ],
+        "99567": [
+          "8210d25944cf14f8",
+          "76a0094c3b353c08"
+        ],
+        "99572": [
+          "8695f128f4a417ae",
+          "c6caed64ff0d50b0"
+        ],
+        "99563": [
+          "20cb6e2ab0470fc5",
+          "ac87995397d7e84d",
+          "bacda3784a893cfe"
+        ],
+        "99568": [
+          "fad260ef9ee8e993",
+          "59e58225aceab6b8",
+          "b273eba376874c6c"
+        ],
+        "99574": [
+          "6e5c8f405c063e84"
+        ]
+      },
+      "sticky_stable_rate": 0.85,
+      "mock_delta": {
+        "19080": 16,
+        "19081": 0,
+        "19082": 15,
+        "19083": 8,
+        "19084": 9,
+        "19085": 17,
+        "19086": 17,
+        "19087": 0,
+        "19088": 15,
+        "19089": 15,
+        "19090": 14,
+        "19091": 8
+      }
+    },
+    "note": "warmup baseline failed; fault/recovery not executed"
+  }
+}

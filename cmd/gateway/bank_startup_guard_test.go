@@ -1,0 +1,201 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+// T-04 Q4-b：Bank 画像下正文访问闸装配失败 ⇒ 拒绝启动（fail-closed）。
+func TestBankContentAccessStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+
+	cases := []struct {
+		name     string
+		vals     map[string]string
+		dbOK     bool
+		wantErr  bool
+		wantText string
+	}{
+		{
+			name: "default profile, no db → start allowed",
+			vals: map[string]string{},
+			dbOK: false,
+		},
+		{
+			name: "default profile, db present → start allowed",
+			vals: map[string]string{},
+			dbOK: true,
+		},
+		{
+			name: "bank global + db present → start allowed",
+			vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"},
+			dbOK: true,
+		},
+		{
+			name: "bank global + no db → refuse start",
+			vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"},
+			dbOK: false, wantErr: true, wantText: "refusing to start",
+		},
+		{
+			name: "bank per-tenant + no db → refuse start",
+			vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"},
+			dbOK: false, wantErr: true, wantText: "refusing to start",
+		},
+		{
+			name: "malformed bank switch → refuse start even with db",
+			vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"},
+			dbOK: true, wantErr: true, wantText: "invalid bank security profile env",
+		},
+		{
+			name: "bank explicitly false + no db → start allowed",
+			vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"},
+			dbOK: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankContentAccessStartupError(lookup(tc.vals), tc.dbOK)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantText) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantText)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// 进程 env 路径（os.LookupEnv）与注入 lookup 同源：默认环境（Bank 未开）恒 nil。
+func TestBankContentAccessStartupError_ProcessEnvDefaultOff(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "")
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_TENANTS", "")
+	if err := bankContentAccessStartupError(os.LookupEnv, false); err != nil {
+		t.Fatalf("default profile must not block startup: %v", err)
+	}
+}
+
+// T-06 Q4-b 统一收口（2026-12-26）：Bank 画像下总闸开且 PI guard 装配失败 ⇒ 拒绝启动。
+func TestBankPromptInjectionStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	guardErr := errors.New("detector init failed")
+
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		enforceOn   bool
+		guardErr    error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + enforce off + guard err → allowed", vals: map[string]string{}, enforceOn: false, guardErr: guardErr},
+		{name: "default + enforce on + guard err → allowed (legacy ERROR log only)", vals: map[string]string{}, enforceOn: true, guardErr: guardErr},
+		{name: "default + enforce on + guard ok → allowed", vals: map[string]string{}, enforceOn: true},
+		{name: "bank explicit false + enforce on + guard err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, enforceOn: true, guardErr: guardErr},
+		{name: "bank global + enforce off + guard err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, enforceOn: false, guardErr: guardErr},
+		{name: "bank global + enforce on + guard ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, enforceOn: true},
+		{name: "bank global + enforce on + guard err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, enforceOn: true, guardErr: guardErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank per-tenant + enforce on + guard err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, enforceOn: true, guardErr: guardErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, enforceOn: true, guardErr: guardErr, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankPromptInjectionStartupError(lookup(tc.vals), tc.enforceOn, tc.guardErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// T-07 Q4-b 统一收口（2026-12-26）：Bank 画像下签名门禁装配失败 ⇒ 拒绝启动；
+// 单个插件验签失败维持逐插件拒载（不在本闸拒启）。
+func TestBankPluginSignatureStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	scanErr := errors.New("read plugins dir: permission denied")
+
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		scanErr     error
+		candidates  int
+		pubkey      string
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + scan err → allowed", vals: map[string]string{}, scanErr: scanErr},
+		{name: "default + candidates + no pubkey → allowed", vals: map[string]string{}, candidates: 2},
+		{name: "bank explicit false + candidates + no pubkey → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, candidates: 2},
+		{name: "bank + no candidates + no pubkey → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, candidates: 0},
+		{name: "bank + no candidates + pubkey → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, candidates: 0, pubkey: "deadbeef"},
+		{name: "bank + candidates + pubkey → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, candidates: 2, pubkey: "deadbeef"},
+		{name: "bank + candidates + no pubkey → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, candidates: 2, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank + candidates + blank pubkey → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, candidates: 1, pubkey: "   ", wantErr: true, wantContain: "refusing to start"},
+		{name: "bank per-tenant + candidates + no pubkey → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, candidates: 1, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank + scan err (even with pubkey) → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, scanErr: scanErr, candidates: 0, pubkey: "deadbeef", wantErr: true, wantContain: "plugins directory scan failed"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "nope"}, candidates: 1, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankPluginSignatureStartupError(lookup(tc.vals), tc.scanErr, tc.candidates, tc.pubkey)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// 进程 env 路径默认环境（Bank 未开）下新收口闸恒 nil，既有启动行为零变更。
+func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "")
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_TENANTS", "")
+	if err := bankPromptInjectionStartupError(os.LookupEnv, true, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block T-06 startup: %v", err)
+	}
+	if err := bankPluginSignatureStartupError(os.LookupEnv, errors.New("boom"), 3, ""); err != nil {
+		t.Fatalf("default profile must not block T-07 startup: %v", err)
+	}
+}

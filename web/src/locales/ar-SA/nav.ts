@@ -1,6 +1,8 @@
 export default {
   collapseSidebar: "طي الشريط الجانبي",
   expandSidebar: "توسيع الشريط الجانبي",
+  resizeSidebar: "تغيير عرض الشريط الجانبي",
+  reorderItem: "اسحب لإعادة الترتيب",
   group: {
     operations: 'إدارة العمليات',
     tenantPortal: "خدماتي",
