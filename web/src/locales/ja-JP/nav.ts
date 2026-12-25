@@ -1,6 +1,8 @@
 export default {
   collapseSidebar: "サイドバーを折りたたむ",
   expandSidebar: "サイドバーを展開",
+  resizeSidebar: "サイドバーの幅を調整",
+  reorderItem: "ドラッグして並べ替え",
   group: {
     operations: '運営管理',
     tenantPortal: "マイサービス",

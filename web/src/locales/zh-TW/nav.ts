@@ -1,6 +1,8 @@
 export default {
   collapseSidebar: "摺疊側邊欄",
   expandSidebar: "展開側邊欄",
+  resizeSidebar: "調整側邊欄寬度",
+  reorderItem: "拖曳排序",
   group: {
     operations: '營運管理',
     tenantPortal: "我的服務",

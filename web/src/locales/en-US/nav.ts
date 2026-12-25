@@ -2,6 +2,8 @@
 export default {
   collapseSidebar: 'Collapse Sidebar',
   expandSidebar: 'Expand Sidebar',
+  resizeSidebar: 'Resize sidebar',
+  reorderItem: 'Drag to reorder',
 
   group: {
     operations: 'Operations',

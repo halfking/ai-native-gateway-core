@@ -1,6 +1,8 @@
 export default {
   collapseSidebar: "Contraer barra lateral",
   expandSidebar: "Expandir barra lateral",
+  resizeSidebar: "Cambiar el ancho de la barra lateral",
+  reorderItem: "Arrastrar para reordenar",
   group: {
     operations: 'Gestión operativa',
     tenantPortal: "Mis servicios",

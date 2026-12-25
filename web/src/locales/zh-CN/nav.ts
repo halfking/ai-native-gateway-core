@@ -3,6 +3,8 @@
 export default {
   collapseSidebar: '折叠侧边栏',
   expandSidebar: '展开侧边栏',
+  resizeSidebar: '调整侧边栏宽度',
+  reorderItem: '拖动排序',
 
   group: {
     operations: '运营管理',

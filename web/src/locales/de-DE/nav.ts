@@ -1,6 +1,8 @@
 export default {
   collapseSidebar: "Seitenleiste einklappen",
   expandSidebar: "Seitenleiste ausklappen",
+  resizeSidebar: "Seitenleiste anpassen",
+  reorderItem: "Zum Sortieren ziehen",
   group: {
     operations: 'Betrieb & Abrechnung',
     tenantPortal: "Meine Dienste",
