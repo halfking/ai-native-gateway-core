@@ -215,7 +215,7 @@ bash scripts/gateway-parallel-verify.sh env-down
   （本轮未改这些路径、未清 211 DB、不放宽断言）。
   本轮新增待处置项（报告 §5.5.1(f)，**本轮未执行**）：① claim 查询补可用索引路径；② drainer 按 backlog 自适应批量/轮询
   （名义 32 行/s 本就低于到达峰值 55.3 行/s）；③ 补 drainer 失败可观测（`RunOnce` 对 claim 错误**静默 return**，
-  `domains/requestjourney/observation_outbox.go:186-187`，积压期间零告警）；④ 1.38M 行 / 5.5 GB 历史积压需独立处置窗口
+  `domains/requestjourney/observation_outbox.go:181#RunOnce`，积压期间零告警）；④ 1.38M 行 / 5.5 GB 历史积压需独立处置窗口
   （DELETE + VACUUM 或分区裁剪），不宜与压测同窗。
 - **2026-12-25 修复后定向复测（非 full）**：8 步缩短版 run_id `20261225T034443-488574000` 8/8 PASS、L7 对账 PASS
   （历史记录，详见 `05-reports/20261225-audit-fix-targeted-retest-report.md`）。
