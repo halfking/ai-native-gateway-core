@@ -71,7 +71,11 @@ func TestValidateRoleGrant_Matrix(t *testing.T) {
 }
 
 func TestGrantableRolesForActor(t *testing.T) {
-	if got := grantableRolesForActor(RoleSuperAdmin); len(got) != 3 || got[0] != RoleTenantAdmin || got[1] != RoleOrgAdmin || got[2] != RoleUser {
+	// T-04（2026-12-25）：super_admin 可授集新增 content_auditor / ops_readonly
+	// （仅 super_admin 可授；tenant_admin/org_admin 的可授集不变）。
+	if got := grantableRolesForActor(RoleSuperAdmin); len(got) != 5 ||
+		got[0] != RoleTenantAdmin || got[1] != RoleOrgAdmin ||
+		got[2] != RoleContentAuditor || got[3] != RoleOpsReadonly || got[4] != RoleUser {
 		t.Fatalf("super_admin 可授集不对：%v", got)
 	}
 	if got := grantableRolesForActor(RoleTenantAdmin); len(got) != 2 || got[0] != RoleOrgAdmin || got[1] != RoleUser {

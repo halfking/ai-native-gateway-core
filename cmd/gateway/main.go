@@ -3282,6 +3282,15 @@ func main() {
 			}
 		}
 
+		// T-04（2026-12-25）Q4-b（问卷超时自动选中推荐项，非 owner 显式确认）：
+		// Bank 画像下正文访问闸装配失败 ⇒ 拒绝启动（fail-closed）：Bank 开关
+		// 解析失败，或 Bank 生效但管理面审计 sink（数据库）不可用。default 画像
+		// 恒 nil ⇒ 既有启动行为零变更。回滚：关闭 Bank 开关。
+		if bankErr := bankContentAccessStartupError(os.LookupEnv, adminDB != nil); bankErr != nil {
+			slog.Error("bank profile: content-access gate assembly failed; refusing to start (fail-closed)",
+				"error", bankErr)
+			os.Exit(1)
+		}
 		adminHandler = admin.NewHandler(adminDB, cfg.SecretKey, fernetKey, authRegistry)
 		if mobileNodeService, mobileNodeErr := admin.NewMobileNodeDescriptorServiceFromEnv(); mobileNodeErr != nil {
 			slog.Warn("mobile node QR provisioning disabled; check node descriptor and NetBird configuration")

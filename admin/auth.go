@@ -173,7 +173,7 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 						return
 					}
 				}
-				authReq := SetAuthContext(r, &AuthContext{
+				authCtx := &AuthContext{
 					UserID:             p.UserID,
 					TenantID:           p.TenantID,
 					Username:           p.Username,
@@ -184,7 +184,22 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 					Issuer:             p.Issuer,
 					Subject:            p.Subject,
 					CanonicalUserID:    p.CanonicalUserID,
-				})
+				}
+				authReq := SetAuthContext(r, authCtx)
+				// T-04（2026-12-25）：管理面角色闸（统一入口，见 admin/content_access.go）。
+				//   ① 只读角色（ops_readonly / content_auditor）禁写方法；
+				//   ② 正文接口分权：ops_readonly 恒 403；Bank 画像仅 content_auditor
+				//      可看（须事由头 + 同步审计，写失败即拒）；default 画像既有角色不变。
+				if enforceReadOnlyRoleGate(w, authReq, authCtx) {
+					return
+				}
+				var contentAuditDB contentAuditExecer
+				if db != nil {
+					contentAuditDB = db
+				}
+				if enforceContentAccess(w, authReq, authCtx, contentAuditDB) {
+					return
+				}
 				next(w, authReq)
 				return
 			}

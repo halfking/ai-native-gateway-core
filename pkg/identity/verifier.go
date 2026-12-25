@@ -70,10 +70,10 @@ type Principal struct {
 	Role            string
 	// Roles 多角色有效集（三级配额制 P1-b，2026-11-27）：multi-issuer path
 	// 从 claims.Roles 取（含主角色）；legacy path 回落 [Role]。
-	Roles           []string
-	Issuer          string
-	Audience        string
-	ExpiresAt       time.Time
+	Roles     []string
+	Issuer    string
+	Audience  string
+	ExpiresAt time.Time
 	// IssuedAt is the token's iat (legacy path only; multi-issuer tokens
 	// leave it zero). Used by the admin auth middlewares to reject tokens
 	// issued before the user's last password change.
@@ -95,10 +95,10 @@ type LegacyVerifier interface {
 
 // LegacyClaims is the legacy (admin.JWTClaims) shape used by VerifyLegacy.
 type LegacyClaims struct {
-	UserID             int
-	TenantID           string
-	Username           string
-	Role               string
+	UserID   int
+	TenantID string
+	Username string
+	Role     string
 	// Roles 多角色有效集（三级配额制 P1-b，2026-11-27）：admin.VerifyLegacy
 	// 从 JWTClaims.EffectiveRoles 填充；nil = legacy 单值形态。
 	Roles              []string
@@ -195,9 +195,14 @@ func effectiveRoles(claims []string, primary string) []string {
 
 // supportedRole uses exact Gateway roles. admin_key is a legacy context
 // marker, not a role that an authenticated JWT principal can assume.
+//
+// T-04（2026-12-25）：新增 ops_readonly / content_auditor 两个管理面只读角色
+// （admin/users.go 角色闭集已扩，admin/content_access.go 为正文查看分权闸）。
+// 若此处不放行，两者的 JWT 会被 Verify 直接拒掉（问题不是鉴权太松而是
+// 合法角色永远登不进管理面）。
 func supportedRole(role string) bool {
 	switch role {
-	case "user", "org_admin", "tenant_admin", "super_admin":
+	case "user", "org_admin", "tenant_admin", "super_admin", "ops_readonly", "content_auditor":
 		return true
 	default:
 		return false

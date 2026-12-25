@@ -102,6 +102,20 @@ const (
 	RoleTenantAdmin = "tenant_admin"
 	RoleOrgAdmin    = "org_admin"
 	RoleUser        = "user"
+
+	// T-04（2026-12-25，S-W4 P0）：正文查看分权的两个角色。
+	//
+	//	RoleOpsReadonly    运维只读：可读指标/健康/配置元数据/脱敏审计元数据；
+	//	                   一律禁止写操作与正文接口（admin/content_access.go）。
+	//	RoleContentAuditor 内容审计员：Bank Profile 下唯一可查看请求/响应正文的
+	//	                   角色；每次查看须带事由头并同步写审计（失败即拒绝）。
+	//
+	// ★ 两者都是「非管理链角色」：不进入 roleLevel ⇒ 不改变 EffectiveTopRole
+	//   对既有角色（super_admin/tenant_admin/org_admin/user）的表达；对它们
+	//   的授予/账号操作由 super_admin 专属（见 ValidateRoleGrant /
+	//   ValidateActorOverTarget）。
+	RoleOpsReadonly    = "ops_readonly"
+	RoleContentAuditor = "content_auditor"
 )
 
 // DefaultTenantCode 是唯一允许拥有 super_admin 的租户。
@@ -109,10 +123,18 @@ const DefaultTenantCode = "default"
 
 // assignableRoles 是管理端可指派的角色闭集（闭集之外的字符串一律拒）。
 var assignableRoles = map[string]bool{
-	RoleSuperAdmin:  true,
-	RoleTenantAdmin: true,
-	RoleOrgAdmin:    true,
-	RoleUser:        true,
+	RoleSuperAdmin:     true,
+	RoleTenantAdmin:    true,
+	RoleOrgAdmin:       true,
+	RoleUser:           true,
+	RoleOpsReadonly:    true,
+	RoleContentAuditor: true,
+}
+
+// exemptFromGrantChain 是「不在管理授权层级链上、由 super_admin 专属授予」
+// 的两个角色（T-04）。它们不进入 roleLevel，因此不参与 EffectiveTopRole。
+func exemptFromGrantChain(role string) bool {
+	return role == RoleOpsReadonly || role == RoleContentAuditor
 }
 
 // roleAllowedInTenant 判「角色能否落在这个租户」。
@@ -130,15 +152,16 @@ func roleAllowedInTenant(role, tenantID string) bool {
 // roleOptionsForTenant 返回某租户可用的角色闭集（前端下拉同源口径）。
 func roleOptionsForTenant(tenantID string) []string {
 	if tenantID == DefaultTenantCode {
-		return []string{RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin, RoleUser}
+		return []string{RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
 	}
-	return []string{RoleTenantAdmin, RoleOrgAdmin, RoleUser}
+	return []string{RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
 }
 
 // roleLevel 是授予层级链的秩（2026-12-02 用户综合信息轮，owner 诉求②：
 // 「只能给用户授予它之下的角色，如 系统管理员→租户管理→组织主管→用户」）。
 // 数值越大权限越大；同秩不可授（改同角色=无操作，不会走到校验）。
 // admin_key 是机器凭据档，不在人账号授予链里（assignableRoles 已排除）。
+// T-04 的 ops_readonly / content_auditor 同样不在此链上（exemptFromGrantChain）。
 var roleLevel = map[string]int{
 	RoleUser:        1,
 	RoleOrgAdmin:    2,
@@ -153,18 +176,28 @@ var roleLevel = map[string]int{
 // 也按同一链判：降 tenant_admin→user 需要操作者已是 tenant_admin 以上，
 // 但把同级 tenant_admin 降级也属于「操作同级账号」⇒ 同样拒绝）。
 //
+// T-04 例外：ops_readonly / content_auditor 不在层级链上，**仅 super_admin
+// 可授**（content_auditor 持有正文查看权、ops_readonly 持平台级只读可见性
+// ⇒ 不让 tenant_admin/org_admin 授出）。
+//
 // ★ 与 roleAllowedInTenant（租户不变量）是两条独立的闸：先层级、后租户。
 // ★ 前端下拉是同口径的提示层（UsersView grantableRolesForActor）；
 //
 //	真闸在这里（前端可被绕过）。
 func ValidateRoleGrant(actorRole, targetRole string) error {
+	if exemptFromGrantChain(targetRole) {
+		if actorRole == RoleSuperAdmin {
+			return nil
+		}
+		return fmt.Errorf("role %s can only be granted by super_admin (actor=%s)", targetRole, actorRole)
+	}
 	actorLvl, ok := roleLevel[actorRole]
 	if !ok {
 		return fmt.Errorf("actor role is not on the grant chain")
 	}
 	targetLvl, ok := roleLevel[targetRole]
 	if !ok {
-		return fmt.Errorf("role must be one of: super_admin, tenant_admin, org_admin, user")
+		return fmt.Errorf("role must be one of: super_admin, tenant_admin, org_admin, content_auditor, ops_readonly, user")
 	}
 	if targetLvl >= actorLvl {
 		return fmt.Errorf("cannot grant a role at or above your own level (actor=%s target=%s)", actorRole, targetRole)
@@ -177,7 +210,7 @@ func ValidateRoleGrant(actorRole, targetRole string) error {
 func grantableRolesForActor(actorRole string) []string {
 	switch actorRole {
 	case RoleSuperAdmin:
-		return []string{RoleTenantAdmin, RoleOrgAdmin, RoleUser}
+		return []string{RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
 	case RoleTenantAdmin:
 		return []string{RoleOrgAdmin, RoleUser}
 	case RoleOrgAdmin:
@@ -216,7 +249,7 @@ func normalizeUserRoles(primary string, roles []string) []string {
 
 func ValidateAssignableRole(role, tenantID string) error {
 	if !assignableRoles[role] {
-		return fmt.Errorf("role must be one of: super_admin, tenant_admin, org_admin, user")
+		return fmt.Errorf("role must be one of: super_admin, tenant_admin, org_admin, content_auditor, ops_readonly, user")
 	}
 	if role == RoleSuperAdmin && tenantID != DefaultTenantCode {
 		return fmt.Errorf("super_admin role is only allowed in the default tenant")
@@ -701,6 +734,11 @@ func (h *Handler) actorOrgID(ctx context.Context, r *http.Request) (int, error) 
 func ValidateActorOverTarget(actorRole, targetRole string) error {
 	if actorRole == RoleSuperAdmin {
 		return nil
+	}
+	// T-04：ops_readonly / content_auditor 账号由 super_admin 专属管理
+	// （前者持平台级只读可见性，后者持正文查看权）⇒ tenant_admin/org_admin 不得操作。
+	if exemptFromGrantChain(targetRole) {
+		return fmt.Errorf("cannot modify an account with role %s (managed by super_admin)", targetRole)
 	}
 	actorLvl, ok := roleLevel[actorRole]
 	if !ok {
