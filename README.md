@@ -254,16 +254,19 @@ We provide an **interactive TUI installer** for Linux/macOS/Windows with complet
 - **macOS** (arm64/M1+): [llm-gateway-installer-darwin-arm64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/darwin/llm-gateway-installer-darwin-arm64) (11 MB)
 - **macOS** (amd64/Intel): [llm-gateway-installer-darwin-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/darwin/llm-gateway-installer-darwin-amd64) (15 MB)
 
-**Alternative**: Clone from source: `installer-gui/llm-gateway-installer-tui` (zero dependencies)
+**Alternative**: Clone from source: `installer-gui/cmd/tui` (zero dependencies)
 
 ```bash
 # 1. Navigate to installer directory
 cd installer-gui
 
-# 2. Run the installer
-./llm-gateway-installer-tui
+# 2. Build the TUI installer (binary lands in dist/)
+go build -o dist/llm-gateway-installer-tui ./cmd/tui/
 
-# 3. Follow the interactive wizard:
+# 3. Run the installer
+./dist/llm-gateway-installer-tui
+
+# 4. Follow the interactive wizard:
 #    - Choose Lite (SQLite) or Full (PostgreSQL) mode
 #    - Configure ports and admin password
 #    - Automatic database initialization
