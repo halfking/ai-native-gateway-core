@@ -1195,6 +1195,11 @@ class EvidenceAndResourceTests(unittest.TestCase):
         self.assertEqual(campaign_ctl._parse_mem_mib("2GiB"), 2048.0)
         self.assertEqual(campaign_ctl._parse_mem_mib("512KiB"), 0.5)
         self.assertIsNone(campaign_ctl._parse_mem_mib("n/a"))
+        # 蓝绿活跃槽可能是 a 或 b：资源采样命令必须覆盖两者（v9 复测实测槽位
+        # 切到 a 后旧命令只列 b/s，活跃网关容器 CPU/内存采样恒为 0）。
+        cmd = campaign_ctl._resource_command(8781)
+        for slot_name in ("llm-gateway-211-a", "llm-gateway-211-b", "llm-gateway-211-s"):
+            self.assertIn(slot_name, cmd)
 
     def test_resource_sampler_writes_jsonl_and_tolerates_errors(self) -> None:
         calls: list[int | None] = []

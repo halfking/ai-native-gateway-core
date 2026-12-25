@@ -1816,8 +1816,10 @@ def _resource_command(port: int) -> str:
         "bash -s <<'GWEOF'\n"
         "date -u +%Y-%m-%dT%H:%M:%SZ\n"
         "echo '###docker'\n"
+        # 蓝绿活跃槽可能是 a(8781) 或 b(8783)；此前只列 b/s，槽位切到 a 后
+        # 活跃网关容器的 CPU/内存采样恒为 0（2026-12-25 v9 复测实测）。
         "docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}' "
-        "llm-gateway-211-b llm-gateway-211-s acc-pg17 salesdecorate-redis 2>/dev/null || true\n"
+        "llm-gateway-211-a llm-gateway-211-b llm-gateway-211-s acc-pg17 salesdecorate-redis 2>/dev/null || true\n"
         "echo '###metrics'\n"
         "KEY=$(sed -n 's/^export LLM_GATEWAY_ADMIN_API_KEY=//p' "
         "/opt/llm-gateway-go-211/env/gateway.env | tr -d '\"' | tr -d \"'\" | head -1)\n"
@@ -2624,8 +2626,8 @@ def action_report(_args: argparse.Namespace) -> int:
             wal_text = json.dumps(wal, ensure_ascii=False) if wal else "-"
             lines.append(
                 f"| {step.get('step_id')} | {resources.get('valid_samples', 0)} | "
-                f"{_peak('docker.llm-gateway-211-b.cpu_percent', 'docker.llm-gateway-211-s.cpu_percent')} | "
-                f"{_peak('gateway.rss_mib', 'docker.llm-gateway-211-b.mem_mib', 'docker.llm-gateway-211-s.mem_mib')} | "
+                f"{_peak('docker.llm-gateway-211-a.cpu_percent', 'docker.llm-gateway-211-b.cpu_percent', 'docker.llm-gateway-211-s.cpu_percent')} | "
+                f"{_peak('gateway.rss_mib', 'docker.llm-gateway-211-a.mem_mib', 'docker.llm-gateway-211-b.mem_mib', 'docker.llm-gateway-211-s.mem_mib')} | "
                 f"{_peak('gateway.go_goroutines')} | {_peak('gateway.process_open_fds')} | "
                 f"{_peak('pg.connections')} | {_peak('docker.salesdecorate-redis.mem_mib')} | "
                 f"{wal_text[:200]} |"
