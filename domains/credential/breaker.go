@@ -258,6 +258,13 @@ type Breaker struct {
 	coolingCycle   int       // current exponential backoff cycle
 	nextProbeAt    time.Time // when half-open probe is allowed
 	lastErrorKind  ErrorKind
+	// quotaOpened (mu) 标记当前 OPEN 是否由**配额平面**失败开路：credit 平面
+	// 平铺节奏（coolingOverride）或对齐上游声明的额度重置时刻。探针确认
+	// 配额/余额恢复时，这一类 OPEN 与 QUARANTINED 一并解除（2026-12-25 R-07
+	// 实测缺陷：探针已把 DB 翻回 ready/ok、触发 OnQuotaRecovered，但进程内
+	// credit-rest OPEN 仍带着 30 分钟冷却 ⇒ 原节点在整个恢复窗 0 流量）；
+	// 瞬时/上游故障的 OPEN 仍走自己的冷却—半开探测阶梯，不被探针成功绕过。
+	quotaOpened bool
 }
 
 // NewPerModel creates a new circuit breaker for the given provider+model.
@@ -565,6 +572,7 @@ func (b *Breaker) openAlignedToQuotaReset(kind ErrorKind, resetAt, now time.Time
 	b.halfOpenProbes.Store(0)
 	b.openSince = now
 	b.coolingCycle = 0 // not part of the exponential ladder
+	b.quotaOpened = true // 配额平面（对齐上游声明重置时刻）⇒ 探针确认恢复时可被解除
 	b.coolingExpires = now.Add(cooling)
 	// P0-A: 重新进入 OPEN ⇒ 上一次的恢复证据作废（ramp 只属于当前
 	// CLOSED 会话，翻红后旧 recoveredAt 留着会让恢复期判定读到幽灵时刻）。
@@ -803,6 +811,7 @@ func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 		b.openSince = now
 		b.recoveredAtUnix.Store(0) // P0-A: 翻红即作废旧恢复证据
 		b.coolingCycle = 0
+		b.quotaOpened = true // 配额平面开路 ⇒ 探针确认恢复时可被解除
 		coolingDuration := coolingOverride
 		b.coolingExpires = now.Add(coolingOverride)
 		slog.Warn("circuit opened (credit rest cadence; upstream declared no reset time)",
@@ -817,6 +826,7 @@ func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 	case policy.RecoveryType == RecoveryPermanent:
 		b.state.Store(int32(StateQuarantined))
 		b.coolingCycle = 0
+		b.quotaOpened = false
 		b.recoveredAtUnix.Store(0) // P0-A: 翻红即作废旧恢复证据（同 OPEN 分支）
 		slog.Warn("circuit quarantined",
 			"key", b.key,
@@ -831,6 +841,7 @@ func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 		b.state.Store(int32(StateOpen))
 		b.halfOpenProbes.Store(0)
 		b.openSince = now
+		b.quotaOpened = false
 		b.recoveredAtUnix.Store(0) // P0-A: 翻红即作废旧恢复证据
 
 		var coolingDuration time.Duration
@@ -969,6 +980,7 @@ func (b *Breaker) RecordSuccess() {
 	b.coolingCycle = 0
 	b.halfOpenProbes.Store(0)
 	b.lastFailureAt = time.Time{}
+	b.quotaOpened = false
 
 	if prev != StateClosed {
 		// P0-A: 这次成功把 breaker 从 OPEN/HALF_OPEN/QUARANTINED 拉回
@@ -1254,8 +1266,12 @@ func (m *Manager) Reset(providerID, credentialID int, model string) {
 	}
 }
 
-// ResetQuarantinedByCredential 把某凭据下**仍处于 QUARANTINED**（永久隔离，
-// 设计上仅手工恢复）的熔断器按「探针已验证恢复」拉回 CLOSED，返回复位个数。
+// ResetQuarantinedByCredential 把某凭据下**配额平面**的熔断器按「探针已验证
+// 恢复」拉回 CLOSED，返回复位个数。解除对象有两类：
+//
+//	① QUARANTINED（永久隔离，设计上仅手工恢复）；
+//	② 由配额平面失败开路的 OPEN（quotaOpened：credit 平面 30 分钟平铺节奏，
+//	   或对齐上游声明的额度重置时刻）。
 //
 // 2026-12-22（路由可靠性轮 · R-07 实测缺陷）：
 //
@@ -1269,9 +1285,18 @@ func (m *Manager) Reset(providerID, credentialID int, model string) {
 //	（211 真机 R-07：probe 成功 18:00:03，到 18:03:42 circuit_state 仍
 //	open/quarantined，恢复窗内原端口 0 次尝试）。
 //
-// 只动 QUARANTINED：OPEN / HALF_OPEN 仍走各自冷却与半开探测阶梯，不被
-// 一次常规探针成功绕过冷却。探针成功是权威恢复证据 ⇒ 用 RecordSuccess
-// 关闭并写入 recoveredAt，让恢复期 ramp 生效。
+// 2026-12-25（同场景复测 · R-07 二次缺陷）：
+//
+//	credit 平面（上游只说「没钱」、没给重置时刻）走 RecordFailureWithCreditRest
+//	⇒ coolingOverride 分支进入 StateOpen + 30 分钟平铺冷却（不是 QUARANTINED）。
+//	探针确认余额恢复后同样触发 OnQuotaRecovered，但旧实现只解除 QUARANTINED
+//	⇒ 进程内 OPEN 带着 30 分钟冷却继续排除该凭据，恢复窗内原节点 0 流量，
+//	且 3 个粘性会话持续被打散到不同凭据（R-08..R-12 warmup 随之失败）。
+//	⇒ 探针成功是配额恢复的权威证据，对「配额平面开路」的一并解除。
+//
+// 只动 QUARANTINED 与 quotaOpened 的 OPEN：瞬时/上游故障的 OPEN 与
+// HALF_OPEN 仍走各自冷却与半开探测阶梯，不被一次常规探针成功绕过冷却。
+// 解除时写入 recoveredAt，让恢复期 ramp 生效。
 func (m *Manager) ResetQuarantinedByCredential(credentialID int) int {
 	if credentialID <= 0 {
 		return 0
@@ -1279,15 +1304,65 @@ func (m *Manager) ResetQuarantinedByCredential(credentialID int) int {
 	m.mu.RLock()
 	targets := make([]*Breaker, 0, 4)
 	for _, b := range m.breakers {
-		if b.credentialID == credentialID && b.State() == StateQuarantined {
+		if b.credentialID == credentialID && b.releasableByQuotaRecovery() {
 			targets = append(targets, b)
 		}
 	}
 	m.mu.RUnlock()
 	for _, b := range targets {
-		b.RecordSuccess()
+		b.recoverFromQuotaProbe()
 	}
 	return len(targets)
+}
+
+// releasableByQuotaRecovery reports whether probe-confirmed quota recovery
+// supersedes this breaker's current state: QUARANTINED (permanent quota
+// isolation) or an OPEN entered by a quota failure (quotaOpened). Non-quota
+// OPEN / HALF_OPEN keep their own cooling and half-open probe ladder.
+func (b *Breaker) releasableByQuotaRecovery() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch b.State() {
+	case StateQuarantined:
+		return true
+	case StateOpen:
+		return b.quotaOpened
+	default:
+		return false
+	}
+}
+
+// recoverFromQuotaProbe closes a quota-plane breaker on probe-verified
+// recovery. Same contract as RecordSuccess (CLOSED + recoveredAt + observer
+// notify, so the DB mirror returns to circuit_state='closed'), plus clearing
+// the leftover quota cooling deadline/openSince and the quotaOpened marker so
+// no stale cool-until or same-incident window lingers after recovery.
+func (b *Breaker) recoverFromQuotaProbe() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	prev := b.State()
+	b.state.Store(int32(StateClosed))
+	b.consecutive.Store(0)
+	b.coolingCycle = 0
+	b.halfOpenProbes.Store(0)
+	b.lastFailureAt = time.Time{}
+	b.coolingExpires = time.Time{}
+	b.openSince = time.Time{}
+	b.quotaOpened = false
+
+	if prev != StateClosed {
+		b.recoveredAtUnix.Store(time.Now().Unix())
+		slog.Info("circuit closed",
+			"key", b.key,
+			"previous_state", prev.String(),
+			"new_state", StateClosed.String(),
+			"error_kind", b.lastErrorKind,
+			"cooling_duration_ms", int64(0),
+			"reason", "quota_probe_recovered",
+		)
+		b.notify(prev, StateClosed, b.lastErrorKind, time.Time{})
+	}
 }
 
 // RecordFailurePerModel records a failure on the per-model breaker.

@@ -192,9 +192,9 @@ class ClientTimeoutTests(unittest.TestCase):
         self.assertEqual(lib.client_timeout_seconds("healthy"), 30)
         self.assertEqual(lib.client_timeout_seconds("quota_exhausted"), 30)
         self.assertEqual(lib.client_timeout_seconds("single_provider_slow"), 30)
-        self.assertEqual(lib.client_timeout_seconds("rate_429"), 130)
-        self.assertEqual(lib.client_timeout_seconds("all_bad"), 130)
-        self.assertEqual(lib.client_timeout_seconds("soak_mixed"), 130)
+        self.assertEqual(lib.client_timeout_seconds("rate_429"), 150)
+        self.assertEqual(lib.client_timeout_seconds("all_bad"), 150)
+        self.assertEqual(lib.client_timeout_seconds("soak_mixed"), 150)
 
 
 class SummaryTests(unittest.TestCase):
@@ -206,6 +206,14 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(lib.classify_response(402), "quota_exhausted")
         self.assertEqual(lib.classify_response(503, "No available provider"), "upstream_blocked")
         self.assertEqual(lib.classify_response(503, "ingress_capacity_exceeded"), "ingress_capacity")
+        self.assertEqual(
+            lib.classify_response(
+                503,
+                '{"error":{"code":"provider_circuit_open","kind":"circuit_open",'
+                '"message":"All 1 candidate(s) for model x are temporarily circuit-open"}}',
+            ),
+            "upstream_blocked",
+        )
         self.assertEqual(lib.classify_response(500), "gateway_5xx")
         self.assertEqual(lib.classify_response(400), "invalid_request")
 
@@ -675,15 +683,15 @@ class RunWiringTests(unittest.TestCase):
             seeds = [step["run_seed"] for step in summary["steps"]]
             self.assertEqual(len(seeds), len(set(seeds)))
             # 2026-12-25 客户端超时口径：rate_429 / all_bad / soak_mixed 对齐产品
-            # 120s 失败预算 -> 130s；其余场景保持 30s。
+            # 120s 失败预算 + 预派发/尾部实测最坏 ~11s -> 150s；其余场景保持 30s。
             by_scenario = {s["scenario"]: s for s in summary["steps"]}
-            self.assertEqual(by_scenario["rate_429"].get("client_timeout_seconds"), 130)
-            self.assertEqual(by_scenario["all_bad"].get("client_timeout_seconds"), 130)
-            self.assertEqual(by_scenario["soak_mixed"].get("client_timeout_seconds"), 130)
+            self.assertEqual(by_scenario["rate_429"].get("client_timeout_seconds"), 150)
+            self.assertEqual(by_scenario["all_bad"].get("client_timeout_seconds"), 150)
+            self.assertEqual(by_scenario["soak_mixed"].get("client_timeout_seconds"), 150)
             self.assertEqual(by_scenario["healthy"].get("client_timeout_seconds"), 30)
             rate_cmds = [c for c in ssh_commands if "--scenario rate_429 " in c]
             self.assertTrue(rate_cmds)
-            self.assertIn("--timeout-seconds 130", rate_cmds[0])
+            self.assertIn("--timeout-seconds 150", rate_cmds[0])
             healthy_cmds = [c for c in ssh_commands if "--scenario healthy " in c]
             self.assertTrue(healthy_cmds)
             self.assertIn("--timeout-seconds 30", healthy_cmds[0])

@@ -1,14 +1,19 @@
 package credential
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/kaixuan/llm-gateway-go/errorsx"
+)
 
 // TestResetQuarantinedByCredential_OnlyQuarantined pins the 2026-12-22
 // routing-reliability fix (R-07 live failure): a quota-exhausted credential
 // is QUARANTINED (RecoveryPermanent, manual-recovery-only). When the balance
 // quota probe later succeeds, the OnQuotaRecovered hook must be able to
-// release only the quarantined breaker for that credential so routing can
-// switch back to the original node. OPEN / HALF_OPEN breakers keep their
-// own cooling/half-open ladder, and other credentials are untouched.
+// release the credential's quota-plane breaker so routing can switch back to
+// the original node. Non-quota OPEN / HALF_OPEN breakers keep their own
+// cooling/half-open ladder, and other credentials are untouched.
 func TestResetQuarantinedByCredential_OnlyQuarantined(t *testing.T) {
 	m := NewManager()
 
@@ -68,5 +73,92 @@ func TestResetQuarantinedByCredential_OnlyQuarantined(t *testing.T) {
 	}
 	if n := m.ResetQuarantinedByCredential(-3); n != 0 {
 		t.Fatalf("reset(-3) = %d, want 0", n)
+	}
+}
+
+// TestResetQuarantinedByCredential_ReleasesQuotaOpenedOpen pins the
+// 2026-12-25 routing-reliability fix (R-07 live failure, second defect): a
+// credit-rest quota failure ("upstream said no balance" and declared no reset
+// time) opens the breaker into StateOpen with a 30-minute flat cooling window
+// via RecordFailureWithCreditRest — NOT StateQuarantined. When the balance
+// quota probe later succeeds and fires OnQuotaRecovered, that quota-opened
+// OPEN breaker must be released as well, otherwise the credential stays
+// unroutable for the full 30 minutes even though the DB and probe already
+// report availability=ready/quota=ok. Reset-aligned quota cooling
+// (RecordFailureWithReset with an explicit reset deadline) is the same
+// quota-plane class. Transient OPEN and other credentials stay untouched.
+func TestResetQuarantinedByCredential_ReleasesQuotaOpenedOpen(t *testing.T) {
+	m := NewManager()
+
+	// Target credential 100, model-credit: credit-rest failure twice ->
+	// StateOpen + 30m flat cooling.
+	creditOpen := m.GetOrCreatePerModel(1, 100, "model-credit")
+	creditOpen.RecordFailureWithCreditRest(errorsx.KindQuotaPermanent)
+	creditOpen.RecordFailureWithCreditRest(errorsx.KindQuotaPermanent)
+	if got := creditOpen.State(); got != StateOpen {
+		t.Fatalf("setup: model-credit state = %s, want %s", got, StateOpen)
+	}
+	if creditOpen.Allow() {
+		t.Fatal("setup: credit-rest OPEN breaker must deny Allow()")
+	}
+	if creditOpen.CoolingUntil().IsZero() {
+		t.Fatal("setup: credit-rest OPEN must carry the 30m cooling deadline")
+	}
+
+	// Same credential, model-aligned: declared quota reset time -> StateOpen
+	// aligned to the upstream reset deadline.
+	alignedOpen := m.GetOrCreatePerModel(1, 100, "model-aligned")
+	alignedOpen.RecordFailureWithReset(errorsx.KindQuotaPeriodic, time.Now().Add(7*time.Minute), true)
+	if got := alignedOpen.State(); got != StateOpen {
+		t.Fatalf("setup: model-aligned state = %s, want %s", got, StateOpen)
+	}
+
+	// Same credential, model-transient: non-quota auto-open must keep its
+	// cooling ladder (negative control).
+	transientOpen := m.GetOrCreatePerModel(1, 100, "model-transient")
+	transientOpen.RecordFailure(KindTransient)
+	transientOpen.RecordFailure(KindTransient)
+	if got := transientOpen.State(); got != StateOpen {
+		t.Fatalf("setup: model-transient state = %s, want %s", got, StateOpen)
+	}
+
+	// Other credential 200, quota-opened credit-rest: must not be touched.
+	other := m.GetOrCreatePerModel(1, 200, "model-credit")
+	other.RecordFailureWithCreditRest(errorsx.KindQuotaPermanent)
+	other.RecordFailureWithCreditRest(errorsx.KindQuotaPermanent)
+	if got := other.State(); got != StateOpen {
+		t.Fatalf("setup: other credential state = %s, want %s", got, StateOpen)
+	}
+
+	if n := m.ResetQuarantinedByCredential(100); n != 2 {
+		t.Fatalf("ResetQuarantinedByCredential(100) = %d, want 2 (credit-rest + reset-aligned)", n)
+	}
+	for name, b := range map[string]*Breaker{
+		"model-credit":  creditOpen,
+		"model-aligned": alignedOpen,
+	} {
+		if got := b.State(); got != StateClosed {
+			t.Fatalf("%s state after reset = %s, want %s", name, got, StateClosed)
+		}
+		if !b.Allow() {
+			t.Fatalf("%s must Allow() after probe-verified quota reset", name)
+		}
+		if b.RecoveredAt().IsZero() {
+			t.Fatalf("%s probe-verified reset must stamp recoveredAt for the recovery ramp", name)
+		}
+		if cu := b.CoolingUntil(); !cu.IsZero() {
+			t.Fatalf("%s leftover cooling deadline %s after quota-verified release", name, cu)
+		}
+	}
+	if got := transientOpen.State(); got != StateOpen {
+		t.Fatalf("non-quota OPEN breaker must keep cooling ladder, got %s", got)
+	}
+	if got := other.State(); got != StateOpen {
+		t.Fatalf("other credential quota-opened state changed to %s", got)
+	}
+
+	// Idempotent: nothing releasable left for credential 100.
+	if n := m.ResetQuarantinedByCredential(100); n != 0 {
+		t.Fatalf("second reset = %d, want 0", n)
 	}
 }

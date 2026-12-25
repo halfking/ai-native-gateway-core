@@ -212,11 +212,15 @@ def scenario_runtime(scenario: str) -> dict[str, Any]:
 # "timeout" 错误类，既看不到真实终态错误类（upstream_blocked/503 等），
 # 又把未列入 allow_error_classes 的 timeout 计成未解释失败。
 # 只对失败预算确实 >30s 的场景抬高客户端超时，其余场景保持 30s 不变。
+# 2026-12-25 定向复测（v8）：rate_429 两条 chat_stream 在 130.1s 本地超时，
+# 而服务端 t9 在客户端放弃前 ~2s 已结束 ⇒ 真实链路耗时 = 预派发延迟
+# （211 共享 PG 突发下实测最坏 ~8s）+ 120s failover 预算 + 尾部 ~3s ≈ 131s，
+# 130s 余量不足。统一抬到 150s（有界余量，仍只覆盖预算 >30s 的场景）。
 CLIENT_TIMEOUT_DEFAULT_SECONDS = 30
 SCENARIO_CLIENT_TIMEOUTS: dict[str, int] = {
-    "rate_429": 130,    # L465 限流排队预算 120s
-    "all_bad": 130,     # dispatch failover 整轮预算 120s
-    "soak_mixed": 130,  # 轮换含 rate_429 slot
+    "rate_429": 150,    # L465 限流排队预算 120s + 预派发/尾部实测最坏 ~11s
+    "all_bad": 150,     # dispatch failover 整轮预算 120s + 同上余量
+    "soak_mixed": 150,  # 轮换含 rate_429 slot
 }
 
 
@@ -595,6 +599,12 @@ def classify_response(status: int, body_text: str = "") -> str:
         "no available provider" in low
         or "quota exhausted" in low
         or "balance exhausted" in low
+        # 503 provider_circuit_open 是网关文档化契约：候选凭据都被上游失败
+        # 熔断（auth/quota/transient 等），message 带 "temporarily
+        # circuit-open (cause: ...)"。它是上游被阻断的可重试终态，不是未解释
+        # 的网关缺陷 5xx（2026-12-25 L5 quota_exhausted 定向复测实测一条）。
+        or "provider_circuit_open" in low
+        or "circuit-open" in low
         or ("provider" in low and ("disabled" in low or "unavailable" in low))
     ):
         return "upstream_blocked"
