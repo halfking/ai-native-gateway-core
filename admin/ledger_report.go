@@ -41,7 +41,8 @@ import (
 //   - tenant: credit_ledger_with_current_month 中 tenant_id=租户，且排除
 //     pool IN ('org_wallet','user_wallet')（组织/用户层流水不得重复计入租户台账）
 //   - org:    pool='org_wallet' 且 note='org_id:<id>'
-//   - user:   pool='user_wallet' 且 note='user_id:<id>'
+//   - user:   pool='user_wallet' 且 note='user_id:<id>'。按组织下钻时只含归属该组织的流水。
+//     已离开该组织或钱包存在其他组织及归属不明的流水时，余额不能拆分，返回 null。
 
 type ledgerPeriod struct {
 	From string `json:"from"`
@@ -49,22 +50,23 @@ type ledgerPeriod struct {
 }
 
 type ledgerTotals struct {
-	OpeningBalance int64 `json:"opening_balance"`
-	TopupTotal     int64 `json:"topup_total"`
-	ConsumeTotal   int64 `json:"consume_total"`
-	AdjustTotal    int64 `json:"adjust_total"`
-	OtherTotal     int64 `json:"other_total"`
-	ClosingBalance int64 `json:"closing_balance"`
-	CurrentBalance int64 `json:"current_balance"`
+	OpeningBalance *int64 `json:"opening_balance"`
+	TopupTotal     int64  `json:"topup_total"`
+	ConsumeTotal   int64  `json:"consume_total"`
+	AdjustTotal    int64  `json:"adjust_total"`
+	OtherTotal     int64  `json:"other_total"`
+	ClosingBalance *int64 `json:"closing_balance"`
+	CurrentBalance *int64 `json:"current_balance"`
 }
 
 type ledgerSummary struct {
 	ledgerTotals
-	RequestCount     int64 `json:"request_count"`
-	PromptTokens     int64 `json:"prompt_tokens"`
-	CompletionTokens int64 `json:"completion_tokens"`
-	TotalTokens      int64 `json:"total_tokens"`
-	CreditsCharged   int64 `json:"credits_charged"`
+	SubscriptionTotal int64 `json:"subscription_total"`
+	RequestCount      int64 `json:"request_count"`
+	PromptTokens      int64 `json:"prompt_tokens"`
+	CompletionTokens  int64 `json:"completion_tokens"`
+	TotalTokens       int64 `json:"total_tokens"`
+	CreditsCharged    int64 `json:"credits_charged"`
 }
 
 type ledgerChild struct {
@@ -76,22 +78,24 @@ type ledgerChild struct {
 }
 
 type ledgerRequestRow struct {
-	RequestID        string  `json:"request_id"`
-	OccurredAt       string  `json:"occurred_at"`
-	Model            string  `json:"model"`
-	PromptTokens     int64   `json:"prompt_tokens"`
-	CompletionTokens int64   `json:"completion_tokens"`
-	CacheReadTokens  int64   `json:"cache_read_tokens"`
-	CacheWriteTokens int64   `json:"cache_write_tokens"`
-	TotalTokens      int64   `json:"total_tokens"`
-	CreditsCharged   int64   `json:"credits_charged"`
-	CostUSD          float64 `json:"cost_usd"`
-	Status           string  `json:"status"`
-	ErrorKind        string  `json:"error_kind"`
-	APIKeyID         string  `json:"api_key_id"`
-	OwnerUser        string  `json:"owner_user"`
-	UserID           int64   `json:"user_id"`
-	OrgID            int64   `json:"org_id"`
+	RequestID        string   `json:"request_id"`
+	OccurredAt       string   `json:"occurred_at"`
+	Model            string   `json:"model"`
+	PromptTokens     int64    `json:"prompt_tokens"`
+	CompletionTokens int64    `json:"completion_tokens"`
+	CacheReadTokens  int64    `json:"cache_read_tokens"`
+	CacheWriteTokens int64    `json:"cache_write_tokens"`
+	TotalTokens      int64    `json:"total_tokens"`
+	CreditsCharged   int64    `json:"credits_charged"`
+	CostUSD          *float64 `json:"cost_usd,omitempty"`
+	CostAmount       *float64 `json:"cost_amount,omitempty"`
+	CostCurrency     string   `json:"cost_currency,omitempty"`
+	Status           string   `json:"status"`
+	ErrorKind        string   `json:"error_kind"`
+	APIKeyID         string   `json:"api_key_id"`
+	OwnerUser        string   `json:"owner_user"`
+	UserID           int64    `json:"user_id"`
+	OrgID            int64    `json:"org_id"`
 }
 
 type ledgerEntryRow struct {
@@ -99,7 +103,7 @@ type ledgerEntryRow struct {
 	CreatedAt    string          `json:"created_at"`
 	EntryType    string          `json:"entry_type"`
 	Amount       int64           `json:"amount"`
-	BalanceAfter int64           `json:"balance_after"`
+	BalanceAfter *int64          `json:"balance_after"`
 	Pool         string          `json:"pool"`
 	RefType      string          `json:"ref_type"`
 	RefID        string          `json:"ref_id"`
@@ -131,13 +135,13 @@ func computeLedgerTotals(netWindow, netAfterTo, topupSum, adjustSum, consumeSum,
 	closing := currentBalance - netAfterTo
 	opening := closing - netWindow
 	return ledgerTotals{
-		OpeningBalance: opening,
+		OpeningBalance: &opening,
 		TopupTotal:     topupSum,
 		ConsumeTotal:   -consumeSum,
 		AdjustTotal:    adjustSum,
 		OtherTotal:     netWindow - topupSum - adjustSum - consumeSum,
-		ClosingBalance: closing,
-		CurrentBalance: currentBalance,
+		ClosingBalance: &closing,
+		CurrentBalance: &currentBalance,
 	}
 }
 
@@ -198,6 +202,22 @@ type ledgerScopeCarrier struct {
 	userID     int64
 	username   string
 	scopeID    int64
+	insideOrg  bool
+}
+
+// Child movements must be scoped to their original organization. Older
+// consume entries can be proven by their paired organization debit.
+const userEntryOrg = `COALESCE(NULLIF(l.detail->>'org_id',''),CASE
+ WHEN l.entry_type='consume' AND l.ref_type='request' THEN (
+ SELECT max(substring(o.note FROM '^org_id:([0-9]+)$')) FROM credit_ledger_with_current_month o
+ WHERE o.tenant_id=l.tenant_id AND o.ref_type='request' AND o.entry_type='consume'
+ AND o.ref_id=l.ref_id AND o.pool='org_wallet') END,'')`
+
+func (s *ledgerScopeCarrier) assigned() string {
+	if s.insideOrg {
+		return userEntryOrg + " = ($5::bigint)::text"
+	}
+	return "TRUE"
 }
 
 func (s *ledgerScopeCarrier) ledgerWhere() string {
@@ -215,8 +235,11 @@ func (s *ledgerScopeCarrier) requestWhere() string {
 	base := "f.tenant_id = $1 AND f.occurred_at >= $2 AND f.occurred_at < $3"
 	switch s.level {
 	case "org":
-		return base + " AND u.org_id = $4"
+		return base + " AND " + usageOrg + " = ($4::bigint)::text"
 	case "user":
+		if s.insideOrg {
+			return base + " AND u.id=$4 AND " + usageOrg + "=($5::bigint)::text"
+		}
 		return base + " AND u.id = $4"
 	default:
 		return base
@@ -224,6 +247,9 @@ func (s *ledgerScopeCarrier) requestWhere() string {
 }
 
 func (s *ledgerScopeCarrier) args(from, to time.Time) []any {
+	if s.insideOrg {
+		return []any{s.tenantID, from, to, s.scopeID, s.orgID}
+	}
 	if s.scopeID > 0 {
 		return []any{s.tenantID, from, to, s.scopeID}
 	}
@@ -290,6 +316,7 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 
 	// 组织 / 用户作用域解析与归属校验。
 	var orgNameForUser string
+	var formerMember bool
 	if orgID > 0 {
 		var orgTenant string
 		if err := db.QueryRow(ctx, `SELECT name, tenant_id FROM organizations WHERE id = $1`, orgID).Scan(&sc.orgName, &orgTenant); err != nil {
@@ -311,7 +338,7 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 	if userID > 0 {
 		var uTenant string
 		var uOrgID int64
-		if err := db.QueryRow(ctx, `SELECT username, tenant_id, org_id FROM users WHERE id = $1`, userID).Scan(&sc.username, &uTenant, &uOrgID); err != nil {
+		if err := db.QueryRow(ctx, `SELECT username, tenant_id, COALESCE(org_id,0) FROM users WHERE id = $1`, userID).Scan(&sc.username, &uTenant, &uOrgID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 				return
@@ -323,10 +350,8 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusNotFound, "user not found in tenant", nil)
 			return
 		}
-		if orgID > 0 && uOrgID != orgID {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "user does not belong to org", nil)
-			return
-		}
+		sc.insideOrg = orgID > 0
+		formerMember = sc.insideOrg && uOrgID != orgID
 		sc.userID = userID
 		sc.level = "user"
 		sc.scopeID = userID
@@ -344,16 +369,15 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 	args := sc.args(from, to)
 
 	// ① 作用域台账汇总（窗口净额 / 未来净额 / 充值 / 调整 / 消耗）。
-	var netWindow, netAfter, topupSum, adjustSum, consumeSum int64
+	var agg ledgerAgg
+	var subscriptionSum int64
 	if err := db.QueryRow(ctx, fmt.Sprintf(`
-		SELECT
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $3), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND entry_type IN ('topup', 'subscribe')), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND entry_type IN ('adjust', 'refund')), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND entry_type = 'consume'), 0)::bigint
-		FROM credit_ledger_with_current_month
-		WHERE %s`, sc.ledgerWhere()), args...).Scan(&netWindow, &netAfter, &topupSum, &adjustSum, &consumeSum); err != nil {
+		SELECT `+ledgerAggregateColumns+`,
+			COALESCE(-SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND assigned AND NOT wallet AND entry_type = 'consume'), 0)::bigint
+		FROM (SELECT DISTINCT ON (id) amount,created_at,entry_type,COALESCE(pool,'')<>'subscription_quota' wallet, %s assigned
+		      FROM credit_ledger_with_current_month l
+		      WHERE %s AND (%t OR created_at >= $2) ORDER BY id,created_at DESC) posted`, sc.assigned(), sc.ledgerWhere(), sc.insideOrg), args...).Scan(
+		&agg.netWindow, &agg.netAfter, &agg.topupSum, &agg.adjustSum, &agg.consumeSum, &agg.outsideOrg, &subscriptionSum); err != nil {
 		writeInternalErr(w, "query ledger summary failed", err)
 		return
 	}
@@ -368,8 +392,7 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 	// ★ FIX-3：按终态去重（JOIN stats_event_dedup）⇒ 不重复计数迟到终态行。
 	reqFrom := "FROM usage_facts f" + usageFactsDedupJoin
 	if sc.level != "tenant" {
-		reqFrom += " JOIN api_keys k ON k.id = f.api_key_id" +
-			" JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id"
+		reqFrom += usageSubjectJoin
 	}
 	var reqCount, promptTokens, completionTokens, totalTokens, creditsCharged int64
 	if err := db.QueryRow(ctx, fmt.Sprintf(`
@@ -385,12 +408,13 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	summary := ledgerSummary{
-		ledgerTotals:     computeLedgerTotals(netWindow, netAfter, topupSum, adjustSum, consumeSum, currentBalance),
-		RequestCount:     reqCount,
-		PromptTokens:     promptTokens,
-		CompletionTokens: completionTokens,
-		TotalTokens:      totalTokens,
-		CreditsCharged:   creditsCharged,
+		ledgerTotals:      agg.totals(currentBalance, formerMember),
+		SubscriptionTotal: subscriptionSum,
+		RequestCount:      reqCount,
+		PromptTokens:      promptTokens,
+		CompletionTokens:  completionTokens,
+		TotalTokens:       totalTokens,
+		CreditsCharged:    creditsCharged,
 	}
 
 	// ③ 下一层子节点。
@@ -420,6 +444,24 @@ func (h *Handler) handleLedgerReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if formerMember && reqCount == 0 && len(entries) == 0 {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no activity in this organization", nil)
+		return
+	}
+	if summary.CurrentBalance == nil {
+		// Wallet patches also carry global before/after snapshots in detail.
+		for i := range entries {
+			entries[i].BalanceAfter = nil
+			entries[i].Detail = json.RawMessage("{}")
+		}
+	}
+	if !canSeeProviderCosts(GetAuthContext(r)) {
+		for i := range requests {
+			requests[i].CostAmount = nil
+			requests[i].CostUSD = nil
+			requests[i].CostCurrency = ""
+		}
+	}
 	resp := ledgerReportResponse{
 		Level:             sc.level,
 		TenantID:          sc.tenantID,
@@ -483,14 +525,34 @@ type ledgerAgg struct {
 	topupSum   int64
 	adjustSum  int64
 	consumeSum int64
+	outsideOrg bool
 }
+
+func (a ledgerAgg) totals(balance int64, formerMember bool) ledgerTotals {
+	t := computeLedgerTotals(a.netWindow, a.netAfter, a.topupSum, a.adjustSum, a.consumeSum, balance)
+	if formerMember || a.outsideOrg {
+		t.OpeningBalance, t.ClosingBalance, t.CurrentBalance = nil, nil, nil
+	}
+	return t
+}
+
+// A wallet is global to the user. Inspect its full history on an organization
+// drilldown, even when a different organization's posting predates the window.
+// Only assigned movements enter the net and its categories in either view.
+const ledgerAggregateColumns = `
+	COALESCE(SUM(amount) FILTER (WHERE assigned AND wallet AND created_at >= $2 AND created_at < $3), 0)::bigint,
+	COALESCE(SUM(amount) FILTER (WHERE assigned AND wallet AND created_at >= $3), 0)::bigint,
+	COALESCE(SUM(amount) FILTER (WHERE assigned AND wallet AND created_at >= $2 AND created_at < $3 AND entry_type IN ('topup','subscribe')), 0)::bigint,
+	COALESCE(SUM(amount) FILTER (WHERE assigned AND wallet AND created_at >= $2 AND created_at < $3 AND entry_type IN ('adjust','refund')), 0)::bigint,
+	COALESCE(SUM(amount) FILTER (WHERE assigned AND wallet AND created_at >= $2 AND created_at < $3 AND entry_type = 'consume'), 0)::bigint,
+	COALESCE(bool_or(NOT assigned), false)`
 
 func scanLedgerAgg(rows pgx.Rows) (map[int64]ledgerAgg, error) {
 	out := map[int64]ledgerAgg{}
 	for rows.Next() {
 		var note string
 		var a ledgerAgg
-		if err := rows.Scan(&note, &a.netWindow, &a.netAfter, &a.topupSum, &a.adjustSum, &a.consumeSum); err != nil {
+		if err := rows.Scan(&note, &a.netWindow, &a.netAfter, &a.topupSum, &a.adjustSum, &a.consumeSum, &a.outsideOrg); err != nil {
 			return nil, err
 		}
 		suffix := note
@@ -506,18 +568,17 @@ func scanLedgerAgg(rows pgx.Rows) (map[int64]ledgerAgg, error) {
 	return out, rows.Err()
 }
 
-func queryChildLedgerAgg(ctx context.Context, db orgPolicyDB, tenantID, pool, notePrefix string, from, to time.Time) (map[int64]ledgerAgg, error) {
+func queryChildLedgerAgg(ctx context.Context, db orgPolicyDB, tenantID, pool, notePrefix string, from, to time.Time, orgID int64) (map[int64]ledgerAgg, error) {
 	rows, err := db.Query(ctx, `
-		SELECT note,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $3), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND entry_type IN ('topup', 'subscribe')), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND entry_type IN ('adjust', 'refund')), 0)::bigint,
-			COALESCE(SUM(amount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND entry_type = 'consume'), 0)::bigint
-		FROM credit_ledger_with_current_month
-		WHERE tenant_id = $1 AND pool = $4 AND note LIKE $5
+		SELECT note,`+ledgerAggregateColumns+`
+		FROM (SELECT DISTINCT ON (id) note,amount,entry_type,created_at,TRUE AS wallet,
+		           ($6::bigint=0 OR `+userEntryOrg+`=($6::bigint)::text) AS assigned
+		      FROM credit_ledger_with_current_month l
+		      WHERE tenant_id = $1 AND pool = $4 AND note LIKE $5 AND ($6::bigint<>0 OR created_at >= $2) ORDER BY id,created_at DESC) posted
 		GROUP BY note
-	`, tenantID, from, to, pool, notePrefix+"%")
+		HAVING bool_or(assigned AND created_at >= $2 AND created_at < $3) OR $6::bigint=0 OR EXISTS (
+		 SELECT 1 FROM users cur WHERE cur.tenant_id=$1 AND cur.org_id=$6 AND posted.note='user_id:'||cur.id)
+	`, tenantID, from, to, pool, notePrefix+"%", orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -555,7 +616,7 @@ func (h *Handler) ledgerOrgChildren(ctx context.Context, db orgPolicyDB, sc *led
 		return nil, err
 	}
 
-	aggs, err := queryChildLedgerAgg(ctx, db, sc.tenantID, "org_wallet", "org_id:", from, to)
+	aggs, err := queryChildLedgerAgg(ctx, db, sc.tenantID, "org_wallet", "org_id:", from, to, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -587,13 +648,30 @@ func (h *Handler) ledgerOrgChildren(ctx context.Context, db orgPolicyDB, sc *led
 }
 
 func (h *Handler) ledgerUserChildren(ctx context.Context, db orgPolicyDB, sc *ledgerScopeCarrier, from, to time.Time) ([]ledgerChild, error) {
+	aggs, err := queryChildLedgerAgg(ctx, db, sc.tenantID, "user_wallet", "user_id:", from, to, sc.orgID)
+	if err != nil {
+		return nil, err
+	}
+	stats, err := queryUserUsageStats(ctx, db, sc.tenantID, sc.orgID, from, to)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]int64, 0, len(aggs)+len(stats))
+	for id := range aggs {
+		ids = append(ids, id)
+	}
+	for id := range stats {
+		ids = append(ids, id)
+	}
+
 	rows, err := db.Query(ctx, `
-		SELECT u.id, u.username, COALESCE(u.display_name, ''), COALESCE(w.balance_credits, 0)
+		SELECT u.id, u.username, COALESCE(u.display_name, ''), COALESCE(w.balance_credits, 0), u.org_id IS DISTINCT FROM $2
 		FROM users u
-		LEFT JOIN user_credit_wallets w ON w.user_id = u.id
-		WHERE u.tenant_id = $1 AND u.org_id = $2
+		LEFT JOIN user_credit_wallets w ON w.user_id = u.id AND w.tenant_id=u.tenant_id
+		WHERE u.tenant_id = $1 AND (u.org_id = $2 OR u.id=ANY($3::bigint[]))
 		ORDER BY u.id
-	`, sc.tenantID, sc.orgID)
+	`, sc.tenantID, sc.orgID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -601,11 +679,12 @@ func (h *Handler) ledgerUserChildren(ctx context.Context, db orgPolicyDB, sc *le
 		id                    int64
 		username, displayName string
 		balance               int64
+		formerMember          bool
 	}
 	var users []userRow
 	for rows.Next() {
 		var u userRow
-		if err := rows.Scan(&u.id, &u.username, &u.displayName, &u.balance); err != nil {
+		if err := rows.Scan(&u.id, &u.username, &u.displayName, &u.balance, &u.formerMember); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -613,15 +692,6 @@ func (h *Handler) ledgerUserChildren(ctx context.Context, db orgPolicyDB, sc *le
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	aggs, err := queryChildLedgerAgg(ctx, db, sc.tenantID, "user_wallet", "user_id:", from, to)
-	if err != nil {
-		return nil, err
-	}
-	stats, err := queryUserUsageStats(ctx, db, sc.tenantID, sc.orgID, from, to)
-	if err != nil {
 		return nil, err
 	}
 
@@ -639,7 +709,7 @@ func (h *Handler) ledgerUserChildren(ctx context.Context, db orgPolicyDB, sc *le
 			Name: name,
 			Code: u.username,
 			ledgerSummary: ledgerSummary{
-				ledgerTotals:     computeLedgerTotals(a.netWindow, a.netAfter, a.topupSum, a.adjustSum, a.consumeSum, u.balance),
+				ledgerTotals:     a.totals(u.balance, u.formerMember),
 				RequestCount:     st.count,
 				PromptTokens:     st.prompt,
 				CompletionTokens: st.completion,
@@ -658,18 +728,16 @@ type usageStatRow struct {
 
 func queryOrgUsageStats(ctx context.Context, db orgPolicyDB, tenantID string, from, to time.Time) (map[int64]usageStatRow, error) {
 	rows, err := db.Query(ctx, `
-		SELECT u.org_id,
+		SELECT COALESCE(o.id,0),
 		       COUNT(*)::bigint,
 		       COALESCE(SUM(f.prompt_tokens), 0)::bigint,
 		       COALESCE(SUM(f.completion_tokens), 0)::bigint,
 		       COALESCE(SUM(f.total_tokens), 0)::bigint,
 		       COALESCE(SUM(f.credits_charged), 0)::bigint
-		FROM usage_facts f
-		JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-		JOIN api_keys k ON k.id = f.api_key_id
-		JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
+		FROM usage_facts f`+usageFactsDedupJoin+usageSubjectJoin+`
+		JOIN organizations o ON o.tenant_id=f.tenant_id AND o.id::text=`+usageOrg+`
 		WHERE f.tenant_id = $1 AND f.occurred_at >= $2 AND f.occurred_at < $3
-		GROUP BY u.org_id
+		GROUP BY o.id
 	`, tenantID, from, to)
 	if err != nil {
 		return nil, err
@@ -695,11 +763,8 @@ func queryUserUsageStats(ctx context.Context, db orgPolicyDB, tenantID string, o
 		       COALESCE(SUM(f.completion_tokens), 0)::bigint,
 		       COALESCE(SUM(f.total_tokens), 0)::bigint,
 		       COALESCE(SUM(f.credits_charged), 0)::bigint
-		FROM usage_facts f
-		JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-		JOIN api_keys k ON k.id = f.api_key_id
-		JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
-		WHERE f.tenant_id = $1 AND f.occurred_at >= $2 AND f.occurred_at < $3 AND u.org_id = $4
+		FROM usage_facts f`+usageFactsDedupJoin+usageSubjectJoin+`
+		WHERE f.tenant_id = $1 AND f.occurred_at >= $2 AND f.occurred_at < $3 AND u.id IS NOT NULL AND `+usageOrg+` = ($4::bigint)::text
 		GROUP BY u.id
 	`, tenantID, from, to, orgID)
 	if err != nil {
@@ -733,13 +798,11 @@ func (h *Handler) ledgerRequestRows(ctx context.Context, db orgPolicyDB, sc *led
 	rows, err := db.Query(ctx, fmt.Sprintf(`
 		SELECT f.request_id, f.occurred_at, COALESCE(f.raw_model_name, ''),
 		       f.prompt_tokens, f.completion_tokens, f.cache_read_tokens, f.cache_write_tokens, f.total_tokens,
-		       f.credits_charged, f.cost_amount::float8, f.status, COALESCE(f.error_kind, ''),
-		       COALESCE(f.api_key_id::text, ''), COALESCE(k.owner_user, ''),
-		       COALESCE(u.id, 0), COALESCE(u.org_id, 0)
-		FROM usage_facts f
-		JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-		LEFT JOIN api_keys k ON k.id = f.api_key_id
-		LEFT JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
+		       f.credits_charged, f.cost_amount::float8, COALESCE(f.cost_currency,''), f.status, COALESCE(f.error_kind, ''),
+		       COALESCE(f.api_key_id::text, ''), COALESCE(`+usageOwner+`,''),
+		       COALESCE(posting.user_id,u.id,0), COALESCE(o.id, 0)
+		FROM usage_facts f`+usageFactsDedupJoin+usageSubjectJoin+`
+		LEFT JOIN organizations o ON o.tenant_id=f.tenant_id AND o.id::text=`+usageOrg+`
 		WHERE %s
 		ORDER BY f.occurred_at DESC, f.request_id ASC
 		LIMIT %d`, sc.requestWhere(), ledgerDetailLimit+1), args...)
@@ -753,9 +816,12 @@ func (h *Handler) ledgerRequestRows(ctx context.Context, db orgPolicyDB, sc *led
 		var occurred time.Time
 		if err := rows.Scan(&row.RequestID, &occurred, &row.Model,
 			&row.PromptTokens, &row.CompletionTokens, &row.CacheReadTokens, &row.CacheWriteTokens, &row.TotalTokens,
-			&row.CreditsCharged, &row.CostUSD, &row.Status, &row.ErrorKind,
+			&row.CreditsCharged, &row.CostAmount, &row.CostCurrency, &row.Status, &row.ErrorKind,
 			&row.APIKeyID, &row.OwnerUser, &row.UserID, &row.OrgID); err != nil {
 			return nil, false, err
+		}
+		if strings.EqualFold(row.CostCurrency, "USD") {
+			row.CostUSD = row.CostAmount
 		}
 		row.OccurredAt = occurred.Format(time.RFC3339)
 		out = append(out, row)
@@ -771,10 +837,10 @@ func (h *Handler) ledgerEntryRows(ctx context.Context, db orgPolicyDB, sc *ledge
 	rows, err := db.Query(ctx, fmt.Sprintf(`
 		SELECT id, entry_type, amount, balance_after, COALESCE(pool, ''),
 		       COALESCE(ref_type, ''), COALESCE(ref_id, ''), COALESCE(note, ''), detail, created_at
-		FROM credit_ledger_with_current_month
-		WHERE %s AND created_at >= $2 AND created_at < $3
+		FROM (SELECT DISTINCT ON (id) * FROM credit_ledger_with_current_month l
+		      WHERE %s AND %s AND created_at >= $2 AND created_at < $3 ORDER BY id,created_at DESC) posted
 		ORDER BY created_at DESC, id DESC
-		LIMIT %d`, sc.ledgerWhere(), ledgerDetailLimit+1), args...)
+		LIMIT %d`, sc.ledgerWhere(), sc.assigned(), ledgerDetailLimit+1), args...)
 	if err != nil {
 		return nil, false, err
 	}

@@ -2,6 +2,7 @@
 // 组织管理列表页（三级配额制：租户→组织→用户，2026-11-27）。
 // 与 TenantsView 同构：桌面表格 + compact 卡片双形态；余额语义
 // balance/limit null = 不限制（∞），负余额红显。
+import ScopeDirectory from '../components/ScopeDirectory.vue'
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
 import { sortByName } from '../utils/sortByName'
@@ -17,6 +18,7 @@ import { store, isSuperAdmin, isTenantAdmin } from '../store'
 
 const { t } = useI18n()
 const router = useRouter()
+const expanded = ref<string | number>()
 
 const superAdmin = computed(() => isSuperAdmin())
 const tenantAdmin = computed(() => isTenantAdmin())
@@ -125,8 +127,8 @@ onMounted(() => { load(); loadTenants() })
     <div v-if="error" class="alert alert-danger" style="margin-bottom:12px">{{ error }}</div>
 
     <div v-if="superAdmin" class="filters">
-      <label>{{ t('orgs.list.tenantFilter') }}:</label>
-      <select v-model="filterTenant" @change="load">
+      <label for="organization-filter-tenant">{{ t('orgs.list.tenantFilter') }}:</label>
+      <select id="organization-filter-tenant" v-model="filterTenant" @change="load">
         <option value="">{{ t('tenants.list.allStatuses') }}</option>
         <option v-for="tt in tenants" :key="tt.code" :value="tt.code">{{ tt.name }}</option>
       </select>
@@ -164,15 +166,21 @@ onMounted(() => { load(); loadTenants() })
             </tr>
           </thead>
           <tbody>
-            <tr
-              v-for="o in orgs"
-              :key="o.id"
-              class="org-row"
+            <template v-for="o in orgs" :key="o.id">
+        <tr
+          class="org-row"
               tabindex="0"
               @click="goDetail(o)"
               @keydown.enter="goDetail(o)"
             >
-              <td><strong>{{ o.name }}</strong></td>
+              <td>
+              <button type="button" class="btn btn-ghost btn-sm" :aria-label="t('scope.directory') + ' ' + o.name"
+                :aria-expanded="expanded === o.id" :data-testid="`expand-o-${o.id}`"
+                @keydown.stop @click.stop="expanded = expanded === o.id ? undefined : o.id">
+                {{ expanded === o.id ? '▾' : '▸' }}
+              </button>
+              <strong>{{ o.name }}</strong>
+            </td>
               <td><code>{{ o.code }}</code></td>
               <td><span class="badge badge-blue">{{ o.tenant_id }}</span></td>
               <td><span class="mono" :class="walletCellClass(o.wallet)">{{ fmtWallet(o.wallet) }}</span></td>
@@ -182,6 +190,10 @@ onMounted(() => { load(); loadTenants() })
                 <button class="btn btn-ghost btn-sm" :data-testid="'org-view-ledger-' + o.id" @click="goLedger(o)">{{ t('ledger.viewLedger') }}</button>
               </td>
             </tr>
+          <tr v-if="expanded === o.id">
+            <td :colspan="superAdmin ? 7 : 6"><ScopeDirectory :tenant="o.tenant_id" :org-id="o.id" /></td>
+          </tr>
+        </template>
             <tr v-if="orgs.length === 0">
               <td :colspan="superAdmin ? 7 : 6" style="text-align:center; padding:40px; color: var(--muted)">{{ t('orgs.list.empty') }}</td>
             </tr>
@@ -207,4 +219,6 @@ onMounted(() => { load(); loadTenants() })
 .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
 .wallet-negative { color: var(--danger); font-weight: 600; }
 .loading { text-align: center; padding: 40px; color: var(--muted); }
+.filters select { width: auto; max-width: min(22rem, 100%); min-width: 0; text-overflow: ellipsis; }
+.filters label { flex-shrink: 0; }
 </style>

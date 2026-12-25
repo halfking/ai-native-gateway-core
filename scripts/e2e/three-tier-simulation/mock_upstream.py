@@ -42,9 +42,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_GET(self):
+        if self.path == "/test/stats":
+            self._send_json(200, {"mock": "sim3t", "calls": len(self.server.log)})
+        else:
+            self._send_json(404, {"error": "unknown path"})
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
+        if self.path.rstrip("/").endswith("/audio/transcriptions"):
+            self.server.log.append({"type": "transcription"})
+            self._transcription(raw)
+            return
         try:
             req = json.loads(raw)
         except Exception:
@@ -109,6 +119,33 @@ class Handler(BaseHTTPRequestHandler):
                 "total_tokens": prompt + completion,
             },
         })
+
+
+    def _transcription(self, raw):
+        # Terminal framing and usage are deliberate, including a late error
+        # after a completed event. The file payload itself is a placeholder.
+        done = 'data: {"type":"transcript.text.done","text":"ok","usage":{"type":"duration","seconds":3.25}}\n\n'
+        error = 'event: error\ndata: {"error":{"message":"fixture"}}\n\n'
+        variants = {
+            "json_error": '{"error":{"message":"fixture"}}',
+            "json_malformed": '{"text":',
+            "stream_error": error, "stream_unknown": "data: [DONE]\n\n", "stream_late_error": done + error,
+            "json_measured": '{"text":"ok","duration":8.25}',
+            "json_minimum": '{"text":"ok","duration":1}',
+            "json_billed": '{"text":"ok","duration":8.25,"usage":{"type":"duration","seconds":4.625}}',
+            "stream_billed": done,
+        }
+        for case, reply in variants.items():
+            if (case + ".wav").encode() not in raw:
+                continue
+            body = reply.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream" if case.startswith("stream") else "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self._send_json(400, {"error": "unknown transcription fixture"})
 
 
 def main():

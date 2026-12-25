@@ -49,9 +49,6 @@ import (
 // Service handles tenant credit wallets, plans, and consumption.
 type Service struct {
 	pool *pgxpool.Pool
-	// periodQuotaCache 周期额度用量读缓存（30s，key 含 scope|subject|period|窗口起点）。
-	// ★ 2026-12-24 12h 修订审计 FIX-6：改为带过期清扫的有界存储（见 periodQuotaCacheStore）。
-	periodQuotaCache periodQuotaCacheStore
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
@@ -95,12 +92,12 @@ func (s *Service) PreCheckCredits(ctx context.Context, tenantID string) error {
 	if !s.Enabled() || tenantID == "" || tenantDefaultExempt(tenantID) {
 		return nil
 	}
-	avail, err := s.availableCredits(ctx, tenantID)
+	decision, err := s.tenantWalletDecision(ctx, tenantID, 1)
+	if errors.Is(err, pgx.ErrNoRows) || (decision != nil && !decision.Allow) {
+		return &InsufficientCreditsError{TenantID: tenantID, Required: 1, Available: 0}
+	}
 	if err != nil {
 		return err
-	}
-	if avail <= 0 {
-		return &InsufficientCreditsError{TenantID: tenantID, Required: 1, Available: 0}
 	}
 	return nil
 }
@@ -143,6 +140,11 @@ func (s *Service) ChargeRequestMultimodalWithMultiplier(ctx context.Context, ten
 		rateMultiplier = 1.0
 	}
 	amount, err := s.chargeTokensWithMultiplier(ctx, tenantID, ownerUser, requestID, canonicalName, usage, rateMultiplier)
+	if err == nil && amount > 0 {
+		// The posting is committed. Preserve the estimate until its terminal
+		// fact takes over, including when writing the client response fails.
+		setPeriodCleanup(ctx, requestID, nil)
+	}
 	return amount, rateMultiplier, err
 }
 
@@ -169,6 +171,15 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	amount := CalcCreditsMultimodalWithMultiplier(usage, rates, rateMultiplier)
 	if amount <= 0 {
 		return 0, nil
+	}
+
+	// Authenticated ASR is billed after transcription. Its duration was
+	// unknown at admission. Use the same rollout, request replay protection
+	// and atomic wallet postings as other completed requests. Legacy keys
+	// without an owner still owe the tenant posting.
+	if usage.AudioSeconds > 0 && requestID != "" {
+		detail := ledgerDetailJSON(rates, settings.GlobalDiscount, rateMultiplier, usage)
+		return s.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, amount, detail)
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -212,11 +223,17 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	}
 
 	var granted, purchased int64
+	var creditLimit *int64
+	var policy string
 	err = tx.QueryRow(ctx, `
-		SELECT granted_balance, purchased_balance FROM tenant_credit_wallets WHERE tenant_id = $1 FOR UPDATE
-	`, tenantID).Scan(&granted, &purchased)
+        SELECT granted_balance,purchased_balance,credit_limit_credits,credit_policy
+        FROM tenant_credit_wallets WHERE tenant_id = $1 FOR UPDATE
+    `, tenantID).Scan(&granted, &purchased, &creditLimit, &policy)
 	if err != nil {
 		return 0, err
+	}
+	if d := walletDecision(granted+purchased, creditLimit, policy, quota, amount); !d.Allow {
+		return 0, &InsufficientCreditsError{TenantID: tenantID, Required: amount, Available: quota + granted + purchased}
 	}
 
 	// balance_after tracks the wallet, which excludes subscription quota.
@@ -250,9 +267,6 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 		}
 	}
 	if remaining > 0 {
-		if purchased < remaining {
-			return 0, &InsufficientCreditsError{TenantID: tenantID, Required: amount, Available: quota + granted + purchased}
-		}
 		purchased -= remaining
 		if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -remaining, granted+purchased, string(PoolPurchased), "request", requestID, "", ownerUser, 0, ledgerDetail); err != nil {
 			return 0, err
@@ -294,19 +308,11 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	return amount, nil
 }
 
-func (s *Service) availableCredits(ctx context.Context, tenantID string) (int64, error) {
-	w, err := s.GetWallet(ctx, tenantID)
-	if err != nil {
-		return 0, err
-	}
-	return w.TotalAvailable, nil
-}
-
 func (s *Service) activeSubscriptionQuota(ctx context.Context, tx pgx.Tx, tenantID string) (subID int, quota int64, err error) {
 	err = tx.QueryRow(ctx, `
 		SELECT id, quota_remaining
 		FROM tenant_subscriptions
-		WHERE tenant_id = $1 AND status = 'active' AND period_end > now()
+		WHERE tenant_id = $1 AND status = 'active' AND period_start <= now() AND period_end > now()
 		ORDER BY period_end DESC LIMIT 1
 		FOR UPDATE
 	`, tenantID).Scan(&subID, &quota)
@@ -538,7 +544,7 @@ func (s *Service) GetWallet(ctx context.Context, tenantID string) (WalletView, e
 	_ = s.pool.QueryRow(ctx, `
 		SELECT COALESCE(quota_remaining, 0)
 		FROM tenant_subscriptions
-		WHERE tenant_id = $1 AND status = 'active' AND period_end > now()
+		WHERE tenant_id = $1 AND status = 'active' AND period_start <= now() AND period_end > now()
 		ORDER BY period_end DESC LIMIT 1
 	`, tenantID).Scan(&w.QuotaRemaining)
 
@@ -548,7 +554,7 @@ func (s *Service) GetWallet(ctx context.Context, tenantID string) (WalletView, e
 		SELECT ts.plan_id, sp.name, ts.status, ts.period_start, ts.period_end
 		FROM tenant_subscriptions ts
 		JOIN subscription_plans sp ON sp.id = ts.plan_id
-		WHERE ts.tenant_id = $1 AND ts.status = 'active' AND ts.period_end > now()
+		WHERE ts.tenant_id = $1 AND ts.status = 'active' AND ts.period_start <= now() AND ts.period_end > now()
 		ORDER BY ts.period_end DESC LIMIT 1
 	`, tenantID).Scan(&sub.PlanID, &planName, &sub.Status, &sub.PeriodStart, &sub.PeriodEnd)
 	if err == nil {

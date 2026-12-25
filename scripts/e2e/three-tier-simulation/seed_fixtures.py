@@ -32,7 +32,9 @@ TENANTS = {
     "sim3t-tenant-a": {"granted": 3000, "purchased": 2000, "limit": None, "policy": "warn"},
     "sim3t-tenant-b": {"granted": 1000, "purchased": 1000, "limit": None, "policy": "warn"},
     "sim3t-tenant-c": {"granted": 60, "purchased": 940, "limit": None, "policy": "warn"},
-    "sim3t-tenant-d": {"granted": 20, "purchased": 0, "limit": 0, "policy": "warn"},
+    # Q17 borrows exactly five. The scope suite separately verifies that
+    # a zero line rejects this charge before the model is called.
+    "sim3t-tenant-d": {"granted": 20, "purchased": 0, "limit": 5, "policy": "warn"},
     "sim3t-tenant-e": {"granted": 1000, "purchased": 0, "limit": None, "policy": "warn"},
 }
 
@@ -83,7 +85,9 @@ def sql_lit(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-def build_seed_sql() -> str:
+def build_seed_sql(mock_port: int = 18999) -> str:
+    if not isinstance(mock_port, int) or not 1024 <= mock_port <= 65535:
+        raise ValueError('invalid local provider port')
     parts = ["BEGIN;"]
     # 清理旧夹具（仅 sim3t- 前缀）
     parts.append("""
@@ -152,10 +156,10 @@ DELETE FROM settings_kv WHERE key LIKE 'billing.three_tier_%';
             f"SELECT id, {rin}, {rout}, {rin}, {rout}, true, true FROM models_canonical WHERE canonical_name={sql_lit(name)};"
         )
     # 供应商 + 凭据 + 模型绑定
-    parts.append("""
+    parts.append(f"""
 INSERT INTO providers (code, display_name, kind, category, protocol, base_url, enabled, manual_disabled)
 VALUES ('sim3t-mock', 'Sim3T Mock Upstream', 'cloud', 'official', 'openai-completions',
-        'http://127.0.0.1:18999/v1', true, false);
+        'http://127.0.0.1:{mock_port}/v1', true, false);
 INSERT INTO credentials (provider_id, label, secret_ciphertext, status, health_status,
                          lifecycle_status, availability_state, quota_state, fp_slot_limit, concurrency_limit)
 SELECT id, 'sim3t-mock-key', 'local-no-key'::bytea, 'active', 'healthy',
@@ -230,7 +234,7 @@ def seed(db_url: str):
     dbname = db_url.rsplit("/", 1)[-1].split("?")[0]
     if not dbname.endswith("_test"):
         raise SystemExit(f"refusing to seed non-test database {dbname!r} (must end with _test)")
-    psql(db_url, build_seed_sql())
+    psql(db_url, build_seed_sql(int(os.environ.get("SIM_MOCK_PORT", "18999"))))
     print("seeded sim3t fixtures into", dbname)
 
 

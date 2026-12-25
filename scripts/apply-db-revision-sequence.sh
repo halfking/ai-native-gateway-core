@@ -3171,6 +3171,8 @@ files=(
   #   无害；自带 BEGIN/COMMIT 与 SET LOCAL 5s lock_timeout / 10min
   #   statement_timeout 守卫；有配套 down 件。
   "$ROOT_DIR/sql/migrations/startup/1018_period_quota_policies.sql"
+  "$ROOT_DIR/sql/migrations/startup/1021_scoped_mcp.sql"
+  "$ROOT_DIR/sql/migrations/startup/1022_period_quota_reservations.sql"
 )
 
 
@@ -4311,9 +4313,13 @@ ledger_artifact_probe "1016_v_routable_credential_models_quota_reason_priority.s
 ledger_artifact_probe "1017_balance_routing_and_access_packages.sql" \
   "to_regclass('public.access_packages') IS NOT NULL AND to_regclass('public.access_package_members') IS NOT NULL AND to_regclass('public.access_package_grants') IS NOT NULL AND to_regclass('public.access_package_prices') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.credentials') AND attname IN ('balance_expiring_usd','balance_expires_at','balance_period_value_usd','balance_spend_mode') AND NOT attisdropped) = 4 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'credentials_balance_spend_mode_check' AND conrelid = to_regclass('public.credentials')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1017') = 1"
 # ★ 1018（2026-12-23 管理台三级额度与用量轮）：产物＝period_quota_policies 表 ＋
-#   索引 idx_period_quota_policies_scope_subject ＋ schema_migrations 自登记行。
+#   已验证的 scope CHECK 定义（名称由 PostgreSQL 自动生成）＋ 索引 idx_period_quota_policies_scope_subject ＋ schema_migrations 自登记行。
 ledger_artifact_probe "1018_period_quota_policies.sql" \
-  "to_regclass('public.period_quota_policies') IS NOT NULL AND to_regclass('public.idx_period_quota_policies_scope_subject') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_policies') AND attname IN ('scope','subject_key','period','limit_credits','overage_policy','enabled') AND NOT attisdropped) = 6 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'period_quota_policies_scope_check' AND conrelid = to_regclass('public.period_quota_policies')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1018') = 1"
+  "to_regclass('public.period_quota_policies') IS NOT NULL AND to_regclass('public.idx_period_quota_policies_scope_subject') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_policies') AND attname IN ('scope','subject_key','period','limit_credits','overage_policy','enabled') AND NOT attisdropped) = 6 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.period_quota_policies') AND contype = 'c' AND convalidated AND pg_get_constraintdef(oid, true) = 'CHECK (scope = ANY (ARRAY[''tenant''::text, ''org''::text, ''user''::text]))') = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1018') = 1"
+ledger_artifact_probe "1021_scoped_mcp.sql" \
+  "to_regclass('public.mcp_scope_blocks') IS NOT NULL AND to_regclass('public.mcp_key_access') IS NOT NULL AND to_regclass('public.mcp_call_facts') IS NOT NULL AND to_regclass('public.idx_mcp_call_facts_scope') IS NOT NULL AND to_regclass('public.idx_mcp_call_facts_time') IS NOT NULL AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1021') = 1"
+ledger_artifact_probe "1022_period_quota_reservations.sql" \
+  "to_regclass('public.period_quota_reservations') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_reservations') AND attname IN ('tenant_id','scope','subject_key','request_id','credits','started_at','expires_at') AND attnotnull AND NOT attisdropped) = 7 AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.period_quota_reservations') AND contype = 'p' AND pg_get_constraintdef(oid) = 'PRIMARY KEY (tenant_id, scope, subject_key, request_id)') AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1022') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

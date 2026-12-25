@@ -81,6 +81,16 @@ func toolVisible(t *Tool, id *Identity) bool {
 	}
 }
 
+// BlockedServices comes from all three scopes. Adapter names are literal.
+func (id *Identity) blocksService(name string) bool {
+	for _, service := range id.BlockedServices {
+		if service == "*" || service == name {
+			return true
+		}
+	}
+	return false
+}
+
 // serviceVisible reports whether an adapter may be discovered or used by an
 // identity. It is deliberately separate from toolVisible because an adapter
 // can contain several tools and resources. Every adapter-facing path must call
@@ -105,7 +115,7 @@ func serviceVisible(a *Adapter, id *Identity) bool {
 	if a.TenantID != "" && a.TenantID != id.TenantID {
 		return false
 	}
-	if matchAny(a.DeniedUsers, id.UserID) ||
+	if id.blocksService(a.Name) || matchAny(a.DeniedUsers, id.UserID) ||
 		matchAny(a.DeniedOrgs, id.OrgID) ||
 		matchAny(a.DeniedTenants, id.TenantID) {
 		return false

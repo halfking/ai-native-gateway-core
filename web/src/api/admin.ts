@@ -393,8 +393,10 @@ export interface UserListItem {
   org_wallet?: WalletInfo
 }
 
+// 这组目录和详情含实时余额，其他客户端发起的扣款不会触发本页写后失效。
+// 读取时只合并同键的在途请求。
 export function getUsers() {
-  return req<UserListItem[]>('GET', '/api/users')
+  return req<UserListItem[]>('GET', '/api/users', undefined, { cacheTtlMs: 0 })
 }
 
 export function createUser(data: {
@@ -410,7 +412,7 @@ export function createUser(data: {
 }
 
 export function getUserDetail(id: number) {
-  return req<UserListItem>('GET', `/api/users/${id}`)
+  return req<UserListItem>('GET', `/api/users/${id}`, undefined, { cacheTtlMs: 0 })
 }
 
 export function updateUser(id: number, data: {
@@ -630,11 +632,11 @@ export interface CreateTenantResponse extends Tenant {
 
 export function getTenantsAdmin(status?: string) {
   const qs = status ? '?status=' + status : ''
-  return req<Tenant[]>('GET', '/api/admin/tenants' + qs)
+  return req<Tenant[]>('GET', '/api/admin/tenants' + qs, undefined, { cacheTtlMs: 0 })
 }
 
 export function getTenant(code: string) {
-  return req<Tenant>('GET', `/api/admin/tenants/${code}`)
+  return req<Tenant>('GET', `/api/admin/tenants/${code}`, undefined, { cacheTtlMs: 0 })
 }
 
 export function createTenant(data: {
@@ -695,6 +697,7 @@ export interface OrgMember {
   display_name: string
   email: string
   role: string
+  roles?: string[]
   enabled: boolean
   user_wallet: WalletInfo
   org_wallet: WalletInfo
@@ -702,11 +705,11 @@ export interface OrgMember {
 
 export function getOrgs(tenantId?: string) {
   const qs = tenantId ? '?tenant_id=' + encodeURIComponent(tenantId) : ''
-  return req<Org[]>('GET', '/api/admin/orgs' + qs)
+  return req<Org[]>('GET', '/api/admin/orgs' + qs, undefined, { cacheTtlMs: 0 })
 }
 
 export function getOrg(id: number) {
-  return req<{ org: Org; members: OrgMember[] }>('GET', `/api/admin/orgs/${id}`)
+  return req<{ org: Org; members: OrgMember[] }>('GET', `/api/admin/orgs/${id}`, undefined, { cacheTtlMs: 0 })
 }
 
 export function createOrg(data: { tenant_id: string; code: string; name: string; description?: string }) {
@@ -721,41 +724,37 @@ export function deleteOrg(id: number) {
   return req<{ deleted: number }>('DELETE', `/api/admin/orgs/${id}`)
 }
 
-export function updateOrgWallet(id: number, data: {
+export interface WalletChange {
   balance_credits?: number
+  topup_credits?: number
+  idempotency_key?: string
   credit_limit_credits?: number | 'unlimited'
   credit_policy?: 'warn' | 'block'
-}) {
+}
+
+export function updateOrgWallet(id: number, data: WalletChange) {
   return req<{ wallet: WalletInfo }>('PATCH', `/api/admin/orgs/${id}/wallet`, data)
 }
 
 // 2026-12-16 核实修复（缺口 #7）：用户级钱包写接口（后端 admin/users.go
 // PATCH /api/users/{id}/wallet 早已存在，但前端 API 层从未封装 ⇒ UI 无法
-// 给用户设上限/充值）。限 super_admin/admin_key（后端已加角色闸）。
-export function updateUserWallet(id: number, data: {
-  balance_credits?: number
-  credit_limit_credits?: number | 'unlimited'
-  credit_policy?: 'warn' | 'block'
-}) {
+// 给用户设上限/充值）。权限由服务端按调用者与目标归属核验。
+export function updateUserWallet(id: number, data: WalletChange) {
   return req<{ wallet: WalletInfo }>('PATCH', `/api/users/${id}/wallet`, data)
 }
 
 // 2026-12-16 核实修复（缺口 #7）：租户级信用上限/策略读写（新增后端端点
 // GET/PATCH /api/admin/tenants/{code}/wallet）。
 export function getTenantWallet(code: string) {
-  return req<{ wallet: WalletInfo }>('GET', `/api/admin/tenants/${encodeURIComponent(code)}/wallet`)
+  return req<{ wallet: WalletInfo }>('GET', `/api/admin/tenants/${encodeURIComponent(code)}/wallet`, undefined, { cacheTtlMs: 0 })
 }
 
-export function updateTenantWallet(code: string, data: {
-  balance_credits?: number
-  credit_limit_credits?: number | 'unlimited'
-  credit_policy?: 'warn' | 'block'
-}) {
+export function updateTenantWallet(code: string, data: WalletChange) {
   return req<{ wallet: WalletInfo }>('PATCH', `/api/admin/tenants/${encodeURIComponent(code)}/wallet`, data)
 }
 
 export function getOrgMembers(id: number) {
-  return req<OrgMember[]>('GET', `/api/admin/orgs/${id}/members`)
+  return req<OrgMember[]>('GET', `/api/admin/orgs/${id}/members`, undefined, { cacheTtlMs: 0 })
 }
 
 export function addOrgMember(orgId: number, data: { user_id?: number; username?: string }) {
@@ -775,7 +774,7 @@ export function removeOrgMember(orgId: number, userId: number) {
 }
 
 export function getTenantUsers(code: string) {
-  return req<TenantUser[]>('GET', `/api/admin/tenants/${code}/users`)
+  return req<TenantUser[]>('GET', `/api/admin/tenants/${code}/users`, undefined, { cacheTtlMs: 0 })
 }
 
 export interface TenantKey {

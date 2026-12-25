@@ -178,3 +178,7 @@ canonical/1017_balance_routing_and_access_packages.sql	both	-	★ 2026-12-21（�
 embeddata/1017_balance_routing_and_access_packages.sql	installer	-	★ embeddata 宇宙里的同一件（canonical/1017 的逐字节副本 ⇒ sha256 同上）⇒ 由安装器腿交付。★ 编号依据同 canonical/1017 那行。
 canonical/1018_period_quota_policies.sql	both	-	★ 2026-12-23（管理台三级额度与用量轮）：period_quota_policies 表（tenant／org／user 三级 daily/weekly/monthly 周期性额度策略，UNIQUE(scope,subject_key,period)，overage_policy warn|block，enabled）＋索引 idx_period_quota_policies_scope_subject。★ leg=both 依据：① 通道腿 apply-db-revision-sequence.sh 已点名（files=() ＋ 1018 的 ledger_artifact_probe）；② 安装器腿 StartupFiles ＋ embeddata 副本 ＋ go:embed ＋ embeddedSQLFiles 四点齐。★ 副本一致性：canonical 与 embeddata 两份 sha256 逐字节相同。★ 幂等：CREATE TABLE/INDEX IF NOT EXISTS ＋ 台账自登记 ON CONFLICT DO UPDATE ＋ 自带 BEGIN/COMMIT ⇒ 重放无害。★ 锁守卫：自带 SET LOCAL lock_timeout='5s' / statement_timeout='10min'。★ 4 位号 ⇒ 对【embed 门】与【投递路径契约门】隐形 ⇒ 本行让它可见（1011～1017 同款）。
 embeddata/1018_period_quota_policies.sql	installer	-	★ embeddata 宇宙里的同一件（canonical/1018 的逐字节副本 ⇒ sha256 相同）⇒ 由安装器腿交付。★ 编号依据同 canonical/1018 那行。
+canonical/1021_scoped_mcp.sql	both	-	1021 分级 MCP 权限、密钥授权及调用事实。部署清单、产物探针和安装器同步。
+embeddata/1021_scoped_mcp.sql	installer	-	1021 分级 MCP 权限、密钥授权及调用事实。部署清单、产物探针和安装器同步。
+canonical/1022_period_quota_reservations.sql	both	-	1022 记录请求在各级额度的临时预留，主键按租户、层级、主体、请求去重。部署清单、产物探针和安装器同步。
+embeddata/1022_period_quota_reservations.sql	installer	-	1022 周期额度预留表。安装器内嵌文件与原件逐字节一致。

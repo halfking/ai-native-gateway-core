@@ -53,7 +53,9 @@ const orgs = ref<Org[]>([])
 const users = ref<UserListItem[]>([])
 const loading = ref(false)
 const loadError = ref(false)
+const tenantError = ref(false)
 const ownerSearch = ref('')
+let listGeneration = 0
 /** true = 正在「打开初始化」（open-watch 预填草稿租户）；
  *  tenant-watch 只在**用户交互**（false）时清细层草稿 —— 否则打开时的
  *  预填顺序（draftTenant 先落位）会把 scope 带来的 org_id/owner 清掉。 */
@@ -65,16 +67,15 @@ let hydrating = false
 watch(
   () => props.open,
   (v) => {
-    if (!v) return
+    listGeneration++
+    if (!v || isRegularUser.value) return
     hydrating = true
-    draftTenant.value = props.scope.tenant_id
+    draftTenant.value = isTenantAdmin.value ? store.userInfo?.tenant_id : (props.scope.tenant_id || '')
     draftOrg.value = props.scope.org_id
     draftOwner.value = props.scope.owner
     ownerSearch.value = ''
     loadError.value = false
     if (isSuper.value && !tenants.value.length) void loadTenants()
-    // tenant_admin 的租户恒锁本租户：草稿租户直接落本租户。
-    if (isTenantAdmin.value && !draftTenant.value) draftTenant.value = store.userInfo?.tenant_id
     void loadLists()
     // 预填落位后**下一轮 flush**再放行 tenant-watch —— watcher 是 pre-flush
     // （异步）⇒ 同步复位会让「租户落位引发的回调」在标记变 false 之后才跑，
@@ -87,11 +88,12 @@ watch(
 )
 
 async function loadTenants() {
+  tenantError.value = false
   try {
     tenants.value = await getTenantsAdmin()
   } catch {
-    // 租户下拉加载失败：留空 + 提示条，不伪装成「没有租户」。
     tenants.value = []
+    tenantError.value = true
   }
 }
 
@@ -101,25 +103,28 @@ async function loadTenants() {
  * 组织列表无租户语义（getOrgs 空参 = 全平台组织）。
  */
 async function loadLists() {
+  const generation = ++listGeneration
   loading.value = true
   loadError.value = false
-  const tenant = draftTenant.value ?? (isTenantAdmin.value ? store.userInfo?.tenant_id : undefined)
+  const tenant = draftTenant.value || undefined
   try {
     const [orgList, userList] = await Promise.all([
       getOrgs(tenant),
       getUsers(),
     ])
+    if (generation !== listGeneration) return
     orgs.value = orgList
     // 后端 listUsers 对 tenant_admin 恒按本租户收窄；super_admin 拿全平台
     // ⇒ 前端按草稿租户再收一层（草稿租户空 = 全部，与看板口径一致）。
     users.value = tenant ? userList.filter((u) => u.tenant_id === tenant) : userList
   } catch {
+    if (generation !== listGeneration) return
     // 加载失败 ≠ 空列表：显式提示可重试，不把失败伪装成「没有数据」。
     orgs.value = []
     users.value = []
     loadError.value = true
   } finally {
-    loading.value = false
+    if (generation === listGeneration) loading.value = false
   }
 }
 
@@ -135,8 +140,9 @@ watch(draftTenant, () => {
 /** 用户搜索过滤（用户名 / 显示名 / 邮箱子串，大小写不敏感）。 */
 const filteredUsers = computed(() => {
   const q = ownerSearch.value.trim().toLowerCase()
-  if (!q) return users.value
-  return users.value.filter(
+  const members = draftOrg.value ? users.value.filter(u => String(u.org?.id) === draftOrg.value) : users.value
+  if (!q) return members
+  return members.filter(
     (u) =>
       u.username.toLowerCase().includes(q) ||
       (u.display_name || '').toLowerCase().includes(q) ||
@@ -153,7 +159,7 @@ const draftSummary = computed(() => {
   if (isTenantAdmin.value && draftTenant.value) parts.push(draftTenant.value)
   else if (draftTenant.value) {
     const tn = tenantByCode.value.get(draftTenant.value)
-    parts.push(tn ? `${tn.name} (${tn.code})` : draftTenant.value)
+    parts.push(tn && tn.name !== tn.code ? `${tn.name} (${tn.code})` : draftTenant.value)
   }
   if (draftOrg.value) {
     const og = orgById.value.get(draftOrg.value)
@@ -165,6 +171,9 @@ const draftSummary = computed(() => {
 
 function pickOrg(id: string | undefined) {
   draftOrg.value = draftOrg.value === id ? undefined : id
+  if (draftOrg.value && !users.value.some(u => u.username === draftOwner.value && String(u.org?.id) === id)) {
+    draftOwner.value = undefined
+  }
 }
 
 function pickOwner(username: string) {
@@ -186,7 +195,7 @@ function apply() {
   else if (draftOrg.value) level = 'org'
   const next: SaScope = { level }
   // site = 全站：两个维度都空（后端 tenant_id='' 全平台）。
-  if (level !== 'site') next.tenant_id = draftTenant.value
+  if (level !== 'site') next.tenant_id = draftTenant.value || undefined
   if (draftOrg.value) next.org_id = draftOrg.value
   if (draftOwner.value) next.owner = draftOwner.value
   emit('apply', next)
@@ -213,12 +222,14 @@ function close() {
       <select
         v-if="isSuper"
         v-model="draftTenant"
+        :aria-label="t('sessionAnalytics.scope.tenant')"
         class="ssp-select"
         data-testid="sa-picker-tenant"
       >
         <option value="">{{ t('sessionAnalytics.scope.allTenants') }}</option>
-        <option v-for="tn in tenants" :key="tn.code" :value="tn.code">{{ tn.name }} ({{ tn.code }})</option>
+        <option v-for="tn in tenants" :key="tn.code" :value="tn.code">{{ tn.name === tn.code ? tn.name : `${tn.name} (${tn.code})` }}</option>
       </select>
+      <button v-if="tenantError" type="button" class="btn btn-ghost" @click="loadTenants">{{ t('sessionAnalytics.scope.loadFailed') }}</button>
       <span v-else-if="isTenantAdmin" class="ssp-locked" data-testid="sa-picker-tenant-locked">
         {{ store.userInfo?.tenant_id }}（{{ t('sessionAnalytics.scope.tenantLocked') }}）
       </span>
@@ -302,7 +313,7 @@ function close() {
           <button type="button" class="btn btn-ghost" data-testid="sa-picker-cancel" @click="close">
             {{ $t('common.button.cancel') }}
           </button>
-          <button type="button" class="btn btn-primary" data-testid="sa-picker-apply" @click="apply">
+          <button type="button" class="btn btn-primary" data-testid="sa-picker-apply" :disabled="loading" @click="apply">
             {{ t('sessionAnalytics.scope.backfill') }}
           </button>
         </div>
@@ -313,9 +324,9 @@ function close() {
 
 <style scoped>
 .ssp-hint { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
-.ssp-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.ssp-row__label { width: 56px; flex-shrink: 0; font-size: 12px; color: var(--muted); }
-.ssp-select { flex: 1; max-width: 280px; font-size: 13px; }
+.ssp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ssp-row__label { min-width: 4em; font-size: 12px; color: var(--muted); }
+.ssp-select { width: auto; min-width: 0; max-width: min(18rem, 100%); text-overflow: ellipsis; font-size: 13px; }
 .ssp-locked { font-size: 13px; color: var(--text); }
 .ssp-chip {
   border: 1px solid var(--accent);
@@ -351,6 +362,8 @@ function close() {
 .ssp-list--tall { max-height: 220px; }
 .ssp-item {
   display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
@@ -370,6 +383,6 @@ function close() {
 .ssp-status { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding: 8px 4px; }
 .ssp-status--err { color: var(--danger, #c0392b); }
 .ssp-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ssp-summary { font-size: 12px; color: var(--muted); }
-.ssp-footer__actions { display: flex; gap: 8px; }
+.ssp-summary { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ssp-footer__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

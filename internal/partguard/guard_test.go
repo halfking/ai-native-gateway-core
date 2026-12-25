@@ -238,6 +238,10 @@ var allowedDynamicDML = []struct {
 	//   静态映射（org_model_policies / user_model_policies / tenant_model_policies）
 	//   —— 三张都是 1003/1004 新建的独立普通表（024 范式：软删 + active 视图），
 	//   非分区父表 ⇒ 红线无关，登记备案。
+	{"admin/wallet_ledger.go", "UPDATE", 1,
+		"余额入账仅更新 serveWallet 选定的 tenant_credit_wallets、org_credit_wallets 或 user_credit_wallets 普通表，流水写 credit_ledger_hot。"},
+	{"admin/wallet_patch.go", "UPDATE", 1,
+		"限额和超额策略复用 serveWallet 固定枚举的三级钱包普通表，主键参数单独绑定，不写分区父表。"},
 	{"admin/org_model_policies.go", "UPDATE", 3,
 		"模型策略审辩（approve/revoke 链）：UPDATE 目标为 policyTableFor() 静态映射的三张 1003/1004 策略表（org/user/tenant_model_policies），均为普通表非分区父表。"},
 	// ★ 2026-11-18 登记：数据初始化面板（admin 手工触发的一次性重置）的两处 DELETE。

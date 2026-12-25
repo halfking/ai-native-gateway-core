@@ -11,7 +11,7 @@ import { resolve } from 'node:path'
 //
 // 被钉住的行为：
 //   P1 抽屉必须挂 SubjectModelPolicyPanel（scope='user'）
-//   P2 模型管控标签页必须 super_admin 门禁（后端子树是 superAdmin 硬门槛）
+//   P2 旧抽屉的模型管控标签页保留 super_admin 门禁
 //   P3 切用户必须重挂面板（:key="user.id"，防上一个用户的策略残留）
 //   P4 8 语种都要有 users.detail.policiesTab 键
 //   P5 OrgDetailView 必须挂 scope='org' 的面板
@@ -51,8 +51,7 @@ describe('用户/组织详情 · 模型管控接线契约（2026-12-02）', () =
   })
 
   it('P2 模型管控标签页 super_admin 门禁（canManagePolicies）', () => {
-    // 后端 /api/admin/users/{id}/model-policies 子树是 superAdmin 硬门槛
-    // ⇒ 前端 tab 与面板都必须挂在同一道门后。
+    // 层级管理通过详情页提供。旧抽屉的 tab 与内容仍共用一道门。
     expect(drawer).toContain('canManagePolicies')
     expect(drawer).toMatch(/canManagePolicies[^=]*=[^=]*computed/)
     expect(drawer).toMatch(/canManagePolicies[^\n]*isSuperAdmin\(\)/)
@@ -80,7 +79,7 @@ describe('用户/组织详情 · 模型管控接线契约（2026-12-02）', () =
 
   it('P6 api 层指向两个既有后端端点', () => {
     expect(api).toContain('/api/admin/orgs/${id}/model-policies')
-    expect(api).toContain('/api/admin/users/${id}/model-policies')
+    expect(api).toContain('/api/users/${id}/model-policies')
     // 五个动作齐全（list/create/patch/delete/undelete）
     expect(api).toMatch(/export function listSubjectModelPolicies/)
     expect(api).toMatch(/export function createSubjectModelPolicy/)

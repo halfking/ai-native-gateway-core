@@ -6,7 +6,7 @@
 // 权限：组织操作仅租户管理员（+ super_admin）可写；org_admin 只读本组织。
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   addOrgMember, deleteOrg, getOrg, getUsers, removeOrgMember, updateOrg,
@@ -14,11 +14,17 @@ import {
 } from '../api'
 import type { Org, OrgMember, UserListItem, WalletInfo } from '../api'
 import SubjectModelPolicyPanel from '../components/SubjectModelPolicyPanel.vue'
+import ScopePath from '../components/ScopePath.vue'
+import ScopeReports from '../components/ScopeReports.vue'
+import McpAccessPanel from '../components/McpAccessPanel.vue'
+import { useSubjectTab } from '../components/useSubjectTab'
+import { exportScopeReport } from '../api/scopeReports'
+import { makeDateRangePresets } from '../components/ui/kxDatePresets'
 import QuotaUsagePanel from '../components/QuotaUsagePanel.vue'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import { isOrgAdmin, isSuperAdmin, isTenantAdmin } from '../store'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
@@ -36,8 +42,16 @@ const orgAdminRole = computed(() => isOrgAdmin())
 const canManageOrg = computed(() => superAdmin.value || tenantAdmin.value)
 const isReadOnlyViewer = computed(() => orgAdminRole.value && !canManageOrg.value)
 
-type OrgTab = 'overview' | 'members' | 'quota' | 'policies'
-const activeTab = ref<OrgTab>('overview')
+const { activeTab, choose } = useSubjectTab(['overview','members','quota','policies','mcp','sessions','reconcile'], 'overview')
+const subject = computed(() => ({ scope: 'org' as const, org_id: String(orgId.value), tenant_id: org.value?.tenant_id }))
+async function exportMembers() {
+  memberError.value = ''
+  try {
+    await exportScopeReport({ ...subject.value, table: 'members', ...makeDateRangePresets('date', ['today'])[0]!.resolve() }, locale.value)
+  } catch (e) {
+    memberError.value = surfaceError(e, { key: 'scope.exportError' })
+  }
+}
 
 // 概览编辑表单
 const editName = ref('')
@@ -54,14 +68,24 @@ const memberMsg = ref('')
 const memberError = ref('')
 
 const memberIds = computed(() => new Set(members.value.map((m) => m.id)))
+function managedMember(user: Pick<OrgMember, 'role' | 'roles'>) {
+  return ![user.role, ...(user.roles ?? [])].some(role => role === 'super_admin' || role === 'tenant_admin')
+}
+
+function applyOrgWallet(wallet: WalletInfo) {
+  if (org.value) org.value.wallet = wallet
+  for (const member of members.value) member.org_wallet = wallet
+}
+
 const candidates = computed(() => {
   const tenant = org.value?.tenant_id
   return candidateUsers.value
-    .filter((u) => (!tenant || u.tenant_id === tenant) && !memberIds.value.has(u.id))
+    .filter((u) => org.value?.enabled && managedMember(u) && (!tenant || u.tenant_id === tenant) && !memberIds.value.has(u.id))
     .sort((a, b) => a.username.localeCompare(b.username))
 })
 
 function applyOrg(data: { org: Org; members?: OrgMember[] }) {
+  if (data.org.id !== orgId.value) return
   org.value = data.org
   members.value = data.members || []
   editName.value = data.org.name || ''
@@ -69,16 +93,23 @@ function applyOrg(data: { org: Org; members?: OrgMember[] }) {
 }
 
 async function load() {
+  const id = orgId.value
+  org.value = null
+  members.value = []
+  candidateUsers.value = []
+  selectedUserId.value = null
+  orgMsg.value = memberMsg.value = memberError.value = ''
   loading.value = true
   error.value = ''
   try {
-    const data = await getOrg(orgId.value)
+    const data = await getOrg(id)
+    if (orgId.value !== id) return
     applyOrg(data)
     if (canManageOrg.value) await loadCandidates()
   } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'orgs.detail.loadFailed' })
+    if (id === orgId.value) error.value = surfaceError(e, { key: 'orgs.detail.loadFailed' })
   } finally {
-    loading.value = false
+    if (id === orgId.value) loading.value = false
   }
 }
 
@@ -127,13 +158,19 @@ async function toggleEnabled() {
   }
 }
 
+let active = true
+onBeforeUnmount(() => { active = false })
+function stillManaging(id: number) {
+  return active && orgId.value === id && org.value?.id === id && canManageOrg.value
+}
 async function removeOrg() {
   if (!org.value || !canManageOrg.value || orgSavingKey.value) return
-  if (!(await confirmDialog(t('orgs.detail.deleteConfirm')))) return
+  const id = org.value.id
+  if (!await confirmDialog(t('orgs.detail.deleteConfirm')) || !stillManaging(id)) return
   orgSavingKey.value = 'delete'
   try {
-    await deleteOrg(org.value.id)
-    router.push('/orgs')
+    await deleteOrg(id)
+    if (stillManaging(id)) void router.push('/orgs')
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'orgs.detail.deleteFailed' })
   } finally {
@@ -178,12 +215,13 @@ async function setMemberRole(m: OrgMember, role: 'org_admin' | 'user') {
 
 async function removeMember(m: OrgMember) {
   if (!org.value || !canManageOrg.value || memberBusy.value) return
-  if (!(await confirmDialog(t('quotaUsage.member.removeConfirm', { name: m.username })))) return
+  const id = org.value.id
+  if (!await confirmDialog(t('quotaUsage.member.removeConfirm', { name: m.username })) || !stillManaging(id)) return
   memberBusy.value = true
   memberMsg.value = ''
   memberError.value = ''
   try {
-    await removeOrgMember(org.value.id, m.id)
+    await removeOrgMember(id, m.id)
     memberMsg.value = t('quotaUsage.member.removed')
     await reloadOrg()
   } catch (e: unknown) {
@@ -236,6 +274,7 @@ watch(() => route.params.orgId, () => {
 
 <template>
   <div class="org-detail-page">
+    <ScopePath v-if="org" :tenant="org.tenant_id" :org="org" :super-admin="superAdmin" :org-admin="isReadOnlyViewer" />
     <div class="page-header-row">
       <button class="btn btn-ghost btn-sm" @click="router.push('/orgs')">← {{ t('orgs.detail.back') }}</button>
     </div>
@@ -268,24 +307,29 @@ watch(() => route.params.orgId, () => {
         <button
           :class="{ active: activeTab === 'overview' }"
           data-testid="org-tab-overview"
-          @click="activeTab = 'overview'"
+          @click="choose('overview')"
         >{{ t('quotaUsage.tabs.overview') }}</button>
         <button
           :class="{ active: activeTab === 'members' }"
           data-testid="org-tab-members"
-          @click="activeTab = 'members'"
+          @click="choose('members')"
         >{{ t('quotaUsage.tabs.members') }} ({{ members.length }})</button>
         <button
           :class="{ active: activeTab === 'quota' }"
           data-testid="org-tab-quota"
-          @click="activeTab = 'quota'"
+          @click="choose('quota')"
         >{{ t('quotaUsage.tabs.quota') }}</button>
         <button
           :class="{ active: activeTab === 'policies' }"
           data-testid="org-tab-policies"
-          @click="activeTab = 'policies'"
+          @click="choose('policies')"
         >{{ t('quotaUsage.tabs.policies') }}</button>
+        <button :class="{ active: activeTab === 'mcp' }" :aria-pressed="activeTab === 'mcp'" data-testid="org-tab-mcp" @click="choose('mcp')">{{ t('scope.mcpAccess') }}</button>
+        <button :class="{ active: activeTab === 'sessions' }" :aria-pressed="activeTab === 'sessions'" data-testid="org-tab-sessions" @click="choose('sessions')">{{ t('scope.sessions') }}</button>
+        <button :class="{ active: activeTab === 'reconcile' }" :aria-pressed="activeTab === 'reconcile'" data-testid="org-tab-reconcile" @click="choose('reconcile')">{{ t('scope.reconcile') }}</button>
       </div>
+      <ScopeReports v-if="activeTab === 'sessions' || activeTab === 'reconcile'" :subject="subject" :section="activeTab" />
+      <McpAccessPanel v-if="activeTab === 'mcp'" :subject="subject" />
 
       <!-- 概览 -->
       <div v-if="activeTab === 'overview'" class="tab-content" data-testid="org-pane-overview">
@@ -329,22 +373,25 @@ watch(() => route.params.orgId, () => {
         <div v-if="memberMsg" class="ok-msg">{{ memberMsg }}</div>
         <div v-if="memberError" class="alert alert-danger">{{ memberError }}</div>
 
-        <section v-if="canManageOrg" class="add-member-row">
-          <select v-model="selectedUserId" data-testid="org-member-select">
-            <option :value="null">{{ t('quotaUsage.member.userLabel') }}</option>
-            <option v-for="u in candidates" :key="u.id" :value="u.id">
-              {{ u.username }}<template v-if="u.display_name"> — {{ u.display_name }}</template>
-            </option>
-          </select>
-          <button
-            class="btn btn-primary btn-sm"
-            data-testid="org-member-add"
-            :disabled="!selectedUserId || memberBusy"
-            @click="addMember"
-          >{{ t('quotaUsage.member.addBtn') }}</button>
-          <span v-if="candidates.length === 0" class="hint">{{ t('quotaUsage.member.noCandidates') }}</span>
-        </section>
-
+        <div class="add-member-row">
+          <template v-if="canManageOrg && org.enabled">
+            <select v-model="selectedUserId" data-testid="org-member-select" :aria-label="t('quotaUsage.member.userLabel')">
+              <option :value="null">{{ t('quotaUsage.member.userLabel') }}</option>
+              <option v-for="u in candidates" :key="u.id" :value="u.id">
+                {{ u.username }}<template v-if="u.display_name"> — {{ u.display_name }}</template>
+              </option>
+            </select>
+            <button
+              class="btn btn-primary btn-sm"
+              data-testid="org-member-add"
+              :disabled="!selectedUserId || memberBusy"
+              @click="addMember"
+            >{{ t('quotaUsage.member.addBtn') }}</button>
+            <span v-if="candidates.length === 0" class="hint">{{ t('quotaUsage.member.noCandidates') }}</span>
+          </template>
+          <button data-testid="org-members-export" class="btn btn-sm btn-ghost" @click="exportMembers">{{ t('scope.exportAll') }}</button>
+        </div>
+        <div class="member-scroll">
         <table class="table members-table" style="width:100%">
           <thead>
             <tr>
@@ -375,7 +422,7 @@ watch(() => route.params.orgId, () => {
                 <button class="btn btn-ghost btn-sm" data-testid="org-member-detail" @click="goUser(m)">
                   {{ t('quotaUsage.user.detailPage') }}
                 </button>
-                <template v-if="canManageOrg && m.role !== 'tenant_admin' && m.role !== 'super_admin'">
+                <template v-if="canManageOrg && managedMember(m)">
                   <button
                     v-if="m.role !== 'org_admin'"
                     class="btn btn-ghost btn-sm"
@@ -405,6 +452,7 @@ watch(() => route.params.orgId, () => {
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       <!-- 额度与用量（统一面板） -->
@@ -412,22 +460,27 @@ watch(() => route.params.orgId, () => {
         <QuotaUsagePanel
           scope="org"
           :subject-key="String(org.id)"
+          :subject-name="org.name"
           :tenant-id="org.tenant_id"
           :org-id="org.id"
           :can-manage="canManageOrg"
+          @wallet-changed="applyOrgWallet"
         />
       </div>
 
       <!-- 模型策略 -->
       <div v-if="activeTab === 'policies'" class="tab-content policy-section" data-testid="org-pane-policies">
-        <SubjectModelPolicyPanel scope="org" :subject-id="orgId" :label="org.name" />
+        <SubjectModelPolicyPanel :key="org.id" :read-only="!canManageOrg" scope="org" :subject-id="orgId" :label="org.name" />
       </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.org-detail-page { padding: 20px; }
+.org-detail-page { padding: 20px; min-width: 0; }
+.member-scroll { max-width: 100%; overflow: auto; }
+.members-table th, .members-table .badge, .members-table .mono { white-space: nowrap; }
+.org-tabs, .detail-header, .detail-header h2 { flex-wrap: wrap; }
 .page-header-row { margin-bottom: 12px; }
 .detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .detail-header h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
@@ -454,8 +507,8 @@ watch(() => route.params.orgId, () => {
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
   font-size: 13px; background: var(--bg); color: var(--text); min-width: 180px;
 }
-.add-member-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.member-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.add-member-row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.member-actions { display: flex; gap: 6px; white-space: nowrap; }
 .hint { font-size: 12px; color: var(--muted); }
 .hint-box { font-size: 12px; color: var(--muted); background: var(--info-bg); border-radius: 6px; padding: 8px 10px; }
 .ok-msg { font-size: 12px; color: var(--success); }
@@ -469,4 +522,6 @@ watch(() => route.params.orgId, () => {
 .wallet-negative { color: var(--danger); font-weight: 600; }
 .loading { text-align: center; padding: 40px; color: var(--muted); }
 .alert-danger { background: var(--danger-bg); color: var(--danger); padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; }
+.add-member-row select { width: auto; min-width: 0; max-width: min(24rem, 100%); text-overflow: ellipsis; }
+.edit-form label, .edit-form input { max-width: 100%; min-width: 0; }
 </style>

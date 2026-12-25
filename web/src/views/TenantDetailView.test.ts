@@ -43,11 +43,15 @@ describe('tenant billing audit contract', () => {
 // 2026-11-13 落库轮：租户新增用户对话框的两道构建门 + 契约钉。
 // 背景（2026-11-12 并行会话 154 部署轮实测）：el-* 组件不显式 import 会撞构建门
 // （unplugin 自动注册在该视图不可用），el-dialog 无 max-height 会在矮视口溢出。
-describe('org quota member link contract', () => {
-  it('passes the org name through router query instead of a raw string template', async () => {
+describe('merged quota and scoped tenant controls', () => {
+  it('retains the old deep link without a second quota tab or a truncated user list', async () => {
     const source = await readViewSource()
-    expect(source).toContain(':to="{ path: `/orgs/${org.org_id}/users`, query: { org: org.org_name } }"')
-    expect(source).not.toContain('`/orgs/${org.org_id}/users?org=${org.org_name}`')
+    expect(source).toContain("route.query.tab === 'org-quotas' ? 'quota'")
+    expect(source).not.toContain("switchTab('org-quotas')")
+    expect(source).not.toContain('users.slice(0, 20)')
+    expect(source).toContain('<ScopeDirectory')
+    expect(source).toContain(':can-fund="superAdmin"')
+    for (const tab of ['sessions','reconcile','mcp']) expect(source).toContain('tenant-tab-' + tab)
   })
 })
 
@@ -84,8 +88,10 @@ describe('tenant create-user dialog contract', () => {
     const source = await readViewSource()
     // 超级管理员只能出现在 default 租户的选项里 ⇒ 非 default 租户的
     // 选项集由 roleOptions 的 else 分支给出（tenant_admin / user）。
-    expect(source).toMatch(/\?\s*\[ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_USER\]/)
-    expect(source).toMatch(/:\s*\[ROLE_TENANT_ADMIN, ROLE_USER\]/)
+    expect(source).toMatch(/\?\s*\[ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER\]/)
+    expect(source).toContain('!store.jwtToken && store.apiKey && tenantCode.value === DEFAULT_TENANT_CODE')
+    expect(source).toContain('superAdmin.value ? [ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER]')
+    expect(source).toContain(': [ROLE_ORG_ADMIN, ROLE_USER]')
     // 角色下拉不得再直接写死 value="super_admin"（那等于给任何租户都开超级管理员）
     expect(source).not.toContain('value="super_admin"')
   })

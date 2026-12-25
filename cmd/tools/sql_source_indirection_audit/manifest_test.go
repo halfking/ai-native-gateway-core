@@ -30,7 +30,8 @@ import (
 // `documentedSnapshot`（由 `TestDocumentedSnapshotMatchesMeasurement` 钉住，
 // 2026-10-21 / R65 轮更新）：
 //
-//	全仓拼接点 192 处（v1 0 文件/0 处、canonical 70/141、unresolved 22/51、v1arm 0/0）
+//	全仓拼接点 194 处（v1 0 文件/0 处、canonical 70/141、unresolved 24/53、v1arm 0/0）
+//	2026-12-24 三级钱包读余额与加锁各新增 1 处固定表名拼接，见 admin/wallet_*。
 //	（2026-12-22 W52 周审计轮刷新：190 → 192（canonical 69 → 70 文件/140 → 141 处、
 //	  unresolved 22 文件**不变**/50 → 51 处）—— ① canonical 增量是
 //	  admin/access_packages.go:675（`FROM ` + table + `，table ∈ {models_canonical,
@@ -402,6 +403,16 @@ var indirectSiteAssessments = map[string]siteAssessment{
 			"★ 退役前那版的后果（「v1 那部分行消失 ⇒ 少行」）已不适用：那一部分行随 890 一起被删，" +
 			"不是被读丢的。",
 	},
+	"admin/wallet_patch.go": {
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "walletTarget.read 的 FROM 表名和主键条件由 serveWallet 按 tenant/org/user 选择，仅允许 tenant_credit_wallets、org_credit_wallets 和 user_credit_wallets。",
+		Consequence: "只读钱包余额与限额，不依赖请求日志或会话族，退役 v1 对此查询无影响。",
+	},
+	"admin/wallet_ledger.go": {
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "postBalance 的 SELECT FOR UPDATE 使用 serveWallet 选择的三级钱包表和主键条件。只有租户读取赠送、购买两列。",
+		Consequence: "只锁定目标钱包，过账写入信用流水，不依赖 v1 族，退役无影响。",
+	},
 	"admin/usage_enhanced.go": {
 		Verdict: verdictCanonicalOnly,
 		Via: "baseTable 来自 planCostTrend 的 `BaseTable: \"request_logs_with_current_month rl\"`" +
@@ -521,43 +532,43 @@ var indirectSiteAssessments = map[string]siteAssessment{
 	// request_metrics_board_days / request_metrics_daily_state 等 983 系投影表，
 	// 与 v1 母表/canonical 视图无关 ⇒ nonv1-by-inspection。
 	"domains/metrics/request_daily_board.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L30/L114 `FROM public.request_metrics_projection`（字面量表名，983 系投影表）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L30/L114 `FROM public.request_metrics_projection`（字面量表名，983 系投影表）。",
 		Consequence: "与 v1/canonical 视图无关；读投影表（迁移 983 建、983j-r 补齐汇总面）。",
 	},
 	"domains/metrics/request_hourly_board_distributions.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L37/L49/L54 `FROM public.request_metrics_projection`（字面量表名）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L37/L49/L54 `FROM public.request_metrics_projection`（字面量表名）。",
 		Consequence: "与 v1/canonical 视图无关。",
 	},
 	"domains/metrics/request_stats.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L62/L64 statsWithGroupedMembership(source) 的 source 实参是投影 SQL 内部 CTE 名（bounded/summary_input，非表名）；L341/L344 `FROM public.request_metrics_projection`（字面量）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L62/L64 statsWithGroupedMembership(source) 的 source 实参是投影 SQL 内部 CTE 名（bounded/summary_input，非表名）；L341/L344 `FROM public.request_metrics_projection`（字面量）。",
 		Consequence: "与 v1/canonical 视图无关；source 参数化的两个实参均为同函数内 CTE 别名，工具不可静态判定故 unresolved(tool)，人工核对无外部表拼接。",
 	},
 	"domains/reportrollup/daily_history.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L166/L232/L249 `FROM/JOIN public.request_metrics_projection`（字面量表名）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L166/L232/L249 `FROM/JOIN public.request_metrics_projection`（字面量表名）。",
 		Consequence: "与 v1/canonical 视图无关。",
 	},
 	"domains/reportrollup/projected_daily_page.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L120/L128/L143/L145 `FROM ` + historyPageDaysTable/historyPageCellsTable（本包常量，983o 系投影日历表）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L120/L128/L143/L145 `FROM ` + historyPageDaysTable/historyPageCellsTable（本包常量，983o 系投影日历表）。",
 		Consequence: "与 v1/canonical 视图无关。",
 	},
 	"domains/reportrollup/projected_person_rank.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L16 personRankFacts = `FROM public.request_metrics_projection`（字面量）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L16 personRankFacts = `FROM public.request_metrics_projection`（字面量）。",
 		Consequence: "与 v1/canonical 视图无关。",
 	},
 	"domains/reportrollup/projected_workbook.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L42 `FROM public.request_metrics_projection`（字面量）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L42 `FROM public.request_metrics_projection`（字面量）。",
 		Consequence: "与 v1/canonical 视图无关。",
 	},
 	"internal/metricsstore/daily_summary.go": {
-		Verdict: verdictNonV1ByInspection,
-		Via: "L17 request_metrics_daily_state、L38 boardDays=request_metrics_board_days、L45/L47 days 拼接（983 系投影状态/日历表）；L124 `FROM `+days（同族常量）。",
+		Verdict:     verdictNonV1ByInspection,
+		Via:         "L17 request_metrics_daily_state、L38 boardDays=request_metrics_board_days、L45/L47 days 拼接（983 系投影状态/日历表）；L124 `FROM `+days（同族常量）。",
 		Consequence: "与 v1/canonical 视图无关。",
 	},
 	// ── S4 波 4（2026-10-13）新增的会话族拼接点 ──────────────────────────
@@ -1813,7 +1824,7 @@ var documentedSnapshot = bucketSnapshot{
 	//   ⇒ **该文件的处数未变**（原树对拍即证明）。
 	// ★ 2026-12-22（W52 周审计轮刷新）：190 → 192（+2）—— 增量来路见下方
 	//   CanonFiles / CanonSites / UnresSites 三处的同批注释（★ 逐条读过源码 ★）。
-	TotalSites: 192,
+	TotalSites: 194,
 	V1Files:    0,
 	V1Sites:    0,
 	// ★ v1 臂桶**归零**：不是「推导器坏了」，是**没有任何视图还有 v1 臂**。
@@ -1850,8 +1861,9 @@ var documentedSnapshot = bucketSnapshot{
 	//   ⇒ 按门规改数字即可（门注释允许的那一类）。
 	CanonFiles: 70,
 	CanonSites: 141,
-	UnresFiles: 22,
-	UnresSites: 51,
+	// 三级钱包共享读取与记账，+2 文件 / +2 处，固定表名见下单入口 serveWallet。
+	UnresFiles: 24,
+	UnresSites: 53,
 }
 
 func TestDocumentedSnapshotMatchesMeasurement(t *testing.T) {

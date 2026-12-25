@@ -183,9 +183,9 @@ func TestUpdateUser_TenantAdminCannotSetPeerTenantAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(77).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("chenb", RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("chenb", RoleUser, []string{}))
 
 	req := httptest.NewRequest(http.MethodPut, "/api/users/77", strings.NewReader(`{"role":"tenant_admin"}`))
 	req = SetAuthContext(req, &AuthContext{
@@ -211,9 +211,9 @@ func TestUpdateUser_SuperAdminPromotesToTenantAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(42).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleUser, []string{}))
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET role = $1, updated_at = now() WHERE id = $2 RETURNING`)).
 		WithArgs(RoleTenantAdmin, 42).
 		WillReturnRows(mock.NewRows([]string{

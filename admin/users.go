@@ -473,19 +473,16 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 
 	// 三级配额制（2026-11-27）：user 级模型策略子资源
 	// /api/users/{id}/model-policies[...]
-	if strings.Contains(idStr, "/model-policies") {
-		parts := strings.SplitN(idStr, "/model-policies", 2)
-		id, cerr := strconv.Atoi(parts[0])
+	if subject, sub, ok := strings.Cut(idStr, "/"); ok && isModelPoliciesSubResource(sub) {
+		id, cerr := strconv.Atoi(subject)
 		if cerr != nil || id <= 0 {
 			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 			return
 		}
-		// 策略管理是平台级配置（跨租户影响数据面），限 super_admin。
-		if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
-			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for model policy management", nil)
+		if !h.authorizeUserModelPolicy(w, r, id) {
 			return
 		}
-		h.handleUserModelPolicies(w, r, id, strings.TrimSuffix(parts[1], "/"))
+		h.handleUserModelPolicies(w, r, id, strings.TrimPrefix(sub, "model-policies"))
 		return
 	}
 
@@ -570,9 +567,10 @@ func (h *Handler) authorizeUserOperation(w http.ResponseWriter, r *http.Request,
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	var targetTenant, targetRole string
+	var targetRoles []string
 	var targetOrg sql.NullInt32
-	query := `SELECT tenant_id, role, org_id FROM users WHERE id = $1`
-	if err := h.userDB().QueryRow(ctx, query, id).Scan(&targetTenant, &targetRole, &targetOrg); err != nil {
+	query := `SELECT tenant_id, role, roles, org_id FROM users WHERE id = $1`
+	if err := h.userDB().QueryRow(ctx, query, id).Scan(&targetTenant, &targetRole, &targetRoles, &targetOrg); err != nil {
 		writeLookupErr(w, "user not found", err)
 		return false
 	}
@@ -580,7 +578,7 @@ func (h *Handler) authorizeUserOperation(w http.ResponseWriter, r *http.Request,
 		respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only manage users in own tenant", nil)
 		return false
 	}
-	if err := ValidateActorOverTarget(actorRole, targetRole); err != nil {
+	if err := ValidateActorOverTarget(actorRole, targetGrantRole(targetRole, targetRoles)); err != nil {
 		respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 		return false
 	}
@@ -685,6 +683,16 @@ func (h *Handler) actorOrgID(ctx context.Context, r *http.Request) (int, error) 
 	return int(orgID.Int32), nil
 }
 
+// Always include the primary role, even for an incomplete historical roles array.
+// A machine credential is outside the account grant chain and cannot be delegated.
+func targetGrantRole(primary string, roles []string) string {
+	target := AuthContext{Roles: effectiveLoginRoles(primary, roles)}
+	if roleLevel[primary] == 0 || target.HasRole("admin_key") {
+		return ""
+	}
+	return target.EffectiveTopRole()
+}
+
 // ValidateActorOverTarget 判「actor 能否**操作**这个账号」（2026-12-04 审计轮，
 // 补授予链的对偶面）：
 //
@@ -716,91 +724,9 @@ func ValidateActorOverTarget(actorRole, targetRole string) error {
 	return nil
 }
 
-// updateUserWalletRequest 镜像 updateOrgWalletRequest（limit 三态用
-// RawMessage + parseCreditLimit：**int64 双指针在 encoding/json 下是死的
-// —— JSON null 与缺省都把外层指针置 nil）。
-type updateUserWalletRequest struct {
-	BalanceCredits     *int64          `json:"balance_credits"`
-	CreditLimitCredits json.RawMessage `json:"credit_limit_credits,omitempty"`
-	CreditPolicy       *string         `json:"credit_policy"`
-}
-
-// updateUserWallet: PATCH /api/users/{id}/wallet —— 用户钱包调整
-// （三级配额制 2026-11-27；语义与 updateOrgWallet 逐字对齐；
-// limit 三态：缺省=保持 / 数值=设值 / "unlimited"=设 NULL）。
+// updateUserWallet handles PATCH /api/users/{id}/wallet after authorizeUserOperation.
 func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id int) {
-	var req updateUserWalletRequest
-	if err := readJSON(r, &req); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
-		return
-	}
-	if req.CreditPolicy != nil && *req.CreditPolicy != "warn" && *req.CreditPolicy != "block" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "credit_policy must be 'warn' or 'block'", nil)
-		return
-	}
-	limitVal, setNull, keep, perr := parseCreditLimit(req.CreditLimitCredits)
-	if perr != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, perr.Error(), nil)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-
-	// 行随写随建（INSERT ... ON CONFLICT DO NOTHING + 后续 UPDATE 同 orgs 面）。
-	if _, err := h.policyDB().Exec(ctx, `
-		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
-		VALUES ($1, (SELECT tenant_id FROM users WHERE id = $1), COALESCE($2, 0), NULL, COALESCE($3, 'warn'))
-		ON CONFLICT (user_id) DO NOTHING
-	`, id, req.BalanceCredits, req.CreditPolicy); err != nil {
-		writeInternalWriteErr(w, "ensure user wallet failed", err)
-		return
-	}
-	if req.BalanceCredits != nil {
-		// ★ 2026-12-24 12h 修订审计 FIX-7：旧余额**不再在事务外预读**，改由
-		//   applyUserWalletBalanceChange 在事务内加锁（FOR UPDATE）读取 ⇒ 并发
-		//   PATCH 的台账增量与钱包实际变动一致（旧口径会各记一笔增量）。
-		if err := h.applyUserWalletBalanceChange(ctx, id, *req.BalanceCredits, walletOperator(r)); err != nil {
-			if errors.Is(err, errWalletBalanceConflict) {
-				respPkg.WriteJSONError(w, http.StatusConflict, "user wallet balance changed concurrently, retry", nil)
-				return
-			}
-			writeInternalWriteErr(w, "update balance failed", err)
-			return
-		}
-	}
-	if req.CreditPolicy != nil {
-		if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET credit_policy = $2, updated_at = now() WHERE user_id = $1`, id, *req.CreditPolicy); err != nil {
-			writeInternalWriteErr(w, "update policy failed", err)
-			return
-		}
-	}
-	if !keep {
-		if setNull {
-			if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET credit_limit_credits = NULL, updated_at = now() WHERE user_id = $1`, id); err != nil {
-				writeInternalWriteErr(w, "clear credit limit failed", err)
-				return
-			}
-		} else {
-			if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET credit_limit_credits = $2, updated_at = now() WHERE user_id = $1`, id, *limitVal); err != nil {
-				writeInternalWriteErr(w, "update credit limit failed", err)
-				return
-			}
-		}
-	}
-
-	var balance int64
-	var limit *int64
-	var policy string
-	if err := h.policyDB().QueryRow(ctx, `
-		SELECT COALESCE(balance_credits, 0), credit_limit_credits, COALESCE(credit_policy, 'warn')
-		FROM user_credit_wallets WHERE user_id = $1
-	`, id).Scan(&balance, &limit, &policy); err != nil {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
-		return
-	}
-	b := balance
-	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"wallet": orgWalletInfo{BalanceCredits: &b, CreditLimitCredits: limit, CreditPolicy: policy}})
+	h.serveWallet(w, r, walletTarget{scope: "user", key: id})
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -1182,6 +1108,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		}
 		pcancel()
 	}
+	h.invalidateSubject("user", u.ID)
 	h.writeAuditLog(r, "user.create", "user", u.ID, fmt.Sprintf("username=%s role=%s tenant=%s", u.Username, u.Role, u.TenantID))
 	respPkg.WriteJSON(w, http.StatusCreated, u)
 }
@@ -1206,11 +1133,12 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	//   也需要 targetRole/targetTenant（Roles 归一化主角色前置 + 成员租户闭集校验
 	//   都依赖它们）——此前 super_admin 只改 roles 时 targetRole 恒空串。
 	var targetTenant, targetRole string
+	var targetRoles []string
 	actorRole := actorGrantRole(r)
 	// org_id 分配也需要 targetTenant（组织必须与用户同租户）⇒ 补 req.OrgID != nil 条件。
 	if req.Role != nil || req.Roles != nil || req.OrgID != nil || IsTenantAdmin(r) || actorRole == RoleOrgAdmin {
 		ctxLookup, cancelLookup := context.WithTimeout(r.Context(), 3*time.Second)
-		err := h.userDB().QueryRow(ctxLookup, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&targetTenant, &targetRole)
+		err := h.userDB().QueryRow(ctxLookup, `SELECT tenant_id, role, roles FROM users WHERE id = $1`, id).Scan(&targetTenant, &targetRole, &targetRoles)
 		cancelLookup()
 		if err != nil {
 			writeLookupErr(w, "user not found", err)
@@ -1249,10 +1177,9 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	// ⑥ 操作对象层级闸（2026-12-04 审计轮，授予链的对偶面）：tenant_admin
 	//   不能操作 ≥ 自己的账号（禁用/改密/降级上级账号都是越权面）。
-	//   有 targetRole 才能判；未触发 lookup 的请求（只改 display_name/email 的
-	//   super_admin）不受影响。
-	if actorRole != "" && targetRole != "" {
-		if err := ValidateActorOverTarget(actorRole, targetRole); err != nil {
+	//   主角色用于审计和登录，授权需比较目标全部角色的最高权限。
+	if actorRole != "" {
+		if err := ValidateActorOverTarget(actorRole, targetGrantRole(targetRole, targetRoles)); err != nil {
 			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
 		}
@@ -1440,6 +1367,9 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
+	if req.OrgID != nil || req.Enabled != nil {
+		h.invalidateSubject("user", id)
+	}
 	// org_id → org 精简引用（与 listOrgMembers 的 orgRef 同形状；NULL = 无组织）。
 	if orgIDNull.Valid && orgIDNull.Int32 > 0 {
 		orgID := int(orgIDNull.Int32)
@@ -1486,7 +1416,8 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 	if (actorRole == RoleTenantAdmin || actorRole == RoleOrgAdmin) && !IsSuperAdminOrLegacy(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
 		var userTenant, userRole string
-		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole)
+		var userRoles []string
+		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role, roles FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole, &userRoles)
 		if err != nil {
 			cancelCheck()
 			writeLookupErr(w, "user not found", err)
@@ -1497,7 +1428,7 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 			respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only delete users in own tenant", nil)
 			return
 		}
-		if err := ValidateActorOverTarget(actorRole, userRole); err != nil {
+		if err := ValidateActorOverTarget(actorRole, targetGrantRole(userRole, userRoles)); err != nil {
 			cancelCheck()
 			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
@@ -1546,6 +1477,7 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
+	h.invalidateSubject("user", id)
 	h.writeAuditLog(r, "user.delete", "user", id, fmt.Sprintf("user_id=%d", id))
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
@@ -1557,7 +1489,8 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 	if (actorRole == RoleTenantAdmin || actorRole == RoleOrgAdmin) && !IsSuperAdminOrLegacy(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
 		var userTenant, userRole string
-		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole)
+		var userRoles []string
+		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role, roles FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole, &userRoles)
 		if err != nil {
 			cancelCheck()
 			writeLookupErr(w, "user not found", err)
@@ -1568,7 +1501,7 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 			respPkg.WriteJSONError(w, http.StatusForbidden, actorRole+" can only reset passwords for users in own tenant", nil)
 			return
 		}
-		if err := ValidateActorOverTarget(actorRole, userRole); err != nil {
+		if err := ValidateActorOverTarget(actorRole, targetGrantRole(userRole, userRoles)); err != nil {
 			cancelCheck()
 			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return

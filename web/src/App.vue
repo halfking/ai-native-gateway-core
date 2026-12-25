@@ -57,6 +57,9 @@ const mustChangePassword = computed(() => !!store.jwtToken && !!store.userInfo?.
 // 与 store.authHydrated 配合：App.vue onMounted 触发 /api/auth/me，settle 后翻为 true。
 const isHydrating = computed(() => !store.authHydrated)
 
+// The tenant editor owns destructive dialogs and asynchronous tenant-scoped forms.
+const tenantEditorKey = computed(() => route.meta.requiresTenantManage && typeof route.params.tenantId === 'string'
+  ? route.params.tenantId : undefined)
 const isLoggedIn = computed(() => !!(store.jwtToken || store.apiKey || store.userInfo))
 const brandLogo = ref(logoSrc(detectTheme()))
 const logoObserver = typeof MutationObserver !== 'undefined'
@@ -99,9 +102,6 @@ onMounted(async () => {
   // （/api/auth/me、路由守卫、页面数据）抢同源并发槽。
   const scheduleShellBackground = () => {
     const run = () => {
-      // 拉一次「流量数据地平线」告示。失败**不**阻塞挂载：横幅自己会显示
-      // 「无法确认状态」而不是消失 —— 未确认不等于正常。
-      void refreshDataHorizon()
       // 2026-11-20 时区设置轮：拉系统时区（system.timezone）注入全局状态，
       // datetime.ts 格式化面与 kxDatePresets/boardTimeRange 日切面按它解释。
       // 失败静默回退浏览器本地时区，不阻塞挂载。
@@ -217,7 +217,11 @@ watch(
     // 且与 /api/auth/me 抢并发槽。
     if (loggedIn) {
       closeLogin()
-      if (hydrated) loadVersion()
+      if (hydrated) {
+        void loadVersion()
+        // This endpoint requires credentials. A guest 401 must not survive a fresh login.
+        void refreshDataHorizon()
+      }
     }
   },
   { immediate: true },
@@ -362,12 +366,11 @@ async function handleChangePasswordSuccess() {
         <!--
           路由转场（docs/UI规范/12 §7）：compact 顶级目的地切换 fade 160ms；
           medium+ 用 page-none —— 该名字刻意没有任何 CSS 规则，Transition 无匹配
-          样式时瞬时完成 ⇒ 桌面 DOM 与行为零变化。:key 同理只在 compact 绑定
-          route.path（桌面 key=undefined 维持既有「同组件不重挂」行为）。
+          样式时瞬时完成。租户切换需要销毁旧表单、对话框和在途读取的目标实例。
         -->
         <RouterView v-slot="{ Component }">
           <Transition :name="isCompact ? 'page-fade' : 'page-none'" mode="out-in">
-            <component :is="Component" :key="isCompact ? route.path : undefined" />
+            <component :is="Component" :key="isCompact ? route.path : tenantEditorKey" />
           </Transition>
         </RouterView>
       </section>

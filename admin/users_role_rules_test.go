@@ -202,9 +202,9 @@ func TestUpdateUser_NonDefaultTenantRejectsSuperAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(49).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("chenb", RoleTenantAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("chenb", RoleTenantAdmin, []string{}))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/49", `{"role":"super_admin"}`)
 	rec := httptest.NewRecorder()
@@ -227,9 +227,9 @@ func TestUpdateUser_DemotesSuperAdminInNonDefaultTenant(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(49).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("chenb", RoleSuperAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("chenb", RoleSuperAdmin, []string{}))
 	// 降级超级管理员时要先确认「还有别的超级管理员」⇒ 这里有 4 个。
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM users WHERE role = $1 AND enabled AND id <> $2`)).
 		WithArgs(RoleSuperAdmin, 49).
@@ -262,9 +262,9 @@ func TestUpdateUser_CannotDemoteLastSuperAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(41).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("default", RoleSuperAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("default", RoleSuperAdmin, []string{}))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM users WHERE role = $1 AND enabled AND id <> $2`)).
 		WithArgs(RoleSuperAdmin, 41).
 		WillReturnRows(mock.NewRows([]string{"count"}).AddRow(0))
@@ -290,9 +290,9 @@ func TestUpdateUser_TenantAdminCannotGrantSuperAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(50).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("chenb", RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("chenb", RoleUser, []string{}))
 
 	req := httptest.NewRequest(http.MethodPut, "/api/users/50", strings.NewReader(`{"role":"super_admin"}`))
 	req = SetAuthContext(req, &AuthContext{
@@ -322,9 +322,9 @@ func TestUpdateUser_RolesOnlyPerformsTargetLookup(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(77).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("default", RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("default", RoleUser, []string{}))
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET roles = $1, updated_at = now() WHERE id = $2 RETURNING`)).
 		WithArgs([]string{RoleUser, RoleTenantAdmin}, 77).
 		WillReturnRows(mock.NewRows([]string{
@@ -360,9 +360,9 @@ func TestUpdateUser_RoleAndRolesUsesNewPrimaryFirst(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(88).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("default", RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("default", RoleUser, []string{}))
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET role = $1, roles = $2, updated_at = now() WHERE id = $3 RETURNING`)).
 		WithArgs(RoleTenantAdmin, []string{RoleTenantAdmin, RoleUser}, 88).
 		WillReturnRows(mock.NewRows([]string{

@@ -81,27 +81,29 @@ function goDetail() {
         <div v-if="error" class="alert alert-danger">{{ error }}</div>
         <form @submit.prevent="handleSubmit" novalidate>
           <div class="form-group">
-            <label>{{ t('tenants.create.codeLabel') }}</label>
-            <input v-model="form.code" :placeholder="t('tenants.create.codePlaceholder')" pattern="[a-z0-9_-]+" required />
+            <label for="tenant-create-code">{{ t('tenants.create.codeLabel') }}</label>
+            <input id="tenant-create-code" v-model="form.code" :placeholder="t('tenants.create.codePlaceholder')" pattern="[a-z0-9_-]+" required />
             <small>{{ codeHint }}</small>
           </div>
-          <div class="form-group">
-            <label>{{ t('tenants.create.nameLabel') }}</label>
-            <input v-model="form.name" :placeholder="t('tenants.create.namePlaceholder')" required />
+          <div class="tenant-fields">
+            <div class="form-group tenant-name">
+              <label for="tenant-create-name">{{ t('tenants.create.nameLabel') }}</label>
+              <input id="tenant-create-name" v-model="form.name" :placeholder="t('tenants.create.namePlaceholder')" required />
+            </div>
+            <div class="form-group">
+              <label for="tenant-create-status">{{ t('tenants.create.statusLabel') }}</label>
+              <select id="tenant-create-status" v-model="form.status">
+                <option v-for="s in TENANT_STATUSES" :key="s" :value="s">{{ tenantStatusLabel(s) }}</option>
+              </select>
+            </div>
           </div>
           <div class="form-group">
-            <label>{{ t('tenants.create.statusLabel') }}</label>
-            <select v-model="form.status">
-              <option v-for="s in TENANT_STATUSES" :key="s" :value="s">{{ tenantStatusLabel(s) }}</option>
-            </select>
+            <label for="tenant-create-contact-email">{{ t('tenants.create.contactLabel') }}</label>
+            <input id="tenant-create-contact-email" v-model="form.contact_email" type="email" :placeholder="t('tenants.create.contactPlaceholder')" />
           </div>
           <div class="form-group">
-            <label>{{ t('tenants.create.contactLabel') }}</label>
-            <input v-model="form.contact_email" type="email" :placeholder="t('tenants.create.contactPlaceholder')" />
-          </div>
-          <div class="form-group">
-            <label>{{ t('tenants.create.descLabel') }}</label>
-            <textarea v-model="form.description" rows="3" :placeholder="t('tenants.create.descPlaceholder')"></textarea>
+            <label for="tenant-create-description">{{ t('tenants.create.descLabel') }}</label>
+            <textarea id="tenant-create-description" v-model="form.description" rows="3" :placeholder="t('tenants.create.descPlaceholder')"></textarea>
           </div>
           <div class="modal-actions">
             <button type="submit" class="btn btn-primary" :disabled="submitting">
@@ -153,15 +155,19 @@ function goDetail() {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 24px;
-  width: 480px;
+  width: min(480px, 94vw);
   max-height: 90vh;
   overflow-y: auto;
 }
 .modal-card h3 { margin: 0 0 16px; }
 .form-group { margin-bottom: 12px; }
 .form-group label { display: block; font-size: 13px; margin-bottom: 4px; }
+.tenant-fields { display: flex; align-items: flex-end; gap: 0 12px; flex-wrap: wrap; }
+.tenant-fields .form-group { min-width: 0; max-width: 100%; }
+.tenant-name { flex: 1 1 13rem; }
+.form-group select { width: auto; max-width: 100%; }
+.form-group input, .form-group textarea { width: 100%; }
 .form-group input, .form-group select, .form-group textarea {
-  width: 100%;
   padding: 4px 8px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -171,7 +177,7 @@ function goDetail() {
   font-family: inherit;
 }
 .form-group small { font-size: 11px; color: var(--muted); }
-.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .alert { padding: 8px 12px; border-radius: 4px; font-size: 13px; margin-bottom: 12px; }
 .alert-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-bd); }
 .success-hint { font-size: 13px; color: var(--muted); margin: 0 0 12px; }

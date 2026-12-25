@@ -9,12 +9,12 @@
 //
 // 与 tenant 级的差异（admin/org_model_policies.go，2026-11-27 三级配额制轮）：
 //   - scope='org' ⇒ /api/admin/orgs/{id}/model-policies；
-//     scope='user' ⇒ /api/admin/users/{id}/model-policies；
+//     scope='user' ⇒ /api/users/{id}/model-policies；
 //   - 行带 mode 字段（deny=黑名单 / allow=白名单，空表语义相反），
 //     面板展示 mode 徽章；批量添加时用 policyMode 草稿统一打标；
 //   - org/user 两表无 check/audit 子端点 ⇒ 无校验按钮、无审计段。
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
 import { surfaceError } from '../i18n/errorSurface'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import { useI18n } from 'vue-i18n'
@@ -33,6 +33,7 @@ import type {
 const props = defineProps<{
   scope: SubjectScope
   subjectId: number
+  readOnly?: boolean
   /** 标题副注（org 名 / 用户名），只用于展示。 */
   label?: string
 }>()
@@ -103,13 +104,20 @@ function toggleRow(p: SubjectModelPolicy) {
   selectedIds.value = next
 }
 
+// Both reads and edits can outlive a route or role change. A stale
+// response must never populate the next subject or continue a batch.
+let subjectVersion = 0
+let loadVersion = 0
+
 async function load() {
+  const request = ++loadVersion
   loading.value = true
   error.value = ''
   try {
     const resp = await listSubjectModelPolicies(props.scope, props.subjectId, {
       includeDeleted: includeDeleted.value,
     })
+    if (request !== loadVersion) return
     policies.value = resp.policies
     loaded.value = true
     // 勾选收敛到仍存在的行。
@@ -120,66 +128,79 @@ async function load() {
     }
     selectedIds.value = next
   } catch (e: unknown) {
+    if (request !== loadVersion) return
     error.value = surfaceError(e, { key: 'subjectModelPolicyPanel.error.loadFailed' })
   } finally {
-    loading.value = false
+    if (request === loadVersion) loading.value = false
   }
 }
 
 // 提交添加：逐模型 POST（后端无批量端点）。409（含软删冲突）计数不中断批次。
 async function submitAdd() {
+  if (props.readOnly || submitting.value) return
+  const version = subjectVersion
+  const mode = policyMode.value
   const manual = addCanonical.value.trim()
   const reason = addReason.value.trim()
-  const targets = [...pickedNewModels.value]
-  if (manual) targets.push(manual)
-  if (targets.length === 0) {
+  const targets = new Set(pickedNewModels.value)
+  if (manual) targets.add(manual)
+  if (targets.size === 0) {
     addCheckError.value = t('subjectModelPolicyPanel.error.canonicalNameRequired')
     return
   }
   submitting.value = true
   addCheckError.value = ''
   const failed: string[] = []
+  const retry = new Set<string>()
   try {
     for (const name of targets) {
+      if (version !== subjectVersion) return
       try {
         await createSubjectModelPolicy(props.scope, props.subjectId, {
           canonical_name: name,
-          mode: policyMode.value,
+          mode,
           reason,
         })
       } catch (e: unknown) {
         const msg = surfaceError(e, { key: 'subjectModelPolicyPanel.error.createFailed' })
         failed.push(`${name}: ${msg}`)
+        retry.add(name)
       }
     }
+    if (version !== subjectVersion) return
     if (failed.length > 0) {
       addCheckError.value = t('subjectModelPolicyPanel.error.batchPartialFailed', { detail: failed.join('；') })
+      pickedModels.value = [...retry].filter((name) => name !== manual)
+      if (!retry.has(manual)) addCanonical.value = ''
+    } else {
+      showAddDialog.value = false
     }
-    showAddDialog.value = false
-    addCanonical.value = ''
-    addReason.value = ''
-    pickedModels.value = []
     await load()
   } finally {
-    submitting.value = false
+    if (version === subjectVersion) submitting.value = false
   }
 }
 
 // 批量软删所选活动行：逐行 DELETE，失败继续（不把其余行卡在选中态）。
 async function batchDelete() {
+  if (props.readOnly || batchDeleting.value) return
+  const version = subjectVersion
   const targets = policies.value.filter((p) => !p.deleted_at && selectedIds.value.has(p.id))
   if (targets.length === 0) return
   const label = targets.length === 1
     ? targets[0].canonical_name
     : t('subjectModelPolicyPanel.confirm.batchDeleteCount', { count: targets.length })
   if (!(await confirmDialog(t('subjectModelPolicyPanel.confirm.softDelete', { name: label })))) return
+  if (version !== subjectVersion) return
   batchDeleting.value = true
   error.value = ''
   const failed: string[] = []
   try {
     for (const p of targets) {
+      if (version !== subjectVersion) return
       try {
         await deleteSubjectModelPolicy(props.scope, props.subjectId, p.id)
+        if (version !== subjectVersion) return
         const next = new Set(selectedIds.value)
         next.delete(p.id)
         selectedIds.value = next
@@ -187,34 +208,39 @@ async function batchDelete() {
         failed.push(`${p.canonical_name}: ${surfaceError(e, { key: 'subjectModelPolicyPanel.error.deleteFailed' })}`)
       }
     }
-    if (failed.length > 0) {
+    if (version !== subjectVersion) return
+    await load()
+    if (version === subjectVersion && failed.length > 0 && !error.value) {
       error.value = t('subjectModelPolicyPanel.error.batchPartialFailed', { detail: failed.join('；') })
     }
-    await load()
   } finally {
-    batchDeleting.value = false
+    if (version === subjectVersion) batchDeleting.value = false
   }
 }
 
 async function softDelete(p: SubjectModelPolicy) {
+  if (props.readOnly) return
+  const version = subjectVersion
   if (!(await confirmDialog(t('subjectModelPolicyPanel.confirm.softDelete', { name: p.canonical_name })))) return
+  if (version !== subjectVersion) return
   try {
     await deleteSubjectModelPolicy(props.scope, props.subjectId, p.id)
-    const next = new Set(selectedIds.value)
-    next.delete(p.id)
-    selectedIds.value = next
+    if (version !== subjectVersion) return
+    selectedIds.value.delete(p.id)
     await load()
   } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'subjectModelPolicyPanel.error.deleteFailed' })
+    if (version === subjectVersion) error.value = surfaceError(e, { key: 'subjectModelPolicyPanel.error.deleteFailed' })
   }
 }
 
 async function restore(p: SubjectModelPolicy) {
+  if (props.readOnly) return
+  const version = subjectVersion
   try {
     await undeleteSubjectModelPolicy(props.scope, props.subjectId, p.id)
-    await load()
+    if (version === subjectVersion) await load()
   } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'subjectModelPolicyPanel.error.restoreFailed' })
+    if (version === subjectVersion) error.value = surfaceError(e, { key: 'subjectModelPolicyPanel.error.restoreFailed' })
   }
 }
 
@@ -227,6 +253,7 @@ function onPickedModels(v: string | string[]) {
 }
 
 function openAddDialog() {
+  if (props.readOnly || submitting.value) return
   pickedModels.value = []
   addCanonical.value = ''
   addReason.value = ''
@@ -236,7 +263,20 @@ function openAddDialog() {
 
 defineExpose({ load })
 
-onMounted(load)
+watch(() => [props.scope, props.subjectId, props.readOnly], () => {
+  subjectVersion++
+  policies.value = []
+  loaded.value = false
+  selectedIds.value.clear()
+  submitting.value = batchDeleting.value = showAddDialog.value = false
+  policyMode.value = 'deny'
+  includeDeleted.value = false
+  void load()
+}, { immediate: true })
+onBeforeUnmount(() => {
+  subjectVersion++
+  loadVersion++
+})
 </script>
 
 <template>
@@ -254,13 +294,13 @@ onMounted(load)
           <input type="checkbox" v-model="includeDeleted" @change="load" />
           {{ t('subjectModelPolicyPanel.showDeleted') }}
         </label>
-        <button class="btn btn-primary" @click="openAddDialog">{{ t('subjectModelPolicyPanel.addButton') }}</button>
+        <button v-if="!readOnly" class="btn btn-primary" data-testid="model-add" @click="openAddDialog">{{ t('subjectModelPolicyPanel.addButton') }}</button>
       </div>
     </div>
 
     <div v-if="error" class="alert alert-danger">{{ error }}</div>
 
-    <div v-if="selectedActiveCount > 0 && !loading" class="batch-bar">
+    <div v-if="!readOnly && selectedActiveCount > 0 && !loading" class="batch-bar">
       <span>{{ t('subjectModelPolicyPanel.batch.selectedCount', { count: selectedActiveCount }) }}</span>
       <button class="btn btn-sm btn-danger" :disabled="batchDeleting" @click="batchDelete">
         {{ batchDeleting ? t('subjectModelPolicyPanel.batch.deleting') : t('subjectModelPolicyPanel.batch.deleteSelected') }}
@@ -274,19 +314,19 @@ onMounted(load)
       <table class="table" style="width:100%">
         <thead>
           <tr>
-            <th style="width:36px"><input type="checkbox" :checked="allActiveSelected" @change="toggleSelectAll" :title="t('subjectModelPolicyPanel.batch.selectAll')" /></th>
+            <th v-if="!readOnly" style="width:36px"><input type="checkbox" :checked="allActiveSelected" @change="toggleSelectAll" :title="t('subjectModelPolicyPanel.batch.selectAll')" /></th>
             <th>{{ t('subjectModelPolicyPanel.table.canonicalName') }}</th>
             <th>{{ t('subjectModelPolicyPanel.table.mode') }}</th>
             <th>{{ t('subjectModelPolicyPanel.table.reason') }}</th>
             <th>{{ t('subjectModelPolicyPanel.table.createdBy') }}</th>
             <th>{{ t('subjectModelPolicyPanel.table.createdAt') }}</th>
             <th>{{ t('subjectModelPolicyPanel.table.deletedAt') }}</th>
-            <th>{{ t('subjectModelPolicyPanel.table.actions') }}</th>
+            <th v-if="!readOnly">{{ t('subjectModelPolicyPanel.table.actions') }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="p in policies" :key="p.id" :class="{ 'is-deleted': p.deleted_at }">
-            <td>
+            <td v-if="!readOnly">
               <input
                 v-if="!p.deleted_at"
                 type="checkbox"
@@ -300,13 +340,13 @@ onMounted(load)
             <td>{{ p.created_by || '-' }}</td>
             <td class="mono">{{ p.created_at ? new Date(p.created_at).toLocaleString() : '-' }}</td>
             <td class="mono">{{ p.deleted_at ? new Date(p.deleted_at).toLocaleString() : '-' }}</td>
-            <td>
-              <button v-if="!p.deleted_at" class="btn btn-sm btn-danger" @click="softDelete(p)">{{ t('subjectModelPolicyPanel.actions.softDelete') }}</button>
+            <td v-if="!readOnly">
+              <button v-if="!p.deleted_at" class="btn btn-sm btn-danger" :data-testid="`model-remove-${p.canonical_name}`" @click="softDelete(p)">{{ t('subjectModelPolicyPanel.actions.softDelete') }}</button>
               <button v-else class="btn btn-sm" @click="restore(p)">{{ t('subjectModelPolicyPanel.actions.restore') }}</button>
             </td>
           </tr>
           <tr v-if="policies.length === 0">
-            <td colspan="8" style="text-align:center; color: var(--muted); padding: 24px">
+            <td :colspan="readOnly ? 6 : 8" style="text-align:center; color: var(--muted); padding: 24px">
               {{ loaded ? t('subjectModelPolicyPanel.empty') : '' }}
             </td>
           </tr>
@@ -315,7 +355,7 @@ onMounted(load)
     </div>
 
     <!-- 添加对话框：ModelPicker（multi，与路由查询同款）+ 手动输入兜底 -->
-    <div v-if="showAddDialog" class="modal-overlay" @click.self="showAddDialog = false">
+    <div v-if="!readOnly && showAddDialog" class="modal-overlay" @click.self="!submitting && (showAddDialog = false)">
       <div class="modal">
         <h3>{{ t('subjectModelPolicyPanel.dialog.title') }}</h3>
         <p class="hint">{{ t('subjectModelPolicyPanel.dialog.hint') }}</p>
@@ -338,25 +378,25 @@ onMounted(load)
           </div>
         </div>
         <div class="form-row">
-          <label>{{ t('subjectModelPolicyPanel.dialog.mode') }}</label>
-          <select v-model="policyMode" class="mode-select">
+          <label for="model-policy-mode">{{ t('subjectModelPolicyPanel.dialog.mode') }}</label>
+          <select v-model="policyMode" id="model-policy-mode" class="mode-select">
             <option value="deny">deny</option>
             <option value="allow">allow</option>
           </select>
           <span class="mode-hint">{{ policyMode === 'allow' ? t('subjectModelPolicyPanel.dialog.modeAllowHint') : t('subjectModelPolicyPanel.dialog.modeDenyHint') }}</span>
         </div>
         <div class="form-row">
-          <label>{{ t('subjectModelPolicyPanel.dialog.canonicalName') }}</label>
-          <input v-model="addCanonical" :placeholder="t('subjectModelPolicyPanel.dialog.canonicalNamePlaceholder')" />
+          <label for="model-policy-name">{{ t('subjectModelPolicyPanel.dialog.canonicalName') }}</label>
+          <input v-model="addCanonical" id="model-policy-name" data-testid="model-canonical" :placeholder="t('subjectModelPolicyPanel.dialog.canonicalNamePlaceholder')" />
         </div>
         <div v-if="addCheckError" class="alert alert-danger">{{ addCheckError }}</div>
         <div class="form-row">
-          <label>{{ t('subjectModelPolicyPanel.dialog.reason') }}</label>
-          <input v-model="addReason" :placeholder="t('subjectModelPolicyPanel.dialog.reasonPlaceholder')" />
+          <label for="model-policy-reason">{{ t('subjectModelPolicyPanel.dialog.reason') }}</label>
+          <input v-model="addReason" id="model-policy-reason" data-testid="model-reason" :placeholder="t('subjectModelPolicyPanel.dialog.reasonPlaceholder')" />
         </div>
         <div class="modal-actions">
-          <button class="btn" @click="showAddDialog = false">{{ t('subjectModelPolicyPanel.dialog.cancel') }}</button>
-          <button class="btn btn-primary" :disabled="submitting" @click="submitAdd">
+          <button class="btn" :disabled="submitting" @click="showAddDialog = false">{{ t('subjectModelPolicyPanel.dialog.cancel') }}</button>
+          <button class="btn btn-primary" :disabled="submitting" data-testid="model-save" @click="submitAdd">
             {{ submitting ? t('subjectModelPolicyPanel.dialog.submitting') : t('subjectModelPolicyPanel.dialog.submit') }}
           </button>
         </div>
@@ -399,7 +439,7 @@ onMounted(load)
 .btn-sm { padding: 3px 8px; font-size: 12px; }
 .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-bd); }
 .batch-bar {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
   padding: 8px 12px; margin: 8px 0; font-size: 13px;
   /* 分组容器用中性底色（design-semantic-color 门：分组不是状态，
      颜色预算属于「被选中的那一个」）。 */
@@ -412,23 +452,24 @@ onMounted(load)
 }
 .modal {
   background: var(--card); padding: 24px; border-radius: 8px;
-  min-width: 480px; max-width: 640px;
+  width: min(640px, 94vw); min-width: 0;
   max-height: 85vh; overflow-y: auto;
 }
 .modal h3 { margin: 0 0 8px 0; font-size: 16px; }
-.form-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+.form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .form-row--top { align-items: flex-start; }
-.form-row label { font-size: 13px; min-width: 110px; flex-shrink: 0; }
+.form-row label { max-width: 100%; font-size: 13px; min-width: 110px; flex-shrink: 0; }
 .form-row input {
-  flex: 1; padding: 4px 8px; border: 1px solid var(--border);
+  flex: 1; min-width: min(14rem, 100%); padding: 4px 8px; border: 1px solid var(--border);
   background: var(--bg); color: var(--text); border-radius: 4px; font-size: 13px;
 }
 .mode-select {
+  width: auto; max-width: 100%; flex: none;
   padding: 4px 8px; border: 1px solid var(--border);
   background: var(--bg); color: var(--text); border-radius: 4px; font-size: 13px;
 }
-.mode-hint { font-size: 12px; color: var(--muted); }
-.picker-slot { flex: 1; min-width: 0; }
+.mode-hint { flex: 1 1 12rem; font-size: 12px; color: var(--muted); }
+.picker-slot { flex: 1 1 min(14rem, 100%); min-width: 0; }
 .pick-summary { font-size: 12px; color: var(--accent); margin: 6px 0 0; }
 .pick-summary--warn { color: var(--muted); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

@@ -161,7 +161,7 @@ func (g *Gateway) handleLocalToolCall(
 		authzDeniedTotal.WithLabelValues("scope").Inc()
 		return nil, Errorf(CodeToolNotAllowed, "missing scope %s", ScopeExecute), http.StatusForbidden
 	}
-	if !toolVisible(tool, id) {
+	if id.blocksService("@local") || !toolVisible(tool, id) {
 		authzDeniedTotal.WithLabelValues("visibility").Inc()
 		g.auditLocalToolDenied(id, tool, "visibility")
 		return nil, Errorf(CodeToolNotAllowed, "tool is not visible to this principal"), http.StatusForbidden
@@ -223,6 +223,7 @@ func (g *Gateway) handleLocalToolCall(
 
 func auditEventForLocalTool(id *Identity, tool *Tool, event AuditEvent) AuditEvent {
 	event = auditEventForIdentity(id, event)
+	event.Adapter = "@local"
 	if tool != nil && event.Sensitivity == "" {
 		event.Sensitivity = tool.Sensitivity
 	}
@@ -272,7 +273,7 @@ func (g *Gateway) localToolViews(id *Identity, group string) []ToolView {
 	var out []ToolView
 	for _, lt := range g.cfg.LocalTools.List() {
 		tool := lt.asTool(id.TenantID)
-		if !toolVisible(tool, id) {
+		if id.blocksService("@local") || !toolVisible(tool, id) {
 			continue
 		}
 		if !keyAllowsToolWithKernel(context.Background(), g.keyOf(id), tool.Name) {

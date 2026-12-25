@@ -27,9 +27,9 @@ func TestUpdateUserOrgID_AssignSameTenantOrg(t *testing.T) {
 	// org 校验与 org 精简引用查询走 policyDB()（orgPolicyDB 窄口）⇒ 注入同一 mock。
 	h.orgPolicyDB = mock
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(42).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleUser, []string{}))
 	// org 校验查询：同租户 + enabled → true
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1 AND tenant_id = $2 AND enabled = TRUE)`)).
 		WithArgs(7, DefaultTenantCode).
@@ -63,9 +63,9 @@ func TestUpdateUserOrgID_RejectCrossTenantOrg(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 	h.orgPolicyDB = mock
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(42).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleUser, []string{}))
 	// 目标组织属于别的租户 → EXISTS=false
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1 AND tenant_id = $2 AND enabled = TRUE)`)).
 		WithArgs(9, DefaultTenantCode).
@@ -87,9 +87,9 @@ func TestUpdateUserOrgID_RejectDisabledOrg(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 	h.orgPolicyDB = mock
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(42).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleUser, []string{}))
 	// 组织同租户但 disabled → EXISTS=false
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1 AND tenant_id = $2 AND enabled = TRUE)`)).
 		WithArgs(8, DefaultTenantCode).
@@ -108,9 +108,9 @@ func TestUpdateUserOrgID_ClearMembership(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(42).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleUser, []string{}))
 	// org_id=0 → org_id = NULL（无参数占位）⇒ 不查 organizations、UPDATE 只带 updated_at
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET org_id = NULL, updated_at = now() WHERE id = $1 RETURNING`)).
 		WithArgs(42).
@@ -140,9 +140,9 @@ func TestUpdateUserOrgID_RejectNegative(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(42).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleUser, []string{}))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/42", `{"org_id":-1}`)
 	rec := httptest.NewRecorder()

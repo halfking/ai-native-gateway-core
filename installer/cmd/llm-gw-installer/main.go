@@ -2106,6 +2106,18 @@ var periodQuotaPolicies1018 []byte
 //go:embed embeddata/startup/1018_period_quota_policies.down.sql
 var periodQuotaPolicies1018Down []byte
 
+//go:embed embeddata/startup/1021_scoped_mcp.sql
+var scopedMCP1021 []byte
+
+//go:embed embeddata/startup/1021_scoped_mcp.down.sql
+var scopedMCP1021Down []byte
+
+//go:embed embeddata/startup/1022_period_quota_reservations.sql
+var periodQuotaReservations1022 []byte
+
+//go:embed embeddata/startup/1022_period_quota_reservations.down.sql
+var periodQuotaReservations1022Down []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
 //
 //	★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
@@ -3143,8 +3155,12 @@ var embeddedSQLFiles = map[string][]byte{
 	"startup/1017_balance_routing_and_access_packages.sql":      balanceRoutingAndAccessPackages1017,
 	"startup/1017_balance_routing_and_access_packages.down.sql": balanceRoutingAndAccessPackages1017Down,
 	// ★ 1018（2026-12-23 管理台三级额度与用量轮）：period_quota_policies 表（有 down 件）。
-	"startup/1018_period_quota_policies.sql":      periodQuotaPolicies1018,
-	"startup/1018_period_quota_policies.down.sql": periodQuotaPolicies1018Down,
+	"startup/1018_period_quota_policies.sql":          periodQuotaPolicies1018,
+	"startup/1018_period_quota_policies.down.sql":     periodQuotaPolicies1018Down,
+	"startup/1021_scoped_mcp.sql":                     scopedMCP1021,
+	"startup/1021_scoped_mcp.down.sql":                scopedMCP1021Down,
+	"startup/1022_period_quota_reservations.sql":      periodQuotaReservations1022,
+	"startup/1022_period_quota_reservations.down.sql": periodQuotaReservations1022Down,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
 	"startup/1004A_default_org_support.sql":  defaultOrgSupport1004A,
 	"startup/1004B_enforce_org_not_null.sql": enforceOrgNotNull1004B,

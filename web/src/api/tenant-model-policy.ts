@@ -47,7 +47,7 @@ export interface TenantModelPolicyAuditEntry {
 export function listTenantModelPolicies(tenantCode: string, opts: { includeDeleted?: boolean } = {}) {
   const qs = opts.includeDeleted ? '?include_deleted=true' : ''
   return req<TenantModelPolicyListResp>(
-    'GET', `/api/admin/tenants/${encodeURIComponent(tenantCode)}/model-policies${qs}`)
+    'GET', `/api/admin/tenants/${encodeURIComponent(tenantCode)}/model-policies${qs}`, undefined, { cacheTtlMs: 0 })
 }
 
 export function createTenantModelPolicy(
@@ -84,5 +84,5 @@ export function checkTenantModelPolicy(
 
 export function listTenantModelPoliciesAudit(tenantCode: string, limit = 100) {
   return req<{ audit: TenantModelPolicyAuditEntry[]; count: number }>(
-    'GET', `/api/admin/tenants/${encodeURIComponent(tenantCode)}/model-policies/audit?limit=${limit}`)
+    'GET', `/api/admin/tenants/${encodeURIComponent(tenantCode)}/model-policies/audit?limit=${limit}`, undefined, { cacheTtlMs: 0 })
 }

@@ -31,21 +31,27 @@ func resolveSharedPrincipal(ctx context.Context, pool *pgxpool.Pool, verified *i
 	}
 	resolved := *verified
 	var localRole string
+	var localRoles []string
 	err = withTenantTx(ctx, pool, verified.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT username, role, must_change_password
+		return tx.QueryRow(ctx, `SELECT username, role, COALESCE(roles,'{}'), must_change_password
 FROM users WHERE id = $1 AND tenant_id = $2 AND enabled = true`, id, verified.TenantID).
-			Scan(&resolved.Username, &localRole, &resolved.MustChangePassword)
+			Scan(&resolved.Username, &localRole, &localRoles, &resolved.MustChangePassword)
 	})
 	if err != nil || strings.TrimSpace(resolved.Username) == "" {
 		return nil, identity.ErrInvalidToken
 	}
-	roleRank := map[string]int{"user": 1, "tenant_admin": 2, "super_admin": 3}
-	if roleRank[localRole] == 0 || roleRank[verified.Role] == 0 {
+	// Both the token and the local account cap this request. Never forward
+	// unrelated foreign claims (including the machine-only admin_key role).
+	if roleLevel[localRole] == 0 || roleLevel[verified.Role] == 0 {
 		return nil, identity.ErrInvalidToken
 	}
-	if roleRank[localRole] < roleRank[verified.Role] {
-		resolved.Role = localRole
+	local := (&AuthContext{Roles: effectiveLoginRoles(localRole, localRoles)}).EffectiveTopRole()
+	signed := (&AuthContext{Roles: effectiveLoginRoles(verified.Role, verified.Roles)}).EffectiveTopRole()
+	resolved.Role = signed
+	if roleLevel[local] < roleLevel[signed] {
+		resolved.Role = local
 	}
+	resolved.Roles = []string{resolved.Role}
 	resolved.UserID = id
 	resolved.CanonicalUserID = binding.CanonicalUserID
 	return &resolved, nil

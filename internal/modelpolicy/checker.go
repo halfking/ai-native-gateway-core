@@ -5,26 +5,20 @@
 //
 // Design summary (see docs/llm-gateway-go/2026-06-21-tenant-model-policy.md §2):
 //
-//   - Read path is cache-only (no DB on hot path).  Cache TTL is 60s,
-//     reload is lazy on miss + background ticker (60s) for safety.
+//   - Read from the local snapshot for up to 60s, reloading from
+//     PostgreSQL on a miss.
 //
-//   - Per-tenant invalidation is invoked from the admin API write
-//     path so the next request sees the change immediately.
+//   - Admin writes evict the local subject and send a best-effort
+//     notification to peer gateways sharing the Redis database.
 //
 //   - singleflight prevents thundering-herd reloads when many
 //     requests find the same tenant expired at once.
 //
-//   - RLS bypass: the reload SQL is wrapped in SET LOCAL row_security
-//     = off because the Checker runs as a system-level reader with no
-//     app.current_tenant GUC set.  Without bypass, the SELECT returns
-//     zero rows (RLS USING clause fails) and the cache stays empty,
-//     which is the dangerous "always allow" state.
+//   - Tenant reloads set a transaction-local tenant for RLS. A full
+//     pre-warm uses the super_admin read policy.
 //
 //   - Fail-open on DB errors: a governance DB outage must not
 //     become an availability outage.  We log and return false.
-//
-// The package is intentionally tiny: a single file with no
-// transitive dependencies beyond pgxpool + singleflight.
 package modelpolicy
 
 import (
@@ -60,28 +54,31 @@ const (
 	ModeAllow = "allow"
 )
 
-// subjectPolicy is the cached policy for one subject (tenant / org / user):
-// the mode plus the lowercase canonical-name set.  A nil or empty set with
-// mode=deny means "no denials configured" (allow everything); with
-// mode=allow it means "no whitelist configured" (allow everything —
-// empty whitelist is not "deny everything", it is "not engaged").
+// Each row carries its own mode. A non-empty allowlist restricts the
+// subject to those names. An explicit deny always wins, even for a
+// case-insensitive collision. Both sets empty means no policy.
 type subjectPolicy struct {
-	mode   string
-	models map[string]bool
+	allow map[string]bool
+	deny  map[string]bool
 }
 
-// verdict evaluates one canonical name against this policy.
+func (p *subjectPolicy) add(name, mode string) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return
+	}
+	set := &p.deny
+	if mode == ModeAllow {
+		set = &p.allow
+	}
+	if *set == nil {
+		*set = make(map[string]bool)
+	}
+	(*set)[name] = true
+}
+
 func (p *subjectPolicy) verdict(canonicalName string) bool {
-	if p == nil || len(p.models) == 0 {
-		// No policy rows for this subject ⇒ not engaged ⇒ allow.
-		return false
-	}
-	if p.mode == ModeAllow {
-		// Whitelist: absent from the list ⇒ forbidden.
-		return !p.models[canonicalName]
-	}
-	// Blacklist (default/legacy semantics): present ⇒ forbidden.
-	return p.models[canonicalName]
+	return p != nil && (p.deny[canonicalName] || (len(p.allow) > 0 && !p.allow[canonicalName]))
 }
 
 // Checker is a process-wide singleton.  Construct once in main, pass
@@ -94,9 +91,11 @@ type Checker struct {
 	// between the three namespaces; org/user IDs are ints but stored
 	// as their decimal text form).
 	// Mutated under mu; reads use RLock.
-	mu      sync.RWMutex
-	cache   map[string]*subjectPolicy
-	expires map[string]time.Time
+	mu          sync.RWMutex
+	cache       map[string]*subjectPolicy
+	expires     map[string]time.Time
+	revision    uint64      // invalidates snapshots started before a write
+	peerChanges chan string // optional, nonblocking. Protected by mu.
 
 	// sfGroup collapses concurrent reloads of the same tenant.
 	sfGroup singleflight.Group
@@ -113,84 +112,100 @@ type Checker struct {
 	startedMu sync.Mutex
 	started   bool
 
-	// ownerCache maps ownerUser (users.username) → (userID, orgID).
-	// Populated lazily on the hot path; TTL matches the policy TTL.
-	// A missing users row caches (0,0) so repeated lookups for a
-	// platform/external owner do not hammer the DB.  Nil (no DB)
-	// keeps resolution disabled and the org/user checks fail-open.
-	ownerMu    sync.RWMutex
-	ownerCache map[string]ownerRef
-	ownerExp   map[string]time.Time
+	// One identity per tenant/username, including suspended and unknown
+	// owners. TTL matches the policy TTL.
+	ownerMu       sync.RWMutex
+	ownerCache    map[ownerKey]OwnerAccess
+	ownerExp      map[ownerKey]time.Time
+	ownerRevision uint64
 }
 
-// ownerRef is the resolved identity for one ownerUser string.
-// userID==0 ⇒ user unknown (external/platform owner); orgID==0 ⇒
-// user exists but belongs to no organization.
-type ownerRef struct {
-	userID int64
-	orgID  int64
+type ownerKey struct {
+	tenant   string // empty only for the legacy unscoped ResolveOwner
+	username string
 }
 
-// ResolveOwner maps an ownerUser (users.username) to (userID, orgID)
-// with caching.  Returns (0,0,ok=false) when the Checker has no DB or
-// the user does not exist.  TTL = policy TTL.
+// OwnerAccess keeps an explicit suspension distinct from an unknown
+// external owner (zero value). Blocked owners retain IDs for eviction.
+type OwnerAccess struct {
+	UserID  int64
+	OrgID   int64
+	Blocked bool
+}
+
+// ResolveOwner preserves the legacy enabled-user lookup. Admission must
+// use ResolveTenantOwner so a disabled account cannot look like a missing one.
 func (c *Checker) ResolveOwner(ctx context.Context, ownerUser string) (int64, int64, bool) {
-	if c == nil || c.dbPool == nil || ownerUser == "" {
-		return 0, 0, false
+	ref := c.resolveOwner(ctx, ownerKey{username: ownerUser})
+	return ref.UserID, ref.OrgID, ref.UserID > 0
+}
+
+// ResolveTenantOwner uses the same default organization as billing. A
+// dangling or foreign membership does not confer that organization's grants.
+func (c *Checker) ResolveTenantOwner(ctx context.Context, tenantID, ownerUser string) OwnerAccess {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	return c.resolveOwner(ctx, ownerKey{tenant: tenantID, username: ownerUser})
+}
+
+func (c *Checker) resolveOwner(ctx context.Context, key ownerKey) OwnerAccess {
+	if c == nil || c.dbPool == nil || key.username == "" {
+		return OwnerAccess{}
 	}
 	c.ownerMu.RLock()
-	ref, has := c.ownerCache[ownerUser]
-	exp, hasExp := c.ownerExp[ownerUser]
+	ref, has := c.ownerCache[key]
+	exp, revision := c.ownerExp[key], c.ownerRevision
 	c.ownerMu.RUnlock()
-	fresh := has && hasExp && time.Now().Before(exp)
-	if !fresh {
-		// Reload one row.  Fail-open on error: (0,0) means both
-		// scope checks skip this request.
-		rowErr := func() error {
-			qctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			var userID, orgID int64
-			err := c.dbPool.QueryRow(qctx, `
-				SELECT id, COALESCE(org_id, 0)
-				FROM users WHERE username = $1 AND enabled
-				LIMIT 1
-			`, ownerUser).Scan(&userID, &orgID)
-			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					// Cache the negative so repeat external owners
-					// don't re-query until TTL.
-					c.setOwnerRef(ownerUser, ownerRef{})
-					return nil
-				}
-				return err
-			}
-			c.setOwnerRef(ownerUser, ownerRef{userID: userID, orgID: orgID})
-			return nil
-		}()
-		if rowErr != nil {
-			slog.Debug("model_policy owner resolution failed (fail-open)",
-				"owner_user", ownerUser, "error", rowErr)
-			return 0, 0, false
-		}
-		c.ownerMu.RLock()
-		ref, has = c.ownerCache[ownerUser]
-		c.ownerMu.RUnlock()
-		if !has {
-			return 0, 0, false
-		}
+	if has && time.Now().Before(exp) {
+		return ref
 	}
-	return ref.userID, ref.orgID, true
+
+	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var fresh OwnerAccess
+	var err error
+	if key.tenant == "" {
+		err = c.dbPool.QueryRow(qctx, `
+			SELECT id, COALESCE(org_id, 0)
+			FROM users WHERE username = $1 AND enabled LIMIT 1
+		`, key.username).Scan(&fresh.UserID, &fresh.OrgID)
+	} else {
+		err = c.dbPool.QueryRow(qctx, `
+			SELECT u.id, COALESCE(o.id, 0),
+			       NOT COALESCE(u.enabled AND (o.enabled OR (u.org_id IS NULL AND o.id IS NULL)), false)
+			FROM users u
+			LEFT JOIN organizations o ON o.tenant_id = u.tenant_id
+			  AND (o.id = u.org_id OR (u.org_id IS NULL AND o.is_default))
+			WHERE u.tenant_id = $1 AND u.username = $2
+		`, key.tenant, key.username).Scan(&fresh.UserID, &fresh.OrgID, &fresh.Blocked)
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		slog.Debug("model_policy owner resolution failed (fail-open)",
+			"tenant", key.tenant, "owner_user", key.username, "error", err)
+		return OwnerAccess{}
+	}
+	// Include negative lookups for external owners. Avoid publishing a
+	// lookup that started before an intervening membership change.
+	c.setOwnerRef(key, fresh, revision)
+	return fresh
 }
 
-func (c *Checker) setOwnerRef(ownerUser string, ref ownerRef) {
+func (c *Checker) setOwnerRef(key ownerKey, ref OwnerAccess, revision uint64) {
+	c.mu.RLock()
+	ttl := c.ttl
+	c.mu.RUnlock()
 	c.ownerMu.Lock()
-	if c.ownerCache == nil {
-		c.ownerCache = make(map[string]ownerRef)
-		c.ownerExp = make(map[string]time.Time)
+	defer c.ownerMu.Unlock()
+	if revision != c.ownerRevision {
+		return
 	}
-	c.ownerCache[ownerUser] = ref
-	c.ownerExp[ownerUser] = time.Now().Add(c.ttl)
-	c.ownerMu.Unlock()
+	if c.ownerCache == nil {
+		c.ownerCache = make(map[ownerKey]OwnerAccess)
+		c.ownerExp = make(map[ownerKey]time.Time)
+	}
+	c.ownerCache[key] = ref
+	c.ownerExp[key] = time.Now().Add(ttl)
 }
 
 // New constructs a Checker.  dbPool may be nil (used in unit
@@ -298,6 +313,7 @@ func (c *Checker) isForbiddenForSubject(ctx context.Context, subjectKey, scopeKi
 	c.mu.RLock()
 	exp, hasExp := c.expires[subjectKey]
 	pol, hasPol := c.cache[subjectKey]
+	revision := c.revision
 	hit := hasExp && time.Now().Before(exp) && hasPol
 	c.mu.RUnlock()
 
@@ -309,22 +325,23 @@ func (c *Checker) isForbiddenForSubject(ctx context.Context, subjectKey, scopeKi
 			return false
 		}
 		// Errors are swallowed (logged) because we fail-open.
-		_, err, _ := c.sfGroup.Do("reload:"+subjectKey, func() (interface{}, error) {
+		// Writes must also isolate new readers from an older in-flight load.
+		key := strconv.FormatUint(revision, 10) + ":" + subjectKey
+		value, err, _ := c.sfGroup.Do(key, func() (interface{}, error) {
 			reloadCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			return nil, c.reloadSubject(reloadCtx, subjectKey, scopeKind)
+			fresh, err := c.reloadSubject(reloadCtx, subjectKey, scopeKind)
+			if err == nil {
+				c.storeSubject(subjectKey, fresh, revision)
+			}
+			return fresh, err
 		})
 		if err != nil {
 			slog.Warn("model_policy reload failed (fail-open)",
 				"scope", scopeKind, "subject", subjectID, "error", err)
 			return false
 		}
-		c.mu.RLock()
-		pol, hasPol = c.cache[subjectKey]
-		c.mu.RUnlock()
-		if !hasPol {
-			return false
-		}
+		pol = value.(*subjectPolicy)
 	}
 
 	return pol.verdict(canonicalName)
@@ -359,6 +376,19 @@ func (c *Checker) InvalidateUser(userID int64) {
 	c.InvalidateSubject("u:" + strconv.FormatInt(userID, 10))
 }
 
+func (c *Checker) evictOwners(userID, orgID int64) {
+	c.ownerMu.Lock()
+	c.ownerRevision++
+	for name, ref := range c.ownerCache {
+		// New and re-enabled users may have negative cache entries.
+		if (userID > 0 && (ref.UserID == userID || ref.UserID == 0)) || (orgID > 0 && ref.OrgID == orgID) {
+			delete(c.ownerCache, name)
+			delete(c.ownerExp, name)
+		}
+	}
+	c.ownerMu.Unlock()
+}
+
 // InvalidateApplication clears the cached policy for one application
 // (Key allowlist write path, 2026-11-28 L144 轮).
 func (c *Checker) InvalidateApplication(appID int64) {
@@ -373,10 +403,37 @@ func (c *Checker) InvalidateSubject(subjectKey string) {
 	if c == nil || subjectKey == "" {
 		return
 	}
+	c.evictSubject(subjectKey)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.peerChanges != nil {
+		select {
+		case c.peerChanges <- subjectKey:
+		default:
+			slog.Warn("model policy invalidation queue full, peers will fall back to TTL")
+		}
+	}
+}
+
+// Remote events must not be broadcast a second time.
+func (c *Checker) evictSubject(subjectKey string) {
 	c.mu.Lock()
+	c.revision++
 	delete(c.cache, subjectKey)
 	delete(c.expires, subjectKey)
 	c.mu.Unlock()
+	scope, raw, _ := strings.Cut(subjectKey, ":")
+	if scope == "u" || scope == "o" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			return
+		}
+		if scope == "o" {
+			c.evictOwners(0, id)
+		} else {
+			c.evictOwners(id, 0)
+		}
+	}
 }
 
 // InvalidateAll clears the entire cache.  Used by tests and as an
@@ -386,9 +443,14 @@ func (c *Checker) InvalidateAll() {
 		return
 	}
 	c.mu.Lock()
+	c.revision++
 	c.cache = make(map[string]*subjectPolicy)
 	c.expires = make(map[string]time.Time)
 	c.mu.Unlock()
+	c.ownerMu.Lock()
+	c.ownerRevision++
+	c.ownerCache, c.ownerExp = nil, nil
+	c.ownerMu.Unlock()
 }
 
 // ReloadAll reloads every tenant's denylist.  Used at startup
@@ -405,6 +467,9 @@ func (c *Checker) ReloadAll(ctx context.Context) error {
 	if c == nil || !c.Enabled() {
 		return nil
 	}
+	c.mu.RLock()
+	revision := c.revision
+	c.mu.RUnlock()
 	tx, err := c.dbPool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -510,7 +575,7 @@ func (c *Checker) ReloadAll(ctx context.Context) error {
 			}
 		}
 		if len(models) > 0 {
-			fresh["a:"+strconv.FormatInt(appID, 10)] = &subjectPolicy{mode: ModeAllow, models: models}
+			fresh["a:"+strconv.FormatInt(appID, 10)] = &subjectPolicy{allow: models}
 		}
 	}
 	if err := appRows.Err(); err != nil {
@@ -518,29 +583,24 @@ func (c *Checker) ReloadAll(ctx context.Context) error {
 	}
 	appRows.Close()
 
-	c.mu.Lock()
-	now := time.Now()
-	for subject, pol := range fresh {
-		c.cache[subject] = pol
-		c.expires[subject] = now.Add(c.ttl)
-	}
-	// Drop subjects that no longer have any policy rows (empty map
-	// would still cost a cache lookup; reclaim the memory).
-	for subject := range c.cache {
-		if _, ok := fresh[subject]; !ok {
-			delete(c.cache, subject)
-			delete(c.expires, subject)
-		}
-	}
-	c.mu.Unlock()
-
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
-
-	slog.Info("model_policy cache reloaded",
-		"subjects_with_policies", len(fresh),
-		"total_rows", countTotal(c.cache))
+	expires := make(map[string]time.Time, len(fresh))
+	total := countTotal(fresh)
+	c.mu.Lock()
+	if c.revision != revision {
+		c.mu.Unlock()
+		return nil
+	}
+	expiry := time.Now().Add(c.ttl)
+	for subject := range fresh {
+		expires[subject] = expiry
+	}
+	c.cache, c.expires = fresh, expires
+	subjects := len(fresh)
+	c.mu.Unlock()
+	slog.Info("model_policy cache reloaded", "subjects_with_policies", subjects, "total_rows", total)
 	return nil
 }
 
@@ -557,18 +617,9 @@ func collectPolicies(rows pgx.Rows, fresh map[string]*subjectPolicy, prefix stri
 		}
 		key := prefix + suffix
 		if fresh[key] == nil {
-			if mode == "" {
-				mode = ModeDeny
-			}
-			fresh[key] = &subjectPolicy{mode: mode, models: make(map[string]bool)}
+			fresh[key] = &subjectPolicy{}
 		}
-		// A subject's mode comes from every row (single mode per subject
-		// enforced by the UI/admin surface); last row wins, all rows
-		// share the same value in practice.
-		if mode != "" {
-			fresh[key].mode = mode
-		}
-		fresh[key].models[strings.ToLower(model)] = true
+		fresh[key].add(model, mode)
 	}
 	// ★ rowsguard（2026-11-28 代上游收口）：循环出口的终检——流被截断时
 	//   不得静默当作「策略为空」。rowsguard 纪律：调用方的 rows.Err() 覆盖
@@ -580,7 +631,7 @@ func collectPolicies(rows pgx.Rows, fresh map[string]*subjectPolicy, prefix stri
 }
 
 // reloadSubject fetches one subject's policy (scope-dispatched on the
-// subjectKey prefix) and updates the cache.  Sets `app.current_tenant`
+// subjectKey prefix).  Sets `app.current_tenant`
 // in the local tx for the tenant scope so tenant_model_policies's
 // `tenant_isolation_tmp` policy lets the row through (canonical
 // vocabulary form); org/user tables have no RLS so no GUC is needed.
@@ -590,7 +641,7 @@ func collectPolicies(rows pgx.Rows, fresh map[string]*subjectPolicy, prefix stri
 // （staging 矩阵 B/F 实证）。改用 tenant GUC 走标准 tenant_id 隔离分支——
 // 比 bypass 路径更窄、更安全（不能跨租户），且与同包其它读路径（denylist
 // cache refresh）一致。
-func (c *Checker) reloadSubject(ctx context.Context, subjectKey, scopeKind string) error {
+func (c *Checker) reloadSubject(ctx context.Context, subjectKey, scopeKind string) (*subjectPolicy, error) {
 	// application（Key）allowlist 的行源不是 (subject, model, mode) 表——
 	// 是 applications.allowed_models_json 单列 JSONB 数组 ⇒ 走专用加载
 	// （2026-11-28 L144 轮死列激活）。
@@ -608,12 +659,12 @@ func (c *Checker) reloadSubject(ctx context.Context, subjectKey, scopeKind strin
 	case strings.HasPrefix(subjectKey, "u:"):
 		table, idCol, idVal = "user_model_policies_active", "user_id", strings.TrimPrefix(subjectKey, "u:")
 	default:
-		return fmt.Errorf("unknown subject key: %s", subjectKey)
+		return nil, fmt.Errorf("unknown subject key: %s", subjectKey)
 	}
 
 	tx, err := c.dbPool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return nil, fmt.Errorf("begin: %w", err)
 	}
 	defer func() {
 		_ = tx.Rollback(ctx) // no-op after Commit
@@ -624,7 +675,7 @@ func (c *Checker) reloadSubject(ctx context.Context, subjectKey, scopeKind strin
 	// carry no RLS; setting the GUC is harmless but pointless, skip it.
 	if scopeKind == "tenant" {
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.current_tenant', $1, true)`, idVal); err != nil {
-			return fmt.Errorf("set tenant guc: %w", err)
+			return nil, fmt.Errorf("set tenant guc: %w", err)
 		}
 	}
 
@@ -635,43 +686,28 @@ func (c *Checker) reloadSubject(ctx context.Context, subjectKey, scopeKind strin
 	`, table, idCol)
 	rows, err := tx.Query(ctx, query, idVal)
 	if err != nil {
-		return fmt.Errorf("query: %w", err)
+		return nil, fmt.Errorf("query: %w", err)
 	}
-	pol := &subjectPolicy{mode: ModeDeny, models: make(map[string]bool)}
+	pol := &subjectPolicy{}
 	for rows.Next() {
 		var model, mode string
 		if err := rows.Scan(&model, &mode); err != nil {
 			rows.Close()
-			return fmt.Errorf("scan: %w", err)
+			return nil, fmt.Errorf("scan: %w", err)
 		}
-		if mode != "" {
-			pol.mode = mode
-		}
-		pol.models[strings.ToLower(model)] = true
+		pol.add(model, mode)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return fmt.Errorf("rows.Err: %w", err)
+		return nil, fmt.Errorf("rows.Err: %w", err)
 	}
 	rows.Close()
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return nil, fmt.Errorf("commit: %w", err)
 	}
 
-	c.mu.Lock()
-	if len(pol.models) == 0 {
-		// No policy rows — drop the entry so we never look it up
-		// again until the next reload.
-		delete(c.cache, subjectKey)
-		delete(c.expires, subjectKey)
-	} else {
-		c.cache[subjectKey] = pol
-		c.expires[subjectKey] = time.Now().Add(c.ttl)
-	}
-	c.mu.Unlock()
-
-	return nil
+	return pol, nil
 }
 
 // reloadApplicationPolicy loads one application's allowed_models_json
@@ -679,10 +715,10 @@ func (c *Checker) reloadSubject(ctx context.Context, subjectKey, scopeKind strin
 // array / non-array JSON / disabled row ⇒ nothing cached ⇒ "not
 // engaged" ⇒ allow everything (fail-open).  Non-empty array ⇒
 // allowlist（不在名单即拒），与 org/user 的 allow 模式同语义.
-func (c *Checker) reloadApplicationPolicy(ctx context.Context, subjectKey string) error {
+func (c *Checker) reloadApplicationPolicy(ctx context.Context, subjectKey string) (*subjectPolicy, error) {
 	id, err := strconv.ParseInt(strings.TrimPrefix(subjectKey, "a:"), 10, 64)
 	if err != nil {
-		return fmt.Errorf("bad application subject key: %s", subjectKey)
+		return nil, fmt.Errorf("bad application subject key: %s", subjectKey)
 	}
 	rows, err := c.dbPool.Query(ctx, `
 		SELECT allowed_models_json
@@ -693,41 +729,41 @@ func (c *Checker) reloadApplicationPolicy(ctx context.Context, subjectKey string
 		  AND jsonb_array_length(allowed_models_json) > 0
 	`, id)
 	if err != nil {
-		return fmt.Errorf("query application allowlist: %w", err)
+		return nil, fmt.Errorf("query application allowlist: %w", err)
 	}
-	pol := &subjectPolicy{mode: ModeAllow, models: make(map[string]bool)}
+	pol := &subjectPolicy{}
 	if rows.Next() {
 		var raw []string
 		if err := rows.Scan(&raw); err != nil {
 			rows.Close()
-			return fmt.Errorf("scan allowed_models_json: %w", err)
+			return nil, fmt.Errorf("scan allowed_models_json: %w", err)
 		}
 		for _, m := range raw {
-			name := strings.ToLower(strings.TrimSpace(m))
-			if name != "" {
-				pol.models[name] = true
-			}
+			pol.add(m, ModeAllow)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return fmt.Errorf("rows.Err: %w", err)
+		return nil, fmt.Errorf("rows.Err: %w", err)
 	}
 	rows.Close()
 
+	return pol, nil
+}
+
+func (c *Checker) storeSubject(subjectKey string, pol *subjectPolicy, revision uint64) {
 	c.mu.Lock()
-	if len(pol.models) == 0 {
-		// Not engaged（NULL/空数组/停用行）——与 org/user 同纪律：空白名单
-		// 不是「全锁死」，是「未启用」⇒ 删缓存键、下次写路径更新后重建。
+	defer c.mu.Unlock()
+	if revision != c.revision {
+		return
+	}
+	if len(pol.deny)+len(pol.allow) == 0 {
 		delete(c.cache, subjectKey)
 		delete(c.expires, subjectKey)
-	} else {
-		c.cache[subjectKey] = pol
-		c.expires[subjectKey] = time.Now().Add(c.ttl)
+		return
 	}
-	c.mu.Unlock()
-
-	return nil
+	c.cache[subjectKey] = pol
+	c.expires[subjectKey] = time.Now().Add(c.ttl)
 }
 
 // Run starts a background loop that reloads every TTL/2 so a
@@ -743,7 +779,9 @@ func (c *Checker) Run(ctx context.Context) {
 	c.started = true
 	c.startedMu.Unlock()
 
+	c.mu.RLock()
 	interval := c.ttl / 2
+	c.mu.RUnlock()
 	if interval < 10*time.Second {
 		interval = 10 * time.Second
 	}
@@ -810,7 +848,7 @@ func (c *Checker) Stats() Stats {
 func countTotal(m map[string]*subjectPolicy) int {
 	total := 0
 	for _, inner := range m {
-		total += len(inner.models)
+		total += len(inner.deny) + len(inner.allow)
 	}
 	return total
 }

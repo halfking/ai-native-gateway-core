@@ -20,12 +20,13 @@ package admin
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
@@ -200,16 +201,29 @@ func (h *Handler) getPeriodQuotas(w http.ResponseWriter, r *http.Request, subjec
 	for _, p := range policies {
 		policyByPeriod[p.Period] = p
 	}
+	var orgFilter int
+	if subject.Scope == "org" {
+		orgFilter = subject.OrgID
+	}
+	if auth := GetAuthContext(r); auth.EffectiveTopRole() == RoleOrgAdmin {
+		actorOrg, err := h.actorOrgID(ctx, r)
+		if err != nil || actorOrg <= 0 || actorOrg != subject.OrgID || auth.TenantID != subject.TenantID {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "period quota outside current organization", nil)
+			return
+		}
+		orgFilter = actorOrg
+	}
+	usageByPeriod, err := maas.ReadPeriodQuotaUsage(ctx, h.policyDB(), subject.Scope, subject.TenantID, orgFilter, subject.UserID, periodQuotaPeriods, now)
+	if err != nil {
+		writeInternalErr(w, "query period usage failed", err)
+		return
+	}
 	for _, period := range periodQuotaPeriods {
 		start, end, ok := maas.PeriodWindow(period, now)
 		if !ok {
 			continue
 		}
-		used, uerr := h.periodQuotaUsed(ctx, subject, start, end)
-		if uerr != nil {
-			writeInternalErr(w, "query period usage failed", uerr)
-			return
-		}
+		used := usageByPeriod[period]
 		u := periodQuotaUsageWire{
 			Period:      period,
 			UsedCredits: used,
@@ -230,6 +244,7 @@ func (h *Handler) getPeriodQuotas(w http.ResponseWriter, r *http.Request, subjec
 		"scope":       subject.Scope,
 		"subject_key": subject.SubjectKey,
 		"policies":    policies,
+		"restricted":  subject.Scope == "user" && orgFilter > 0,
 		"usage":       usage,
 	})
 }
@@ -268,8 +283,13 @@ func (h *Handler) upsertPeriodQuota(w http.ResponseWriter, r *http.Request, subj
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	tx := h.periodQuotaMutation(ctx, w, r, subject)
+	if tx == nil {
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var updated time.Time
-	if err := h.policyDB().QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO period_quota_policies
 			(scope, subject_key, period, limit_credits, overage_policy, enabled, created_by, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
@@ -285,6 +305,10 @@ func (h *Handler) upsertPeriodQuota(w http.ResponseWriter, r *http.Request, subj
 		return
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalWriteErr(w, "commit period quota change failed", err)
+		return
+	}
 	targetID, _ := strconv.Atoi(subject.SubjectKey)
 	h.writeAuditLog(r, "period_quota.upsert", subject.Scope, targetID, map[string]any{
 		"subject_key":    subject.SubjectKey,
@@ -313,12 +337,21 @@ func (h *Handler) deletePeriodQuota(w http.ResponseWriter, r *http.Request, subj
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tag, err := h.policyDB().Exec(ctx, `
+	tx := h.periodQuotaMutation(ctx, w, r, subject)
+	if tx == nil {
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
 		DELETE FROM period_quota_policies
 		WHERE scope = $1 AND subject_key = $2 AND period = $3
 	`, subject.Scope, subject.SubjectKey, period)
 	if err != nil {
 		writeInternalWriteErr(w, "delete period quota failed", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalWriteErr(w, "commit period quota change failed", err)
 		return
 	}
 	targetID, _ := strconv.Atoi(subject.SubjectKey)
@@ -335,41 +368,29 @@ func (h *Handler) deletePeriodQuota(w http.ResponseWriter, r *http.Request, subj
 	})
 }
 
-// periodQuotaUsed 计算某主体在 [start, end) 的已用积分（与 maas 预检同口径）。
-func (h *Handler) periodQuotaUsed(ctx context.Context, subject periodQuotaSubject, start, end time.Time) (int64, error) {
-	var used int64
-	switch subject.Scope {
-	case "tenant":
-		err := h.policyDB().QueryRow(ctx, `
-			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
-			FROM usage_facts f
-			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-			WHERE f.occurred_at >= $1 AND f.occurred_at < $2 AND f.tenant_id = $3
-		`, start, end, subject.SubjectKey).Scan(&used)
-		return used, err
-	case "org":
-		err := h.policyDB().QueryRow(ctx, `
-			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
-			FROM usage_facts f
-			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-			JOIN api_keys k ON k.id = f.api_key_id
-			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
-			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
-			  AND f.tenant_id = $3 AND u.org_id = $4
-		`, start, end, subject.TenantID, subject.OrgID).Scan(&used)
-		return used, err
-	case "user":
-		err := h.policyDB().QueryRow(ctx, `
-			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
-			FROM usage_facts f
-			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-			JOIN api_keys k ON k.id = f.api_key_id
-			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
-			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
-			  AND f.tenant_id = $3 AND u.id = $4
-		`, start, end, subject.TenantID, subject.UserID).Scan(&used)
-		return used, err
-	default:
-		return 0, fmt.Errorf("unknown period quota scope: %s", subject.Scope)
+// Revalidate the same mutable permissions as wallet changes. The initial
+// route guard and currentScopeActor can both precede a membership transfer.
+func (h *Handler) periodQuotaMutation(ctx context.Context, w http.ResponseWriter, r *http.Request, subject periodQuotaSubject) pgx.Tx {
+	tx, err := h.policyDB().Begin(ctx)
+	if err != nil {
+		writeInternalWriteErr(w, "begin period quota change failed", err)
+		return nil
 	}
+	target := walletTarget{scope: subject.Scope, key: subject.SubjectKey}
+	switch subject.Scope {
+	case "user":
+		target.key = subject.UserID
+	case "org":
+		target.key = subject.OrgID
+	}
+	if err := target.checkScope(ctx, tx, r); err != nil {
+		_ = tx.Rollback(ctx)
+		if errors.Is(err, errWalletScope) || isNoRows(err) {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "period quota outside current scope", nil)
+		} else {
+			writeInternalWriteErr(w, "verify period quota permissions failed", err)
+		}
+		return nil
+	}
+	return tx
 }

@@ -581,17 +581,19 @@ func (h *Handler) HandleSessionAnalyticsExport(w http.ResponseWriter, r *http.Re
 	_, _ = w.Write(result)
 }
 
+// Startup schemas use both text bands and numeric risk levels. Normalize
+// before the UNION, preserving numeric scores on the original 0–10 scale.
 const sessionComplianceSQL = `
-		SELECT request_id, detected_at, issue_type, severity, evidence, action_taken
+		SELECT request_id, detected_at, issue_type, severity, COALESCE(evidence,''), action_taken
 		FROM (
 			SELECT request_id, detected_at,
 			       COALESCE(NULLIF(category, ''), 'prompt_injection') AS issue_type,
-			       CASE lower(COALESCE(risk_level, ''))
-			         WHEN 'critical' THEN 4
-			         WHEN 'high' THEN 3
-			         WHEN 'medium' THEN 2
+			       CASE lower(risk_level::text)
+			         WHEN 'critical' THEN 10
+			         WHEN 'high' THEN 8
+			         WHEN 'medium' THEN 6
 			         WHEN 'low' THEN 1
-			         ELSE 0
+			         ELSE CASE WHEN risk_level::text ~ '^(10|[0-9])$' THEN risk_level::text::integer ELSE 0 END
 			       END AS severity,
 			       evidence_text AS evidence,
 			       action_taken,
@@ -599,7 +601,7 @@ const sessionComplianceSQL = `
 			FROM prompt_injection_detections
 			WHERE session_key = $1
 			UNION ALL
-			SELECT request_id, detected_at, issue_type, severity, evidence, action_taken, tenant_id
+			SELECT request_id, detected_at, issue_type, severity, evidence::text, action_taken, tenant_id
 			FROM output_compliance_audit
 			WHERE session_key = $1
 		) combined`

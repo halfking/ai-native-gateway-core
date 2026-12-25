@@ -10,9 +10,13 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"net/http"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
 	"github.com/kaixuan/llm-gateway-go/maas"
+	"github.com/kaixuan/llm-gateway-go/middleware"
 )
 
 // audioMaasCharger is the narrow surface AudioService needs from maas.Service
@@ -65,8 +69,53 @@ func (s *AudioService) SetMaas(svc audioMaasCharger) {
 	}
 }
 
-// chargeTranscription credits the tenant for a successful ASR call and
-// best-effort logs audio_seconds into request_logs_hot.
+// SetTelemetry connects audio quota decisions to the standalone usage stream.
+func (s *AudioService) SetTelemetry(client *telemetry.Client) {
+	s.telemetry = client
+}
+
+func trackAudioAdmission(r *http.Request, requestID string) (*http.Request, func()) {
+	ctx, finish := maas.TrackPeriodAdmission(r.Context(), requestID)
+	return r.WithContext(ctx), finish
+}
+
+// The server assigns the request ID before authentication. Standalone usage
+// deduplicates on that ID and requires neither a session nor any media body.
+func (s *AudioService) recordAudioBilling(ctx context.Context, key *authentication.KeyInfo, requestID, model string, credits int64, status int, failure string) {
+	if s.telemetry == nil || !s.telemetry.Enabled() || key == nil || key.ID <= 0 || key.TenantID == "" ||
+		requestID == "" || middleware.ServerRequestID(ctx) != requestID || tenantBillingExempt(ctx, key) {
+		return
+	}
+	now := time.Now().UTC()
+	entry := &telemetry.RequestLogEntry{
+		Op: telemetry.RequestLogStandaloneUsage, RequestID: requestID, EventAt: &now,
+		TenantID: key.TenantID, APIKeyID: intPtr(key.ID), APIKeyOwnerUser: key.OwnerUser,
+		ApplicationCode: strPtr(key.ApplicationCode), CustomerID: key.CustomerID,
+		RequestMode: strPtr("audio"), CreditsCharged: &credits,
+		PromptTokens: intPtr(0), CompletionTokens: intPtr(0),
+	}
+	if key.ApplicationID > 0 {
+		entry.ApplicationID = intPtr(key.ApplicationID)
+	}
+	entry.ClientStatusCode = intPtr(status)
+	if model != "" {
+		entry.ClientModel = strPtr(model)
+	}
+	if failure != "" {
+		entry.RequestStatus = strPtr(telemetry.RequestStatusFailure)
+		entry.ErrorKind = strPtr(failure)
+		entry.FailureStage = strPtr("upstream")
+		if status >= 400 && status < 500 {
+			entry.FailureStage = strPtr("gateway")
+		}
+	} else {
+		entry.Success = true
+		entry.RequestStatus = strPtr(telemetry.RequestStatusSuccess)
+	}
+	s.telemetry.EmitRequestLog(entry)
+}
+
+// chargeTranscription charges the tenant for a successful ASR call.
 // ownerUser is the api-key owner (same source as the telemetry
 // api_key_owner_user field, extracted from the authenticate() KeyInfo by the
 // caller); it rides into credit_ledger.owner_user so audio consume rows are
@@ -119,6 +168,7 @@ func (s *AudioService) chargeTranscription(ctx context.Context, keyInfo *authent
 				"credits", amount)
 		}
 	}
+	s.recordAudioBilling(ctx, keyInfo, requestID, model, amount, http.StatusOK, "")
 	if s.usageLog != nil {
 		s.usageLog.LogAudioUsage(ctx, tenantID, requestID, model, seconds, amount)
 	}

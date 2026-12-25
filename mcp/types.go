@@ -376,7 +376,8 @@ const (
 
 // AuditEvent 是一条审计事件（可归因：谁、在何时、调了什么、结果如何）。
 type AuditEvent struct {
-	At time.Time `json:"at"`
+	SubjectUserID int64     `json:"-"`
+	At            time.Time `json:"at"`
 	// Kind 事件类别：call / authz / ratelimit / key / admin / upstream。
 	Kind string `json:"kind"`
 	// Outcome 结果：allowed / denied / error。

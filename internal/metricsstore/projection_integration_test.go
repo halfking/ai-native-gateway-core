@@ -88,6 +88,13 @@ CREATE TABLE public.models_canonical (id bigint PRIMARY KEY, canonical_name text
 CREATE TABLE public.providers (id bigint PRIMARY KEY, code text, display_name text);
 CREATE TABLE public.credentials (id bigint PRIMARY KEY, provider_id bigint, label text);
 CREATE TABLE public.api_keys (id bigint PRIMARY KEY, tenant_id text, key_prefix text, owner_user text);
+CREATE TABLE public.credit_ledger_with_current_month (tenant_id text, ref_type text, ref_id text,
+ entry_type text, pool text, note text, owner_user text, detail jsonb);
+-- Settlement preceded a transfer and key reassignment. Neither current record can prove request-time ownership.
+INSERT INTO public.credit_ledger_with_current_month VALUES
+ ('tenant-a','request','r1','consume','org_wallet','org_id:8123','owner',null),
+ ('tenant-c','request','r1','consume','org_wallet','org_id:9999','wrong',null);
+INSERT INTO public.api_keys VALUES(51,'tenant-a','other','replacement');
 CREATE TABLE public.users (id bigint PRIMARY KEY, tenant_id text, username text,
  updated_at timestamptz DEFAULT now(), UNIQUE (tenant_id, username));
 -- 1003 依赖 tenants(code)（organizations.tenant_id 外键）⇒ fixture 建同形表。
@@ -173,6 +180,7 @@ VALUES
  ('e1','r1',1,'2026-11-23 00:10Z','tenant-a','success',9,7,'raw-test',10,10,0.003,'USD',2),
  ('e2','r1',1,'2026-11-23 00:10Z','tenant-b','success',9,7,'raw-test',4,4,0.9,'CNY',3),
  ('end','at-end',1,'2026-11-24 00:00Z','tenant-a','success',9,7,'raw-test',99,99,1,'USD',99);`)
+	exec(`UPDATE public.usage_facts SET api_key_id=51 WHERE event_id='e1'`)
 	apply("973_request_metrics_projection.sql")
 	apply("983j_request_metrics_973_repair.sql")
 	apply("983j_request_metrics_973_repair.sql")
@@ -256,10 +264,19 @@ FOR EACH ROW EXECUTE FUNCTION public.insert_projection_fixture();`)
 	if _, err := reportrollup.ReadProjectionCoverage(ctx, pool, query.StartTime, query.StartTime, query.EndTime); !errors.Is(err, reportrollup.ErrProjectionBackfill) {
 		t.Fatalf("a historical report before backfill should be unavailable, got %v", err)
 	}
+	exec(`INSERT INTO public.organizations (tenant_id,code,name) VALUES ('tenant-b','org-b','Org B');
+UPDATE public.users SET org_id=(SELECT id FROM public.organizations WHERE code='org-b'),updated_at='2026-11-24' WHERE id=2`)
 	for range 4 {
 		if _, err := processor.ProcessBatch(ctx, 1); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// tenant-b had no settlement record. A membership set after the request
+	// cannot be retroactively applied by the first projection.
+	var leaked int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM public.request_metrics
+		WHERE tenant_id='tenant-b' AND fact_request_id='r1' AND org_id IS NOT NULL`).Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("unposted history assigned to a later org: %d (%v)", leaked, err)
 	}
 	var projectedRows, historyTokens int
 	if err := pool.QueryRow(ctx, `SELECT count(*), sum(total_tokens) FROM public.request_metrics_projection
@@ -276,6 +293,11 @@ FOR EACH ROW EXECUTE FUNCTION public.insert_projection_fixture();`)
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM public.request_metrics
 		WHERE fact_request_id='r1' AND org_id IS NOT NULL`).Scan(&orgAttrRows); err != nil || orgAttrRows < 1 {
 		t.Fatalf("projection must attribute org_id via owner_user→users→org: rows=%d err=%v", orgAttrRows, err)
+	}
+	var postedOrg, postedUser string
+	if err := pool.QueryRow(ctx, `SELECT org_id,api_key_owner_user FROM public.request_metrics
+		WHERE fact_request_id='r1' AND tenant_id='tenant-a' AND source_fact_id IS NOT NULL`).Scan(&postedOrg, &postedUser); err != nil || postedOrg != "8123" || postedUser != "owner" {
+		t.Fatalf("first projection changed posted owner: org=%q user=%q error=%v", postedOrg, postedUser, err)
 	}
 	// An old slot must still be able to write the original key, while a new
 	// slot must ignore that row in all V2 aggregates.

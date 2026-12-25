@@ -121,9 +121,9 @@ func TestDeleteUserMultiRoleActorCannotCrossTenant(t *testing.T) {
 	h.usersDB = mock
 
 	// 作用域闸先查目标账号的租户与角色（修复后走到这里）。
-	mock.ExpectQuery("SELECT tenant_id, role FROM users WHERE id = \\$1").
+	mock.ExpectQuery("SELECT tenant_id, role, roles FROM users WHERE id = \\$1").
 		WithArgs(9).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role"}).AddRow("tenant-b", RoleUser))
+		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("tenant-b", RoleUser, []string{}))
 	// ★ 刻意不给 DELETE 期望：若作用域闸被跳过而真的发出 DELETE ⇒ pgxmock 报错。
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/9", nil)
@@ -153,9 +153,9 @@ func TestResetUserPasswordMultiRoleActorCannotCrossTenant(t *testing.T) {
 	h := &Handler{}
 	h.usersDB = mock
 
-	mock.ExpectQuery("SELECT tenant_id, role FROM users WHERE id = \\$1").
+	mock.ExpectQuery("SELECT tenant_id, role, roles FROM users WHERE id = \\$1").
 		WithArgs(9).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role"}).AddRow("tenant-b", RoleUser))
+		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("tenant-b", RoleUser, []string{}))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/9/reset-password", nil)
 	req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{

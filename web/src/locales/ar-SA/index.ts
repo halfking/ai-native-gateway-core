@@ -73,6 +73,7 @@ import outputCompliance from './outputCompliance'
 import windowQuota from './windowQuota'
 import ledger from './ledger'
 import quotaUsage from './quotaUsage'
+import scope from './scope'
 import mcpGateway from './mcpGateway'
 import sanitizeRules from './sanitizeRules'
 import agentRegistryView from './agentRegistryView'
@@ -214,5 +215,6 @@ export default {
   windowQuota,
   ledger,
   quotaUsage,
+  scope,
   mcpGateway,
 }

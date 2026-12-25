@@ -40,9 +40,9 @@ func TestChecker_EmptyTenantNormalized(t *testing.T) {
 func TestChecker_Invalidate_RemovesEntry(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
 	c.expires["t:acme"] = time.Now().Add(time.Hour)
-	c.cache["t:other"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"glm-5.1": true}}
+	c.cache["t:other"] = &subjectPolicy{deny: map[string]bool{"glm-5.1": true}}
 	c.expires["t:other"] = time.Now().Add(time.Hour)
 	c.mu.Unlock()
 
@@ -62,8 +62,8 @@ func TestChecker_Invalidate_RemovesEntry(t *testing.T) {
 func TestChecker_InvalidateAll(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
-	c.cache["t:bravo"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"glm-5.1": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
+	c.cache["t:bravo"] = &subjectPolicy{deny: map[string]bool{"glm-5.1": true}}
 	c.mu.Unlock()
 
 	c.InvalidateAll()
@@ -79,8 +79,8 @@ func TestChecker_InvalidateAll(t *testing.T) {
 func TestChecker_Stats(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true, "glm-5.1": true}}
-	c.cache["t:bravo"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"claude-opus-4-6": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true, "glm-5.1": true}}
+	c.cache["t:bravo"] = &subjectPolicy{deny: map[string]bool{"claude-opus-4-6": true}}
 	c.expires["t:acme"] = time.Now().Add(time.Hour)
 	c.expires["t:bravo"] = time.Now().Add(2 * time.Hour)
 	c.mu.Unlock()
@@ -106,7 +106,7 @@ func TestChecker_TTLExpiry_FailOpenOnDBError(t *testing.T) {
 	c.SetTTL(50 * time.Millisecond)
 	// Force "acme" into the cache with an already-expired entry.
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
 	c.expires["t:acme"] = time.Now().Add(-time.Second) // expired
 	c.mu.Unlock()
 
@@ -140,7 +140,7 @@ func TestChecker_Singleflight_ReloadsOnce(t *testing.T) {
 
 	// Pre-populate with an expired entry.
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
 	c.expires["t:acme"] = time.Now().Add(-time.Second)
 	c.mu.Unlock()
 
@@ -174,7 +174,7 @@ func TestChecker_CanonicalMatch_CaseInsensitive(t *testing.T) {
 	// Direct-cache injection uses the scope-prefixed key the checker
 	// computes internally ("t:<tenant>"); expires must be set too or
 	// the entry is treated as stale (nil pool ⇒ fail-open).
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
 	c.expires["t:acme"] = time.Now().Add(time.Hour)
 	c.mu.Unlock()
 
@@ -196,10 +196,10 @@ func TestChecker_CanonicalMatch_CaseInsensitive(t *testing.T) {
 func TestChecker_AllowMode_WhitelistSemantics(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{"glm-5.1": true}}
+	c.cache["t:acme"] = &subjectPolicy{allow: map[string]bool{"glm-5.1": true}}
 	c.expires["t:acme"] = time.Now().Add(time.Hour)
 	// bravo has an allow policy with an empty set (rows were soft-deleted).
-	c.cache["t:bravo"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{}}
+	c.cache["t:bravo"] = &subjectPolicy{allow: map[string]bool{}}
 	c.expires["t:bravo"] = time.Now().Add(time.Hour)
 	c.mu.Unlock()
 
@@ -221,9 +221,9 @@ func TestChecker_AllowMode_WhitelistSemantics(t *testing.T) {
 func TestChecker_ScopeIsolation_OrgUser(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"glm-5.1": true}}
-	c.cache["o:77"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
-	c.cache["u:42"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{"claude-opus-4-6": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"glm-5.1": true}}
+	c.cache["o:77"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
+	c.cache["u:42"] = &subjectPolicy{allow: map[string]bool{"claude-opus-4-6": true}}
 	for _, k := range []string{"t:acme", "o:77", "u:42"} {
 		c.expires[k] = time.Now().Add(time.Hour)
 	}
@@ -268,10 +268,10 @@ func TestChecker_ApplicationAllowlist(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
 	// app 9: 非空 allowlist（glm-5.1 在名单内）。
-	c.cache["a:9"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{"glm-5.1": true}}
+	c.cache["a:9"] = &subjectPolicy{allow: map[string]bool{"glm-5.1": true}}
 	c.expires["a:9"] = time.Now().Add(time.Hour)
 	// app 10: 空数组（写入面清空语义）⇒ 未启用。
-	c.cache["a:10"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{}}
+	c.cache["a:10"] = &subjectPolicy{allow: map[string]bool{}}
 	c.expires["a:10"] = time.Now().Add(time.Hour)
 	c.mu.Unlock()
 
@@ -308,9 +308,9 @@ func TestChecker_ApplicationAllowlist(t *testing.T) {
 func TestChecker_InvalidateApplication(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["a:9"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{"glm-5.1": true}}
+	c.cache["a:9"] = &subjectPolicy{allow: map[string]bool{"glm-5.1": true}}
 	c.expires["a:9"] = time.Now().Add(time.Hour)
-	c.cache["a:12"] = &subjectPolicy{mode: ModeAllow, models: map[string]bool{"kimi-k3": true}}
+	c.cache["a:12"] = &subjectPolicy{allow: map[string]bool{"kimi-k3": true}}
 	c.expires["a:12"] = time.Now().Add(time.Hour)
 	c.mu.Unlock()
 
@@ -405,7 +405,7 @@ func TestChecker_SetTTL_NonPositiveIgnored(t *testing.T) {
 func TestChecker_EmptyCanonical_NotForbidden(t *testing.T) {
 	c := New(nil)
 	c.mu.Lock()
-	c.cache["t:acme"] = &subjectPolicy{mode: ModeDeny, models: map[string]bool{"minimax-m3": true}}
+	c.cache["t:acme"] = &subjectPolicy{deny: map[string]bool{"minimax-m3": true}}
 	c.expires["t:acme"] = time.Now().Add(time.Hour)
 	c.mu.Unlock()
 

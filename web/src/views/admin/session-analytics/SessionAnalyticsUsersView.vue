@@ -23,7 +23,7 @@
           content-id="dashboard-stats-standards"
           :label="t('pageHelp.button.standards')"
         />
-        <router-link
+        <router-link v-if="!orgOnly"
           class="sa-btn"
           data-testid="sa-user-profiles-link"
           :to="{ path: '/admin/session-analytics/user-profiles', query: { start_date: range.start, end_date: range.end } }"
@@ -52,7 +52,7 @@
            ★ 2026-12-02 会话分析弹窗选择器轮：组织与用户的**选择交互**改为
              弹窗控件（SaScopePickerDialog）—— 点「选择范围」打开、逐层选、
              确认后回填 scope ⇒ 下面的 watch 重拉四个面板（回填后过滤）。 -->
-      <div class="sa-scope-row" data-testid="sa-scope-row">
+      <div v-if="!orgOnly" class="sa-scope-row" data-testid="sa-scope-row">
         <SaScopeSelector v-model="scope" :preset-owner="presetOwner" />
         <button
           v-if="!isRegular"
@@ -90,6 +90,12 @@
       >{{ t('sessionAnalytics.ownerBar.config') }}</router-link>
     </div>
 
+    <div v-if="matrixScope" class="matrix-area" data-testid="scope-session-matrices">
+      <ScopeReports ref="matrices" :subject="matrixScope" section="matrices" :range="range" />
+    </div>
+    <p v-else-if="matrixError" role="alert">{{ matrixError }}</p>
+
+    <template v-if="!orgOnly">
     <!-- 会话统计面板 (来自 Dashboard) -->
     <div class="stats-panel-wrapper">
       <div v-if="statsLoading" class="section-loading-overlay" data-testid="stats-panel-loading">
@@ -230,6 +236,7 @@
         </router-link>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -257,6 +264,9 @@ import SaScopeSelector, { type SaScope } from './components/SaScopeSelector.vue'
 // 确认后回填 scope ⇒ 本页 watch 重拉四个面板（回填后过滤）。
 import SaScopePickerDialog from './components/SaScopePickerDialog.vue'
 // 快捷配置入口：用户级视图（owner 已定）时的「模型管控」面板入口。
+import ScopeReports from '../../../components/ScopeReports.vue'
+import type { ReportSubject } from '../../../api/scopeReports'
+import { getOrgs } from '../../../api/admin'
 import { store, isSuperAdmin } from '../../../store'
 // ★ N9：成本列走 SaCostCell（内部成本美元 / 外部成本积分分列）——
 //   total_cost 是**跨单位合计**，渲染成一个带 $ 的数等于凭空造出美元金额。
@@ -306,10 +316,35 @@ const topUsers = ref<UserRankingRow[]>([])
 const presetOwner = computed(() => typeof route.query.owner === 'string' ? route.query.owner : '')
 const isRegular = computed(() => !isSuperAdmin() && store.userInfo?.role !== 'tenant_admin')
 const scope = ref<SaScope>({
-  level: presetOwner.value ? 'user' : (isRegular.value ? 'user' : (store.userInfo?.role === 'tenant_admin' ? 'tenant' : 'tenant')),
-  tenant_id: typeof route.query.tenant_id === 'string' ? route.query.tenant_id : undefined,
+  level: presetOwner.value || isRegular.value ? 'user' : (route.query.org_id ? 'org' : 'tenant'),
+  tenant_id: store.userInfo?.role === 'tenant_admin' ? store.userInfo.tenant_id
+    : typeof route.query.tenant_id === 'string' ? route.query.tenant_id : undefined,
   org_id: typeof route.query.org_id === 'string' ? route.query.org_id : undefined,
   owner: presetOwner.value || undefined,
+})
+
+const orgOnly = computed(() => store.userInfo?.role === 'org_admin')
+const matrices = ref<InstanceType<typeof ScopeReports>>()
+const ownOrg = ref<string>()
+const matrixError = ref('')
+onMounted(async () => {
+  if (store.userInfo?.role !== 'org_admin') return
+  try {
+    const list = await getOrgs()
+    if (list.length === 1) ownOrg.value = String(list[0]!.id)
+  } catch (e) {
+    matrixError.value = surfaceError(e, { key: 'orgs.list.loadFailed' })
+  }
+})
+const matrixScope = computed<ReportSubject | undefined>(() => {
+  if (store.userInfo?.role === 'org_admin') return ownOrg.value ? { scope: 'org', org_id: ownOrg.value } : undefined
+  if (isRegular.value) return
+  const { tenant_id, org_id, owner } = scopeParams()
+  const tenant = tenant_id || (!isSuperAdmin() ? store.userInfo?.tenant_id : undefined)
+  const filter = owner ? { member: owner } : {}
+  if (org_id) return { scope: 'org', tenant_id: tenant, org_id, ...filter }
+  if (tenant) return { scope: 'tenant', tenant_id: tenant, ...filter }
+  if (isSuperAdmin()) return { scope: 'all', ...filter }
 })
 
 /** scope → 端点参数（直接展开进 v2 query；user 档 owner 交后端 JWT 收窄）。
@@ -406,6 +441,7 @@ const top5DimensionErrors = ref<Partial<Record<'models' | 'providers' | 'users' 
 let seriesToken = 0
 
 async function loadTop5() {
+  if (orgOnly.value) return
   const token = ++seriesToken
   const params = {
     start_date: range.value.start,
@@ -467,6 +503,7 @@ function clearTaskFilter() {
 }
 
 async function loadTopUsers() {
+  if (orgOnly.value) return
   const result = await run(
     async () =>
       await getUserRanking({
@@ -491,6 +528,7 @@ async function refreshAll() {
     loadTopUsers(),
     loadTop5(),
     statsPanelRef.value?.refresh() ?? Promise.resolve(),
+    matrices.value?.refresh() ?? Promise.resolve(),
   ])
 }
 
@@ -523,6 +561,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.matrix-area { min-width: 0; max-width: 100%; margin-block: 12px 20px; }
 .session-analytics-users-view {
   padding: 20px;
   max-width: 100%;

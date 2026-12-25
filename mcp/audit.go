@@ -17,8 +17,9 @@ import (
 type AuditLog struct {
 	mu sync.RWMutex
 
-	ring    []AuditEvent
-	maxSize int
+	recordCall func(AuditEvent)
+	ring       []AuditEvent
+	maxSize    int
 
 	fileMu sync.Mutex
 	file   *os.File
@@ -47,6 +48,14 @@ func NewAuditLog(maxSize int, filePath string) (*AuditLog, error) {
 	return l, nil
 }
 
+// SetCallRecorder receives only terminal tools/call events. Authz and
+// upstream events for the same call must not be billed as additional calls.
+func (l *AuditLog) SetCallRecorder(record func(AuditEvent)) {
+	l.mu.Lock()
+	l.recordCall = record
+	l.mu.Unlock()
+}
+
 // Record 记录一条审计事件。
 func (l *AuditLog) Record(ev AuditEvent) {
 	if ev.At.IsZero() {
@@ -57,7 +66,11 @@ func (l *AuditLog) Record(ev AuditEvent) {
 	if len(l.ring) > l.maxSize {
 		l.ring = l.ring[len(l.ring)-l.maxSize:]
 	}
+	record := l.recordCall
 	l.mu.Unlock()
+	if record != nil && ev.Kind == AuditKindCall && ev.Method == "tools/call" {
+		record(ev)
+	}
 
 	l.fileMu.Lock()
 	defer l.fileMu.Unlock()

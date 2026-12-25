@@ -95,6 +95,7 @@ SANITIZE_FP_AUDIT_CORPUS	component	审计语料文件路径
 SANITIZE_RULES_BROWSER_ADDR	component	浏览器实例地址（host:port），与 PG 无关
 SANITIZE_RULES_BROWSER_INSTANCE	component	浏览器实例标识（多实例时选哪个）
 SANITIZE_RULES_TEST_DSN	dsn_exclusive	PG DSN，但属清洗规则专用实例，不能与通用 DSN 同值
+SCOPE_TEST_DATABASE_URL	dsn_exclusive	三级用量报表和历史归属使用已迁移的本地 *_test 库，报表需 sim3t-a1 夹具，历史归属使用单连接临时表。通用集成库不满足这些前提。
 SESSION_AUDIT_REDIS_ADDR	component	Redis 地址（host:port），绝不能填 PG DSN
 SESSION_AUDIT_SESSION	component	子进程参数：会话标识
 SESSION_AUDIT_WORKER	component	子进程参数：worker 标识
@@ -103,6 +104,7 @@ TEST_CONTENT_ARRAY_SAMPLE	component	夹具参数：真库读数的采样行数�
 TEST_DUAL_FULL_PGURL	dsn_exclusive	双模全量腿的 PG 连接串，必须与通用 DSN 区分（否则会打到共享库）
 TEST_DUAL_FULL_REDISURL	component	双模全量腿的 Redis 连接串，绝不能填 PG DSN
 TEST_MAAS_BILLS_DATABASE_URL	dsn_exclusive	maas 月账单真库 e2e 的专用 DSN：会写 maas_monthly_bills / maas_credit_consumption_buckets 并建删测试租户 ⇒ 必须指向 _test 结尾的一次性库，库名不合规即 Fatal ⇒ 不能与通用 DSN 同值，故不进事实源（2026-10-31 实施包审计 §8 新增）
+TEST_MAAS_PERIOD_QUOTA_DATABASE_URL	dsn_exclusive	周期额度测试在已迁移的本地 *_test 库用单连接创建临时表，同时校验主连接和回退主机，不能注入通用集成库。
 TEST_MAAS_BUDGET_GATE_DATABASE_URL	dsn_exclusive	maas 租户预算门真库腿的专用 DSN：守卫读 current_database() 并要求库名以 _test 结尾（不合规即 Fatal）⇒ 必须指向一次性 *_test 库 ⇒ 与通用 DSN 同值必被守卫拒绝（死腿）⇒ 不能与通用 DSN 同值，故不进事实源（2026-11-23 211 配置优化执行报告 §9.24 轮）
 TEST_MAAS_CHARGE_IDEMPOTENCY_DATABASE_URL	dsn_exclusive	maas 计费幂等真库腿的专用 DSN：★ 测试消息明写「requires a dedicated *_test database」且腿内 **INSERT tenants / tenant_credit_wallets** 并在 defer 里 DELETE credit_ledger_hot / maas_credit_consumption_buckets / tenant_credit_wallets / tenants ⇒ ★ 写的是**生产表** ⇒ ★ 必须指向一次性 *_test 库 ⇒ 与通用 DSN 同值＝把计费写操作打到共享库 ⇒ 不能与通用 DSN 同值，故不进事实源（★ 2026-11-23 合并轮六代上游登记：★ 上游 aac6602ab 带进来的新腿、★ 上游未登记 ⇒ 本门判「没人答」）
 TEST_MODELCREDIBILITY_PASSIVE_DATABASE_URL	dsn_exclusive	被动指纹真库腿的专用 DSN（2026-11-11 48h 审计第二轮登记；来源=11-10/11 被动指纹轮新增 domains/modelcredibility/store_passive_realdb_test.go）：守卫按 current_database() 断言库名以 _test 结尾（不合规即 Fatal）且该腿写被动指纹基线表 ⇒ 必须指向一次性 *_test 库 ⇒ 与通用 DSN 同值必被守卫拒绝（假红）⇒ 不能与通用 DSN 同值，故不进事实源（与同包 TEST_MODELCREDIBILITY_ROLLUP_DATABASE_URL 同款先例）

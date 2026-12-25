@@ -774,6 +774,7 @@ func main() {
 	if dbConn != nil && dbConn.Enabled() {
 		modelPolicy = modelpolicy.New(dbConn.Pool())
 		chatHandler.SetModelPolicy(modelPolicy)
+		modelsHandler.SetModelPolicy(modelPolicy)
 		warmupCtx, warmupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := modelPolicy.ReloadAll(warmupCtx); err != nil {
 			slog.Warn("model_policy: startup pre-warm failed (will lazy-load)",
@@ -1496,6 +1497,10 @@ func main() {
 	// ── Routing executor (multi-candidate P2C) ──────────────────────────
 	providerClient := provider.NewClient()
 	if fpSlotRedis != nil {
+		if modelPolicy != nil {
+			stopPolicyUpdates := modelPolicy.ShareInvalidations(fpSlotRedis)
+			defer stopPolicyUpdates()
+		}
 		providerClient.SetAvailabilityRedis(fpSlotRedis)
 		// 2026-11-11（缓存与路由状态即时同步轮）：**跨实例**候选缓存失效桥。
 		//   候选计划的内容取决于跨进程共享事实（探测判定：availability_state /
@@ -2996,6 +3001,7 @@ func main() {
 		chatHandler.SetMaas(maasSvc)
 		if audioService != nil {
 			audioService.SetMaas(maasSvc)
+			audioService.SetTelemetry(telemetryClient)
 			audioService.SetUsageLogger(streaming.NewPGAudioUsageLogger(dbConn.Pool()))
 		}
 		slog.Info("maas credits billing enabled")

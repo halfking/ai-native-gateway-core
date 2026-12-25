@@ -84,6 +84,7 @@ type Gateway struct {
 	store          Store
 	ledger         Ledger
 	sharedVerifier SharedCredentialVerifier
+	subjectAccess  func(context.Context, *SharedCredential) error
 	audit          *AuditLog
 	capability     *CapabilityRouter
 	limiter        *Limiter
@@ -224,6 +225,12 @@ func (g *Gateway) SetSharedCredentialVerifier(verifier SharedCredentialVerifier)
 	g.cfg.SharedCredentialVerifier = verifier
 }
 
+// SetSubjectAccess installs the host lookup before serving requests. The resolver
+// receives an already verified identity and may only issue data-plane access.
+func (g *Gateway) SetSubjectAccess(resolve func(context.Context, *SharedCredential) error) {
+	g.subjectAccess = resolve
+}
+
 // Store 返回注册面（供控制面与测试使用）。
 func (g *Gateway) Store() Store { return g.store }
 
@@ -319,6 +326,7 @@ func (g *Gateway) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	g.touchKey(ctx, id)
 
+	started := time.Now()
 	result, rpcErr, status := g.dispatch(ctx, id, r, req)
 	if rpcErr != nil {
 		outcome := OutcomeDenied
@@ -326,17 +334,21 @@ func (g *Gateway) HandleMCP(w http.ResponseWriter, r *http.Request) {
 			outcome = OutcomeError
 		}
 		event := AuditEvent{
-			Kind:    AuditKindCall,
-			Outcome: outcome,
-			Method:  req.Method,
-			Reason:  rpcErr.Message,
-			Status:  status,
+			Kind:      AuditKindCall,
+			Outcome:   outcome,
+			Method:    req.Method,
+			Reason:    rpcErr.Message,
+			Status:    status,
+			LatencyMS: time.Since(started).Milliseconds(),
 		}
 		if req.Method == "tools/call" {
 			var params struct {
 				Name string `json:"name"`
 			}
-			if json.Unmarshal(req.Params, &params) == nil {
+			if len(req.Params) == 0 || json.Unmarshal(req.Params, &params) == nil {
+				if params.Name == "" {
+					params.Name = r.Header.Get("Mcp-Name")
+				}
 				event.Tool = params.Name
 				if local, ok := g.localTool(params.Name); ok {
 					localTool := local.asTool(id.TenantID)
@@ -728,7 +740,7 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	toolLatency.WithLabelValues(params.Name).Observe(res.Latency.Seconds())
 	g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
 		Kind:      AuditKindCall,
-		Outcome:   OutcomeAllowed,
+		Outcome:   toolResultOutcome(res.Result),
 		Tool:      params.Name,
 		Adapter:   adapter.Name,
 		Method:    "tools/call",
@@ -736,6 +748,18 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 		LatencyMS: latency,
 	}))
 	return out, nil, http.StatusOK
+}
+
+// MCP tool failures may be represented by isError inside a successful
+// JSON-RPC response. Count them once without retrying the tool invocation.
+func toolResultOutcome(raw json.RawMessage) string {
+	var result struct {
+		IsError bool `json:"isError"`
+	}
+	if json.Unmarshal(raw, &result) == nil && result.IsError {
+		return OutcomeError
+	}
+	return OutcomeAllowed
 }
 
 // resolveTool 解析工具与其归属适配器。
@@ -1067,6 +1091,9 @@ func auditEventForIdentity(id *Identity, event AuditEvent) AuditEvent {
 	}
 	if event.TenantID == "" {
 		event.TenantID = id.TenantID
+	}
+	if event.SubjectUserID == 0 {
+		event.SubjectUserID = id.SubjectUserID
 	}
 	if event.OrgID == "" {
 		event.OrgID = id.OrgID

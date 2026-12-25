@@ -185,6 +185,9 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 					Subject:            p.Subject,
 					CanonicalUserID:    p.CanonicalUserID,
 				})
+				if p.Source == "legacy" && !currentScopeActor(w, authReq, db) {
+					return
+				}
 				next(w, authReq)
 				return
 			}
@@ -947,6 +950,9 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 					Roles:    claims.EffectiveRoles(), // P1-b：多角色有效集透传
 					IsJWT:    true,
 				})
+				if !currentScopeActor(w, authReq, db) {
+					return
+				}
 				next(w, authReq)
 				return
 			}

@@ -185,6 +185,8 @@ func (h *ConverseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 计一次，环回 chat 步携带同一把 key 会再计一次——一次逻辑调用两次
 	// RPM 的取舍与 MCP 面一致（见 authenticateTransform 注释），语音会话
 	// 的调用频率远低于周期 analyze，双计可接受且装配上免包 gate。
+	r, finishAdmission := trackAudioAdmission(r, requestID)
+	defer finishAdmission()
 	keyInfo, ok := h.cs.svc.authenticate(w, r, requestID)
 	if !ok {
 		return

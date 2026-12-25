@@ -1,0 +1,23 @@
+url: ${BASE_URL}
+---
+- tapOn:
+    id: mcp-service-catalog
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*已更新.*"
+    timeout: 15000
+- takeScreenshot: mcp-blocked
+- runScript:
+    file: tool.js
+    env:
+      ALLOWED: "no"
+- tapOn:
+    id: mcp-service-catalog
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*已更新.*"
+    timeout: 15000
+- runScript:
+    file: tool.js
+    env:
+      ALLOWED: "yes"

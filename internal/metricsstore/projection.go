@@ -152,14 +152,11 @@ WITH state AS (
 		          ELSE f.end_user_id END,''), NULLIF(f.person_hash,'')),
 		NULLIF(c.virtual_client_id,''), NULLIF(l.client_model,''), COALESCE(NULLIF(c.agent_name,''), NULLIF(l.agent_name,'')),
 		COALESCE(c.client_ip,l.client_ip), COALESCE(NULLIF(c.identity_hash,''), NULLIF(l.identity_hash,'')),
-		NULLIF(l.task_type,''), COALESCE(NULLIF(c.owner_user,''), NULLIF(k.owner_user,'')),
-		-- ★ 归因（2026-11-28 审计轮修复：V2 投影重写时从 4aa482821d 丢失回归）：
-		--   org_id = api_key owner_user → users → org。owner 与上行 owner_user 同源：
-		--   先请求侧属性（c.owner_user），回落 api_keys.owner_user（k.owner_user）。
-		--   users.username 匹配不到（平台/外部 owner）或用户未关联组织 ⇒ NULL=未归因。
-		u.org_id::text,
+		NULLIF(l.task_type,''), COALESCE(post.owner_user, NULLIF(c.owner_user,''), NULLIF(l.api_key_owner_user,''), NULLIF(k.owner_user,'')),
+		-- A charge may be projected after a key reassignment or member transfer.
+		COALESCE(post.org_id, u.org_id::text),
 		COALESCE(NULLIF(c.gw_session_id,''), NULLIF(l.gw_session_id,'')),
-		COALESCE(NULLIF(c.gw_task_id,''), NULLIF(l.gw_task_id,'')), f.api_key_id, k.key_prefix, COALESCE(NULLIF(l.api_key_owner_user,''),NULLIF(k.owner_user,'')), f.application_id, NULLIF(c.application_code,''),
+		COALESCE(NULLIF(c.gw_task_id,''), NULLIF(l.gw_task_id,'')), f.api_key_id, k.key_prefix, COALESCE(post.owner_user,NULLIF(l.api_key_owner_user,''),NULLIF(c.owner_user,''),NULLIF(k.owner_user,'')), f.application_id, NULLIF(c.application_code,''),
 		NULLIF(l.work_type,''), NULLIF(btrim(s.user_intent),''), l.compression_applied, l.client_cancelled,
 		COALESCE(NULLIF(l.client_protocol,''), NULLIF(l.egress_protocol,'')),
 		CASE WHEN COALESCE(l.attachment_count,0)>0
@@ -204,11 +201,21 @@ WITH state AS (
 		  AND r.ts >= f.occurred_at - interval '24 hours' AND r.ts < f.occurred_at + interval '24 hours'
 		ORDER BY abs(extract(epoch FROM r.ts-f.occurred_at)), r.ts DESC LIMIT 1
 	) l ON true
-	-- ★ 归因 JOIN（2026-11-28 审计轮修复，4aa482821d 原形移植）：owner → users → org_id
-	--   （组织级配额/账目维度）。位置在 c/l 两个 LATERAL 之后（42P02 c/l 未定义教训）。
+	LEFT JOIN LATERAL (
+		SELECT max(NULLIF(e.owner_user,'')) AS owner_user,
+		       COALESCE(max(substring(e.note FROM 8)) FILTER (WHERE e.pool='org_wallet' AND left(e.note,7)='org_id:'),
+		                max(NULLIF(e.detail->>'org_id',''))) AS org_id
+		FROM public.credit_ledger_with_current_month e
+		WHERE f.credits_charged>0 AND e.tenant_id=f.tenant_id AND e.ref_type='request'
+		  AND e.ref_id=f.request_id AND e.entry_type='consume'
+	) post ON true
 	LEFT JOIN public.users u
-		ON u.username = COALESCE(NULLIF(c.owner_user,''), NULLIF(k.owner_user,''))
+		ON u.username = COALESCE(post.owner_user, NULLIF(l.api_key_owner_user,''), NULLIF(c.owner_user,''), NULLIF(k.owner_user,''))
+		AND u.tenant_id=f.tenant_id
 		AND u.org_id IS NOT NULL
+		-- No charge (e.g. a rejected request) means no settlement snapshot.
+		-- Do not infer a past organization from a later membership change.
+		AND u.updated_at<=f.occurred_at
 	LEFT JOIN public.session_summaries s ON s.tenant_id=f.tenant_id
 		AND s.session_key=COALESCE(NULLIF(c.gw_session_id,''),NULLIF(l.gw_session_id,''))
 	ON CONFLICT (request_id, occurred_at) DO UPDATE SET
@@ -218,9 +225,10 @@ WITH state AS (
 		raw_model_name=EXCLUDED.raw_model_name, user_id=EXCLUDED.user_id,
 		person_key=EXCLUDED.person_key, client_id=EXCLUDED.client_id,
 		client_model=EXCLUDED.client_model, agent_name=EXCLUDED.agent_name, client_ip=EXCLUDED.client_ip,
-		identity_hash=EXCLUDED.identity_hash, task_type=EXCLUDED.task_type, owner_user=EXCLUDED.owner_user,
-		org_id=EXCLUDED.org_id,
-		session_id=EXCLUDED.session_id, task_id=EXCLUDED.task_id, api_key_owner_user=EXCLUDED.api_key_owner_user,
+		identity_hash=EXCLUDED.identity_hash, task_type=EXCLUDED.task_type, owner_user=COALESCE(NULLIF(rm.owner_user,''),EXCLUDED.owner_user),
+		-- A retry after a member transfer must not rewrite historical ownership.
+		org_id=COALESCE(NULLIF(rm.org_id,''),EXCLUDED.org_id),
+		session_id=EXCLUDED.session_id, task_id=EXCLUDED.task_id, api_key_owner_user=COALESCE(NULLIF(rm.api_key_owner_user,''),EXCLUDED.api_key_owner_user),
 		api_key_id=EXCLUDED.api_key_id, api_key_prefix=EXCLUDED.api_key_prefix,
 		application_id=EXCLUDED.application_id, application_code=EXCLUDED.application_code,
 		work_type=EXCLUDED.work_type, session_intent=EXCLUDED.session_intent, compression_applied=EXCLUDED.compression_applied, client_cancelled=EXCLUDED.client_cancelled,

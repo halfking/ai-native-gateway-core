@@ -24,7 +24,7 @@
 | `sim3t-tenant-a` | 3000 | 2000 | 5000 | unlimited / warn | 正常三级扣减、多组织/多用户/多模型 |
 | `sim3t-tenant-b` | 1000 | 1000 | 2000 | unlimited / warn | 跨租户隔离 |
 | `sim3t-tenant-c` | 60 | 940 | 1000 | unlimited / warn | 租户池跨池（granted→purchased）＋ 降级路径 |
-| `sim3t-tenant-d` | 20 | 0 | 20 | 0 / warn | 透支（warn 放行）后下一次请求 402 |
+| `sim3t-tenant-d` | 20 | 0 | 20 | 5 / warn | 透支（warn 放行）后下一次请求 402 |
 | `sim3t-tenant-e` | 1000 | 0 | 1000 | unlimited / warn | 组织黑名单回落（仅租户层） |
 
 组织（7 个）：A 两个组织 `a-main` 3000（is_default）与 `a-side` 1500；B `b-main` 1200；C `c-main` 800 与 `c-nowallet`（**无钱包行**）；D `d-main` 100；E `e-main` 800（**在黑名单中**）。
@@ -61,7 +61,7 @@ API Key（10 把，`tenant_id` + `owner_user` 绑定）：`k-a1/a2/a3/b1/c1/c-no
 | Q14 | k-c-orgmissing | alpha | 200 | 25 | 组织钱包缺失 → 租户+用户（degraded / no_org_wallet） |
 | Q15 | k-c-ghost | alpha | 200 | 25 | owner 不存在 → 仅租户（degraded / resolve_failed） |
 | Q16 | k-e1 | alpha | 200 | 25 | 组织黑名单 → 回落仅租户（skipped / org_blacklisted） |
-| Q17 | k-d1 | alpha | 200 | 25 | 余额 20 → 透支至 −5（warn 放行），跨池 granted −20 / purchased −5 |
+| Q17 | k-d1 | alpha | 200 | 25 | 余额 20、信用额度 5 → 透支至 −5（warn 放行），跨池 granted −20 / purchased −5 |
 | Q18 | k-d1 | alpha | 402 | 0 | 余额为负后预检阻断：`code=insufficient_credits`、`type=insufficient_quota`，无新流水 |
 
 > Q18 在 Q17 的异步扣减账本落库后才发送（脚本显式等待 17 条 ref_id 落库），否则预检会读到旧余额造成 200/402 竞态。

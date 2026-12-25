@@ -1,0 +1,216 @@
+url: ${BASE_URL}
+---
+- runFlow:
+    file: ../../../../maestro/flows/_shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+- openLink: ${BASE_URL}/tenants/${TENANT_ID}?tab=orgs
+- extendedWaitUntil:
+    visible:
+      id: "expand-org-${ORG_ID}"
+    timeout: 20000
+- tapOn:
+    id: "expand-org-${ORG_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "directory-person-${USER_ID}"
+    timeout: 20000
+- takeScreenshot: directory
+- tapOn:
+    id: "tenant-tab-quota"
+- runFlow:
+    file: fund.yaml
+    env:
+      TOPUP: "100"
+- tapOn:
+    id: "tenant-tab-orgs"
+- openLink: ${BASE_URL}/orgs/${ORG_ID}?tab=quota
+- runFlow:
+    file: fund.yaml
+    env:
+      TOPUP: "80"
+- tapOn:
+    id: "org-tab-members"
+- extendedWaitUntil:
+    visible:
+      id: "org-member-detail"
+    timeout: 20000
+- tapOn:
+    id: "org-member-detail"
+- extendedWaitUntil:
+    visible:
+      id: "user-account-section"
+    timeout: 20000
+- assertVisible:
+    id: path-org
+- tapOn:
+    id: "user-tab-quota"
+- runFlow:
+    file: fund.yaml
+    env:
+      TOPUP: "50"
+- runScript:
+    file: request.js
+    env:
+      EXPECT: "200"
+      MODEL: "sim3t-alpha"
+- tapOn:
+    id: "quota-refresh"
+- extendedWaitUntil:
+    visible: ".*625.*"
+    timeout: 15000
+- takeScreenshot: user-consumption
+- runFlow: period.yaml
+- tapOn:
+    id: "user-tab-policies"
+- tapOn:
+    id: model-add
+- tapOn:
+    id: model-policy-name
+- inputText: "sim3t-gamma"
+- tapOn:
+    id: model-save
+- extendedWaitUntil:
+    visible:
+      id: model-remove-sim3t-gamma
+    timeout: 15000
+- runScript:
+    file: request.js
+    env:
+      EXPECT: "403"
+      MODEL: "sim3t-gamma"
+- takeScreenshot: model-policy
+- tapOn:
+    id: model-remove-sim3t-gamma
+- tapOn: "确认"
+- extendedWaitUntil:
+    notVisible:
+      id: model-remove-sim3t-gamma
+    timeout: 15000
+- runScript:
+    file: request.js
+    env:
+      EXPECT: "200"
+      MODEL: "sim3t-gamma"
+- tapOn:
+    id: "user-tab-mcp"
+- runFlow: mcp.yaml
+- tapOn:
+    id: "user-tab-sessions"
+- extendedWaitUntil:
+    visible:
+      id: "report-sessions"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-models"
+- extendedWaitUntil:
+    visible:
+      id: "report-models"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-mcp"
+- extendedWaitUntil:
+    visible:
+      id: "report-mcp"
+    timeout: 20000
+- tapOn:
+    id: "user-tab-reconcile"
+- extendedWaitUntil:
+    visible:
+      id: "report-reconcile"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-ledger"
+- extendedWaitUntil:
+    visible:
+      id: "report-ledger"
+    timeout: 20000
+- tapOn:
+    id: "path-org"
+- extendedWaitUntil:
+    visible:
+      id: "org-tab-quota"
+    timeout: 20000
+- tapOn:
+    id: "org-tab-quota"
+- runFlow: period.yaml
+- tapOn:
+    id: "org-tab-mcp"
+- runFlow: mcp.yaml
+- tapOn:
+    id: "org-tab-sessions"
+- extendedWaitUntil:
+    visible:
+      id: "report-sessions"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-models"
+- extendedWaitUntil:
+    visible:
+      id: "report-models"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-mcp"
+- extendedWaitUntil:
+    visible:
+      id: "report-mcp"
+    timeout: 20000
+- tapOn:
+    id: "org-tab-reconcile"
+- extendedWaitUntil:
+    visible:
+      id: "report-reconcile"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-ledger"
+- extendedWaitUntil:
+    visible:
+      id: "report-ledger"
+    timeout: 20000
+- tapOn:
+    id: "path-tenant"
+- extendedWaitUntil:
+    visible:
+      id: "tenant-tab-quota"
+    timeout: 20000
+- tapOn:
+    id: "tenant-tab-quota"
+- runFlow: period.yaml
+- tapOn:
+    id: "tenant-tab-mcp"
+- runFlow: mcp.yaml
+- tapOn:
+    id: "tenant-tab-sessions"
+- extendedWaitUntil:
+    visible:
+      id: "report-sessions"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-models"
+- extendedWaitUntil:
+    visible:
+      id: "report-models"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-mcp"
+- extendedWaitUntil:
+    visible:
+      id: "report-mcp"
+    timeout: 20000
+- tapOn:
+    id: "tenant-tab-reconcile"
+- extendedWaitUntil:
+    visible:
+      id: "report-reconcile"
+    timeout: 20000
+- tapOn:
+    id: "scope-table-ledger"
+- extendedWaitUntil:
+    visible:
+      id: "report-ledger"
+    timeout: 20000
+- takeScreenshot: tenant-statement
+- tapOn:
+    id: scope-export

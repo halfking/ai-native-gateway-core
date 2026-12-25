@@ -64,6 +64,28 @@ beforeEach(() => {
 })
 
 describe('SaScopeSelector 多级看板范围选择器（2026-12-02）', () => {
+  it('超级管理员可直接选择租户，并清掉原租户的组织与用户筛选', async () => {
+    const w = mountSelector({ level: 'user', tenant_id: 'default', org_id: '7', owner: 'ada' })
+    await flushPromises()
+    const select = w.get('[data-testid="sa-scope-tenant-select"]')
+    expect(select.findAll('option').map(o => o.attributes('value'))).toEqual(['', 'default', 'chenb'])
+    await select.setValue('chenb')
+    expect(w.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ level: 'user', tenant_id: 'chenb' })
+  })
+
+  it('先选的租户响应迟到时保留新的组织列表', async () => {
+    let finish!: (orgs: unknown[]) => void
+    getOrgsMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const w = mountSelector({ level: 'org', tenant_id: 'default' })
+    await w.setProps({ modelValue: { level: 'org', tenant_id: 'chenb' } })
+    await flushPromises()
+    finish([{ id: 8, code: 'old', name: '旧组织' }])
+    await flushPromises()
+    const options = w.get('[data-testid="sa-scope-org-select"]').text()
+    expect(options).toContain('研发一组')
+    expect(options).not.toContain('旧组织')
+  })
+
   it('super_admin：四级层级按钮齐全，site 层为激活态', async () => {
     const w = mountSelector({ ...SUPER_SITE })
     await flushPromises()

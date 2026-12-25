@@ -113,7 +113,7 @@ describe('OrgDetailView 四 tab + 成员管理 + 权限', () => {
     return mount(OrgDetailView, {
       global: {
         plugins: [testI18n],
-        stubs: { SubjectModelPolicyPanel: true, QuotaUsagePanel: true },
+        stubs: { RouterLink: true, ScopeReports: true, McpAccessPanel: true, SubjectModelPolicyPanel: true, QuotaUsagePanel: true },
       },
     })
   }
@@ -159,6 +159,23 @@ describe('OrgDetailView 四 tab + 成员管理 + 权限', () => {
     await flushPromises()
     expect(confirmDialogMock).toHaveBeenCalled()
     expect(removeOrgMemberMock).toHaveBeenCalledWith(7, 42)
+  })
+
+  it('refreshes wallet labels and excludes privileged candidates including additional grants', async () => {
+    getUsersMock.mockResolvedValue([
+      { id: 50, tenant_id: 'acme', username: 'peer', role: 'tenant_admin' },
+      { id: 51, tenant_id: 'acme', username: 'root', role: 'user', roles: ['super_admin'] },
+    ])
+    wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="org-tab-quota"]').trigger('click')
+    wrapper.getComponent({ name: 'QuotaUsagePanel' }).vm.$emit('walletChanged', { balance_credits: 417, credit_policy: 'warn', credit_limit_credits: 0 })
+    await wrapper.get('[data-testid="org-tab-overview"]').trigger('click')
+    expect(wrapper.get('[data-testid="org-pane-overview"]').text()).toContain('417')
+    await wrapper.get('[data-testid="org-tab-members"]').trigger('click')
+    expect(wrapper.text()).toContain('417')
+    expect(wrapper.text()).not.toContain('peer')
+    expect(wrapper.text()).not.toContain('root')
   })
 
   it('org_admin：只读本组织 —— 无保存/增员/角色/移出按钮，可切到额度 tab', async () => {
@@ -211,4 +228,28 @@ describe('OrgDetailView 四 tab + 成员管理 + 权限', () => {
     expect(deleteOrgMock).toHaveBeenCalledWith(7)
     expect(pushMock).toHaveBeenCalledWith('/orgs')
   })
+  it('keeps the subject in breadcrumbs, analytics, reconciliation and MCP', async () => {
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="scope-path"]').exists()).toBe(true)
+    for (const tab of ['sessions', 'reconcile', 'mcp']) {
+      await wrapper.get('[data-testid="org-tab-' + tab + '"]').trigger('click')
+      const target = wrapper.findComponent({ name: tab === 'mcp' ? 'McpAccessPanel' : 'ScopeReports' })
+      expect(target.props('subject')).toMatchObject({ scope: 'org', org_id: '7' })
+      if (tab !== 'mcp') expect(target.props('section')).toBe(tab)
+    }
+  })
+
+  it('drops pending organization deletion after navigation', async () => {
+    let finish!: (v: boolean) => void
+    confirmDialogMock.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve }))
+    wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('.header-actions button').find(b => b.text().includes('删除'))!.trigger('click')
+    wrapper.unmount()
+    finish(true)
+    await flushPromises()
+    expect(deleteOrgMock).not.toHaveBeenCalled()
+  })
+
 })

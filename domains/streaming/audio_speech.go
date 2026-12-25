@@ -43,6 +43,8 @@ func (h *AudioSpeechHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusServiceUnavailable, requestID, "Audio speech service unavailable", "server_error", "service_unavailable")
 		return
 	}
+	r, finishAdmission := trackAudioAdmission(r, requestID)
+	defer finishAdmission()
 	keyInfo, ok := h.svc.authenticate(w, r, requestID)
 	if !ok {
 		return

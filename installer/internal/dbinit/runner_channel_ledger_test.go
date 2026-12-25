@@ -384,7 +384,8 @@ func TestChannelFileSetBaseline(t *testing.T) {
 		//   ⇒ ★ 交集 380 → 381 = **+1**（1018 双腿齐）
 		//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
 		//   「新落两通道的文件」⇒ 钉住的不变量依然成立。
-		wantBoth          = 381
+		// 1021 scoped MCP and 1022 period reservations are delivered on both paths.
+		wantBoth          = 383
 		wantOnlyDeploy    = 25
 		wantOnlyInstaller = 63
 	)

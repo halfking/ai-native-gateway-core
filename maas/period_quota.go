@@ -11,7 +11,7 @@ package maas
 // 口径：
 //   - limit_credits <= 0 视为不限（跳过判定）；周期用量取 usage_facts.credits_charged 之和；
 //   - 预检 fail-open：表不存在（未迁移）/ 查询失败 ⇒ 不拦截（与既有余额预检同纪律）；
-//   - 周期用量读缓存 30s（key 含 scope|subject|窗口起点），避免每请求扫 usage_facts。
+//   - 每个生效层级只扫一次最长的适用窗口，下一次预检即可看见已提交的终态。
 
 import (
 	"context"
@@ -20,7 +20,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -56,76 +55,20 @@ type periodQuotaRule struct {
 	OveragePolicy string
 }
 
-type periodQuotaUsageEntry struct {
-	used    int64
-	expires time.Time
-}
-
-// periodQuotaCacheStore 是周期额度用量读缓存（30s TTL）的**有界**存储。
-//
-// ★ 2026-12-24 12h 修订审计 FIX-6（★ P1：缓存无界增长 ★）：
-//
-//	原实现是裸 sync.Map，只有 Load/Store、没有 Delete ⇒ key 里含周期窗口起点
-//	⇒ 每主体每天新增若干 key ⇒ 条目数只增不减 ⇒ sync.Map 的 read/dirty map
-//	常驻不回收 ⇒ 进程 RSS 随运行时间单调上升（与仓内已登记的 usage_facts
-//	无界增长同类问题）。
-//
-//	现改为：互斥量保护的小 map ＋ **写入时按阈值扫过期条目**。
-//	★ 临界区里只有 map 读写（无 DB / 无网络）⇒ 持锁时间与元素数无关，
-//	  不会把挂钟成本放进全局锁。
-type periodQuotaCacheStore struct {
-	mu      sync.Mutex
-	entries map[string]periodQuotaUsageEntry
-}
-
-// periodQuotaCacheSweepThreshold 是触发一次清扫的条目数阈值。
-const periodQuotaCacheSweepThreshold = 4096
-
-func (c *periodQuotaCacheStore) load(key string) (int64, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.entries[key]
-	if !ok {
-		return 0, false
-	}
-	if time.Now().After(e.expires) {
-		delete(c.entries, key)
-		return 0, false
-	}
-	return e.used, true
-}
-
-func (c *periodQuotaCacheStore) store(key string, used int64, ttl time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = make(map[string]periodQuotaUsageEntry)
-	}
-	c.entries[key] = periodQuotaUsageEntry{used: used, expires: time.Now().Add(ttl)}
-	if len(c.entries) >= periodQuotaCacheSweepThreshold {
-		now := time.Now()
-		for k, v := range c.entries {
-			if now.After(v.expires) {
-				delete(c.entries, k)
-			}
-		}
-	}
-}
-
 // preCheckPeriodQuotas 对给定的 tenant/org/user 主体按 租户→组织→用户 顺序
 // 叠加检查周期额度。任一规则 overage_policy=block 且（已用+预估）超过限额
 // ⇒ 返回 Allow=false 的决策；否则若任一规则超限且 policy=warn ⇒ 返回
 // Allow=true/Policy=warn 的决策；都没有触发 ⇒ 返回 nil（不改变既有判定）。
 //
 // orgID/userID 传 0 表示该级不检查（例如租户级预检只查 tenant）。
-func (s *Service) preCheckPeriodQuotas(ctx context.Context, tenantID string, orgID, userID int, requestID string, estimatedCostCredits int64) *BillingDecision {
+func (s *Service) preCheckPeriodQuotas(ctx context.Context, tenantID string, orgID, userID int, includeTenant bool, requestID string, estimatedCostCredits int64) *BillingDecision {
 	if !s.Enabled() || strings.TrimSpace(tenantID) == "" {
 		return nil
 	}
 
 	var keys []string
 	scopes := make([]string, 0, 3)
-	if tenantID != "" {
+	if includeTenant {
 		scopes = append(scopes, "tenant")
 		keys = append(keys, tenantID)
 	}
@@ -141,7 +84,7 @@ func (s *Service) preCheckPeriodQuotas(ctx context.Context, tenantID string, org
 		return nil
 	}
 
-	rules, err := s.loadPeriodQuotaRules(ctx, scopes, keys)
+	rules, err := loadPeriodQuotaRules(ctx, s.pool, scopes, keys, false)
 	if err != nil {
 		if isUndefinedTableErr(err) {
 			// 迁移尚未应用 ⇒ 无周期额度配置（debug 即可，避免刷屏）。
@@ -155,23 +98,59 @@ func (s *Service) preCheckPeriodQuotas(ctx context.Context, tenantID string, org
 		return nil
 	}
 
-	now := time.Now().UTC()
+	if requestID != "" && hasBlockingQuota(rules) {
+		d, err := s.reservePeriodQuota(ctx, tenantID, orgID, userID, scopes, keys, requestID, estimatedCostCredits)
+		if err == nil {
+			return d
+		}
+		// During a rolling upgrade the reservations table may not yet
+		// exist. Continue to enforce the existing committed-usage check.
+		slog.Warn("period quota reservation unavailable, checking committed usage",
+			"request_id", requestID, "error", err)
+	}
+	return s.evaluatePeriodRules(ctx, s.pool, rules, tenantID, orgID, userID, requestID, estimatedCostCredits, time.Now().UTC(), false)
+}
+
+type quotaUsageReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func (s *Service) evaluatePeriodRules(ctx context.Context, db quotaUsageReader, rules []periodQuotaRule,
+	tenantID string, orgID, userID int, requestID string, estimatedCostCredits int64, now time.Time, includePending bool) *BillingDecision {
+	var err error
+	periods := make(map[string][]string)
+	for _, rule := range rules {
+		if rule.LimitCredits > 0 && rule.enabledPeriod() {
+			periods[rule.Scope] = append(periods[rule.Scope], rule.Period)
+		}
+	}
 	var warnDecision *BillingDecision
+	usage := make(map[string]map[string]int64)
 	for _, rule := range rules {
 		if rule.LimitCredits <= 0 || !rule.enabledPeriod() {
 			continue
 		}
-		start, end, ok := PeriodWindow(rule.Period, now)
-		if !ok {
-			continue
+		usedByPeriod, loaded := usage[rule.Scope]
+		if !loaded {
+			var orgFilter int
+			if rule.Scope == "org" {
+				orgFilter = orgID
+			}
+			pending := ""
+			if includePending {
+				pending = requestID
+			}
+			usedByPeriod, err = readPeriodQuotaUsage(ctx, db, rule.Scope, tenantID, orgFilter, userID, periods[rule.Scope], now, pending)
+			if err != nil {
+				slog.Warn("period quota usage query failed, fail-open",
+					"request_id", requestID, "scope", rule.Scope, "subject", rule.SubjectKey, "error", err)
+			}
+			usage[rule.Scope] = usedByPeriod
 		}
-		used, uerr := s.periodQuotaUsed(ctx, rule.Scope, rule.SubjectKey, rule.Period, tenantID, orgID, userID, start, end)
-		if uerr != nil {
-			slog.Warn("period quota usage query failed, fail-open",
-				"scope", rule.Scope, "subject", rule.SubjectKey, "period", rule.Period, "error", uerr)
-			continue
-		}
-		if used+estimatedCostCredits <= rule.LimitCredits {
+		used, ok := usedByPeriod[rule.Period]
+		// Audio may have no cost estimate. An exhausted period still blocks.
+		// Subtraction also avoids wrapping a large estimate + usage.
+		if !ok || (used < rule.LimitCredits && estimatedCostCredits <= rule.LimitCredits-max(used, 0)) {
 			continue
 		}
 		decision := &BillingDecision{
@@ -182,14 +161,20 @@ func (s *Service) preCheckPeriodQuotas(ctx context.Context, tenantID string, org
 				rule.Scope, rule.Period, used, estimatedCostCredits, rule.LimitCredits, rule.OveragePolicy),
 		}
 		if rule.OveragePolicy == "block" {
-			recordPrecheckDecision(rule.Scope, decision)
+			_, end, _ := PeriodWindow(rule.Period, now)
+			decision.PeriodQuota = &PeriodQuotaWindow{Scope: rule.Scope, Period: rule.Period, ResetsAt: end}
 			s.auditPeriodQuotaBlocked(rule, used, estimatedCostCredits)
 			return decision
 		}
-		recordPrecheckDecision(rule.Scope, decision)
+		// Several rules may fire in a single scope. Log each rule, but count
+		// the final decision just once, after the wallet check.
 		s.auditPeriodQuotaBlocked(rule, used, estimatedCostCredits)
 		if warnDecision == nil {
 			warnDecision = decision
+			warnDecision.periodWarnings = make(map[string]string)
+		}
+		if _, seen := warnDecision.periodWarnings[rule.Scope]; !seen {
+			warnDecision.periodWarnings[rule.Scope] = decision.Reason
 		}
 	}
 	return warnDecision
@@ -212,7 +197,9 @@ func (s *Service) auditPeriodQuotaBlocked(rule periodQuotaRule, used, estimated 
 }
 
 // loadPeriodQuotaRules 读取一级或多级主体的启用规则。
-func (s *Service) loadPeriodQuotaRules(ctx context.Context, scopes, keys []string) ([]periodQuotaRule, error) {
+func loadPeriodQuotaRules(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, scopes, keys []string, lock bool) ([]periodQuotaRule, error) {
 	var conds []string
 	var args []any
 	for i := range scopes {
@@ -221,8 +208,13 @@ func (s *Service) loadPeriodQuotaRules(ctx context.Context, scopes, keys []strin
 	}
 	query := `SELECT scope, subject_key, period, limit_credits, overage_policy
 		FROM period_quota_policies
-		WHERE enabled AND (` + strings.Join(conds, " OR ") + `)`
-	rows, err := s.pool.Query(ctx, query, args...)
+		WHERE enabled AND limit_credits > 0 AND (` + strings.Join(conds, " OR ") + `)
+        ORDER BY CASE scope WHEN 'tenant' THEN 1 WHEN 'org' THEN 2 ELSE 3 END,
+                 CASE period WHEN 'daily' THEN 1 WHEN 'weekly' THEN 2 ELSE 3 END`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	rows, err := db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -238,76 +230,129 @@ func (s *Service) loadPeriodQuotaRules(ctx context.Context, scopes, keys []strin
 	return out, rows.Err()
 }
 
-// periodQuotaCacheKey 构造周期额度用量缓存键。
-//
-// ★ 2026-12-24 12h 修订审计 FIX-4（★ P1 ★）：key **必须含 period 维度** ——
-// daily 与 weekly 在**周一**的窗口起点完全相同（都是周一 00:00Z）⇒ 不含 period
-// 时两个周期共用同一条缓存 ⇒ 周额度拿「当日用量」判定（漏拦）、日额度可能被
-// 「本周用量」判定（误拦），且先后顺序由无 ORDER BY 的 SQL 决定 ⇒ 不确定。
-func periodQuotaCacheKey(scope, subjectKey, period string, start time.Time) string {
-	return scope + "|" + subjectKey + "|" + period + "|" + strconv.FormatInt(start.Unix(), 10)
+// One historical owner per terminal request. The end_user_id field is
+// supplied by the client and is not the billing account. Prefer a posting
+// over the current key, and never let a recreated username inherit usage.
+const usagePostingBase = `
+ LEFT JOIN LATERAL (
+  SELECT max(NULLIF(e.owner_user,'')) AS owner_name,
+    COALESCE(max(substring(e.note FROM '^org_id:([0-9]+)$')) FILTER (WHERE e.pool='org_wallet'),
+             max(NULLIF(e.detail->>'org_id',''))) AS org_id,
+    COALESCE(max(substring(e.note FROM '^user_id:([1-9][0-9]{0,17})$')) FILTER (WHERE e.pool='user_wallet'),
+             max(substring(e.detail->>'settlement_user_id' FROM '^([1-9][0-9]{0,17})$')))::bigint AS user_id
+  FROM credit_ledger_with_current_month e
+  WHERE e.tenant_id=f.tenant_id AND e.ref_type='request'
+   AND e.ref_id=f.request_id AND e.entry_type='consume'`
+const UsagePostingSQL = usagePostingBase + " ) posting ON true\n"
+const UsageOrgSQL = `COALESCE(NULLIF(m.org_id,''),posting.org_id,'')`
+const UsageOwnerSQL = `COALESCE(NULLIF(m.api_key_owner_user,''),NULLIF(m.owner_user,''),posting.owner_name,k.owner_user)`
+const UsageAccountSQL = `
+ LEFT JOIN api_keys k ON k.id=f.api_key_id AND k.tenant_id=f.tenant_id
+ LEFT JOIN users u ON u.tenant_id=f.tenant_id AND u.username=` + UsageOwnerSQL + `
+    AND CASE WHEN posting.user_id IS NOT NULL THEN u.id=posting.user_id
+             ELSE u.created_at IS NULL OR u.created_at<=f.occurred_at END
+`
+
+// ReadPeriodQuotaUsage is shared by the gateway and the admin quota panel.
+// Snapshot ownership survives key reassignment and organization transfers.
+// For user scope a positive orgID additionally restricts the historical
+// view of an org administrator. A user's own policy covers all their usage.
+func ReadPeriodQuotaUsage(ctx context.Context, db quotaUsageReader, scope, tenantID string, orgID, userID int, periods []string, now time.Time) (map[string]int64, error) {
+	return readPeriodQuotaUsage(ctx, db, scope, tenantID, orgID, userID, periods, now, "")
 }
 
-// periodQuotaUsed 返回某主体在 [start, end) 的已用积分（usage_facts.credits_charged 合计）。
-// 结果缓存 30s（key 含 scope/subject/**period**/窗口起点）。
-func (s *Service) periodQuotaUsed(ctx context.Context, scope, subjectKey, period, tenantID string, orgID, userID int, start, end time.Time) (int64, error) {
-	key := periodQuotaCacheKey(scope, subjectKey, period, start)
-	if used, ok := s.periodQuotaCache.load(key); ok {
-		return used, nil
+func readPeriodQuotaUsage(ctx context.Context, db quotaUsageReader, scope, tenantID string, orgID, userID int, periods []string, now time.Time, pending string) (map[string]int64, error) {
+	if tenantID == "" || len(periods) == 0 || (scope == "org" && orgID <= 0) || (scope == "user" && userID <= 0) {
+		return nil, fmt.Errorf("missing period quota subject or window")
 	}
-
-	var used int64
+	args := []any{nil, nil, tenantID}
+	joins, where := "", ""
 	switch scope {
 	case "tenant":
-		err := s.pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
-			FROM usage_facts f
-			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-			WHERE f.occurred_at >= $1 AND f.occurred_at < $2 AND f.tenant_id = $3
-		`, start, end, subjectKey).Scan(&used)
-		if err != nil {
-			return 0, err
+	case "org", "user":
+		joins = `
+            LEFT JOIN request_metrics m ON m.tenant_id=f.tenant_id AND m.fact_request_id=f.request_id
+                AND m.source_fact_id=f.fact_id AND m.occurred_at=f.occurred_at
+                AND m.occurred_at >= $1 AND m.occurred_at < $2
+`
+		if scope == "user" {
+			joins += UsagePostingSQL + UsageAccountSQL
+			where = ` AND u.id=$4`
+			args = append(args, userID)
+		} else {
+			// A projection already contains the immutable organization at
+			// request time. Only look up postings for missing projections.
+			joins += usagePostingBase + " AND NULLIF(m.org_id,'') IS NULL ) posting ON true\n"
 		}
-	case "org":
-		id := orgID
-		if id <= 0 {
-			id, _ = strconv.Atoi(subjectKey)
-		}
-		err := s.pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
-			FROM usage_facts f
-			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-			JOIN api_keys k ON k.id = f.api_key_id
-			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
-			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
-			  AND f.tenant_id = $3 AND u.org_id = $4
-		`, start, end, tenantID, id).Scan(&used)
-		if err != nil {
-			return 0, err
-		}
-	case "user":
-		id := userID
-		if id <= 0 {
-			id, _ = strconv.Atoi(subjectKey)
-		}
-		err := s.pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(f.credits_charged), 0)::bigint
-			FROM usage_facts f
-			JOIN stats_event_dedup d ON d.event_id = f.event_id AND d.occurred_at = f.occurred_at
-			JOIN api_keys k ON k.id = f.api_key_id
-			JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id
-			WHERE f.occurred_at >= $1 AND f.occurred_at < $2
-			  AND f.tenant_id = $3 AND u.id = $4
-		`, start, end, tenantID, id).Scan(&used)
-		if err != nil {
-			return 0, err
+		if orgID > 0 {
+			args = append(args, strconv.Itoa(orgID))
+			where += fmt.Sprintf(` AND %s=$%d`, UsageOrgSQL, len(args))
 		}
 	default:
-		return 0, fmt.Errorf("unknown period quota scope: %s", scope)
+		return nil, fmt.Errorf("unknown period quota scope: %s", scope)
 	}
-
-	s.periodQuotaCache.store(key, used, 30*time.Second)
-	return used, nil
+	var start, end time.Time
+	values := make([]int64, len(periods))
+	dest := make([]any, len(periods))
+	sums := make([]string, len(periods))
+	for i, period := range periods {
+		lo, hi, ok := PeriodWindow(period, now)
+		if !ok {
+			return nil, fmt.Errorf("unknown period quota window: %s", period)
+		}
+		if i == 0 || lo.Before(start) {
+			start = lo
+		}
+		if i == 0 || hi.After(end) {
+			end = hi
+		}
+		args = append(args, lo, hi)
+		sums[i] = fmt.Sprintf(`COALESCE(SUM(f.credits_charged) FILTER
+                  (WHERE f.occurred_at >= $%d AND f.occurred_at < $%d),0)::bigint`, len(args)-1, len(args))
+		dest[i] = &values[i]
+	}
+	args[0], args[1] = start, end
+	// Establish the latest revision once, before the pointer and owner joins.
+	// Reusing this snapshot avoids rejoining every reservation to every fact.
+	recent := `WITH recent AS MATERIALIZED (
+      SELECT f.request_id, f.occurred_at, f.credits_charged, f.tenant_id, f.api_key_id, f.fact_id, f.event_id
+        FROM usage_facts f
+        WHERE f.occurred_at >= $1 AND f.occurred_at < $2 AND f.tenant_id = $3
+          AND NOT EXISTS (
+            SELECT 1 FROM usage_facts newer WHERE newer.event_id=f.event_id
+              AND newer.occurred_at=f.occurred_at AND newer.revision>f.revision
+              AND newer.occurred_at >= $1 AND newer.occurred_at < $2
+          )),
+      terminal AS MATERIALIZED (
+        SELECT f.* FROM recent f JOIN stats_event_dedup d
+           ON d.event_id=f.event_id AND d.occurred_at=f.occurred_at
+      ) `
+	facts := `SELECT f.request_id, f.occurred_at, f.credits_charged
+        FROM terminal f` + joins + `
+        WHERE f.tenant_id=$3 AND f.credits_charged<>0` + where
+	query := recent + `SELECT ` + strings.Join(sums, ",") + ` FROM (` + facts + `) f`
+	if pending != "" {
+		key := tenantID
+		if scope == "org" {
+			key = strconv.Itoa(orgID)
+		} else if scope == "user" {
+			key = strconv.Itoa(userID)
+		}
+		offset := len(args)
+		args = append(args, scope, key, pending, now)
+		// Only admission reads in-flight estimates. The final facts and their
+		// replacement of estimates must be evaluated on the same SQL snapshot.
+		query = recent + `, settled AS MATERIALIZED (` + facts + `) SELECT ` + strings.Join(sums, ",") +
+			fmt.Sprintf(pendingPeriodCosts, offset+1, offset+2, offset+3, offset+4)
+	}
+	if err := db.QueryRow(ctx, query, args...).Scan(dest...); err != nil {
+		return nil, err
+	}
+	result := make(map[string]int64, len(periods))
+	for i, period := range periods {
+		result[period] = values[i]
+	}
+	return result, nil
 }
 
 // isUndefinedTableErr 识别 42P01（relation does not exist），用于区分

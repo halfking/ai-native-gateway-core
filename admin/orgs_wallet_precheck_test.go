@@ -69,19 +69,53 @@ func TestUpdateOrgWalletExistingOrgProceedsToEnsureWallet(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM organizations").
 		WithArgs(7).
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
-	// ensure org wallet（ON CONFLICT DO NOTHING）——3 参 (id, balance, policy)
+	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO org_credit_wallets").
-		WithArgs(7, pgxmock.AnyArg(), pgxmock.AnyArg()).
+		WithArgs(7).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectQuery("SELECT COALESCE").WithArgs(7).
+		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(0), nil, "warn"))
+	mock.ExpectCommit()
 
 	req := superAdminReq(http.MethodPatch, "/api/admin/orgs/7/wallet", `{}`)
 	rec := httptest.NewRecorder()
 	h.updateOrgWallet(rec, req, 7)
 
-	if rec.Code == http.StatusNotFound {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("existing org must pass precheck: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet db expectations: %v", err)
+	}
+}
+
+// Rejecting a later limit change must roll back the new wallet, balance, ledger and policy.
+func TestOrgWalletRollbackWhenLimitWriteFails(t *testing.T) {
+	h, mock, _ := newOrgsTestFixture(t)
+	mock.ExpectQuery("SELECT EXISTS").WithArgs(7).
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO org_credit_wallets").WithArgs(7).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectQuery("SELECT tenant_id, balance_credits FROM org_credit_wallets .* FOR UPDATE").WithArgs(7).
+		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "balance"}).AddRow("acme", int64(0)))
+	mock.ExpectExec("UPDATE org_credit_wallets SET balance_credits").
+		WithArgs(7, int64(30), int64(0)).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectExec("INSERT INTO credit_ledger_hot").
+		WithArgs("acme", "topup", int64(30), int64(30), "org_wallet", "wallet_patch", "tester", "org_id:7", pgxmock.AnyArg()).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectExec("UPDATE org_credit_wallets SET credit_policy").WithArgs(7, "block").
+		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectExec("UPDATE org_credit_wallets SET credit_limit_credits").
+		WithArgs(7, int64(45)).WillReturnError(errTestOrgsWalletBoom)
+	mock.ExpectRollback()
+	w := httptest.NewRecorder()
+	h.updateOrgWallet(w, superAdminReq(http.MethodPatch, "/api/admin/orgs/7/wallet",
+		`{"balance_credits":30,"credit_policy":"block","credit_limit_credits":45}`), 7)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected rollback, got HTTP %d: %s", w.Code, w.Body)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

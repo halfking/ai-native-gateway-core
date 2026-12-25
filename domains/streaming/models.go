@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication" //nolint:depguard // same handler authentication surface
+	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -153,6 +154,7 @@ type ModelsHandler struct {
 	// AuthMiddleware 对 sk-* 故意放行（见 middleware/auth_mw.go 的 Rule 20 §2），
 	// 校验责任落在各 handler 自己身上，漏掉就是无鉴权端点。
 	keyVerifier requestKeyVerifier
+	modelPolicy *modelpolicy.Checker
 
 	// staleMu guards stale.
 	//
@@ -212,22 +214,46 @@ func (h *ModelsHandler) SetAuth(kv *authentication.KeyVerifier) {
 // `throttled` 状态同样放行——限流管的是生成容量，在这里 429 会让客户端在限流
 // 尖峰期连「有哪些模型可用」都探不到。两者都超出本修复范围，且要变更需单独
 // 评估客户端兼容性。判据见 TestModelsThrottledKeyStillGetsCatalog。
-func (h *ModelsHandler) authenticate(w http.ResponseWriter, r *http.Request) bool {
+func (h *ModelsHandler) authenticate(w http.ResponseWriter, r *http.Request) (*authentication.KeyInfo, bool) {
 	if h.keyVerifier == nil || !h.keyVerifier.Enabled() {
 		// lite / 本地模式没有校验器，沿用旧行为。
-		return true
+		return nil, true
 	}
 	rawKey := extractBearerToken(r)
 	if rawKey == "" {
 		writeModelsAuthError(w, "Missing API key", "missing_key")
-		return false
+		return nil, false
 	}
-	if _, err := h.keyVerifier.Verify(r.Context(), rawKey); err != nil {
+	key, err := h.keyVerifier.Verify(r.Context(), rawKey)
+	if err != nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeModelsAuthError(w, "Invalid or expired API key", "invalid_key")
-		return false
+		return nil, false
 	}
-	return true
+	return key, true
+}
+
+func (h *ModelsHandler) SetModelPolicy(checker *modelpolicy.Checker) {
+	h.modelPolicy = checker
+}
+
+// Filter after cache lookup. The snapshot is shared by all callers and may
+// also be used during a database outage. Never mutate it for a single key.
+func (h *ModelsHandler) visible(ctx context.Context, key *authentication.KeyInfo, entries []modelEntry) []modelEntry {
+	if h.modelPolicy == nil || key == nil {
+		return entries
+	}
+	tenant := key.TenantID
+	if tenant == "" {
+		tenant = "default"
+	}
+	out := make([]modelEntry, 0, len(entries))
+	for _, entry := range entries {
+		if !canonicalModelForbidden(ctx, key, h.modelPolicy, tenant, entry.ID) {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // writeModelsAuthError 用与本文件其它错误一致的 OpenAI 形状，避免客户端因为
@@ -243,7 +269,8 @@ func writeModelsAuthError(w http.ResponseWriter, message, code string) {
 }
 
 func (h *ModelsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticate(w, r) {
+	key, ok := h.authenticate(w, r)
+	if !ok {
 		return
 	}
 	scope, err := resolveModelsScope(r)
@@ -254,7 +281,7 @@ func (h *ModelsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
 		if entries, ok := h.lastGoodEntries(scope); ok {
 			slog.Warn("models: no database connection, serving last-good list", "scope", scope)
-			h.writeEntries(w, entries)
+			h.writeEntries(w, h.visible(r.Context(), key, entries))
 			return
 		}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
@@ -266,7 +293,7 @@ func (h *ModelsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	h.serveFromDB(w, r, scope)
+	h.serveFromDB(w, r, scope, key)
 }
 
 // writeModelsScopeError reports a malformed scope parameter in the same
@@ -324,7 +351,8 @@ type geminiModelEntry struct {
 // 会去问厂商要（而厂商那边要另一次凭证/网络往返）⇒ ⇒ **能力清单必须与
 // 实现逐项对账，两个方向都对**。
 func (h *ModelsHandler) ServeGeminiModels(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticate(w, r) {
+	key, ok := h.authenticate(w, r)
+	if !ok {
 		return
 	}
 	scope, err := resolveModelsScope(r)
@@ -335,7 +363,7 @@ func (h *ModelsHandler) ServeGeminiModels(w http.ResponseWriter, r *http.Request
 	if h.db == nil {
 		if entries, ok := h.lastGoodEntries(scope); ok {
 			slog.Warn("models: no database connection, serving last-good list (gemini shape)", "scope", scope)
-			h.writeGeminiEntries(w, entries)
+			h.writeGeminiEntries(w, h.visible(r.Context(), key, entries))
 			return
 		}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
@@ -357,7 +385,7 @@ func (h *ModelsHandler) ServeGeminiModels(w http.ResponseWriter, r *http.Request
 			slog.Warn("models: serving last-good list during db outage (gemini shape)",
 				"scope", scope, "models", len(lastGood),
 				"stale_for", time.Since(h.staleSnapshotAt(scope)).Round(time.Second).String())
-			h.writeGeminiEntries(w, lastGood)
+			h.writeGeminiEntries(w, h.visible(r.Context(), key, lastGood))
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
@@ -370,7 +398,7 @@ func (h *ModelsHandler) ServeGeminiModels(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.rememberGoodEntries(scope, entries)
-	h.writeGeminiEntries(w, entries)
+	h.writeGeminiEntries(w, h.visible(r.Context(), key, entries))
 }
 
 // writeGeminiEntries renders the model list in the Gemini native shape.
@@ -432,7 +460,7 @@ func (h *ModelsHandler) writeEntries(w http.ResponseWriter, entries []modelEntry
 	})
 }
 
-func (h *ModelsHandler) serveFromDB(w http.ResponseWriter, r *http.Request, scope string) {
+func (h *ModelsHandler) serveFromDB(w http.ResponseWriter, r *http.Request, scope string, key *authentication.KeyInfo) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
@@ -443,7 +471,7 @@ func (h *ModelsHandler) serveFromDB(w http.ResponseWriter, r *http.Request, scop
 			slog.Warn("models: serving last-good list during db outage",
 				"scope", scope, "models", len(entries),
 				"stale_for", time.Since(h.staleSnapshotAt(scope)).Round(time.Second).String())
-			h.writeEntries(w, entries)
+			h.writeEntries(w, h.visible(r.Context(), key, entries))
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
@@ -456,7 +484,7 @@ func (h *ModelsHandler) serveFromDB(w http.ResponseWriter, r *http.Request, scop
 		return
 	}
 	h.rememberGoodEntries(scope, models)
-	h.writeEntries(w, models)
+	h.writeEntries(w, h.visible(r.Context(), key, models))
 }
 
 // loadScopedEntries loads the model list for the requested scope.

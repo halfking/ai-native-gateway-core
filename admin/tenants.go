@@ -167,6 +167,10 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 			gateSub = gparts[1]
 		}
 	}
+	if isModelPoliciesSubResource(gateSub) && !IsSuperAdminOrLegacy(r) {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant model policy requires super_admin", nil)
+		return
+	}
 	if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
 		if !auth.HasRole("tenant_admin") {
 			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
