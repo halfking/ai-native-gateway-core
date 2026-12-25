@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -116,7 +117,32 @@ func (g *AutoTitleGenerator) MaybeGenerateTitle(sessionID, tenantID, taskID, req
 	// MaybeGenerateTitle despite this function's fire-and-forget contract —
 	// it sat on the handler's response tail under load. The check order
 	// (first-turn guard → short-message gate → generate) is unchanged.
-	go g.maybeGenerateTitleAsync(sessionID, tenantID, taskID, requestBody, requestPreview, parentRequestID, requestID)
+	// ★ 2026-12-25（12h 审计轮 F-21）：★ 经 runAutoTitleBackground 起 ⇒ **panic 被隔离** ★
+	go runAutoTitleBackground("generate", func() {
+		g.maybeGenerateTitleAsync(sessionID, tenantID, taskID, requestBody, requestPreview, parentRequestID, requestID)
+	})
+}
+
+// runAutoTitleBackground 在后台 goroutine 里跑 auto_title 的活，★ panic 被隔离 ★。
+//
+// ★★ 为什么必须有它（★ 2026-12-25 12h 审计轮 F-21 ★）★★
+//
+//	★ 本文件有三处 **每请求一条** 的 goroutine：
+//	  `:119` 的 title 生成（★ 走 DB 往返 ＋ 上游 LLM 调用 ★）、
+//	  `:170` 的 provisional 落地、`:185` 的 memora 推送。
+//	★ 它们内部的任何 panic（★ 例如 nil 解引用 ★）都会**打挂整个网关进程**
+//	  —— Go 的 panic 跨 goroutine 无人能接 ⇒ **单次偶发 ⇒ 全网关不可用**。
+//	★ 与 `domains/streaming` 的画像 emitter 发射器（★ 已于同日补 recover ★）同款口径。
+//
+// ★ 只隔离 panic、**不改变任何业务语义**（★ 成功路径与失败路径都不受影响 ★）。
+func runAutoTitleBackground(stage string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("auto_title: background goroutine panicked",
+				"stage", stage, "panic", r, "stack", string(debug.Stack()))
+		}
+	}()
+	fn()
 }
 
 // maybeGenerateTitleAsync is the goroutine half of MaybeGenerateTitle: it
@@ -167,7 +193,10 @@ func (g *AutoTitleGenerator) MaybeGenerateProvisionalMetadata(tenantID, sessionI
 		return
 	}
 	result := sessionmeta.Extract(in)
-	go g.commitProvisionalArrival(tenantID, sessionID, taskID, result)
+	// ★ 2026-12-25（12h 审计轮 F-21）：★ 经 runAutoTitleBackground 起 ⇒ **panic 被隔离** ★
+	go runAutoTitleBackground("commit_provisional", func() {
+		g.commitProvisionalArrival(tenantID, sessionID, taskID, result)
+	})
 }
 
 func (g *AutoTitleGenerator) commitProvisionalArrival(tenantID, sessionID, taskID string, result sessionmeta.Result) {
@@ -182,7 +211,11 @@ func (g *AutoTitleGenerator) commitProvisionalArrival(tenantID, sessionID, taskI
 	// G-2：落库成功后把结构化分析产出推给 memora（纯副作用，失败只记日志）。
 	// ★ **独立 ctx**：这条链的网络往返不能占用上面那个 2s 的写路径预算
 	//   （memora 慢 ⇒ 用户的请求不该等）。
-	go g.pushProvisionalToMemora(tenantID, sessionID, taskID, result)
+	// ★ 2026-12-25（12h 审计轮 F-21）：★ 这条是**嵌套** goroutine（★ 外层
+	//   commit_provisional 已被 runAutoTitleBackground 兜住 ★）⇒ 内层同样要兜 ★
+	go runAutoTitleBackground("push_provisional", func() {
+		g.pushProvisionalToMemora(tenantID, sessionID, taskID, result)
+	})
 	title := strings.TrimSpace(result.Title)
 	if title == "" || g.handler.titleStore == nil {
 		return
