@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>网关并行高压压测｜批判式审计、修复与 v9 复测 / R-LIVE 复跑总结（2026-12-25）</title>
+<style>
+:root{
+  --bg:#f3f5f9; --card:#fff; --ink:#14213d; --muted:#5c6b82; --line:#e2e8f0;
+  --ok:#0f9d70; --okbg:#e7f7f0; --fail:#d92d20; --failbg:#fdeceb; --unk:#b26a00; --unkbg:#fff4dd;
+  --blue:#2557d6; --bluebg:#eaf0ff; --shadow:0 10px 30px rgba(20,33,61,.08);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+header.hero{background:linear-gradient(135deg,#13294b,#1f4e8c);color:#fff;border-radius:20px;padding:28px 30px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+header.hero::after{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;background:rgba(255,255,255,.07)}
+.hero h1{margin:0 0 8px;font-size:25px;line-height:1.35;padding-right:230px}
+.hero .sub{margin:0;color:#d6e4ff;font-size:13px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:999px;padding:4px 11px;font-size:12px}
+.verdict{position:absolute;right:26px;top:24px;background:#fff;color:var(--blue);font-weight:800;font-size:17px;letter-spacing:.4px;padding:8px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);text-align:center;line-height:1.35}
+.verdict small{display:block;font-size:11px;font-weight:600;color:var(--unk);letter-spacing:0}
+h2{font-size:18px;margin:34px 0 12px;display:flex;align-items:center;gap:8px}
+h2::before{content:"";width:5px;height:18px;border-radius:3px;background:var(--blue);display:inline-block}
+h3{font-size:15px;margin:18px 0 8px}
+.note{color:var(--muted);font-size:13px;margin:6px 0 14px}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow)}
+.kpi .label{font-size:12px;color:var(--muted);letter-spacing:.3px}
+.kpi .value{font-size:24px;font-weight:800;margin:4px 0 2px;line-height:1.25}
+.kpi .desc{font-size:12px;color:var(--muted)}
+.kpi.ok .value{color:var(--ok)} .kpi.fail .value{color:var(--fail)} .kpi.warn .value{color:var(--unk)} .kpi.blue .value{color:var(--blue)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.2px;white-space:nowrap}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.fail{background:var(--failbg);color:var(--fail)} .pill.unk{background:var(--unkbg);color:#8a5200} .pill.blue{background:var(--bluebg);color:var(--blue)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#f8fafc}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#fff}
+.table-wrap table th:first-child,.table-wrap table td:first-child{padding-left:14px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:5px;padding:1px 5px;word-break:break-word}
+pre{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:14px 16px;overflow-x:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre code{background:none;border:0;color:inherit;padding:0}
+.two{grid-template-columns:1fr 1fr}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.finding{border-left:4px solid var(--fail);padding:12px 14px;background:#fff;border-radius:0 10px 10px 0;border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);margin:10px 0}
+.finding.warn{border-left-color:var(--unk)} .finding.info{border-left-color:var(--blue)} .finding.okl{border-left-color:var(--ok)}
+.finding b{display:block;font-size:14px;margin-bottom:3px}
+.finding p{margin:2px 0 0;color:#34445c;font-size:13px}
+.footer{margin-top:34px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+/* charts */
+.chart-bars{display:grid;gap:9px}
+.bar-row{display:grid;grid-template-columns:170px 1fr 190px;gap:10px;align-items:center;font-size:12.5px}
+.bar-row .name{font-weight:600}
+.track{position:relative;height:16px;background:#eef2f7;border-radius:8px;overflow:hidden}
+.track .fill{position:absolute;left:0;top:0;height:100%;border-radius:8px}
+.fill.red{background:linear-gradient(90deg,#f0796d,#d92d20)} .fill.green{background:linear-gradient(90deg,#4bc49e,#0f9d70)} .fill.amber{background:linear-gradient(90deg,#f5c56b,#d98e00)} .fill.blue{background:linear-gradient(90deg,#6f93ec,#2557d6)}
+.dual{display:grid;gap:3px}
+.dual .sub{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.dual .sub .track{flex:1;height:10px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:4px 0 12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.rr-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.rr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.rr.ok{background:linear-gradient(180deg,#f4fcf8,#fff);border-color:#bfe9d7}
+.rr.bad{background:linear-gradient(180deg,#fef6f5,#fff);border-color:#f6c8c3}
+.rr .id{font-weight:700;font-size:13px;display:flex;justify-content:space-between;gap:6px;align-items:center}
+.rr .why{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.45}
+.stack{display:flex;height:30px;border-radius:9px;overflow:hidden;background:#eef2f7}
+.stack > div{display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700}
+.stack .okc{background:var(--ok)} .stack .failc{background:var(--fail)}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kv .item{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}
+.kv .k{font-size:11px;color:var(--muted)} .kv .v{font-weight:700;font-size:14px;margin-top:2px}
+.risk{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}
+.risk b{display:block;font-size:13.5px;margin-bottom:3px}
+.risk p{margin:0;color:#34445c;font-size:12.5px}
+.risk .tag{float:right}
+ul{margin:6px 0 0 18px;padding:0} li{margin:4px 0}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.three,.kv{grid-template-columns:1fr}.rr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.verdict{position:static;display:inline-block;margin-top:12px}.hero h1{padding-right:0}.bar-row{grid-template-columns:120px 1fr}.bar-row .meta{display:none}}
+@media(max-width:520px){.kpis{grid-template-columns:1fr}.rr-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="verdict" style="color:var(--ok)">定向 L 复测 PASS<br>R-LIVE 12/12 PASS<small>主 run 11/12 + R-11 修复后重跑 PASS<br>full L1–L7 11.7h 未重跑 · 遗留</small></div>
+    <h1>网关并行高压压测｜批判式审计、修复与 v9 定向复测 / R-LIVE 复跑总结</h1>
+    <p class="sub">2026-12-25 · existing211 活跃槽 8781 · 211 构建 2.6.21-81ac511f-dirty-20261225-3555 · 154 已部署 2.6.22-51722c39-20261225-3556</p>
+    <div class="hero-meta">
+      <span class="chip">定向 L run：20261225T034443-488574000（8 步缩短版，非 full）</span>
+      <span class="chip">R-LIVE run：20261225T124657-61001</span>
+      <span class="chip">修复提交 81ac511fb2 / dee4b4eeab / 51722c39fa / 8282891d3e</span>
+      <span class="chip">R-11 修复后重跑：20261225T140657-52057 PASS</span>
+      <span class="chip">merge 1ac892fae8 · 154 release 7a7b6a5a5f</span>
+      <span class="chip">口径：FAIL/UNKNOWN 绝不记通过</span>
+    </div>
+  </header>
+
+  <h2>一页结论</h2>
+  
+<div class="grid kpis">
+  <div class="kpi ok"><div class="label">定向 L 复测（v9）</div><div class="value">8 / 8 PASS</div><div class="desc">修复前 v8：5/8 PASS（rate_429 / quota / recovery FAIL）</div></div>
+  <div class="kpi ok"><div class="label">R-LIVE 全 12 场景（v9）</div><div class="value">12 / 12 PASS</div><div class="desc">主 run 11/12（R-11 harness FAIL）+ R-11 修复重跑 PASS · v8 6/12</div></div>
+  <div class="kpi ok"><div class="label">L7 对账断言</div><div class="value">11 / 11 PASS</div><div class="desc">db_total=25,050 · diff=14 ≤ 容差 438 · ghost/missing=0</div></div>
+  <div class="kpi blue"><div class="label">修复 / 合并 / 部署</div><div class="value">4 + 1 + 1</div><div class="desc">4 修复提交（含 R-11 harness）· 合并 origin/main · 154 部署 3556-51722c39</div></div>
+</div>
+
+  <div class="grid two" style="margin-top:14px">
+    
+<div class="card">
+  <h3 style="margin-top:0">修复前后 PASS 占比</h3>
+  <div class="note" style="margin-bottom:4px">定向 L 复测（8 步缩短版）</div>
+  <div class="stack" style="margin:6px 0 12px"><div class="okc" style="width:62.5%">v8（修复前） PASS 5/8</div><div class="failc" style="width:37.5%">FAIL 3/8</div></div>
+  <div class="stack" style="margin:6px 0 12px"><div class="okc" style="width:100.0%">v9（修复后） PASS 8/8</div></div>
+  <div class="note" style="margin:10px 0 4px">R-LIVE 全 12 场景（主 run）</div>
+  <div class="stack" style="margin:6px 0 12px"><div class="okc" style="width:50.0%">v8（修复前） PASS 6/12</div><div class="failc" style="width:50.0%">FAIL 6/12</div></div>
+  <div class="stack" style="margin:6px 0 12px"><div class="okc" style="width:91.7%">v9 主 run PASS 11/12</div><div class="failc" style="width:8.3%">FAIL 1/12</div></div>
+  <div class="note" style="margin:10px 0 4px">R-LIVE 合并口径（主 run + R-11 修复后重跑）</div>
+  <div class="stack" style="margin:6px 0 12px"><div class="okc" style="width:100.0%">v9（合并） PASS 12/12</div></div>
+</div>
+
+    <div class="card">
+      <h3 style="margin-top:0">关键结论（事实）</h3>
+      <ul>
+        <li><b>R-07 二次缺陷修复已验证</b>：v8 R-LIVE R-07 switchback 0/3（488.6s/480s）→ v9 <b>PASS</b>；R-08..R-12 的 sticky_stable 级联失败不再出现。</li>
+        <li><b>定向 L 复测 8/8 PASS</b>（v8 5/8）：rate_429 / quota_exhausted / recovery 的 timeout 与 gateway_5xx 全部清零，L7 对账 11/11 PASS。</li>
+        <li><b>R-LIVE 全 12 场景 v9：主 run 11/12 PASS</b>（v8：6/12）；唯一 FAIL R-11 = harness 恢复顺序缺陷，修复后重跑 PASS（cycle1 145.1s / cycle2 82.9s）⇒ 合并 <b>12/12 PASS</b>。</li>
+        <li><b>154 生产部署成功</b>：标准脚本 deploy-154.sh，version=3556-51722c39，seq=3556，健康/身份/凭据冒烟全过。</li>
+        <li><b>未关闭</b>：full L1–L7 11.7h 未重跑；missing_request_log 与响应尾阻塞仍需 full 验证；R-13 / I4 / .30 SSH / a 槽采样样本等见 §遗留风险。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>审计发现与修复（3 修复提交 + 1 合并）</h2>
+  <div class="finding fail"><b>R-07 二次缺陷（严重）</b><p>v8 R-07 switchback 0/3（488.6s/480s），R-08..R-12 因同一凭据仍 OPEN 导致 warmup sticky_stable 级联 FAIL（0.85/0.85/0.8333/0.85/0.925）。根因：credit-rest 路径（上游只说没钱、不给重置时刻）进入 StateOpen + 30min 平铺冷却而非 StateQuarantined；探针恢复 OnQuotaRecovered 的 ResetQuarantinedByCredential 只解除 QUARANTINED ⇒ 凭据仍被 OPEN 排除。<br>修复：新增 quotaOpened 标记（credit-rest 与 reset-aligned 两路径），探针确认恢复同时解除 QUARANTINED 与 quotaOpened OPEN 并清冷却；瞬时/上游 OPEN 与 HALF_OPEN 不受影响。</p></div><div class="finding info"><b>锁序风险（审计修正）</b><p>releasableByQuotaRecovery 在 Manager.mu.RLock 扫描中再取 b.mu（recordFailure 持 b.mu 回调 observer 有嵌套锁序风险）→ quotaOpened 改 atomic.Bool 无锁读，写标记先于 state 存储，Reset() 清零。验证：gofmt 零输出、go build、go test ./domains/credential/、-race 通过。</p></div><div class="finding warn"><b>503 provider_circuit_open 归因</b><p>v8 quota_exhausted 的 1 条 gateway_5xx 实为 503 provider_circuit_open（候选凭据全部因上游失败熔断），按文档化契约归 upstream_blocked（可重试终态）；断言与 allow_error_classes 不变。</p></div><div class="finding warn"><b>客户端超时口径 130s→150s</b><p>v8 rate_429 两条在 130.1s 本地超时：120s failover 预算 + 预派发串行 DB 往返最坏 ~8s + 响应尾 ~3s ≈ 131s。rate_429/all_bad/soak_mixed 统一 150s；其余场景保持 30s 默认值；断言不变。</p></div><div class="finding warn"><b>资源采样漏 a 槽</b><p>活跃槽切到 a/8781 后旧 _resource_command 只列 b/s ⇒ gateway 容器 CPU/内存恒 0；补 llm-gateway-211-a 并列（a/b/s），test_campaign 断言三容器。</p></div><div class="finding okl"><b>合并最新主干</b><p>git fetch 后本地 2 笔领先、origin/main 5 笔（T-02/T-06/台账），无文件重叠；merge 1ac892fae8 无冲突；FF 推送 a925880257..51722c39fa；154 部署提交 7a7b6a5a5f。</p></div><div class="finding fail"><b>R-11 harness：恢复轮询前未恢复 mock（审计）</b><p>v9 主 run R-11 recovery-c1 switchback 1/3（487.4s/480s）：oscillation 分支 restore_ports_healthy 原在 run_recovery_poll 之后（FAIL 分支提前 return 跳过），recovery 全程 mock 仍 server_error；网关按预期在 05:43:40Z 熔断 99566、05:45:06Z half-open、05:45:07Z closed。v8 补跑 20261225T005313-15463 的 0/3 495.8s 同根因（原归因产品未切回，已订正）。修复：恢复调用移至 poll 之前（同 fault_recovery/mixed_heavy）；新增 OscillationMockRestoreTests。</p></div><div class="finding warn"><b>R-11 harness：故障端口尝试上限固定常数（审计）</b><p>恢复顺序修复后重跑 20261225T135453-22837：两轮 switchback 3/3（53.2s / 25.7s）PASS，但 cycle2 fault_port_attempts_bounded delta 41 &gt; 固定 40（受影响 3 会话约 53 请求，≤1 次/请求且全部成功转移）。修复：同 R-05/R-12 口径按 1.5×affected_requests 缩放；oscillation judge_fault 传入本 cycle affected_requests。</p></div><div class="finding warn"><b>warmup 采样窗过短（审计）</b><p>重跑 20261225T135958-35578：两轮 fault/recovery 全 PASS（3/3 87.5s、3/3 116.4s），但 warmup 仅 20 请求/20 会话（瞬时延迟 p50 17.4s）⇒ sticky_stable UNKNOWN（不记通过）。修复：全场景 warmup duration 15/20s→30s（只加长采样窗，不改断言）。修复后 R-11 重跑 20261225T140657-52057 PASS（warmup 182/182、sticky 20/20；cycle1 3/3 145.1s、cycle2 3/3 82.9s）。</p></div>
+
+  <h2>定向 L 复测：v8（修复前）→ v9（修复后）</h2>
+  <p class="note">run v9：<code>20261225T034443-488574000</code>（2026-12-25T03:44:43Z → 04:32:46Z，8 步缩短版，300–420s/步）；v8 基线：<code>20261225T021222-406613000</code>（FAIL 5 PASS/3 FAIL）。211 评测构建 81ac511f-dirty-3555，与 main 51722c39fa 仅 quotaOpened 无锁 atomic 重构（行为等价）。</p>
+  
+<div class="card">
+  <div class="legend"><span><i style="background:var(--fail)"></i>v8 未解释错误（修复前）</span><span><i style="background:var(--ok)"></i>v9 未解释错误（修复后）</span><span>允许错误类（如场景允许的 timeout / upstream_blocked）不计入未解释</span></div>
+  <div class="chart-bars">
+  <div class="bar-row">
+  <div class="name">00-L4-healthy</div>
+  <div class="dual">
+    <div class="sub"><span class="pill ok">PASS</span> v8 未解释=0<div class="track"><div class="fill red" style="width:2%"></div></div><span>无错误</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>无错误</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：4252 请求 · ok_rate 1.0 · p95 18150.9 ms</div>
+</div><div class="bar-row">
+  <div class="name">01-L5-rate_429</div>
+  <div class="dual">
+    <div class="sub"><span class="pill fail">FAIL</span> v8 未解释=2<div class="track"><div class="fill red" style="width:22%"></div></div><span>timeout:2, upstream_blocked:1</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>无错误</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：4610 请求 · ok_rate 1.0 · p95 22857.5 ms</div>
+</div><div class="bar-row">
+  <div class="name">02-L5-all_bad</div>
+  <div class="dual">
+    <div class="sub"><span class="pill ok">PASS</span> v8 未解释=0<div class="track"><div class="fill red" style="width:2%"></div></div><span>upstream_blocked:3563</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>upstream_blocked:2796</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：2900 请求 · ok_rate 0.0359 · p95 65618.8 ms</div>
+</div><div class="bar-row">
+  <div class="name">03-L5-quota_exhausted</div>
+  <div class="dual">
+    <div class="sub"><span class="pill fail">FAIL</span> v8 未解释=9<div class="track"><div class="fill red" style="width:100%"></div></div><span>upstream_blocked:442, timeout:8, gateway_5xx:1</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>upstream_blocked:50</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：3365 请求 · ok_rate 0.9851 · p95 22907.7 ms</div>
+</div><div class="bar-row">
+  <div class="name">04-L5-broken_stream</div>
+  <div class="dual">
+    <div class="sub"><span class="pill ok">PASS</span> v8 未解释=0<div class="track"><div class="fill red" style="width:2%"></div></div><span>无错误</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>无错误</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：3764 请求 · ok_rate 1.0 · p95 19196.5 ms</div>
+</div><div class="bar-row">
+  <div class="name">05-L5-recovery</div>
+  <div class="dual">
+    <div class="sub"><span class="pill fail">FAIL</span> v8 未解释=5<div class="track"><div class="fill red" style="width:56%"></div></div><span>timeout:5</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>无错误</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：3382 请求 · ok_rate 1.0 · p95 20645.0 ms</div>
+</div><div class="bar-row">
+  <div class="name">06-L5-single_provider_slow</div>
+  <div class="dual">
+    <div class="sub"><span class="pill ok">PASS</span> v8 未解释=0<div class="track"><div class="fill red" style="width:2%"></div></div><span>timeout:295</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>timeout:272</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：2777 请求 · ok_rate 0.9021 · p95 30565.3 ms</div>
+</div><div class="bar-row">
+  <div class="name">07-L7-converge</div>
+  <div class="dual">
+    <div class="sub"><span class="pill ok">PASS</span> v8 未解释=0<div class="track"><div class="fill red" style="width:2%"></div></div><span>无错误</span></div>
+    <div class="sub"><span class="pill ok">PASS</span> v9 未解释=0<div class="track"><div class="fill green" style="width:0%"></div></div><span>无错误</span></div>
+  </div>
+  <div class="meta" style="font-size:11px;color:var(--muted)">v9：None 请求 · ok_rate None · p95 None ms</div>
+</div>
+  </div>
+</div>
+
+  <h3>v9 各步读数</h3>
+  
+<div class="table-wrap"><table>
+<thead><tr><th>步骤</th><th>scenario</th><th class="num">clients / 时长</th><th class="num">timeout</th><th class="num">total / ok_rate</th><th class="num">p95 (ms)</th><th>error_classes</th><th>结论</th></tr></thead>
+<tbody><tr><td>00-L4-healthy</td><td>healthy</td><td class='num'>150 / 300s</td><td class='num'>30s</td><td class='num'>4252 / 1.0</td><td class='num'>18150.9</td><td>{}</td><td><span class="pill ok">PASS</span></td></tr><tr><td>01-L5-rate_429</td><td>rate_429</td><td class='num'>150 / 420s</td><td class='num'>150s</td><td class='num'>4610 / 1.0</td><td class='num'>22857.5</td><td>{}</td><td><span class="pill ok">PASS</span></td></tr><tr><td>02-L5-all_bad</td><td>all_bad</td><td class='num'>150 / 300s</td><td class='num'>150s</td><td class='num'>2900 / 0.0359</td><td class='num'>65618.8</td><td>upstream_blocked:2796</td><td><span class="pill ok">PASS</span></td></tr><tr><td>03-L5-quota_exhausted</td><td>quota_exhausted</td><td class='num'>150 / 300s</td><td class='num'>30s</td><td class='num'>3365 / 0.9851</td><td class='num'>22907.7</td><td>upstream_blocked:50</td><td><span class="pill ok">PASS</span></td></tr><tr><td>04-L5-broken_stream</td><td>broken_stream</td><td class='num'>150 / 300s</td><td class='num'>30s</td><td class='num'>3764 / 1.0</td><td class='num'>19196.5</td><td>{}</td><td><span class="pill ok">PASS</span></td></tr><tr><td>05-L5-recovery</td><td>recovery</td><td class='num'>150 / 300s</td><td class='num'>30s</td><td class='num'>3382 / 1.0</td><td class='num'>20645.0</td><td>{}</td><td><span class="pill ok">PASS</span></td></tr><tr><td>06-L5-single_provider_slow</td><td>single_provider_slow</td><td class='num'>150 / 300s</td><td class='num'>30s</td><td class='num'>2777 / 0.9021</td><td class='num'>30565.3</td><td>timeout:272</td><td><span class="pill ok">PASS</span></td></tr><tr><td>07-L7-converge</td><td>converge</td><td class='num'>0 / 60s</td><td class='num'>Nones</td><td class='num'>None / None</td><td class='num'>None</td><td>{}</td><td><span class="pill ok">PASS</span></td></tr></tbody></table></div>
+
+  <h3>L7 对账（11 条断言，reconciliation.run_id = 20261225T034443-488574000）</h3>
+  
+<div class="table-wrap"><table><thead><tr><th>断言</th><th>状态</th><th>detail</th></tr></thead><tbody><tr><td>request_log_presence</td><td><span class="pill ok">PASS</span></td><td><code>db_total=25050 db_success=21946 runner_total=25050 runner_ok=21932</code></td></tr><tr><td>request_log_key_coverage</td><td><span class="pill ok">PASS</span></td><td><code>total=25050 client_request_id_present=25050 campaign_prefixed=25050</code></td></tr><tr><td>request_log_runner_accounting</td><td><span class="pill ok">PASS</span></td><td><code>db_success=21946 runner_ok=21932 diff=14 tolerance=438</code></td></tr><tr><td>session_turn_complete</td><td><span class="pill ok">PASS</span></td><td><code>success=21946 success_with_session=21946 missing=0 multi_session=0 duplicate_rows=0</code></td></tr><tr><td>idempotency_no_duplicate_consume</td><td><span class="pill ok">PASS</span></td><td><code>consume_rows=21912 consume_requests=21912 duplicate_groups=0</code></td></tr><tr><td>tenant_ledger_matches_credits</td><td><span class="pill ok">PASS</span></td><td><code>billable_success=21912 tenant_charge_ok=21912</code></td></tr><tr><td>three_tier_ledger_consistency</td><td><span class="pill ok">PASS</span></td><td><code>three-tier tenant-only fallback verified (not_whitelisted): billable=21912 org_present=0 user_present=0 enabled=True observe_only=False whitelist=[&#x27;quota-e2e-20261216&#x27;]</code></td></tr><tr><td>no_ghost_bills</td><td><span class="pill ok">PASS</span></td><td><code>ledger_requests=21912 failed_billed=0 missing_request_log=0</code></td></tr><tr><td>retry_queue_converged</td><td><span class="pill ok">PASS</span></td><td><code>pending=0 failed=0 completed=0</code></td></tr><tr><td>wallet_delta_reconciles</td><td><span class="pill ok">PASS</span></td><td><code>checked_wallets=39 mismatches=0 hot_rows=21912 parent_rows=0</code></td></tr><tr><td>mock_receipt_aggregate</td><td><span class="pill ok">PASS</span></td><td><code>mock_total=26239 mock_success=22103 db_success=21946 (aggregate counters only; mock-v3 has no per-request receipt index)</code></td></tr></tbody></table></div>
+
+
+  <h2>R-LIVE 全 12 场景：v8 → v9</h2>
+  <p class="note">v9 主 run：<code>20261225T124657-61001</code>（2026-12-25T04:46:57Z → 05:53:58Z，11 PASS / 1 FAIL）；R-11 修复后重跑：<code>20261225T140657-52057</code>（PASS）；v8 基线：<code>20261225T105650-56457</code>（FAIL 6 PASS / 6 FAIL）。第一次 v9 启动（20261225T123250-76123）在 R-04 中途因本机后台任务被取消而中断（非 SSH/产品问题），已重起新 run 完成全部 12 场景。R-11 的 harness 两处缺陷与 warmup 采样窗修复见上方“审计发现与修复”及报告 §5.2。</p>
+  
+<div class="rr-grid"><div class="rr ok"><div class="id"><span>R-01-healthy</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill ok">PASS</span> → v9：<span class="pill ok">PASS</span><br></div></div><div class="rr ok"><div class="id"><span>R-02-transient-500</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill ok">PASS</span> → v9：<span class="pill ok">PASS</span><br>switchback 24.6s / 480s</div></div><div class="rr ok"><div class="id"><span>R-03-slow</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill ok">PASS</span> → v9：<span class="pill ok">PASS</span><br>switchback 25.8s / 480s</div></div><div class="rr ok"><div class="id"><span>R-04-rate-429</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill ok">PASS</span> → v9：<span class="pill ok">PASS</span><br>switchback 377.8s / 480s</div></div><div class="rr ok"><div class="id"><span>R-05-concurrency-503</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill ok">PASS</span> → v9：<span class="pill ok">PASS</span><br>switchback 28.2s / 480s</div></div><div class="rr ok"><div class="id"><span>R-06-quota-periodic-402</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill ok">PASS</span> → v9：<span class="pill ok">PASS</span><br>switchback 79.1s / 720s</div></div><div class="rr ok"><div class="id"><span>R-07-quota-permanent-402</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill fail">FAIL</span> → v9：<span class="pill ok">PASS</span><br>switchback 79.4s / 480s</div></div><div class="rr ok"><div class="id"><span>R-08-auth-401</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill fail">FAIL</span> → v9：<span class="pill ok">PASS</span><br>switchback 941.7s / 1080s</div></div><div class="rr ok"><div class="id"><span>R-09-network-refused</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill fail">FAIL</span> → v9：<span class="pill ok">PASS</span><br>switchback 167.5s / 480s</div></div><div class="rr ok"><div class="id"><span>R-10-all-down</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill fail">FAIL</span> → v9：<span class="pill ok">PASS</span><br>switchback 281.3s / 600s</div></div><div class="rr ok"><div class="id"><span>R-11-oscillation</span><span><span class="pill fail">FAIL</span> <span class="pill ok">重跑 PASS</span></span></div>
+        <div class="why">v8：<span class="pill fail">FAIL</span> → v9：<span class="pill fail">FAIL</span> <span class="pill ok">重跑 PASS</span><br>主 run FAIL=harness 恢复顺序缺陷 · 修复后重跑 PASS：cycle1 3/3 145.1s · cycle2 3/3 82.9s</div></div><div class="rr ok"><div class="id"><span>R-12-mixed-heavy</span><span><span class="pill ok">PASS</span></span></div>
+        <div class="why">v8：<span class="pill fail">FAIL</span> → v9：<span class="pill ok">PASS</span><br>switchback 183.6s / 540s</div></div></div>
+
+  <h3>v9 各场景明细</h3>
+  
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>v8（修复前）</th><th>v9（修复后）</th><th>目标凭据/端口</th><th>v9 switchback</th><th>v9 非 PASS 检查</th></tr></thead>
+<tbody><tr><td>R-01-healthy</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td></td><td></td><td>—</td></tr><tr><td>R-02-transient-500</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 24.6 / 480 · chunks=1 ratio=1.0</td><td>—</td></tr><tr><td>R-03-slow</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 25.8 / 480 · chunks=1 ratio=1.0</td><td>—</td></tr><tr><td>R-04-rate-429</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 377.8 / 480 · chunks=14 ratio=1.0</td><td>—</td></tr><tr><td>R-05-concurrency-503</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 28.2 / 480 · chunks=1 ratio=1.0</td><td>—</td></tr><tr><td>R-06-quota-periodic-402</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 79.1 / 720 · chunks=3 ratio=1.0</td><td>—</td></tr><tr><td>R-07-quota-permanent-402</td><td><span class="pill fail">FAIL</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 79.4 / 480 · chunks=3 ratio=1.0</td><td>—</td></tr><tr><td>R-08-auth-401</td><td><span class="pill fail">FAIL</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 941.7 / 1080 · chunks=26 ratio=1.0</td><td>—</td></tr><tr><td>R-09-network-refused</td><td><span class="pill fail">FAIL</span></td><td><span class="pill ok">PASS</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>True 167.5 / 480 · chunks=6 ratio=1.0</td><td>—</td></tr><tr><td>R-10-all-down</td><td><span class="pill fail">FAIL</span></td><td><span class="pill ok">PASS</span></td><td>ports 19080,19081,19082,19083,19084,19085,19086,19087,19088,19089,19090,19091 / 12 会话</td><td>True 281.3 / 600 · chunks=8 ratio=1.0</td><td>—</td></tr><tr><td>R-11-oscillation</td><td><span class="pill fail">FAIL</span></td><td><span class="pill fail">FAIL</span></td><td>cred 99566 / port 19083 / 3 会话</td><td>False 487.4 / 480 · chunks=18 ratio=0.3333</td><td>recovery-c1:switchback(FAIL), recovery-c1:switchback_detected(FAIL)</td></tr><tr><td>R-12-mixed-heavy</td><td><span class="pill fail">FAIL</span></td><td><span class="pill ok">PASS</span></td><td>ports 19080,19086,19087,19090 / 15 会话</td><td>True 183.6 / 540 · chunks=5 ratio=1.0</td><td>—</td></tr><tr><td>R-11 修复后重跑<br><code>20261225T140657-52057</code></td><td>—</td><td><span class='pill ok'>PASS</span></td><td>cred 99563 / port 19080 / 3 会话</td><td>cycle1 3/3 145.1s/480s · cycle2 3/3 82.9s/480s</td><td>—</td></tr></tbody></table></div>
+
+  <h3>v9 switchback 检出耗时 / 最大等待窗</h3>
+  
+<div class="card">
+  <div class="legend"><span><i style="background:var(--ok)"></i>在轮询窗内检出切回</span><span>条形长度 = 实测耗时 / 最大等待窗口</span><span>R-11 主 run FAIL 因 harness 缺陷（轮询时 mock 未恢复），修复后重跑两轮均 3/3</span></div>
+  <div class="chart-bars"><div class="bar-row"><div class="name">R-02-transient-500</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:5.1%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">24.6s / 480s（5.1% · chunks 1）</div></div><div class="bar-row"><div class="name">R-03-slow</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:5.4%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">25.8s / 480s（5.4% · chunks 1）</div></div><div class="bar-row"><div class="name">R-04-rate-429</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:78.7%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">377.8s / 480s（78.7% · chunks 14）</div></div><div class="bar-row"><div class="name">R-05-concurrency-503</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:5.9%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">28.2s / 480s（5.9% · chunks 1）</div></div><div class="bar-row"><div class="name">R-06-quota-periodic-402</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:11.0%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">79.1s / 720s（11.0% · chunks 3）</div></div><div class="bar-row"><div class="name">R-07-quota-permanent-402</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:16.5%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">79.4s / 480s（16.5% · chunks 3）</div></div><div class="bar-row"><div class="name">R-08-auth-401</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:87.2%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">941.7s / 1080s（87.2% · chunks 26）</div></div><div class="bar-row"><div class="name">R-09-network-refused</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:34.9%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">167.5s / 480s（34.9% · chunks 6）</div></div><div class="bar-row"><div class="name">R-10-all-down</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:46.9%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">281.3s / 600s（46.9% · chunks 8）</div></div><div class="bar-row"><div class="name">R-11-oscillation</div>
+        <div class="track" style="height:16px"><div class="fill red" style="width:100.0%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">487.4s / 480s（100.0% · chunks 18） · 未检出</div></div><div class="bar-row"><div class="name">R-12-mixed-heavy</div>
+        <div class="track" style="height:16px"><div class="fill green" style="width:34.0%"></div></div>
+        <div class="meta" style="font-size:11px;color:var(--muted)">183.6s / 540s（34.0% · chunks 5）</div></div><div class="bar-row"><div class="name">R-11 重跑 cycle1</div>
+            <div class="track" style="height:16px"><div class="fill green" style="width:30.2%"></div></div>
+            <div class="meta" style="font-size:11px;color:var(--muted)">145.1s / 480s（30.2% · ratio 3/3）</div></div><div class="bar-row"><div class="name">R-11 重跑 cycle2</div>
+            <div class="track" style="height:16px"><div class="fill green" style="width:17.3%"></div></div>
+            <div class="meta" style="font-size:11px;color:var(--muted)">82.9s / 480s（17.3% · ratio 3/3）</div></div></div>
+</div>
+
+
+  <h2>154 生产无感部署</h2>
+  <p class="note">命令：<code>bash scripts/deploy-154.sh</code>（先 <code>--dry-run</code> 校验契约通过；默认经 252 跳板机）。总 260s，切换 33s；warning：<code>handoff 超过 2s（32555ms），仍保留旧实例用于回滚；不停止旧服务</code>（随后旧实例 graceful drain）。回滚：<code>bash scripts/deploy-seamless.sh rollback 154</code>。</p>
+  
+<div class="kv">
+  <div class="item"><div class="k">154 在役版本</div><div class="v">2.6.22-51722c39-20261225-3556</div></div>
+  <div class="item"><div class="k">build_seq / active_port</div><div class="v">3556 / 8781</div></div>
+  <div class="item"><div class="k">蓝绿切换</div><div class="v">3510-51cc0b42 → 3556-51722c39</div></div>
+  <div class="item"><div class="k">耗时</div><div class="v">总 260s · 切换 33s</div></div>
+  <div class="item"><div class="k">迁移</div><div class="v">1018 / 1019 applied+verified</div></div>
+  <div class="item"><div class="k">验证</div><div class="v">/healthz · /readyz · /version · nginx 仲裁 · creds=48 failed=0</div></div>
+</div>
+
+
+  <h2>测试命令与结果</h2>
+  <pre><code># 211 评测部署（v9，已完成）
+DD_SSH_TARGET=211 /opt/homebrew/bin/bash scripts/deploy-211.sh    # rc=0，活跃槽 a@8781，build 3555
+# Go 编译 / 单测 / 竞态
+go build ./...                                                    # EXIT=0
+go test ./domains/credential/ -count=1                            # ok 17.924s
+go test -race ./domains/credential/ -run 'TestResetQuarantinedByCredential|TestCreditRest'
+go test ./cmd/gateway/ -run TestQuotaRecoveryResetsQuarantinedBreaker
+gofmt -l domains/credential/breaker.go domains/credential/breaker_probe_recovery_test.go  # 无输出
+# Python 离线（R-LIVE 结束后复跑）
+test_routing_reliability.py 19 tests OK；test_campaign.py 95 tests OK（合计 114 条，-B 无字节码）
+# R-LIVE 全 12 场景
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 python3 -B routing_reliability.py --scenario all
+# 154 生产部署
+bash scripts/deploy-154.sh</code></pre>
+
+  <h2>遗留风险（不冒充通过）</h2>
+  <div class="grid two"><div class="risk"><span class="tag pill warn">待验证</span><b>full L1–L7 11.7h 未重跑</b><p>上一轮 full 20261224T102130-416952000 仍 FAIL（15/16 步 8 PASS/7 FAIL，L6 rotation_error 早停，L7 inline 跳过，回顾对账 8 PASS/2 FAIL/1 UNKNOWN）。本轮仅定向 8 步缩短版（300–420s/步），不替代容量结论。下一轮：资源可控窗口跑满默认时长并做 L7 inline。</p></div><div class="risk"><span class="tag pill warn">待验证</span><b>missing_request_log 与响应尾阻塞未复现≠已修复</b><p>v8 full 记录 missing_request_log=258 及『服务端 success &lt;5s 但客户端 30s 超时』；v9 定向窗 missing=0、0 timeout，但本轮未修改持久化/响应收尾代码，需 full 重跑验证。</p></div><div class="risk"><span class="tag pill unk">UNKNOWN/边界</span><b>R-13 model=auto live 仍 UNKNOWN</b><p>生产 auto 会评分到非 campaign 模型（严禁触达真实 provider），mock-v3 不支持按模型注入；保持 Go 单测 V2 重判切回覆盖，待按模型注入能力落地。</p></div><div class="risk"><span class="tag pill unk">UNKNOWN/边界</span><b>I4 回落分支矩阵未覆盖</b><p>当前 211 仅覆盖 not_whitelisted（tenant-only 回落）一档；开关关 / observe-only / org blacklist / 缺钱包需独立环境窗口。</p></div><div class="risk"><span class="tag pill warn">待验证</span><b>.30 SSH banner timeout 未根治</b><p>上一轮 full 导致 2 步 fault_evidence UNKNOWN、L6 轮换中断；本轮 R-LIVE 未见（第一次 v9 R-LIVE 启动在后台任务取消时中断，非 SSH 问题），full 重跑需验证 12 周期轮换连续。</p></div><div class="risk"><span class="tag pill unk">UNKNOWN/边界</span><b>资源采样 a 槽样本待产出</b><p>dee4b4eeab 已给 _resource_command 补 llm-gateway-211-a；本次 v9 定向 run 跑在修复前，a 槽容器 CPU/内存仍为 0（/metrics 指标有效）。</p></div><div class="risk"><span class="tag pill unk">UNKNOWN/边界</span><b>211 评测构建与 main HEAD 差异</b><p>211 跑 81ac511f-dirty-3555；main=51722c39fa 仅 quotaOpened 无锁 atomic 重构 + Reset 清零（行为等价，单测/-race 覆盖）；154 已部署 51722c39。下轮 211 部署最新后复测。</p></div><div class="risk"><span class="tag pill unk">UNKNOWN/边界</span><b>R-LIVE 主 run 与 R-11 重跑口径</b><p>主 run 20261225T124657-61001 为 11/12（R-11 harness FAIL 保留在案）；R-11 修复后重跑 20261225T140657-52057 PASS；合并 12/12 含一次重跑，非同一次 run 全绿。下轮单 run 全 12 复跑确认。</p></div><div class="risk"><span class="tag pill unk">UNKNOWN/边界</span><b>R-LIVE 场景窗口余量偏小</b><p>R-04 377.8s/480s、R-08 941.7s/1080s（余量 138.3s）、R-11 重跑 cycle1 145.1s/480s；切换延迟依赖探针退避与缓存刷新，存在超窗风险；超窗项按实测归因，不放宽断言。</p></div><div class="risk"><span class="tag pill blue">说明</span><b>测试资产入库边界</b><p>本轮只提交摘要/对账/rounds/routing-reliability 结果 JSON；.32 原始 requests.jsonl（体积大）仍留远端 /tmp/gwload-runner-20261221/。</p></div></div>
+
+  <h2>下一轮交接与证据索引</h2>
+  <div class="card">
+    <p class="note" style="margin-top:0">下一轮交接：由 handoff 技能在会话末尾产出（/tmp/handoff-*.prompt.txt，全文随最终回复交付）。重点：① full L1–L7（约 11.7h）在修复后重跑，确认 v8 full 的 missing_request_log=258 与响应尾阻塞是否复现；② R-11 按修复后 harness 纳入一次完整 R-LIVE 复跑，验证单次 run 12/12；③ 211 仍跑 build 3555（缺 51722c39 的 atomic 等价重构），如需部署请走标准脚本。</p>
+    <ul>
+      <li>v9 定向 L：<code>05-reports/run-summary.json</code>、<code>reconciliation.json</code>、<code>reconciliation-input.json</code>、<code>rounds/00-L4-healthy…06-L5-single_provider_slow</code>（07-L7-converge 为对账派生）、<code>runs/20261225T034443-488574000/</code></li>
+      <li>v8 定向基线：<code>runs/20261225T021222-406613000/run-summary.json</code></li>
+      <li>R-LIVE v9 主 run：<code>routing-reliability/20261225T124657-61001/</code>（run.json、run-summary.json、R-*/result.json）</li>
+      <li>R-LIVE R-11 修复后重跑：<code>routing-reliability/20261225T140657-52057/</code>（PASS）；中间重跑 20261225T135453-22837、20261225T135958-35578</li>
+      <li>R-LIVE v8 基线：<code>routing-reliability/20261225T105650-56457/</code></li>
+      <li>154 部署：<code>VERSION</code>、<code>version.json</code>、<code>web/public/version.json</code>、<code>docs/db-changelog.md</code></li>
+      <li>文档同步：<code>01-test-cases/L1-L7-campaign.md</code>、<code>R-routing-reliability.md</code>、<code>20261224-gap-analysis-and-supplement-plan.md</code>、<code>INDEX.md</code></li>
+      <li>本报告 Markdown：<code>05-reports/20261225-audit-fix-targeted-retest-report.md</code></li>
+    </ul>
+  </div>
+
+  <div class="footer">生成于 2026-12-25（v9 复测与 R-LIVE 结束后自动汇总）· 数据来源：各 run JSON 与部署日志 · FAIL/UNKNOWN 不记作通过</div>
+</div>
+
+</body>
+</html>

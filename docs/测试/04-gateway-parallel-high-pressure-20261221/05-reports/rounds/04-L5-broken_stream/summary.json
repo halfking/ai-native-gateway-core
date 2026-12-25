@@ -1,0 +1,262 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "total": 3764,
+  "ok": 3764,
+  "fail": 0,
+  "ok_rate": 1.0,
+  "p50_ms": 11824.6,
+  "p95_ms": 19196.5,
+  "p99_ms": 21761.8,
+  "error_classes": {},
+  "missing_server_request_id": 0,
+  "unknown_credential_id": 3764,
+  "by_model": {
+    "__gwload_20261221__standard-beta": {
+      "count": 1067,
+      "ok": 1067,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11124.8,
+      "p95_ms": 17928.9,
+      "p99_ms": 21148.6
+    },
+    "__gwload_20261221__mini-alpha": {
+      "count": 631,
+      "ok": 631,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 12361.4,
+      "p95_ms": 19314.5,
+      "p99_ms": 20687.1
+    },
+    "__gwload_20261221__pro-gamma": {
+      "count": 582,
+      "ok": 582,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11968.8,
+      "p95_ms": 17646.4,
+      "p99_ms": 19925.1
+    },
+    "__gwload_20261221__tool-gamma": {
+      "count": 613,
+      "ok": 613,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11290.4,
+      "p95_ms": 16878.3,
+      "p99_ms": 21417.1
+    },
+    "__gwload_20261221__ultra-alpha": {
+      "count": 526,
+      "ok": 526,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 12710.0,
+      "p95_ms": 20359.2,
+      "p99_ms": 23389.9
+    },
+    "__gwload_20261221__vision-beta": {
+      "count": 345,
+      "ok": 345,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 13764.0,
+      "p95_ms": 20373.5,
+      "p99_ms": 25145.0
+    }
+  },
+  "by_endpoint": {
+    "responses": {
+      "count": 887,
+      "ok": 887,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 10632.0,
+      "p95_ms": 15255.3,
+      "p99_ms": 20040.7
+    },
+    "messages": {
+      "count": 847,
+      "ok": 847,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 9790.2,
+      "p95_ms": 15196.2,
+      "p99_ms": 17405.2
+    },
+    "chat_stream": {
+      "count": 1174,
+      "ok": 1174,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 13691.1,
+      "p95_ms": 20461.0,
+      "p99_ms": 23413.1
+    },
+    "chat": {
+      "count": 856,
+      "ok": 856,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11876.6,
+      "p95_ms": 18778.2,
+      "p99_ms": 21348.5
+    }
+  },
+  "by_shape": {
+    "plain": {
+      "count": 817,
+      "ok": 817,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11980.7,
+      "p95_ms": 19387.6,
+      "p99_ms": 20781.7
+    },
+    "code": {
+      "count": 582,
+      "ok": 582,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11968.8,
+      "p95_ms": 17646.4,
+      "p99_ms": 19925.1
+    },
+    "mixed-language": {
+      "count": 721,
+      "ok": 721,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11096.4,
+      "p95_ms": 17903.4,
+      "p99_ms": 23413.1
+    },
+    "long-context": {
+      "count": 505,
+      "ok": 505,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 13416.1,
+      "p95_ms": 20040.7,
+      "p99_ms": 24017.3
+    },
+    "json-tool": {
+      "count": 681,
+      "ok": 681,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 12369.8,
+      "p95_ms": 20319.7,
+      "p99_ms": 22334.4
+    },
+    "streaming": {
+      "count": 458,
+      "ok": 458,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 10739.6,
+      "p95_ms": 17288.8,
+      "p99_ms": 20830.7
+    }
+  },
+  "by_tenant": {
+    "gwload-tenant-03": {
+      "count": 1006,
+      "ok": 1006,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11881.2,
+      "p95_ms": 18861.2,
+      "p99_ms": 21732.2
+    },
+    "gwload-tenant-02": {
+      "count": 1254,
+      "ok": 1254,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11817.0,
+      "p95_ms": 18732.8,
+      "p99_ms": 20598.9
+    },
+    "gwload-tenant-01": {
+      "count": 1504,
+      "ok": 1504,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11776.3,
+      "p95_ms": 19926.6,
+      "p99_ms": 23167.1
+    }
+  },
+  "by_tier": {
+    "medium": {
+      "count": 948,
+      "ok": 948,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 12011.1,
+      "p95_ms": 19058.2,
+      "p99_ms": 21417.1
+    },
+    "short": {
+      "count": 467,
+      "ok": 467,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11865.5,
+      "p95_ms": 18419.3,
+      "p99_ms": 22231.8
+    },
+    "long": {
+      "count": 2349,
+      "ok": 2349,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11786.7,
+      "p95_ms": 19658.5,
+      "p99_ms": 21782.2
+    }
+  },
+  "by_scenario": {
+    "broken_stream": {
+      "count": 3764,
+      "ok": 3764,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 11824.6,
+      "p95_ms": 19196.5,
+      "p99_ms": 21761.8
+    }
+  },
+  "meta": {
+    "scenario": "broken_stream",
+    "clients": 150,
+    "tiers": [
+      "short",
+      "medium",
+      "long"
+    ],
+    "duration_seconds": 300.0,
+    "timeout_seconds": 30.0,
+    "rounds": null,
+    "run_seed": 1075505036,
+    "wall_seconds": 313.95,
+    "allowed_error_classes": [
+      "gateway_5xx",
+      "stream_truncated",
+      "upstream_blocked"
+    ],
+    "max_error_rate": 0.05,
+    "models": [
+      "__gwload_20261221__mini-alpha",
+      "__gwload_20261221__pro-gamma",
+      "__gwload_20261221__standard-beta",
+      "__gwload_20261221__tool-gamma",
+      "__gwload_20261221__ultra-alpha",
+      "__gwload_20261221__vision-beta"
+    ]
+  },
+  "stopped_reason": null,
+  "exit_code": 0
+}

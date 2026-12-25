@@ -58,6 +58,12 @@
   - `broken_stream`：flaky 组 `mode=broken_stream`
   - `recovery`：`reset_all` 恢复 healthy
 - 注入错误类通过 `--allow-error-class` 传给 runner，未解释错误仍按停止条件失败。
+- **客户端超时与失败预算口径（2026-12-25 对齐）**：失败预算 >30s 的场景显式抬高客户端超时——
+  `rate_429` / `all_bad` / `soak_mixed` 为 **150s**（= 120s 整轮 failover 预算 + 预派发串行 DB 往返实测最坏
+  ~8s + 响应尾部 ~3s 的有界余量）；其余场景保持 30s 默认值不变。150s 仅用于拿到终态错误类，
+  `allow_error_classes` 与断言不变（未允许的 timeout 仍判 FAIL）。
+- **错误类映射**：`503 provider_circuit_open` / `circuit_open`（候选凭据全部因上游失败熔断）按网关
+  文档化契约归 `upstream_blocked`（可重试终态，非未解释 5xx）；其它 5xx 仍归 `gateway_5xx`。
 - **故障注入/恢复证据（`fault_evidence`）**：每步结束后按 mock snapshot 校验——
   注入角色端口必须 `requests_total>0`、`profile.mode` 与注入一致；错误类或 token-quota
   注入必须 `requests_error>0`；healthy/recovery 步骤要求 12 个端口均 `mode=healthy`
@@ -67,7 +73,8 @@
   会继续执行后续步骤以便收集全阶段证据，但总体仍为 FAIL；`infra_error`、
   `failure_class=infra_slot_switch`、`auth_error`/`guard_violation`、runner exit 2 仍立即停止。
 - **资源采样（J4/H2）**：existing211 默认每 15s 采集一次（`GWLOAD_RESOURCE_SAMPLING=0`
-  可关闭，`GWLOAD_RESOURCE_SAMPLE_SECONDS` 调间隔）：gateway 容器 `docker stats`（b/s）、
+  可关闭，`GWLOAD_RESOURCE_SAMPLE_SECONDS` 调间隔）：gateway 容器 `docker stats`（a/b/s 三槽，
+  覆盖蓝绿切换后活跃槽为 a/8781 的情形；2026-12-25 修复前只列 b/s 导致 a 槽 CPU/内存恒 0）、
   `/metrics`（`go_goroutines`、`process_resident_memory_bytes`、`process_open_fds`、
   `go_gc_duration_seconds_count`、`request_wal_events_total{event}`）、
   `pg_stat_activity`（连接/活跃/锁等待）、Redis 内存；写 `rounds/<step>/resources.jsonl`
@@ -182,6 +189,14 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 ## 当前未验证（诚实边界）
 
+- **2026-12-25 修复后仅做定向复测（非 full）**：8 步缩短版（L4 healthy 300s、rate_429 420s、all_bad 300s、
+  quota_exhausted 300s、broken_stream 300s、recovery 300s、single_provider_slow 300s、L7 converge）
+  run_id `20261225T034443-488574000` 8/8 PASS、L7 对账 PASS；**full L1–L7 11.7h 默认时长未在修复后重跑**
+  （L6 soak 21600s、200 clients L2、`.30` SSH 轮换稳定性等仍待下一轮验证）。详见
+  `05-reports/20261225-audit-fix-targeted-retest-report.md`。
+- 定向复测的资源配置采样中 gateway 容器项为 0（当时活跃槽已切到 a/8781，旧采样命令未列 a 槽）；
+  该 harness 缺陷已修（`dee4b4eeab`，补列 `llm-gateway-211-a`），但尚未在下一轮真机 run 中产生有效 a 槽样本。
+- 以下为 2026-12-22 历史边界（保留）：
 - 2026-12-22 06:00 定时任务已实际执行：smoke 经修复后 PASS；full 前几轮暴露并修复了 ingress 并发、候选
   解析 DB 重试、URSM v2 读瞬时失败/部署关闸、mock 控制超时等问题；审计时（16:3x）修复后 full #9 正在
   跑 L4（已通过 L1–L3），最终结果以 `05-reports/run-summary.json` 为准。

@@ -2,25 +2,30 @@
 
 > **2026-12-22 06:00 CST 定时任务执行口径（最新，覆盖旧的隔离方案）**：不搭建 `gw-loadtest-*` 隔离栈、
 > 不使用隔离 PG/Redis/egress proxy、不新增隔离防火墙；直接使用 211 现有测试网关（活跃槽端口自动探测
-> 8781/8783/8784，当前 8783）和现有 `llm_gateway` 库（容器 `acc-pg17`），写入 campaign 前缀测试数据后压测。
+> 8781/8783/8784，当前 8781（a 槽，2026-12-25））和现有 `llm_gateway` 库（容器 `acc-pg17`），写入 campaign 前缀测试数据后压测。
 > 运行 env：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`；管理面用 `~/.llm-gateway-211.env` 的
 > `DD_ADMIN_PASSWORD` 走 `POST /api/auth/token` 取 JWT（不打印、不落盘）；mock provider 基址直连
 > `http://192.168.31.30:<19080..19091>`。隔离方案文档与 L0 证据仅作历史保留，不用于本次执行。
 
 - campaign_id: `gateway-parallel-high-pressure-20261221`
-- status: `EXECUTED_20261224_GAP_SUPPLEMENT_FULL_FAIL`（2026-12-24/25：smoke PASS（`20261224T084244-011058000`）；
-  R-LIVE 首跑 5 PASS / 7 FAIL（`20261224T164710-44238`）；R-11/R-12 补跑（`20261225T005313-15463`）R-11
-  FAIL（switchback 0/3，495.8s/480s）、R-12 首跑暴露 2 处 harness 缺陷（mixed_heavy `affected_sessions` 映射、
-  故障端口固定尝试上限）→ 修复并补回归用例（离线 `unittest` 105 条全绿）→ 修复后重跑 R-12
-  （`20261225T012115-14139`）FAIL（switchback 6/13=0.4615 < 0.8，549.5s/540s；fault 2,607/2,607 ok）；
-  full `20261224T102130-416952000` 15/16 步 8 PASS / 7 FAIL，L6 因 rotation_error 早停且 L7 inline 未执行，
-  回顾对账 FAIL（8 PASS / 2 FAIL / 1 UNKNOWN），总体 **FAIL**；详见 `05-reports/20261224-full-gap-test-report.md` / 同名 `.html`；
-  历史状态 `EXECUTED_20261222_SMOKE_PASS_FULL_FAIL` 与报告见 `05-reports/final-report-20261222.md`、`06-defects/`）
+- status: `EXECUTED_20261225_AUDIT_FIX_V9_RLIVE_12OF12_FULL_PENDING`（2026-12-25 批判式审计修复与复测：
+  修复提交 `81ac511fb2`（R-07 二次缺陷 quotaOpened + 超时口径 150s + 503 归因）、`dee4b4eeab`（资源采样 a 槽）、
+  `51722c39fa`（quotaOpened 无锁 atomic）、`8282891d3e`（R-11 harness 恢复顺序 + 故障尝试按流量有界 + warmup 30s）；
+  合并主干 `1ac892fae8`；v9 定向 L 8 步 **8/8 PASS**、L7 对账 **11/11 PASS**（`20261225T034443-488574000`）；
+  R-LIVE 主 run `20261225T124657-61001` **11 PASS / 1 FAIL**（R-11 harness 缺陷，保留在案）＋ 修复后 R-11 重跑
+  `20261225T140657-52057` **PASS** ⇒ **12/12 PASS**；154 无感部署 `3556-51722c39` seq 3556 active 8781；
+  离线测试 114 条 OK（test_campaign 95 + test_routing_reliability 19）；full L1–L7 11.7h 修复后未重跑仍为遗留；
+  报告：`05-reports/20261225-audit-fix-targeted-retest-report.md` / `.html`；
+  历史：`EXECUTED_20261224_GAP_SUPPLEMENT_FULL_FAIL`（full `20261224T102130-416952000` 15/16 步 8 PASS/7 FAIL，
+  L6 rotation_error 早停、L7 inline 未执行、回顾对账 8 PASS/2 FAIL/1 UNKNOWN；v8 R-LIVE 首跑 5 PASS/7 FAIL
+  `20261224T164710-44238`，v8 基线 `20261225T105650-56457` 6 PASS/6 FAIL；详见 `05-reports/20261224-full-gap-test-report.md`）
 - harness 审计/自动化：`05-reports/harness-audit-20261222.md`（2026-12-22 实际测试后的脚本审计与优化）
 - 设计对照/遗漏路径/补测方案：`01-test-cases/20261224-gap-analysis-and-supplement-plan.md`
   （2026-12-24：keep-going、fault_evidence、J4 资源采样、白名单对账、ghost 拆分、配额注入修正、seed 自愈）
 - 补强后执行报告（full + R-LIVE + 回顾对账）：`05-reports/20261224-full-gap-test-report.md`
   （HTML 可视化：`05-reports/20261224-full-gap-test-report.html`）
+- 2026-12-25 批判式审计/修复与 v9 定向复测 + R-LIVE 复跑报告：`05-reports/20261225-audit-fix-targeted-retest-report.md`
+  （HTML 图表总结：`05-reports/20261225-audit-fix-targeted-retest-report.html`）
 - source_plan: `../../../.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval-plan.md`
 - model_prefix: `__gwload_20261221__`
 - pressure_traffic_started: `false`
@@ -62,7 +67,7 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 - 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|pipeline|env-up|seed|run|reconcile|report|env-down`
 - 离线模式：`preflight`（默认隔离模式 8 项本地检查；`GWLOAD_TARGET=existing211` 时为 6 项本地检查 PASS）、
   `preflight --live`（只读追加检查；existing211 下探测活跃端口、20 个 schema 对象、30/32 python3、32 curl）、
-  `plan --mode smoke|full`、105 条 `unittest`（`test_campaign.py` + `test_routing_reliability.py`）
+  `plan --mode smoke|full`、114 条 `unittest`（`test_campaign.py` 95 + `test_routing_reliability.py` 19）
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
 - 自动化流水线：`pipeline` 先跑 smoke 门禁再跑 full，仅对基础设施失败（mock/SSH 异常、并行部署换槽）

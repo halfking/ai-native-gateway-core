@@ -120,3 +120,84 @@ harness 补强与补测执行方案。目标：**不放宽任何断言、不伪�
   （与 R-04/R-07 首跑一致）。修复后两处 harness 缺陷不再出现，R-12 的 FAIL 仅由真实 switchback 未达 80% 触发。
 - **总体仍为 FAIL**，不将任何 FAIL/UNKNOWN 记作通过；详见 `05-reports/20261224-full-gap-test-report.md`
   与同名 `.html`、自动报告 `05-reports/campaign-summary.md`、对账 `05-reports/reconciliation.json`。
+
+## 6. 2026-12-25 批判式审计、修复与 v9 复测回执（L474 轮）
+
+### 6.1 审计发现与修复
+
+v8 定向复测（`20261225T021222-406613000`：5 PASS / 3 FAIL）与 v8 R-LIVE（`20261225T105650-56457`：
+6 PASS / 6 FAIL）暴露的问题经审计确认并修复，提交已 FF 推送 `origin/main`：
+
+| # | 发现 | 根因/证据 | 修复（文件） | 验证 |
+|---:|---|---|---|---|
+| 1 | **R-07 二次缺陷**：v8 R-LIVE R-07 switchback 0/3（488.6s/480s），R-08..R-12 `sticky_stable` 级联 FAIL（0.85/0.85/0.8333/0.85/0.925） | 配额探针确认恢复已触发 `OnQuotaRecovered`，但 credit-rest 开路为 `StateOpen`（30min 平铺，非 `QUARANTINED`），`ResetQuarantinedByCredential` 只解除 QUARANTINED ⇒ 凭据 99570 仍被 OPEN 冷却钉死、粘性会话继续被排除 | `quotaOpened` 标记配额平面 OPEN（credit-rest 与 reset-aligned 两条路径），探针恢复一并解除 QUARANTINED 与 quotaOpened OPEN 并清冷却；瞬时/上游 OPEN 与 HALF_OPEN 不受影响（`domains/credential/breaker.go` + `breaker_probe_recovery_test.go`） | `TestResetQuarantinedByCredential_ReleasesQuotaOpenedOpen`、`TestResetQuarantinedByCredential_OnlyQuarantined`、`go test ./domains/credential/`、`go test ./cmd/gateway/ -run TestQuotaRecoveryResetsQuarantinedBreaker` |
+| 2 | **锁序风险**（审计修正） | `releasableByQuotaRecovery` 在 `Manager.mu.RLock` 扫描期间再取 `b.mu`，与 `recordFailure` 持 `b.mu` 回调 observer 的路径存在嵌套锁序风险 | `quotaOpened` 改 `atomic.Bool` 无锁读；写标记先于 state 存储；`Reset()` 清零（`51722c39fa`） | `gofmt` 零输出、`go build ./...`、`go test -race ./domains/credential/ -run 'TestResetQuarantinedByCredential\|TestCreditRest'` |
+| 3 | **503 归因口径**：v8 quota_exhausted 出现 1 条 `gateway_5xx` | `503 provider_circuit_open`（候选凭据全部因上游失败熔断）按网关文档化契约属可重试终态，不是未解释的网关缺陷 5xx | `campaign_lib.classify_response` 将 `provider_circuit_open`/`circuit-open` 归 `upstream_blocked`（`81ac511fb2`） | `test_campaign.py` 新增该分类断言 |
+| 4 | **客户端超时口径**：v8 rate_429 2 条在 130.1s 本地超时 | 真实链路耗时 = 预派发串行 DB 往返（共享 PG 突发最坏 ~8s）+ 120s 整轮 failover 预算 + 响应尾部 ~3s ≈ 131s，130s 余量不足 | `rate_429`/`all_bad`/`soak_mixed` 客户端超时统一 130s→150s；30s 默认值不变；断言与 `allow_error_classes` 不变（`81ac511fb2`） | `test_campaign.py` 超时断言同步 |
+| 5 | **资源采样漏 a 槽**：活跃槽切到 a/8781 后网关容器 `docker stats` CPU/内存恒 0 | `_resource_command` 只列 `llm-gateway-211-b`/`-s` | 补 `llm-gateway-211-a` 并列（`dee4b4eeab`）；本次 v9 定向 run 跑在修复前，故其 gateway 容器项仍为 0（`/metrics` 指标有效），下轮 run 生效 | `test_campaign.py` 断言命令含 a/b/s 三容器 |
+| 6 | **合并最新主干** | 本地 2 笔领先、`origin/main` 5 笔（T-02/T-06/台账），无文件重叠 | `git merge origin/main` → `1ac892fae8`（无冲突）；推送 `a925880257..51722c39fa` | `git merge-base --is-ancestor origin/main HEAD`、`ls-remote` 对拍一致 |
+| 7 | **R-11 harness：恢复轮询前未恢复 mock** | 主 run R-11 recovery-c1 switchback 1/3（487.4s/480s）：`oscillation` 分支 `restore_ports_healthy` 在 `run_recovery_poll` 之后（失败分支提前 return 跳过），recovery 全窗 mock 端口仍 `server_error`，99566 在 05:43:40Z 被网关熔断；v8 补跑 `20261225T005313-15463` 0/3 495.8s 同根因 | 恢复调用移到 poll 之前（同 fault_recovery/mixed_heavy）；新增 `OscillationMockRestoreTests`（`8282891d3e`） | `test_routing_reliability.py` 19 条 OK；修复后重跑 R-11 两轮 switchback 均 3/3 |
+| 8 | **R-11 harness：故障尝试固定上限 40** | 重跑 `20261225T135453-22837` cycle2 switchback 3/3 25.7s PASS，但 `fault_port_attempts_bounded` delta 19080=41>40（353 请求中受影响 3 会话约 53 请求，≤1 次/受影响请求） | 改为 `max_fault_port_attempts_per_affected: 1.5` 并按本 cycle `affected_requests` 计算上限（同 R-05/R-12，`8282891d3e`） | 单测规格/传参断言；重跑 delta 14≤20、5≤38 |
+| 9 | **warmup 采样窗过短** | 重跑 `20261225T135958-35578` 两轮 fault/recovery 均 PASS，但 warmup 20 请求/20 会话（瞬时延迟 p50 17.4s）⇒ `sticky_stable` UNKNOWN | 全场景 warmup duration 15/20s → 30s（仅加长采样窗，不改判定断言，`8282891d3e`） | 重跑 `20261225T140657-52057` warmup 182/182、sticky 20/20、R-11 **PASS** |
+
+### 6.2 v9 定向 L 复测（`20261225T034443-488574000`）
+
+> 性质：**定向复测（8 步缩短版，非 full 11.7h 默认时长）**——结论只代表这 8 步。211 评测构建
+> `2.6.21-81ac511f-dirty-20261225-3555`（`81ac511f`；与 main `51722c39fa` 的差异仅 `quotaOpened` 无锁
+> atomic 重构，行为等价，已由单测与 `-race` 覆盖）。
+
+| 步骤 | scenario | clients / 时长 | client timeout | total / ok_rate | p95 (ms) | error_classes | 结论 |
+|---|---|---|---:|---:|---:|---|---|
+| 00-L4-healthy | healthy | 150 / 300s | 30s | 4,252 / 1.0 | 18,150.9 | {} | PASS |
+| 01-L5-rate_429 | rate_429 | 150 / 420s | 150s | 4,610 / 1.0 | 22,857.5 | {} | PASS |
+| 02-L5-all_bad | all_bad | 150 / 300s | 150s | 2,900 / 0.0359 | 65,618.8 | upstream_blocked=2,796（允许） | PASS |
+| 03-L5-quota_exhausted | quota_exhausted | 150 / 300s | 30s | 3,365 / 0.9851 | 22,907.7 | upstream_blocked=50（允许） | PASS |
+| 04-L5-broken_stream | broken_stream | 150 / 300s | 30s | 3,764 / 1.0 | 19,196.5 | {} | PASS |
+| 05-L5-recovery | recovery | 150 / 300s | 30s | 3,382 / 1.0 | 20,645.0 | {} | PASS |
+| 06-L5-single_provider_slow | single_provider_slow | 150 / 300s | 30s | 2,777 / 0.9021 | 30,565.3 | timeout=272（允许） | PASS |
+| 07-L7-converge | converge | — / 60s + 收敛轮询 | — | — | — | — | PASS |
+
+- 对比 v8 定向（`20261225T021222-406613000` **FAIL**）：rate_429 2 timeout + 1 upstream_blocked → **0 失败**；
+  quota_exhausted 8 timeout + 1 gateway_5xx（ok_rate 0.8962，`provider_circuit_open`）→ **0 未解释错误**；
+  recovery 5 timeout → **0 失败**；8/8 PASS。
+- L7 对账 **PASS（11/11）**：`db_total=25050, db_success=21946, runner_ok=21932, diff=14 ≤ tolerance=438`；
+  `session_turn_complete missing=0`；`idempotency_no_duplicate_consume dup=0`；`tenant_ledger 21912=21912`；
+  `three_tier not_whitelisted`（org/user=0）；`no_ghost_bills failed_billed=0 missing_request_log=0`；
+  `wallet_delta_reconciles 39 wallets 0 mismatch`；`mock_receipt mock_total=26239 vs db_success=21946`（聚合计数口径）。
+- 边界：① v8 观察到的 30s timeout（v8 quota 8 / recovery 5）与本轮 `missing_request_log=0` 均为本定向窗读数，
+  full 11.7h（含 L6 soak 21600s、200 clients L2）中记录过的 258 条 missing log 与响应尾阻塞未在定向窗复现，
+  **不等于已修复**（本轮未改对应产品持久化/响应路径），需 full 重跑验证；② 资源采样 gateway 容器项为 0
+  （见 §6.1 #5，已修的采样命令未参与本 run）。
+
+### 6.3 v9 R-LIVE 全 12 场景
+
+### 6.3 v9 R-LIVE 全 12 场景
+
+- **主 run `20261225T124657-61001`**（04:46:57Z → 05:53:58Z，211 构建 `2.6.21-81ac511f-dirty-20261225-3555`）：
+  **11 PASS / 1 FAIL**；全部故障/恢复窗 `ok_rate=1.0`、未解释错误 `{}`。
+  - 关键修复验证：**R-07 PASS 3/3 · 79.4s/480s**（v8 0/3 488.6s FAIL；quotaOpened 探针恢复解除生效）；
+    **R-12 PASS 15/15 · 183.6s/540s**（v8 6/13 549.5s FAIL；fault 2,202/2,202 ok）；
+    R-08 PASS 3/3 · 941.7s/1080s（auth_failed 15min availability_recover_at + 探针）；R-10 PASS 12/12 · 281.3s/600s；
+    R-02..R-06、R-09 均 PASS（24.6s/25.8s/377.8s/28.2s/79.1s/167.5s）。
+  - 唯一 FAIL = **R-11**：recovery-c1 switchback 1/3（487.4s/480s）→ 根因为 **harness 缺陷**（恢复轮询前未把 mock 目标端口
+    从 server_error 恢复 healthy），网关行为正确（05:43:40Z 熔断 99566、05:45:06Z half-open、05:45:07Z closed）。
+- **R-11 harness 修复与重跑**（`8282891d3e`，详见报告 §5.2）：
+  1. 恢复顺序修复后重跑 `20261225T135453-22837`：cycle1 3/3 53.2s、cycle2 3/3 25.7s 均 PASS，暴露固定上限 40 越界
+     （cycle2 delta 41）→ 改按 `1.5 × affected_requests` 缩放（同 R-05/R-12 口径）。
+  2. 重跑 `20261225T135958-35578`：两轮 fault/recovery PASS（3/3 87.5s、3/3 116.4s），但 warmup 仅 20 请求
+     （瞬时 17.4s 延迟）致 `sticky_stable` UNKNOWN → warmup duration 15/20s→30s。
+  3. 重跑 **`20261225T140657-52057`：R-11 ⇒ PASS**（warmup 182/182、sticky 20/20；fault-c1 122/122 delta 14≤20；
+     recovery-c1 3/3 145.1s/480s；fault-c2 167/167 delta 5≤38；recovery-c2 3/3 82.9s/480s）。
+- **合并结论**：修复后 R-LIVE 全 12 场景 **12/12 PASS**（主 run 11 项 + R-11 修复后重跑 1 项；主 run FAIL 保留在案）。
+  边界：主 run 与重跑非同一次 run；211 构建与 main `51722c39fa` 差一次无锁 atomic 重构（行为等价）。
+
+### 6.4 本轮结论与遗留
+
+- **本轮完成**：审计修复 4 个代码/测试提交（`81ac511fb2`、`dee4b4eeab`、`51722c39fa`、`8282891d3e`）＋合并主干
+  `1ac892fae8`；v9 定向 8 步 PASS、L7 对账 PASS；R-LIVE v9 主 run 11/12 + R-11 修复后重跑 PASS ⇒ 12/12；154 部署 3556-51722c39；文档同步与 HTML 总结。
+- **仍为遗留（不记作通过）**：① full L1–L7 11.7h 默认时长未在修复后重跑（含 L4 7200s / L6 soak 21600s、
+  200 clients L2、L7 inline），缺失请求日志（v8 full 258 条）与响应尾阻塞待 full 重跑验证；② R-13 `model=auto`
+  live 仍 UNKNOWN（边界同 §1.3）；③ I4 回落分支矩阵仍只有 `not_whitelisted` 一档；④ `.30` SSH banner timeout
+  对 L6 轮换/快照的稳定性影响未根治；⑤ 资源采样 a 槽真机样本待下轮 run 产出；⑥ 定向 run 仅 300–420s/步，
+  不替代 full 容量结论；⑦ R-LIVE 12/12 含 R-11 修复后单独重跑（主 run 11/12），下轮单 run 复跑确认；
+  ⑧ R-04 377.8s/480s、R-08 941.7s/1080s 窗口余量偏小需关注。

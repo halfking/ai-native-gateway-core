@@ -1,0 +1,106 @@
+{
+  "id": "R-10-all-down",
+  "status": "FAIL",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=112/112 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "FAIL",
+      "detail": "stable=10/12 rate=0.8333",
+      "phase": "warmup"
+    }
+  ],
+  "evidence": {
+    "id": "R-10-all-down",
+    "kind": "all_down",
+    "description": "all 12 ports server_error -> bounded failure with allowed classes -> recovery",
+    "warmup": {
+      "stats": {
+        "total": 112,
+        "ok": 112,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 5673.6,
+        "max_ms": 7267.2,
+        "started_at_utc": "2026-12-25T03:23:28Z",
+        "finished_at_utc": "2026-12-25T03:23:52Z"
+      },
+      "db_error": null,
+      "matched_ok": 112,
+      "ok_total": 112,
+      "db_coverage": 1.0,
+      "pinned": {
+        "20173171e8c24254": 99569,
+        "dd8e60a76bb523e4": 99565,
+        "fad260ef9ee8e993": 99572,
+        "b8691489ebe06a5d": 99573,
+        "bacda3784a893cfe": 99563,
+        "c6caed64ff0d50b0": 99572,
+        "ac87995397d7e84d": 99563,
+        "20cb6e2ab0470fc5": 99573,
+        "b273eba376874c6c": 99568,
+        "8695f128f4a417ae": 99572,
+        "969e4101fdb8e9aa": 99566,
+        "6e5c8f405c063e84": 99574
+      },
+      "cred_sessions": {
+        "99569": [
+          "20173171e8c24254"
+        ],
+        "99565": [
+          "dd8e60a76bb523e4"
+        ],
+        "99572": [
+          "fad260ef9ee8e993",
+          "c6caed64ff0d50b0",
+          "8695f128f4a417ae"
+        ],
+        "99573": [
+          "b8691489ebe06a5d",
+          "20cb6e2ab0470fc5"
+        ],
+        "99563": [
+          "bacda3784a893cfe",
+          "ac87995397d7e84d"
+        ],
+        "99568": [
+          "b273eba376874c6c"
+        ],
+        "99566": [
+          "969e4101fdb8e9aa"
+        ],
+        "99574": [
+          "6e5c8f405c063e84"
+        ]
+      },
+      "sticky_stable_rate": 0.8333,
+      "mock_delta": {
+        "19080": 21,
+        "19081": 0,
+        "19082": 10,
+        "19083": 12,
+        "19084": 0,
+        "19085": 12,
+        "19086": 11,
+        "19087": 0,
+        "19088": 1,
+        "19089": 21,
+        "19090": 13,
+        "19091": 11
+      }
+    },
+    "note": "warmup baseline failed; fault/recovery not executed"
+  }
+}

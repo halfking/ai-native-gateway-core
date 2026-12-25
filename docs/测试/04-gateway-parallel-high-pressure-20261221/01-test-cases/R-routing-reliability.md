@@ -79,6 +79,13 @@
 > 说明：`rate_limit_observed`（本地观测限流）与 `request_rejected`、`client_bug`、`context_*` 归请求侧，
 > 期望**不触发**节点级 failover；`errorsx.IsCredentialFatal` 闭集为
 > `auth` / `auth_revoked` / `quota` / `quota_periodic` / `quota_balance` / `quota_permanent`（6 个，已由回归测试钉死）。
+>
+> **配额平面开路的两种形态（2026-12-25 R-07 二次缺陷修复）**：上游返回配额失败且未给出重置时刻时
+> （credit-rest 语义），熔断器进入 `StateOpen` + 30min 平铺冷却并标记 `quotaOpened`；给出重置时刻时走
+> `openAlignedToQuotaReset` 同样标记 `quotaOpened`、进入 `StateOpen`；`RecoveryPermanent` 策略才进入
+> `StateQuarantined`。余额/配额探针确认恢复（`OnQuotaRecovered` → `ResetQuarantinedByCredential`）时，
+> **QUARANTINED 与 quotaOpened 的 OPEN 一并解除**（清冷却窗/openSince/quotaOpened 并写 recoveredAt）；
+> 瞬时/上游故障的 OPEN 与 HALF_OPEN 仍走各自冷却—半开探测阶梯，不被探针成功绕过。
 
 ---
 
@@ -129,11 +136,11 @@
 | R-LIVE-04 | 限流 429 | P 注入 `rate_limited`（Retry-After 30）或 `rate_limit_burst` | 20 clients × 90s×2 窗 | 故障窗：429 不穿透给客户端（除 all-down）；兄弟承接；恢复后切回；`dispatch_failover_total` 对应 kind 计数增长 |
 | R-LIVE-05 | 并发限制 503 | P 注入 `concurrency_limit=1` + `concurrency_overflow=reject` + `latency 1000–1400ms`（保证钉扎会话并发碰撞真正产生 503） | 20 clients × 60s×2 窗 | 注入生效（mock 该端口 `requests_error` 增量 ≥1）；故障窗：overloaded 节点被换走，成功迁到兄弟；原端口尝试次数 ≤ 受影响会话请求数×1.5（粘性记忆每请求原端口首跳，按比例有界而非固定常数）；恢复后切回 |
 | R-LIVE-06 | 余额用尽（周期） | P 注入 `token_quota_total=1` + `token_quota_window_seconds=90` + `token_quota_exhausted_mode=periodic`（402；短窗口 error detail 输出真实 `quota will reset at ...` 时刻） | 20 clients × 60s 故障 + ≤720s 恢复轮询 | 故障窗：402 节点凭据级退场，兄弟承接 100%；`failure_detail_code`/DB `quota_state` 可见 quota 族；窗口到期 + 探针/恢复任务确认后切回（记录等待耗时） |
-| R-LIVE-07 | 余额用尽（永久） | P 注入 `token_quota_exhausted_mode=permanent`（402 `balance_exhausted`） | 20 clients × 60s 故障 + ≤480s 恢复轮询 | 故障窗兄弟承接；`QUARANTINED` 隔离保持到探针确认为止；restore 后余额配额探针成功 ⇒ 自动解除隔离并切回（修复前 DB ready 但路由永不切回，见审计报告） |
+| R-LIVE-07 | 余额用尽（永久） | P 注入 `token_quota_exhausted_mode=permanent`（402 `balance_exhausted`） | 20 clients × 60s 故障 + ≤480s 恢复轮询 | 故障窗兄弟承接；配额平面隔离（`QUARANTINED` 或 credit-rest `quotaOpened` 的 30min `OPEN`）保持到探针确认为止；restore 后余额配额探针成功 ⇒ `ResetQuarantinedByCredential` 自动解除隔离并切回（修复前：仅解除 QUARANTINED，credit-rest OPEN 仍被 30min 冷却钉死 ⇒ 恢复窗原节点 0 流量，见审计报告） |
 | R-LIVE-08 | 认证失败/永久停止 | P 注入 `auth_error`（401） | 20 clients × 90s×2 窗 | 401 不重试同节点（端口 P 仅 1 次失败尝试）；兄弟承接；reset 后探针恢复并切回 |
 | R-LIVE-09 | 网络/拒绝 | P 注入 `connection_refused`（或停该端口进程前先登记批准边界） | 20 clients × 60s×2 窗 | 失败归类 `network`/`upstream_down`；切兄弟成功；恢复切回 |
 | R-LIVE-10 | 全节点故障（all-down） | 全部 12 端口注入同族故障（先 500/timeout 短窗，再 402/401） | 10 clients × 45s | 每请求有界失败（不挂死、不超 failover 总预算 120s）；返回客户端错误类属于允许集合且保留真实 `ErrorKind`（`gateway_5xx` / `upstream_blocked` / `quota` 等），不塌成无意义错误；恢复 reset 后自动恢复 2xx |
-| R-LIVE-11 | 多次故障/恢复振荡 | 同一端口按 故障→恢复→故障→恢复 切换多轮（各 45–60s） | 20 clients × 4 窗 | 每故障窗兄弟承接，每恢复窗切回原节点；无残留错误/挂死；粘性不丢（绑定始终指向原节点） |
+| R-LIVE-11 | 多次故障/恢复振荡 | 同一端口按 故障→恢复→故障→恢复 切换多轮（各 45–60s） | 20 clients × 4 窗 | 每故障窗兄弟承接，每恢复窗切回原节点（**恢复窗轮询前必须先恢复该端口 healthy**——2026-12-25 修复 harness 顺序缺陷，见审计报告 §2）；故障窗原端口尝试次数按受影响会话实际流量有界（`≤ ceil(affected_requests × 1.5)`）；无残留错误/挂死；粘性不丢（绑定始终指向原节点） |
 | R-LIVE-12 | 大并发混合故障稳定性 | 同时注入多类：healthy 组保留部分、混入 slow/timeout/429/402/401/并发限制；只让部分端口故障 | **40–60 clients × 300–600s**（视资源窗口） | 成功率 ≥ 门槛（无未解释错误；允许 class 之外错误为 0）；无超时挂死/连接耗尽；延迟 p95 有界；每会话轨迹显示记忆+转移+（复原后）切回；网关 `/metrics` failover/deadline 计数与注入一致；不触碰非 campaign 数据 |
 | R-LIVE-13 | auto 模型级（边界项，见 §8） | 需按模型注入或策略隔离，当前 mock-v3 不支持 | 暂不 live；离线 Go 覆盖 | 默认 V2 重判回原模型（已通过 `autoroute/routing_reliability_test.go` 钉住）；缓存开启路径缺口 G2 登记待拍板 |
 
@@ -199,7 +206,7 @@ go test ./domains/streaming/executors/ ./domains/dispatch/ ./autoroute/ ./errors
 GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
   python3 -B docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py preflight --live
 
-# R-LIVE 离线单测（无副作用；已跑 17 条 OK）
+# R-LIVE 离线单测（无副作用；已跑 19 条 OK）
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest \
   docs/测试/04-gateway-parallel-high-pressure-20261221/runner/test_routing_reliability.py
 
@@ -215,3 +222,25 @@ python3 -B .../runner/routing_reliability.py --plan
 ```
 
 实机场景由 runner 写入 `05-reports/routing-reliability/<run_id>/`；退出码 `0 PASS / 1 FAIL / 2 guard / 3 UNKNOWN`。
+
+---
+
+## 10. 2026-12-25 审计修复后 v9 R-LIVE 复跑结果
+
+- **主 run `20261225T124657-61001`**（211 构建 `2.6.21-81ac511f-dirty-20261225-3555`）：**11 PASS / 1 FAIL**，全部场景故障/恢复窗 `ok_rate=1.0`、未解释错误 `{}`。
+  - 关键修复验证：R-07 **PASS 3/3 · 79.4s/480s**（v8 0/3 488.6s FAIL）；R-12 **PASS 15/15 · 183.6s/540s**（v8 6/13 549.5s FAIL）；
+    R-08 PASS 3/3 · 941.7s/1080s；R-10 PASS 12/12 · 281.3s/600s；R-02 24.6s、R-03 25.8s、R-04 377.8s、R-05 28.2s、R-06 79.1s、R-09 167.5s。
+  - 唯一 FAIL = **R-11**（recovery-c1 switchback 1/3，487.4s/480s）：根因为 **harness 缺陷**——`oscillation` 分支
+    `restore_ports_healthy` 原在 `run_recovery_poll` 之后（FAIL 分支提前 return 跳过），recovery 全程 mock 目标端口仍
+    `server_error`；网关按预期在 05:43:40Z 熔断 99566、05:45:06Z half-open、05:45:07Z closed。v8 补跑
+    `20261225T005313-15463` 的 0/3（495.8s）同根因。
+- **harness 修复（`8282891d3e`）与重跑**：
+  1. 恢复调用移到 `run_recovery_poll` 之前；重跑 `20261225T135453-22837`：两轮 switchback 3/3（53.2s / 25.7s）PASS，
+     但 cycle2 `fault_port_attempts_bounded` delta 41 > 固定 40 → 改为 `max_fault_port_attempts_per_affected: 1.5`（同 R-05/R-12 口径）。
+  2. 重跑 `20261225T135958-35578`：两轮 fault/recovery 全 PASS（3/3 87.5s、3/3 116.4s；delta 12≤50、15≤62），但 warmup
+     仅 20 请求/20 会话（瞬时延迟 p50 17.4s）⇒ `sticky_stable` UNKNOWN → 全场景 warmup duration 15/20s → 30s（只加长采样窗，不改断言）。
+  3. 重跑 **`20261225T140657-52057`：R-11 PASS**（warmup 182/182、sticky 20/20；fault-c1 122/122 delta 14≤20；
+     recovery-c1 3/3 145.1s/480s；fault-c2 167/167 delta 5≤38；recovery-c2 3/3 82.9s/480s）。
+- **合并结论**：修复后 R-LIVE 全 12 场景 **12/12 PASS**（主 run 11 项 + R-11 修复后重跑 1 项；主 run FAIL 保留在案）。
+  离线单测：`test_routing_reliability.py` **19 条 OK**（`OscillationMockRestoreTests` + R-11 规格/warmup 断言）。
+- 详细报告：`05-reports/20261225-audit-fix-targeted-retest-report.md` / `.html`。
