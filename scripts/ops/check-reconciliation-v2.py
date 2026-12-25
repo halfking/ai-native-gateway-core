@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import sys
+import time
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 import zipfile
@@ -19,51 +20,72 @@ WORKBOOK_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.she
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
-def read_candidate(port, token, path, content_type, query=None, payload=None):
-    # ★ 2026-12-25（L474）：V2 coverage 是整日全量对账（211 实测 17~27s，
-    #   统计陈旧/负载高时会超过 30s）；服务端对账预算已单独放到 120s，
-    #   这里客户端超时对齐到 150s。数据/投影/表头断言完全不变。
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=150)
+def read_candidate(port, token, path, content_type, query=None, payload=None,
+                   retry_transient=False):
+    # ★ 2026-12-25（L474）：V2 coverage 是整日全量对账（211 空闲实测 24.4s，
+    #   统计陈旧/负载高时会超过 30s）；服务端对账预算已单独放到 300s，
+    #   这里客户端超时对齐到 330s。v7 部署实测：候选槽启动 + 旧槽仍在服务 +
+    #   共享 PG 后台负载下 coverage 超过 120s 预算 ⇒ Go 侧 context deadline
+    #   取消查询（PG 08:02:00.689 canceling statement due to user request），
+    #   handler 返回 503「report data unavailable」并触发蓝绿回退。
+    #   ⇒ 对 503 / 传输错误做一次有界重试；非 200 时把响应体片段带进报错
+    #   （旧报错只有状态码，排障只能靠猜）。数据/投影/表头断言完全不变，
+    #   最终仍要求全部检查通过。
+    attempts = 2 if retry_transient else 1
     target = path if query is None else f"{path}?{urlencode(query)}"
-    try:
-        if payload is None:
-            connection.request("GET", target, headers={"Authorization": f"Bearer {token}"})
-        else:
-            connection.request("POST", target, payload, headers={"Content-Type": "application/json"})
-        response = connection.getresponse()
-        if response.status != 200:
-            # ★ 2026-12-04（211 部署 401 排障轮）：登录 401 的原因与「服务不可用」
-            #   完全不同，但旧报错只给「returned HTTP 401」⇒ 运维要自己从
-            #   「候选槽 V2 日对账验收失败」一路查到「users 表 hash 与
-            #   DD_ADMIN_PASSWORD 漂移」（本轮实测耗时约 1.5h）。
-            #   ⇒ 这里按端点分流给出可执行的下一步；判定逻辑（rc）不变。
-            if path == "/api/auth/token" and response.status == 401:
-                raise RuntimeError(
-                    "/api/auth/token returned HTTP 401 —— 管理员凭据被拒绝。\n"
-                    "  登录只查 users 表密码哈希，users 表有该用户时【不回退】env\n"
-                    "  （见 admin/auth.go:444 「密码错误 — users 表存在则不回退 env」）。\n"
-                    "  ⇒ 最可能的原因：DD_ADMIN_PASSWORD 与 users 表 admin 的哈希漂移\n"
-                    "    （例如库里密码被改过，而凭据文件还是旧值）。\n"
-                    "  核对办法（只读，不回显口令）：\n"
-                    "    · 查 DB：SELECT username, role, enabled, updated_at FROM users WHERE username='admin';\n"
-                    "    · 若 updated_at 晚于上次成功部署 ⇒ 库里密码在这之后被改过\n"
-                    "    · 用现值验证：curl -s -o /dev/null -w '%{http_code}' -X POST \\\n"
-                    "        http://127.0.0.1:<活跃槽端口>/api/auth/token \\\n"
-                    "        -H 'Content-Type: application/json' -d '{\"username\":\"admin\",\"password\":\"<口令>\"}'\n"
-                    "      ⇒ 200 = 凭据有效（那就要查候选槽为何不同）；401 = 凭据已漂移\n"
-                    "  处置：对齐凭据（更新 ~/.llm-gateway-211.env 或重置库内 admin 口令）后重跑部署。"
-                )
-            raise RuntimeError(f"{path} returned HTTP {response.status}")
-        if response.headers.get_content_type() != content_type:
-            raise RuntimeError(f"{path} returned an unexpected content type")
-        body = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(body) > MAX_RESPONSE_BYTES:
-            raise RuntimeError(f"{path} exceeded the response size limit")
-        return response.headers, body
-    except (OSError, http.client.HTTPException):
-        raise RuntimeError(f"{path} could not be read from the candidate slot") from None
-    finally:
-        connection.close()
+    last_error = None
+    for attempt in range(attempts):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=330)
+        try:
+            if payload is None:
+                connection.request("GET", target, headers={"Authorization": f"Bearer {token}"})
+            else:
+                connection.request("POST", target, payload, headers={"Content-Type": "application/json"})
+            response = connection.getresponse()
+            if response.status != 200:
+                snippet = response.read(400).decode("utf-8", "replace").strip()
+                # ★ 2026-12-04（211 部署 401 排障轮）：登录 401 的原因与「服务不可用」
+                #   完全不同，但旧报错只给「returned HTTP 401」⇒ 运维要自己从
+                #   「候选槽 V2 日对账验收失败」一路查到「users 表 hash 与
+                #   DD_ADMIN_PASSWORD 漂移」（本轮实测耗时约 1.5h）。
+                #   ⇒ 这里按端点分流给出可执行的下一步；判定逻辑（rc）不变。
+                if path == "/api/auth/token" and response.status == 401:
+                    raise RuntimeError(
+                        "/api/auth/token returned HTTP 401 —— 管理员凭据被拒绝。\n"
+                        "  登录只查 users 表密码哈希，users 表有该用户时【不回退】env\n"
+                        "  （见 admin/auth.go:444 「密码错误 — users 表存在则不回退 env」）。\n"
+                        "  ⇒ 最可能的原因：DD_ADMIN_PASSWORD 与 users 表 admin 的哈希漂移\n"
+                        "    （例如库里密码被改过，而凭据文件还是旧值）。\n"
+                        "  核对办法（只读，不回显口令）：\n"
+                        "    · 查 DB：SELECT username, role, enabled, updated_at FROM users WHERE username='admin';\n"
+                        "    · 若 updated_at 晚于上次成功部署 ⇒ 库里密码在这之后被改过\n"
+                        "    · 用现值验证：curl -s -o /dev/null -w '%{http_code}' -X POST \\\n"
+                        "        http://127.0.0.1:<活跃槽端口>/api/auth/token \\\n"
+                        "        -H 'Content-Type: application/json' -d '{\"username\":\"admin\",\"password\":\"<口令>\"}'\n"
+                        "      ⇒ 200 = 凭据有效（那就要查候选槽为何不同）；401 = 凭据已漂移\n"
+                        "  处置：对齐凭据（更新 ~/.llm-gateway-211.env 或重置库内 admin 口令）后重跑部署。"
+                    )
+                if retry_transient and response.status == 503 and attempt + 1 < attempts:
+                    last_error = f"{path} returned HTTP 503: {snippet}"
+                else:
+                    detail = f": {snippet}" if snippet else ""
+                    raise RuntimeError(f"{path} returned HTTP {response.status}{detail}")
+            else:
+                if response.headers.get_content_type() != content_type:
+                    raise RuntimeError(f"{path} returned an unexpected content type")
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise RuntimeError(f"{path} exceeded the response size limit")
+                return response.headers, body
+        except (OSError, http.client.HTTPException) as exc:
+            if retry_transient and attempt + 1 < attempts:
+                last_error = f"{path} transport error: {exc}"
+            else:
+                raise RuntimeError(f"{path} could not be read from the candidate slot") from None
+        finally:
+            connection.close()
+        time.sleep(3)
+    raise RuntimeError(last_error or f"{path} could not be read from the candidate slot")
 
 
 def json_object(body):
@@ -145,7 +167,8 @@ def check_candidate(port, token):
 
     path = "/api/admin/usage/v2/request-reconciliation"
     query = dict(day=day, timezone=timezone, section="coverage", limit=1)
-    _, body = read_candidate(port, token, path, "application/json", dict(query, format="json"))
+    _, body = read_candidate(port, token, path, "application/json", dict(query, format="json"),
+                             retry_transient=True)
     report = json_object(body)
     projection, summary = report.get("projection"), report.get("summary")
     if (
@@ -159,7 +182,8 @@ def check_candidate(port, token):
     ):
         raise RuntimeError("candidate JSON lacks the expected V2 coverage and projection")
 
-    headers, body = read_candidate(port, token, path, "text/csv", dict(query, format="csv-summary"))
+    headers, body = read_candidate(port, token, path, "text/csv", dict(query, format="csv-summary"),
+                                   retry_transient=True)
     csv_report = csv.DictReader(io.StringIO(body.decode("utf-8")))
     if (
         headers.get("X-Report-Version") != REPORT_VERSION
@@ -173,7 +197,8 @@ def check_candidate(port, token):
         raise RuntimeError("candidate CSV lacks the expected V2 coverage and projection")
 
     query = dict(start=day, end=day, view="provider", group="provider", detail="summary")
-    _, body = read_candidate(port, token, "/api/admin/report-rollup/v2/export", WORKBOOK_TYPE, query)
+    _, body = read_candidate(port, token, "/api/admin/report-rollup/v2/export", WORKBOOK_TYPE, query,
+                             retry_transient=True)
     check_workbook(body, day)
     print(f"V2 reconciliation ready: day={day} timezone={timezone}, coverage JSON/CSV and Excel verified")
 

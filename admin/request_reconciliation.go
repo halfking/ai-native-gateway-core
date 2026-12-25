@@ -22,10 +22,19 @@ import (
 //
 // ★ 2026-12-25（L474）：与 generalize 的 usageAggregateTimeout（30s）分开。
 // 原因：coverage 是整日全量证据对账（211 实测：request_metrics 220 万行、
-// request_wal 208 万行、单日 keys 36.7 万），实测单次 17~27s；若 DB 统计
-// 陈旧/负载偏高会贴到 30s 边界，导致蓝绿候选槽的 V2 日对账验收 503 并回退
-// （本轮两次实测）。断言与数据契约不变，仅此处给重分析端点更宽的预算。
-const requestReconciliationTimeout = 120 * time.Second
+// request_wal 208 万行、单日 keys 36.7 万），实测单次 17~27s（空闲时另测
+// 24.4s）；若 DB 统计陈旧/负载偏高会贴到 30s 边界，导致蓝绿候选槽的 V2
+// 日对账验收 503 并回退（本轮两次实测）。断言与数据契约不变，仅此处给重
+// 分析端点更宽的预算。
+//
+// ★ 2026-12-25 v7 部署复测：候选槽（新槽启动 + 旧槽仍在服务 + 共享 PG 后台
+// 任务）下 coverage 超过 120s 预算 → Go 侧 context deadline 取消查询
+// （PG 日志 08:02:00.689 `canceling statement due to user request`，恰在请求
+// 发出 ~120s 后），handler 返回 503「report data unavailable」→ 蓝绿回退。
+// 空闲时同一查询 24.4s ⇒ 负载下长尾可达 5×+ ⇒ 预算再放到 300s（仅此端点；
+// 其余聚合端点仍 30s）。部署验收客户端超时对齐 330s 并对 503 做一次有界重试
+// （断言/数据契约完全不变）。
+const requestReconciliationTimeout = 300 * time.Second
 
 func (h *Handler) handleRequestReconciliation(w http.ResponseWriter, r *http.Request) {
 	h.serveRequestReconciliation(w, r, false)
