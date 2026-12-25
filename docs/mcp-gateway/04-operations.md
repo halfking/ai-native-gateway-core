@@ -166,6 +166,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | 工具 403 | 逐条查：scope → 可见性 → 允许表 → backend 绑定 → 审批凭据（审计 `reason` 会指明是哪一道） |
 | 上游 502/503 | 看 `/mcp/control/health` 的适配器状态与熔断态（该面需 `mcp.topology`）；熔断打开时返回 503 |
 | 429 | 令牌桶按 key×类别限流；调 `MCP_GATEWAY_*_RATE_LIMIT` 或等窗口重置 |
+| 客户端拿到 JSON-RPC 错误 `-32603`（HTTP 500），或旧版本收到「200 + 空响应体」 | 出参**不可编码**（最常见：脱敏把**裸 JSON 数字**替换成无引号占位符 ⇒ JSON 非法）⇒ 首查 `mcp_gateway_rpc_encode_errors_total` 与日志 `mcp: json-rpc response encode failed` 的 `err=` ⇒ 修正**产出侧**（脱敏结果必须是合法 JSON） |
 
 ## 5. 指标与告警口径（既有规则按旧名平移）
 
@@ -173,7 +174,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 
 | 族 | 说明 |
 |---|---|
-| `mcp_gateway_*` | 网关原生族（共 20 个：请求数、限流数、上游错误数、健康检查失败数、运行时长、上游健康、按能力域请求数、按方法请求数、鉴权拒绝数、敏感审批数、脱敏数、凭据校验数、绑定校验数、能力位放行校验数、工具调用数、工具调用时延、熔断打开数、注册表联邦同步次数、注册表联邦同步错误数、注册表快照条目数） |
+| `mcp_gateway_*` | 网关原生族（共 21 个：请求数、限流数、上游错误数、健康检查失败数、运行时长、上游健康、按能力域请求数、按方法请求数、鉴权拒绝数、敏感审批数、脱敏数、★**响应编码失败数**、凭据校验数、绑定校验数、能力位放行校验数、工具调用数、工具调用时延、熔断打开数、注册表联邦同步次数、注册表联邦同步错误数、注册表快照条目数） |
 | `tool_allow_*` | **既有旧名**：判定次数 / 拒绝 / ★**空允许表（执法跳过）** / 查询失败（fail-open）/ 不在账本 / 远端路由缺失 / 404 形状不认得 |
 | `bindings_*` | **既有旧名**：检查 / 拒绝 / 凭证失效 / 查询失败 / 不在账本 |
 | `keys_*` | **既有旧名**：apply / 幂等重放 / 限流 / claim / status |
@@ -184,6 +185,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 |---|---|
 | `tool_allow_not_enforced_total` 持续增长 | 很多 key **没有非空允许表** ⇒ 允许表闸根本没在收口（既有同名指标，语义一致） |
 | `tool_allow_lookup_errors_total` 持续增长 | 允许表**查询失败** ⇒ 走的是 fail-open 放行 ⇒ 看着没报错，实际没收口 |
+| `mcp_gateway_rpc_encode_errors_total` 持续增长 | 出参**不可编码** ⇒ 网关已改写「500 + JSON-RPC `-32603`」（★ 不再吐「200 + 空体」★）⇒ 首查日志 `mcp: json-rpc response encode failed` 的 `err=`，多因脱敏产出非法 JSON ⇒ 修产出侧 |
 
 ★ 逐族登记（含 3 项「不适用」的理由）见 `03-legacy-merge-map.md` §6.6；
   守护用例见 `mcp/legacy_contract_test.go` 与 harness 的 S24。

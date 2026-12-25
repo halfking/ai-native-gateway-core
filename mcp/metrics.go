@@ -112,6 +112,18 @@ var (
 		Name: "mcp_gateway_redactions_total",
 		Help: "MCP tool results redacted before returning to the caller.",
 	})
+	// rpcEncodeErrorsTotal JSON-RPC 响应体**编码失败**数。
+	//
+	// ★ 记录点：server.go 的 writeRPCResult / writeRPCErrorWithHeaders
+	//   （经 writeRPCEncodeFailure）。
+	// ★ 语义：**出参不可编码**（如脱敏把裸 JSON 数字替换成无引号占位符 ⇒
+	//   产出非法 JSON）⇒ 旧实现直写 ResponseWriter，会把「**HTTP 200 + 空体**」
+	//   发给客户端 ⇒ 客户端既拿不到结果、也拿不到 JSON-RPC 错误码 ⇒ 无法判错。
+	//   ⇒ 现在改写 500 + JSON-RPC 内部错误，并在本计数器留下可观测读数。
+	rpcEncodeErrorsTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "mcp_gateway_rpc_encode_errors_total",
+		Help: "MCP gateway JSON-RPC response encoding failures (fell back to a JSON-RPC error body).",
+	})
 
 	// ────────────────────────────────────────────────────────────────────────
 	// 既有 tools/mcp-gateway 的**旧名**指标族（逐个沿用，便于既有告警规则与

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -11223,7 +11224,21 @@ func emitProfileFromLogCtx(emitter interface {
 	// the handler return for tens of seconds (and chunked clients never saw
 	// the terminating chunk). The comment above already promised "not
 	// blocking the request path".
+	//
+	// ★ 2026-12-25（12h 审计轮 FIX-4）★：**必须带 recover**。
+	//	未带 recover 时，`EmitRequestCompleted` 内部任何 panic（例如
+	//	`analysis/bus.PGPublisher.Publish` 走 `pool.Begin` 时的 nil 解引用）
+	//	都会**打挂整个网关进程** —— 而这条 goroutine 是**每请求一条**的
+	//	⇒ 单次上游/DB 侧的偶发 panic ⇒ 全网关不可用。
+	//	仓内既有先例：`admin/data_lifecycle_cron.go` 的 cron goroutine 与
+	//	`handler.go` 的 quota worker 都带 `recover()` ⇒ 同口径补齐。
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("profile emitter: EmitRequestCompleted panicked",
+					"request_id", requestID, "panic", r, "stack", string(debug.Stack()))
+			}
+		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if err := emitter.EmitRequestCompleted(ctx, sc, identityHash, success, tokens, latency); err != nil {

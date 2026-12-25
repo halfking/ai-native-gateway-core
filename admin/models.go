@@ -19,6 +19,7 @@ import (
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/runctx"
 	"github.com/kaixuan/llm-gateway-go/modelname"
+	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
 // Alias create/bulk-import statements. 2026-09-12: both used to arbitrate on
@@ -779,6 +780,21 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 			h.writeUpdateModelError(w, err)
 			return
 		}
+		// ★ 2026-12-25（12h 审计轮 FIX-2）★：**residency 变更必须失效候选缓存**。
+		//
+		//	为什么：候选缓存（`provider/client.go`）把 `models_canonical.residency`
+		//	一并聚合进每个候选（`Candidate.Residency`），而 P5 出域闸
+		//	（`provider/candidate_egress_gate.go`）**读的就是缓存里那份值**。
+		//	旧实现写完 residency 后**零失效** ⇒ 缓存 TTL 内（默认 30s）
+		//	闸仍按**旧标签**裁决 ⇒ 模型从 `local` 改成 `overseas` 后，
+		//	请求仍按 `local` 放行 ⇒ **出域闸用陈旧事实放行**。
+		//
+		//	与既有写面同口径：`admin/providers.go` / `admin/provider_endpoints.go`
+		//	在写 provider/endpoint 后都调 `provider.InvalidateAllCandidateCache()`
+		//	（因为候选载入把该表聚合进每个候选）⇒ residency 写面**此前是漏网的**。
+		//
+		//	★ 只在**确实写了** residency 时失效（其它字段变更不影响候选载荷）。
+		provider.InvalidateAllCandidateCache()
 	}
 	// 2026-08-11: reasoning_caps 热更新（reasoncap tier-1）。
 	// 接受与 internal/reasoncap.Caps 相同的 JSONB 结构（不含 Source 字段）。

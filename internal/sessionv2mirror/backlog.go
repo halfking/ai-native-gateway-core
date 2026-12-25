@@ -173,6 +173,21 @@ func resetBacklogForTest() {
 // requeueBacklogFront puts items back at the head of the backlog (FIFO order
 // preserved relative to the existing tail). Used when the durable outbox is
 // still unavailable: dropping them would recreate the permanent-loss hole.
+//
+// ★ 2026-12-25（12h 审计轮 FIX-3）★：**超 cap 时不再丢弃待救条目**。
+//
+//	修复前：回队条目放在**队首**（最旧），超 cap 时按「保留最新」裁剪
+//	（`combined[len(combined)-mirrorBacklogCap:]`）⇒ **恰好把队首的待救条目
+//	全部裁掉** ⇒ 实测「失败条目当场丢失、无计数、无日志」。
+//	而触发条件正是 drainer 的目标场景（backlog 满 ＋ outbox INSERT 持续超时）
+//	⇒ 相对修复前（条目留在内存等人工 drain）属**净退化**。
+//
+//	修法：**回队条目永远优先保留**。超 cap 时裁掉的是**队尾**（较新的、
+//	尚未尝试过的条目）⇒ 待救条目不丢 ⇒ 语义回到「不丢」。
+//
+//	★ 与 `appendBacklog` 的「丢最旧」策略**刻意不同**：那里丢的是
+//	  「最旧且最不可能被处理」的新条目；这里的队首是**刚失败、正要重试**的
+//	  条目 ⇒ 丢队尾才是保住语义的那一侧。
 func requeueBacklogFront(items []BacklogItem) {
 	if len(items) == 0 {
 		return
@@ -183,8 +198,8 @@ func requeueBacklogFront(items []BacklogItem) {
 	combined = append(combined, items...)
 	combined = append(combined, backlog...)
 	if len(combined) > mirrorBacklogCap {
-		// Same eviction policy as appendBacklog: keep the newest entries.
-		combined = combined[len(combined)-mirrorBacklogCap:]
+		// Keep the head (the entries we are trying to rescue), drop the tail.
+		combined = combined[:mirrorBacklogCap]
 	}
 	backlog = combined
 	sessionV2MirrorBacklogPending.Set(float64(len(backlog)))

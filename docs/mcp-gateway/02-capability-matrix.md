@@ -79,7 +79,7 @@
 
 ### 2.5 可观测性
 
-- [x] Prometheus（沿用既有 `mcp_gateway_*` 指标名 + 20 个治理指标）
+- [x] Prometheus（沿用既有 `mcp_gateway_*` 指标名 + 21 个治理指标）
 - [x] 结构化审计日志
 - [x] 独立健康检查（`/health` 含上游适配器与熔断状态）
 - [x] 运营看板（`/mcp/admin`，自包含 HTML）

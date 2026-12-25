@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1217,14 +1218,85 @@ func effectiveCapability(ctx context.Context, adapterCap string) string {
 // 响应写出
 // ---------------------------------------------------------------------------
 
+// encodeRPCPayload 把 JSON-RPC 响应体编码进内存缓冲。
+//
+// ★★ 为什么**不**直接 json.NewEncoder(w).Encode(payload)（★ 旧实现 ★）★★
+//
+//	Encoder **直写** ResponseWriter ⇒ 一旦编码失败（出参不是合法 JSON），
+//	**HTTP 头已经写出**（200）、**响应体却是空的**
+//	⇒ 客户端收到「**HTTP 200 + 空响应体**」：既拿不到 result、也拿不到
+//	  JSON-RPC error ⇒ **客户端无法判错**，只能当成功处理。
+//	★ 实测形态：脱敏把**裸 JSON 数字**替换成**无引号**占位符 ⇒ JSON 非法
+//	  ⇒ json.Marshal 报 "invalid character 'R'" ⇒ 旧路径吐 200 + bodyLen=0。
+//
+//	⇒ 现在**先在内存里编码成功再落头**：编码失败 ⇒ 走 writeRPCEncodeFailure
+//	⇒ 改写 500 + JSON-RPC 内部错误（★ 绝不吐「200 + 空体」★）。
+func encodeRPCPayload(payload any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(payload); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// writeRPCEncodeFailure 写出「响应体编码失败」时的兜底响应。
+//
+// ★ 契约（四条）★
+//
+//	① **绝不**吐「200 + 空体」⇒ 结果路径（status < 400）一律提升为 500；
+//	② **错误路径保留原状态码**（如 429 的「Retry-After 头 + -32002 +
+//	   data.retry_after_ms」三件套契约不能因编码失败而丢失），
+//	   但原状态码 < 400 时才提升为 500；
+//	③ 兜底体**只含可编码字段**（int / string）⇒ 兜底本身**永不失败**；
+//	④ id 只在**本身是合法 JSON** 时才带上 ⇒ 否则连兜底体都会编码失败。
+//
+//	★ 计数与日志：rpcEncodeErrorsTotal（mcp_gateway_rpc_encode_errors_total）
+//	  ⇒ 运维能看出「出参不可编码」这件事发生过多少次，而不是只看到空体。
+func writeRPCEncodeFailure(w http.ResponseWriter, status int, id json.RawMessage, kind string, cause error) {
+	rpcEncodeErrorsTotal.Inc()
+	slog.Error("mcp: json-rpc response encode failed",
+		"kind", kind, "status", status, "err", cause)
+	if status < http.StatusBadRequest {
+		status = http.StatusInternalServerError
+	}
+	fallback := map[string]any{
+		"jsonrpc": "2.0",
+		"error": map[string]any{
+			"code":    CodeInternalError,
+			"message": "response encoding failed",
+		},
+	}
+	if len(id) > 0 && json.Valid(id) {
+		fallback["id"] = id
+	}
+	body, err := encodeRPCPayload(fallback)
+	if err != nil {
+		// ★ 兜底再失败（理论上不可达：字段全是 int / string）⇒ 落**纯文本常量**，
+		//   仍**不**吐空体。
+		body = []byte(`{"jsonrpc":"2.0","error":{"code":-32603,"message":"response encoding failed"}}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+// writeRPCResult 写 JSON-RPC 成功响应。
+//
+// ★ 失败方向（★ 与网关整体的 fail-closed 方向一致 ★）：
+// 出参编码失败 ⇒ **不**吐 200 + 空体 ⇒ 改写 500 + JSON-RPC 内部错误。
 func writeRPCResult(w http.ResponseWriter, status int, id json.RawMessage, result json.RawMessage) {
 	payload := map[string]any{"jsonrpc": "2.0", "result": result}
 	if len(id) > 0 {
 		payload["id"] = id
 	}
+	body, err := encodeRPCPayload(payload)
+	if err != nil {
+		writeRPCEncodeFailure(w, status, id, "result", err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+	_, _ = w.Write(body)
 }
 
 func writeRPCError(w http.ResponseWriter, status int, id json.RawMessage, rpcErr *RPCError) {
@@ -1232,6 +1304,10 @@ func writeRPCError(w http.ResponseWriter, status int, id json.RawMessage, rpcErr
 }
 
 // writeRPCErrorWithHeaders 写 JSON-RPC 错误响应，并附带附加 HTTP 头。
+//
+// ★ 编码失败时的方向：保留**原状态码**与**已设置的头**（如 Retry-After），
+//
+//	只把响应体换成**可编码**的兜底错误体 ⇒ 仍不吐空体。
 func writeRPCErrorWithHeaders(w http.ResponseWriter, status int, id json.RawMessage, rpcErr *RPCError, headers map[string]string) {
 	for k, v := range headers {
 		w.Header().Set(k, v)
@@ -1240,9 +1316,14 @@ func writeRPCErrorWithHeaders(w http.ResponseWriter, status int, id json.RawMess
 	if len(id) > 0 {
 		payload["id"] = id
 	}
+	body, err := encodeRPCPayload(payload)
+	if err != nil {
+		writeRPCEncodeFailure(w, status, id, "error", err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+	_, _ = w.Write(body)
 }
 
 // errorHeaders 由错误体推导需要附带的 HTTP 头。
