@@ -4,6 +4,7 @@
 #   disposition : pending | env:<VAR> | skip-explicit
 #   ★ role=target 的行**不许**留 pending（门 ②）⇒ 门推动真正的修复。
 # 用 `go test ./scripts/ursmcheck/ -run TestHardcodedDSNTargets -update` 重算骨架。
+../../admin/auto_title_async_test.go	postgres://user@127.0.0.1:1/db?sslmode=disable	6a4ef091f4	probe	pending	端口 1 = 必连不上；pgxpool.New 只解析配置不建连接 ⇒ 用来证明「首轮检查不在请求 goroutine 上」
 ../../admin/live_stream_async_test.go	postgres://tester:tester@127.0.0.1:1/unused?sslmode=disable	cd391d3407	probe	pending	端口 1 = 必连不上；构造「连不上」的池
 ../../admin/routing_popular_models_test.go	postgres://fixture@127.0.0.1:1/fixture?sslmode=disable	ac67c913bf	probe	pending	端口 1 = 必连不上；pgxpool.New 惰性建池，构造非 nil pool 走测试桩分支 ⇒ 任何机器上都连不上真实库
 ../../admin/storage_degraded_surfaces_r27_test.go	host=127.0.0.1 port=1 user=audit dbname=audit sslmode=disable connect_timeout=1 pool_max_conns=1	9974bc4286	probe	pending	端口 1；函数名 newDeadPool ⇒ 故意连不上的死池
