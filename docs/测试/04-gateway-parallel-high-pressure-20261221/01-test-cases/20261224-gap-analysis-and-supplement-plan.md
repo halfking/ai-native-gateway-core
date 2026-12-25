@@ -169,7 +169,31 @@ v8 定向复测（`20261225T021222-406613000`：5 PASS / 3 FAIL）与 v8 R-LIVE�
   **不等于已修复**（本轮未改对应产品持久化/响应路径），需 full 重跑验证；② 资源采样 gateway 容器项为 0
   （见 §6.1 #5，已修的采样命令未参与本 run）。
 
-### 6.3 v9 R-LIVE 全 12 场景
+## 7. 2026-12-25 晚 修复后 full L1–L7 重跑与 R-LIVE 复跑回执（full 已执行，总体 FAIL）
+
+- **探测队列修复**：`0eae27b0ea`（dedup 命中远期 ready 行拉回）→ `8ec93e7389`（24h 上界 + 配额用尽守卫），
+  211 部署 build 3558 → 3559（b@8783）；上线自愈僵尸行 8796705（无人工 DB 写）。
+- **R-LIVE 单 run `20261225T203928-40631`**（build 3559）：**8 PASS / 4 FAIL**（R-05 delta 49>45 边界方差；
+  R-08 auth 冷却 20min vs 1080s 窗；R-09/R-10 为 R-08 时间线级联）；未达单 run 12/12，不以拆分重跑拼通过。
+  详见 `05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md` §4。
+- **full L1–L7 `20261225T134051-790513000`**（`ci --mode full`，16 步计划 42060s 不缩短；13:40:51Z → 21:54:45Z）：
+  **4 PASS / 12 FAIL，总体 FAIL**；L7 对账 **9 PASS / 2 FAIL**。
+  - **对照 v8 full 的两项核验**：① `missing_request_log` **258 → 4**（大幅减少、**未归零**）——4 条全在 L6 soak 窗，
+    账本 consume 已成（-1 granted），其中 2 条 `billing_retry_queue` `deduct_credits` 超时重试 completed，
+    `request_logs`/`session_turns` 无行 ⇒ request_log 超时写入无补写/重试路径（产品缺口，本轮未改）；另有
+    `request_log_key_coverage` 缺 1 条 client_request_id。② **响应尾超时未复现**：L6 soak 跑满 21600s PASS，
+    p95 20,785ms / p99 32,666ms（ct=150s），timeout=0、仅 2 条 gateway_5xx。
+  - **新的主要 FAIL 面**：健康路径 ct=30s 在 150/200 clients 大量 timeout（p95 ~30.8s）⇒ 03/04-L2、05-L3、06-L4、
+    07/08/10/11/12/13-L5 多步因 `error_rate_window` 提前停止；根因取证为 211 共享 PG 积压（journey outbox
+    1,259,895 行、request_metrics pending 94,113 / refresh pending 219,867、projection 批 30s 超时、
+    `promote_session_turn_details_hot_to_partition` >1m49s、`routeeconomics/history_sql.go` 38s）；健康路径延迟较
+    12-24 build 3548（p95 1.88s）放大 ~4×（build 3554 起已劣化，早于本轮 3558/3559 部署）。详见报告 §5.5。
+  - **资源采样**：活跃槽 b@8783 有效样本已产出（b CPU max 2495.33%、mem max 964 MiB；a/s 恒 0）；15 步 1643 次采样。
+  - **清理**：`ci` finally `env-down` 21:54:50Z（mock 12 端口停、`.32` api_keys.json 删、`still_up_ports=[]`）。
+- **遗留（不记作通过）**：① full 尚未 PASS，复跑前置＝处置 211 共享 PG 积压/投影/journey drainer 性能 ＋ 补
+  request_log 超时写入补偿；② 12/13-L5 `fault_evidence` FAIL 为 11-L5-all_bad 提前停止后的级联（missing 端口 total=0），
+  待复核；③ R-13、I4 矩阵、`.30` SSH banner、a 槽真机样本、R-08/R-11 窗口余量等 §6.4 遗留保持；④ 本轮未改产品码
+  （除 `bg/probe_queue.go` 修复），未清 211 DB（只读边界），未放宽断言/阈值。
 
 ### 6.3 v9 R-LIVE 全 12 场景
 

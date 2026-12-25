@@ -1,8 +1,8 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
   "target": "existing211",
-  "gateway_url": "http://192.168.31.211:8781",
-  "finished_at_utc": "2026-12-25T03:44:21Z",
+  "gateway_url": "http://192.168.31.211:8783",
+  "finished_at_utc": "2026-12-25T13:40:50Z",
   "identity_sql_sha256": "dea0a00e987dd9fd",
   "probe_pollution_cleanup_sql_sha256": "1257d24f3ed5221a",
   "admin_seed": {
@@ -15,8 +15,8 @@
     "credential_models_cleared": 0,
     "extra_models_removed": 0,
     "api_keys": 60,
-    "keys_reused": 60,
-    "keys_recovered": 0,
+    "keys_reused": 0,
+    "keys_recovered": 60,
     "keys_file": "/tmp/gwload-runner-20261221/api_keys.json"
   },
   "ursm_warmup": {

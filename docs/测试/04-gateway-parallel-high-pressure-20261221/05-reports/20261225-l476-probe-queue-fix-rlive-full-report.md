@@ -1,6 +1,6 @@
 # 网关并行高压压测：探测队列远期行修复、211 部署与 R-LIVE 单 run 复跑 / full L1–L7 重跑报告（2026-12-25，L476 轮）
 
-> 状态：**R-LIVE 单 run 已出（8 PASS / 4 FAIL，未达一次全绿，FAIL 如实保留）；full L1–L7 进行中（§5 待回填）**。
+> 状态：**R-LIVE 单 run 已出（8 PASS / 4 FAIL，未达一次全绿，FAIL 如实保留）；full L1–L7 已跑完（4 步 PASS / 12 步 FAIL，总体 FAIL，L7 对账 FAIL；`missing_request_log` 258→4 未归零，尾超时未复现）**。
 > 口径：FAIL/UNKNOWN 不记通过；未放宽任何断言/阈值；211 `acc-pg17/llm_gateway` 只读取证（零手写 DB）；mock 池 `.30` 12 端口、压测客户端 `.32`，只用 `gwload-*` 数据。
 
 ## 0. 摘要（事实）
@@ -13,7 +13,9 @@
 | 211 自愈实测 | 部署 3558 后 20:20:53.986 日志 `pulled forward future-scheduled duplicate task queue_id=8796705`；20:21:01 探测成功（`direct round healthy`）；队列行 `8796705` → `success` attempt 2；**无人工 DB 写** |
 | R-LIVE 首轮（`20261225T190334-23520` @3557 `3020acf3`） | 10 PASS / 2 FAIL（R-11、R-12 `sticky_stable` 0.8/0.9）⇒ 查出僵尸探测队列行（§2） |
 | R-LIVE 单 run 复跑（`20261225T203928-40631` @3559） | **8 PASS / 4 FAIL**（FAIL：R-05、R-08、R-09、R-10，归因见 §4） |
-| full L1–L7（默认时长 42060s，不缩短） | 进行中：`run_id=20261225T134051-790513000`，`started_at_utc=2026-12-25T13:40:51Z`，16 步，当前 `00-L1-healthy` |
+| full L1–L7（默认时长 42060s，不缩短，`ci --mode full`） | **FAIL**：`run_id=20261225T134051-790513000`，`2026-12-25T13:40:51Z → 21:54:45Z`，16 步 **4 PASS / 12 FAIL**；runner 177173（ok 168636）· mock 178853（ok 170308）；`reconciliation.json` **9 PASS / 2 FAIL**（`missing_request_log=4`、`request_log_key_coverage` 缺 1 条 client_request_id） |
+| full 对比 v8 | `missing_request_log` **258 → 4**（大幅减少但**未归零**）；L6 soak 全程 p95 20.79s < ct 150s、无 timeout（**响应尾超时未复现**）；健康路径 ct=30s 在 ≥150 clients 大量 timeout（与共享 PG 延迟放大 ~4× 相关，见 §5.5） |
+| 结束环境 | `ci` finally `env-down` 21:54:50Z：mock 12 端口 stopped、`still_up_ports=[]`、`.32` `api_keys.json` 已删；211 在役 build 3559 `/version` 正常 |
 
 ## 1. 起点与上游对齐
 
@@ -127,20 +129,103 @@ GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 PYTHONDONTWRITEBYTECODE=1 \
 
 - **未达「单 run 12/12 全绿」**。8/12 PASS；4 FAIL 均已归因并在案（R-05 边界方差；R-08 auth 冷却 20min vs 1080s 窗；R-09/R-10 级联）。不以拆分重跑拼成「12/12」的口径。
 
-## 5. full L1–L7 重跑（进行中，待回填）
+## 5. full L1–L7 重跑（已完成：总体 FAIL；4 PASS / 12 FAIL；L7 对账 9 PASS / 2 FAIL）
+
+### 5.1 启动与结束
 
 - 启动序列（全部标准入口）：
   1. R-LIVE 结束后 `env-down`（13:39:44Z，mock 12 端口停止、`still_up_ports=[]`、`.32` `api_keys.json` 删除、`05-reports/env-down.json` 更新）；
   2. `ci --mode full`（`GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1`）：
      - 13:39:53Z preflight/env-up：`gateway_url=http://192.168.31.211:8783`、`mock_healthy_ports=12`、`db schema objects 20/20`；
      - 13:40:50Z seed：`providers=12, credentials=12, model_offers=72, api_keys=60, keys_recovered=60`；URSM warmup `views_written=216 / http_calls=36 / tenant_restored=true`；
-     - 13:40:51Z `action_run` 启动：**`run_id=20261225T134051-790513000`**，16 步，计划 42060s（11.68h，默认时长不缩短），第 1 步 `00-L1-healthy`（600s）。
-- 预计结束：约 2026-12-26 01:20Z 左右（CST 09:20，另加每步起停开销）。
-- 跑完必须核验（结果出来后回填本节）：
-  - v8 full 遗留问题：`missing_request_log=258` 是否复现、响应尾超时；
-  - a/b 槽资源采样（本轮活跃槽 b@8783，`_resource_command` 已列 a/b/s）；
-  - `reconciliation.json` / `run-summary.json` 与 `run_id=20261225T134051-790513000` 绑定、L7 断言；
-  - `env-down.json` 由 `ci` finally 清理写入（若因所有权未清 mock，则另跑 `env-down`）。
+     - 13:40:51Z `action_run` 启动：**`run_id=20261225T134051-790513000`**，16 步，计划 42060s（11.68h，默认时长不缩短）。
+- 结束：**2026-12-25T21:54:45Z（CST 2026-12-26 05:54:45）**，实际约 8.2h（多步因 `error_rate_window` 提前停止）。
+- `run-summary.json`：`status=FAIL`、`reconciliation_status=FAIL`、`runner_totals={total:177173, ok:168636, fail:8537}`、`mock_totals={requests_total:178853, requests_success:170308, requests_error:8545}`。
+- `ci` finally 已执行 `env-down`（21:54:50Z）：`mock.status=down`、`stopped_ports` 12 个、`still_up_ports=[]`、`keys_file_removed=true`；收尾核对 `.30` 12 端口全部不可连、`.32` `/tmp/gwload-runner-20261221/api_keys.json` 不存在、211 `/version` 仍为 `2.6.22-8ec93e73-dirty-20261225-3559`。
+
+### 5.2 各步结果（`run-summary.json` / `rounds/*/summary.json`）
+
+| 步骤 | clients | ct | 计划s | 起–止（UTC） | total | ok | fail | ok_rate | p95 ms | p99 ms | error_classes | 提前停因 | 结论 |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---|---|---|
+| 00-L1-healthy | 20 | 30 | 600 | 13:40:53–13:50:59 | 3233 | 3233 | 0 | 1.0 | 9402.6 | 13406.4 | {} | - | PASS |
+| 01-L2-healthy | 20 | 30 | 600 | 13:50:59–14:01:14 | 3511 | 3511 | 0 | 1.0 | 8922.6 | 13690.9 | {} | - | PASS |
+| 02-L2-healthy | 60 | 30 | 600 | 14:01:14–14:11:21 | 4478 | 4478 | 0 | 1.0 | 15925.7 | 25070.2 | {} | - | PASS |
+| 03-L2-healthy | 150 | 30 | 600 | 14:11:21–14:12:26 | 327 | 289 | 38 | 0.8838 | 30702.1 | 30958.3 | timeout 38 | `error_rate_window:0.0506` | FAIL |
+| 04-L2-healthy | 200 | 30 | 600 | 14:12:26–14:13:16 | 219 | 19 | 200 | 0.0868 | 30968.3 | 30970.4 | timeout 200 | `error_rate_window:1.0000` | FAIL |
+| 05-L3-healthy | 60 | 30 | 1800 | 14:13:16–14:32:47 | 7323 | 7267 | 56 | 0.9924 | 18530.4 | 28670.4 | timeout 56 | `error_rate_window:0.0514` | FAIL |
+| 06-L4-healthy | 150 | 30 | 7200 | 14:32:47–14:34:04 | 397 | 325 | 72 | 0.8186 | 30640.5 | 30790.9 | timeout 72 | `error_rate_window:0.0524` | FAIL |
+| 07-L5-single_provider_500 | 150 | 30 | 1200 | 14:34:04–14:35:06 | 286 | 246 | 40 | 0.8601 | 30922.0 | 30927.9 | timeout 40 | `error_rate_window:0.0511` | FAIL |
+| 08-L5-single_provider_slow | 150 | 30 | 1200 | 14:35:06–14:55:44 | 8397 | 6363 | 2034 | 0.7578 | 30999.2 | 31005.5 | timeout 2029, http_499 5 | 跑满 | FAIL |
+| 09-L5-rate_429 | 150 | 150 | 1200 | 14:55:44–15:16:07 | 9493 | 9489 | 4 | 0.9996 | 31825.8 | 40561.8 | upstream_blocked 4 | 跑满 | PASS |
+| 10-L5-quota_exhausted | 150 | 30 | 1200 | 15:16:07–15:18:13 | 804 | 769 | 35 | 0.9565 | 29898.6 | 30806.7 | timeout 35 | `error_rate_window:0.0507` | FAIL |
+| 11-L5-all_bad | 150 | 150 | 1200 | 15:18:13–15:35:00 | 5424 | 263 | 5161 | 0.0485 | 79362.2 | 114446.4 | upstream_blocked 5146, gateway_5xx 2, timeout 13 | `error_rate_window:0.0537` | FAIL |
+| 12-L5-broken_stream | 150 | 30 | 1200 | 15:35:00–15:37:08 | 1025 | 290 | 735 | 0.2829 | 30417.1 | 30854.9 | upstream_blocked 675, timeout 60 | `error_rate_window:0.0517` | FAIL |
+| 13-L5-recovery | 150 | 30 | 1200 | 15:37:08–15:37:34 | 169 | 9 | 160 | 0.0533 | 13526.9 | 14065.4 | upstream_blocked 160 | `error_rate_window:1.0000` | FAIL |
+| 14-L6-soak_mixed | 60 | 150 | 21600 | 15:37:34–21:38:05 | 132087 | 132085 | 2 | 1.0 | 20785.4 | 32666.5 | gateway_5xx 2 | 跑满 | PASS |
+| 15-L7-converge | 0 | - | 60 | 21:38:05–21:54:45 | - | - | - | - | - | - | - | 对账未收敛 | FAIL |
+
+- 阶段判定：L1 PASS；L2 FAIL；L3 FAIL；L4 FAIL；L5 FAIL（仅 09-L5-rate_429 PASS）；**L6 PASS**（满 21600s）；L7 FAIL。
+- L5 fault_evidence：
+  - 00–11 步的 `recovery_all_ports_serving` / `injection_*` 均 PASS（11-L5-all_bad `injection_all` PASS：6019 请求 6019 错误，12 端口全触达）；
+  - **12-L5-broken_stream `fault_evidence=FAIL`**：`injection_flaky` `role=flaky mode=broken_stream ports=[19088,19089] requests=0 errors=0 issues=['19088:no_requests','19088:no_error_responses','19089:no_requests','19089:no_error_responses']`；
+  - **13-L5-recovery `fault_evidence=FAIL`**：`recovery_all_ports_serving` `ports_serving=4/12 missing=19080,19081,19083,19085,19086,19088,19089,19091`（missing 项 `total=0 mode=healthy`）。
+  - 备注：12/13 步在上一步 11-L5-all_bad 提前停止（~1007s/1200s）后仅运行 128s/26s 即因 `error_rate_window` 提前停止；missing 端口多为 `total=0`（请求未被路由到该端口），与 all_bad 后凭据仍在冷却/不可用态一致，登记为提前停级联的待复核项（未做逐凭据状态取证）。
+
+### 5.3 L7 对账（`reconciliation.json`，绑定 `run_id=20261225T134051-790513000`，`generated_at_utc=2026-12-25T21:54:45Z`，`query_errors={}`）
+
+- 窗口：`2026-12-25T13:40:51Z → 21:54:19Z`；断言 **9 PASS / 2 FAIL / 0 UNKNOWN**。
+- 收敛（`reconcile_convergence`）：`converged=false`、27 次轮询、`elapsed_seconds=913.178` > `timeout_seconds=900`、`last_error=null`；读数：21:39:06Z `missing=504 / db_total=176658` → 21:39:43Z `missing=130 / 177038` → 21:40:20Z `missing=4 / 177166` → 之后恒 `missing=4 / 177166`（至 21:54:14Z）；`outbox_pending=0` 全程。
+
+| 断言 | 状态 | 读数 |
+|---|---|---|
+| request_log_presence | PASS | db_total=177166 db_success=169187 runner_total=177173 runner_ok=168636 |
+| request_log_key_coverage | **FAIL** | total=177166 client_request_id_present=**177165** campaign_prefixed=177165（缺 1 条 client_request_id） |
+| request_log_runner_accounting | PASS | db_success=169187 runner_ok=168636 diff=551 ≤ tolerance=3372 |
+| session_turn_complete | PASS | success=169187 success_with_session=169187 missing=0 multi_session=0 duplicate_rows=0 |
+| idempotency_no_duplicate_consume | PASS | consume_rows=168671 consume_requests=168671 duplicate_groups=0 |
+| tenant_ledger_matches_credits | PASS | billable_success=168667 tenant_charge_ok=168667 |
+| three_tier_ledger_consistency | PASS | tenant-only fallback verified（not_whitelisted）：billable=168667 org_present=0 user_present=0 |
+| no_ghost_bills | **FAIL** | failed_billed=0 **missing_request_log=4**；samples：`1b965acd3bb49162ca64899137a28a26`、`5b4249406b25060b638851d1b2b3c262`、`9dc9e97f7b157c857666f666b1b6c94e`、`ccea528421e6d068ed5a8a64d8c82fab` |
+| retry_queue_converged | PASS | pending=0 failed=0 completed=37 |
+| wallet_delta_reconciles | PASS | checked_wallets=39 mismatches=0 hot_rows=168671 parent_rows=0 |
+| mock_receipt_aggregate | PASS | mock_total=178853 mock_success=170308 db_success=169187（聚合计数，无逐请求回执） |
+
+### 5.4 `missing_request_log=4` 归因取证（211 `acc-pg17/llm_gateway` 只读）
+
+- 4 条 request_id 在 `credit_ledger_hot` 均有 `consume` 行（`tenant_id=gwload-tenant-01/02/03`、`pool=granted`、`amount=-1`），`created_at`（UTC）分别为：
+
+| request_id | 租户 | 账本 consume 时间（UTC / CST） | 是否在 L6 soak 窗（15:37:34–21:38:05Z） | `billing_retry_queue` |
+|---|---|---|---|---|
+| `9dc9e97f7b157c857666f666b1b6c94e` | gwload-tenant-01 | 16:24:33Z / 00:24:33 | 是 | 无行 |
+| `5b4249406b25060b638851d1b2b3c262` | gwload-tenant-01 | 18:41:57Z / 02:41:57 | 是 | 无行 |
+| `1b965acd3bb49162ca64899137a28a26` | gwload-tenant-02 | 18:56:34Z / 02:56:34 | 是 | id=30：`retry_type=deduct_credits`、attempts=1/10、last_error=`context deadline exceeded`、created 02:52:13、completed 02:56:34、status=completed |
+| `ccea528421e6d068ed5a8a64d8c82fab` | gwload-tenant-03 | 20:06:39Z / 04:06:39 | 是 | id=33：同型（created 04:02:13、completed 04:06:39、status=completed） |
+
+- 4 条在 `request_logs_with_current_month` 均 0 行、在 `session_turns_with_current_month` 均 0 行；`billing_retry_queue` 2 行均 `completed`（账务扣费重试成功），但 **request_log 行始终未出现**。
+- 归因（事实）：4 条全部发生在 L6 soak 长窗内，runner 侧计入成功（ok），账本 consume 已完成 ⇒ 产品侧 **request_log 落库在 DB 超时（`context deadline exceeded`）后走成「账本有、日志无」**；账务有 `billing_retry_queue` 重试路径，request_log 无对应补写/重试路径（本轮未改产品码，登记为后续项）。
+- 对比 v8 full：`missing_request_log` **258 → 4**（减少 98.4%），但**未归零** ⇒ `no_ghost_bills` 仍 FAIL。
+
+### 5.5 运行期根因取证（只读，211）：延迟整体放大 ~4×，早于本车道部署；共享 PG 积压与后台 worker 重查询
+
+- 同口径健康路径延迟（R-01 warmup p95）随 build 变化：build **3548**（`a706a974`，12-24 16:47 CST）**1.88s** → build **3554**（`0cfbe197`，12-25 10:56 CST）**9.07s** → 3555 6.54s → 3557 7.59/11.0s → 3559 9.31s ⇒ 劣化早于本车道 3558/3559 部署。
+- v8 full 时 L2 150/200 clients PASS（p95 11.4/14.9s、12074/11874 请求）；本轮 03/04 步 p95 30.7/31.0s、仅 327/219 请求即早停。
+- 211 共享 PG 积压（只读快照）：`request_metrics_refresh_pending=219,867`；`request_metrics_pending=94,113`（最早 14:55:20Z＝L5 slow 开始）；`request_journey_observation_outbox=1,259,895` 行（最早 12-24 17:36Z）；journey metrics：`enqueue_failure_total=910,499`、`queue_full=910,079`、claim 56,768、ack 44,386、retry{projection}=12,353、recorder queue depth 4,094、seq_gap 308,506；`gateway_request_metrics_projection_wait_seconds` count 161,247 / sum 1.366e6（avg 8.47s）。
+- PG 活跃重查询：`promote_session_turn_details_hot_to_partition` >1m49s；`internal/routeeconomics/history_sql.go` 查询 38s；`bg/project_backfill_worker.go` 18s；metricsstore projection 5–25s；网关日志 `request metrics projection batch failed: timeout context deadline exceeded` 6 次。
+- 网关日志：`provider attempt outcome/dispatch persistence failed`、`provider transport send evidence could not be journaled`（context deadline exceeded）；`request journey observation degraded` 8,929；`telemetry context_attrs: queue full` 792；`trace.FlushToPG: request log row not found` 890；`billing engine gate: config load failed, allowing (fail-open)` 1,109（gwload 租户无 billing config，每请求 DB 查询失败）。
+- 单请求日志分解（总 9.67s）：request start 18:27:04.969 → candidates_resolved 18:27:11.606（elapsed 741ms；此前约 5.9s 在中间件/认证/配额等 DB 往返）→ session_compressor_prepare_done 12.410（516ms）→ upstream_call_starting 12.886 → upstream_http_attempt 13.347 → audit completed 14.610（latency_ms 549）→ http_request 14.641（duration_ms 9672）。
+- 既有/并行改动核对：`f78070989f`（并入 build 3554）把 `middleware/quota_check_mw.go` 4 条串行 DB 往返合 1 条 LEFT JOIN（其注释实测 handler 入口到派发入队 20.9s）；`eefc6f7d45`（Casdoor）不改 middleware/API key 链路；`6ed7e6219f`（S-W0/S-W4/T-05）egress gate 为纯函数；本车道 `bg/probe_queue.go` 改动仅在探测入队支路（step 07 fault 窗内 cred 99569 `node_probe_runs=0` 佐证无关）。
+- 结论：本轮 full 流量 FAIL 主因归为 **211 共享 PG 积压（journey outbox 126 万行、metrics pending/refresh 31 万条、projection 批 30s 超时）+ 既有后台 worker 重查询**放大了请求预处理延迟；本轮未改这些路径、未清 211 DB（只读边界）。
+
+### 5.6 资源采样（J4，`campaign-summary.md`：15 步、1643 次采样，`COLLECTED`）
+
+- 活跃槽 b@8783 采样已生效（a/s 恒 0）：`llm-gateway-211-b` CPU max **2495.33%**（03-L2）/ avg 峰值 793.49%（04-L2）；mem max **964.0 MiB**（14-L6）；goroutines max 2234（04-L2）；open fds max 902（08 slow）；`pg.active` max 33（14-L6）/ 32（12）；`pg.lock_wait` max 11（01-L2）；redis mem max 2900.99 MiB（14-L6）；各步 `request_wal_event_max` 全 0（无 fallback/overflow/replay）。
+
+### 5.7 full 结论（与 v8 对比）
+
+1. **`missing_request_log`**：v8 258 → 本轮 **4**（未归零；4 条全在 L6 soak、账本 consume 已成、其中 2 条 `billing_retry_queue` `deduct_credits` 超时重试 completed；request_log 无补写路径，§5.4）。
+2. **响应尾超时**：v8 的响应尾阻塞**未复现**——L6 soak 跑满 21600s、PASS，p95 20,785.4ms、p99 32,666.5ms（ct=150s），error_classes 仅 `gateway_5xx:2`、无 timeout。
+3. **但健康路径在 ct=30s 下 ≥150 clients 大量 timeout**（03/04 步 timeout 38/200，p95 ~30.8s）⇒ full 总体 FAIL、L2–L5 多步 `error_rate_window` 提前停止；与共享 PG 积压（§5.5）一致，非本轮改动引入。
+4. **复跑 full 通过的前置**：先处置 211 共享 PG 积压（request_journey_observation_outbox / request_metrics 积压与 projection 超时、重后台查询）并补 request_log 超时写入补偿；在此之前 full 不重跑拼通过、不放宽任何阈值/断言。
 
 ## 6. 测试命令与结果（本轮）
 
@@ -154,6 +239,12 @@ go build ./...                                                           # OK
 # 211 部署（标准脚本）
 DD_SSH_TARGET=211 /opt/homebrew/bin/bash scripts/deploy-211.sh           # build 3558 → 3559，DEPLOY_RC=0
 curl -sS http://192.168.31.211:8783/version                              # 2.6.22-8ec93e73-dirty-20261225-3559
+
+# full L1–L7（标准入口；跑前确保 mock 池空闲）
+GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 \
+  PYTHONDONTWRITEBYTECODE=1 python3 -u -B \
+  docs/测试/04-gateway-parallel-high-pressure-20261221/runner/campaign_ctl.py ci --mode full
+# 结果：FULL_RC=1；run_id=20261225T134051-790513000；status=FAIL；reconciliation_status=FAIL
 ```
 
 ## 7. 遗留与边界
@@ -165,6 +256,9 @@ curl -sS http://192.168.31.211:8783/version                              # 2.6.2
 5. `.30` SSH banner 偶发超时：`env-up` 曾超时一次，重试成功；`mock_pool` 已内置 4 次重试（含 L6 轮换路径）。
 6. 未部署 154（本轮无 154 改动）；无 schema 变更/迁移；无凭据轮换。
 7. 版本号 `-dirty` 仅因工作区未提交 `env-up.json`/`seed.json`（构建上下文取自本地工作树）；构建源码 = `8ec93e7389`。
+8. **full FAIL 归因（本轮未修，后续项）**：① 211 共享 PG 积压（`request_journey_observation_outbox` 1,259,895 行、`request_metrics_pending` 94,113、`request_metrics_refresh_pending` 219,867、projection 30s 超时批、`promote_session_turn_details_hot_to_partition` >1m49s、`routeeconomics/history_sql.go` 38s）致请求预处理延迟整体放大 ~4×；早于本车道 3558/3559 部署，未清 211 DB。② 4 条 `missing_request_log`（全在 L6 soak；账本 consume 已成、其中 2 条 `billing_retry_queue` `deduct_credits` 超时重试 completed；request_log 无补写/重试路径）。③ `request_log_key_coverage` 缺 1 条 client_request_id。④ `billing engine gate: config load failed, allowing (fail-open)` 在 gwload 租户高频出现（每请求 DB 查询失败，1109 次）。
+9. **full 复跑前置**：先处理 211 共享 PG 积压/投影与 journey drainer 性能并补 request_log 超时补偿；本轮不重跑拼通过、不放宽断言。
+10. **12/13 步 fault_evidence FAIL**：12 步 `injection_flaky` 端口 19088/19089 请求 0（no_requests/no_error_responses）、13 步 `recovery_all_ports_serving` 4/12（missing 端口 total=0）；发生在 11-L5-all_bad 提前停止后的级联，登记为待复核（未逐凭据取证）。
 
 ## 8. 证据索引
 
@@ -172,4 +266,5 @@ curl -sS http://192.168.31.211:8783/version                              # 2.6.2
 - R-LIVE 首轮（发现僵尸行）：`05-reports/routing-reliability/20261225T190334-23520/`
 - 修复提交：`0eae27b0ea`、`8ec93e7389`（`bg/probe_queue.go`、`bg/probe_queue_pull_forward_test.go`）
 - 部署日志：`/tmp/l476_deploy_211_v3.log`（本机临时）
-- full L1–L7：`05-reports/run-progress.json`、`05-reports/run-summary.json`、`05-reports/rounds/`、`05-reports/reconciliation.json`（跑完回填）
+- full L1–L7：`05-reports/run-progress.json`、`05-reports/run-summary.json`、`05-reports/rounds/`（16 步 summary/mock-snapshot/resources）、`05-reports/reconciliation.json`、`05-reports/reconciliation-input.json`、`05-reports/campaign-summary.md`、`05-reports/env-up.json`/`seed.json`/`preflight.json`/`env-down.json`
+- 本报告 HTML 版：`05-reports/20261225-l476-probe-queue-fix-rlive-full-report.html`

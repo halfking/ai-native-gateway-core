@@ -1,6 +1,6 @@
 {
   "campaign_id": "gateway-parallel-high-pressure-20261221",
-  "started_at_utc": "2026-12-25T06:13:28Z",
+  "started_at_utc": "2026-12-25T21:54:50Z",
   "target": "existing211",
   "compose_down": {
     "skipped": true
@@ -29,5 +29,5 @@
   "remote_config_skipped": true,
   "remote_source_removed": false,
   "remote_source_skipped": true,
-  "finished_at_utc": "2026-12-25T06:13:31Z"
+  "finished_at_utc": "2026-12-25T21:54:50Z"
 }

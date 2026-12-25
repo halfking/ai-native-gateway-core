@@ -244,3 +244,28 @@ python3 -B .../runner/routing_reliability.py --plan
 - **合并结论**：修复后 R-LIVE 全 12 场景 **12/12 PASS**（主 run 11 项 + R-11 修复后重跑 1 项；主 run FAIL 保留在案）。
   离线单测：`test_routing_reliability.py` **19 条 OK**（`OscillationMockRestoreTests` + R-11 规格/warmup 断言）。
 - 详细报告：`05-reports/20261225-audit-fix-targeted-retest-report.md` / `.html`。
+
+---
+
+## 11. 2026-12-25 晚 探测队列修复后 R-LIVE 单 run 复跑（8 PASS / 4 FAIL，单 run 未全绿）
+
+- 起点：首轮 R-LIVE `20261225T190334-23520`（@build 3557）10 PASS / 2 FAIL（R-11/R-12 `sticky_stable` 0.8/0.9）⇒ 查出
+  211 `credential_probe_queue` 行 id=8796705（cred 99564/19081、`standard-beta`、`next_run_at=2027-01-01`、2026-12-23 遗留）
+  占住 dedup_key ⇒ 周期探测永不执行；产品修复 `0eae27b0ea` → 收紧 `8ec93e7389`（仅拉回 `next_run_at > now()+24h` 的 ready 重复行 +
+  配额用尽守卫），211 部署 build 3558 → 3559（b@8783）；上线日志 `pulled forward future-scheduled duplicate task queue_id=8796705`，
+  行转 `success` attempt 2（无人工 DB 写）。
+- **单 run 复跑 `20261225T203928-40631`**（12:39:28Z → 13:39:28Z，build `2.6.22-8ec93e73-dirty-20261225-3559`）：
+  **8 PASS / 4 FAIL**（overall_status=FAIL）：
+  - **R-05 FAIL**：`fault_port_attempts_bounded` delta 19086=49 > max_allowed=45（affected 30×1.5）；其余检查全 PASS；同为 503 碰撞次数方差
+    （上一 run 44≤45 PASS、v9 亦 PASS），窗内 `node_probe_runs` cred 99569=0（与本轮改动无关）；不放宽阈值，记 FAIL。
+  - **R-08 FAIL**：`switchback_detected detected=False elapsed_seconds=1086.1 max_wait=1080 chunks=30`；目标 cred 99569/19086 注入 401 后
+    `circuit_state=open`/`cooling_until +20min`（`KindAuth` 5m→10m→20m 指数；日志 `cooling_duration_ms 1200000 cooling_cycle 3`），
+    13:21:41.778Z 才 half-open、13:21:42.843Z closed（比 recovery 窗早约 55s 超时）；前两轮 R-08 PASS 为较低冷却档；不调大 `max_wait_seconds`，记 FAIL。
+  - **R-09 FAIL**：warmup `sticky_stable 16/20 0.8`（阈值 ≥0.95），`warmup baseline failed; fault/recovery not executed`；
+    窗 13:20:47–13:21:21Z 仍在 99569 auth 熔断 open 期内（原钉 4 会话被改派，mock_delta 19086=0）。
+  - **R-10 FAIL**：warmup `sticky_stable 10/12 0.8333`；窗 13:21:23–13:21:56Z 横跨 13:21:41.778Z 临界点（ok 105/105）。
+  - **PASS**：R-01（193/193、sticky 12/12）、R-02（切回 61.0s/480s）、R-03（24.2s）、R-04（242.1s）、R-06（65.6s）、R-07（136.5s）、
+    R-11（c1 191/191 切回 24.7s/480s；c2 265/265 切回 332.8s/480s，余量 147.2s）、R-12（warmup 40/40；fault 1743/1743 max 97.1s；
+    切回 186.3s/540s ratio 10/12）。
+- 结论：**未达单 run 12/12 全绿**；R-05（边界方差）、R-08（auth 冷却 20min vs 1080s 窗）、R-09/R-10（R-08 时间线级联）如实记 FAIL，
+  不以拆分重跑拼成 12/12。详细报告：`05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md` / `.html`。

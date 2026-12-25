@@ -189,13 +189,27 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 ## 当前未验证（诚实边界）
 
-- **2026-12-25 修复后仅做定向复测（非 full）**：8 步缩短版（L4 healthy 300s、rate_429 420s、all_bad 300s、
-  quota_exhausted 300s、broken_stream 300s、recovery 300s、single_provider_slow 300s、L7 converge）
-  run_id `20261225T034443-488574000` 8/8 PASS、L7 对账 PASS；**full L1–L7 11.7h 默认时长未在修复后重跑**
-  （L6 soak 21600s、200 clients L2、`.30` SSH 轮换稳定性等仍待下一轮验证）。详见
-  `05-reports/20261225-audit-fix-targeted-retest-report.md`。
-- 定向复测的资源配置采样中 gateway 容器项为 0（当时活跃槽已切到 a/8781，旧采样命令未列 a 槽）；
-  该 harness 缺陷已修（`dee4b4eeab`，补列 `llm-gateway-211-a`），但尚未在下一轮真机 run 中产生有效 a 槽样本。
+- **2026-12-25 晚 full L1–L7 默认时长重跑已执行完，总体 FAIL**（`ci --mode full`，`run_id=20261225T134051-790513000`，
+  16 步计划 42060s 不缩短；实际 13:40:51Z → 21:54:45Z）：**4 PASS / 12 FAIL**（PASS：00-L1 healthy、01/02-L2 healthy 20/60c、
+  09-L5-rate_429、14-L6-soak_mixed（满 21600s）；FAIL：03/04-L2 healthy 150/200c、05-L3、06-L4、07/08/10/11/12/13-L5、15-L7）。
+  - L7 对账 `reconciliation.json`：**9 PASS / 2 FAIL**；`no_ghost_bills` `missing_request_log=4`（v8 full 258 → 4，未归零；
+    4 条全在 L6 soak 窗、账本 consume 已成、其中 2 条 `billing_retry_queue` `deduct_credits` 超时重试 completed、
+    request_log 无补写路径）；`request_log_key_coverage` 缺 1 条 client_request_id；L7 收敛 913s > 900s（恒 missing=4）。
+  - v8 响应尾超时**未复现**（L6 soak p95 20.79s / p99 32.67s，ct=150s 下 timeout=0、仅 2 条 gateway_5xx）。
+  - 但健康路径 ct=30s 在 ≥150 clients 大量 timeout（03/04 步 p95 ~30.8s）⇒ L2–L5 多步 `error_rate_window` 提前停止；
+    根因取证为 211 共享 PG 积压（journey outbox 1,259,895 行、metrics pending 94,113 / refresh pending 219,867、
+    projection 批 30s 超时、`promote_session_turn_details_hot_to_partition` >1m49s），健康延迟较 12-24 build 3548（p95 1.88s）
+    放大 ~4×（build 3554 起即已劣化，早于本轮 3558/3559 部署）。
+  - 12/13-L5 fault_evidence FAIL（12 步 19088/19089 `requests=0`；13 步 `ports_serving=4/12`、missing 端口 total=0）发生在
+    11-L5-all_bad 提前停止后的级联，登记为待复核。
+  - 报告：`05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md` / `.html`；摘要 `05-reports/run-summary.json`、
+    `05-reports/reconciliation.json`、`05-reports/campaign-summary.md`；`ci` finally 已 `env-down`（21:54:50Z）。
+- **修复后 full 尚未 PASS**；复跑前置：处置 211 共享 PG 积压/投影与 journey drainer 性能、补 request_log 超时写入补偿
+  （本轮未改这些路径、未清 211 DB、不放宽断言）。
+- **2026-12-25 修复后定向复测（非 full）**：8 步缩短版 run_id `20261225T034443-488574000` 8/8 PASS、L7 对账 PASS
+  （历史记录，详见 `05-reports/20261225-audit-fix-targeted-retest-report.md`）。
+- **资源采样**：`dee4b4eeab` 补列 a/b/s 三槽后，本轮 full 已采到活跃槽 b@8783 有效样本（b CPU max 2495.33% / mem max 964 MiB，
+  a/s 恒 0）；a 槽活跃时的真机样本仍未产出（待 a 槽在役 run）。
 - 以下为 2026-12-22 历史边界（保留）：
 - 2026-12-22 06:00 定时任务已实际执行：smoke 经修复后 PASS；full 前几轮暴露并修复了 ingress 并发、候选
   解析 DB 重试、URSM v2 读瞬时失败/部署关闸、mock 控制超时等问题；审计时（16:3x）修复后 full #9 正在
