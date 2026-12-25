@@ -39,7 +39,10 @@
   `05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md`
   （HTML 图表总结：`05-reports/20261225-l476-probe-queue-fix-rlive-full-report.html`；
   R-LIVE 证据 `05-reports/routing-reliability/20261225T190334-23520/`、`20261225T203928-40631/`；
-  full 摘要 `05-reports/run-summary.json`、`05-reports/reconciliation.json`、`05-reports/campaign-summary.md`、`05-reports/rounds/`）
+ full 摘要 `05-reports/run-summary.json`、`05-reports/reconciliation.json`、`05-reports/campaign-summary.md`、`05-reports/rounds/`；
+ full FAIL 根因机制见报告 §5.5.1：211 journey outbox claim 查询退化为 Seq Scan（单事务 6.69 s）而 drainer 轮询 1 s/批 32
+ ⇒ 认领上限 ≈4.8 行/s vs 到达峰值 55.3 行/s，1,379,083 行**一行未被认领**（attempts=0），积压自 12-24 18:00Z 起从未排空
+ ⇒ v8 基线 PASS / 本轮 FAIL 的差异由「DB 是否空」解释，非本轮代码改动）
 - source_plan: `../../../.planning/2026-12-21-gateway-parallel-load-test-plan/gateway-parallel-high-pressure-approval-plan.md`
 - model_prefix: `__gwload_20261221__`
 - pressure_traffic_started: `false`
