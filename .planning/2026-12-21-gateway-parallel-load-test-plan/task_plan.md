@@ -4,18 +4,23 @@
 Produce an approval-ready Markdown and HTML plan for a long-duration, high-pressure gateway campaign that uses mock clients and mock providers, isolates all state from 211 production, and proves routing, sessions, and three-tier billing attribution before any execution.
 
 ## Next Step
-2026-12-24/25 设计对照补强轮已收口：**smoke PASS**；R-LIVE 全 12 场景**首次取得真机取证**（首跑 5 PASS / 7 FAIL，
-补跑 R-11 FAIL、R-12 修复后重跑 FAIL）；full L1–L7 执行 15/16 步、**8 PASS / 7 FAIL**，L7 回顾对账
-**8 PASS / 2 FAIL / 1 UNKNOWN** ⇒ **总体 FAIL**（未放宽任何断言）。
-待 owner 拍板的**产品缺陷**（本轮不改产品代码）：① 请求日志/账本一致性（`missing_request_log=258`，
-并发出现 `trace.FlushToPG: request log row not found`）；② 服务端 success 但客户端 30s 读超时（响应收尾阻塞）；
-③ 全挂场景首批失败 78–93s 而非快速 503；④ 恢复后**不自动回钉原凭据**（R-02/04/07/08/10 + R-11 + R-12）。
-**下一轮建议**：产品缺陷修复并重新部署后，在资源可控窗口重跑 full（完整 11.7h，不缩短）＋复跑 R-LIVE 全 12 场景；
-重跑前确认 `.30` SSH 稳定与 mock 快照可用。
-最终报告：`docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261224-full-gap-test-report.md`（＋同名 `.html`）。
+2026-12-25/26 复核轮（L478／第 347 轮）已收口：**探测队列远期行修复落地并经 211 部署自愈验证**
+（`0eae27b0ea`→`8ec93e7389`，build 3558→3559）；R-LIVE 单 run **8 PASS / 4 FAIL**（R-05/R-08/R-09/R-10）；
+full L1–L7（16 步 42060s 不缩短）**4 PASS / 12 FAIL**，L7 对账 **9 PASS / 2 FAIL** ⇒ **总体 FAIL**
+（未放宽任何断言、未调大阈值、未复跑拼通过）。
+与 v8 对比：`missing_request_log` **258 → 4**（未归零）；**响应尾超时未复现**（L6 soak p95 20.79s < ct 150s）。
+full FAIL 主因已只读取证为 **211 共享 PG `request_journey_observation_outbox` 积压 1,379,083 行**：
+claim 查询退化为 Seq Scan（860MB 外排、单事务 6.69s）而 drainer 认领上限 ≈4.8 行/s vs 到达峰值 55.3 行/s
+⇒ 积压自我维持；**积压自 12-24 18:00Z 起从未排空，非本轮引入**。
+**下一轮建议**（按优先级）：① claim 补可用索引路径（现 `idx_..._due` 与 `ORDER BY created_at FOR UPDATE SKIP LOCKED`
+不匹配）＋ drainer 按 backlog 自适应批量/轮询 ＋ 补 claim 失败可观测；② 1.38M 行/5.5GB 独立清积压窗口；
+③ 补 `request_log` 超时写入补偿（`missing_request_log=4` 归因见报告 §5.4）；④ 211 存量 `credential_probe_queue`
+僵尸行批量对齐（修复只解 `dedup_key` 占用，存量行未清）；⑤ 上述落地后再在资源可控窗口重跑 full（完整 11.7h，不缩短）
+＋复跑 R-LIVE 全 12 场景，重跑前确认 `.30` SSH 稳定与 mock 快照可用。
+最终报告：`docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md`（＋同名 `.html`）。
 
 ## Current Phase
-Phase 11
+Phase 12
 
 ## Phases
 
@@ -98,6 +103,18 @@ Phase 11
 - [x] full L1–L7（`20261224T102130-416952000`）执行 15/16 步 ＋ L7 只读回顾对账
 - [x] 报告与 HTML 总结落盘；env-down 完成（12 mock 端口全停、`.32` keys 文件删除）
 - **Status:** executed — 总体 **FAIL**（8 PASS / 7 FAIL 步；L7 8 PASS / 2 FAIL / 1 UNKNOWN）；L5/L6/L7 首次取得真机取证
+
+### Phase 12: 2026-12-25/26 探测队列远期行修复 ＋ R-LIVE/full 复核（L478／第 347 轮）
+- [x] 211 只读取证：定位 `credential_probe_queue` 远期 `ready` 行占住 `dedup_key` ⇒ 周期入队 `inserted:false`、泵每 60s 顺延 `node_probe_state.next_retry_at` ⇒ 探测永不执行
+- [x] 产品修复 `0eae27b0ea`（`bg/probe_queue.go` 拉回远期 ready 行，配额用尽 `NOT EXISTS` 守卫 ＋ `bg/probe_queue_pull_forward_test.go`）
+- [x] 首版修法过宽（6h 协议停泊行被每分钟拉回重探）⇒ 收紧 `8ec93e7389`（`probeQueuePullForwardHorizon = 24h` ＋ 负例测试）
+- [x] 211 标准脚本部署 3558→3559（`deploy-211.sh`，`DEPLOY_RC=0`）⇒ **上线即自愈**（`queue_id=8796705` 拉回 → `direct round healthy` → 行转 `success`，无人工 DB 写）
+- [x] R-LIVE 单 run 复跑（`20261225T203928-40631` @3559）＝ **8 PASS / 4 FAIL**（R-05 边界方差、R-08 auth 熔断 20min vs `max_wait=1080s`、R-09/R-10 级联）
+- [x] full L1–L7 重跑（`20261225T134051-790513000`，16 步 42060s 不缩短）＝ **4 PASS / 12 FAIL**；L7 对账 **9 PASS / 2 FAIL**
+- [x] `missing_request_log` **258 → 4**（未归零）；**响应尾超时未复现**
+- [x] 共享 PG 积压机制只读取证（报告 §5.5.1）：Seq Scan ＋ 860,848kB 磁盘外排、claim 单事务 6.69s、认领上限 4.8 行/s vs 到达 55.3 行/s ⇒ 积压自我维持，自 12-24 起从未排空
+- [x] 报告与 HTML 落盘；`env-down` 完成（12 mock 端口全停、`.32` keys 文件删除）
+- **Status:** executed — 总体 **FAIL**（R-LIVE 8/12；full 4/16 步；L7 9/11）；**修复未做**（outbox claim 索引/批量策略、清积压窗口、`request_log` 超时写入补偿、211 存量僵尸行批量对齐）
 
 
 ## Decisions Made
