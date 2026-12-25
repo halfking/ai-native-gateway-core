@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScopeDirectory from '../components/ScopeDirectory.vue'
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
 import { formatDateTime } from '../utils/datetime'
@@ -23,6 +24,7 @@ const { t } = useI18n()
 const { tenantStatusLabel } = useTenantStatusLabel()
 
 const router = useRouter()
+const expanded = ref<string | number>()
 const tenants = ref<Tenant[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -222,15 +224,21 @@ onMounted(load)
         </tr>
       </thead>
       <tbody>
+        <template v-for="tenant in tenants" :key="tenant.code">
         <tr
-          v-for="tenant in tenants"
-          :key="tenant.code"
           class="tenant-row"
           tabindex="0"
           @click="goDetail(tenant)"
           @keydown.enter="goDetail(tenant)"
         >
-          <td><strong>{{ tenant.name }}</strong></td>
+          <td>
+              <button type="button" class="btn btn-ghost btn-sm" :aria-label="t('scope.directory') + ' ' + tenant.name"
+                :aria-expanded="expanded === tenant.code" :data-testid="`expand-tenant-${tenant.code}`"
+                @keydown.stop @click.stop="expanded = expanded === tenant.code ? undefined : tenant.code">
+                {{ expanded === tenant.code ? '▾' : '▸' }}
+              </button>
+              <strong>{{ tenant.name }}</strong>
+            </td>
           <td><code>{{ tenant.code }}</code></td>
           <td><span class="badge" :class="statusColor(tenant.status)">{{ statusLabel(tenant.status) }}</span></td>
           <td>
@@ -252,6 +260,10 @@ onMounted(load)
             <button class="btn btn-ghost btn-sm" :data-testid="'tenant-view-ledger-' + tenant.code" @click="goLedger(tenant)">{{ t('ledger.viewLedger') }}</button>
           </td>
         </tr>
+          <tr v-if="expanded === tenant.code">
+            <td colspan="11"><ScopeDirectory :tenant="tenant.code" /></td>
+          </tr>
+        </template>
       </tbody>
     </table>
       </template>

@@ -92,6 +92,49 @@ var destructiveGuardedDB = map[string]destructiveFixture{
 			return nil
 		},
 	},
+	// These fixtures need migrated loopback databases and must check resolved PG hosts.
+	"SCOPE_TEST_DATABASE_URL": {
+		path: "admin/scope_report_pg_test.go",
+		guard: func(body string) []string {
+			history, err := os.ReadFile("../../admin/scope_history_pg_test.go")
+			if err != nil {
+				return []string{err.Error()}
+			}
+			for _, src := range []string{body, string(history)} {
+				for _, token := range []string{
+					`os.Getenv("SCOPE_TEST_DATABASE_URL")`, `if dsn == "" {`, `t.Skip(`,
+					`pgxpool.ParseConfig(dsn)`, `!strings.HasSuffix(cfg.ConnConfig.Database, "_test")`,
+					`cfg.ConnConfig.Host != "localhost" && cfg.ConnConfig.Host != "127.0.0.1"`,
+					`t.Fatal("local _test database required")`, `range cfg.ConnConfig.Fallbacks`,
+					`fallback.Host != "localhost" && fallback.Host != "127.0.0.1"`,
+					`t.Fatal("remote fallback not permitted")`, `pgxpool.NewWithConfig(ctx, cfg)`,
+				} {
+					if !strings.Contains(src, token) {
+						return []string{"scope fixture guard missing: " + token}
+					}
+				}
+			}
+			return nil
+		},
+	},
+	"TEST_MAAS_PERIOD_QUOTA_DATABASE_URL": {
+		path: "maas/period_quota_live_test.go",
+		guard: func(body string) []string {
+			for _, token := range []string{
+				`pgxpool.ParseConfig(url)`,
+				`require.True(t, strings.HasSuffix(cfg.ConnConfig.Database, "_test"))`,
+				`require.Contains(t, []string{"127.0.0.1", "localhost", "::1"}, cfg.ConnConfig.Host)`,
+				`range cfg.ConnConfig.Fallbacks`,
+				`require.Contains(t, []string{"127.0.0.1", "localhost", "::1"}, fallback.Host)`,
+				`cfg.MaxConns = 1`, `pgxpool.NewWithConfig(ctx, cfg)`,
+			} {
+				if !strings.Contains(body, token) {
+					return []string{"period quota fixture guard missing: " + token}
+				}
+			}
+			return nil
+		},
+	},
 	"REPORT_E2E_TEST_DATABASE_URL": {
 		path:  "domains/reportrollup/realdb_e2e_test.go",
 		guard: reportRollupGuardProblems,

@@ -1,0 +1,34 @@
+url: ${BASE_URL}
+---
+- extendedWaitUntil:
+    visible:
+      id: "每日.*周期限额.*"
+    timeout: 20000
+- tapOn:
+    id: "每日.*周期限额.*"
+- eraseText: 18
+- inputText: "1"
+- tapOn:
+    id: period-block-daily
+- tapOn:
+    id: period-save-daily
+- extendedWaitUntil:
+    visible: ".*周期额度已更新.*"
+    timeout: 15000
+- takeScreenshot: period-configured
+- runScript:
+    file: request.js
+    env:
+      EXPECT: "402"
+      MODEL: "sim3t-alpha"
+- tapOn:
+    id: period-remove-daily
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*已删除该周期额度.*"
+    timeout: 15000
+- runScript:
+    file: request.js
+    env:
+      EXPECT: "200"
+      MODEL: "sim3t-alpha"

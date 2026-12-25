@@ -149,3 +149,79 @@ describe('SubjectModelPolicyPanel（org 级）', () => {
     expect(wrapper.find('.modal .alert-danger').exists()).toBe(true)
   })
 })
+
+describe('SubjectModelPolicyPanel subject changes and errors', () => {
+  it('allows an organization reader to inspect but not alter policies', async () => {
+    const wrapper = await mountPanel({ readOnly: true })
+    expect(wrapper.find('tbody').text()).toContain('glm-5.2')
+    expect(wrapper.findAll('button, tbody input, thead input')).toHaveLength(0)
+  })
+
+  it('closes stale edits and reloads when the subject changes', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('.actions .btn-primary').trigger('click')
+    await wrapper.setProps({ scope: 'user', subjectId: 8 })
+    await flushPromises()
+    expect(wrapper.find('.modal').exists()).toBe(false)
+    expect(listSubjectModelPolicies).toHaveBeenLastCalledWith('user', 8, { includeDeleted: false })
+  })
+
+  it('keeps failed additions visible so they can be retried', async () => {
+    vi.mocked(createSubjectModelPolicy).mockRejectedValueOnce(new Error('save failed'))
+    const wrapper = await mountPanel()
+    await wrapper.find('.actions .btn-primary').trigger('click')
+    await wrapper.find('.modal input[placeholder*="minimax"]').setValue('new-model')
+    await wrapper.find('.modal-actions .btn-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.modal .alert-danger').text()).toContain('new-model')
+  })
+})
+
+describe('SubjectModelPolicyPanel asynchronous operations', () => {
+  it('does not display a late response for a previous subject', async () => {
+    let finish!: () => void
+    vi.mocked(listSubjectModelPolicies).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ policies: [{ ...orgPolicies[0], canonical_name: 'stale' }], count: 1 })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.setProps({ scope: 'user', subjectId: 8 })
+    await flushPromises()
+    finish()
+    await flushPromises()
+    expect(wrapper.find('tbody').text()).toContain('glm-5.2')
+    expect(wrapper.text()).not.toContain('stale')
+  })
+
+  it('stops a batch when the subject or privilege changes', async () => {
+    let finish!: () => void
+    vi.mocked(createSubjectModelPolicy).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ id: 4, status: 'created', policy: orgPolicies[0], message: '' })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.find('.actions .btn-primary').trigger('click')
+    wrapper.findComponent({ name: 'ModelPicker' }).vm.$emit('update:modelValue', ['kimi-k3', 'minimax-m3'])
+    await flushPromises()
+    await wrapper.find('.modal-actions .btn-primary').trigger('click')
+    await wrapper.setProps({ scope: 'user', subjectId: 8, readOnly: true })
+    finish()
+    await flushPromises()
+    expect(createSubjectModelPolicy).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.modal').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('only retries failed submissions after a partially successful batch', async () => {
+    vi.mocked(createSubjectModelPolicy).mockRejectedValueOnce(new Error('retry'))
+    const wrapper = await mountPanel()
+    await wrapper.find('.actions .btn-primary').trigger('click')
+    wrapper.findComponent({ name: 'ModelPicker' }).vm.$emit('update:modelValue', ['kimi-k3', 'minimax-m3'])
+    await flushPromises()
+    await wrapper.find('.modal-actions .btn-primary').trigger('click')
+    await flushPromises()
+    await wrapper.find('.modal-actions .btn-primary').trigger('click')
+    await flushPromises()
+    const submitted = vi.mocked(createSubjectModelPolicy).mock.calls.map((args) => args[2].canonical_name)
+    expect(submitted).toEqual(['kimi-k3', 'minimax-m3', 'kimi-k3'])
+    expect(wrapper.find('.modal').exists()).toBe(false)
+  })
+})

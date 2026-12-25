@@ -460,3 +460,5 @@
 442	1017_balance_routing_and_access_packages.sql
 443	1018_period_quota_policies.sql
 444	1019_model_residency.sql
+445	1021_scoped_mcp.sql
+446	1022_period_quota_reservations.sql

@@ -105,6 +105,7 @@ import my from './my'
 import windowQuota from './windowQuota'
 import ledger from './ledger'
 import quotaUsage from './quotaUsage'
+import scope from './scope'
 import mcpGateway from './mcpGateway'
 
 export default {
@@ -213,5 +214,6 @@ export default {
   windowQuota,
   ledger,
   quotaUsage,
+  scope,
   mcpGateway,
 }

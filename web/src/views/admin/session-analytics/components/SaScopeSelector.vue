@@ -52,8 +52,8 @@ const isRegularUser = computed(() => !isSuper.value && !isTenantAdmin.value)
 
 const tenants = ref<Tenant[]>([])
 const orgs = ref<Org[]>([])
-const loading = ref(false)
-const loadError = ref('')
+const tenantLoadFailed = ref(false)
+const orgLoadFailed = ref(false)
 
 const level = computed({
   get: () => props.modelValue.level,
@@ -71,12 +71,12 @@ const level = computed({
 })
 
 const tenantId = computed({
-  get: () => props.modelValue.tenant_id,
-  set: (v: string | undefined) => emit('update:modelValue', { ...props.modelValue, tenant_id: v, org_id: undefined }),
+  get: () => (isTenantAdmin.value ? store.userInfo?.tenant_id : props.modelValue.tenant_id) || '',
+  set: (v: string) => emit('update:modelValue', { level: level.value, tenant_id: v || undefined }),
 })
 
 const orgId = computed({
-  get: () => props.modelValue.org_id,
+  get: () => props.modelValue.org_id || '',
   set: (v: string | undefined) => emit('update:modelValue', { ...props.modelValue, org_id: v }),
 })
 
@@ -99,33 +99,38 @@ const levels = computed(() => {
   return out
 })
 
-// 组织下拉只在有租户上下文时加载（site 层级无租户语义）。
+// 组织层可直接选组织，指定租户时列表随之收窄。
 const orgSelectVisible = computed(() =>
   level.value === 'org' && (isSuper.value || isTenantAdmin.value),
 )
 
-async function loadOrgs(tenant: string | undefined) {
-  orgs.value = []
-  if (!tenant && !isTenantAdmin.value) return
-  if (!tenant && isTenantAdmin.value) tenant = store.userInfo?.tenant_id
+watch(isSuper, async (allowed, _, onCleanup) => {
+  if (!allowed) return
+  let active = true
+  onCleanup(() => { active = false })
   try {
-    orgs.value = await getOrgs(tenant)
+    const result = await getTenantsAdmin()
+    if (active) tenants.value = result
   } catch {
-    // 组织下拉加载失败 = 该维度暂时不可选；下拉空 + 提示条，
-    // 不把「加载失败」伪装成「没有组织」。
-    orgs.value = []
+    if (active) tenantLoadFailed.value = true
   }
-}
+}, { immediate: true })
 
-watch(orgSelectVisible, (v) => {
-  if (v) void loadOrgs(tenantId.value)
-})
-watch(tenantId, () => {
-  if (orgSelectVisible.value) void loadOrgs(tenantId.value)
-})
+watch([orgSelectVisible, tenantId], async ([visible, tenant], _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  orgs.value = []
+  orgLoadFailed.value = false
+  if (!visible) return
+  try {
+    const result = await getOrgs(tenant || undefined)
+    if (active) orgs.value = result
+  } catch {
+    if (active) orgLoadFailed.value = true
+  }
+}, { immediate: true })
 
-onMounted(async () => {
-  if (orgSelectVisible.value) void loadOrgs(tenantId.value)
+onMounted(() => {
   // 深链 owner（/users「全量信息」跳过来）⇒ 直接落 user 层。
   if (props.presetOwner && level.value !== 'user') {
     emit('update:modelValue', { level: 'user', tenant_id: tenantId.value, owner: props.presetOwner })
@@ -135,11 +140,10 @@ onMounted(async () => {
 const activeSummary = computed(() => {
   const parts: string[] = []
   if (level.value === 'site') return t('sessionAnalytics.scope.summarySite')
-  if (isTenantAdmin.value && tenantId.value) parts.push(tenantId.value)
-  else if (tenantId.value) parts.push(tenantId.value)
-  if (level.value === 'org' && orgId.value) parts.push(`#${orgId.value}`)
+  if (tenantId.value) parts.push(tenantId.value)
+  if (orgId.value) parts.push(`#${orgId.value}`)
   if (level.value === 'user' && owner.value) parts.push(owner.value)
-  return parts.length ? parts.join(' / ') : '—'
+  return parts.length ? parts.join(' / ') : t('sessionAnalytics.scope.summarySite')
 })
 </script>
 
@@ -154,6 +158,7 @@ const activeSummary = computed(() => {
         class="sa-scope__level"
         :class="{ active: level === lv.value, disabled: lv.disabled }"
         :disabled="lv.disabled"
+        :aria-pressed="level === lv.value"
         :data-testid="`sa-scope-${lv.value}`"
         @click="!lv.disabled && (level = lv.value)"
       >{{ lv.label }}</button>
@@ -164,6 +169,7 @@ const activeSummary = computed(() => {
       v-model="tenantId"
       class="sa-scope__select"
       :disabled="tenantLocked"
+      :aria-label="t('sessionAnalytics.scope.tenant')"
       :title="tenantLocked ? t('sessionAnalytics.scope.tenantLocked') : undefined"
       data-testid="sa-scope-tenant-select"
     >
@@ -171,40 +177,45 @@ const activeSummary = computed(() => {
       <option v-if="isTenantAdmin" :value="store.userInfo?.tenant_id">
         {{ store.userInfo?.tenant_id }}（{{ t('sessionAnalytics.scope.tenantLocked') }}）
       </option>
-      <option v-for="tn in tenants" :key="tn.code" :value="tn.code">{{ tn.name }} ({{ tn.code }})</option>
+      <option v-for="tn in tenants" :key="tn.code" :value="tn.code">{{ tn.name === tn.code ? tn.name : `${tn.name} (${tn.code})` }}</option>
     </select>
 
     <select
       v-if="orgSelectVisible"
       v-model="orgId"
+      :aria-label="t('sessionAnalytics.scope.org')"
       class="sa-scope__select"
       data-testid="sa-scope-org-select"
     >
       <option value="">{{ t('sessionAnalytics.scope.allOrgs') }}</option>
-      <option v-for="og in orgs" :key="og.id" :value="String(og.id)">{{ og.name }} ({{ og.code }})</option>
+      <option v-for="og in orgs" :key="og.id" :value="String(og.id)">{{ og.name === og.code ? og.name : `${og.name} (${og.code})` }}</option>
     </select>
 
     <input
       v-if="level === 'user'"
       v-model="owner"
+      :aria-label="t('sessionAnalytics.scope.user')"
       class="sa-scope__owner"
       :placeholder="t('sessionAnalytics.scope.ownerPlaceholder')"
       data-testid="sa-scope-owner"
     >
 
     <span class="sa-scope__summary" data-testid="sa-scope-summary">{{ activeSummary }}</span>
+    <span v-if="tenantLoadFailed || orgLoadFailed" role="alert">{{ t('sessionAnalytics.scope.loadFailed') }}</span>
   </div>
 </template>
 
 <style scoped>
 .sa-scope {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 .sa-scope__label { font-size: 12px; color: var(--muted); }
-.sa-scope__levels { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.sa-scope__levels { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .sa-scope__level {
   border: none;
   background: var(--card);
@@ -218,8 +229,11 @@ const activeSummary = computed(() => {
 .sa-scope__level.active { background: var(--accent); color: var(--bg, #fff); }
 .sa-scope__level.disabled { opacity: 0.4; cursor: not-allowed; }
 .sa-scope__select, .sa-scope__owner {
-  max-width: 180px;
+  max-width: min(18rem, 100%);
+  min-width: 0;
   font-size: 12px;
 }
-.sa-scope__summary { font-size: 12px; color: var(--muted); }
+.sa-scope__select { width: auto; text-overflow: ellipsis; }
+.sa-scope__owner { width: 12rem; }
+.sa-scope__summary { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 </style>

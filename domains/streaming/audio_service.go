@@ -20,7 +20,6 @@
 package streaming
 
 import (
-	"github.com/kaixuan/llm-gateway-go/settings"
 	"bufio"
 	"bytes"
 	"context"
@@ -37,6 +36,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
@@ -45,6 +45,7 @@ import (
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/resolve"
+	"github.com/kaixuan/llm-gateway-go/settings"
 	"github.com/kaixuan/llm-gateway-go/upstream"
 )
 
@@ -131,7 +132,8 @@ type AudioService struct {
 	// nil ⇒ canonical 为空 ⇒ 策略检查跳过（fail-open）。
 	policyResolver *resolve.Resolver
 	// usageLog 可选：把 audio_seconds / credits 写入 _request_logs_hot。
-	usageLog AudioUsageLogger
+	usageLog  AudioUsageLogger
+	telemetry *telemetry.Client
 }
 
 func NewAudioService(resolver AudioProviderResolver, upstreamClient *upstream.Client) *AudioService {
@@ -403,6 +405,11 @@ func (s *AudioService) Transcribe(ctx context.Context, req TranscribeRequest, em
 			} else {
 				res, err = s.transcribeViaMultipart(ctx, cand, req, emit)
 			}
+			// A raw provider response can be preserved for audit without
+			// being a usable transcript. Only stream callers can relay SSE.
+			if err == nil && ((res.RelayIsSSE && !req.Stream) || (!res.RelayIsSSE && res.relayOutcome == "failure")) {
+				err = errInvalidTranscription
+			}
 			if err == nil {
 				return res, nil
 			}
@@ -641,44 +648,58 @@ func (s *AudioService) transcribeViaMultipart(ctx context.Context, cand provider
 		UpstreamModel: cand.RawModel,
 		RelayBody:     body,
 	}
-	if strings.Contains(ct, "text/event-stream") {
+	// Billing depends on the terminal response even if auditing is disabled.
+	if strings.Contains(strings.ToLower(ct), "text/event-stream") {
 		res.RelayIsSSE = true
-		if _, observingIngress := ctx.Value(modalityIngressKey{}).(*modalityIngress); observingIngress || attemptObserver != nil {
-			var terminal []byte
-			res.relayOutcome, terminal = transcriptionStreamEvidence(ctx, body)
-			if attemptObserver != nil && terminal != nil {
-				attemptObserver.RecordResponse(terminal, transcriptionMediaUsage(terminal, "provider_transcription_final", false))
-			}
-			attemptObserver.Finish(res.relayOutcome)
+		var terminal []byte
+		res.relayOutcome, terminal = transcriptionStreamEvidence(ctx, body)
+		if terminal != nil {
+			res.recordMultipartUsage(attemptObserver, terminal, "provider_transcription_final")
 		}
-		// Preserve the upstream stream while recording its protocol outcome separately.
+		attemptObserver.Finish(res.relayOutcome)
 		return res, nil
 	}
-	if req.ResponseFormat == "text" || req.ResponseFormat == "srt" || req.ResponseFormat == "vtt" {
+	plain := req.ResponseFormat == "text" || req.ResponseFormat == "srt" || req.ResponseFormat == "vtt"
+	if plain && !strings.Contains(strings.ToLower(ct), "json") && len(bytes.TrimSpace(body)) > 0 {
 		res.RelayIsTextOnly = true
 		res.Text = string(body)
-		if len(body) > 0 {
-			attemptObserver.Finish("success")
-		}
+		attemptObserver.Finish("success")
 		return res, nil
 	}
 	var parsed struct {
-		Text  *string `json:"text"`
-		Model string  `json:"model"`
+		Text     *string         `json:"text"`
+		Model    string          `json:"model"`
+		Error    json.RawMessage `json:"error"`
+		BaseResp struct {
+			Status int `json:"status_code"`
+		} `json:"base_resp"`
 	}
-	if jerr := json.Unmarshal(body, &parsed); jerr == nil {
-		if parsed.Text != nil {
-			res.Text = *parsed.Text
-			if attemptObserver != nil {
-				attemptObserver.RecordResponse(body, transcriptionMediaUsage(body, "provider_transcription", false))
-			}
-			attemptObserver.Finish("success")
-		}
-		if parsed.Model != "" {
-			res.UpstreamModel = parsed.Model
-		}
+	if json.Unmarshal(body, &parsed) != nil || parsed.Text == nil || hasMediaJSONError(parsed.Error) || parsed.BaseResp.Status != 0 {
+		// Preserve the provider-attempt contract for unrecognized 2xx
+		// responses. Transcribe rejects this result before charging.
+		res.relayOutcome = "failure"
+		return res, nil
 	}
+	res.Text = *parsed.Text
+	if parsed.Model != "" {
+		res.UpstreamModel = parsed.Model
+	}
+	res.recordMultipartUsage(attemptObserver, body, "provider_transcription")
+	attemptObserver.Finish("success")
 	return res, nil
+}
+
+func (res *TranscribeResult) recordMultipartUsage(observer *providerAttemptRecorder, body []byte, source string) {
+	usage := transcriptionMediaUsage(body, source, false)
+	observer.RecordResponse(body, usage)
+	micros := usage.AudioBilledDurationUS
+	if micros == nil || *micros <= 0 {
+		micros = usage.AudioInputDurationUS
+	}
+	if micros != nil && *micros > 0 {
+		seconds := float64(*micros) / 1e6
+		res.DurationSeconds = &seconds
+	}
 }
 
 // xiaomiASRLanguageAliases 把 OpenAI 的 language 字段（ISO-639-1，客户端
@@ -1466,8 +1487,8 @@ func (s *AudioService) authenticate(w http.ResponseWriter, r *http.Request, requ
 	//	成本计入依赖请求后计费（chargeTranscription 链），如需预检成本须先做
 	//	音频时长探测，属增量功能。
 	if s.tieredBalanceGate != nil && keyInfo != nil && keyInfo.TenantID != "" &&
-			!(keyInfo.TenantID == "default" && settings.TieredExemptDefaultTenant()) &&
-			!(keyInfo.IsInternal && settings.TieredExemptInternalKeys()) && !tenantBillingExempt(r.Context(), keyInfo) {
+		!(keyInfo.TenantID == "default" && settings.TieredExemptDefaultTenant()) &&
+		!(keyInfo.IsInternal && settings.TieredExemptInternalKeys()) && !tenantBillingExempt(r.Context(), keyInfo) {
 		owner := ""
 		if keyInfo.OwnerUser != nil {
 			owner = *keyInfo.OwnerUser
@@ -1479,7 +1500,10 @@ func (s *AudioService) authenticate(w http.ResponseWriter, r *http.Request, requ
 		} else if blocked != nil && !blocked.Allow {
 			slog.Warn("tiered balance precheck rejected audio request",
 				"request_id", requestID, "owner_user", owner, "reason", blocked.Reason)
-			writeErrorJSON(w, http.StatusPaymentRequired, requestID, blocked.Reason, "insufficient_quota", "billing_insufficient_balance")
+			failure := describeBalanceRejection(blocked)
+			markModalityProtocolFailure(r, failure.code)
+			s.recordAudioBilling(r.Context(), keyInfo, requestID, "", 0, failure.status, failure.code)
+			writeErrorJSON(w, failure.status, requestID, failure.message, failure.kind, failure.code)
 			return nil, false
 		}
 	}
@@ -1493,6 +1517,7 @@ func (s *AudioService) authenticate(w http.ResponseWriter, r *http.Request, requ
 			if verdict.EnforcementMode == "hard" {
 				slog.Warn("team monthly budget exceeded, blocking audio",
 					"request_id", requestID, "team_id", verdict.TeamID)
+				s.recordAudioBilling(r.Context(), keyInfo, requestID, "", 0, http.StatusTooManyRequests, "team_budget_exceeded")
 				writeErrorJSON(w, http.StatusTooManyRequests, requestID, "Team monthly budget exceeded", "rate_limit_exceeded", "team_budget_exceeded")
 				return nil, false
 			} else {
@@ -1573,11 +1598,14 @@ func transcriptionStreamEvidence(ctx context.Context, body []byte) (string, []by
 			Type  string          `json:"type"`
 			Error json.RawMessage `json:"error"`
 		}
-		_ = json.Unmarshal([]byte(data), &payload)
+		valid := json.Unmarshal([]byte(data), &payload) == nil
 		switch {
-		case event == "error" || payload.Type == "error" || (len(payload.Error) != 0 && string(payload.Error) != "null"):
+		case event == "error" || payload.Type == "error" || hasMediaJSONError(payload.Error):
 			return "failure", nil
 		case event == "transcript.text.done" || payload.Type == "transcript.text.done":
+			if !valid || !strings.HasPrefix(data, "{") {
+				return "unknown", nil
+			}
 			terminal = []byte(data)
 		}
 	}

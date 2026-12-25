@@ -31,6 +31,7 @@ export interface PeriodQuotaUsage {
 }
 
 export interface PeriodQuotaResponse {
+  restricted?: boolean
   scope: PeriodQuotaScope
   subject_key: string
   policies: PeriodQuotaPolicy[]
@@ -49,7 +50,7 @@ function periodQuotaBase(scope: PeriodQuotaScope, subjectKey: string): string {
 }
 
 export async function getPeriodQuotas(scope: PeriodQuotaScope, subjectKey: string): Promise<PeriodQuotaResponse> {
-  return req<PeriodQuotaResponse>('GET', periodQuotaBase(scope, subjectKey))
+  return req<PeriodQuotaResponse>('GET', periodQuotaBase(scope, subjectKey), undefined, { cacheTtlMs: 0 })
 }
 
 export async function upsertPeriodQuota(

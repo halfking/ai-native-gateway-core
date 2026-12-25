@@ -65,6 +65,7 @@
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 861 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 862 行逐字保留，含人工改判）
 #gen_append	2026-12-24 补登 MCP 上游 5 条和免费模型 3 条，按处理函数区分读写。保留原 863 行，未追加探测观测。
+#gen_append	2026-12-24 三级额度工作区。登记两条管理路由，MCP 含 PUT，按写接口登记。
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -157,9 +158,11 @@
 /api/admin/billing/booster-packs	ANY	admin/billing_handlers.go:57	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：POST 购买增值包（super_admin；组件未装配 503）——post-surface 探针未覆盖（管理面低频，逐 API 验证属增量）
 /api/admin/billing/booster-packs/	ANY	admin/billing_handlers.go:58	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 租户增值包列表（super_admin）
 /api/admin/billing/configs/	ANY	admin/billing_handlers.go:53	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/PUT 计费配置（super_admin；PUT 走 ON CONFLICT upsert → billing_configs 表，迁移 1008）
+/api/admin/billing/mcp-access	ANY	admin/mcp_access.go:24	write				not-probed-writes	源码核对：handleMCPAccess 的 PUT 路径会更新服务限制及密钥授权，GET 只读。
 /api/admin/billing/modes	ANY	admin/billing_handlers.go:54	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 可用计费模式（super_admin）
 /api/admin/billing/plans	ANY	admin/billing_handlers.go:55	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/POST 套餐（super_admin）
 /api/admin/billing/quotas/	ANY	admin/billing_handlers.go:56	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 配额使用（super_admin；读 Redis 配额视图，未装配 503）
+/api/admin/billing/scope-report	GET	admin/billing_handlers.go:74	read				not-probed-not-reached	逐级报表与 Excel 导出使用同一只读查询，未运行写操作探针。
 /api/admin/billing/usage-stats	GET	admin/billing_handlers.go:67	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills	GET	admin/handler.go:1891	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills/batch-mark-paid	POST	admin/handler.go:1890	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查

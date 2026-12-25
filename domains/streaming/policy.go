@@ -44,15 +44,8 @@ import (
 //     request_log diagnostics; never echoed to the client)
 //
 // preAutoModel is the model as the client requested it.  When the
-// caller is the auto-route path, this is "auto" and we skip the
-// first check (the post-rewrite check is performed separately
-// after auto_route resolves the model).
-//
-// 2026-11-27 三级配额制轮：本函数同时执行组织/用户级检查（租户→组织→
-// 用户逐级 AND）。租户级先判（既有语义零变化），命中即返回；org/user
-// 级经 Checker.ResolveOwner 解析（ownerUser → users.id/org_id，带缓存、
-// fail-open），任一级禁用即 denied。层级写入 ctx 供日志（key:
-// modelPolicyDenyScope：tenant/org/user）。
+// caller is the auto-route path, only the model name check is deferred
+// until the post-rewrite pass. Account suspension applies to both passes.
 func enforceTenantModelPolicy(
 	ctx context.Context,
 	preAutoModel string,
@@ -68,33 +61,28 @@ func enforceTenantModelPolicy(
 	if keyInfo.TenantID != "" {
 		tenantID = keyInfo.TenantID
 	}
-	// Skip pre-auto check when client asked for "auto" — user
-	// decision: model="auto" is exempt on the first pass.  The
-	// post-rewrite check (enforceTenantModelPolicyAfterAuto)
-	// re-evaluates with the rewritten canonical model.
-	if preAutoModel == autoRequestMagic {
-		return false, "", tenantID
-	}
-
-	canonical = resolveCanonical(ctx, preAutoModel, resolver, profile)
-	if canonical == "" {
-		return false, "", tenantID
+	if preAutoModel != autoRequestMagic {
+		canonical = resolveCanonical(ctx, preAutoModel, resolver, profile)
 	}
 	return canonicalModelForbidden(ctx, keyInfo, mp, tenantID, canonical), canonical, tenantID
 }
 
 func canonicalModelForbidden(ctx context.Context, keyInfo *authentication.KeyInfo, mp *modelpolicy.Checker, tenantID, canonical string) bool {
 	// Level 1: tenant policy (legacy semantics, byte-for-byte).
-	if mp.IsForbidden(ctx, tenantID, canonical) {
+	checkModel := canonical != "" && canonical != autoRequestMagic
+	if checkModel && mp.IsForbidden(ctx, tenantID, canonical) {
 		return true
 	}
 
-	// Levels 2+3: org and user policies (2026-11-27).  Resolution is
-	// by OwnerUser; internal/loopback keys without an owner resolve to
-	// (0,0) and both checks skip.  Any level's deny ⇒ 403.
+	// Suspension applies even to auto or unresolved names. Legacy owners
+	// without a matching local account still have no org/user policies.
 	if owner := ownerUserOf(keyInfo); owner != "" {
-		userID, orgID, ok := mp.ResolveOwner(ctx, owner)
-		if ok {
+		access := mp.ResolveTenantOwner(ctx, tenantID, owner)
+		if access.Blocked {
+			return true
+		}
+		if checkModel {
+			userID, orgID := access.UserID, access.OrgID
 			if orgID > 0 && mp.IsForbiddenForOrg(ctx, orgID, canonical) {
 				return true
 			}
@@ -109,7 +97,7 @@ func canonicalModelForbidden(ctx context.Context, keyInfo *authentication.KeyInf
 	// needed.  NULL / empty allowed_models_json ⇒ not engaged
 	// (fail-open) ⇒ 存量 NULL 列的 keys 行为零变化；appID<=0（无归属
 	// application 的 key）⇒ skip。任一级 deny ⇒ 403（与 org/user 同链）。
-	return keyInfo.ApplicationID > 0 && mp.IsForbiddenForApplication(ctx, int64(keyInfo.ApplicationID), canonical)
+	return checkModel && keyInfo.ApplicationID > 0 && mp.IsForbiddenForApplication(ctx, int64(keyInfo.ApplicationID), canonical)
 }
 
 func (h *ChatHandler) autoFallbackModelAllowed(ctx context.Context, model string, keyInfo *authentication.KeyInfo, profile string) bool {
@@ -171,8 +159,7 @@ func enforceTenantModelPolicyAfterAuto(
 
 // resolveCanonical uses the resolve.Resolver to map a client model
 // name to its canonical form.  Falls back to "" when the resolver
-// is unavailable (e.g. no DB), which causes enforceTenantModelPolicy
-// to return denied=false (no policy enforcement possible).
+// is unavailable (e.g. no DB). Owner status still applies in this case.
 func resolveCanonical(
 	ctx context.Context,
 	clientModel string,

@@ -33,94 +33,20 @@ type orgMemberRoleRequest struct {
 	Role string `json:"role"`
 }
 
-// orgTenantAndDefault 读取组织所属租户与是否默认组织；不存在 ⇒ ok=false。
-func (h *Handler) orgTenantAndDefault(ctx context.Context, orgID int) (tenantID string, isDefault bool, ok bool, err error) {
-	err = h.policyDB().QueryRow(ctx, `
-		SELECT tenant_id, COALESCE(is_default, false) FROM organizations WHERE id = $1
-	`, orgID).Scan(&tenantID, &isDefault)
-	if err != nil {
-		if isNoRows(err) {
-			return "", false, false, nil
-		}
-		return "", false, false, err
-	}
-	return tenantID, isDefault, true, nil
-}
-
-// findOrgMemberTarget 按 user_id 或 username 解析目标用户（返回 id/tenant/role/org_id）。
-func (h *Handler) findOrgMemberTarget(ctx context.Context, orgTenant string, req orgMemberWriteRequest) (uid int, tenant, role string, orgID sql.NullInt32, ok bool, err error) {
-	if req.UserID > 0 {
-		err = h.policyDB().QueryRow(ctx, `
-			SELECT id, tenant_id, role, org_id FROM users WHERE id = $1
-		`, req.UserID).Scan(&uid, &tenant, &role, &orgID)
-	} else if strings.TrimSpace(req.Username) != "" {
-		err = h.policyDB().QueryRow(ctx, `
-			SELECT id, tenant_id, role, org_id FROM users WHERE tenant_id = $1 AND username = $2
-		`, orgTenant, strings.TrimSpace(req.Username)).Scan(&uid, &tenant, &role, &orgID)
-	} else {
-		return 0, "", "", orgID, false, fmt.Errorf("user_id or username is required")
-	}
-	if err != nil {
-		if isNoRows(err) {
-			return 0, "", "", orgID, false, nil
-		}
-		return 0, "", "", orgID, false, err
-	}
-	return uid, tenant, role, orgID, true, nil
-}
-
-// addOrgMember: POST /api/admin/orgs/{id}/members
 func (h *Handler) addOrgMember(w http.ResponseWriter, r *http.Request, orgID int) {
 	var req orgMemberWriteRequest
 	if err := readJSON(r, &req); err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-
-	orgTenant, _, ok, err := h.orgTenantAndDefault(ctx, orgID)
-	if err != nil {
-		writeInternalErr(w, "org precheck failed", err)
+	req.Username = strings.TrimSpace(req.Username)
+	if req.UserID <= 0 && req.Username == "" {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "user_id or username is required", nil)
 		return
 	}
-	if !ok {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
-		return
-	}
-
-	uid, userTenant, _, userOrg, ok, err := h.findOrgMemberTarget(ctx, orgTenant, req)
-	if err != nil {
-		if strings.Contains(err.Error(), "required") {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
-			return
-		}
-		writeInternalErr(w, "lookup user failed", err)
-		return
-	}
-	if !ok {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
-		return
-	}
-	if userTenant != orgTenant {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "user belongs to a different tenant than this organization", nil)
-		return
-	}
-	if userOrg.Valid && int(userOrg.Int32) == orgID {
-		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "already_member", "org_id": orgID, "user_id": uid})
-		return
-	}
-	if _, err := h.policyDB().Exec(ctx, `
-		UPDATE users SET org_id = $1, updated_at = now() WHERE id = $2
-	`, orgID, uid); err != nil {
-		writeInternalWriteErr(w, "add org member failed", err)
-		return
-	}
-	h.writeAuditLog(r, "org.member.add", "org", orgID, fmt.Sprintf("user_id=%d", uid))
-	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "added", "org_id": orgID, "user_id": uid})
+	h.changeOrgMember(w, r, orgID, req, "")
 }
 
-// updateOrgMember: PATCH /api/admin/orgs/{id}/members/{user_id} —— 设置组织管理员（org_admin）/普通用户（user）。
 func (h *Handler) updateOrgMember(w http.ResponseWriter, r *http.Request, orgID, userID int) {
 	var req orgMemberRoleRequest
 	if err := readJSON(r, &req); err != nil {
@@ -131,134 +57,148 @@ func (h *Handler) updateOrgMember(w http.ResponseWriter, r *http.Request, orgID,
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "role must be one of: org_admin, user", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-
-	orgTenant, _, ok, err := h.orgTenantAndDefault(ctx, orgID)
-	if err != nil {
-		writeInternalErr(w, "org precheck failed", err)
-		return
-	}
-	if !ok {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
-		return
-	}
-	var userTenant, currentRole string
-	var userOrg sql.NullInt32
-	err = h.policyDB().QueryRow(ctx, `
-		SELECT tenant_id, role, org_id FROM users WHERE id = $1
-	`, userID).Scan(&userTenant, &currentRole, &userOrg)
-	if err != nil {
-		if isNoRows(err) {
-			respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
-			return
-		}
-		writeInternalErr(w, "lookup user failed", err)
-		return
-	}
-	if userTenant != orgTenant || !userOrg.Valid || int(userOrg.Int32) != orgID {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "user is not a member of this organization", nil)
-		return
-	}
-	if currentRole == RoleSuperAdmin || currentRole == RoleTenantAdmin {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot change role of tenant_admin/super_admin via organization membership", nil)
-		return
-	}
-	// ★ 角色权威源是 Casdoor RBAC：先写 Casdoor，成功（或非 Casdoor 用户）再写本地。
-	//   只写本地会被目录同步（每 60s 按 Casdoor 角色覆盖 role/roles）回滚 ⇒
-	//   组织管理员设置 60s 内失效，且 Casdoor 登录角色取自 Casdoor ⇒ 失权。
-	if !h.syncOrgMemberRoleToCasdoor(w, r, userID, req.Role) {
-		return
-	}
-	roles := effectiveLoginRoles(req.Role, nil)
-	if _, err := h.policyDB().Exec(ctx, `
-		UPDATE users SET role = $1, roles = $2, updated_at = now() WHERE id = $3
-	`, req.Role, roles, userID); err != nil {
-		writeInternalWriteErr(w, "update org member role failed", err)
-		return
-	}
-	h.writeAuditLog(r, "org.member.role", "org", orgID, fmt.Sprintf("user_id=%d role=%s->%s", userID, currentRole, req.Role))
-	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-		"status": "updated", "org_id": orgID, "user_id": userID, "role": req.Role,
-	})
+	h.changeOrgMember(w, r, orgID, orgMemberWriteRequest{UserID: userID}, req.Role)
 }
 
-// removeOrgMember: DELETE /api/admin/orgs/{id}/members/{user_id}
-// 迁回租户默认组织；org_admin 自动降级为 user。
 func (h *Handler) removeOrgMember(w http.ResponseWriter, r *http.Request, orgID, userID int) {
+	h.changeOrgMember(w, r, orgID, orgMemberWriteRequest{UserID: userID}, "")
+}
+
+// Membership and account edits share the same grant hierarchy. Lock the
+// destination and the account before interpreting either role or membership.
+func (h *Handler) changeOrgMember(w http.ResponseWriter, r *http.Request, orgID int, req orgMemberWriteRequest, role string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-
-	orgTenant, isDefault, ok, err := h.orgTenantAndDefault(ctx, orgID)
-	if err != nil {
-		writeInternalErr(w, "org precheck failed", err)
-		return
-	}
+	actor := GetAuthContext(r)
+	tx, ok := h.beginDirectoryChange(ctx, w, actor)
 	if !ok {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
-	if isDefault {
+	defer func() { _ = tx.Rollback(ctx) }()
+	var tenant string
+	var isDefault, enabled bool
+	if err := tx.QueryRow(ctx, `SELECT tenant_id, COALESCE(is_default, false), enabled FROM organizations WHERE id = $1 FOR SHARE`, orgID).Scan(&tenant, &isDefault, &enabled); err != nil {
+		writeLookupErr(w, "org not found", err)
+		return
+	}
+	if !IsSuperAdminOrLegacy(r) && (actor.EffectiveTopRole() != RoleTenantAdmin || actor.TenantID != tenant) {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "organization management requires tenant_admin", nil)
+		return
+	}
+	if !enabled && r.Method != http.MethodDelete {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "organization disabled", nil)
+		return
+	}
+	if isDefault && r.Method == http.MethodDelete {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot remove member from the default organization", nil)
 		return
 	}
-	var userTenant, currentRole string
+
+	var uid int
 	var userOrg sql.NullInt32
-	err = h.policyDB().QueryRow(ctx, `
-		SELECT tenant_id, role, org_id FROM users WHERE id = $1
-	`, userID).Scan(&userTenant, &currentRole, &userOrg)
-	if err != nil {
-		if isNoRows(err) {
-			respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
-			return
-		}
-		writeInternalErr(w, "lookup user failed", err)
+	var userTenant, primary string
+	var roles []string
+	query := `SELECT id, tenant_id, role, roles, org_id FROM users WHERE id = $1 FOR UPDATE`
+	args := []any{req.UserID}
+	if req.UserID <= 0 {
+		query = `SELECT id, tenant_id, role, roles, org_id FROM users WHERE tenant_id = $1 AND username = $2 FOR UPDATE`
+		args = []any{tenant, req.Username}
+	}
+	if err := tx.QueryRow(ctx, query, args...).Scan(&uid, &userTenant, &primary, &roles, &userOrg); err != nil {
+		writeLookupErr(w, "user not found", err)
 		return
 	}
-	if userTenant != orgTenant || !userOrg.Valid || int(userOrg.Int32) != orgID {
+	isMember := userOrg.Valid && int(userOrg.Int32) == orgID
+	if userTenant != tenant {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "user belongs to a different tenant than this organization", nil)
+		return
+	}
+	if r.Method != http.MethodPost && !isMember {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "user is not a member of this organization", nil)
 		return
 	}
-	if currentRole == RoleSuperAdmin || currentRole == RoleTenantAdmin {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot remove tenant_admin/super_admin via organization membership", nil)
+	top := targetGrantRole(primary, roles)
+	if r.Method != http.MethodPost && top != RoleUser && top != RoleOrgAdmin {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot change tenant_admin/super_admin via organization membership", nil)
 		return
 	}
-	newRole := currentRole
-	if currentRole == RoleOrgAdmin {
-		newRole = RoleUser
-		// 角色降级同样先写 Casdoor（否则目录同步 60s 内把 org_admin 角色提回）。
-		// ★ 放在 ensureDefaultOrganization 之前：Casdoor 失败时不产生任何本地
-		//   副作用（默认组织/钱包创建也一并推迟到外部写成功之后）。
-		if !h.syncOrgMemberRoleToCasdoor(w, r, userID, newRole) {
+	if !IsSuperAdminOrLegacy(r) && (actor.UserID == uid || ValidateActorOverTarget(actor.EffectiveTopRole(), top) != nil) {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "user outside organization management scope", nil)
+		return
+	}
+	reply := map[string]any{"org_id": orgID, "user_id": uid}
+	var action, details string
+	switch r.Method {
+	case http.MethodPost:
+		if isMember {
+			reply["status"] = "already_member"
+			respPkg.WriteJSON(w, http.StatusOK, reply)
 			return
 		}
-	}
-	defaultOrgID, derr := ensureDefaultOrganization(ctx, h.policyDB(), orgTenant)
-	if derr != nil {
-		writeInternalWriteErr(w, "ensure default organization failed", derr)
-		return
-	}
-	if currentRole == RoleOrgAdmin {
-		roles := effectiveLoginRoles(RoleUser, nil)
-		if _, err := h.policyDB().Exec(ctx, `
-			UPDATE users SET org_id = $1, role = $2, roles = $3, updated_at = now() WHERE id = $4
-		`, defaultOrgID, newRole, roles, userID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE users SET org_id = $1, updated_at = now() WHERE id = $2`, orgID, uid); err != nil {
+			writeInternalWriteErr(w, "add org member failed", err)
+			return
+		}
+		action, details = "org.member.add", fmt.Sprintf("user_id=%d", uid)
+		reply["status"] = "added"
+	case http.MethodPatch:
+		// ★ 角色权威源是 Casdoor RBAC：先写 Casdoor，成功（或非 Casdoor 用户）再写本地。
+		//   只写本地会被目录同步（每 60s 按 Casdoor 角色覆盖 role/roles）回滚 ⇒
+		//   组织管理员设置 60s 内失效，且 Casdoor 登录角色取自 Casdoor ⇒ 失权。
+		//   ★ 放在事务写之前：Casdoor 失败 ⇒ 本地不留半成品（事务回滚亦保证）★
+		if !h.syncOrgMemberRoleToCasdoor(w, r, uid, role) {
+			return
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET role = $1, roles = $2, updated_at = now() WHERE id = $3`, role, effectiveLoginRoles(role, nil), uid); err != nil {
+			writeInternalWriteErr(w, "update org member role failed", err)
+			return
+		}
+		action, details = "org.member.role", fmt.Sprintf("user_id=%d role=%s->%s", uid, top, role)
+		reply["status"], reply["role"] = "updated", role
+	case http.MethodDelete:
+		// ★ 角色降级同样先写 Casdoor（否则目录同步 60s 内把 org_admin 角色提回）。
+		//   ★ 放在 ensureDefaultOrganization 之前：Casdoor 失败时不产生任何本地
+		//     副作用（默认组织/钱包创建也一并推迟到外部写成功之后）。
+		if top == RoleOrgAdmin {
+			if !h.syncOrgMemberRoleToCasdoor(w, r, uid, RoleUser) {
+				return
+			}
+		}
+		defaultID, err := ensureDefaultOrganization(ctx, tx, tenant)
+		if err != nil {
+			writeInternalWriteErr(w, "ensure default organization failed", err)
+			return
+		}
+		if err = tx.QueryRow(ctx, `SELECT enabled FROM organizations WHERE id=$1 AND tenant_id=$2 AND is_default FOR SHARE`, defaultID, tenant).Scan(&enabled); err != nil {
+			writeLookupErr(w, "default organization not found", err)
+			return
+		}
+		if !enabled {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "default organization disabled", nil)
+			return
+		}
+		if top == RoleOrgAdmin {
+			_, err = tx.Exec(ctx, `UPDATE users SET org_id = $1, role = $2, roles = $3, updated_at = now() WHERE id = $4`, defaultID, RoleUser, effectiveLoginRoles(RoleUser, nil), uid)
+		} else {
+			_, err = tx.Exec(ctx, `UPDATE users SET org_id = $1, updated_at = now() WHERE id = $2`, defaultID, uid)
+		}
+		if err != nil {
 			writeInternalWriteErr(w, "remove org member failed", err)
 			return
 		}
-	} else {
-		if _, err := h.policyDB().Exec(ctx, `
-			UPDATE users SET org_id = $1, updated_at = now() WHERE id = $2
-		`, defaultOrgID, userID); err != nil {
-			writeInternalWriteErr(w, "remove org member failed", err)
-			return
-		}
+		action, details = "org.member.remove", fmt.Sprintf("user_id=%d moved_to_org_id=%d role=%s->%s", uid, defaultID, top, RoleUser)
+		reply["status"], reply["moved_to_org_id"], reply["role"] = "removed", defaultID, RoleUser
+	default:
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "unsupported membership operation", nil)
+		return
 	}
-	h.writeAuditLog(r, "org.member.remove", "org", orgID, fmt.Sprintf("user_id=%d moved_to_org_id=%d role=%s->%s", userID, defaultOrgID, currentRole, newRole))
-	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-		"status": "removed", "org_id": orgID, "user_id": userID,
-		"moved_to_org_id": defaultOrgID, "role": newRole,
-	})
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalWriteErr(w, "commit organization membership", err)
+		return
+	}
+	h.invalidateSubject("user", uid)
+	h.writeAuditLog(r, action, "org", orgID, details)
+	respPkg.WriteJSON(w, http.StatusOK, reply)
 }
 
 // syncOrgMemberRoleToCasdoor 把本地角色变更同步到 Casdoor RBAC。

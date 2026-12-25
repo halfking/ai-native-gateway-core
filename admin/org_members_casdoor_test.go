@@ -12,6 +12,25 @@ package admin
 //     再写本地；
 //   - Casdoor 失败 ⇒ 502 且本地不得写（fail-closed）；
 //   - 未选中 casdoor user manager（registry nil / native）⇒ 行为与以前一致。
+//
+// ★★★ 2026-12-26（quota 特性并流）★ 本文件的**脚手架**已随实现迁移 ★★★
+//
+//	原因：quota 分支把组织成员写入改成了**事务化**实现
+//	（`changeOrgMember`：`BEGIN` ＋ `verifyDirectoryActor` ＋ 组织行 `FOR SHARE`
+//	 ＋ 用户行 `FOR UPDATE` ＋ 角色层级校验 ＋ `COMMIT`），
+//	而本文件原先钉的是 main 侧**非事务**实现的 SQL 形状
+//	⇒ 两者对同一段代码给出了**互斥**的形状 ⇒ 合并必须二择一。
+//
+//	取舍：**保留 quota 的事务化实现**（★ 角色层级校验与行锁是 quota 特性的
+//	核心，丢掉＝功能落空 ★），并把本文件的 **pgxmock 期望**迁到新形状；
+//	★ **行为断言一条不减、一条不改**（★ 6 条用例的断言原文保留 ★）：
+//	「Casdoor 先写」「Casdoor 失败 ⇒ 502 且响应不回显 provider 内部错误」
+//	「Casdoor 失败 ⇒ 本地不得写（不设任何 UPDATE 期望 ⇒ pgxmock 见到未预期
+//	  Exec 即失败 ⇒ 这条断言**仍然有牙**）」「非 Casdoor 用户跳过外部写」
+//	「移出时把 org_admin 降级为 user 且同步 Casdoor」「普通用户移出不触发 Casdoor」。
+//
+//	★ 另：实现侧已把 **Casdoor 优先同步放回**事务化流程（PATCH 前、DELETE 降级前）★
+//	⇒ 「先写 Casdoor 再写本地」的口径在合并后**依然成立**。
 
 import (
 	"context"
@@ -41,22 +60,54 @@ func casdoorMemberFixture(t *testing.T, um *fakeProviderUserManager) (*Handler, 
 	return h, mock
 }
 
-func orgMemberOrgLookup(mock pgxmock.PgxPoolIface, orgID int, tenant string, isDefault bool) {
+// casdoorMemberFlow 设好**事务化成员写入流**的公共前半段期望：
+//
+//	① BEGIN（changeOrgMember 的事务起点）
+//	② verifyDirectoryActor（JWT 写操作 ⇒ 先复读本地授权位，带 FOR SHARE）
+//	③ 组织行 `FOR SHARE`（tenant / is_default / enabled）
+//	④ 目标用户行 `FOR UPDATE`（id / tenant / role / roles / org_id）
+//
+// ★ 参数含义与旧版 orgMemberOrgLookup 一一对应（orgID/tenant/isDefault/
+//
+//	uid/userRole/isMemberOrgID）★，只是多了事务与行锁两层。
+func casdoorMemberFlow(mock pgxmock.PgxPoolIface, orgID int, tenant string, isDefault bool, uid int, userRole string, memberOrgID int32) {
+	// ⓪ handleOrgs 的**组织租户预检**（池上、事务外；main 侧 orgs.go 的统一入口）
 	mock.ExpectQuery(`SELECT tenant_id FROM organizations WHERE id = \$1`).
 		WithArgs(orgID).WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow(tenant))
-	mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\) FROM organizations WHERE id = \$1`).
-		WithArgs(orgID).WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "is_default"}).AddRow(tenant, isDefault))
+	mock.ExpectBegin()
+	// ② verifyDirectoryActor：JWT 调用者的**本地授权位**复读（签名角色只是上界）。
+	mock.ExpectQuery(`SELECT role,COALESCE\(roles,'\{\}'\) FROM users`).
+		WithArgs(9, "ta", tenant).
+		WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleTenantAdmin, []string{RoleTenantAdmin}))
+	// ③ 组织行
+	mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\), enabled FROM organizations WHERE id = \$1 FOR SHARE`).
+		WithArgs(orgID).
+		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "is_default", "enabled"}).AddRow(tenant, isDefault, true))
+	// ④ 目标用户行（FOR UPDATE ⇒ 并发改角色互斥）
+	mock.ExpectQuery(`SELECT id, tenant_id, role, roles, org_id FROM users WHERE id = \$1 FOR UPDATE`).
+		WithArgs(uid).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "roles", "org_id"}).
+			AddRow(uid, tenant, userRole, []string{userRole}, memberOrgID))
+}
+
+// casdoorMemberDefaultOrg 设好「迁回租户默认组织」一段的期望（DELETE 分支）。
+func casdoorMemberDefaultOrg(mock pgxmock.PgxPoolIface, tenant string, defaultID int) {
+	mock.ExpectQuery(`SELECT id FROM organizations`).
+		WithArgs(tenant).WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(defaultID))
+	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
+		WithArgs(defaultID, tenant).WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectQuery(`SELECT enabled FROM organizations WHERE id=\$1 AND tenant_id=\$2 AND is_default FOR SHARE`).
+		WithArgs(defaultID, tenant).
+		WillReturnRows(pgxmock.NewRows([]string{"enabled"}).AddRow(true))
 }
 
 func TestOrgMemberRole_SetOrgAdminSyncsCasdoorFirst(t *testing.T) {
 	um := &fakeProviderUserManager{}
 	h, mock := casdoorMemberFixture(t, um)
-	orgMemberOrgLookup(mock, 7, "acme", false)
-	mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
+	casdoorMemberFlow(mock, 7, "acme", false, 42, RoleUser, 7)
 	mock.ExpectExec(`UPDATE users SET role = \$1, roles = \$2, updated_at = now\(\) WHERE id = \$3`).
 		WithArgs(RoleOrgAdmin, pgxmock.AnyArg(), 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectCommit()
 
 	req := SetAuthContext(httptest.NewRequest(http.MethodPatch, "/api/admin/orgs/7/members/42", strings.NewReader(`{"role":"org_admin"}`)), &AuthContext{
 		UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -89,11 +140,9 @@ func TestOrgMemberRole_SetOrgAdminCasdoorFailureReturns502WithoutLocalWrite(t *t
 		},
 	}
 	h, mock := casdoorMemberFixture(t, um)
-	orgMemberOrgLookup(mock, 7, "acme", false)
-	mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
-	// 不设任何 UPDATE users 期望：若代码在 Casdoor 失败后仍写本地，pgxmock 会报未预期 Exec。
+	casdoorMemberFlow(mock, 7, "acme", false, 42, RoleUser, 7)
+	// ★ 不设任何 UPDATE users 期望：若代码在 Casdoor 失败后仍写本地，pgxmock 会报未预期 Exec。
+	mock.ExpectRollback()
 
 	req := SetAuthContext(httptest.NewRequest(http.MethodPatch, "/api/admin/orgs/7/members/42", strings.NewReader(`{"role":"org_admin"}`)), &AuthContext{
 		UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -122,12 +171,10 @@ func TestOrgMemberRole_NonCasdoorUserSkipsProviderAndWritesLocal(t *testing.T) {
 		},
 	}
 	h, mock := casdoorMemberFixture(t, um)
-	orgMemberOrgLookup(mock, 7, "acme", false)
-	mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
+	casdoorMemberFlow(mock, 7, "acme", false, 42, RoleUser, 7)
 	mock.ExpectExec(`UPDATE users SET role = \$1, roles = \$2, updated_at = now\(\) WHERE id = \$3`).
 		WithArgs(RoleOrgAdmin, pgxmock.AnyArg(), 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectCommit()
 
 	req := SetAuthContext(httptest.NewRequest(http.MethodPatch, "/api/admin/orgs/7/members/42", strings.NewReader(`{"role":"org_admin"}`)), &AuthContext{
 		UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -149,17 +196,11 @@ func TestOrgMemberRole_NonCasdoorUserSkipsProviderAndWritesLocal(t *testing.T) {
 func TestOrgMemberRemove_DemoteOrgAdminSyncsCasdoor(t *testing.T) {
 	um := &fakeProviderUserManager{}
 	h, mock := casdoorMemberFixture(t, um)
-	orgMemberOrgLookup(mock, 7, "acme", false)
-	mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleOrgAdmin, int32(7)))
-	// ensureDefaultOrganization
-	mock.ExpectQuery(`SELECT id FROM organizations`).
-		WithArgs("acme").WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(1))
-	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
-		WithArgs(1, "acme").WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	casdoorMemberFlow(mock, 7, "acme", false, 42, RoleOrgAdmin, 7)
+	casdoorMemberDefaultOrg(mock, "acme", 1)
 	mock.ExpectExec(`UPDATE users SET org_id = \$1, role = \$2, roles = \$3, updated_at = now\(\) WHERE id = \$4`).
 		WithArgs(1, RoleUser, pgxmock.AnyArg(), 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectCommit()
 
 	req := SetAuthContext(httptest.NewRequest(http.MethodDelete, "/api/admin/orgs/7/members/42", nil), &AuthContext{
 		UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -188,11 +229,8 @@ func TestOrgMemberRemove_DemoteOrgAdminCasdoorFailureReturns502WithoutLocalWrite
 		},
 	}
 	h, mock := casdoorMemberFixture(t, um)
-	orgMemberOrgLookup(mock, 7, "acme", false)
-	mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleOrgAdmin, int32(7)))
-	// 无后续更新期望：Casdoor 失败 ⇒ 本地不得移出/降级
+	casdoorMemberFlow(mock, 7, "acme", false, 42, RoleOrgAdmin, 7)
+	// ★ 无后续更新期望：Casdoor 失败 ⇒ 本地不得移出/降级（事务回滚亦保证）。
 
 	req := SetAuthContext(httptest.NewRequest(http.MethodDelete, "/api/admin/orgs/7/members/42", nil), &AuthContext{
 		UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -211,16 +249,11 @@ func TestOrgMemberRemove_DemoteOrgAdminCasdoorFailureReturns502WithoutLocalWrite
 func TestOrgMemberRemove_PlainUserSkipsCasdoorRoleSync(t *testing.T) {
 	um := &fakeProviderUserManager{}
 	h, mock := casdoorMemberFixture(t, um)
-	orgMemberOrgLookup(mock, 7, "acme", false)
-	mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
-		WithArgs(42).
-		WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
-	mock.ExpectQuery(`SELECT id FROM organizations`).
-		WithArgs("acme").WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(1))
-	mock.ExpectExec(`INSERT INTO org_credit_wallets`).
-		WithArgs(1, "acme").WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	casdoorMemberFlow(mock, 7, "acme", false, 42, RoleUser, 7)
+	casdoorMemberDefaultOrg(mock, "acme", 1)
 	mock.ExpectExec(`UPDATE users SET org_id = \$1, updated_at = now\(\) WHERE id = \$2`).
 		WithArgs(1, 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectCommit()
 
 	req := SetAuthContext(httptest.NewRequest(http.MethodDelete, "/api/admin/orgs/7/members/42", nil), &AuthContext{
 		UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,

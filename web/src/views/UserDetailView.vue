@@ -9,7 +9,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { getUserDetail, getOrgs, updateUser } from '../api'
 import type { Org, UserListItem } from '../api'
 import { surfaceError } from '../i18n/errorSurface'
-import { isOrgAdmin } from '../store'
+import { isOrgAdmin, isSuperAdmin } from '../store'
+import ScopePath from '../components/ScopePath.vue'
+import ScopeReports from '../components/ScopeReports.vue'
+import McpAccessPanel from '../components/McpAccessPanel.vue'
+import { useSubjectTab } from '../components/useSubjectTab'
+import SubjectModelPolicyPanel from '../components/SubjectModelPolicyPanel.vue'
 import QuotaUsagePanel from '../components/QuotaUsagePanel.vue'
 
 const { t } = useI18n()
@@ -22,6 +27,17 @@ const orgs = ref<Org[]>([])
 const loading = ref(false)
 const error = ref('')
 
+const { activeTab: requestedTab, choose } = useSubjectTab(['overview','quota','policies','mcp','sessions','reconcile'], 'overview')
+const subject = computed(() => ({ scope: 'user' as const, user_id: String(userId.value), tenant_id: user.value?.tenant_id }))
+const superAdmin = computed(() => isSuperAdmin())
+const canEdit = computed(() => {
+  if (!user.value) return false
+  if (superAdmin.value) return true
+  const allowed = orgAdmin.value ? ['user'] : ['user', 'org_admin']
+  return [user.value.role, ...(user.value.roles || [])].every(r => allowed.includes(r))
+})
+const activeTab = computed(() => !canEdit.value && ['quota', 'policies'].includes(requestedTab.value)
+  ? 'overview' : requestedTab.value)
 const orgAdmin = computed(() => isOrgAdmin())
 
 // 编辑表单
@@ -32,6 +48,7 @@ const saving = ref(false)
 const savedMsg = ref('')
 
 function applyUser(u: UserListItem) {
+  if (u.id !== userId.value) return
   user.value = u
   editDisplayName.value = u.display_name || ''
   editEmail.value = u.email || ''
@@ -39,30 +56,38 @@ function applyUser(u: UserListItem) {
 }
 
 async function loadOrgs(tenantId: string) {
-  if (!tenantId) return
+  if (!tenantId || orgAdmin.value) return
+  const id = userId.value
   try {
-    orgs.value = await getOrgs(tenantId)
-  } catch {
-    orgs.value = []
+    const options = await getOrgs(tenantId)
+    if (id === userId.value) orgs.value = options
+  } catch (e) {
+    if (id === userId.value) error.value = surfaceError(e, { key: 'orgs.list.loadFailed' })
   }
 }
 
 async function load() {
+  const id = userId.value
+  user.value = null
+  orgs.value = []
+  savedMsg.value = ''
   loading.value = true
   error.value = ''
   try {
-    const u = await getUserDetail(userId.value)
+    const u = await getUserDetail(id)
+    if (id !== userId.value) return
     applyUser(u)
     await loadOrgs(u.tenant_id)
   } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'quotaUsage.loadFailed' })
+    if (id === userId.value) error.value = surfaceError(e, { key: 'quotaUsage.loadFailed' })
   } finally {
-    loading.value = false
+    if (id === userId.value) loading.value = false
   }
 }
 
 async function save() {
-  if (!user.value || saving.value) return
+  if (!user.value || saving.value || !canEdit.value) return
+  const id = userId.value
   saving.value = true
   savedMsg.value = ''
   error.value = ''
@@ -71,14 +96,15 @@ async function save() {
       display_name: editDisplayName.value,
       email: editEmail.value,
     }
-    if (!orgAdmin.value && editOrgId.value != null && editOrgId.value > 0) {
+    if (!orgAdmin.value && editOrgId.value != null && editOrgId.value > 0 && editOrgId.value !== user.value.org?.id) {
       body.org_id = editOrgId.value
     }
     const updated = await updateUser(user.value.id, body)
+    if (id !== userId.value) return
     applyUser(updated)
     savedMsg.value = t('quotaUsage.user.saved')
   } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'quotaUsage.user.editFailed' })
+    if (id === userId.value) error.value = surfaceError(e, { key: 'quotaUsage.user.editFailed' })
   } finally {
     saving.value = false
   }
@@ -109,6 +135,7 @@ watch(() => route.params.userId, () => {
 
 <template>
   <div class="user-detail-page">
+    <ScopePath v-if="user" :tenant="user.tenant_id" :org="user.org" :user="user.username" :super-admin="superAdmin" :org-admin="orgAdmin" />
     <div class="page-header-row">
       <button class="btn btn-ghost btn-sm" data-testid="user-detail-back" @click="router.push('/users')">
         ← {{ t('quotaUsage.user.back') }}
@@ -133,22 +160,29 @@ watch(() => route.params.userId, () => {
         </span>
       </div>
 
-      <!-- 账号信息 -->
-      <section class="info-card" data-testid="user-account-section">
+      <div class="tabs user-tabs">
+        <button :class="{ active: activeTab === 'overview' }" :aria-pressed="activeTab === 'overview'" data-testid="user-tab-overview" @click="choose('overview')">{{ t('quotaUsage.user.accountTitle') }}</button>
+        <button v-if="canEdit" :class="{ active: activeTab === 'quota' }" :aria-pressed="activeTab === 'quota'" data-testid="user-tab-quota" @click="choose('quota')">{{ t('quotaUsage.title') }}</button>
+        <button v-if="canEdit" :class="{ active: activeTab === 'policies' }" :aria-pressed="activeTab === 'policies'" data-testid="user-tab-policies" @click="choose('policies')">{{ t('quotaUsage.tabs.policies') }}</button>
+        <button :class="{ active: activeTab === 'mcp' }" :aria-pressed="activeTab === 'mcp'" data-testid="user-tab-mcp" @click="choose('mcp')">{{ t('scope.mcpAccess') }}</button>
+        <button :class="{ active: activeTab === 'sessions' }" :aria-pressed="activeTab === 'sessions'" data-testid="user-tab-sessions" @click="choose('sessions')">{{ t('scope.sessions') }}</button>
+        <button :class="{ active: activeTab === 'reconcile' }" :aria-pressed="activeTab === 'reconcile'" data-testid="user-tab-reconcile" @click="choose('reconcile')">{{ t('scope.reconcile') }}</button>
+      </div>
+      <section v-if="activeTab === 'overview'" class="info-card" data-testid="user-account-section">
         <h3>{{ t('quotaUsage.user.accountTitle') }}</h3>
         <form class="edit-form" @submit.prevent="save">
           <label>
             {{ t('quotaUsage.user.displayName') }}
-            <input v-model="editDisplayName" type="text" data-testid="user-edit-display-name" />
+            <input v-model="editDisplayName" :disabled="!canEdit" type="text" data-testid="user-edit-display-name" />
           </label>
           <label>
             {{ t('quotaUsage.user.email') }}
-            <input v-model="editEmail" type="email" data-testid="user-edit-email" />
+            <input v-model="editEmail" :disabled="!canEdit" type="email" data-testid="user-edit-email" />
           </label>
-          <label v-if="!orgAdmin">
+          <label v-if="!orgAdmin && canEdit">
             {{ t('quotaUsage.user.org') }}
             <select v-model="editOrgId" data-testid="user-edit-org">
-              <option :value="null">— {{ t('quotaUsage.user.noOrg') }} —</option>
+              <option :value="null" disabled>— {{ t('quotaUsage.user.noOrg') }} —</option>
               <option v-for="o in orgs" :key="o.id" :value="o.id">{{ o.name }} ({{ o.code }})</option>
             </select>
           </label>
@@ -160,7 +194,7 @@ watch(() => route.params.userId, () => {
             {{ t('quotaUsage.user.status') }}
             <span class="readonly-val">{{ user.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span>
           </label>
-          <button type="submit" class="btn btn-primary btn-sm" :disabled="saving">
+          <button v-if="canEdit" data-testid="user-save-account" type="submit" class="btn btn-primary btn-sm" :disabled="saving">
             {{ saving ? t('quotaUsage.saving') : t('common.save') }}
           </button>
           <span v-if="savedMsg" class="ok-msg">{{ savedMsg }}</span>
@@ -168,12 +202,17 @@ watch(() => route.params.userId, () => {
       </section>
 
       <!-- 统一额度与用量 -->
-      <QuotaUsagePanel
+      <ScopeReports v-if="activeTab === 'sessions' || activeTab === 'reconcile'" :subject="subject" :section="activeTab" />
+      <McpAccessPanel v-if="activeTab === 'mcp'" :subject="subject" />
+      <SubjectModelPolicyPanel v-if="activeTab === 'policies'" :key="user.id" scope="user" :subject-id="user.id"
+        :read-only="orgAdmin || !canEdit" :label="user.username" />
+      <QuotaUsagePanel v-if="activeTab === 'quota'"
         scope="user"
         :subject-key="String(user.id)"
+        :subject-name="user.username"
         :tenant-id="user.tenant_id"
         :user-id="user.id"
-        :can-manage="true"
+        :can-manage="canEdit"
       />
     </template>
   </div>
@@ -181,9 +220,12 @@ watch(() => route.params.userId, () => {
 
 <style scoped>
 .user-detail-page { padding: 20px; }
+.user-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 16px 0; border-bottom: 1px solid var(--border); }
+.user-tabs button { background: transparent; border: 0; padding: 10px 12px; cursor: pointer; color: var(--muted); font-size: 14px; border-bottom: 2px solid transparent; }
+.user-tabs .active { font-weight: 600; color: var(--accent); border-bottom-color: var(--accent); }
 .page-header-row { margin-bottom: 12px; }
 .detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
-.detail-header h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.detail-header h2 { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; align-items: center; gap: 8px; margin: 0; }
 .meta { color: var(--muted); font-size: 13px; }
 .info-card { border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
 .info-card h3 { margin: 0 0 10px; font-size: 15px; }
@@ -202,4 +244,6 @@ watch(() => route.params.userId, () => {
 .badge-green { background: var(--success-bg); color: var(--success); }
 .loading { text-align: center; padding: 40px; color: var(--muted); }
 .alert-danger { background: var(--danger-bg); color: var(--danger); padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; }
+.edit-form label, .edit-form input { max-width: 100%; min-width: 0; }
+.edit-form select { width: auto; align-self: flex-start; min-width: 0; max-width: min(21rem, 100%); text-overflow: ellipsis; }
 </style>

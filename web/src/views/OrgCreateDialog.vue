@@ -62,24 +62,24 @@ async function handleSubmit() {
       <div v-if="error" class="alert alert-danger">{{ error }}</div>
       <form @submit.prevent="handleSubmit">
         <div class="form-group">
-          <label>{{ t('orgs.create.tenantLabel') }}</label>
-          <select v-model="form.tenant_id" required>
+          <label for="org-create-tenant-id">{{ t('orgs.create.tenantLabel') }}</label>
+          <select id="org-create-tenant-id" v-model="form.tenant_id" required>
             <option value="" disabled>{{ t('orgs.create.tenantPlaceholder') }}</option>
             <option v-for="tt in tenants" :key="tt.code" :value="tt.code">{{ tt.name }} ({{ tt.code }})</option>
           </select>
         </div>
         <div class="form-group">
-          <label>{{ t('orgs.create.codeLabel') }}</label>
-          <input v-model="form.code" :placeholder="t('orgs.create.codePlaceholder')" pattern="[a-z0-9_-]+" minlength="2" maxlength="64" required />
+          <label for="org-create-code">{{ t('orgs.create.codeLabel') }}</label>
+          <input id="org-create-code" v-model="form.code" :placeholder="t('orgs.create.codePlaceholder')" pattern="[a-z0-9_-]+" minlength="2" maxlength="64" required />
           <small>{{ t('orgs.create.codeHint') }}</small>
         </div>
         <div class="form-group">
-          <label>{{ t('orgs.create.nameLabel') }}</label>
-          <input v-model="form.name" :placeholder="t('orgs.create.namePlaceholder')" required />
+          <label for="org-create-name">{{ t('orgs.create.nameLabel') }}</label>
+          <input id="org-create-name" v-model="form.name" :placeholder="t('orgs.create.namePlaceholder')" required />
         </div>
         <div class="form-group">
-          <label>{{ t('orgs.create.descLabel') }}</label>
-          <textarea v-model="form.description" rows="3" :placeholder="t('orgs.create.descPlaceholder')"></textarea>
+          <label for="org-create-description">{{ t('orgs.create.descLabel') }}</label>
+          <textarea id="org-create-description" v-model="form.description" rows="3" :placeholder="t('orgs.create.descPlaceholder')"></textarea>
         </div>
         <div class="modal-actions">
           <button type="submit" class="btn btn-primary" :disabled="submitting">
@@ -113,7 +113,8 @@ async function handleSubmit() {
   border-radius: 6px; font-size: 13px; background: var(--bg);
   color: var(--text);
 }
+.form-group select { align-self: flex-start; width: auto; max-width: min(21rem, 100%); text-overflow: ellipsis; }
 .form-group small { color: var(--muted); font-size: 12px; }
-.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .alert-danger { background: var(--danger-bg); color: var(--danger); padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; }
 </style>

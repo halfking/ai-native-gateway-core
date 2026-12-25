@@ -37,11 +37,13 @@ type SharedCredentialVerifier interface {
 // implementation details, so cmd/gateway can adapt its KeyInfo without making
 // the mcp package depend on domains/authentication.
 type SharedCredential struct {
-	ID       string
-	TenantID string
-	OrgID    string
-	UserID   string
-	AgentID  string
+	SubjectUserID   int64
+	BlockedServices []string
+	ID              string
+	TenantID        string
+	OrgID           string
+	UserID          string
+	AgentID         string
 
 	// ApplicationCode and ClientProfile identify the application/workload that
 	// owns the key. DefaultClientProfile is accepted as an explicit alias for
@@ -82,6 +84,8 @@ func GenerateSecret() (string, error) {
 
 // Identity 是一次调用的身份视图。
 type Identity struct {
+	SubjectUserID   int64
+	BlockedServices []string
 	// KeyID 凭证 ID。
 	KeyID string
 	// TenantID / OrgID / UserID / AgentID 归因维度。
@@ -174,6 +178,15 @@ func (g *Gateway) authenticate(ctx context.Context, r *http.Request) (*Identity,
 			keyChecksTotal.WithLabelValues("shared_error").Inc()
 			return nil, ErrUnauthorized
 		}
+		if credential != nil && g.subjectAccess != nil {
+			// Never persist per-request grants in the key verifier cache.
+			snapshot := *credential
+			if err := g.subjectAccess(ctx, &snapshot); err != nil {
+				keyChecksTotal.WithLabelValues("shared_error").Inc()
+				return nil, ErrUnauthorized
+			}
+			credential = &snapshot
+		}
 		id, err := identityFromSharedCredential(credential, g.cfg.DefaultTenantID, g.now())
 		if err != nil {
 			keyChecksTotal.WithLabelValues("shared_rejected").Inc()
@@ -224,10 +237,17 @@ func (g *Gateway) authenticate(ctx context.Context, r *http.Request) (*Identity,
 	if tenant == "" {
 		tenant = g.cfg.DefaultTenantID
 	}
+	// A local ledger keeps its own grants and receives only the host restrictions.
+	scoped := SharedCredential{TenantID: tenant, OrgID: rec.OrgID, UserID: rec.UserID}
+	if g.subjectAccess != nil && g.subjectAccess(ctx, &scoped) != nil {
+		return nil, ErrUnauthorized
+	}
 	return &Identity{
+		SubjectUserID:    scoped.SubjectUserID,
+		BlockedServices:  scoped.BlockedServices,
 		KeyID:            rec.ID,
 		TenantID:         tenant,
-		OrgID:            rec.OrgID,
+		OrgID:            scoped.OrgID,
 		UserID:           rec.UserID,
 		AgentID:          rec.AgentID,
 		Scopes:           rec.Scopes,
@@ -303,6 +323,8 @@ func identityFromSharedCredential(credential *SharedCredential, defaultTenant st
 	}
 	return &Identity{
 		KeyID:                credential.ID,
+		SubjectUserID:        credential.SubjectUserID,
+		BlockedServices:      cloneStrings(credential.BlockedServices),
 		TenantID:             tenant,
 		OrgID:                credential.OrgID,
 		UserID:               credential.UserID,

@@ -26,6 +26,8 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
 )
 
+var errInvalidTranscription = errors.New("invalid upstream transcription response")
+
 // AudioTranscriptionsHandler proxies OpenAI-compatible transcription
 // requests (multipart in, JSON/text/SSE out).
 type AudioTranscriptionsHandler struct {
@@ -52,6 +54,8 @@ func (h *AudioTranscriptionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 		writeErrorJSON(w, http.StatusServiceUnavailable, requestID, "Audio transcription service unavailable", "server_error", "service_unavailable")
 		return
 	}
+	r, finishAdmission := trackAudioAdmission(r, requestID)
+	defer finishAdmission()
 	keyInfo, ok := h.svc.authenticate(w, r, requestID)
 	if !ok {
 		return
@@ -65,6 +69,7 @@ func (h *AudioTranscriptionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 			// 与 speech/mcp 两面同口径（R40 审计 R1）。
 			status = http.StatusRequestEntityTooLarge
 		}
+		h.svc.recordAudioBilling(r.Context(), keyInfo, requestID, "", 0, status, err.code)
 		writeErrorJSON(w, status, requestID, err.Error(), "invalid_request_error", err.code)
 		return
 	}
@@ -88,11 +93,13 @@ func (h *AudioTranscriptionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 
 	res, terr := h.svc.Transcribe(r.Context(), *req, nil)
 	if terr != nil {
+		if errors.Is(terr, errInvalidTranscription) {
+			h.svc.recordAudioBilling(r.Context(), keyInfo, requestID, req.Model, 0, http.StatusBadGateway, "audio_transcription_invalid_response")
+		}
 		writeAudioError(w, requestID, terr)
 		return
 	}
 	h.svc.chargeTranscription(r.Context(), keyInfo, requestID, req.Model, res.DurationSeconds)
-	markTranscriptionRelayOutcome(r, res)
 	writeTranscriptionResult(w, requestID, req.Model, res, req.ResponseFormat)
 }
 
@@ -138,12 +145,26 @@ func (h *AudioTranscriptionsHandler) serveStream(w http.ResponseWriter, r *http.
 	})
 	if err != nil {
 		markModalityProtocolFailure(r, "audio_transcription_stream_error")
+		h.svc.recordAudioBilling(r.Context(), keyInfo, requestID, req.Model, 0, http.StatusOK, "audio_transcription_stream_error")
 		writeEvent("error", map[string]string{"type": "error", "message": sanitizeAudioErrorMessage(err.Error())})
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		flusher.Flush()
 		return
 	}
-	h.svc.chargeTranscription(r.Context(), keyInfo, requestID, req.Model, res.DurationSeconds)
+	// The SSE response already has HTTP 200. Relay failures verbatim,
+	// but only debit when a successful protocol terminal was observed.
+	if res.RelayIsSSE && res.relayOutcome != "success" {
+		reason := "audio_transcription_stream_error"
+		if res.relayOutcome == "failure" {
+			markModalityProtocolFailure(r, reason)
+		} else {
+			reason = "audio_transcription_terminal_unobserved"
+			markModalityOutcome(r, telemetry.StatusUnknown, reason)
+		}
+		h.svc.recordAudioBilling(r.Context(), keyInfo, requestID, req.Model, 0, http.StatusOK, reason)
+	} else {
+		h.svc.chargeTranscription(r.Context(), keyInfo, requestID, req.Model, res.DurationSeconds)
+	}
 	writeEvent("transcript.transport", map[string]string{"type": "transcript.transport", "transport": res.Transport})
 	// 同 P2-1：流式路径的响应头已随 WriteHeader(200) 发出，IgnoredParams
 	// 只能走事件（与 transport 同理）。未知事件名按 SSE 规范忽略。
@@ -153,8 +174,7 @@ func (h *AudioTranscriptionsHandler) serveStream(w http.ResponseWriter, r *http.
 			"ignored": res.IgnoredParams,
 		})
 	}
-	markTranscriptionRelayOutcome(r, res)
-	if res.RelayIsSSE && len(res.RelayBody) > 0 {
+	if res.RelayIsSSE {
 		_, _ = w.Write(res.RelayBody)
 		flusher.Flush()
 		fmt.Fprint(w, "data: [DONE]\n\n")
@@ -164,15 +184,6 @@ func (h *AudioTranscriptionsHandler) serveStream(w http.ResponseWriter, r *http.
 	writeEvent("transcript.text.done", map[string]string{"type": "transcript.text.done", "text": res.Text})
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	flusher.Flush()
-}
-
-func markTranscriptionRelayOutcome(r *http.Request, res *TranscribeResult) {
-	switch res.relayOutcome {
-	case "failure":
-		markModalityProtocolFailure(r, "audio_transcription_stream_error")
-	case "unknown":
-		markModalityOutcome(r, telemetry.StatusUnknown, "audio_transcription_terminal_unobserved")
-	}
 }
 
 // writeTranscriptionResult renders the non-stream response per

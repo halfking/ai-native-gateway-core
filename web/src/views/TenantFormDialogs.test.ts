@@ -34,6 +34,7 @@ import { resolve } from 'node:path'
 import zhCN from '../locales/zh-CN'
 import enUS from '../locales/en-US'
 import TenantCreateDialog from './TenantCreateDialog.vue'
+import OrgCreateDialog from './OrgCreateDialog.vue'
 import TenantEditDialog from './TenantEditDialog.vue'
 
 vi.mock('../api', async (importOriginal) => ({
@@ -155,5 +156,22 @@ describe('租户编辑对话框：应用层校验', () => {
     await wrapper.findAll('input')[0].setValue('')
     await wrapper.find('form').trigger('submit')
     expect(wrapper.find('.alert-danger').text()).toBe(zhCN.tenants.edit.nameRequired)
+  })
+})
+
+describe('租户和组织表单的标签关联', () => {
+  it('创建与编辑时可通过标签定位每个字段', () => {
+    const options = () => ({ global: { plugins: [makeI18n()] } })
+    for (const dialog of [
+      mount(TenantCreateDialog, options()),
+      mount(TenantEditDialog, { ...options(), props: { tenant: TENANT } }),
+      mount(OrgCreateDialog, options()),
+    ]) {
+      const controls = dialog.findAll('input, select, textarea')
+      expect(controls.length).toBeGreaterThan(0)
+      const labels = dialog.findAll('label')
+      expect(labels.map(label => label.element.control)).toEqual(controls.map(field => field.element))
+      dialog.unmount()
+    }
   })
 })

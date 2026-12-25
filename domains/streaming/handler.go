@@ -2056,28 +2056,25 @@ func (h *ChatHandler) enforceTenantMonthlyBudget(ctx context.Context, w http.Res
 	return applyTenantMonthlyBudgetGate(ctx, w, h.maasSvc, keyInfo, requestID, onReject, envelope)
 }
 
-// returnBillingError writes a 402 Payment Required response with balance details
-// for billing precheck rejections (P0-1, 2026-11-26).
-func (h *ChatHandler) returnBillingError(w http.ResponseWriter, r *http.Request, decision *maas.BillingDecision) {
+// returnBillingError preserves the Chat error type for existing clients.
+// Caller-visible details contain just the request estimate or reset window.
+func (h *ChatHandler) returnBillingError(w http.ResponseWriter, failure balanceRejection) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusPaymentRequired)
+	w.WriteHeader(failure.status)
 
-	response := map[string]interface{}{
-		"error": map[string]interface{}{
-			"type":    "insufficient_balance",
-			"message": "Insufficient balance. Please top up your account to continue using the service.",
-			"code":    "billing_insufficient_balance",
-			"details": map[string]interface{}{
-				"current_balance":  decision.BalanceBefore,
-				"credit_limit":     decision.CreditLimit,
-				"available_credit": decision.AvailableCredit,
-				"estimated_cost":   decision.EstimatedCost,
-				"policy":           decision.Policy,
-			},
-		},
+	kind := failure.kind
+	if failure.status == http.StatusPaymentRequired {
+		kind = "insufficient_balance"
 	}
-
-	_ = json.NewEncoder(w).Encode(response)
+	payload := map[string]any{
+		"type":    kind,
+		"code":    failure.code,
+		"message": failure.message,
+	}
+	if failure.details != nil {
+		payload["details"] = failure.details
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": payload})
 }
 
 // enrichAuthenticatedRequestWAL updates the existing provisional request row
@@ -2652,14 +2649,15 @@ func (h *ChatHandler) serveWithExecutor(
 	// Pre-check tenant balance before starting the stream to prevent streaming
 	// requests that will fail due to insufficient balance. This runs after
 	// authentication and model parsing, but before any streaming starts.
-	if h.maasSvc != nil && h.maasSvc.Enabled() && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
+	admissionCtx := logCtx.trackAdmission(r.Context())
+	if !billingExempt && h.maasSvc != nil && h.maasSvc.Enabled() && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		// 1. Estimate request cost
 		// ★ 2026-11-27 12h 审计轮：bodyBytes 是 handler.go:3189 已读入的
 		//   请求体（r.Body 此后已排空，不能再读），改用 FromBody 变体。
 		estimatedCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
 
 		// 2. Pre-check balance
-		decision, err := h.maasSvc.PreCheckBalanceWithRequestID(r.Context(), keyInfo.TenantID, requestID, estimatedCost)
+		decision, err := h.maasSvc.PreCheckBalanceWithRequestID(admissionCtx, keyInfo.TenantID, requestID, estimatedCost)
 
 		if err != nil {
 			// fail-open: query failed, allow request to continue (log warning)
@@ -2677,8 +2675,9 @@ func (h *ChatHandler) serveWithExecutor(
 				"credit_limit", decision.CreditLimit,
 				"estimated_cost", estimatedCost)
 
-			captureAndEmitFailure("billing_insufficient_balance", decision.Reason, nil, nil, http.StatusPaymentRequired)
-			h.returnBillingError(w, r, decision)
+			failure := describeBalanceRejection(decision)
+			captureAndEmitFailure(failure.code, failure.message, nil, nil, failure.status)
+			h.returnBillingError(w, failure)
 			return // ⚠️ Block request
 		} else if decision.Policy == "warn" {
 			// Warn but allow
@@ -2705,7 +2704,7 @@ func (h *ChatHandler) serveWithExecutor(
 		}
 		// 预估成本与租户级同源（FromBody 变体，body 已排空）。
 		tieredCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
-		blocked, err := h.maasSvc.PreCheckOrgAndUserForOwnerWithRequest(r.Context(), keyInfo.TenantID, owner, requestID, tieredCost)
+		blocked, err := h.maasSvc.PreCheckOrgAndUserForOwnerAfterTenant(admissionCtx, keyInfo.TenantID, owner, requestID, tieredCost)
 		if err != nil {
 			slog.Warn("tiered balance precheck query failed, allowing request (fail-open)",
 				"request_id", requestID, "owner_user", owner, "error", err)
@@ -2716,8 +2715,9 @@ func (h *ChatHandler) serveWithExecutor(
 				"balance", blocked.BalanceBefore,
 				"credit_limit", blocked.CreditLimit,
 				"estimated_cost", tieredCost)
-			captureAndEmitFailure("billing_insufficient_balance", blocked.Reason, nil, nil, http.StatusPaymentRequired)
-			h.returnBillingError(w, r, blocked)
+			failure := describeBalanceRejection(blocked)
+			captureAndEmitFailure(failure.code, failure.message, nil, nil, failure.status)
+			h.returnBillingError(w, failure)
 			return // ⚠️ Block request
 		}
 	}

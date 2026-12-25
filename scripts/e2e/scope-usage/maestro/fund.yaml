@@ -1,0 +1,15 @@
+url: ${BASE_URL}
+---
+- extendedWaitUntil:
+    visible:
+      id: "wallet-amount"
+    timeout: 20000
+- tapOn:
+    id: "wallet-amount"
+- inputText: "${TOPUP}"
+- tapOn:
+    id: "wallet-submit"
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*已更新.*"
+    timeout: 15000

@@ -19,6 +19,7 @@ import {
   type LedgerChild,
   type LedgerReport,
   type LedgerSummary,
+  type LedgerRequestRow,
 } from '../../api/ledger'
 
 const { t } = useI18n()
@@ -109,7 +110,7 @@ function goOrg() {
 }
 
 function fmtNum(n?: number | null) {
-  if (n == null) return '-'
+  if (n == null) return '—'
   return Number(n).toLocaleString()
 }
 function fmtSigned(n?: number | null) {
@@ -121,8 +122,12 @@ function fmtTime(s: string) {
   if (!s) return '-'
   return formatDateTime(s, { locale: localeRef.value })
 }
-function fmtUsd(n?: number | null) {
-  return Number(n || 0).toFixed(6)
+const showCost = computed(() => report.value?.requests.some(row => row.cost_amount != null || row.cost_usd != null))
+function fmtCost(row: LedgerRequestRow) {
+  const amount = row.cost_amount ?? row.cost_usd
+  if (amount == null) return '—'
+  const unit = row.cost_currency || (row.cost_usd != null ? 'USD' : '')
+  return [amount.toLocaleString(localeRef.value, { maximumFractionDigits: 10 }), unit].filter(Boolean).join(' ')
 }
 
 const ENTRY_TYPES = ['consume', 'topup', 'adjust', 'subscribe', 'refund']
@@ -135,17 +140,22 @@ function statusClass(s: string) {
   return 'badge-yellow'
 }
 
+const balancesHidden = computed(() => report.value?.summary.current_balance === null)
+const childBalancesHidden = computed(() => report.value?.children.some(c => c.current_balance === null))
 const summaryCards = computed<{ key: string; label: string; value: string; tone?: string }[]>(() => {
   const s: LedgerSummary | undefined = report.value?.summary
   if (!s) return []
   return [
-    { key: 'opening', label: t('ledger.summary.opening'), value: fmtNum(s.opening_balance) },
+    ...(!balancesHidden.value ? [{ key: 'opening', label: t('ledger.summary.opening'), value: fmtNum(s.opening_balance) }] : []),
     { key: 'topup', label: t('ledger.summary.topup'), value: fmtSigned(s.topup_total), tone: s.topup_total > 0 ? 'pos' : '' },
     { key: 'consume', label: t('ledger.summary.consume'), value: fmtNum(s.consume_total), tone: s.consume_total > 0 ? 'neg' : '' },
+    ...(s.subscription_total ? [{ key: 'subscription', label: t('scope.col.subscription'), value: fmtNum(s.subscription_total), tone: 'neg' }] : []),
     { key: 'adjust', label: t('ledger.summary.adjust'), value: fmtSigned(s.adjust_total), tone: s.adjust_total < 0 ? 'neg' : s.adjust_total > 0 ? 'pos' : '' },
     { key: 'other', label: t('ledger.summary.other'), value: fmtSigned(s.other_total) },
-    { key: 'closing', label: t('ledger.summary.closing'), value: fmtNum(s.closing_balance) },
-    { key: 'current', label: t('ledger.summary.current'), value: fmtNum(s.current_balance), tone: 'muted' },
+    ...(!balancesHidden.value ? [
+      { key: 'closing', label: t('ledger.summary.closing'), value: fmtNum(s.closing_balance) },
+      { key: 'current', label: t('ledger.summary.current'), value: fmtNum(s.current_balance), tone: 'muted' },
+    ] : []),
     { key: 'requests', label: t('ledger.summary.requests'), value: fmtNum(s.request_count), tone: 'muted' },
     { key: 'tokens', label: t('ledger.summary.tokens'), value: fmtNum(s.total_tokens), tone: 'muted' },
     { key: 'credits', label: t('ledger.summary.credits'), value: fmtNum(s.credits_charged), tone: 'muted' },
@@ -197,6 +207,7 @@ const levelLabel = computed(() => {
     <div v-if="loading" class="loading">{{ t('ledger.loading') }}</div>
 
     <template v-if="report && !loading">
+      <p v-if="balancesHidden || childBalancesHidden" class="truncated-note" role="status">{{ t('scope.ledgerBalanceUnavailable') }}</p>
       <section class="ledger-cards">
         <div v-for="c in summaryCards" :key="c.key" class="ledger-card" :class="c.tone">
           <div class="card-label">{{ c.label }}</div>
@@ -267,7 +278,7 @@ const levelLabel = computed(() => {
                 <th class="col-num">{{ t('ledger.requests.cache') }}</th>
                 <th class="col-num">{{ t('ledger.requests.total') }}</th>
                 <th class="col-num">{{ t('ledger.requests.credits') }}</th>
-                <th class="col-num">{{ t('ledger.requests.cost') }}</th>
+                <th v-if="showCost" class="col-num">{{ t('scope.col.cost') }}</th>
                 <th>{{ t('ledger.requests.status') }}</th>
                 <th>{{ t('ledger.requests.owner') }}</th>
                 <th>{{ t('ledger.requests.apiKey') }}</th>
@@ -283,7 +294,7 @@ const levelLabel = computed(() => {
                 <td class="col-num">{{ fmtNum(r.cache_read_tokens + r.cache_write_tokens) }}</td>
                 <td class="col-num">{{ fmtNum(r.total_tokens) }}</td>
                 <td class="col-num">{{ fmtNum(r.credits_charged) }}</td>
-                <td class="col-num mono">{{ fmtUsd(r.cost_usd) }}</td>
+                <td v-if="showCost" class="col-num mono">{{ fmtCost(r) }}</td>
                 <td>
                   <span class="badge" :class="statusClass(r.status)">{{ r.status || '-' }}</span>
                   <span v-if="r.error_kind" class="cell-sub">{{ r.error_kind }}</span>
@@ -313,7 +324,7 @@ const levelLabel = computed(() => {
                 <th>{{ t('ledger.entries.time') }}</th>
                 <th>{{ t('ledger.entries.type') }}</th>
                 <th class="col-num">{{ t('ledger.entries.amount') }}</th>
-                <th class="col-num">{{ t('ledger.entries.balance') }}</th>
+                <th v-if="!balancesHidden" class="col-num">{{ t('ledger.entries.balance') }}</th>
                 <th>{{ t('ledger.entries.pool') }}</th>
                 <th>{{ t('ledger.entries.source') }}</th>
                 <th>{{ t('ledger.entries.note') }}</th>
@@ -324,13 +335,13 @@ const levelLabel = computed(() => {
                 <td class="mono-time">{{ fmtTime(e.created_at) }}</td>
                 <td><span class="badge badge-gray">{{ entryTypeLabel(e.entry_type) }}</span></td>
                 <td class="col-num mono" :class="e.amount < 0 ? 'neg' : 'pos'">{{ fmtSigned(e.amount) }}</td>
-                <td class="col-num mono">{{ fmtNum(e.balance_after) }}</td>
+                <td v-if="!balancesHidden" class="col-num mono">{{ fmtNum(e.balance_after) }}</td>
                 <td class="mono">{{ e.pool || '-' }}</td>
                 <td class="mono">{{ e.ref_type }}{{ e.ref_id ? ' / ' + e.ref_id : '' }}</td>
                 <td>{{ e.note || '-' }}</td>
               </tr>
               <tr v-if="report.entries.length === 0">
-                <td colspan="7" class="empty-cell">{{ t('ledger.entries.empty') }}</td>
+                <td :colspan="balancesHidden ? 6 : 7" class="empty-cell">{{ t('ledger.entries.empty') }}</td>
               </tr>
             </tbody>
           </table>

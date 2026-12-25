@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LedgerReportView from './LedgerReportView.vue'
 import ledgerMessages from '../../locales/zh-CN/ledger'
+import scopeMessages from '../../locales/zh-CN/scope'
 
 const { hstate } = vi.hoisted(() => ({
   hstate: {
@@ -41,7 +42,7 @@ vi.mock('../../components/ui/KxDateRangePicker.vue', () => ({ default: { templat
 const i18n = createI18n({
   legacy: false,
   locale: 'zh-CN',
-  messages: { 'zh-CN': { ledger: ledgerMessages } },
+  messages: { 'zh-CN': { ledger: ledgerMessages, scope: scopeMessages } },
   missingWarn: false,
   fallbackWarn: false,
 })
@@ -173,6 +174,41 @@ describe('LedgerReportView 统一台账页', () => {
     // 用户级不渲染下级台账 section：表格数 = 请求明细 + 流水
     expect(w.findAll('table').length).toBe(2)
     expect(w.find('.ledger-crumbs').text()).toContain('组织: a-main')
+  })
+
+  it('跨组织用户下钻只展示可归属的流水金额，隐藏钱包余额并说明原因', async () => {
+    const rep = tenantReport()
+    hstate.query = { tenant: 'acme', org_id: '44', user_id: '37' }
+    hstate.report = {
+      ...rep, level: 'user', org_id: 44, user_id: 37, children: [],
+      summary: { ...baseSummary({ topup_total: 500 }), opening_balance: null, closing_balance: null, current_balance: null },
+      entries: rep.entries.map(e => ({ ...e, balance_after: null })),
+    }
+    const w = await factory()
+    expect(w.text()).toContain('无法按组织拆分')
+    expect(w.find('.ledger-cards').text()).toContain('+500')
+    for (const label of ['期初余额', '期末余额', '当前钱包余额', '变动后余额']) {
+      expect(w.text()).not.toContain(label)
+    }
+  })
+
+  it('组织子表区分跨组未分摊余额与真实零余额', async () => {
+    const rep = tenantReport()
+    hstate.report = {
+      ...rep, level: 'org', org_id: 44,
+      children: [
+        { type: 'user', id: 37, name: 'moved', ...baseSummary(), opening_balance: null, closing_balance: null, current_balance: null },
+        { type: 'user', id: 38, name: 'current', ...baseSummary({ opening_balance: 0, closing_balance: 0, current_balance: 0 }) },
+      ],
+    }
+    const w = await factory()
+    expect(w.text()).toContain('无法按组织拆分')
+    const rows = w.find('table').findAll('tbody tr')
+    for (const i of [2, 7]) {
+      expect(rows[0].findAll('td')[i].text()).toBe('—')
+      expect(rows[1].findAll('td')[i].text()).toBe('0')
+    }
+    expect(w.find('.ledger-cards').text()).toContain('期初余额')
   })
 
   it('接口失败时展示错误提示而不是空白页', async () => {

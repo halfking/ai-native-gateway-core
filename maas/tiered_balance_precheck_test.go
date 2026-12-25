@@ -182,33 +182,25 @@ func TestPreCheckOrgAndUserForOwner_OrgBlocksFirst(t *testing.T) {
 	assert.Contains(t, blocked.Reason, "over credit limit")
 }
 
-// TestPreCheckOrgAndUserForOwner_UserWithoutOrgSkips：owner 无组织 ⇒ 两层跳过。
+// A legacy owner may lack an organization. Current public.users has a
+// trigger that forbids creating such a row, so use the session-local fixture.
 func TestPreCheckOrgAndUserForOwner_UserWithoutOrgSkips(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping database test in short mode")
-	}
-	pool := setupTestDB(t)
-	svc := &Service{pool: pool}
-	suffix := time.Now().UnixNano()
-	var tenantID string
-	err := pool.QueryRow(context.Background(), `
-		INSERT INTO tenants (code, name) VALUES ($1, $1)
-		ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING code
-	`, fmt.Sprintf("tiered-noorg-%d", suffix)).Scan(&tenantID)
+	svc := quotaTestService(t)
+	ctx := context.Background()
+	_, err := svc.pool.Exec(ctx, `UPDATE users SET org_id=NULL WHERE id=17;
+        DELETE FROM user_credit_wallets WHERE user_id=17;
+        UPDATE org_credit_wallets SET balance_credits=-1000`)
 	require.NoError(t, err)
-	var userID int
-	err = pool.QueryRow(context.Background(), `
-		INSERT INTO users (tenant_id, username, password_hash) VALUES ($1, $2, 'x') RETURNING id
-	`, tenantID, fmt.Sprintf("u-noorg-%d", suffix)).Scan(&userID)
+	decision, err := svc.PreCheckOrgAndUserForOwner(ctx, "ada", 100)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE code=$1`, tenantID)
-	})
-
-	blocked, err := svc.PreCheckOrgAndUserForOwner(context.Background(), fmt.Sprintf("u-noorg-%d", suffix), 100)
+	require.Nil(t, decision, "missing org and user wallet must not block")
+	_, err = svc.pool.Exec(ctx, `INSERT INTO user_credit_wallets(user_id,tenant_id,balance_credits,credit_limit_credits,credit_policy) VALUES(17,'sample',0,0,'block')`)
 	require.NoError(t, err)
-	assert.Nil(t, blocked, "user without org and without user wallet ⇒ no block")
+	decision, err = svc.PreCheckOrgAndUserForOwner(ctx, "ada", 100)
+	require.NoError(t, err)
+	require.NotNil(t, decision)
+	require.False(t, decision.Allow, "user wallet is still enforced without an org")
+	waitForQuotaLogs(t, svc, 1)
 }
 
 // TestPreCheckOrgAndUserForOwner_UnknownOwnerSkips：owner 不在 users 表 ⇒ fail-open。
@@ -302,7 +294,7 @@ func TestPreCheckOrgAndUserForOwnerWithRequest_LogsRequestIDAndUnlimitedSentinel
 		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE code = $1`, tenantID)
 	})
 
-	blocked, err := svc.PreCheckOrgAndUserForOwnerWithRequest(ctx, tenantID, username, requestID, 100)
+	blocked, err := svc.PreCheckOrgAndUserForOwnerAfterTenant(ctx, tenantID, username, requestID, 100)
 	require.NoError(t, err)
 	require.Nil(t, blocked, "unlimited wallets must allow")
 
@@ -366,13 +358,106 @@ func TestPreCheckOrgAndUserForOwnerWithRequest_DoesNotResolveOtherTenant(t *test
 	})
 
 	// 以 tenantB 调用：同名用户不属于 tenantB ⇒ 不得解析到 tenantA 的用户。
-	blockedB, err := svc.PreCheckOrgAndUserForOwnerWithRequest(ctx, tenantB, username, fmt.Sprintf("req-b-%d", suffix), 100)
+	blockedB, err := svc.PreCheckOrgAndUserForOwnerAfterTenant(ctx, tenantB, username, fmt.Sprintf("req-b-%d", suffix), 100)
 	require.NoError(t, err)
 	assert.Nil(t, blockedB, "owner lookup must be scoped to tenantID; tenantA's user must not block tenantB")
 
 	// 以 tenantA 调用：org 钱包 block ⇒ 必须阻断（证明上面的 nil 不是门本身失效）。
-	blockedA, err := svc.PreCheckOrgAndUserForOwnerWithRequest(ctx, tenantA, username, fmt.Sprintf("req-a-%d", suffix), 100)
+	blockedA, err := svc.PreCheckOrgAndUserForOwnerAfterTenant(ctx, tenantA, username, fmt.Sprintf("req-a-%d", suffix), 100)
 	require.NoError(t, err)
 	require.NotNil(t, blockedA, "tenantA owner over-limit must block")
 	assert.False(t, blockedA.Allow)
+}
+
+// Prove that the asynchronous audit writes reached the isolated connection
+// before its temporary tables and pool are released.
+func waitForQuotaLogs(t *testing.T, s *Service, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var n int
+		return s.pool.QueryRow(context.Background(), "SELECT count(*) FROM billing_precheck_log").Scan(&n) == nil && n == want
+	}, 3*time.Second, 10*time.Millisecond)
+}
+
+func TestTieredBillingOwnerIndependentTenantGate(t *testing.T) {
+	ctx := context.Background()
+	for _, owner := range []string{"", "ghost", "ada"} {
+		t.Run("owner="+owner, func(t *testing.T) {
+			s := quotaTestService(t)
+			exec := func(stmt string) { t.Helper(); _, err := s.pool.Exec(ctx, stmt); require.NoError(t, err) }
+			check := func(cost int64, blocked bool) {
+				t.Helper()
+				d, err := s.PreCheckOrgAndUserForOwnerWithRequest(ctx, "sample", owner, "request", cost)
+				require.NoError(t, err)
+				if blocked {
+					require.NotNil(t, d)
+					require.False(t, d.Allow)
+				} else if d != nil {
+					require.True(t, d.Allow)
+				}
+			}
+			exec("INSERT INTO period_quota_policies(scope,subject_key,period,limit_credits,overage_policy,enabled) VALUES('tenant','sample','monthly',1,'block',true)")
+			check(2, true)
+			exec("DELETE FROM period_quota_policies")
+			check(2, false)
+			exec("UPDATE tenant_credit_wallets SET balance_credits=0")
+			check(0, true)
+			exec("INSERT INTO tenant_subscriptions(tenant_id,status,period_start,quota_remaining,period_end) VALUES ('sample','active',now(),8,now()+interval '1 day')")
+			check(8, false)
+			check(9, true)
+			exec("UPDATE tenant_credit_wallets SET balance_credits=5")
+			check(13, false)
+			check(14, true)
+			// Seven tenant decisions. The three admitted requests also
+			// reach both lower levels when the owner resolves.
+			expected := 7
+			if owner == "ada" {
+				expected += 3 * 2
+			}
+			waitForQuotaLogs(t, s, expected)
+		})
+	}
+}
+func TestTieredWalletLimitsAndRestoration(t *testing.T) {
+	ctx := context.Background()
+	for _, scope := range []string{"org", "user"} {
+		t.Run(scope, func(t *testing.T) {
+			s := quotaTestService(t)
+			update := func(stmt string) {
+				t.Helper()
+				_, err := s.pool.Exec(ctx, "UPDATE "+scope+"_credit_wallets SET "+stmt)
+				require.NoError(t, err)
+			}
+			check := func(cost int64, blocked bool) {
+				t.Helper()
+				d, err := s.PreCheckOrgAndUserForOwnerWithRequest(ctx, "sample", "ada", "audio", cost)
+				require.NoError(t, err)
+				if blocked {
+					require.NotNil(t, d)
+					require.False(t, d.Allow)
+				} else if d != nil {
+					require.True(t, d.Allow)
+				}
+			}
+			update("balance_credits=0")
+			check(0, true)
+			update("balance_credits=5")
+			check(5, false)
+			check(6, true)
+			update("credit_limit_credits=5,credit_policy='warn'")
+			check(10, false)
+			check(11, true)
+			update("balance_credits=-5")
+			check(0, true)
+			update("balance_credits=40")
+			check(10, false)
+			// Each request reaches the tenant and organization, but an
+			// organization rejection skips the user query and audit.
+			expected := 7 * 3
+			if scope == "org" {
+				expected -= 4
+			}
+			waitForQuotaLogs(t, s, expected)
+		})
+	}
 }

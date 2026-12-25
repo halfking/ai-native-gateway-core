@@ -29,10 +29,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/maas"
 	"github.com/kaixuan/llm-gateway-go/maas/billing"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -40,7 +42,7 @@ import (
 // billingEngineGate 分层计费栈的数据面消费口（判定体依赖的最小接口）。
 // main.go 用 billing.SetupStack 的产物适配：Loader 查配置、Factory 分派引擎、
 // PackManager/QuotaManager 支撑按配置建引擎。nil 任何成员 = 本闸完全惰性
-//（接线前行为）。
+// （接线前行为）。
 type billingEngineGate interface {
 	// LoadConfigForTenant 按租户加载计费配置；无配置行返回 (nil, nil)。
 	LoadConfigForTenant(ctx context.Context, tenantID string) (*billing.BillingConfig, error)
@@ -181,7 +183,7 @@ type billingGateVerdict struct {
 // applyBillingEngineGate 数据面 billing 引擎闸判定体。
 //
 // 返回 verdict：Block=true 时调用方写 402 并终止请求。全放行路径
-//（无配置行 / 加载失败 / 未知模式 / PAYG / token_plan / booster_pack 有库存）
+// （无配置行 / 加载失败 / 未知模式 / PAYG / token_plan / booster_pack 有库存）
 // 返回 Block=false。
 //
 // 纪律：
@@ -491,4 +493,39 @@ func (h *ChatHandler) ObserveBillingConsumption(ctx context.Context, tenantID st
 			billing.RecordBillingGateFailure("pack_settle")
 		}
 	}
+}
+
+// Protocols keep their own envelopes. Never send the shared balance, usage
+// or other requests' estimates from the internal decision reason to a key.
+type balanceRejection struct {
+	status              int
+	kind, code, message string
+	details             map[string]any
+}
+
+func describeBalanceRejection(d *maas.BillingDecision) balanceRejection {
+	if d.AccountDisabled {
+		return balanceRejection{status: http.StatusForbidden, kind: "permission_error", code: "account_disabled", message: "This account or its organization is disabled."}
+	}
+	rejection := balanceRejection{
+		status: http.StatusPaymentRequired, kind: "insufficient_quota", code: "billing_insufficient_balance",
+		message: "Insufficient available credits. Contact your administrator or add credits.",
+		details: map[string]any{"policy": d.Policy, "estimated_cost": d.EstimatedCost},
+	}
+	if limit := d.PeriodQuota; limit != nil {
+		rejection.message = fmt.Sprintf("%s period quota exceeded (%s). Resets at %s.", limit.Period, limit.Scope, limit.ResetsAt.UTC().Format(time.RFC3339))
+		rejection.details["scope"] = limit.Scope
+		rejection.details["period"] = limit.Period
+		rejection.details["resets_at"] = limit.ResetsAt.UTC()
+	}
+	return rejection
+}
+
+func (c *RequestLogContext) trackAdmission(ctx context.Context) context.Context {
+	if c == nil {
+		return ctx
+	}
+	guarded, release := maas.TrackPeriodAdmission(ctx, c.RequestID)
+	c.releaseAdmission.Store(&release)
+	return guarded
 }

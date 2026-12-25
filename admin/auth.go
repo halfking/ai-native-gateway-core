@@ -200,6 +200,12 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 				if enforceContentAccess(w, authReq, authCtx, contentAuditDB) {
 					return
 				}
+				// ★ 2026-12-26（quota 特性并流）：★ 范围主体校验（quota 分支新增 ★）★
+				//   主体不在授权范围内 ⇒ 403（★ 放在 T-04 闸之后 ★）★
+				if p.Source == "legacy" && !currentScopeActor(w, authReq, db) {
+					return
+				}
+
 				next(w, authReq)
 				return
 			}
@@ -962,6 +968,9 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 					Roles:    claims.EffectiveRoles(), // P1-b：多角色有效集透传
 					IsJWT:    true,
 				})
+				if !currentScopeActor(w, authReq, db) {
+					return
+				}
 				next(w, authReq)
 				return
 			}

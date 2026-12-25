@@ -38,7 +38,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"time"
 
@@ -50,9 +49,6 @@ import (
 // Service handles tenant credit wallets, plans, and consumption.
 type Service struct {
 	pool *pgxpool.Pool
-	// periodQuotaCache 周期额度用量读缓存（30s，key 含 scope|subject|period|窗口起点）。
-	// ★ 2026-12-24 12h 修订审计 FIX-6：改为带过期清扫的有界存储（见 periodQuotaCacheStore）。
-	periodQuotaCache periodQuotaCacheStore
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
@@ -96,12 +92,12 @@ func (s *Service) PreCheckCredits(ctx context.Context, tenantID string) error {
 	if !s.Enabled() || tenantID == "" || tenantDefaultExempt(tenantID) {
 		return nil
 	}
-	avail, err := s.availableCredits(ctx, tenantID)
+	decision, err := s.tenantWalletDecision(ctx, tenantID, 1)
+	if errors.Is(err, pgx.ErrNoRows) || (decision != nil && !decision.Allow) {
+		return &InsufficientCreditsError{TenantID: tenantID, Required: 1, Available: 0}
+	}
 	if err != nil {
 		return err
-	}
-	if avail <= 0 {
-		return &InsufficientCreditsError{TenantID: tenantID, Required: 1, Available: 0}
 	}
 	return nil
 }
@@ -144,6 +140,11 @@ func (s *Service) ChargeRequestMultimodalWithMultiplier(ctx context.Context, ten
 		rateMultiplier = 1.0
 	}
 	amount, err := s.chargeTokensWithMultiplier(ctx, tenantID, ownerUser, requestID, canonicalName, usage, rateMultiplier)
+	if err == nil && amount > 0 {
+		// The posting is committed. Preserve the estimate until its terminal
+		// fact takes over, including when writing the client response fails.
+		setPeriodCleanup(ctx, requestID, nil)
+	}
 	return amount, rateMultiplier, err
 }
 
@@ -170,6 +171,15 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	amount := CalcCreditsMultimodalWithMultiplier(usage, rates, rateMultiplier)
 	if amount <= 0 {
 		return 0, nil
+	}
+
+	// Authenticated ASR is billed after transcription. Its duration was
+	// unknown at admission. Use the same rollout, request replay protection
+	// and atomic wallet postings as other completed requests. Legacy keys
+	// without an owner still owe the tenant posting.
+	if usage.AudioSeconds > 0 && requestID != "" {
+		detail := ledgerDetailJSON(rates, settings.GlobalDiscount, rateMultiplier, usage)
+		return s.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, amount, detail)
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -213,11 +223,17 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	}
 
 	var granted, purchased int64
+	var creditLimit *int64
+	var policy string
 	err = tx.QueryRow(ctx, `
-		SELECT granted_balance, purchased_balance FROM tenant_credit_wallets WHERE tenant_id = $1 FOR UPDATE
-	`, tenantID).Scan(&granted, &purchased)
+        SELECT granted_balance,purchased_balance,credit_limit_credits,credit_policy
+        FROM tenant_credit_wallets WHERE tenant_id = $1 FOR UPDATE
+    `, tenantID).Scan(&granted, &purchased, &creditLimit, &policy)
 	if err != nil {
 		return 0, err
+	}
+	if d := walletDecision(granted+purchased, creditLimit, policy, quota, amount); !d.Allow {
+		return 0, &InsufficientCreditsError{TenantID: tenantID, Required: amount, Available: quota + granted + purchased}
 	}
 
 	// balance_after tracks the wallet, which excludes subscription quota.
@@ -251,9 +267,6 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 		}
 	}
 	if remaining > 0 {
-		if purchased < remaining {
-			return 0, &InsufficientCreditsError{TenantID: tenantID, Required: amount, Available: quota + granted + purchased}
-		}
 		purchased -= remaining
 		if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -remaining, granted+purchased, string(PoolPurchased), "request", requestID, "", ownerUser, 0, ledgerDetail); err != nil {
 			return 0, err
@@ -295,39 +308,11 @@ func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, owne
 	return amount, nil
 }
 
-// availableCredits 返回租户可用积分（赠送+购买余额 + 有效订阅剩余额度）。
-//
-// ★ 2026-12-25（部署压测定位）：原实现复用 GetWallet，每请求串行 4 次
-// DB 往返（ensureWalletDirect INSERT + 钱包 SELECT + 订阅额度 SELECT +
-// 订阅行 JOIN 查询），而唯一调用方 PreCheckCredits 只消费 TotalAvailable。
-// 合并为 1 条 SELECT，口径与 GetWallet.TotalAvailable
-// （quota_remaining + granted_balance + purchased_balance）逐字一致。
-// 查询失败沿用原行为（GetWallet 忽略查询错误、字段保持 0）返回 0，
-// 让 PreCheckCredits 维持原有的 fail-closed 判定。
-func (s *Service) availableCredits(ctx context.Context, tenantID string) (int64, error) {
-	var avail int64
-	err := s.pool.QueryRow(ctx, `
-		SELECT
-			COALESCE((SELECT COALESCE(granted_balance, 0) + COALESCE(purchased_balance, 0)
-			            FROM tenant_credit_wallets WHERE tenant_id = $1), 0)
-			+ COALESCE((SELECT COALESCE(quota_remaining, 0)
-			              FROM tenant_subscriptions
-			             WHERE tenant_id = $1 AND status = 'active' AND period_end > now()
-			             ORDER BY period_end DESC LIMIT 1), 0)
-	`, tenantID).Scan(&avail)
-	if err != nil {
-		slog.Warn("availableCredits query failed, treating tenant credits as 0",
-			"tenant_id", tenantID, "error", err)
-		return 0, nil
-	}
-	return avail, nil
-}
-
 func (s *Service) activeSubscriptionQuota(ctx context.Context, tx pgx.Tx, tenantID string) (subID int, quota int64, err error) {
 	err = tx.QueryRow(ctx, `
 		SELECT id, quota_remaining
 		FROM tenant_subscriptions
-		WHERE tenant_id = $1 AND status = 'active' AND period_end > now()
+		WHERE tenant_id = $1 AND status = 'active' AND period_start <= now() AND period_end > now()
 		ORDER BY period_end DESC LIMIT 1
 		FOR UPDATE
 	`, tenantID).Scan(&subID, &quota)
@@ -559,7 +544,7 @@ func (s *Service) GetWallet(ctx context.Context, tenantID string) (WalletView, e
 	_ = s.pool.QueryRow(ctx, `
 		SELECT COALESCE(quota_remaining, 0)
 		FROM tenant_subscriptions
-		WHERE tenant_id = $1 AND status = 'active' AND period_end > now()
+		WHERE tenant_id = $1 AND status = 'active' AND period_start <= now() AND period_end > now()
 		ORDER BY period_end DESC LIMIT 1
 	`, tenantID).Scan(&w.QuotaRemaining)
 
@@ -569,7 +554,7 @@ func (s *Service) GetWallet(ctx context.Context, tenantID string) (WalletView, e
 		SELECT ts.plan_id, sp.name, ts.status, ts.period_start, ts.period_end
 		FROM tenant_subscriptions ts
 		JOIN subscription_plans sp ON sp.id = ts.plan_id
-		WHERE ts.tenant_id = $1 AND ts.status = 'active' AND ts.period_end > now()
+		WHERE ts.tenant_id = $1 AND ts.status = 'active' AND ts.period_start <= now() AND ts.period_end > now()
 		ORDER BY ts.period_end DESC LIMIT 1
 	`, tenantID).Scan(&sub.PlanID, &planName, &sub.Status, &sub.PeriodStart, &sub.PeriodEnd)
 	if err == nil {

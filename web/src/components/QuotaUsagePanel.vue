@@ -11,13 +11,14 @@
 //   tenant → getTenantWallet / updateTenantWallet / period-quotas(tenant)
 //   org    → getOrg(orgId).org.wallet / updateOrgWallet / period-quotas(org)
 //   user   → getUserDetail(userId).wallet / updateUserWallet / period-quotas(user)
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { store } from '../store'
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
 import {
   getOrg, getTenantWallet, getUserDetail, updateOrgWallet, updateTenantWallet, updateUserWallet,
 } from '../api'
-import type { WalletInfo } from '../api'
+import type { WalletInfo, WalletChange } from '../api'
 import {
   deletePeriodQuota, getPeriodQuotas, upsertPeriodQuota,
 } from '../api/periodQuota'
@@ -33,18 +34,22 @@ import { confirmDialog } from '../composables/useConfirmDialog'
 const props = withDefaults(defineProps<{
   scope: PeriodQuotaScope
   subjectKey: string
+  subjectName?: string
   tenantId?: string
   orgId?: number
   userId?: number
   canManage?: boolean
+  canFund?: boolean
 }>(), {
   tenantId: '',
   orgId: 0,
   userId: 0,
   canManage: true,
+  canFund: true,
 })
 
-const { t } = useI18n()
+const emit = defineEmits<{ walletChanged: [wallet: WalletInfo] }>()
+const { t, locale } = useI18n()
 
 // ── ① 一次性额度（钱包） ─────────────────────────────────────────────
 const wallet = ref<WalletInfo | null>(null)
@@ -52,14 +57,21 @@ const walletLoading = ref(false)
 const walletError = ref('')
 const walletSaving = ref(false)
 const walletMsg = ref('')
-const editBalance = ref<number | null>(null)
+const fundMode = ref<'topup' | 'adjust'>('topup')
+const amount = ref<number | ''>('')
+function receiptSlot(value: number) {
+  const account = store.userInfo
+  const operator = account ? [account.tenant_id, account.id] : ['legacy']
+  return 'llmgw.pending-deposit.' + JSON.stringify([operator, props.scope, props.tenantId, props.subjectKey, value])
+}
+const invalidAmount = computed(() => !Number.isSafeInteger(amount.value) || (fundMode.value === 'topup' && Number(amount.value) <= 0))
+const loadedWallet = ref(false)
 const editUnlimited = ref(true)
 const editLimitValue = ref<number | null>(null)
 const editPolicy = ref<'warn' | 'block'>('warn')
 
 function applyWalletToForm(w: WalletInfo | null | undefined) {
-  const bal = w?.balance_credits ?? 0
-  editBalance.value = bal
+  loadedWallet.value = true
   const lim = w?.credit_limit_credits ?? null
   editUnlimited.value = lim == null
   editLimitValue.value = lim == null ? null : Number(lim)
@@ -70,6 +82,7 @@ async function loadWallet() {
   // 捕获当前轮次（loadAll 已自增 loadSeq）⇒ 旧轮次的迟到响应会被丢弃
   const seq = loadSeq
   walletLoading.value = true
+  loadedWallet.value = false
   walletError.value = ''
   try {
     if (props.scope === 'tenant') {
@@ -94,37 +107,52 @@ async function loadWallet() {
   }
 }
 
-function fmtWallet(w?: WalletInfo | null): string {
-  if (!w) return '—'
-  const bal = w.balance_credits == null ? 0 : w.balance_credits
-  const limit = w.credit_limit_credits == null ? '∞' : w.credit_limit_credits.toLocaleString()
-  return `${bal.toLocaleString()} / ${limit}`
+async function saveWallet() {
+  if (!editUnlimited.value && (!Number.isSafeInteger(editLimitValue.value) || Number(editLimitValue.value) < 0)) {
+    walletError.value = t('scope.invalidLimit')
+    return
+  }
+  await patch({
+    credit_limit_credits: editUnlimited.value ? 'unlimited' : Number(editLimitValue.value),
+    credit_policy: editPolicy.value,
+  })
 }
 
-async function saveWallet() {
-  if (!props.canManage) return
+async function fundWallet() {
+  if (!props.canManage || !props.canFund || walletSaving.value || invalidAmount.value) return
+  const value = Number(amount.value)
+  const seq = loadSeq
+  const mode = fundMode.value
+  const name = props.subjectName?.trim()
+  const key = name && name !== props.subjectKey ? `${name} (#${props.subjectKey})` : props.subjectKey
+  const slot = receiptSlot(value)
+  if (!await confirmDialog(t(mode === 'topup' ? 'scope.confirmDeposit' : 'scope.confirmSet', { key, value }))) return
+  if (seq !== loadSeq || mode !== fundMode.value || value !== amount.value || !props.canFund || !props.canManage || receiptSlot(value) !== slot) return
+  if (mode === 'adjust') {
+    await patch({ balance_credits: value })
+    return
+  }
+  // A network error can arrive after the transaction has committed.
+  // Persist before sending so navigation and reload cannot turn a retry into a second payment.
+  let receipt: string
+  try {
+    receipt = sessionStorage.getItem(slot) || Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      b => b.toString(16).padStart(2, '0')).join('')
+    sessionStorage.setItem(slot, receipt)
+  } catch {
+    walletError.value = t('scope.storageError')
+    return
+  }
+  await patch({ topup_credits: value, idempotency_key: receipt }, slot)
+}
+
+async function patch(body: WalletChange, slot?: string) {
+  if (!props.canManage || !loadedWallet.value || walletSaving.value) return
+  const seq = loadSeq
   walletSaving.value = true
   walletMsg.value = ''
   walletError.value = ''
   try {
-    const body: {
-      balance_credits?: number
-      credit_limit_credits?: number | 'unlimited'
-      credit_policy?: 'warn' | 'block'
-    } = {}
-    // ★ 2026-12-24 12h 修订审计 FIX-9（★ P2：清空余额 ⇒ 整次保存 400 ★）：
-    //   Vue 的 .number 修饰对**空输入**留下的是空串 ''（parseFloat('')=NaN 且
-    //   looseToNumber 不改写），而 '' != null 为真 ⇒ 序列化成 {"balance_credits":""}
-    //   ⇒ Go 侧 *int64 解码失败 ⇒ 整个请求 400（连限额/策略一起丢）。
-    //   ⇒ 只在是有限数时才带该字段（空 ⇒ 省略 ⇒ 后端三态「保持」）。
-    if (typeof editBalance.value === 'number' && Number.isFinite(editBalance.value)) {
-      body.balance_credits = editBalance.value
-    }
-    if (editUnlimited.value) body.credit_limit_credits = 'unlimited'
-    else if (editLimitValue.value != null && Number.isFinite(editLimitValue.value)) {
-      body.credit_limit_credits = editLimitValue.value
-    }
-    body.credit_policy = editPolicy.value === 'block' ? 'block' : 'warn'
     let r: { wallet: WalletInfo }
     if (props.scope === 'tenant') {
       r = await updateTenantWallet(props.subjectKey, body)
@@ -133,13 +161,26 @@ async function saveWallet() {
     } else {
       r = await updateUserWallet(props.userId || Number(props.subjectKey), body)
     }
+    if (slot && body.idempotency_key) {
+      try {
+        if (sessionStorage.getItem(slot) === body.idempotency_key) sessionStorage.removeItem(slot)
+      } catch {
+        if (seq === loadSeq) walletError.value = t('scope.receiptError')
+      }
+    }
+    if (seq !== loadSeq) return
     wallet.value = r.wallet
-    applyWalletToForm(r.wallet)
+    emit('walletChanged', r.wallet)
+    if (body.balance_credits != null || body.topup_credits != null) {
+      amount.value = ''
+    } else {
+      applyWalletToForm(r.wallet)
+    }
     walletMsg.value = t('quotaUsage.saved')
   } catch (e: unknown) {
-    walletError.value = surfaceError(e, { key: 'quotaUsage.saveFailed' })
+    if (seq === loadSeq) walletError.value = surfaceError(e, { key: 'quotaUsage.saveFailed' })
   } finally {
-    walletSaving.value = false
+    if (seq === loadSeq) walletSaving.value = false
   }
 }
 
@@ -158,6 +199,7 @@ interface PeriodRow {
   periodEnd: string
 }
 
+const actions = ['warn', 'block'] as const
 const PERIODS: PeriodQuotaPeriod[] = ['daily', 'weekly', 'monthly']
 const periodRows = reactive<PeriodRow[]>(PERIODS.map((period) => ({
   period,
@@ -172,13 +214,18 @@ const periodRows = reactive<PeriodRow[]>(PERIODS.map((period) => ({
   periodStart: '',
   periodEnd: '',
 })))
+const loadedPeriods = ref(false)
 const periodsLoading = ref(false)
 const periodsError = ref('')
 const periodsMsg = ref('')
-function applyPeriodsResponse(resp: PeriodQuotaResponse) {
+const periodRestricted = ref(false)
+function applyPeriodsResponse(resp: PeriodQuotaResponse, target?: PeriodQuotaPeriod) {
+  periodRestricted.value = !!resp.restricted
   const policyByPeriod = new Map(resp.policies.map((p) => [p.period, p]))
   const usageByPeriod = new Map(resp.usage.map((u) => [u.period, u]))
   for (const row of periodRows) {
+    // Editing different cycles is independent. Only replace the submitted draft.
+    if (target && target !== row.period) continue
     const p = policyByPeriod.get(row.period)
     row.configured = !!p
     row.limit = p ? p.limit_credits : null
@@ -192,15 +239,20 @@ function applyPeriodsResponse(resp: PeriodQuotaResponse) {
   }
 }
 
-async function loadPeriods() {
+async function loadPeriods(target?: PeriodQuotaPeriod) {
   // 捕获当前轮次（loadAll 已自增 loadSeq）⇒ 旧轮次的迟到响应会被丢弃
   const seq = loadSeq
-  periodsLoading.value = true
+  if (!target) {
+    periodsLoading.value = true
+    loadedPeriods.value = false
+    periodRestricted.value = false
+  }
   periodsError.value = ''
   try {
     const resp = await getPeriodQuotas(props.scope, props.subjectKey)
     if (seq !== loadSeq) return
-    applyPeriodsResponse(resp)
+    applyPeriodsResponse(resp, target)
+    loadedPeriods.value = true
   } catch (e: unknown) {
     if (seq !== loadSeq) return
     periodsError.value = surfaceError(e, { key: 'quotaUsage.loadFailed' })
@@ -210,42 +262,50 @@ async function loadPeriods() {
 }
 
 async function savePeriod(row: PeriodRow) {
-  if (!props.canManage) return
+  if (!props.canManage || row.saving || row.deleting) return
+  const seq = loadSeq
+  if (!Number.isSafeInteger(row.limit) || Number(row.limit) < 0) {
+    periodsError.value = t('scope.invalidLimit')
+    return
+  }
   row.saving = true
   periodsMsg.value = ''
   periodsError.value = ''
   try {
-    const limit = row.limit == null || !Number.isFinite(row.limit) || row.limit < 0 ? 0 : Math.floor(row.limit)
+    const limit = Number(row.limit)
     await upsertPeriodQuota(props.scope, props.subjectKey, {
       period: row.period,
       limit_credits: limit,
       overage_policy: row.policy,
       enabled: row.enabled,
     })
+    if (seq !== loadSeq) return
     periodsMsg.value = t('quotaUsage.periodUpdated')
-    await loadPeriods()
+    await loadPeriods(row.period)
   } catch (e: unknown) {
-    periodsError.value = surfaceError(e, { key: 'quotaUsage.periodSaveFailed' })
+    if (seq === loadSeq) periodsError.value = surfaceError(e, { key: 'quotaUsage.periodSaveFailed' })
   } finally {
     row.saving = false
   }
 }
 
 async function removePeriod(row: PeriodRow) {
-  if (!props.canManage) return
+  if (!props.canManage || row.saving || row.deleting) return
+  const seq = loadSeq
   const ok = await confirmDialog(t('quotaUsage.periodDeleteConfirm', {
     period: t(`quotaUsage.period.${row.period}`),
   }))
-  if (!ok) return
+  if (!ok || seq !== loadSeq || !props.canManage) return
   row.deleting = true
   periodsMsg.value = ''
   periodsError.value = ''
   try {
     await deletePeriodQuota(props.scope, props.subjectKey, row.period)
+    if (seq !== loadSeq) return
     periodsMsg.value = t('quotaUsage.periodDeleted')
-    await loadPeriods()
+    await loadPeriods(row.period)
   } catch (e: unknown) {
-    periodsError.value = surfaceError(e, { key: 'quotaUsage.periodDeleteFailed' })
+    if (seq === loadSeq) periodsError.value = surfaceError(e, { key: 'quotaUsage.periodDeleteFailed' })
   } finally {
     row.deleting = false
   }
@@ -257,7 +317,7 @@ function fmtUsage(u: number): string {
 
 function fmtUtil(v: number): string {
   if (!Number.isFinite(v)) return '—'
-  return `${Math.min(v, 999).toFixed(1)}%`
+  return `${v.toFixed(1)}%`
 }
 
 // ── ③ 用量查询 ───────────────────────────────────────────────────────
@@ -266,15 +326,26 @@ const usageRange = ref<KxDateRange>(makeDateRangePresets('date', ['last7d'])[0]!
 const usageStats = ref<UsageStats | undefined>(undefined)
 const usageLoading = ref(false)
 const usageError = ref('')
+let usageSeq = 0
+
+// Changing dates invalidates only usage. A concurrent wallet or policy save
+// still belongs to the current subject and must be free to complete.
+watch([() => usageRange.value.start, () => usageRange.value.end], () => {
+  usageSeq++
+  usageStats.value = undefined
+  usageError.value = ''
+  usageLoading.value = false
+}, { flush: 'sync' })
 
 async function queryUsage() {
-  // 捕获当前轮次（loadAll 已自增 loadSeq）⇒ 旧轮次的迟到响应会被丢弃
-  const seq = loadSeq
+  const seq = ++usageSeq
   usageLoading.value = true
   usageError.value = ''
+  usageStats.value = undefined
   try {
     const opts: Parameters<typeof getUsageStats>[0] = {
       scope: props.scope,
+      fresh: true,
       start: usageRange.value.start,
       end: usageRange.value.end,
     }
@@ -288,13 +359,13 @@ async function queryUsage() {
       opts.userId = String(props.userId || props.subjectKey)
     }
     const stats = await getUsageStats(opts)
-    if (seq !== loadSeq) return
+    if (seq !== usageSeq) return
     usageStats.value = stats
   } catch (e: unknown) {
-    if (seq !== loadSeq) return
+    if (seq !== usageSeq) return
     usageError.value = surfaceError(e, { key: 'quotaUsage.queryFailed' })
   } finally {
-    if (seq === loadSeq) usageLoading.value = false
+    if (seq === usageSeq) usageLoading.value = false
   }
 }
 
@@ -306,12 +377,18 @@ let loadSeq = 0
 
 async function loadAll() {
   if (!props.subjectKey) return
-  // ★ 轮次自增只发生在这里（三个 loader 共享同一轮次序号）
+  // 钱包和周期共享主体轮次，用量还需响应日期变化，单独编号。
   loadSeq += 1
+  amount.value = ''
+  fundMode.value = 'topup'
+  walletSaving.value = false
+  walletMsg.value = periodsMsg.value = ''
+  wallet.value = null
   await Promise.all([loadWallet(), loadPeriods(), queryUsage()])
 }
 
-watch(() => [props.scope, props.subjectKey, props.orgId, props.userId], () => {
+onBeforeUnmount(() => { loadSeq++; usageSeq++ })
+watch(() => [props.scope, props.subjectKey, props.orgId, props.userId, props.tenantId, store.userInfo?.id], () => {
   void loadAll()
 })
 onMounted(() => {
@@ -331,46 +408,74 @@ const usageScopeLabel = computed(() => {
   <div class="quota-usage-panel">
     <!-- ① 一次性额度 -->
     <section class="quota-section" data-testid="wallet-section">
-      <h3>{{ t('quotaUsage.walletTitle') }}</h3>
+      <h3>{{ t('quotaUsage.walletTitle') }}
+        <button class="btn btn-ghost btn-sm" data-testid="quota-refresh" :disabled="walletLoading || walletSaving || periodsLoading || periodRows.some(r => r.saving || r.deleting)" @click="loadAll">{{ t('sessionAnalytics.action.refresh') }}</button>
+      </h3>
       <div v-if="walletError" class="alert alert-danger">{{ walletError }}</div>
       <div v-if="walletLoading" class="loading">{{ t('common.loading') }}</div>
       <template v-else>
-        <div class="wallet-summary">
-          <span class="mono" :class="{ 'wallet-negative': (wallet?.balance_credits ?? 0) < 0 }">{{ fmtWallet(wallet) }}</span>
-          <span class="badge badge-blue">{{ wallet?.credit_policy || editPolicy }}</span>
+        <dl v-if="loadedWallet" class="wallet-summary" data-testid="wallet-summary">
+          <div>
+            <dt>{{ t('quotaUsage.balanceLabel') }}</dt>
+            <dd :class="{ 'wallet-negative': (wallet?.balance_credits ?? 0) < 0 }">{{ wallet?.balance_credits?.toLocaleString(locale) ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('quotaUsage.limitLabel') }}</dt>
+            <dd>{{ wallet ? wallet.credit_limit_credits?.toLocaleString(locale) ?? t('quotaUsage.unlimited') : '—' }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('quotaUsage.policyLabel') }}</dt>
+            <dd>{{ wallet?.credit_policy ? t(`scope.overage.${wallet.credit_policy}`) : '—' }}</dd>
+          </div>
+        </dl>
+        <div v-if="canManage && loadedWallet" class="wallet-controls">
+          <form v-if="canFund" class="deposit" data-testid="wallet-fund" @submit.prevent="fundWallet">
+            <label>
+              {{ t('quotaUsage.balanceLabel') }}
+              <select v-model="fundMode" :disabled="walletSaving" data-testid="wallet-mode" @change="amount = ''">
+                <option value="topup">{{ t('scope.topup') }}</option>
+                <option value="adjust">{{ t('scope.setBalance') }}</option>
+              </select>
+            </label>
+            <label>
+              {{ fundMode === 'topup' ? t('scope.depositAmount') : t('scope.newBalance') }}
+              <input v-model.number="amount" type="number" step="1" :min="fundMode === 'topup' ? 1 : undefined" required :disabled="walletSaving" data-testid="wallet-amount" />
+            </label>
+            <button class="btn btn-primary btn-sm" :disabled="walletSaving || invalidAmount" data-testid="wallet-submit">
+              {{ fundMode === 'topup' ? t('scope.topup') : t('scope.setBalance') }}
+            </button>
+          </form>
+          <form class="wallet-form wallet-policy" @submit.prevent="saveWallet">
+            <label>
+              {{ t('quotaUsage.limitLabel') }}
+              <input
+                v-model.number="editLimitValue"
+                type="number"
+                step="1"
+                min="0"
+                :disabled="editUnlimited" required data-testid="wallet-limit"
+                placeholder="∞"
+              />
+            </label>
+            <label class="inline-check">
+              <input v-model="editUnlimited" type="checkbox" data-testid="wallet-unlimited" />
+              {{ t('quotaUsage.limitUnlimited') }}
+            </label>
+            <div class="policy-actions">
+              <label>
+                {{ t('quotaUsage.policyLabel') }}
+                <select v-model="editPolicy" data-testid="wallet-policy">
+                  <option value="warn">{{ t('scope.overage.warn') }}</option>
+                  <option value="block">{{ t('scope.overage.block') }}</option>
+                </select>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="walletSaving">
+                {{ walletSaving ? t('quotaUsage.saving') : t('common.save') }}
+              </button>
+            </div>
+          </form>
         </div>
-        <form v-if="canManage" class="wallet-form" @submit.prevent="saveWallet">
-          <label>
-            {{ t('quotaUsage.balanceLabel') }}
-            <input v-model.number="editBalance" type="number" step="1" />
-          </label>
-          <label>
-            {{ t('quotaUsage.limitLabel') }}
-            <input
-              v-model.number="editLimitValue"
-              type="number"
-              step="1"
-              min="0"
-              :disabled="editUnlimited"
-              placeholder="∞"
-            />
-          </label>
-          <label class="inline-check">
-            <input v-model="editUnlimited" type="checkbox" />
-            {{ t('quotaUsage.limitUnlimited') }}
-          </label>
-          <label>
-            {{ t('quotaUsage.policyLabel') }}
-            <select v-model="editPolicy">
-              <option value="warn">warn</option>
-              <option value="block">block</option>
-            </select>
-          </label>
-          <button type="submit" class="btn btn-primary btn-sm" :disabled="walletSaving">
-            {{ walletSaving ? t('quotaUsage.saving') : t('common.save') }}
-          </button>
-          <span v-if="walletMsg" class="ok-msg">{{ walletMsg }}</span>
-        </form>
+        <p v-if="walletMsg" role="status" class="ok-msg">{{ walletMsg }}</p>
         <p class="hint">{{ t('quotaUsage.walletHint') }}</p>
       </template>
     </section>
@@ -379,10 +484,12 @@ const usageScopeLabel = computed(() => {
     <section class="quota-section" data-testid="period-section">
       <h3>{{ t('quotaUsage.periodTitle') }}</h3>
       <p class="hint">{{ t('quotaUsage.periodHint') }}</p>
+      <p v-if="periodRestricted" class="hint" data-testid="period-restricted">{{ t('scope.periodRestricted') }}</p>
       <div v-if="periodsError" class="alert alert-danger">{{ periodsError }}</div>
       <p v-if="periodsMsg" class="ok-msg">{{ periodsMsg }}</p>
       <div v-if="periodsLoading" class="loading">{{ t('common.loading') }}</div>
-      <table v-else class="table period-table">
+      <div v-else-if="loadedPeriods" class="wide">
+      <table class="table period-table">
         <thead>
           <tr>
             <th>{{ t('quotaUsage.periodCol') }}</th>
@@ -406,8 +513,8 @@ const usageScopeLabel = computed(() => {
             </td>
             <td>
               <input
-                v-if="canManage"
-                v-model.number="row.limit"
+                v-if="canManage" :aria-label="[t(`quotaUsage.period.${row.period}`), t('quotaUsage.periodLimit')].join(' · ')"
+                v-model.number="row.limit" :disabled="row.saving || row.deleting" :data-testid="`period-limit-${row.period}`"
                 type="number"
                 min="0"
                 step="1"
@@ -417,25 +524,28 @@ const usageScopeLabel = computed(() => {
               <span v-else class="mono">{{ row.limit == null ? '—' : fmtUsage(row.limit) }}</span>
             </td>
             <td>
-              <select v-if="canManage" v-model="row.policy">
-                <option value="warn">warn</option>
-                <option value="block">block</option>
-              </select>
-              <span v-else>{{ row.policy }}</span>
+              <div v-if="canManage" role="group" class="behavior" :aria-label="[t(`quotaUsage.period.${row.period}`), t('quotaUsage.overagePolicy')].join(' · ')">
+                <button v-for="action in actions" :key="action" type="button"
+                  :data-testid="`period-${action}-${row.period}`" :aria-pressed="row.policy === action"
+                  :disabled="row.saving || row.deleting" @click="row.policy = action">
+                  {{ t(`scope.overage.${action}`) }}
+                </button>
+              </div>
+              <span v-else>{{ t(`scope.overage.${row.policy}`) }}</span>
             </td>
             <td>
-              <input v-if="canManage" v-model="row.enabled" type="checkbox" />
+              <input v-if="canManage" v-model="row.enabled" :disabled="row.saving || row.deleting" :data-testid="`period-enabled-${row.period}`" type="checkbox" :aria-label="[t(`quotaUsage.period.${row.period}`), t('quotaUsage.enabled')].join(' · ')" />
               <span v-else>{{ row.enabled ? t('quotaUsage.on') : t('quotaUsage.off') }}</span>
             </td>
             <td v-if="canManage" class="row-actions">
-              <button class="btn btn-primary btn-sm" :disabled="row.saving" @click="savePeriod(row)">
+              <button class="btn btn-primary btn-sm" :data-testid="`period-save-${row.period}`" :disabled="row.saving || row.deleting" @click="savePeriod(row)">
                 {{ row.saving ? t('quotaUsage.saving') : t('common.save') }}
               </button>
               <button
                 v-if="row.configured"
                 class="btn btn-ghost btn-sm"
                 style="color: var(--danger)"
-                :disabled="row.deleting"
+                :data-testid="`period-remove-${row.period}`" :disabled="row.deleting || row.saving"
                 @click="removePeriod(row)"
               >
                 {{ t('quotaUsage.deletePolicy') }}
@@ -444,14 +554,17 @@ const usageScopeLabel = computed(() => {
           </tr>
         </tbody>
       </table>
+      </div>
     </section>
+
+    <slot />
 
     <!-- ③ 用量查询 -->
     <section class="quota-section" data-testid="usage-section">
       <h3>{{ t('quotaUsage.usageTitle') }} <span class="sub">{{ usageScopeLabel }}</span></h3>
       <div class="usage-filters">
         <KxDateRangePicker v-model="usageRange" :max-span-days="366" />
-        <button class="btn btn-primary btn-sm" :disabled="usageLoading" @click="queryUsage">
+        <button class="btn btn-primary btn-sm" data-testid="usage-query" :disabled="usageLoading" @click="queryUsage">
           {{ usageLoading ? t('quotaUsage.querying') : t('quotaUsage.query') }}
         </button>
       </div>
@@ -462,27 +575,49 @@ const usageScopeLabel = computed(() => {
 </template>
 
 <style scoped>
+.behavior { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.behavior button { color: var(--muted); font: inherit; font-size: 13px; border: 0; background: transparent; padding: 6px 12px; min-height: 32px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.behavior button[aria-pressed=true] { color: var(--accent); font-weight: 650; background: var(--bg); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 16%, transparent); }
+.behavior button:focus-visible { outline: 2px solid var(--accent); }
+.behavior button:disabled { opacity: 0.6; cursor: default; }
+.wallet-form input[type=checkbox], .wide input[type=checkbox] { width: auto; min-width: 16px; }
+
 .quota-usage-panel { display: flex; flex-direction: column; gap: 16px; }
+.wallet-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 14px 32px; margin-bottom: 10px; }
+.wallet-controls form, .wallet-controls label { min-width: 0; max-width: 100%; }
+.wallet-controls select { width: fit-content; align-self: flex-start; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.wallet-controls input[type=number] { width: 14ch; min-width: 0; max-width: 100%; }
+.wallet-controls .inline-check, .wallet-controls input[type=number], .wallet-controls select { min-height: 32px; }
+.wide { max-width: 100%; overflow-x: auto; }
 .quota-section {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+  background: var(--card);
+  min-width: 0;
   padding: 16px;
 }
-.quota-section h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.quota-section h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .sub { font-size: 11px; color: var(--muted); font-weight: 400; }
-.wallet-summary { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; font-size: 15px; }
-.wallet-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-.wallet-form label, .usage-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.wallet-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0 16px; padding: 14px 0; border-block: 1px solid var(--border); }
+.wallet-summary > div { flex: 1 1 auto; min-width: 4rem; max-width: 100%; }
+.wallet-summary dt { color: var(--muted); font-size: 13px; }
+.wallet-summary dd { margin: 4px 0 0; line-height: 1.3; font-weight: 650; font-variant-numeric: tabular-nums; font-size: 1.22rem; overflow-wrap: anywhere; }
+.wallet-form, .deposit, .policy-actions { display: flex; max-width: 100%; min-width: 0; flex-wrap: wrap; gap: 8px; align-items: end; }
+@media (max-width: 768px) {
+  .wallet-controls .inline-check, .wallet-controls input[type=number], .wallet-controls select { min-height: 44px; }
+}
+.wallet-form label, .deposit label, .usage-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .wallet-form label.inline-check { flex-direction: row; align-items: center; gap: 4px; }
-.wallet-form input, .wallet-form select, .period-table input, .period-table select, .usage-filters input {
+.deposit input, .deposit select, .wallet-form input, .wallet-form select, .period-table input, .period-table select, .usage-filters input {
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
-  font-size: 13px; background: var(--bg); color: var(--text); min-width: 110px;
+  font-size: 13px; background: var(--bg); color: var(--text);
 }
 .num-input { width: 120px; min-width: 0; }
 .hint { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
 .ok-msg { font-size: 12px; color: var(--success); }
 .period-table { width: 100%; }
-.row-actions { display: flex; gap: 6px; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-inline-start: 6px; }
 .usage-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
 .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
 .wallet-negative { color: var(--danger); font-weight: 600; }

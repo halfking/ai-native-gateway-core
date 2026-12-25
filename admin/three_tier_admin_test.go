@@ -168,10 +168,9 @@ func TestUserWalletPatchSetsValueLimit(t *testing.T) {
 	h, mock, _ := newOrgsTestFixture(t)
 
 	fifty := int64(50)
-	// ensure row（全 3 参：id + COALESCE($2,0) + COALESCE($3,'warn')；本请求
-	// balance/policy 缺省 ⇒ $2/$3 为 nil 值）
+	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO user_credit_wallets").
-		WithArgs(42, (*int64)(nil), (*string)(nil)).
+		WithArgs(42).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	// limit set value (JSON number → concrete 50)
 	mock.ExpectExec("UPDATE user_credit_wallets SET credit_limit_credits = \\$2").
@@ -181,6 +180,7 @@ func TestUserWalletPatchSetsValueLimit(t *testing.T) {
 	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\)").
 		WithArgs(42).
 		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(0), &fifty, "warn"))
+	mock.ExpectCommit()
 
 	req := superAdminReq(http.MethodPatch, "/api/users/42/wallet", `{"credit_limit_credits": 50}`)
 	w := httptest.NewRecorder()
@@ -199,9 +199,9 @@ func TestUserWalletPatchSetsValueLimit(t *testing.T) {
 func TestUserWalletPatchTriStateLimitNull(t *testing.T) {
 	h, mock, _ := newOrgsTestFixture(t)
 
-	// ensure row（no balance/policy change ⇒ driver 仍传全 3 参（$2/$3 为 nil 值））
+	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO user_credit_wallets").
-		WithArgs(42, pgxmock.AnyArg(), pgxmock.AnyArg()).
+		WithArgs(42).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	// limit set NULL（"unlimited" 哨兵 ⇒ SET credit_limit_credits = NULL）
 	mock.ExpectExec("UPDATE user_credit_wallets SET credit_limit_credits = NULL").
@@ -210,6 +210,7 @@ func TestUserWalletPatchTriStateLimitNull(t *testing.T) {
 	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\)").
 		WithArgs(42).
 		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(0), nil, "warn"))
+	mock.ExpectCommit()
 
 	req := superAdminReq(http.MethodPatch, "/api/users/42/wallet", `{"credit_limit_credits": "unlimited"}`)
 	w := httptest.NewRecorder()
@@ -234,15 +235,15 @@ func TestUserWalletPatchTriStateLimitNull(t *testing.T) {
 	}
 }
 
-// TestUserModelPolicyRouteGuard：非 super_admin 触碰 user 级策略 403。
-// 走 handleUsers 真入口：tenant_admin（带租户作用域）通过 requireUserManager
+// TestUserModelPolicyRouteGuard：组织管理员只能查看用户策略，写操作 403。
+// 走 handleUsers 真入口：org_admin（带租户作用域）通过 requireUserManager
 // 后命中 model-policies 分支守卫 ⇒ 403 且零 SQL。
 func TestUserModelPolicyRouteGuard(t *testing.T) {
 	h, mock, _ := newOrgsTestFixture(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/users/42/model-policies", strings.NewReader(`{"canonical_name":"x"}`))
 	req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
-		Username: "tenantadmin", Role: "tenant_admin", TenantID: "acme",
+		Username: "orgadmin", Role: "org_admin", TenantID: "acme",
 	}))
 	req.URL.Path = "/api/users/42/model-policies"
 	w := httptest.NewRecorder()
@@ -250,7 +251,7 @@ func TestUserModelPolicyRouteGuard(t *testing.T) {
 	h.handleUsers(w, req)
 
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d body=%s, want 403 (model policy management is super_admin only)", w.Code, w.Body.String())
+		t.Fatalf("status = %d body=%s, want 403 (org_admin cannot edit a model policy)", w.Code, w.Body.String())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("no SQL should run when the role guard rejects: %v", err)
@@ -266,9 +267,9 @@ func TestUserWalletRouteScopedAuthorization(t *testing.T) {
 	t.Run("tenant_admin same tenant passes gate", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		h.usersDB = mock
-		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+		mock.ExpectQuery("SELECT tenant_id, role, roles, org_id FROM users WHERE id = \\$1").
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, nil))
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "roles", "org_id"}).AddRow("acme", RoleUser, []string{}, nil))
 
 		req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{`))
 		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
@@ -288,9 +289,9 @@ func TestUserWalletRouteScopedAuthorization(t *testing.T) {
 	t.Run("tenant_admin cross tenant forbidden", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		h.usersDB = mock
-		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+		mock.ExpectQuery("SELECT tenant_id, role, roles, org_id FROM users WHERE id = \\$1").
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("other", RoleUser, nil))
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "roles", "org_id"}).AddRow("other", RoleUser, []string{}, nil))
 
 		req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{"credit_limit_credits": 50}`))
 		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
@@ -310,9 +311,9 @@ func TestUserWalletRouteScopedAuthorization(t *testing.T) {
 	t.Run("org_admin own org user passes gate", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		h.usersDB = mock
-		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+		mock.ExpectQuery("SELECT tenant_id, role, roles, org_id FROM users WHERE id = \\$1").
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "roles", "org_id"}).AddRow("acme", RoleUser, []string{}, int32(7)))
 		mock.ExpectQuery("SELECT org_id FROM users WHERE id = \\$1").
 			WithArgs(9).
 			WillReturnRows(pgxmock.NewRows([]string{"org_id"}).AddRow(int32(7)))
@@ -335,9 +336,9 @@ func TestUserWalletRouteScopedAuthorization(t *testing.T) {
 	t.Run("org_admin other org forbidden", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		h.usersDB = mock
-		mock.ExpectQuery("SELECT tenant_id, role, org_id FROM users WHERE id = \\$1").
+		mock.ExpectQuery("SELECT tenant_id, role, roles, org_id FROM users WHERE id = \\$1").
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(8)))
+			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "roles", "org_id"}).AddRow("acme", RoleUser, []string{}, int32(8)))
 		mock.ExpectQuery("SELECT org_id FROM users WHERE id = \\$1").
 			WithArgs(9).
 			WillReturnRows(pgxmock.NewRows([]string{"org_id"}).AddRow(int32(7)))
@@ -369,15 +370,15 @@ func TestTenantWalletPatchSetsLimit(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO tenant_credit_wallets").
-		WithArgs("acme", (*int64)(nil), (*string)(nil)).
+		WithArgs("acme").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec("UPDATE tenant_credit_wallets SET credit_limit_credits = \\$2").
 		WithArgs("acme", fiveHundred).
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
-	mock.ExpectCommit()
 	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\)").
 		WithArgs("acme").
 		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(20000), &fiveHundred, "warn"))
+	mock.ExpectCommit()
 
 	req := superAdminReq(http.MethodPatch, "/api/admin/tenants/acme/wallet", `{"credit_limit_credits":500}`)
 	rec := httptest.NewRecorder()
@@ -404,15 +405,15 @@ func TestTenantWalletPatchUnlimitedClearsLimit(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO tenant_credit_wallets").
-		WithArgs("acme", (*int64)(nil), (*string)(nil)).
+		WithArgs("acme").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec("UPDATE tenant_credit_wallets SET credit_limit_credits = NULL").
 		WithArgs("acme").
 		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
-	mock.ExpectCommit()
 	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\)").
 		WithArgs("acme").
 		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(20000), nil, "warn"))
+	mock.ExpectCommit()
 
 	req := superAdminReq(http.MethodPatch, "/api/admin/tenants/acme/wallet", `{"credit_limit_credits":"unlimited"}`)
 	rec := httptest.NewRecorder()

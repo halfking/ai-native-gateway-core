@@ -2,16 +2,18 @@ import { req } from './_core'
 
 /** 台账汇总（余额口径：期初 + 充值 + 调整 + 其他 − 消耗 = 期末）。 */
 export interface LedgerTotals {
-  opening_balance: number
+  /** 组织范围无法拆分用户钱包时，余额字段为 null。 */
+  opening_balance: number | null
   topup_total: number
   consume_total: number
   adjust_total: number
   other_total: number
-  closing_balance: number
-  current_balance: number
+  closing_balance: number | null
+  current_balance: number | null
 }
 
 export interface LedgerSummary extends LedgerTotals {
+  subscription_total?: number
   request_count: number
   prompt_tokens: number
   completion_tokens: number
@@ -36,7 +38,9 @@ export interface LedgerRequestRow {
   cache_write_tokens: number
   total_tokens: number
   credits_charged: number
-  cost_usd: number
+  cost_usd?: number
+  cost_amount?: number
+  cost_currency?: string
   status: string
   error_kind: string
   api_key_id: string
@@ -50,7 +54,7 @@ export interface LedgerEntryRow {
   created_at: string
   entry_type: string
   amount: number
-  balance_after: number
+  balance_after: number | null
   pool: string
   ref_type: string
   ref_id: string

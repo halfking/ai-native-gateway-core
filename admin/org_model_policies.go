@@ -2,7 +2,7 @@ package admin
 
 // 组织/用户级模型策略 API（三级配额制，2026-11-27）。
 //
-// 路由（super_admin only，orgs dispatcher 同款）：
+// 路由（平台与所属租户管理员可管理，组织管理员限本组织只读）：
 //
 //	GET    /api/admin/orgs/{id}/model-policies            列表（含软删行 when include_deleted=true）
 //	POST   /api/admin/orgs/{id}/model-policies            创建 {canonical_name, mode, reason}
@@ -10,11 +10,11 @@ package admin
 //	DELETE /api/admin/orgs/{id}/model-policies/{pid}      软删
 //	POST   /api/admin/orgs/{id}/model-policies/{pid}/undelete  恢复
 //
-//	GET    /api/admin/users/{id}/model-policies           同形（user 级）
-//	POST   /api/admin/users/{id}/model-policies
-//	PATCH  /api/admin/users/{id}/model-policies/{pid}
-//	DELETE /api/admin/users/{id}/model-policies/{pid}
-//	POST   /api/admin/users/{id}/model-policies/{pid}/undelete
+//	GET    /api/users/{id}/model-policies           同形（user 级）
+//	POST   /api/users/{id}/model-policies
+//	PATCH  /api/users/{id}/model-policies/{pid}
+//	DELETE /api/users/{id}/model-policies/{pid}
+//	POST   /api/users/{id}/model-policies/{pid}/undelete
 //
 // 语义（迁移 1004）：mode deny=黑名单（既有语义）、allow=白名单（空名单=全放行）。
 // 写后 Invalidate 对应 subject 的 Checker 缓存（org: InvalidateOrg / user: InvalidateUser）。
@@ -48,7 +48,7 @@ func isValidPolicyMode(mode string) bool {
 }
 
 // orgPolicyDB 是 org/user 级模型策略 + org/user 钱包读写路径的窄注入面
-//（2026-11-27 三级配额制轮）。nil ⇒ h.db。作用：db 字段是具体
+// （2026-11-27 三级配额制轮）。nil ⇒ h.db。作用：db 字段是具体
 // *pgxpool.Pool，单测里无法注入 pgxmock —— 按 pluginConfigDB 同款范式开窄口，
 // 让「落库形状」「调用点存在」这类判据可以在单测里被钉住。
 type orgPolicyDB interface {
@@ -68,16 +68,16 @@ func (h *Handler) policyDB() orgPolicyDB {
 
 // modelPolicyWire is the wire shape shared by org/user policy rows.
 type modelPolicyWire struct {
-	ID           int64      `json:"id"`
-	SubjectID    int        `json:"subject_id"`
-	Mode         string     `json:"mode"`
-	CanonicalName string    `json:"canonical_name"`
-	Reason       string     `json:"reason"`
-	CreatedBy    string     `json:"created_by"`
-	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
-	DeletedBy    *string    `json:"deleted_by,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID            int64      `json:"id"`
+	SubjectID     int        `json:"subject_id"`
+	Mode          string     `json:"mode"`
+	CanonicalName string     `json:"canonical_name"`
+	Reason        string     `json:"reason"`
+	CreatedBy     string     `json:"created_by"`
+	DeletedAt     *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy     *string    `json:"deleted_by,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 type modelPolicyCreateReq struct {
@@ -97,7 +97,54 @@ func (h *Handler) handleOrgModelPolicies(w http.ResponseWriter, r *http.Request,
 	h.handleSubjectModelPolicies(w, r, "org", orgID, rest)
 }
 
-// handleUserModelPolicies handles /api/admin/users/{id}/model-policies/*.
+// User policies affect admission. Only the platform and the user's
+// tenant administrator may write. An org administrator can inspect
+// policies for accounts they manage in their own organization.
+func (h *Handler) authorizeUserModelPolicy(w http.ResponseWriter, r *http.Request, id int) bool {
+	auth := GetAuthContext(r)
+	if auth == nil {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+		return false
+	}
+	if auth.HasRole(RoleSuperAdmin) || auth.HasRole("admin_key") {
+		return true
+	}
+	role := auth.EffectiveTopRole()
+	if role != RoleTenantAdmin && !(role == RoleOrgAdmin && r.Method == http.MethodGet) {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "model policy management requires tenant_admin", nil)
+		return false
+	}
+	if isNilDB(h.policyDB()) {
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	var target AuthContext
+	var orgID int
+	err := h.policyDB().QueryRow(ctx, `
+		SELECT tenant_id, role, COALESCE(roles, '{}'), COALESCE(org_id, 0) AS org_id FROM users WHERE id = $1
+	`, id).Scan(&target.TenantID, &target.Role, &target.Roles, &orgID)
+	if err != nil {
+		writeLookupErr(w, "user not found", err)
+		return false
+	}
+	target.Roles = append(target.Roles, target.Role)
+	if target.TenantID != auth.TenantID || target.HasRole("admin_key") || ValidateActorOverTarget(role, target.EffectiveTopRole()) != nil {
+		respPkg.WriteJSONError(w, http.StatusForbidden, "user outside model policy scope", nil)
+		return false
+	}
+	if role == RoleOrgAdmin {
+		actorOrg, err := h.actorOrgID(ctx, r)
+		if err != nil || orgID != actorOrg {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "organization scope not permitted", nil)
+			return false
+		}
+	}
+	return true
+}
+
+// handleUserModelPolicies handles /api/users/{id}/model-policies/*.
 func (h *Handler) handleUserModelPolicies(w http.ResponseWriter, r *http.Request, userID int, rest string) {
 	h.handleSubjectModelPolicies(w, r, "user", userID, rest)
 }
@@ -105,11 +152,12 @@ func (h *Handler) handleUserModelPolicies(w http.ResponseWriter, r *http.Request
 // handleSubjectModelPolicies is the shared dispatcher for both scopes.
 // rest is the path tail after "model-policies".
 func (h *Handler) handleSubjectModelPolicies(w http.ResponseWriter, r *http.Request, scope string, subjectID int, rest string) {
-	if h.policyDB() == nil {
+	if isNilDB(h.policyDB()) {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
+	rest = strings.TrimPrefix(rest, "/")
 	if rest == "" {
 		switch r.Method {
 		case http.MethodGet:
@@ -130,7 +178,7 @@ func (h *Handler) handleSubjectModelPolicies(w http.ResponseWriter, r *http.Requ
 	}
 
 	id, err := strconv.ParseInt(head, 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected numeric policy id", nil)
 		return
 	}
@@ -327,12 +375,12 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 
 	h.invalidateSubject(scope, subjectID)
 	h.writeAuditLog(r, "model_policy."+scope+".create", "model_policy", int(p.ID), auditDetails(map[string]any{
-		scope + "_id":      subjectID,
-		"canonical_name":   canonical,
-		"mode":             mode,
-		"reason":           reason,
-		"ip":               clientIP(r),
-		"ua":               r.UserAgent(),
+		scope + "_id":    subjectID,
+		"canonical_name": canonical,
+		"mode":           mode,
+		"reason":         reason,
+		"ip":             clientIP(r),
+		"ua":             r.UserAgent(),
 	}))
 
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{

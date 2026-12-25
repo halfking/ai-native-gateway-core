@@ -23,20 +23,79 @@ type BillingDecision struct {
 	// CreditLimitUnlimited 为 true 表示 credit_limit_credits IS NULL（不限额）。
 	// 2026-12-16 缺口 #12：日志列 credit_limit_credits 为 NOT NULL，不限额写 -1。
 	CreditLimitUnlimited bool
+	PeriodQuota          *PeriodQuotaWindow
+	AccountDisabled      bool
+	boundedWallet        bool
+	periodWarnings       map[string]string // merge with each wallet before counting a decision
 }
 
-// PreCheckBalance 预检租户余额是否足够支付预估成本
-//
-// 判定逻辑：
-//  1. 余额 >= 0：允许使用
-//  2. 余额 < 0 但在信用额度内：
-//     - policy=warn：允许使用（进入负债）
-//     - policy=block：阻断
-//  3. 超过信用额度：强制阻断
-//
-// 失败策略（fail-open）：
-// - 如果查询余额失败，默认允许继续（记录警告）
-// - 避免计费系统故障导致服务完全不可用
+// PeriodQuotaWindow identifies a blocking rule without disclosing the
+// current balances or spending of other members in that scope.
+type PeriodQuotaWindow struct {
+	Scope    string
+	Period   string
+	ResetsAt time.Time
+}
+
+// walletDecision applies the same credit policy to a cost estimate and to
+// the actual synchronous charge under the wallet lock. A subscription can
+// cover the request without increasing a pre-existing wallet debt.
+func walletDecision(balance int64, limit *int64, policy string, subscription, estimated int64) *BillingDecision {
+	d := &BillingDecision{
+		BalanceBefore: balance, EstimatedCost: estimated, CreditLimitUnlimited: limit == nil,
+		CreditLimit: math.MaxInt64, AvailableCredit: math.MaxInt64,
+		boundedWallet: policy == "block" || limit != nil,
+	}
+	if limit != nil {
+		d.CreditLimit = max(*limit, 0)
+		if balance <= math.MaxInt64-d.CreditLimit {
+			d.AvailableCredit = balance + d.CreditLimit
+		}
+	}
+	walletCost := max(estimated, 0) - min(max(estimated, 0), max(subscription, 0))
+	switch {
+	case walletCost <= balance || (subscription > 0 && walletCost == 0):
+		d.Allow, d.Policy, d.Reason = true, "allow", "sufficient balance"
+	case walletCost > d.AvailableCredit:
+		d.Policy = "block"
+		d.Reason = fmt.Sprintf("over credit limit, balance=%d, limit=%d, available=%d < wallet cost=%d", balance, d.CreditLimit, d.AvailableCredit, walletCost)
+	case policy == "block":
+		d.Policy = "block"
+		d.Reason = fmt.Sprintf("insufficient prepaid balance (policy=block), balance=%d, wallet cost=%d", balance, walletCost)
+	default:
+		d.Allow, d.Policy = true, "warn"
+		d.Reason = fmt.Sprintf("using credit line, balance=%d, available=%d", balance, d.AvailableCredit)
+	}
+	return d
+}
+
+// The active subscription is the same pool consumed first by chargeTokens.
+// Read-only checks must not create wallets with an implicit line of credit.
+// The single-row subscription aggregate always yields a result. Without a
+// wallet it provides zero prepaid and zero credit, not a failed query.
+func (s *Service) tenantWalletDecision(ctx context.Context, tenantID string, estimated int64) (*BillingDecision, error) {
+	var balance, quota int64
+	var creditLimit *int64
+	var policy string
+	err := s.pool.QueryRow(ctx, `
+        SELECT COALESCE(w.balance_credits,0),
+               CASE WHEN w.tenant_id IS NULL THEN 0 ELSE w.credit_limit_credits END,
+               COALESCE(w.credit_policy,'block'), sub.quota
+        FROM (SELECT COALESCE((
+          SELECT quota_remaining FROM tenant_subscriptions
+          WHERE tenant_id=$1 AND status='active' AND period_start<=now() AND period_end>now()
+          ORDER BY period_end DESC LIMIT 1
+        ),0) AS quota) sub
+        LEFT JOIN tenant_credit_wallets w ON w.tenant_id=$1
+
+    `, tenantID).Scan(&balance, &creditLimit, &policy, &quota)
+	if err != nil {
+		return nil, err
+	}
+	return walletDecision(balance, creditLimit, policy, quota, estimated), nil
+}
+
+// PreCheckBalance checks the tenant's wallet, subscription and period limits.
 func (s *Service) PreCheckBalance(ctx context.Context, tenantID string, estimatedCostCredits int64) (*BillingDecision, error) {
 	return s.PreCheckBalanceWithRequestID(ctx, tenantID, "", estimatedCostCredits)
 }
@@ -55,19 +114,7 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 		}, nil
 	}
 
-	// 1. 查询租户余额、信用额度、策略
-	// 2026-12-16 复审修复（高-3）：credit_limit_credits 可空（NULL = 不限额，
-	// 且新管理 API 支持设 "unlimited" 写 NULL）。原先扫进 int64 会在 NULL 时
-	// Scan 失败 ⇒ 租户预检变成 fail-open 且不写审计日志。改为 *int64 + 哨兵。
-	var balance int64
-	var creditLimitPtr *int64
-	var policy string
-
-	err := s.pool.QueryRow(ctx, `
-		SELECT balance_credits, credit_limit_credits, credit_policy
-		FROM tenant_credit_wallets
-		WHERE tenant_id = $1
-	`, tenantID).Scan(&balance, &creditLimitPtr, &policy)
+	decision, err := s.tenantWalletDecision(ctx, tenantID, estimatedCostCredits)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -82,75 +129,43 @@ func (s *Service) PreCheckBalanceWithRequestID(ctx context.Context, tenantID, re
 		// fail-open：查询失败时允许继续（记录警告）
 		// 原因：避免计费系统故障导致服务完全不可用
 		// 周期额度规则仍独立检查（租户级）；命中 block 则拦截。
-		if pd := s.preCheckPeriodQuotas(ctx, tenantID, 0, 0, requestID, estimatedCostCredits); pd != nil && !pd.Allow {
+		if pd := s.preCheckPeriodQuotas(ctx, tenantID, 0, 0, true, requestID, estimatedCostCredits); pd != nil && !pd.Allow {
+			recordPrecheckDecision("tenant", pd)
 			return pd, nil
 		}
-		return &BillingDecision{
+		fallback := &BillingDecision{
 			Allow:  true,
 			Policy: "warn",
 			Reason: "wallet query failed, fail-open",
-		}, nil
-	}
-
-	unlimited := creditLimitPtr == nil
-	creditLimit := int64(math.MaxInt64)
-	if !unlimited {
-		creditLimit = *creditLimitPtr
-	}
-
-	// 2. 计算可用额度
-	availableCredit := balance + creditLimit
-	if unlimited {
-		availableCredit = int64(math.MaxInt64)
-	}
-
-	// 3. 构建决策对象
-	decision := &BillingDecision{
-		BalanceBefore:        balance,
-		CreditLimit:          creditLimit,
-		CreditLimitUnlimited: unlimited,
-		EstimatedCost:        estimatedCostCredits,
-		AvailableCredit:      availableCredit,
-	}
-
-	// 4. 执行判定逻辑
-	if balance >= 0 {
-		// 场景1: 余额充足
-		decision.Allow = true
-		decision.Policy = "allow"
-		decision.Reason = "sufficient balance"
-	} else if availableCredit >= estimatedCostCredits {
-		// 场景2: 余额不足，但在信用额度内
-		if policy == "block" {
-			// block模式：即使在信用额度内也阻断
-			decision.Allow = false
-			decision.Policy = "block"
-			decision.Reason = fmt.Sprintf("balance negative (policy=block), balance=%d", balance)
-		} else {
-			// warn模式：允许使用，进入负债
-			decision.Allow = true
-			decision.Policy = "warn"
-			decision.Reason = fmt.Sprintf("using credit line, balance=%d, available=%d", balance, availableCredit)
 		}
-	} else {
-		// 场景3: 超过信用额度，强制阻断
-		decision.Allow = false
-		decision.Policy = "block"
-		decision.Reason = fmt.Sprintf("over credit limit, balance=%d, limit=%d, available=%d < estimated=%d",
-			balance, creditLimit, availableCredit, estimatedCostCredits)
+		recordPrecheckDecision("tenant", fallback)
+		return fallback, nil
 	}
 
 	// 4b. 周期性额度（租户级）：与余额判定叠加 —— block 覆盖为阻断；warn 仅
 	//     在原本 allow 时降级为 warn（已 block 的保持原阻断理由）。
-	if pd := s.preCheckPeriodQuotas(ctx, tenantID, 0, 0, requestID, estimatedCostCredits); pd != nil {
-		if !pd.Allow {
-			decision = pd
-		} else if decision.Allow && decision.Policy == "allow" {
-			decision.Policy = "warn"
-			decision.Reason = pd.Reason
+	if decision.Allow {
+		if pd := s.preCheckPeriodQuotas(ctx, tenantID, 0, 0, true, requestID, estimatedCostCredits); pd != nil {
+			if !pd.Allow {
+				decision.Allow, decision.Policy, decision.Reason = false, pd.Policy, pd.Reason
+				decision.PeriodQuota = pd.PeriodQuota
+			} else if decision.Policy == "allow" {
+				decision.Policy = "warn"
+				decision.Reason = pd.Reason
+			}
 		}
-	}
 
+	}
+	if decision.Allow {
+		held := s.admitWallet(ctx, tenantID, "tenant", 0, requestID, decision)
+		if !held.Allow {
+			s.cancelCreditReservations(ctx, tenantID, requestID)
+		}
+		if decision.Policy == "warn" && held.Policy == "allow" {
+			held.Policy, held.Reason = decision.Policy, decision.Reason
+		}
+		decision = held
+	}
 	recordPrecheckDecision("tenant", decision)
 
 	// 5. 异步记录预检日志（不阻塞主流程）

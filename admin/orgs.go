@@ -19,8 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -63,20 +63,6 @@ type updateOrgRequest struct {
 	Enabled     *bool   `json:"enabled"`
 }
 
-// updateOrgWalletRequest 钱包调整。
-//
-//	credit_limit_credits 三态（**int64 双指针在 encoding/json 下无法区分
-//	「缺省」与「null」—— 两者都把外层指针置 nil ⇒ 双指针设计是死的）：
-//	  缺省          = 保持现状
-//	  数值          = 设值
-//	  "unlimited"   = 设 NULL（不限制）
-//	解析用 creditLimitPayload：json.RawMessage 先收，再按形态分流。
-type updateOrgWalletRequest struct {
-	BalanceCredits     *int64          `json:"balance_credits"`
-	CreditLimitCredits json.RawMessage `json:"credit_limit_credits,omitempty"`
-	CreditPolicy       *string         `json:"credit_policy"`
-}
-
 // parseCreditLimit resolves the three-state limit payload:
 // returns (valuePtr, setNull, keep, error).
 func parseCreditLimit(raw json.RawMessage) (*int64, bool, bool, error) {
@@ -112,7 +98,7 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 	if auth != nil {
 		isSuper = auth.HasRole(RoleSuperAdmin) || auth.HasRole("admin_key")
 		isTenant = auth.HasRole(RoleTenantAdmin)
-		isOrg = auth.HasRole(RoleOrgAdmin)
+		isOrg = auth.EffectiveTopRole() == RoleOrgAdmin
 		if !isSuper && !isTenant && !isOrg {
 			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin or super_admin role required for this endpoint", nil)
 			return
@@ -155,6 +141,13 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 	sub := ""
 	if len(parts) > 1 {
 		sub = parts[1]
+	}
+
+	if isModelPoliciesSubResource(sub) {
+		if auth == nil {
+			respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
+			return
+		}
 	}
 
 	// 作用域闸（仅非 super 身份）：org_admin 只读 + 仅本组织；tenant_admin 仅本租户。
@@ -239,7 +232,7 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 	case sub == "users/quotas" && r.Method == http.MethodGet:
 		// 三档配额（2026-12-06 12h 审计轮 N1）：org 成员钱包只读（前端 getUserQuotasByOrg）。
 		h.handleOrgUserQuotas(w, r, id)
-	case strings.HasPrefix(sub, "model-policies"):
+	case isModelPoliciesSubResource(sub):
 		// 三级配额制（2026-11-27）：org 级模型策略管理。
 		h.handleOrgModelPolicies(w, r, id, strings.TrimPrefix(sub, "model-policies"))
 	default:
@@ -443,7 +436,7 @@ func (h *Handler) listOrgMembers(w http.ResponseWriter, r *http.Request, id int)
 // （同一组织成员共享 org 钱包，逐行带出省一次前端请求）。
 func (h *Handler) orgMemberRows(ctx context.Context, orgID int) ([]map[string]any, error) {
 	rows, err := h.policyDB().Query(ctx, `
-		SELECT u.id, u.tenant_id, u.username, u.display_name, u.email, u.role, u.enabled,
+		SELECT u.id, u.tenant_id, u.username, u.display_name, u.email, u.role, COALESCE(u.roles,'{}'), u.enabled,
 		       uow.balance_credits, uow.credit_limit_credits, COALESCE(uow.credit_policy, 'warn'),
 		       oow.balance_credits, oow.credit_limit_credits, COALESCE(oow.credit_policy, 'warn')
 		FROM users u
@@ -462,18 +455,18 @@ func (h *Handler) orgMemberRows(ctx context.Context, orgID int) ([]map[string]an
 	for rows.Next() {
 		var id int
 		var tenantID, username, displayName, email, role string
+		var roles []string
 		var enabled bool
 		var uBal, oBal *int64
 		var uLimit, oLimit *int64
 		var uPolicy, oPolicy string
-		if err := rows.Scan(&id, &tenantID, &username, &displayName, &email, &role, &enabled,
+		if err := rows.Scan(&id, &tenantID, &username, &displayName, &email, &role, &roles, &enabled,
 			&uBal, &uLimit, &uPolicy, &oBal, &oLimit, &oPolicy); err != nil {
-			warnRowSkip("orgs.members", err)
-			continue
+			return nil, err
 		}
 		members = append(members, map[string]any{
 			"id": id, "tenant_id": tenantID, "username": username,
-			"display_name": displayName, "email": email, "role": role, "enabled": enabled,
+			"display_name": displayName, "email": email, "role": role, "roles": roles, "enabled": enabled,
 			"user_wallet": map[string]any{
 				"balance_credits":      uBal,
 				"credit_limit_credits": uLimit,
@@ -519,6 +512,9 @@ func (h *Handler) updateOrg(w http.ResponseWriter, r *http.Request, id int) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
+	if req.Enabled != nil {
+		h.invalidateSubject("org", id)
+	}
 	h.getOrg(w, r, id)
 }
 
@@ -551,104 +547,11 @@ func (h *Handler) deleteOrg(w http.ResponseWriter, r *http.Request, id int) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
+	h.invalidateSubject("org", id)
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
-// updateOrgWallet: PATCH /api/admin/orgs/{id}/wallet —— 余额/限额/策略调整。
-//
-//	credit_limit_credits 用双指针：null=设为不限，数值=设值，缺省=保持。
+// updateOrgWallet handles PATCH /api/admin/orgs/{id}/wallet.
 func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int) {
-	var req updateOrgWalletRequest
-	if err := readJSON(r, &req); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
-		return
-	}
-	if req.CreditPolicy != nil && *req.CreditPolicy != "warn" && *req.CreditPolicy != "block" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "credit_policy must be 'warn' or 'block'", nil)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-
-	// ★ 2026-11-28 12h 审计轮（F-1）：先做 organizations 存在性预检（GET 成员
-	//   列表 :317 同款惯例）。修复前 org 不存在时 ensure-wallet 的
-	//   INSERT（tenant_id 子查询为 NULL ⇒ NOT NULL / FK 违约）会以
-	//   500「ensure org wallet failed」漏出——内部错误信封泄漏存储细节；
-	//   更早版本则把别名 42P01 误报成 404。预检后不存在 org 稳定 404。
-	var exists bool
-	if err := h.policyDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1)`, id).Scan(&exists); err != nil {
-		// 真存储故障 ≠ 行不存在：500（writeInternalErr），不伪装成 404。
-		writeInternalErr(w, "org precheck failed", err)
-		return
-	}
-	if !exists {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
-		return
-	}
-
-	// ★ 2026-11-28 审计轮：credit_limit 三态解析（及其 400）必须发生在**任何
-	//   写操作之前**——修复前非法 payload 会先把 ensure-wallet/balance/policy
-	//   落库、再在校验处返回 400（部分写副作用）。user 面（users.go）顺序
-	//   本就正确，两面从此同形。
-	limitVal, setNull, keep, perr := parseCreditLimit(req.CreditLimitCredits)
-	if perr != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, perr.Error(), nil)
-		return
-	}
-
-	// 余额/策略直接 COALESCE 合并；limit 三态单独处理。
-	if _, err := h.policyDB().Exec(ctx, `
-		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
-		VALUES ($1, (SELECT tenant_id FROM organizations WHERE id = $1), COALESCE($2, 0), NULL, COALESCE($3, 'warn'))
-		ON CONFLICT (org_id) DO NOTHING
-	`, id, req.BalanceCredits, req.CreditPolicy); err != nil {
-		writeInternalWriteErr(w, "ensure org wallet failed", err)
-		return
-	}
-
-	if req.BalanceCredits != nil {
-		// ★ 2026-12-24 12h 修订审计 FIX-7：旧余额**不再在事务外预读**，改由
-		//   applyOrgWalletBalanceChange 在事务内加锁（FOR UPDATE）读取 ⇒ 并发
-		//   PATCH 的台账增量与钱包实际变动一致（旧口径会各记一笔增量）。
-		if err := h.applyOrgWalletBalanceChange(ctx, id, *req.BalanceCredits, walletOperator(r)); err != nil {
-			if errors.Is(err, errWalletBalanceConflict) {
-				respPkg.WriteJSONError(w, http.StatusConflict, "org wallet balance changed concurrently, retry", nil)
-				return
-			}
-			writeInternalWriteErr(w, "update balance failed", err)
-			return
-		}
-	}
-	if req.CreditPolicy != nil {
-		if _, err := h.policyDB().Exec(ctx, `UPDATE org_credit_wallets SET credit_policy = $2, updated_at = now() WHERE org_id = $1`, id, *req.CreditPolicy); err != nil {
-			writeInternalWriteErr(w, "update policy failed", err)
-			return
-		}
-	}
-	if !keep {
-		if setNull {
-			if _, err := h.policyDB().Exec(ctx, `UPDATE org_credit_wallets SET credit_limit_credits = NULL, updated_at = now() WHERE org_id = $1`, id); err != nil {
-				writeInternalWriteErr(w, "clear credit limit failed", err)
-				return
-			}
-		} else {
-			if _, err := h.policyDB().Exec(ctx, `UPDATE org_credit_wallets SET credit_limit_credits = $2, updated_at = now() WHERE org_id = $1`, id, *limitVal); err != nil {
-				writeInternalWriteErr(w, "update credit limit failed", err)
-				return
-			}
-		}
-	}
-
-	var balance int64
-	var limit *int64
-	var policy string
-	// ★ orgWalletSelect 引用了别名 w（供 JOIN 形态复用），裸查这里必须带
-	//   同名别名，否则「missing FROM-clause entry for table w」（42P01）会被
-	//   下面的 err 分支误报成「org not found」（2026-11-27 211 实测）。
-	if err := h.policyDB().QueryRow(ctx, `SELECT `+orgWalletSelect+` FROM org_credit_wallets w WHERE w.org_id = $1`, id).Scan(&balance, &limit, &policy); err != nil {
-		writeInternalWriteErr(w, "read org wallet failed", err)
-		return
-	}
-	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"wallet": scanOrgWallet(id, balance, limit, policy)})
+	h.serveWallet(w, r, walletTarget{scope: "org", key: id})
 }

@@ -16,8 +16,6 @@ import {
   getOrgs, createOrg, deleteOrg,
   TENANT_STATUS_COLORS,
 } from '../api'
-import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
-import type { ThreeTierQuotaSummary, OrgQuotaInfo, UserQuotaInfo } from '../api/windowQuota'
 import { getUsageStats, type UsageStats } from '../api/usageStats'
 import UsageStatsCard from '../components/UsageStatsCard.vue'
 import type { Org, Tenant, TenantUser, TenantKey, TenantStats, TenantDailyStat, MaasWallet, MaasLedgerEntry, MaasBillingOrder, MaasConsumptionDetail } from '../api'
@@ -32,7 +30,11 @@ import type { KxDateRange } from '../components/ui/kx-date-types'
 import { useSpanDaysRange } from '../composables/useSpanDaysRange'
 import { chartColors, createComboChartConfig, useChart } from '../composables/useChart'
 import { useRaceGuard } from '../composables/useRaceGuard'
-import { isPlatformOpsView, isSuperAdmin, isTenantAdmin } from '../store'
+import { isPlatformOpsView, isSuperAdmin, isTenantAdmin, store } from '../store'
+import ScopeDirectory from '../components/ScopeDirectory.vue'
+import ScopePath from '../components/ScopePath.vue'
+import ScopeReports from '../components/ScopeReports.vue'
+import McpAccessPanel from '../components/McpAccessPanel.vue'
 import QuotaUsagePanel from '../components/QuotaUsagePanel.vue'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import { useEnumLabel } from '../composables/useEnumLabel'
@@ -55,13 +57,15 @@ const usageStats = ref<UsageStats>()
 const usageStatsLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
-const activeTab = ref<'overview' | 'users' | 'keys' | 'stats' | 'billing' | 'wallet' | 'ledger' | 'orders' | 'model-policies' | 'org-quotas' | 'quota' | 'orgs'>('overview')
+const activeTab = ref<TenantTab>('overview')
+const subject = computed(() => ({ scope: 'tenant' as const, tenant_id: tenantCode.value }))
+const directory = ref<InstanceType<typeof ScopeDirectory>>()
 const superAdmin = computed(() => isSuperAdmin())
 const tenantAdmin = computed(() => isTenantAdmin())
 const canManageTenant = computed(() => superAdmin.value || tenantAdmin.value)
 
 // 2026-12-23：租户页也提供「组织管理」（下一级）与统一「额度与用量」。
-// super_admin 见全部旧 tab + 新 tab；tenant_admin 只见本租户可用的三页。
+// The account dialog reuses the tenant organization choices.
 const tenantOrgs = ref<Org[]>([])
 const tenantOrgsLoading = ref(false)
 const tenantOrgsError = ref('')
@@ -104,7 +108,7 @@ async function submitCreateTenantOrg() {
     newOrgName.value = ''
     newOrgDesc.value = ''
     tenantOrgMsg.value = t('quotaUsage.tenant.orgCreated')
-    await loadTenantOrgs()
+    await directory.value?.refresh()
   } catch (e: unknown) {
     tenantOrgsError.value = surfaceError(e, { key: 'quotaUsage.tenant.orgCreateFailed' })
   } finally {
@@ -112,15 +116,17 @@ async function submitCreateTenantOrg() {
   }
 }
 
-async function removeTenantOrg(o: Org) {
-  if (!canManageTenant.value) return
-  if (!(await confirmDialog(t('quotaUsage.tenant.deleteOrgConfirm', { name: o.name })))) return
+async function removeTenantOrg(o: Pick<Org,'id' | 'name'>) {
+  if (!canManageTenant.value || deletingOrgId.value) return
+  const target = tenantCode.value
+  if (!await confirmDialog(t('quotaUsage.tenant.deleteOrgConfirm', { name: o.name }))) return
+  if (!statsChartsAlive || tenantCode.value !== target || !canManageTenant.value) return
   deletingOrgId.value = o.id
   tenantOrgsError.value = ''
   try {
     await deleteOrg(o.id)
     tenantOrgMsg.value = t('quotaUsage.tenant.orgDeleted')
-    await loadTenantOrgs()
+    await directory.value?.refresh()
   } catch (e: unknown) {
     tenantOrgsError.value = surfaceError(e, { key: 'quotaUsage.tenant.orgDeleteFailed' })
   } finally {
@@ -189,11 +195,6 @@ const grantSaving = ref(false)
 const confirmSaving = ref<number | null>(null)
 const showCost = isPlatformOpsView()
 
-// Three-tier quota state
-const quotaSummary = ref<ThreeTierQuotaSummary | null>(null)
-const quotaLoading = ref(false)
-const orgQuotas = ref<OrgQuotaInfo[]>([])
-const selectedOrgId = ref<number | null>(null)
 // 2026-09-30 统计 UI 优化轮：统计 tab 分布表指标切换（按 Token / 按积分），
 // 概览 tab KPI sparkline 数据（近 7 天 daily 序列，独立于 stats tab 的窗口）。
 const statsMetric = ref<'token' | 'credits'>('token')
@@ -207,27 +208,35 @@ const newUser = ref({
   password: '',
   display_name: '',
   email: '',
-  role: 'tenant_admin',
+  role: 'user', org_id: null as number | null,
 })
 const createUserSaving = ref(false)
 
 // ── 角色口径（与后端 admin/users.go 同源，2026-11-26 角色治理轮）──
 // super_admin 是平台级身份，**只允许落在 default 租户** ⇒ 本页（租户详情）
-// 面向任何非 default 租户时都只给「租户管理员 / 普通用户」两个选项。
+// 非 default 租户只允许其余三个角色。
 const ROLE_SUPER_ADMIN = 'super_admin'
 const ROLE_TENANT_ADMIN = 'tenant_admin'
+const ROLE_ORG_ADMIN = 'org_admin'
 const ROLE_USER = 'user'
 const DEFAULT_TENANT_CODE = 'default'
 
 const roleOptions = computed(() =>
-  tenantCode.value === DEFAULT_TENANT_CODE
-    ? [ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_USER]
-    : [ROLE_TENANT_ADMIN, ROLE_USER],
+  // Only legacy platform keys bypass the JWT role hierarchy.
+  !store.jwtToken && store.apiKey && tenantCode.value === DEFAULT_TENANT_CODE
+    ? [ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER]
+    : superAdmin.value ? [ROLE_TENANT_ADMIN, ROLE_ORG_ADMIN, ROLE_USER]
+      : [ROLE_ORG_ADMIN, ROLE_USER],
 )
+
+function canChangeUser(u: TenantUser) {
+  return u.id !== store.userInfo?.id && roleOptions.value.includes(u.role)
+}
 
 function roleLabel(r: string) {
   if (r === ROLE_SUPER_ADMIN) return t('tenants.detail.roleSuperAdmin')
   if (r === ROLE_TENANT_ADMIN) return t('tenants.detail.roleTenantAdmin')
+  if (r === ROLE_ORG_ADMIN) return t('quotaUsage.role.org_admin')
   if (r === ROLE_USER) return t('tenants.detail.roleUser')
   return r
 }
@@ -297,6 +306,10 @@ async function loadOverviewDaily() {
 
 function resetTenantScopedState() {
   users.value = []
+  tenantOrgs.value = []
+  overviewDaily.value = []
+  tenantWallet.value = null
+  tenantWalletMsg.value = tenantOrgMsg.value = tenantOrgsError.value = ''
   keys.value = []
   stats.value = null
   maasWallet.value = null
@@ -306,21 +319,21 @@ function resetTenantScopedState() {
 }
 
 async function loadTenant() {
+  const code = tenantCode.value
   loading.value = true
   error.value = ''
   resetTenantScopedState()
   try {
-    tenant.value = await getTenant(tenantCode.value)
+    const data = await getTenant(code)
+    if (code !== tenantCode.value) return
+    tenant.value = data
     // 概览 KPI sparkline 用近 7 天 daily（轻查询，独立窗口，失败静默）。
     if (superAdmin.value) void loadOverviewDaily()
-    if (activeTab.value === 'users') await loadUsers()
-    if (activeTab.value === 'keys') await loadKeys()
-    if (activeTab.value === 'stats') await loadStats()
     applyRouteFocus()
   } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'common.feedback.loadFailed' })
+    if (code === tenantCode.value) error.value = surfaceError(e, { key: 'common.feedback.loadFailed' })
   } finally {
-    loading.value = false
+    if (code === tenantCode.value) loading.value = false
   }
 }
 
@@ -541,21 +554,6 @@ async function loadBilling() {
   }
 }
 
-async function loadQuotaSummary() {
-  quotaLoading.value = true
-  error.value = ''
-  try {
-    quotaSummary.value = await getThreeTierQuotaSummary(tenantCode.value)
-    if (quotaSummary.value?.organizations) {
-      orgQuotas.value = quotaSummary.value.organizations
-    }
-  } catch (e: unknown) {
-    error.value = surfaceError(e, { key: 'tenants.detail.loadQuotasSummaryFailed' })
-  } finally {
-    quotaLoading.value = false
-  }
-}
-
 async function submitAdjust() {
   const amount = parseInt(adjustAmount.value, 10)
   if (!amount || Number.isNaN(amount)) {
@@ -638,19 +636,20 @@ function ledgerTypeLabel(t: string) {
   return enumLabel('tenants.maas.ledgerType.', t)
 }
 
-const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'org-quotas', 'quota', 'orgs'] as const
+const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'quota', 'orgs', 'sessions', 'reconcile', 'mcp'] as const
 type TenantTab = typeof tenantTabs[number]
 
 const visibleTabs = computed<TenantTab[]>(() => {
   if (superAdmin.value) return [...tenantTabs]
-  // tenant_admin：仅本租户页面（概览 / 统一额度与用量 / 组织管理）。
-  return ['overview', 'quota', 'orgs']
+  return ['overview', 'orgs', 'quota', 'mcp', 'sessions', 'reconcile']
 })
 
 function applyRouteFocus() {
-  const tab = route.query.tab
+  const tab = route.query.tab === 'org-quotas' ? 'quota' : route.query.tab ?? 'overview'
   if (typeof tab === 'string' && (visibleTabs.value as readonly string[]).includes(tab)) {
-    void switchTab(tab as TenantTab)
+    void switchTab(tab as TenantTab, false)
+  } else {
+    activeTab.value = 'overview'
   }
   if (typeof route.query.app === 'string') keyAppFilter.value = route.query.app
   if (typeof route.query.owner === 'string') keyOwnerFilter.value = route.query.owner
@@ -675,19 +674,19 @@ function openAppKeys(code: string) {
   void switchTab('keys')
 }
 
-async function switchTab(t: TenantTab) {
+async function switchTab(t: TenantTab, sync = true) {
   if (!visibleTabs.value.includes(t)) return
   activeTab.value = t
-  if (t === 'orgs') await loadTenantOrgs()
+  if (sync && route.query.tab !== t) void router.replace({ query: { ...route.query, tab: t } })
+  if (t === 'users') await loadTenantOrgs()
   if (t === 'users' && users.value.length === 0) await loadUsers()
   if (t === 'keys' && keys.value.length === 0) await loadKeys()
   if (t === 'stats' && !stats.value) await loadStats()
   if (t === 'billing' && !billing.value) await loadBilling()
-  if (t === 'wallet' && !maasWallet.value) await loadWallet()
-  if (t === 'wallet' && !tenantWallet.value) await loadTenantWallet()
+  if (t === 'wallet') await loadWallet()
+  if (t === 'wallet') await loadTenantWallet()
   if (t === 'ledger' && maasLedger.value.length === 0) await loadLedger()
   if (t === 'orders' && maasOrders.value.length === 0) await loadOrders()
-  if (t === 'org-quotas' && !quotaSummary.value) await loadQuotaSummary()
 }
 
 function onBillingFilterChange() {
@@ -721,6 +720,7 @@ async function submitCreateUser() {
       display_name: newUser.value.display_name,
       email: newUser.value.email,
       role: newUser.value.role,
+      org_id: newUser.value.org_id || undefined,
       tenant_id: tenantCode.value,
     })
     showCreateUser.value = false
@@ -730,7 +730,7 @@ async function submitCreateUser() {
       password: '',
       display_name: '',
       email: '',
-      role: 'tenant_admin',
+      role: 'user', org_id: null as number | null,
     }
     await loadUsers()
   } catch (e: unknown) {
@@ -747,7 +747,7 @@ function cancelCreateUser() {
     password: '',
     display_name: '',
     email: '',
-    role: 'tenant_admin',
+    role: 'user', org_id: null as number | null,
   }
   error.value = ''
 }
@@ -800,7 +800,14 @@ onMounted(() => {
   loadTenant()
   loadUsageStatsData()
 })
+watch(() => route.query.tab, (tab) => {
+  if (tenant.value && tab !== activeTab.value) applyRouteFocus()
+})
 watch(() => route.params.tenantId, () => {
+  tenant.value = null
+  activeTab.value = 'overview'
+  showCreateUser.value = false
+  cancelCreateUser()
   loadTenant()
   loadUsageStatsData()
 })
@@ -813,9 +820,8 @@ watch(() => route.params.tenantId, () => {
     <div v-if="loading && !tenant" class="loading">{{ $t('common.feedback.loading') }}</div>
 
     <div v-else-if="tenant">
-      <!-- Header -->
+      <ScopePath :tenant="tenant.code" :tenant-name="tenant.name" :super-admin="superAdmin" />
       <div class="tenant-header">
-        <button class="btn-back" @click="router.push('/tenants')">← {{ $t('tenants.detail.backToTenants') }}</button>
         <div class="header-main">
           <h1>
             <strong>{{ tenant.name }}</strong>
@@ -831,21 +837,23 @@ watch(() => route.params.tenantId, () => {
         <button v-if="superAdmin" class="btn btn-primary" @click="openEdit">{{ $t('common.button.edit') }}</button>
       </div>
 
-      <!-- Tabs（2026-12-23：新增统一「额度与用量」与「组织管理」；tenant_admin 仅见本租户三页） -->
       <div class="tabs">
-        <button :class="{ active: activeTab === 'overview' }" data-testid="tenant-tab-overview" @click="switchTab('overview')">{{ $t('tenants.detail.tabs.overview') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'users' }" @click="switchTab('users')">{{ $t('tenants.detail.tabs.users') }} ({{ tenant.user_count }})</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">{{ $t('tenants.detail.tabs.keys') }} ({{ tenant.api_key_count }})</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">{{ $t('tenants.detail.tabs.modelPolicies') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">{{ $t('tenants.detail.tabs.stats') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">{{ $t('tenants.detail.tabs.billing') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">{{ $t('tenants.detail.tabs.wallet') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">{{ $t('tenants.detail.tabs.orders') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">{{ $t('tenants.detail.tabs.ledger') }}</button>
-        <button v-if="superAdmin" :class="{ active: activeTab === 'org-quotas' }" @click="switchTab('org-quotas')">{{ $t('tenants.detail.tabs.orgQuotas') }}</button>
-        <button :class="{ active: activeTab === 'orgs' }" data-testid="tenant-tab-orgs" @click="switchTab('orgs')">{{ t('quotaUsage.tabs.orgs') }}</button>
-        <button :class="{ active: activeTab === 'quota' }" data-testid="tenant-tab-quota" @click="switchTab('quota')">{{ t('quotaUsage.tabs.quota') }}</button>
+        <button :class="{ active: activeTab === 'overview' }" data-testid="tenant-tab-overview" @click="switchTab('overview')">{{ t('tenants.detail.tabs.overview') }}</button>
+        <button :class="{ active: activeTab === 'orgs' || activeTab === 'users' }" data-testid="tenant-tab-orgs" @click="switchTab('orgs')">{{ t('scope.directory') }}</button>
+        <button :class="{ active: activeTab === 'quota' }" data-testid="tenant-tab-quota" @click="switchTab('quota')">{{ t('quotaUsage.title') }}</button>
+        <button v-if="superAdmin" :class="{ active: activeTab === 'model-policies' }" data-testid="tenant-tab-policies" @click="switchTab('model-policies')">{{ t('quotaUsage.tabs.policies') }}</button>
+        <button :class="{ active: activeTab === 'mcp' }" data-testid="tenant-tab-mcp" @click="switchTab('mcp')">{{ t('scope.mcpAccess') }}</button>
+        <button :class="{ active: activeTab === 'sessions' }" data-testid="tenant-tab-sessions" @click="switchTab('sessions')">{{ t('scope.sessions') }}</button>
+        <button :class="{ active: activeTab === 'reconcile' }" data-testid="tenant-tab-reconcile" @click="switchTab('reconcile')">{{ t('scope.reconcile') }}</button>
+        <select v-if="superAdmin" class="extra-tabs" :aria-label="t('scope.more')"
+          :value="['keys','stats','billing','wallet','ledger','orders'].includes(activeTab) ? activeTab : ''"
+          @change="switchTab(($event.target as HTMLSelectElement).value as TenantTab)">
+          <option disabled value="">{{ t('scope.more') }}</option>
+          <option v-for="item in ['keys','stats','billing','wallet','orders','ledger']" :key="item" :value="item">{{ t(`tenants.detail.tabs.${item}`) }}</option>
+        </select>
       </div>
+      <ScopeReports v-if="activeTab === 'sessions' || activeTab === 'reconcile'" :subject="subject" :section="activeTab" />
+      <McpAccessPanel v-if="activeTab === 'mcp'" :subject="subject" />
 
       <!-- Overview Tab（2026-09-30 统计 UI 优化轮：KPI 升级为 主值+副指标+sparkline） -->
       <div v-if="activeTab === 'overview'" class="tab-content">
@@ -860,7 +868,7 @@ watch(() => route.params.tenantId, () => {
           </StatCard>
           <StatCard :label="$t('tenants.detail.overview.requests7d')">
             <template #value>{{ fmtNum(tenant.requests_7d) }}</template>
-            <template #sub>{{ $t('tenants.detail.overview.requests7dFailed', { n: fmtNum(overviewFail7d), p: (tenant.requests_7d ?? 0) > 0 ? ((overviewFail7d / (tenant.requests_7d ?? 0)) * 100).toFixed(1) : '0.0' }) }}</template>
+            <template v-if="overviewDaily.length" #sub>{{ $t('tenants.detail.overview.requests7dFailed', { n: fmtNum(overviewFail7d), p: (tenant.requests_7d ?? 0) > 0 ? ((overviewFail7d / (tenant.requests_7d ?? 0)) * 100).toFixed(1) : '0.0' }) }}</template>
             <template #spark><SparkBars :data="spark7d('requests')" color-token="--accent" /></template>
           </StatCard>
           <StatCard :label="$t('tenants.detail.overview.tokens7d')">
@@ -926,19 +934,20 @@ watch(() => route.params.tenantId, () => {
 
       <!-- Users Tab -->
       <div v-if="activeTab === 'users'" class="tab-content">
-        <div style="margin-bottom: 16px; display: flex; justify-content: flex-end;">
+        <div class="orgs-header">
+          <button class="btn btn-ghost btn-sm" @click="switchTab('orgs')">← {{ t('scope.directory') }}</button>
           <button class="btn btn-primary" @click="showCreateUser = true">
             <span style="margin-right: 4px;">+</span> {{ $t('tenants.detail.createUserBtn') }}
           </button>
         </div>
-        <table class="table" style="width:100%">
+        <table class="table tenant-users" style="width:100%">
           <thead>
             <tr><th>ID</th><th>{{ $t('common.terms.username') }}</th><th>{{ $t('common.terms.displayName') }}</th><th>{{ $t('common.terms.org') }}</th><th>{{ $t('tenants.detail.userBalanceCol') }}</th><th>{{ $t('tenants.detail.orgBalanceCol') }}</th><th>{{ $t('common.terms.email') }}</th><th>{{ $t('common.terms.role') }}</th><th>{{ $t('common.terms.status') }}</th><th>{{ $t('tenants.detail.lastLoginCol') }}</th><th>{{ $t('common.actions') }}</th></tr>
           </thead>
           <tbody>
             <tr v-for="u in sortedUsers" :key="u.id">
               <td>{{ u.id }}</td>
-              <td><strong>{{ u.username }}</strong></td>
+              <td><RouterLink :to="`/users/${u.id}`">{{ u.username }}</RouterLink></td>
               <td>{{ u.display_name || '-' }}</td>
               <td><span v-if="u.org" class="badge badge-blue">{{ u.org.name }}</span><span v-else>-</span></td>
               <td><span class="mono" :class="{ 'wallet-negative': (u.wallet?.balance_credits ?? 0) < 0 }">{{ fmtWalletBalance(u.wallet) }}</span></td>
@@ -948,10 +957,10 @@ watch(() => route.params.tenantId, () => {
               <td><span class="badge" :class="u.enabled ? 'badge-green' : 'badge-red'">{{ u.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}</span></td>
               <td class="mono">{{ fmtTime(u.last_login_at || '') }}</td>
               <td>
-                <button class="btn btn-ghost btn-sm" @click="toggleUserEnabled(u)">
+                <button v-if="canChangeUser(u)" class="btn btn-ghost btn-sm" @click="toggleUserEnabled(u)">
                   {{ u.enabled ? $t('common.status.disabled') : $t('common.status.enabled') }}
                 </button>
-                <button class="btn btn-ghost btn-sm" data-testid="tenant-user-change-role-btn" @click="openRoleDialog(u)">
+                <button v-if="canChangeUser(u)" class="btn btn-ghost btn-sm" data-testid="tenant-user-change-role-btn" @click="openRoleDialog(u)">
                   {{ $t('tenants.detail.changeRoleBtn') }}
                 </button>
               </td>
@@ -997,7 +1006,7 @@ watch(() => route.params.tenantId, () => {
 
       <!-- Model Policies Tab (Round 48, 2026-06-21) -->
       <div v-if="activeTab === 'model-policies'" class="tab-content">
-        <TenantModelPolicyPanel :tenant-code="tenant.code" />
+        <TenantModelPolicyPanel :key="tenant.code" :tenant-code="tenant.code" />
       </div>
 
       <!-- Stats Tab（2026-09-30 统计 UI 优化轮重做：KPI 8 卡 + 双趋势图 + 占比条分布） -->
@@ -1322,187 +1331,32 @@ watch(() => route.params.tenantId, () => {
         </table>
       </div>
 
-      <!-- Organizations & Users Quota Tab -->
-      <div v-if="activeTab === 'org-quotas'" class="tab-content">
-        <UsageStatsCard :stats="usageStats" :loading="usageStatsLoading" />
- <div v-if="quotaLoading" class="loading" style="padding: 40px; text-align: center;">{{ $t('tenants.detail.orgQuota.loading') }}</div>
-        <div v-else-if="quotaSummary">
-   <!-- Tenant-level quota summary -->
-   <div class="stat-cards">
-     <div class="stat-card">
-       <div class="stat-label">{{ $t('tenants.detail.orgQuota.tenantBalance') }}</div>
-<div class="stat-value">{{ fmtNum(quotaSummary.tenant_balance) }}</div>
-       <div v-if="quotaSummary.tenant_limit" style="font-size: 0.85rem; color: var(--muted); margin-top: 4px;">{{ $t('tenants.detail.orgQuota.tenantLimit', { amount: fmtNum(quotaSummary.tenant_limit) }) }}</div>
-     </div>
-     <div class="stat-card">
-       <div class="stat-label">{{ $t('tenants.detail.orgQuota.orgCount') }}</div>
-       <div class="stat-value">{{ quotaSummary.organizations.length }}</div>
-     </div>
-     <div class="stat-card">
-<div class="stat-label">{{ $t('tenants.detail.orgQuota.userCount') }}</div>
-       <div class="stat-value">{{ quotaSummary.users.length }}</div>
-     </div>
-     <div class="stat-card">
-       <div class="stat-label">{{ $t('tenants.detail.orgQuota.updatedAt') }}</div>
-       <div class="stat-value" style="font-size: 0.9rem; font-family: monospace;">{{ fmtTime(quotaSummary.timestamp) }}</div>
-     </div>
-          </div>
-
-   <!-- Organizations table -->
-   <div style="margin-top: 32px;">
-            <h3 style="margin-bottom: 16px;">{{ $t('tenants.detail.orgQuota.orgDistributionTitle') }}</h3>
-     <table class="table" style="width:100%">
-       <thead>
-         <tr>
-    <th>{{ $t('tenants.detail.orgQuota.colOrgName') }}</th>
-    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colBalance') }}</th>
-    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colLimit') }}</th>
-    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colUtilization') }}</th>
-    <th>{{ $t('tenants.detail.orgQuota.colStatus') }}</th>
-         </tr>
-       </thead>
-<tbody>
-         <tr v-for="org in quotaSummary.organizations" :key="org.org_id">
-    <td>
-      <router-link
-        :to="{ path: `/orgs/${org.org_id}/users`, query: { org: org.org_name } }"
-        style="color: var(--primary); text-decoration: none; cursor: pointer;"
-      >
-        {{ org.org_name }}
-      </router-link>
-           </td>
-    <td class="mono" style="text-align:right">{{ fmtNum(org.balance_credits) }}</td>
-    <td class="mono" style="text-align:right">{{ org.limit_credits !== undefined ? fmtNum(org.limit_credits) : $t('tenants.detail.orgQuota.unlimited') }}</td>
-           <td class="mono" style="text-align:right">{{ org.utilization !== undefined ? org.utilization.toFixed(1) : '—' }}%</td>
-    <td>
-      <span 
- v-if="org.balance_credits < 0"
- style="color: var(--danger); font-weight: 500;">
-        {{ $t('tenants.detail.orgQuota.statusOverLimit') }}
-      </span>
-      <span 
- v-else-if="org.balance_credits < (org.limit_credits ?? 1000000) * 0.2"
-        style="color: var(--warning-dark); font-weight: 500;">
-        {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
-      </span>
-      <span 
-        v-else
- style="color: var(--success-dark); font-weight: 500;">
-        {{ $t('tenants.detail.orgQuota.statusNormal') }}
-      </span>
-    </td>
-         </tr>
-  <tr v-if="quotaSummary.organizations.length === 0">
-    <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyOrgs') }}</td>
-  </tr>
-       </tbody>
-     </table>
-   </div>
-
-   <!-- Users table (sample) -->
-   <div style="margin-top: 32px;">
-     <h3 style="margin-bottom: 16px;">{{ $t('tenants.detail.orgQuota.userDistributionTitle') }}</h3>
-     <table class="table" style="width:100%">
-<thead>
-         <tr>
-    <th>{{ $t('tenants.detail.orgQuota.colUsername') }}</th>
-    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colBalance') }}</th>
-    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colLimit') }}</th>
-    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colUtilization') }}</th>
-    <th>{{ $t('tenants.detail.orgQuota.colStatus') }}</th>
-  </tr>
-       </thead>
-       <tbody>
-  <tr v-for="(user, idx) in quotaSummary.users.slice(0, 20)" :key="user.user_id">
-           <td class="mono">{{ user.username }}</td>
-           <td class="mono" style="text-align:right">{{ fmtNum(user.balance_credits) }}</td>
-           <td class="mono" style="text-align:right">{{ user.limit_credits !== undefined ? fmtNum(user.limit_credits) : $t('tenants.detail.orgQuota.unlimited') }}</td>
-    <td class="mono" style="text-align:right">{{ user.utilization !== undefined ? user.utilization.toFixed(1) : '—' }}%</td>
-    <td>
-      <span 
-        v-if="user.balance_credits < 0"
-        style="color: var(--danger); font-weight: 500;">
-        {{ $t('tenants.detail.orgQuota.statusOverLimit') }}
-      </span>
-      <span 
-        v-else-if="user.balance_credits < (user.limit_credits ?? 1000000) * 0.2"
-        style="color: var(--warning-dark); font-weight: 500;">
-        {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
-      </span>
-      <span 
-        v-else
-        style="color: var(--success-dark); font-weight: 500;">
-        {{ $t('tenants.detail.orgQuota.statusNormal') }}
-      </span>
-    </td>
-  </tr>
-         <tr v-if="quotaSummary.users.length === 0">
-           <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyUsers') }}</td>
-         </tr>
-       </tbody>
-            </table>
-     <div v-if="quotaSummary.users.length > 20" style="margin-top: 12px; color: var(--muted); font-size: 0.9rem;">
-       {{ $t('tenants.detail.orgQuota.userCountTruncated', { count: quotaSummary.users.length }) }}
-     </div>
-          </div>
- </div>
-        <div v-else style="text-align: center; padding: 40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyQuota') }}</div>
-      </div>
-
-      <!-- 组织管理 Tab（2026-12-23：租户页直接管理下一级组织） -->
       <div v-if="activeTab === 'orgs'" class="tab-content" data-testid="tenant-pane-orgs">
         <div class="orgs-header">
-          <h3>{{ t('quotaUsage.tenant.orgsTitle') }}</h3>
-          <RouterLink to="/orgs" class="btn btn-ghost btn-sm">{{ t('quotaUsage.tabs.orgs') }} →</RouterLink>
+          <h3 v-if="canManageTenant">{{ t('quotaUsage.tenant.createOrg') }}</h3>
+          <button v-if="superAdmin" class="btn btn-ghost btn-sm" data-testid="tenant-users-list" @click="switchTab('users')">{{ t('scope.userAccounts') }} ({{ tenant.user_count }}) →</button>
+          <RouterLink v-else to="/users" class="btn btn-ghost btn-sm">{{ t('scope.userAccounts') }} →</RouterLink>
         </div>
         <div v-if="tenantOrgsError" class="alert alert-danger">{{ tenantOrgsError }}</div>
         <p v-if="tenantOrgMsg" class="ok-msg">{{ tenantOrgMsg }}</p>
         <form v-if="canManageTenant" class="org-create-form" @submit.prevent="submitCreateTenantOrg">
-          <input v-model="newOrgCode" :placeholder="t('quotaUsage.tenant.orgCode')" data-testid="tenant-org-code" />
-          <input v-model="newOrgName" :placeholder="t('quotaUsage.tenant.orgName')" data-testid="tenant-org-name" />
-          <input v-model="newOrgDesc" :placeholder="t('quotaUsage.tenant.orgDesc')" data-testid="tenant-org-desc" />
+          <label>
+            {{ t('quotaUsage.tenant.orgCode') }}
+            <input v-model="newOrgCode" data-testid="tenant-org-code" required :disabled="creatingTenantOrg" />
+          </label>
+          <label>
+            {{ t('quotaUsage.tenant.orgName') }}
+            <input v-model="newOrgName" data-testid="tenant-org-name" required :disabled="creatingTenantOrg" />
+          </label>
+          <label>
+            {{ t('quotaUsage.tenant.orgDesc') }}
+            <input v-model="newOrgDesc" data-testid="tenant-org-desc" :disabled="creatingTenantOrg" />
+          </label>
           <button type="submit" class="btn btn-primary btn-sm" :disabled="creatingTenantOrg" data-testid="tenant-org-create">
             {{ creatingTenantOrg ? t('quotaUsage.saving') : t('quotaUsage.tenant.createOrg') }}
           </button>
         </form>
-        <div v-if="tenantOrgsLoading" class="loading">{{ t('quotaUsage.tenant.loadingOrgs') }}</div>
-        <table v-else class="table" style="width:100%">
-          <thead>
-            <tr>
-              <th>{{ t('quotaUsage.org.nameLabel') }}</th>
-              <th>Code</th>
-              <th>{{ t('quotaUsage.tabs.members') }}</th>
-              <th>{{ $t('common.terms.status') }}</th>
-              <th>{{ $t('common.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="o in tenantOrgs" :key="o.id" :data-testid="`tenant-org-row-${o.id}`">
-              <td><strong>{{ o.name }}</strong></td>
-              <td><code>{{ o.code }}</code></td>
-              <td>{{ o.member_count ?? 0 }}</td>
-              <td>
-                <span class="badge" :class="o.enabled ? 'badge-green' : 'badge-red'">
-                  {{ o.enabled ? $t('common.status.enabled') : $t('common.status.disabled') }}
-                </span>
-              </td>
-              <td class="org-actions">
-                <RouterLink :to="`/orgs/${o.id}`" class="btn btn-ghost btn-sm">{{ t('quotaUsage.tenant.viewOrg') }}</RouterLink>
-                <button
-                  v-if="canManageTenant"
-                  class="btn btn-ghost btn-sm"
-                  style="color: var(--danger)"
-                  :disabled="deletingOrgId === o.id"
-                  :data-testid="`tenant-org-delete-${o.id}`"
-                  @click="removeTenantOrg(o)"
-                >{{ t('quotaUsage.tenant.deleteOrg') }}</button>
-              </td>
-            </tr>
-            <tr v-if="tenantOrgs.length === 0">
-              <td colspan="5" style="text-align:center; padding:40px; color: var(--muted)">{{ t('quotaUsage.tenant.orgsEmpty') }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <ScopeDirectory ref="directory" :tenant="tenantCode" :initial-org="String(route.query.org || '')" :manage="canManageTenant" @remove="removeTenantOrg" />
       </div>
 
       <!-- 额度与用量 Tab（统一面板：一次性钱包 + 周期性额度 + 用量查询） -->
@@ -1510,16 +1364,20 @@ watch(() => route.params.tenantId, () => {
         <QuotaUsagePanel
           scope="tenant"
           :subject-key="tenantCode"
+          :subject-name="tenant.name"
           :tenant-id="tenantCode"
           :can-manage="canManageTenant"
-        />
+          :can-fund="superAdmin"
+        >
+          <ScopeDirectory :tenant="tenantCode" :initial-org="String(route.query.org || '')" quota />
+        </QuotaUsagePanel>
       </div>
     </div>
 
     <TenantEditDialog v-if="showEdit && tenant" :tenant="tenant" @close="showEdit = false; loadTenant()" @updated="loadTenant" />
     
     <!-- Create User Dialog -->
-    <el-dialog v-model="showCreateUser" :title="$t('tenants.detail.createUserTitle')" width="500px" style="max-height: 80vh; overflow-y: auto;">
+    <el-dialog v-model="showCreateUser" :title="$t('tenants.detail.createUserTitle')" width="min(500px, 94vw)" style="max-height: 80vh; overflow-y: auto;">
       <el-form :model="newUser" label-width="100px">
         <el-form-item :label="$t('tenants.detail.usernameLabel')" required>
           <el-input v-model="newUser.username" :placeholder="$t('tenants.detail.usernamePlaceholder')" />
@@ -1533,12 +1391,19 @@ watch(() => route.params.tenantId, () => {
         <el-form-item :label="$t('tenants.detail.emailLabel')">
           <el-input v-model="newUser.email" type="email" :placeholder="$t('tenants.detail.emailPlaceholder')" />
         </el-form-item>
-        <el-form-item :label="$t('tenants.detail.roleLabel')">
-          <!-- role options are tenant-scoped: no super_admin outside the default tenant -->
-          <el-select v-model="newUser.role" style="width: 100%" data-testid="tenant-create-user-role">
-            <el-option v-for="r in roleOptions" :key="r" :label="roleLabel(r)" :value="r" />
-          </el-select>
-        </el-form-item>
+        <div class="membership-fields">
+          <el-form-item label-position="top" :label="$t('tenants.detail.roleLabel')">
+            <!-- role options are tenant-scoped: no super_admin outside the default tenant -->
+            <el-select v-model="newUser.role" class="small-role" data-testid="tenant-create-user-role">
+              <el-option v-for="r in roleOptions" :key="r" :label="roleLabel(r)" :value="r" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label-position="top" :label="t('quotaUsage.user.org')">
+            <el-select v-model="newUser.org_id" class="small-org" :placeholder="t('quotaUsage.user.orgAuto')" :loading="tenantOrgsLoading" clearable data-testid="tenant-user-org">
+              <el-option v-for="o in tenantOrgs.filter(o => o.enabled)" :key="o.id" :value="o.id" :label="o.name" />
+            </el-select>
+          </el-form-item>
+        </div>
       </el-form>
       <div v-if="error" style="color: var(--danger); margin-bottom: 16px;">{{ error }}</div>
       <template #footer>
@@ -1549,13 +1414,13 @@ watch(() => route.params.tenantId, () => {
       </template>
     </el-dialog>
     <!-- Role Change Dialog（2026-11-26 角色治理轮） -->
-    <el-dialog v-model="showRoleDialog" :title="$t('tenants.detail.changeRoleTitle')" width="480px" style="max-height: 80vh; overflow-y: auto;">
+    <el-dialog v-model="showRoleDialog" :title="$t('tenants.detail.changeRoleTitle')" width="min(480px, 94vw)" style="max-height: 80vh; overflow-y: auto;">
       <el-form :model="roleTarget ?? {}" label-width="100px">
         <el-form-item :label="$t('tenants.detail.currentRoleLabel')">
           <span>{{ roleTarget ? roleLabel(roleTarget.role) : '-' }}</span>
         </el-form-item>
         <el-form-item :label="$t('tenants.detail.roleLabel')">
-          <el-select v-model="roleDraft" style="width: 100%" data-testid="tenant-user-role-select">
+          <el-select v-model="roleDraft" class="small-role" data-testid="tenant-user-role-select">
             <el-option v-for="r in roleOptions" :key="r" :label="roleLabel(r)" :value="r" />
           </el-select>
         </el-form-item>
@@ -1572,11 +1437,17 @@ watch(() => route.params.tenantId, () => {
 </template>
 
 <style scoped>
-.orgs-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.org-create-form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.orgs-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tenant-users th, .tenant-users td:last-child, .tenant-users .badge { white-space: nowrap; }
+.tenant-users td button + button { margin-inline-start: 6px; }
+.orgs-header h3 { font-size: 15px; margin: 0; }
+.org-create-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0 20px; }
+.org-create-form label { display: grid; gap: 5px; flex: 1 1 165px; color: var(--muted); font-size: 13px; min-width: 0; }
+.org-create-form label:last-of-type { flex-grow: 2; }
+.org-create-form .btn { min-height: 34px; }
 .org-create-form input {
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
-  font-size: 13px; background: var(--bg); color: var(--text); min-width: 150px;
+  font-size: 13px; background: var(--bg); color: var(--text); min-width: 0; width: 100%; min-height: 34px;
 }
 .org-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .ok-msg { font-size:12px; color:var(--success); }
@@ -1627,8 +1498,10 @@ watch(() => route.params.tenantId, () => {
   margin: 8px 0 0;
 }
 
+.extra-tabs { width: auto; margin-inline-start: auto; padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); max-width: 100%; margin-bottom: 4px; }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--border);
   margin-bottom: 16px;
 }
@@ -1647,6 +1520,7 @@ watch(() => route.params.tenantId, () => {
 }
 
 .tab-content {
+  min-width: 0; overflow-x: auto;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1720,25 +1594,34 @@ watch(() => route.params.tenantId, () => {
 .negative-value { color: var(--danger); }
 .stats-tables h3 { font-size: 14px; margin: 16px 0 8px; color: var(--muted); }
 .adjust-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
-.adjust-form h3 { font-size: 14px; margin: 0 0 12px; color: var(--muted); }
+.adjust-form h3 { font-size: 14px; margin: 0; color: var(--muted); }
 .adjust-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 8px;
 }
 .adjust-row label {
-  width: 80px;
+  max-width: 100%;
   font-size: 13px;
   color: var(--muted);
   flex-shrink: 0;
 }
+.adjust-row select { width: auto; max-width: 100%; }
+.adjust-row input[type=number] { width: 15ch; }
+.adjust-row input[type=text] { width: 25ch; }
 .adjust-row input {
-  flex: 1;
+  min-width: 0;
+  max-width: 100%;
   padding: 4px 8px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1903,5 +1786,13 @@ watch(() => route.params.tenantId, () => {
   font-size: 13px;
   color: var(--text-muted);
   white-space: nowrap;
+}
+.membership-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0 12px; }
+.membership-fields .el-form-item { min-width: 0; max-width: 100%; }
+.small-role { width: 11em; max-width: 100%; }
+.small-org { width: 16em; max-width: 100%; }
+@media (max-width: 480px) {
+  .membership-fields .small-role { width: 9em; }
+  .membership-fields .small-org { width: 13em; }
 }
 </style>

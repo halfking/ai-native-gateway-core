@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -33,8 +34,10 @@ PASSWORD = "sim3t-admin-pass"
 # bcrypt cost 10 hash of PASSWORD（与 three-tier-simulation/seed_fixtures.py 同一哈希）
 PASSWORD_HASH = "$2a$10$gnzhOS.ZsUDGlm6IW6kN8ubiWMx4w5g8Xm4hg.C9KBId302wes81i"
 NEW_USER_PASSWORD = "SimAcc!2026"
-RAW_U2_KEY = "sk-simacc-u2-7f3a2b11"
-RAW_U1_KEY = "sk-simacc-u1-2c8d4e12"
+# setup_fixtures re-creates DB rows after the gateway has loaded its snapshot.
+# Distinct secrets prevent a previous run's cached key ID from being reused.
+RAW_U2_KEY = "sk-simacc-u2-" + secrets.token_hex(12)
+RAW_U1_KEY = "sk-simacc-u1-" + secrets.token_hex(12)
 
 TENANT_A = "sim3t-tenant-a"
 TENANT_B = "sim3t-tenant-b"

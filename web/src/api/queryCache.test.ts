@@ -7,6 +7,11 @@ import {
   queryCacheSize,
 } from './queryCache'
 import { clearAll, setUserInfo } from '../store'
+import { getOrg, getOrgMembers, getOrgs, getTenant, getTenantUsers, getTenantWallet, getTenantsAdmin, getUserDetail, getUsers } from './admin'
+import { getPeriodQuotas } from './periodQuota'
+import { getScopeReport, getMcpAccess } from './scopeReports'
+import { listSubjectModelPolicies } from './subject-model-policy'
+import { listTenantModelPolicies, listTenantModelPoliciesAudit } from './tenant-model-policy'
 
 const originalFetch = globalThis.fetch
 
@@ -33,6 +38,54 @@ afterEach(() => {
 })
 
 describe('api/queryCache（桌面端统一只读缓存 + 单飞）', () => {
+  it.each([
+    ['租户列表', () => getTenantsAdmin('active')],
+    ['租户详情', () => getTenant('acme')],
+    ['租户钱包', () => getTenantWallet('acme')],
+    ['租户成员', () => getTenantUsers('acme')],
+    ['组织列表', () => getOrgs('acme')],
+    ['组织详情', () => getOrg(8)],
+    ['组织成员', () => getOrgMembers(8)],
+    ['用户列表', () => getUsers()],
+    ['用户详情', () => getUserDetail(12)],
+    ['租户周期', () => getPeriodQuotas('tenant', 'acme')],
+    ['组织周期', () => getPeriodQuotas('org', '8')],
+    ['用户周期', () => getPeriodQuotas('user', '12')],
+    ['交叉报表', () => getScopeReport({ scope: 'org', org_id: '8', table: 'models', start: '2026-12-01', end: '2026-12-20' })],
+    ['MCP 权限', () => getMcpAccess({ scope: 'user', user_id: '12' })],
+    ['租户模型策略', () => listTenantModelPolicies('acme')],
+    ['租户模型审计', () => listTenantModelPoliciesAudit('acme')],
+    ['组织模型策略', () => listSubjectModelPolicies('org', 8)],
+    ['用户模型策略', () => listSubjectModelPolicies('user', 12, { includeDeleted: true })],
+  ] as const)('%s 仅合并在途请求，外部发生消费或授权变更后刷新立即读新值', async (_, read) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ version: 1 }))
+      .mockResolvedValueOnce(jsonResponse({ version: 2 }))
+    globalThis.fetch = fetchMock
+    expect(await Promise.all([read(), read()])).toEqual([{ version: 1 }, { version: 1 }])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(await read()).toEqual({ version: 2 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('充值提交会切断早先在途的余额读取，迟到的旧余额不污染后续查询', async () => {
+    let finish!: (response: Response) => void
+    const before = new Promise<Response>(resolve => { finish = resolve })
+    const balance = (value: number) => ({ wallet: { balance_credits: value } })
+    const fetchMock = vi.fn().mockReturnValueOnce(before)
+      .mockResolvedValueOnce(jsonResponse(balance(80)))
+      .mockResolvedValueOnce(jsonResponse(balance(80)))
+      .mockResolvedValueOnce(jsonResponse(balance(55)))
+    globalThis.fetch = fetchMock
+    const older = getTenantWallet('acme')
+    await req('PATCH', '/api/admin/tenants/acme/wallet', { topup_credits: 30, idempotency_key: 'receipt-test-1' })
+    await expect(getTenantWallet('acme')).resolves.toEqual(balance(80))
+    finish(jsonResponse(balance(50)))
+    await expect(older).resolves.toEqual(balance(50))
+    await expect(getTenantWallet('acme')).resolves.toEqual(balance(55))
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
   it('GET 结果在 TTL 内命中缓存；写入成功后缓存失效', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ items: [1, 2] }))
     globalThis.fetch = fetchMock as unknown as typeof fetch

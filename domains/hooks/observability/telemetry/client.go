@@ -152,8 +152,14 @@ type Client struct {
 	done            chan struct{}
 	wg              sync.WaitGroup
 
-	lifecycleMu sync.RWMutex
-	stopped     atomic.Bool
+	lifecycleMu  sync.RWMutex
+	stopped      atomic.Bool
+	writeCtx     context.Context
+	cancelWrites context.CancelFunc
+
+	// A queue-full producer holds lifecycleMu while persisting inline.
+	// Its notification must not re-acquire that lock behind a waiting Stop.
+	persistedMu sync.RWMutex
 
 	// onPersisted hooks run after every successful INSERT/UPDATE of a
 	// request-log row. Consumers use AddOnRequestLogPersisted to register.
@@ -629,7 +635,9 @@ func inferRequestTypeV32(entry *RequestLogEntry) string {
 }
 
 func newClientWithBufSize(bufSize int) *Client {
+	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
+		writeCtx: ctx, cancelWrites: cancel,
 		queue: make(chan any, bufSize),
 		done:  make(chan struct{}),
 	}
@@ -858,8 +866,8 @@ func (c *Client) ReplayFallback(ctx context.Context, record dbdegradation.Backup
 // SetOnRequestLogPersisted registers the sole persisted hook (replaces any prior hooks).
 // Prefer AddOnRequestLogPersisted when multiple consumers are needed.
 func (c *Client) SetOnRequestLogPersisted(fn func(entry *RequestLogEntry)) {
-	c.lifecycleMu.Lock()
-	defer c.lifecycleMu.Unlock()
+	c.persistedMu.Lock()
+	defer c.persistedMu.Unlock()
 	if fn == nil {
 		c.onPersisted = nil
 		return
@@ -871,7 +879,7 @@ func (c *Client) SetOnRequestLogPersisted(fn func(entry *RequestLogEntry)) {
 // INSERT/UPDATE of a request-log row. Hooks run on the telemetry worker
 // goroutine and must be cheap and non-blocking.
 //
-// 2026-07-27 concurrency fix: append under lifecycleMu.Lock(). The worker
+// 2026-07-27 concurrency fix: append under persistedMu.Lock(). The worker
 // goroutine reads onPersisted under RLock (see persistEntry), so an unlocked
 // append here is a concurrent map/slice write that -race flags and that can
 // lose a just-registered hook.
@@ -879,9 +887,9 @@ func (c *Client) AddOnRequestLogPersisted(fn func(entry *RequestLogEntry)) {
 	if fn == nil {
 		return
 	}
-	c.lifecycleMu.Lock()
+	c.persistedMu.Lock()
 	c.onPersisted = append(c.onPersisted, fn)
-	c.lifecycleMu.Unlock()
+	c.persistedMu.Unlock()
 }
 
 // SetOnRequestLogEmitted registers a hook invoked immediately when
@@ -983,7 +991,7 @@ func (c *Client) EmitRequestLog(entry *RequestLogEntry) {
 				slog.Warn("telemetry pg error diagnostics", "request_id", entry.RequestID, "op", entry.Op, "diagnostics", diag)
 			}
 			if c.fallback != nil {
-				if fallbackErr := c.fallback.WriteRequestLog(context.Background(), entry.RequestID+":"+string(entry.Op), entry); fallbackErr != nil {
+				if fallbackErr := c.fallback.WriteRequestLog(c.writeContext(), entry.RequestID+":"+string(entry.Op), entry); fallbackErr != nil {
 					slog.Warn("telemetry request sync fallback failed", "request_id", entry.RequestID, "db_error", err, "fallback_error", fallbackErr)
 				} else {
 					atomic.AddUint64(&c.failFallback, 1)
@@ -1046,18 +1054,35 @@ func (c *Client) EmitRequestLogUpdate(entry *RequestLogEntry) {
 }
 
 func (c *Client) Stop() {
-	if c == nil {
+	c.stopWithin(5 * time.Second)
+}
+
+// In-flight writes and the remaining queue share one shutdown budget.
+// All callers wait for the same worker so no callbacks run after Stop.
+func (c *Client) stopWithin(timeout time.Duration) {
+	if c == nil || c.done == nil {
 		return
 	}
-	c.lifecycleMu.Lock()
-	if c.stopped.Swap(true) {
+	if !c.stopped.Swap(true) {
+		if c.cancelWrites != nil {
+			timer := time.AfterFunc(timeout, c.cancelWrites)
+			defer timer.Stop()
+			defer c.cancelWrites()
+		}
+		// Fence producers that passed the stopped check before waking
+		// the worker. The remaining queue is now finite.
+		c.lifecycleMu.Lock()
+		close(c.done)
 		c.lifecycleMu.Unlock()
-		c.wg.Wait()
-		return
 	}
-	close(c.done)
-	c.lifecycleMu.Unlock()
 	c.wg.Wait()
+}
+
+func (c *Client) writeContext() context.Context {
+	if c.writeCtx != nil {
+		return c.writeCtx
+	}
+	return context.Background()
 }
 
 // FailCounts returns a snapshot of telemetry write failure counters.
@@ -1085,6 +1110,13 @@ func (c *Client) worker() {
 	for {
 		select {
 		case <-c.done:
+			for len(c.queue) > 0 {
+				batch = append(batch, <-c.queue)
+				if len(batch) == cap(batch) {
+					c.flush(batch)
+					batch = batch[:0]
+				}
+			}
 			c.flush(batch)
 			return
 		case item := <-c.queue:
@@ -1107,7 +1139,18 @@ func (c *Client) worker() {
 
 func (c *Client) flush(batch []any) {
 	batch = mergeRequestLogBatch(batch)
-	for _, item := range batch {
+	for i, item := range batch {
+		if c.writeContext().Err() != nil {
+			var missed uint64
+			for _, pending := range batch[i:] {
+				if _, ok := pending.(*RequestLogEntry); ok {
+					missed++
+				}
+			}
+			atomic.AddUint64(&c.failPermanent, missed)
+			slog.Warn("telemetry shutdown budget exceeded", "unwritten_batch_rows", len(batch)-i)
+			return
+		}
 		switch v := item.(type) {
 		case *DecisionLogEntry:
 			if err := c.insertDecisionLog(v); err != nil {
@@ -1120,7 +1163,7 @@ func (c *Client) flush(batch []any) {
 					slog.Warn("telemetry pg error diagnostics", "request_id", v.RequestID, "op", v.Op, "diagnostics", diag)
 				}
 				if c.fallback != nil {
-					if fallbackErr := c.fallback.WriteRequestLog(context.Background(), v.RequestID+":"+string(v.Op), v); fallbackErr != nil {
+					if fallbackErr := c.fallback.WriteRequestLog(c.writeContext(), v.RequestID+":"+string(v.Op), v); fallbackErr != nil {
 						slog.Warn("telemetry request fallback failed", "request_id", v.RequestID, "db_error", err, "fallback_error", fallbackErr)
 					} else {
 						atomic.AddUint64(&c.failFallback, 1)
@@ -1144,7 +1187,7 @@ func (c *Client) insertDecisionLog(entry *DecisionLogEntry) error {
 	if c.dbPool == nil {
 		return errNoTelemetryDB
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.writeContext(), 5*time.Second)
 	defer cancel()
 	rawModelsJSON, _ := json.Marshal(coalesceRawModels(entry.ResolutionRawModels))
 	traceJSON := coalesceTrace(entry.DecisionTrace)
@@ -1222,9 +1265,9 @@ func (c *Client) insertDecisionLog(entry *DecisionLogEntry) error {
 // successful INSERT/UPDATE of a request-log row. Shared by persistRequestLog
 // (worker/sync paths) and ReplayFallback (degraded-recovery replay path).
 func (c *Client) firePersistedHooks(entry *RequestLogEntry) {
-	c.lifecycleMu.RLock()
+	c.persistedMu.RLock()
 	hooks := append([]func(*RequestLogEntry){}, c.onPersisted...)
-	c.lifecycleMu.RUnlock()
+	c.persistedMu.RUnlock()
 	for _, hook := range hooks {
 		func(h func(*RequestLogEntry)) {
 			defer func() {
@@ -1252,14 +1295,14 @@ func (c *Client) persistRequestLog(entry *RequestLogEntry) error {
 		if c.fallback == nil {
 			return errNoTelemetryDB
 		}
-		return c.fallback.WriteRequestLog(context.Background(), entry.RequestID+":"+string(entry.Op), entry)
+		return c.fallback.WriteRequestLog(c.writeContext(), entry.RequestID+":"+string(entry.Op), entry)
 	}
 	var err error
 	// lite 存储模式（2026-09-05 审计 B2）：无 PG 后端但注入了 sink 时，
 	// INSERT/UPDATE 两类 op 统一交给 sink（实现方负责按 request_id 幂等），
 	// 成功后走与 PG 路径完全相同的 onPersisted hooks / releaseBodies 收尾。
 	if sink := c.requestSink(); sink != nil && c.requestLogDatabase() == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(c.writeContext(), 5*time.Second)
 		err = sink.PersistRequestLog(ctx, entry)
 		cancel()
 	} else if entry.Op == RequestLogUpdate {
@@ -1378,7 +1421,7 @@ func (c *Client) insertRequestLog(entry *RequestLogEntry) error {
 	// regression can silently lose rows.
 	sanitizeRequestLogEntry(entry)
 	totalTokens := total(entry.PromptTokens, entry.CompletionTokens)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.writeContext(), 5*time.Second)
 	defer cancel()
 
 	// §9.51：进程内指纹 arm 必须与持久化写入解耦——它记录的是「本实例见过带
@@ -1664,7 +1707,7 @@ func (c *Client) updateRequestLog(entry *RequestLogEntry) error {
 	normalizeRequestClassAndDueAt(entry, true)
 	sanitizeRequestLogEntry(entry)
 	totalTokens := total(entry.PromptTokens, entry.CompletionTokens)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.writeContext(), 5*time.Second)
 	defer cancel()
 
 	// §9.51：指纹 arm 与 insert 同款——探测物理隔离早退前也要先 arm。

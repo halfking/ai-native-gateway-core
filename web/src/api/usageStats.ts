@@ -19,8 +19,10 @@ export async function getUsageStats(opts: {
   userId?: string
   start?: string
   end?: string
+  fresh?: boolean
 } = {}): Promise<UsageStats> {
   const params = new URLSearchParams()
+  if (opts.fresh) params.set('fresh', '1')
   if (opts.scope) params.set('scope', opts.scope)
   if (opts.tenantId) params.set('tenant_id', opts.tenantId)
   if (opts.orgId) params.set('org_id', opts.orgId)

@@ -396,6 +396,66 @@ func TestCanonicalSharedSessionRealDB(t *testing.T) {
 		}
 		f.exec(t, f.shadowAdmin, "INSERT INTO "+name+`.shadow_user_providers(provider,subject,tenant_id,shadow_user_id) VALUES ('llm-gateway','101','tenant-a',$1)`, f.shadowA)
 	})
+	t.Run("legacy role refresh under read-only tenant RLS", func(t *testing.T) {
+		defer f.exec(t, f.admin, "UPDATE "+name+`.users SET role='user',roles='{}',enabled=true WHERE id=101`)
+		token, _, err := SignToken(101, "tenant-a", "gateway-alice", RoleTenantAdmin, legacySecret, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler := AdminMiddleware(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}, f.pool, legacySecret)
+		for _, tc := range []struct {
+			role    string
+			enabled bool
+			want    int
+		}{{RoleTenantAdmin, true, 204}, {RoleUser, true, 403}, {RoleTenantAdmin, false, 403}} {
+			f.exec(t, f.admin, "UPDATE "+name+`.users SET role=$1,enabled=$2 WHERE id=101`, tc.role, tc.enabled)
+			for _, path := range []string{"/api/admin/billing/scope-report", "/api/admin/session-analytics/users", "/api/users/101"} {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Header.Set("Authorization", "Bearer "+token)
+				rec := httptest.NewRecorder()
+				handler(rec, req)
+				if rec.Code != tc.want {
+					t.Errorf("%s role=%s enabled=%t got %d want %d", path, tc.role, tc.enabled, rec.Code, tc.want)
+				}
+			}
+		}
+	})
+	t.Run("shared grants obey signed and live directory role ceilings", func(t *testing.T) {
+		defer f.exec(t, f.admin, "UPDATE "+name+`.users SET role='user',roles='{}',enabled=true WHERE id=101`)
+		for _, tc := range []struct {
+			localRole, other string
+			signed           []string
+			want             string
+		}{
+			{RoleUser, "", []string{RoleSuperAdmin}, RoleUser},
+			{RoleOrgAdmin, "", []string{RoleSuperAdmin}, RoleOrgAdmin},
+			{RoleSuperAdmin, "", []string{RoleOrgAdmin}, RoleOrgAdmin},
+			{RoleUser, RoleOrgAdmin, []string{RoleUser, RoleTenantAdmin}, RoleOrgAdmin},
+			{RoleUser, RoleTenantAdmin, []string{RoleUser, RoleTenantAdmin}, RoleTenantAdmin},
+			{RoleTenantAdmin, "", []string{RoleUser, "admin_key"}, RoleUser},
+			{RoleTenantAdmin, "", []string{RoleSuperAdmin, RoleTenantAdmin}, RoleTenantAdmin},
+		} {
+			f.exec(t, f.admin, "UPDATE "+name+`.users SET role=$1::text,roles=array_remove(ARRAY[$1::text,$2::text],'') WHERE id=101`, tc.localRole, tc.other)
+			token := mintMultiIssuerForTest(t, "acc", "acc-alice", identity.DefaultAudience, sharedSecret, time.Hour, jwt.MapClaims{"tenant_id": "tenant-a", "roles": tc.signed})
+			req := httptest.NewRequest(http.MethodGet, "/api/admin/billing/scope-report?scope=all", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			AdminMiddleware(func(w http.ResponseWriter, r *http.Request) {
+				a := GetAuthContext(r)
+				if a.Role != tc.want || a.EffectiveTopRole() != tc.want || !a.HasRole(tc.want) || a.HasRole("admin_key") || a.HasRole(RoleSuperAdmin) {
+					t.Errorf("signed=%v directory=(%s %s) got role=%s roles=%v want=%s", tc.signed, tc.localRole, tc.other, a.Role, a.Roles, tc.want)
+				}
+				if _, ok := (&Handler{db: f.pool}).resolveReportScope(w, r, true); ok {
+					t.Errorf("unbounded global report grant: %v", a.Roles)
+				}
+			}, f.pool, legacySecret)(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("signed=%v local=%s global report got %d, want 403", tc.signed, tc.localRole, rec.Code)
+			}
+		}
+	})
 	t.Run("role intersection refreshed for the same JWT", func(t *testing.T) {
 		roles := []string{"user", "tenant_admin", "super_admin"}
 		for i, tokenRole := range roles {
@@ -478,6 +538,10 @@ func TestCanonicalSharedSessionRealDB(t *testing.T) {
 		f.exec(t, f.admin, "UPDATE "+name+`.session_dim SET owner_user='gateway-alice' WHERE gw_session_id=$1`, f.sessionA)
 	})
 	t.Run("real compliance rows from both source contracts", func(t *testing.T) {
+		// Startup installations exist with either risk type. Exercise both
+		// contracts without requiring the host's schema to use the text form.
+		f.exec(t, f.admin, "ALTER TABLE "+name+`.prompt_injection_detections ALTER COLUMN risk_level TYPE text USING risk_level::text`)
+		f.exec(t, f.admin, "ALTER TABLE "+name+`.prompt_injection_detections ADD COLUMN IF NOT EXISTS detection_score integer, ADD COLUMN IF NOT EXISTS matched_rules_count integer`)
 		f.exec(t, f.admin, "INSERT INTO "+name+`.prompt_injection_detections (id,tenant_id,request_id,session_key,detected_at,detection_score,risk_level,matched_rules_count,action_taken,evidence_text) VALUES (1,'tenant-a','fixture-injection',$1,now(),85,'high',1,'blocked','fixture evidence')`, f.sessionA)
 		f.exec(t, f.admin, "INSERT INTO "+name+`.output_compliance_audit (id,tenant_id,request_id,session_key,detected_at,issue_type,severity,evidence,action_taken) VALUES (1,'tenant-a','fixture-output',$1,now(),'pii',5,'{"fixture":true}','redacted')`, f.sessionA)
 		status, detail := f.request(t, mint("acc", "acc-alice", "tenant-a", "user"), f.sessionA, "bearer")

@@ -3,7 +3,7 @@
 // 断言的是契约，不是动画本身（jsdom 无真实渲染管线）：
 // 1. 已登录 RouterView 用 v-slot + Transition，name 由 isCompact 三元裁决 ——
 //    compact = page-fade（160ms 纯 opacity），medium+ = page-none（无 CSS ⇒ 瞬时）。
-// 2. :key 只在 compact 绑定 route.path；桌面 key=undefined，维持「同组件不重挂」
+// 2. :key 只在 compact 绑定 route.path；桌面仅在租户详情切换对象时重新挂载，其他路由维持「同组件不重挂」
 //    的既有行为 —— 桌面零回归红线（00 F11）在 DOM 与行为两层都不得破。
 // 3. page-fade 规则只允许 opacity（GPU 合成）；出现 layout 属性即红。
 // 4. page-none 刻意无规则 —— 若有人「补全」它，桌面就被悄悄改了，必须红。
@@ -33,7 +33,8 @@ describe('App.vue：compact 路由转场（12 §7）', () => {
   it('已登录 RouterView 用 v-slot + Transition + out-in，name 由 isCompact 裁决', () => {
     expect(codeOnly).toMatch(/<RouterView v-slot="\{ Component \}">/)
     expect(codeOnly).toMatch(/<Transition :name="isCompact \? 'page-fade' : 'page-none'" mode="out-in">/)
-    expect(codeOnly).toMatch(/<component :is="Component" :key="isCompact \? route\.path : undefined" \/>/)
+    expect(codeOnly).toMatch(/<component :is="Component" :key="isCompact \? route\.path : tenantEditorKey" \/>/)
+    expect(codeOnly).toContain("route.meta.requiresTenantManage && typeof route.params.tenantId === 'string'")
   })
 
   it('未登录 RouterView 不加转场 —— guest 体系保持原貌（登记于 12 §7，不是遗漏）', () => {

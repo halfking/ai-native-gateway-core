@@ -71,6 +71,7 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 	// 2026-12-23 权限层级：改用 admin 认证包装 + handleUsageStats 内部范围校验
 	// （super/admin_key 任意；tenant_admin 本租户；org_admin 本组织）。
 	mux.HandleFunc("GET /api/admin/billing/usage-stats", h.admin(h.handleUsageStats))
+	mux.HandleFunc("GET /api/admin/billing/scope-report", h.admin(h.handleScopeReport))
 
 	// 2026-12-23 统一台账与逐层下钻（租户 → 组织 → 用户 → 请求明细）
 	mux.HandleFunc("GET /api/admin/ledger/report", h.superAdmin(h.handleLedgerReport))

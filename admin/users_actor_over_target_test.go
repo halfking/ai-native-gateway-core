@@ -72,9 +72,9 @@ func TestUpdateUser_TenantAdminCannotDemoteSuperAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(49).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleSuperAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleSuperAdmin, []string{}))
 	// ★ 没有任何 ExpectExec ⇒ 若代码真的写了库，pgxmock 会红。
 
 	req := tenantAdminRequest(http.MethodPut, "/api/users/49", `{"role":"user"}`)
@@ -98,9 +98,9 @@ func TestUpdateUser_TenantAdminCannotDisablePeer(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(50).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleTenantAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleTenantAdmin, []string{}))
 
 	req := tenantAdminRequest(http.MethodPut, "/api/users/50", `{"enabled":false}`)
 	rec := httptest.NewRecorder()
@@ -120,9 +120,9 @@ func TestDeleteUser_TenantAdminCannotDeleteSuperAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(49).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleSuperAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleSuperAdmin, []string{}))
 
 	req := tenantAdminRequest(http.MethodDelete, "/api/users/49", "")
 	rec := httptest.NewRecorder()
@@ -142,9 +142,9 @@ func TestResetUserPassword_TenantAdminCannotResetSuperAdmin(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(49).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow(DefaultTenantCode, RoleSuperAdmin))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow(DefaultTenantCode, RoleSuperAdmin, []string{}))
 
 	req := tenantAdminRequest(http.MethodPut, "/api/users/49/password", `{"password":"[REDACTED:secret]"}`)
 	rec := httptest.NewRecorder()
@@ -164,9 +164,9 @@ func TestUpdateUser_TenantAdminCanStillManageUser(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id, role, roles FROM users WHERE id = $1`)).
 		WithArgs(60).
-		WillReturnRows(mock.NewRows([]string{"tenant_id", "role"}).AddRow("chenb", RoleUser))
+		WillReturnRows(mock.NewRows([]string{"tenant_id", "role", "roles"}).AddRow("chenb", RoleUser, []string{}))
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET enabled = $1, updated_at = now() WHERE id = $2 RETURNING`)).
 		WithArgs(false, 60).
 		WillReturnRows(pgxmock.NewRows([]string{

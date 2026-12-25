@@ -60,8 +60,8 @@ const router = createRouter({
 })
 
 const USERS = [
-  { id: 1, tenant_id: 'default', username: 'alice', display_name: '爱丽丝', email: 'alice@x', role: 'user', enabled: true },
-  { id: 2, tenant_id: 'default', username: 'bob', display_name: '鲍勃', email: 'bob@y', role: 'user', enabled: true },
+  { id: 1, tenant_id: 'default', org: { id: 6 }, username: 'alice', display_name: '爱丽丝', email: 'alice@x', role: 'user', enabled: true },
+  { id: 2, tenant_id: 'default', org: { id: 5 }, username: 'bob', display_name: '鲍勃', email: 'bob@y', role: 'user', enabled: true },
   { id: 3, tenant_id: 'chenb', username: 'carol', display_name: '', email: '', role: 'user', enabled: true },
 ]
 
@@ -92,6 +92,31 @@ beforeEach(() => {
 })
 
 describe('SaScopePickerDialog 看板范围弹窗选择器（2026-12-02）', () => {
+  it('选中组织仅列出该组织成员，换组织时清空不匹配的用户', async () => {
+    getUsersMock.mockResolvedValueOnce(USERS.map((u, i) => ({ ...u, org: { id: i + 5 } })))
+    const w = mountDialog(true, { level: 'tenant', tenant_id: 'default' })
+    await flushPromises()
+    await w.get('[data-testid="sa-picker-org-5"]').trigger('click')
+    expect(w.find('[data-testid="sa-picker-owner-2"]').exists()).toBe(false)
+    await w.get('[data-testid="sa-picker-owner-1"]').trigger('click')
+    await w.get('[data-testid="sa-picker-org-6"]').trigger('click')
+    expect(w.find('[data-testid="sa-picker-owner-chip"]').exists()).toBe(false)
+    expect(w.find('[data-testid="sa-picker-owner-2"]').exists()).toBe(true)
+  })
+
+  it('关闭后重新打开时，旧请求不能覆盖新租户的成员', async () => {
+    let finish!: (list: unknown[]) => void
+    getOrgsMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const w = mountDialog(true, { level: 'tenant', tenant_id: 'default' })
+    await w.setProps({ open: false })
+    await w.setProps({ open: true, scope: { level: 'tenant', tenant_id: 'chenb' } })
+    await flushPromises()
+    finish([])
+    await flushPromises()
+    expect(w.get('[data-testid="sa-picker-owner-list"]').text()).toContain('carol')
+    expect(w.find('[data-testid="sa-picker-owner-1"]').exists()).toBe(false)
+  })
+
   it('① 关闭时不渲染面板；打开后草稿来自 props.scope 且列表加载', async () => {
     const w = mountDialog(false, { level: 'tenant', tenant_id: 'default' })
     expect(w.find('.app-modal__panel').exists()).toBe(false)

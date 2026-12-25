@@ -112,27 +112,25 @@ func TestPreCheckBalance_OverCreditLimit(t *testing.T) {
 	assert.Contains(t, decision.Reason, "over credit limit")
 }
 
-// TestPreCheckBalance_NonexistentTenant 测试租户不存在（fail-open）
 func TestPreCheckBalance_NonexistentTenant(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping database test in short mode")
-	}
-
-	ctx := context.Background()
-	pool := setupTestDB(t)
-	svc := &Service{pool: pool}
-
-	// 执行：查询不存在的租户
-	decision, err := svc.PreCheckBalance(ctx, "nonexistent-tenant-id", 100)
-
-	// 验证：fail-open策略
+	s := quotaTestService(t)
+	decision, err := s.PreCheckBalance(context.Background(), "nonexistent-tenant-id", 100)
 	require.NoError(t, err)
-	assert.True(t, decision.Allow, "should allow request when tenant not found (fail-open)")
-	assert.Equal(t, "warn", decision.Policy)
-	assert.Contains(t, decision.Reason, "fail-open")
+	require.False(t, decision.Allow)
+	require.Equal(t, "block", decision.Policy)
+	waitForQuotaLogs(t, s, 1)
 }
 
-// TestPreCheckBalance_MaaSDisabled 测试MaaS未启用
+func TestPreCheckBalance_DBFailureStillFailsOpen(t *testing.T) {
+	s := quotaTestService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	decision, err := s.PreCheckBalance(ctx, "sample", 100)
+	require.NoError(t, err)
+	require.True(t, decision.Allow)
+	require.Contains(t, decision.Reason, "fail-open")
+}
+
 func TestPreCheckBalance_MaaSDisabled(t *testing.T) {
 	ctx := context.Background()
 	svc := &Service{} // pool未设置，表示MaaS未启用
@@ -159,8 +157,8 @@ func TestPreCheckBalance_EdgeCases(t *testing.T) {
 		tenantID := setupTestTenant(t, pool, 0, 1000, "warn")
 		decision, err := svc.PreCheckBalance(ctx, tenantID, 100)
 		require.NoError(t, err)
-		assert.True(t, decision.Allow, "zero balance should be treated as sufficient")
-		assert.Equal(t, "allow", decision.Policy)
+		assert.True(t, decision.Allow, "the configured credit line covers the estimate")
+		assert.Equal(t, "warn", decision.Policy)
 	})
 
 	t.Run("exactly at credit limit", func(t *testing.T) {
@@ -391,4 +389,29 @@ func TestPreCheckBalance_NullCreditLimitUnlimited(t *testing.T) {
 	`, tenantID).Scan(&loggedLimit)
 	require.NoError(t, err)
 	assert.Equal(t, int64(-1), loggedLimit)
+}
+
+func TestPreCheckMissingTenantWalletAndSubscription(t *testing.T) {
+	s := quotaTestService(t)
+	ctx := context.Background()
+	_, err := s.pool.Exec(ctx, "DELETE FROM tenant_credit_wallets; DELETE FROM user_credit_wallets; DELETE FROM org_credit_wallets")
+	require.NoError(t, err)
+	require.ErrorAs(t, s.PreCheckCredits(ctx, "sample"), new(*InsufficientCreditsError))
+	for _, owner := range []string{"", "ada"} {
+		d, err := s.PreCheckOrgAndUserForOwnerWithRequest(ctx, "sample", owner, "not-funded", 0)
+		require.NoError(t, err)
+		require.NotNil(t, d)
+		require.False(t, d.Allow)
+		require.Equal(t, "block", d.Policy)
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO tenant_subscriptions(tenant_id,status,period_start,quota_remaining,period_end) VALUES ('sample','active',now(),2,now()+interval '1 day')`)
+	require.NoError(t, err)
+	require.NoError(t, s.PreCheckCredits(ctx, "sample"))
+	d, err := s.PreCheckOrgAndUserForOwnerWithRequest(ctx, "sample", "ada", "funded", 2)
+	require.NoError(t, err)
+	require.Nil(t, d)
+	var wallets int
+	require.NoError(t, s.pool.QueryRow(ctx, "SELECT count(*) FROM tenant_credit_wallets").Scan(&wallets))
+	require.Zero(t, wallets)
+	waitForQuotaLogs(t, s, 3)
 }

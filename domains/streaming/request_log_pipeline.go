@@ -39,8 +39,9 @@ func jsonMarshal(v any) ([]byte, error) {
 // (auth, body read, routing, upstream, response) so every exit path emits
 // a complete _request_logs row with user/application correlation.
 type RequestLogContext struct {
-	handler   *ChatHandler
-	RequestID string
+	releaseAdmission atomic.Pointer[func()]
+	handler          *ChatHandler
+	RequestID        string
 
 	// terminalKind guards the captured kind for the lifetime of the
 	// request once a winner has claimed the terminal transition.
@@ -866,6 +867,16 @@ func (c *RequestLogContext) SetTerminal(kind string, payload *telemetry.RequestL
 	c.terminalKind = kind
 	c.terminalEntry = payload
 	c.terminalMu.Unlock()
+	// A gateway rejection has no debit and need not wait for telemetry.
+	// A provider failure can still have billable usage, so leave its estimate
+	// to be reconciled by the ledger and terminal fact.
+	if (kind == "failure" || kind == "rate_limited") && payload != nil &&
+		payload.ProviderID == nil && payload.CredentialID == nil &&
+		(payload.CreditsCharged == nil || *payload.CreditsCharged == 0) {
+		if cancel := c.releaseAdmission.Swap(nil); cancel != nil {
+			(*cancel)()
+		}
+	}
 	return true
 }
 

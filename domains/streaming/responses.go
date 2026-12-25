@@ -373,16 +373,17 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 				owner = *keyInfo.OwnerUser
 			}
 			tieredCost := h.chatHandler.EstimateRequestCostCreditsFromBody(bodyBytes, logCtx.ClientModel)
-			if blocked, err := maasSvc.PreCheckOrgAndUserForOwnerWithRequest(r.Context(), keyInfo.TenantID, owner, requestID, tieredCost); err != nil {
+			if blocked, err := maasSvc.PreCheckOrgAndUserForOwnerWithRequest(logCtx.trackAdmission(r.Context()), keyInfo.TenantID, owner, requestID, tieredCost); err != nil {
 				slog.Warn("tiered balance precheck failed on responses surface, allowing (fail-open)",
 					"request_id", requestID, "owner_user", owner, "error", err)
 			} else if blocked != nil && !blocked.Allow {
 				slog.Warn("tiered balance precheck rejected responses request",
 					"request_id", requestID, "owner_user", owner, "reason", blocked.Reason)
-				logCtx.SetError("billing_insufficient_balance", blocked.Reason)
-				logCtx.EmitFailure("billing_insufficient_balance", blocked.Reason, nil, nil)
+				failure := describeBalanceRejection(blocked)
+				logCtx.SetError(failure.code, failure.message)
+				logCtx.EmitFailure(failure.code, failure.message, nil, nil)
 				*attemptLogged = true
-				writeResponsesError(w, http.StatusPaymentRequired, blocked.Reason, "insufficient_quota", "billing_insufficient_balance")
+				writeResponsesError(w, failure.status, failure.message, failure.kind, failure.code)
 				return
 			}
 		}

@@ -71,23 +71,25 @@ async function handleSubmit() {
       <h3>{{ t('tenants.edit.title', { code: tenant.code }) }}</h3>
       <div v-if="error" class="alert alert-danger">{{ error }}</div>
       <form @submit.prevent="handleSubmit" novalidate>
-        <div class="form-group">
-          <label>{{ t('tenants.edit.nameLabel') }} *</label>
-          <input v-model="form.name" required />
+        <div class="tenant-fields">
+          <div class="form-group tenant-name">
+            <label for="tenant-edit-name">{{ t('tenants.edit.nameLabel') }} *</label>
+            <input id="tenant-edit-name" v-model="form.name" required />
+          </div>
+          <div class="form-group">
+            <label for="tenant-edit-status">{{ t('tenants.edit.statusLabel') }}</label>
+            <select id="tenant-edit-status" v-model="form.status">
+              <option v-for="s in TENANT_STATUSES" :key="s" :value="s">{{ tenantStatusLabel(s) }}</option>
+            </select>
+          </div>
         </div>
         <div class="form-group">
-          <label>{{ t('tenants.edit.statusLabel') }}</label>
-          <select v-model="form.status">
-            <option v-for="s in TENANT_STATUSES" :key="s" :value="s">{{ tenantStatusLabel(s) }}</option>
-          </select>
+          <label for="tenant-edit-contact-email">{{ t('tenants.edit.contactLabel') }}</label>
+          <input id="tenant-edit-contact-email" v-model="form.contact_email" type="email" />
         </div>
         <div class="form-group">
-          <label>{{ t('tenants.edit.contactLabel') }}</label>
-          <input v-model="form.contact_email" type="email" />
-        </div>
-        <div class="form-group">
-          <label>{{ t('tenants.edit.descLabel') }}</label>
-          <textarea v-model="form.description" rows="3" />
+          <label for="tenant-edit-description">{{ t('tenants.edit.descLabel') }}</label>
+          <textarea id="tenant-edit-description" v-model="form.description" rows="3" />
         </div>
         <div class="modal-actions">
           <button type="submit" class="btn btn-primary" :disabled="submitting">
@@ -115,15 +117,19 @@ async function handleSubmit() {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 24px;
-  width: 480px;
+  width: min(480px, 94vw);
   max-height: 90vh;
   overflow-y: auto;
 }
 .modal-card h3 { margin: 0 0 16px; }
 .form-group { margin-bottom: 12px; }
 .form-group label { display: block; font-size: 13px; margin-bottom: 4px; }
+.tenant-fields { display: flex; align-items: flex-end; gap: 0 12px; flex-wrap: wrap; }
+.tenant-fields .form-group { min-width: 0; max-width: 100%; }
+.tenant-name { flex: 1 1 13rem; }
+.form-group select { width: auto; max-width: 100%; }
+.form-group input, .form-group textarea { width: 100%; }
 .form-group input, .form-group select, .form-group textarea {
-  width: 100%;
   padding: 4px 8px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -132,7 +138,7 @@ async function handleSubmit() {
   font-size: 13px;
   font-family: inherit;
 }
-.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .alert { padding: 8px 12px; border-radius: 4px; font-size: 13px; margin-bottom: 12px; }
 .alert-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-bd); }
 </style>

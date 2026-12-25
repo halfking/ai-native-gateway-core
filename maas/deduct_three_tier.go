@@ -16,6 +16,7 @@ package maas
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -50,15 +51,19 @@ func (s *Service) resolveUserOrgWithDefault(
 	querier rowQuerier,
 	tenantID, ownerUser string,
 ) (userID, orgID int, err error) {
-	// 查询用户及其组织，如果 org_id 为 NULL 则使用默认组织
+	// Only a missing assignment can use the tenant default. A broken reference
+	// must never debit a foreign organization, even after an in-flight change.
 	err = querier.QueryRow(ctx, `
 		SELECT
 			u.id,
-			COALESCE(u.org_id, default_org.id, 0) as resolved_org_id
+			CASE WHEN u.org_id IS NOT NULL AND assigned.id IS NULL THEN 0
+			     ELSE COALESCE(u.org_id, default_org.id, 0) END as resolved_org_id
 		FROM users u
+		LEFT JOIN organizations assigned
+			ON assigned.tenant_id = u.tenant_id AND assigned.id = u.org_id
 		LEFT JOIN organizations default_org
 			ON default_org.tenant_id = u.tenant_id
-			AND default_org.is_default = true
+			AND u.org_id IS NULL AND default_org.is_default = true
 		WHERE u.tenant_id = $1
 		  AND u.username = $2
 	`, tenantID, ownerUser).Scan(&userID, &orgID)
@@ -537,6 +542,29 @@ func decideThreeTierRoute(sw threeTierSwitchState, tenantID string) threeTierRou
 	return threeTierRouteResult{ThreeTier: true}
 }
 
+// Record the billing identity even when a child wallet is unprovisioned.
+// Preserve pricing values as raw JSON to avoid rounding or replacing them.
+func withSettlementScope(detail []byte, orgID, userID int) []byte {
+	if orgID <= 0 && userID <= 0 {
+		return detail
+	}
+	fields := make(map[string]json.RawMessage)
+	if len(detail) > 0 && (json.Unmarshal(detail, &fields) != nil || fields == nil) {
+		return detail
+	}
+	if orgID > 0 {
+		fields["org_id"] = json.RawMessage(fmt.Sprintf("%d", orgID))
+	}
+	if userID > 0 {
+		fields["settlement_user_id"] = json.RawMessage(fmt.Sprintf("%d", userID))
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return detail
+	}
+	return out
+}
+
 // threeTierCreditsRecorder 汇总「本笔实际扣了哪几层」。
 //
 // ★ 存在的理由：credits 计量必须在**事务提交之后**才上报 ——
@@ -600,7 +628,7 @@ func (s *Service) deductThreeTier(
 	// 步骤1：扣减租户钱包（现有逻辑）
 	// ═════════════════════════════════════════════════════════════
 
-	debit, err := s.deductTenantWalletInTx(ctx, tx, tenantID, ownerUser, requestID, credits, detail)
+	debit, err := s.deductTenantWalletInTx(ctx, tx, tenantID, ownerUser, requestID, credits, withSettlementScope(detail, orgID, userID))
 	if err != nil {
 		return 0, fmt.Errorf("deduct tenant wallet: %w", err)
 	}
@@ -671,7 +699,7 @@ func (s *Service) deductThreeTier(
 		} else if err == nil {
 			// 用户钱包扣费成功：写 ledger
 			if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -credits,
-				userBalance, "user_wallet", "request", requestID, fmt.Sprintf("user_id:%d", userID), ownerUser, 0, nil); err != nil {
+				userBalance, "user_wallet", "request", requestID, fmt.Sprintf("user_id:%d", userID), ownerUser, 0, withSettlementScope(nil, orgID, userID)); err != nil {
 				return 0, fmt.Errorf("write user ledger: %w", err)
 			}
 

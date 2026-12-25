@@ -40,20 +40,23 @@ func orgAdminReq(method, target, body, tenant string) *http.Request {
 
 func TestOrgMemberLifecycle(t *testing.T) {
 	orgRow := func(tenant string, isDefault bool) *pgxmock.Rows {
-		return pgxmock.NewRows([]string{"tenant_id", "is_default"}).AddRow(tenant, isDefault)
+		return pgxmock.NewRows([]string{"tenant_id", "is_default", "enabled"}).AddRow(tenant, isDefault, true)
 	}
 
 	t.Run("add member moves user into org", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		mock.ExpectQuery(`SELECT tenant_id FROM organizations WHERE id = \$1`).
 			WithArgs(7).WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
-		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\) FROM organizations WHERE id = \$1`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(9, "ta", "acme").WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleTenantAdmin, []string{}))
+		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\), enabled FROM organizations WHERE id = \$1 FOR SHARE`).
 			WithArgs(7).WillReturnRows(orgRow("acme", false))
-		mock.ExpectQuery(`SELECT id, tenant_id, role, org_id FROM users WHERE id = \$1`).
+		mock.ExpectQuery(`SELECT id, tenant_id, role, roles, org_id FROM users WHERE id = \$1 FOR UPDATE`).
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "org_id"}).AddRow(42, "acme", RoleUser, nil))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "roles", "org_id"}).AddRow(42, "acme", RoleUser, []string{}, nil))
 		mock.ExpectExec(`UPDATE users SET org_id = \$1, updated_at = now\(\) WHERE id = \$2`).
 			WithArgs(7, 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+		mock.ExpectCommit()
 
 		req := SetAuthContext(httptest.NewRequest(http.MethodPost, "/api/admin/orgs/7/members", strings.NewReader(`{"user_id":42}`)), &AuthContext{
 			UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -74,11 +77,14 @@ func TestOrgMemberLifecycle(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		mock.ExpectQuery(`SELECT tenant_id FROM organizations WHERE id = \$1`).
 			WithArgs(7).WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
-		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\) FROM organizations WHERE id = \$1`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(9, "ta", "acme").WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleTenantAdmin, []string{}))
+		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\), enabled FROM organizations WHERE id = \$1 FOR SHARE`).
 			WithArgs(7).WillReturnRows(orgRow("acme", false))
-		mock.ExpectQuery(`SELECT id, tenant_id, role, org_id FROM users WHERE id = \$1`).
+		mock.ExpectQuery(`SELECT id, tenant_id, role, roles, org_id FROM users WHERE id = \$1 FOR UPDATE`).
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "org_id"}).AddRow(42, "other", RoleUser, nil))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "roles", "org_id"}).AddRow(42, "other", RoleUser, []string{}, nil))
+		mock.ExpectRollback()
 
 		req := SetAuthContext(httptest.NewRequest(http.MethodPost, "/api/admin/orgs/7/members", strings.NewReader(`{"user_id":42}`)), &AuthContext{
 			UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -97,13 +103,16 @@ func TestOrgMemberLifecycle(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		mock.ExpectQuery(`SELECT tenant_id FROM organizations WHERE id = \$1`).
 			WithArgs(7).WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
-		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\) FROM organizations WHERE id = \$1`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(9, "ta", "acme").WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleTenantAdmin, []string{}))
+		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\), enabled FROM organizations WHERE id = \$1 FOR SHARE`).
 			WithArgs(7).WillReturnRows(orgRow("acme", false))
-		mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
+		mock.ExpectQuery(`SELECT id, tenant_id, role, roles, org_id FROM users WHERE id = \$1 FOR UPDATE`).
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleUser, int32(7)))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "roles", "org_id"}).AddRow(42, "acme", RoleUser, []string{}, int32(7)))
 		mock.ExpectExec(`UPDATE users SET role = \$1, roles = \$2, updated_at = now\(\) WHERE id = \$3`).
 			WithArgs(RoleOrgAdmin, pgxmock.AnyArg(), 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+		mock.ExpectCommit()
 
 		req := SetAuthContext(httptest.NewRequest(http.MethodPatch, "/api/admin/orgs/7/members/42", strings.NewReader(`{"role":"org_admin"}`)), &AuthContext{
 			UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -122,18 +131,22 @@ func TestOrgMemberLifecycle(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		mock.ExpectQuery(`SELECT tenant_id FROM organizations WHERE id = \$1`).
 			WithArgs(7).WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
-		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\) FROM organizations WHERE id = \$1`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(9, "ta", "acme").WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleTenantAdmin, []string{}))
+		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\), enabled FROM organizations WHERE id = \$1 FOR SHARE`).
 			WithArgs(7).WillReturnRows(orgRow("acme", false))
-		mock.ExpectQuery(`SELECT tenant_id, role, org_id FROM users WHERE id = \$1`).
+		mock.ExpectQuery(`SELECT id, tenant_id, role, roles, org_id FROM users WHERE id = \$1 FOR UPDATE`).
 			WithArgs(42).
-			WillReturnRows(pgxmock.NewRows([]string{"tenant_id", "role", "org_id"}).AddRow("acme", RoleOrgAdmin, int32(7)))
+			WillReturnRows(pgxmock.NewRows([]string{"id", "tenant_id", "role", "roles", "org_id"}).AddRow(42, "acme", RoleOrgAdmin, []string{}, int32(7)))
 		// ensureDefaultOrganization
 		mock.ExpectQuery(`SELECT id FROM organizations`).
 			WithArgs("acme").WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(1))
 		mock.ExpectExec(`INSERT INTO org_credit_wallets`).
 			WithArgs(1, "acme").WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+		mock.ExpectQuery(`SELECT enabled FROM organizations .*FOR SHARE`).WithArgs(1, "acme").WillReturnRows(pgxmock.NewRows([]string{"enabled"}).AddRow(true))
 		mock.ExpectExec(`UPDATE users SET org_id = \$1, role = \$2, roles = \$3, updated_at = now\(\) WHERE id = \$4`).
 			WithArgs(1, RoleUser, pgxmock.AnyArg(), 42).WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+		mock.ExpectCommit()
 
 		req := SetAuthContext(httptest.NewRequest(http.MethodDelete, "/api/admin/orgs/7/members/42", nil), &AuthContext{
 			UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -152,8 +165,11 @@ func TestOrgMemberLifecycle(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
 		mock.ExpectQuery(`SELECT tenant_id FROM organizations WHERE id = \$1`).
 			WithArgs(1).WillReturnRows(pgxmock.NewRows([]string{"tenant_id"}).AddRow("acme"))
-		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\) FROM organizations WHERE id = \$1`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(9, "ta", "acme").WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleTenantAdmin, []string{}))
+		mock.ExpectQuery(`SELECT tenant_id, COALESCE\(is_default, false\), enabled FROM organizations WHERE id = \$1 FOR SHARE`).
 			WithArgs(1).WillReturnRows(orgRow("acme", true))
+		mock.ExpectRollback()
 
 		req := SetAuthContext(httptest.NewRequest(http.MethodDelete, "/api/admin/orgs/1/members/42", nil), &AuthContext{
 			UserID: 9, TenantID: "acme", Username: "ta", Role: RoleTenantAdmin, IsJWT: true,
@@ -184,10 +200,14 @@ func TestOrgMemberLifecycle(t *testing.T) {
 func TestPeriodQuotaUpsertDeleteValidation(t *testing.T) {
 	t.Run("upsert monthly policy", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(1, "root", DefaultTenantCode).
+			WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleSuperAdmin, []string{}))
 		mock.ExpectQuery(`INSERT INTO period_quota_policies`).
 			WithArgs("tenant", "acme", "monthly", int64(1000), "block", true, "root").
 			WillReturnRows(pgxmock.NewRows([]string{"updated_at"}).AddRow(nowPtr()))
 
+		mock.ExpectCommit()
 		req := superReq(http.MethodPut, "/api/admin/tenants/acme/period-quotas",
 			`{"period":"monthly","limit_credits":1000,"overage_policy":"block"}`)
 		w := httptest.NewRecorder()
@@ -230,9 +250,13 @@ func TestPeriodQuotaUpsertDeleteValidation(t *testing.T) {
 
 	t.Run("delete policy", func(t *testing.T) {
 		h, mock, _ := newOrgsTestFixture(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(1, "root", DefaultTenantCode).
+			WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleSuperAdmin, []string{}))
 		mock.ExpectExec(`DELETE FROM period_quota_policies`).
 			WithArgs("tenant", "acme", "monthly").
 			WillReturnResult(pgconn.NewCommandTag("DELETE 1"))
+		mock.ExpectCommit()
 		req := superReq(http.MethodDelete, "/api/admin/tenants/acme/period-quotas?period=monthly", "")
 		w := httptest.NewRecorder()
 		h.handleTenantPeriodQuotas(w, req, "acme")
@@ -250,11 +274,10 @@ func TestPeriodQuotaUpsertDeleteValidation(t *testing.T) {
 			WithArgs("tenant", "acme").
 			WillReturnRows(pgxmock.NewRows([]string{"period", "limit_credits", "overage_policy", "enabled", "updated_at"}).
 				AddRow("monthly", int64(1000), "block", true, nowPtr()))
-		for i := 0; i < 3; i++ {
-			mock.ExpectQuery(`FROM usage_facts f`).
-				WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), "acme").
-				WillReturnRows(pgxmock.NewRows([]string{"used"}).AddRow(int64(250)))
-		}
+		arg := pgxmock.AnyArg()
+		mock.ExpectQuery(`FROM usage_facts f`).
+			WithArgs(arg, arg, "acme", arg, arg, arg, arg, arg, arg).
+			WillReturnRows(pgxmock.NewRows([]string{"daily", "weekly", "monthly"}).AddRow(int64(2), int64(11), int64(250)))
 		req := superReq(http.MethodGet, "/api/admin/tenants/acme/period-quotas", "")
 		w := httptest.NewRecorder()
 		h.handleTenantPeriodQuotas(w, req, "acme")
@@ -262,7 +285,7 @@ func TestPeriodQuotaUpsertDeleteValidation(t *testing.T) {
 			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 		}
 		body := w.Body.String()
-		if !strings.Contains(body, `"monthly"`) || !strings.Contains(body, `"used_credits":250`) {
+		if !strings.Contains(body, `"used_credits":2,`) || !strings.Contains(body, `"used_credits":11,`) || !strings.Contains(body, `"used_credits":250,`) {
 			t.Fatalf("unexpected body: %s", body)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -357,5 +380,64 @@ func TestHandleTenants_TenantAdminScopeGate(t *testing.T) {
 	h.handleTenants(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("tenant_admin patch must be 403: status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestPeriodQuotaMutationRechecksActor(t *testing.T) {
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			h, mock, _ := newOrgsTestFixture(t)
+			mock.ExpectBegin()
+			mock.ExpectQuery(`SELECT role,COALESCE`).WithArgs(9, "ta", "acme").
+				WillReturnRows(pgxmock.NewRows([]string{"role", "roles"}).AddRow(RoleUser, []string{}))
+			mock.ExpectRollback()
+			req := tenantAdminReq(method, "/api/admin/tenants/acme/period-quotas?period=daily",
+				`{"period":"daily","limit_credits":5}`, "acme")
+			w := httptest.NewRecorder()
+			h.handleTenantPeriodQuotas(w, req, "acme")
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestPeriodQuotaUserReadScopesHistoricalOrganization(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		actorOrg int32
+		want     int
+	}{
+		{"own", 8, http.StatusOK},
+		{"transferred", 9, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, mock, _ := newOrgsTestFixture(t)
+			mock.ExpectQuery("FROM period_quota_policies").WithArgs("user", "17").
+				WillReturnRows(pgxmock.NewRows([]string{"period", "limit_credits", "overage_policy", "enabled", "updated_at"}))
+			mock.ExpectQuery("SELECT org_id FROM users").WithArgs(11).
+				WillReturnRows(pgxmock.NewRows([]string{"org_id"}).AddRow(tc.actorOrg))
+			if tc.want == http.StatusOK {
+				anyValue := pgxmock.AnyArg()
+				mock.ExpectQuery("FROM usage_facts f.*org_wallet.*credit_ledger_with_current_month.*posting.*posting.org_id.*=\\$5").
+					WithArgs(anyValue, anyValue, "sample", 17, "8", anyValue, anyValue, anyValue, anyValue, anyValue, anyValue).
+					WillReturnRows(pgxmock.NewRows([]string{"daily", "weekly", "monthly"}).AddRow(int64(1), int64(2), int64(3)))
+			}
+			req := orgAdminReq(http.MethodGet, "/api/users/17/period-quotas", "", "sample")
+			w := httptest.NewRecorder()
+			h.getPeriodQuotas(w, req, periodQuotaSubject{Scope: "user", TenantID: "sample", SubjectKey: "17", UserID: 17, OrgID: 8})
+			if w.Code != tc.want {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			if tc.want == http.StatusOK && !strings.Contains(w.Body.String(), `"restricted":true`) {
+				t.Fatalf("missing warning about organization-only history: %s", w.Body.String())
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

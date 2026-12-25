@@ -1,0 +1,107 @@
+url: ${BASE_URL}
+---
+- runFlow:
+    file: ../../../../maestro/flows/_shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+- openLink: ${BASE_URL}/tenants/${TENANT_ID}?tab=orgs
+- extendedWaitUntil:
+    visible:
+      id: tenant-org-code
+    timeout: 20000
+- tapOn:
+    id: tenant-org-code
+- inputText: "scope-qa"
+- tapOn:
+    id: tenant-org-name
+- inputText: "Quota Review"
+- tapOn:
+    id: tenant-org-create
+- extendedWaitUntil:
+    visible: ".*已创建组织.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*Quota Review.*"
+    timeout: 15000
+- tapOn:
+    id: "expand-org-${ORG_ID}"
+- tapOn:
+    id: "directory-person-${USER_ID}"
+- extendedWaitUntil:
+    visible:
+      id: user-edit-display-name
+    timeout: 15000
+- tapOn:
+    id: user-edit-display-name
+- eraseText: 32
+- inputText: "Review Member"
+- tapOn:
+    id: user-save-account
+- extendedWaitUntil:
+    visible: ".*用户已更新.*"
+    timeout: 15000
+- tapOn:
+    id: path-org
+- extendedWaitUntil:
+    visible:
+      id: "org-member-set-admin-${USER_ID}"
+    timeout: 15000
+- tapOn:
+    id: "org-member-set-admin-${USER_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "org-member-set-user-${USER_ID}"
+    timeout: 15000
+- takeScreenshot: member-promoted
+- tapOn:
+    id: "org-member-set-user-${USER_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "org-member-set-admin-${USER_ID}"
+    timeout: 15000
+- runScript:
+    file: request.js
+    env:
+      MODEL: sim3t-alpha
+      EXPECT: "200"
+- tapOn:
+    id: "org-member-remove-${USER_ID}"
+- tapOn: "确认"
+- extendedWaitUntil:
+    visible: ".*已移出.*"
+    timeout: 20000
+- assertNotVisible:
+    id: "org-member-row-${USER_ID}"
+- openLink: ${BASE_URL}/users/${USER_ID}?tab=overview
+- extendedWaitUntil:
+    visible:
+      id: path-org
+      text: ".*sim3t-org-a-main.*"
+    timeout: 20000
+- runScript:
+    file: request.js
+    env:
+      MODEL: sim3t-gamma
+      EXPECT: "200"
+- tapOn:
+    id: user-tab-reconcile
+- extendedWaitUntil:
+    visible:
+      id: "report-reconcile"
+    timeout: 15000
+- takeScreenshot: transferred-member
+- openLink: ${BASE_URL}/admin/session-analytics/users/overview
+- extendedWaitUntil:
+    visible:
+      id: report-models
+    timeout: 20000
+- assertVisible: ".*sim3t-gamma.*"
+- takeScreenshot: session-matrix
+- tapOn:
+    id: scope-table-mcp
+- extendedWaitUntil:
+    visible:
+      id: scope-empty
+    timeout: 20000

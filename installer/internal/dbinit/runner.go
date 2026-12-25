@@ -2323,6 +2323,8 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ＋ 自登记台账；位置放末尾：
 			//   清单首列是下标，插中间会把后续条目序号整体后移。
 			"1019_model_residency.sql",
+			"1021_scoped_mcp.sql",
+			"1022_period_quota_reservations.sql",
 		},
 	}
 }

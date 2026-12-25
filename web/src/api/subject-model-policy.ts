@@ -8,7 +8,7 @@ import { req } from './_core'
 //   PATCH  /api/admin/orgs/{id}/model-policies/{pid}      改 reason/mode
 //   DELETE /api/admin/orgs/{id}/model-policies/{pid}      软删
 //   POST   /api/admin/orgs/{id}/model-policies/{pid}/undelete  恢复
-// /api/admin/users/{id}/model-policies/* 同形。
+// /api/users/{id}/model-policies/* 同形。
 //
 // 与 tenant 级（tenant-model-policy.ts）的差异：
 //   - 行带 mode（deny=黑名单 / allow=白名单），tenant 级恒 deny 语义；
@@ -38,14 +38,14 @@ function base(scope: SubjectScope, subjectId: number): string {
   const id = encodeURIComponent(String(subjectId))
   return scope === 'org'
     ? `/api/admin/orgs/${id}/model-policies`
-    : `/api/admin/users/${id}/model-policies`
+    : `/api/users/${id}/model-policies`
 }
 
 export function listSubjectModelPolicies(
   scope: SubjectScope, subjectId: number, opts: { includeDeleted?: boolean } = {},
 ) {
   const qs = opts.includeDeleted ? '?include_deleted=true' : ''
-  return req<SubjectModelPolicyListResp>(`GET`, `${base(scope, subjectId)}${qs}`)
+  return req<SubjectModelPolicyListResp>(`GET`, `${base(scope, subjectId)}${qs}`, undefined, { cacheTtlMs: 0 })
 }
 
 export function createSubjectModelPolicy(

@@ -630,8 +630,8 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
 
     <!-- 2026-11-18 筛选收纳轮：默认收拢，生效条件 chips 常驻头部 -->
     <CollapsibleFilterSection :chips="filterChips" @reset="clearAllFilters">
-      <label>{{ t('users.filter.byTenant', $t('common.terms.tenant')) }}</label>
-      <select v-model="filterTenant">
+      <label for="user-filter-tenant">{{ t('users.filter.byTenant', $t('common.terms.tenant')) }}</label>
+      <select id="user-filter-tenant" v-model="filterTenant">
         <option value="">{{ t('users.filter.allTenants') }}</option>
         <option v-for="t in allTenants" :key="t.code" :value="t.code">
           {{ t.name }} ({{ t.code }})
@@ -644,19 +644,19 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
       <p v-if="tenantsError" class="filter-error" role="status">
         ⚠️ {{ t('users.error.tenantsLoadFailed') }}（{{ tenantsError }}）
       </p>
-      <select v-model="filterRole">
+      <select v-model="filterRole" :aria-label="t('users.modal.create.role')">
         <option value="">{{ t('users.filter.allRoles', ) }}</option>
         <option value="tenant_admin">{{ t('users.role.tenant_admin') }}</option>
         <option value="org_admin">{{ t('quotaUsage.role.org_admin') }}</option>
         <option value="super_admin">{{ t('users.role.super_admin') }}</option>
         <option value="user">{{ t('users.role.user') }}</option>
       </select>
-      <select v-model="filterStatus">
+      <select v-model="filterStatus" :aria-label="t('users.filter.allStatus')">
         <option value="">{{ t('users.filter.allStatus', ) }}</option>
         <option value="enabled">{{ t('users.status.enabled') }}</option>
         <option value="disabled">{{ t('users.status.disabled') }}</option>
       </select>
-      <select v-model="sortBy">
+      <select v-model="sortBy" :aria-label="t('users.filter.sortDefault')">
         <option value="default">{{ t('users.filter.sortDefault', ) }}</option>
         <option value="requests">{{ t('users.filter.sortRequests', ) }}</option>
         <option value="credits">{{ t('users.filter.sortCredits', ) }}</option>
@@ -700,7 +700,10 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
           </td>
           <td>{{ u.email || '-' }}</td>
           <td><code>{{ u.tenant_id }}</code></td>
-          <td>{{ u.org ? u.org.name : '—' }}</td>
+          <td>
+            <RouterLink v-if="u.org" :to="`/orgs/${u.org.id}?tab=members`" @click.stop>{{ u.org.name }}</RouterLink>
+            <span v-else>—</span>
+          </td>
           <td><span class="badge" :class="u.role === 'super_admin' || u.role === 'org_admin' ? 'badge-purple' : 'badge-blue'">{{ roleLabel(u.role) }}</span></td>
           <td>
             <span v-if="canOperateRow(u)" class="badge" :class="u.enabled ? 'badge-green' : 'badge-red'" style="cursor:pointer" @click.stop="handleToggle(u)">
@@ -749,12 +752,12 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
       <div class="modal-card">
         <h3>{{ t('users.modal.create.title') }}</h3>
         <div class="form-group">
-          <label>{{ t('users.modal.create.username') }} *</label>
-          <input v-model="form.username" :placeholder="t('users.modal.create.usernamePlaceholder')" />
+          <label for="new-user-name">{{ t('users.modal.create.username') }} *</label>
+          <input v-model="form.username" id="new-user-name" :placeholder="t('users.modal.create.usernamePlaceholder')" />
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.create.password') }} *</label>
-          <input v-model="form.password" type="password" :placeholder="t('users.modal.create.passwordPlaceholder')" />
+          <label for="new-user-password">{{ t('users.modal.create.password') }} *</label>
+          <input v-model="form.password" id="new-user-password" type="password" :placeholder="t('users.modal.create.passwordPlaceholder')" />
           <div class="password-policy">
             <div
               v-for="item in createPasswordPolicy.requirements"
@@ -767,49 +770,51 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
           </div>
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.create.confirmPassword') }} *</label>
-          <input v-model="createConfirmPwd" type="password" :placeholder="t('users.modal.create.confirmPasswordPlaceholder')" />
+          <label for="new-user-confirm">{{ t('users.modal.create.confirmPassword') }} *</label>
+          <input v-model="createConfirmPwd" id="new-user-confirm" type="password" :placeholder="t('users.modal.create.confirmPasswordPlaceholder')" />
           <div v-if="createConfirmPwd" class="password-confirm" :class="createPasswordsMatch ? 'is-pass' : 'is-error'">
             {{ createPasswordsMatch ? t('users.passwordMatch.matched') : t('users.passwordMatch.mismatch') }}
           </div>
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.create.displayName') }}</label>
-          <input v-model="form.display_name" />
+          <label for="new-user-display-name">{{ t('users.modal.create.displayName') }}</label>
+          <input v-model="form.display_name" id="new-user-display-name" />
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.create.email') }}</label>
-          <input v-model="form.email" type="email" />
+          <label for="new-user-email">{{ t('users.modal.create.email') }}</label>
+          <input v-model="form.email" id="new-user-email" type="email" />
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.create.tenant') }} *</label>
+          <label for="new-user-tenant">{{ t('users.modal.create.tenant') }} *</label>
           <!-- 必填项：租户列表加载失败时下拉是空的，表单无法提交。
                不给提示的话，用户只会看到「required」校验失败，去检查自己填的字段。 -->
           <p v-if="tenantsError" class="filter-error" role="status">
             ⚠️ {{ t('users.error.tenantsLoadFailed') }}（{{ tenantsError }}）
           </p>
-          <select v-model="form.tenant_id" required :disabled="!superAdmin">
+          <select v-model="form.tenant_id" id="new-user-tenant" required :disabled="!superAdmin">
             <option v-for="t in allTenants" :key="t.code" :value="t.code">
               {{ t.name }} ({{ t.code }}) - {{ t.status }}
             </option>
           </select>
         </div>
-        <div class="form-group">
-          <label>{{ t('quotaUsage.user.org') }}</label>
-          <select v-model="form.org_id" data-testid="user-create-org" :disabled="orgAdmin && orgOptionsForForm.length <= 1">
-            <option :value="null">{{ t('quotaUsage.user.orgAuto') }}</option>
-            <option v-for="o in orgOptionsForForm" :key="o.id" :value="o.id">{{ o.name }} ({{ o.code }})</option>
-          </select>
+        <div class="membership-fields">
+          <div class="form-group">
+            <label for="new-user-org">{{ t('quotaUsage.user.org') }}</label>
+            <select v-model="form.org_id" id="new-user-org" data-testid="user-create-org" :disabled="orgAdmin && orgOptionsForForm.length <= 1">
+              <option :value="null">{{ t('quotaUsage.user.orgAuto') }}</option>
+              <option v-for="o in orgOptionsForForm" :key="o.id" :value="o.id">{{ o.name }} ({{ o.code }})</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="new-user-role">{{ t('users.modal.create.role') }}</label>
+            <!-- 角色下拉按**所选租户**收敛：非 default 租户不给「超级管理员」
+                 （平台级身份不属于业务租户），只给租户管理员 / 普通用户。 -->
+            <select v-model="form.role" id="new-user-role">
+              <option v-for="r in createRoleOptions" :key="r" :value="r">{{ roleLabel(r) }}</option>
+            </select>
+          </div>
         </div>
-        <div class="form-group">
-          <label>{{ t('users.modal.create.role') }}</label>
-          <!-- 角色下拉按**所选租户**收敛：非 default 租户不给「超级管理员」
-               （平台级身份不属于业务租户），只给租户管理员 / 普通用户。 -->
-          <select v-model="form.role">
-            <option v-for="r in createRoleOptions" :key="r" :value="r">{{ roleLabel(r) }}</option>
-          </select>
-          <p v-if="form.tenant_id !== DEFAULT_TENANT_CODE" class="form-hint">{{ t('users.modal.create.roleHint') }}</p>
-        </div>
+        <p v-if="form.tenant_id !== DEFAULT_TENANT_CODE" class="form-hint">{{ t('users.modal.create.roleHint') }}</p>
         <div class="modal-actions">
           <button class="btn btn-primary" :disabled="!form.username || !createPasswordPolicy.valid || !passwordsMatch(form.password, createConfirmPwd)" @click="handleCreate">{{ t('users.modal.create.submit') }}</button>
           <button class="btn btn-ghost" @click="closeCreateModal">{{ t('users.modal.create.cancel') }}</button>
@@ -829,8 +834,8 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
           </div>
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.role.label') }}</label>
-          <select v-model="roleDraft" data-testid="user-role-select">
+          <label for="edit-user-role">{{ t('users.modal.role.label') }}</label>
+          <select v-model="roleDraft" id="edit-user-role" data-testid="user-role-select">
             <option v-for="r in roleOptions" :key="r" :value="r">{{ roleLabel(r) }}</option>
           </select>
           <p v-if="roleTarget.tenant_id !== DEFAULT_TENANT_CODE" class="form-hint">{{ t('users.modal.role.hint') }}</p>
@@ -847,8 +852,8 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
       <div class="modal-card">
         <h3>{{ t('users.modal.reset.title', { name: resetPwdUser.username }) }}</h3>
         <div class="form-group">
-          <label>{{ t('users.modal.reset.newPassword') }}</label>
-          <input v-model="newPwd" type="password" :placeholder="t('users.modal.reset.passwordPlaceholder')" />
+          <label for="reset-user-password">{{ t('users.modal.reset.newPassword') }}</label>
+          <input v-model="newPwd" id="reset-user-password" type="password" :placeholder="t('users.modal.reset.passwordPlaceholder')" />
           <div class="password-policy">
             <div
               v-for="item in resetPasswordPolicy.requirements"
@@ -861,8 +866,8 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
           </div>
         </div>
         <div class="form-group">
-          <label>{{ t('users.modal.reset.confirmPassword') }}</label>
-          <input v-model="resetConfirmPwd" type="password" :placeholder="t('users.modal.reset.confirmPasswordPlaceholder')" />
+          <label for="reset-user-confirm">{{ t('users.modal.reset.confirmPassword') }}</label>
+          <input v-model="resetConfirmPwd" id="reset-user-confirm" type="password" :placeholder="t('users.modal.reset.confirmPasswordPlaceholder')" />
           <div v-if="resetConfirmPwd" class="password-confirm" :class="resetPasswordsMatch ? 'is-pass' : 'is-error'">
             {{ resetPasswordsMatch ? t('users.passwordMatch.matched') : t('users.passwordMatch.resetMismatch') }}
           </div>
@@ -898,12 +903,17 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 24px;
-  width: 400px;
+  width: min(440px, 94vw);
   max-height: 90vh;
   overflow-y: auto;
 }
 .modal-card h3 { margin: 0 0 16px; font-size: 16px; }
-.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.membership-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0 12px; }
+.membership-fields .form-group { min-width: 0; max-width: 100%; }
+@media (max-width: 480px) {
+  .membership-fields select { max-width: min(12rem, 100%); }
+}
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* 角色下拉的约束说明：说清「为什么这里没有超级管理员」。 */
 .form-hint {
@@ -920,16 +930,11 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
 
 /* 2026-07-07: 过滤器行，select 限制最大宽度避免全屏拉伸；
  * 2026-09-30 增加角色/状态/排序/搜索（统计 UI 优化轮）。 */
-.filters {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.filters select {
+select {
   width: auto;
-  max-width: 200px;
+  min-width: 0;
+  max-width: min(18rem, 100%);
+  text-overflow: ellipsis;
 }
 
 /* 加载失败提示用 warning 而非 danger：不是故障，是「这个列表的范围未知」。 */
@@ -970,7 +975,8 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
 
 .password-policy {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 4px 12px;
   margin-top: 8px;
 }
 

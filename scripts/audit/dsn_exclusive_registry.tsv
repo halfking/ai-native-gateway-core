@@ -11,6 +11,7 @@
 # 2026-10-31 TEST_MAAS_BILLS_DATABASE_URL 第三次反向报红的结构收口）。
 #
 # 格式：name<TAB>reason（每行两列；reason 内不许出现 TAB；# 开头的行为注释）
+SCOPE_TEST_DATABASE_URL	三级用量报表和历史归属使用已迁移的本地 *_test 库，报表需 sim3t-a1 夹具，历史归属使用单连接临时表。通用集成库不满足这些前提。
 REQUEST_METRICS_TEST_DSN	请求统计投影集成夹具会建表、写入并回退迁移。连接后要求库名为 request_metrics_fixture_* 且 public 无表，只能使用专用空库。
 REQUEST_METRICS_POLL_TEST_DSN	请求统计轮询夹具使用已迁移的回环 request_metrics_fixture_* 库，写入事实并启动投影及日重算工作器。
 REQUEST_METRICS_LOAD_DSN	请求统计负载夹具使用已迁移的回环 request_metrics_fixture_* 恢复库，执行回填及日重算，使用独立的历史窗口参数。
@@ -30,6 +31,7 @@ TEST_SESSION_SETTINGS_DATABASE_URL	session-settings 夹具的专用 DSN：守卫
 TEST_MODELCREDIBILITY_ROLLUP_DATABASE_URL	modelcredibility rollup 真库契约腿的专用 DSN：守卫是 current_database() 的 _test 后缀检查（配置了不含 _test 的库名 ⇒ Fatal）⇒ 事实源统一下发的 TEST_DATABASE_URL 指向产品库 llm_gateway 必被拒绝 ⇒ 必须指向一次性 *_test 库（2026-11-01 12h 审计轮：该腿原用 TEST_DATABASE_URL ⇒ 门 TestDatasourceEnvTargetGuardNoUnregisteredMismatch 整包报红，基线绿/HEAD 红的回归已修）
 LLM_GATEWAY_REALDB_ALLOW_ANY_DSN	sales realdb 腿的「允许任意 DSN」授权开关，不是 DSN 本身（同 WA877_ALLOW_ANY_DSN 形态）：守卫 fail-closed 只认 test/scratch/realdb 库名，豁免开关是一次性容器才用的显式授权 ⇒ 不能与通用 DSN 同值也不该被事实源下发（2026-11-08 报价审计轮： ursmcheck 两门 TestRealDBLegsUseDeclaredDSNEnvNames/TestDatasourceEnvTargetGuardNoUnregisteredMismatch 因 W1 sales 腿报红，本行 + mismatch 台账行收口）
 TEST_MODELCREDIBILITY_PASSIVE_DATABASE_URL	modelcredibility 被动指纹基线（迁移 955）真库契约腿的专用 DSN：守卫是 current_database() 的 _test 后缀检查（配置了不含 _test 的库名 ⇒ Fatal）⇒ 事实源统一下发的 TEST_DATABASE_URL 指向产品库 llm_gateway 必被拒绝 ⇒ 必须指向一次性 *_test 库（2026-11-09 模型指纹验证增强轮，rollup 腿 TEST_MODELCREDIBILITY_ROLLUP_DATABASE_URL 同款处置）
+TEST_MAAS_PERIOD_QUOTA_DATABASE_URL	周期额度测试在已迁移的本地 *_test 库用单连接创建临时表，同时校验主连接和回退主机，不能注入通用集成库。
 TEST_MAAS_BUDGET_GATE_DATABASE_URL	maas 租户预算门真库腿（maas/tenant_budget_gate_realdb_test.go）的专用 DSN：守卫读 current_database() 并要求库名以 _test 结尾（不合规即 Fatal）⇒ 事实源统一下发的通用 DSN（产品库 llm_gateway）必被拒绝 ⇒ 与通用 DSN 同值只会造出一条死腿 ⇒ 不能与通用 DSN 同值（2026-11-23 211 配置优化执行报告 §9.24 轮：先进事实源会让 TestRealDBLegsUseDeclaredDSNEnvNames 与 TestDatasourceEnvTargetGuardNoUnregisteredMismatch 互相报红）
 RECONCILIATION_TEST_DSN	请求/会话对账集成腿（domains/reconciliation/report_integration_test.go）的专用 DSN：守卫读 current_database() 并要求库名前缀为 reconciliation_fixture_ 且 public 表数为 0（不合规即 Fatal：fixture must run in its own empty reconciliation_fixture_* database）⇒ 腿内往七个族表批量 INSERT ⇒ 必须指向本腿自有的空隔离库 ⇒ 不能与通用 DSN 同值（★ 2026-11-23 合并轮六代上游登记：上游 aac6602ab 带进来的新腿、上游未登记）
 TEST_MAAS_CHARGE_IDEMPOTENCY_DATABASE_URL	maas 计费幂等真库腿（maas/charge_idempotency_realdb_test.go）的专用 DSN：守卫读 current_database() 并要求库名以 _test 结尾（不合规即 Fatal：refusing to write billing rows in %q; dedicated *_test database required）⇒ 腿内 INSERT tenants/tenant_credit_wallets 并 DELETE 计费四表 ⇒ 写的是生产表 ⇒ 必须指向一次性 *_test 库 ⇒ 不能与通用 DSN 同值（★ 2026-11-23 合并轮六代上游登记：上游 aac6602ab 带进来的新腿、上游未登记）

@@ -32,8 +32,8 @@ type UsageStats struct {
 // scope 过滤参数全是 `_ =` 空实现。现改从真实事实表 `usage_facts`
 // （现网 79 万行、按 occurred_at 分区）聚合：
 //   - tenant: usage_facts.tenant_id = $tenant
-//   - org:    api_keys.owner_user → users(username,tenant_id) → users.org_id = $org
-//   - user:   api_keys.owner_user → users(username,tenant_id) → users.id = $user
+//   - org:    请求时组织，旧数据回退至同一请求的组织流水
+//   - user:   请求所属账号，旧数据回退至密钥所属账号
 //
 // 时间范围缺省为最近 7 天（UTC）；显式给出 start/end 日期时按整日闭区间
 // （end 当日 24:00 为排他上界）。查不到数据返回全 0（真零，而不是假数）。
@@ -80,10 +80,9 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		orgIDParsed = orgID
-		join = " JOIN api_keys k ON k.id = f.api_key_id" +
-			" JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id"
+		join = usageSubjectJoin
 		args = append(args, orgID)
-		where += " AND u.org_id = $" + strconv.Itoa(len(args))
+		where += " AND " + usageOrg + " = ($" + strconv.Itoa(len(args)) + "::bigint)::text"
 	case "user":
 		userID, perr := strconv.ParseInt(userIDStr, 10, 64)
 		if perr != nil || userID <= 0 {
@@ -91,8 +90,7 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		userIDParsed = userID
-		join = " JOIN api_keys k ON k.id = f.api_key_id" +
-			" JOIN users u ON u.username = k.owner_user AND u.tenant_id = f.tenant_id"
+		join = usageSubjectJoin
 		args = append(args, userID)
 		where += " AND u.id = $" + strconv.Itoa(len(args))
 	default:
@@ -106,12 +104,38 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if scope != "tenant" {
+		if auth := GetAuthContext(r); auth != nil && !auth.HasRole(RoleSuperAdmin) && !auth.HasRole("admin_key") {
+			args = append(args, auth.TenantID)
+			where += " AND f.tenant_id = $" + strconv.Itoa(len(args))
+			if scope == "user" && auth.EffectiveTopRole() == RoleOrgAdmin {
+				// Bind the caller's organization in both the read and cache key.
+				// A concurrent transfer may no longer qualify for this scope.
+				actorOrg, err := h.actorOrgID(r.Context(), r)
+				if err != nil || actorOrg <= 0 {
+					respPkg.WriteJSONError(w, http.StatusForbidden, "organization scope unavailable", nil)
+					return
+				}
+				args = append(args, actorOrg)
+				param := "$" + strconv.Itoa(len(args))
+				where += " AND u.org_id=" + param + " AND " + usageOrg + " = (" + param + "::bigint)::text"
+				orgIDStr = strconv.Itoa(actorOrg)
+			}
+		}
+	}
+
 	// 30s 结果缓存 + singleflight：同参数重复请求/并发请求只扫一次 usage_facts。
 	// 键含显式查询参数与身份作用域（缺省时间窗以 "default" 归一，30s 内的
 	// 「最近 7 天」复用同一结果）。
 	cacheKey := "usage-stats|" + scope + "|" + tenantID + "|" + orgIDStr + "|" + userIDStr + "|" +
 		strings.TrimSpace(q.Get("start")) + "|" + strings.TrimSpace(q.Get("end")) + "|" + requestAuthScopeKey(r)
-	stats, err := computeCached(r.Context(), h.responseReadCache(), cacheKey, 30*time.Second, func(base context.Context) (UsageStats, error) {
+	ttl := 30 * time.Second
+	if endExclusive.After(time.Now().Add(-time.Minute)) || q.Get("fresh") == "1" {
+		// Requests may have settled since the last settings or reconciliation view.
+		ttl = 0
+		cacheKey += "|live"
+	}
+	stats, err := computeCached(r.Context(), h.responseReadCache(), cacheKey, ttl, func(base context.Context) (UsageStats, error) {
 		ctx, cancel := context.WithTimeout(base, 10*time.Second)
 		defer cancel()
 
