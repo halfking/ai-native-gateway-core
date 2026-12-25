@@ -44,6 +44,11 @@
 //	⑨ /api/admin/probe/lane/{requests,live}  （带 request_preview）
 //	⑩ /api/admin/pi-analysis/results 与子路径（evidence 带 request_preview）
 //	⑪ /api/admin/sanitize-rules/blocked-reviews（命中上下文带请求/响应文本）
+//	⑯ /api/admin/annotations/first-turn-samples（title / last_request_summary）
+//	⑰ /api/admin/pi-analysis/queue 与子路径（input_text 为用户提示词原文）
+//	⑱ /api/admin/prompt-injection/detections（evidence_text 命中片段）
+//	⑲ /api/admin/session-approvals 与子路径（DetectResult 的 sensitive_words
+//	   与 threats[].evidence 为用户输入命中片段）
 //	⑫ /api/sessions 与 /api/sessions/...（会话管理旧面：detail 带 request_preview）
 //	⑬ /api/logs 与 /api/logs/...：列表行带 request_preview/response_preview、
 //	   详情带完整 request_body/response_body；仅 top-models / top-problems
@@ -157,8 +162,35 @@ func contentEndpointAction(r *http.Request) string {
 	case p == "/api/admin/pi-analysis/results" || strings.HasPrefix(p, "/api/admin/pi-analysis/results/"):
 		return "pi_analysis_evidence"
 
+	// ⑰ PI 分析队列（列表与 /queue/{id} 详情/取证）：input_text 是用户
+	//    提示词原文，error_details / detection_layers 也可能带请求上下文
+	//    ⇒ 整段按正文口径拦（仅 /stats 为聚合元数据）。
+	//    ★ 2026-12-25 复核补漏（Verifier 指出）：原闸只覆盖 /results。
+	case p == "/api/admin/pi-analysis/queue" || strings.HasPrefix(p, "/api/admin/pi-analysis/queue/"):
+		return "pi_analysis_queue"
+
 	case p == "/api/admin/sanitize-rules/blocked-reviews":
 		return "sanitize_block_review"
+
+	// ⑯ 首轮标注工作台：行内带 sessions.title / last_request_summary
+	//    （会话标题或截断请求预览）⇒ 按正文口径拦；/annotations/samples
+	//    只有元数据与标注结论（无标题/正文）⇒ 不在此列。
+	//    ★ 2026-12-25 复核补漏。
+	case p == "/api/admin/annotations/first-turn-samples" || strings.HasPrefix(p, "/api/admin/annotations/first-turn-samples/"):
+		return "annotation_first_turn"
+
+	// ⑱ 提示注入检测记录：evidence_text 为命中的用户输入片段
+	//    ⇒ 按正文口径拦（/prompt-injection/stats 为聚合元数据）。
+	//    ★ 2026-12-25 复核补漏。
+	case p == "/api/admin/prompt-injection/detections" || strings.HasPrefix(p, "/api/admin/prompt-injection/detections/"):
+		return "pi_detection_evidence"
+
+	// ⑲ 会话审批队列与详情：DetectResult 带 sensitive_words（命中的敏感词）
+	//    与 threats[].evidence（用户输入命中片段，≤50 字符）⇒ 按正文口径拦；
+	//    approve/reject 等写动作另由只读角色闸拦截。
+	//    ★ 2026-12-25 复核补漏。
+	case p == "/api/admin/session-approvals" || strings.HasPrefix(p, "/api/admin/session-approvals/"):
+		return "session_approval_evidence"
 
 	// ⑫ 会话管理旧面（/api/sessions/detail 带 request_preview、列表/标题等）。
 	case p == "/api/sessions" || strings.HasPrefix(p, "/api/sessions/"):
