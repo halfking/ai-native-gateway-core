@@ -11336,3 +11336,10 @@ REFRESH 失败——`session_task_stats` 已由 ensure 链建好，效果已在�
 | 1016 | `1016_v_routable_credential_models_quota_reason_priority.sql` | `c3ff3237b9592a31755a2f72f303a9c828ef52654b05c188c59aa2bc577b1b55` | applied+verified |
 | 1017 | `1017_balance_routing_and_access_packages.sql` | `94bf537194e17eb47288f50b18e96ac2dacde537d1512e4f453597da59827b8f` | applied+verified |
 
+## 2026-12-25T04:54:52Z — deploy 154 build_seq 3556 (51722c39)
+
+| Migration | File | SHA-256 | Status |
+|-----------|------|---------|--------|
+| 1018 | `1018_period_quota_policies.sql` | `6df87b83c794c7505c76dc6bc6366d792d3354f3e78d5d1987e66d79aef3e983` | applied+verified |
+| 1019 | `1019_model_residency.sql` | `e2721323b0eea317a93066c85b6935ed120311bc75999276b25afe8d73fbfb45` | applied+verified |
+
