@@ -402,6 +402,9 @@ func main() {
 	// can reach it; assigned in the dbConn != nil block below.
 	var ringBuffer *dbdegradation.RingBuffer
 	var sanitizePatternDetector *sanitize.PatternDetector
+	// SmartSaniGuard 装配降级/失败（见 goal_control.go installSmartSaniGuard）：
+	// Bank 画像下由 bankSmartSaniGuardStartupError 转拒启（Q4-b）。
+	var smartSaniGuardErr error
 	var journeyObservationOutbox *requestjourney.ObservationOutbox
 	var journeyRetentionWorker *requestjourney.RetentionWorker
 	// 容量门禁整改（2026-09-05）：两张无界增长表的保留清理，
@@ -6403,7 +6406,12 @@ func main() {
 			if redisClientForCache != nil {
 				redisForGuard = redisClientForCache.Client()
 			}
-			sanitizePatternDetector = installSmartSaniGuard(chatHandler, imagesGenerationsHandler, videosGenerationsHandler, redisForGuard, dbConn.Stdlib())
+			sanitizePatternDetector, smartSaniGuardErr = installSmartSaniGuard(chatHandler, imagesGenerationsHandler, videosGenerationsHandler, redisForGuard, dbConn.Stdlib())
+			if bankErr := bankSmartSaniGuardStartupError(os.LookupEnv, smartSaniGuardErr); bankErr != nil {
+				slog.Error("bank profile: SmartSaniGuard assembly failed; refusing to start (fail-closed)",
+					"error", bankErr)
+				os.Exit(1)
+			}
 
 			autoIndexRefresher = bg.NewAutoIndexRefresher(dbConn.Pool(), autoIdx)
 			autoIndexRefresher.Start(context.Background())
@@ -7144,7 +7152,12 @@ func main() {
 	// Redis/DB-free and lite startup must still protect visible request/output
 	// text. With no Redis, restoration uses the current request's private map.
 	if sanitizePatternDetector == nil && chatHandler != nil {
-		sanitizePatternDetector = installSmartSaniGuard(chatHandler, imagesGenerationsHandler, videosGenerationsHandler, nil, nil)
+		sanitizePatternDetector, smartSaniGuardErr = installSmartSaniGuard(chatHandler, imagesGenerationsHandler, videosGenerationsHandler, nil, nil)
+		if bankErr := bankSmartSaniGuardStartupError(os.LookupEnv, smartSaniGuardErr); bankErr != nil {
+			slog.Error("bank profile: SmartSaniGuard assembly failed; refusing to start (fail-closed)",
+				"error", bankErr)
+			os.Exit(1)
+		}
 	}
 
 	// S-W2: attach the dual-track kernel after SmartSaniGuard assembly (no-op when off).

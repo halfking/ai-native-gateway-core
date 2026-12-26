@@ -198,4 +198,69 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankPluginSignatureStartupError(os.LookupEnv, errors.New("boom"), 3, ""); err != nil {
 		t.Fatalf("default profile must not block T-07 startup: %v", err)
 	}
+	if err := bankSmartSaniGuardStartupError(os.LookupEnv, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block SmartSaniGuard startup: %v", err)
+	}
+}
+
+// SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
+func TestBankSmartSaniGuardStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	guardErr := errors.New("smart_sani_guard restore interceptor init failed: boom")
+
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		guardErr    error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + guard err → allowed (legacy WARN only)", vals: map[string]string{}, guardErr: guardErr},
+		{name: "default + guard ok → allowed", vals: map[string]string{}},
+		{name: "bank explicit false + guard err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, guardErr: guardErr},
+		{name: "bank global + guard ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}},
+		{name: "bank global + guard err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, guardErr: guardErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank per-tenant + guard err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, guardErr: guardErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank global + joined err → refuse and keep cause", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, guardErr: errors.Join(errors.New("sensitive pattern config unavailable"), errors.New("input middleware init failed")), wantErr: true, wantContain: "sensitive pattern config unavailable"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, guardErr: nil, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankSmartSaniGuardStartupError(lookup(tc.vals), tc.guardErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 两个 installSmartSaniGuard 调用点（DB 分支 + lite 回退分支）都必须紧跟
+// Bank 启动闸——漏一处即某部署形态下 Bank 仍静默降级。
+func TestBankSmartSaniGuardGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "installSmartSaniGuard(chatHandler"); got != 2 {
+		t.Fatalf("main.go installSmartSaniGuard call sites = %d, want 2 (DB branch + lite fallback)", got)
+	}
+	if got := strings.Count(text, "bankSmartSaniGuardStartupError(os.LookupEnv, smartSaniGuardErr)"); got != 2 {
+		t.Fatalf("main.go bankSmartSaniGuardStartupError call sites = %d, want 2 (one after every installSmartSaniGuard call)", got)
+	}
 }
