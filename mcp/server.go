@@ -1216,7 +1216,33 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		//
 		//	★ 口径：与 `tools/call` 分支同口径 ⇒ **每次**脱敏记一次。
 		before, _ := json.Marshal(merged)
-		masked := maskForwardResult(merged, g.redactor)
+		masked, ok := maskForwardResult(merged, g.redactor)
+		if !ok {
+			// ★ 2026-12-26（12h 修订审计轮 F-22）★：**fail-closed 名副其实**。
+			//
+			//	修复前：`maskForwardResult` 的脱敏失败分支**回退到未脱敏的
+			//	原始结构**（注释自称 fail-closed，实际是 fail-open）⇒
+			//	一旦脱敏链路失效（入参来源变化 / 规则表变更 / 解码器行为
+			//	变化），上游凭据与 PII 会**原样直达调用方**。
+			//
+			//	★ 修法：脱敏失败 ⇒ **不返回任何未脱敏数据**，改为报 502
+			//	  并落审计事件（`forward_mask_failed`）⇒ 故障对调用方可见、
+			//	  可复盘，而不是"安静地把明文送出去"。
+			//
+			//	★ 当前不可达（`merged` 来自 `json.Marshal` ⇒ 必是合法 JSON，
+			//	  `maskJSONPreserving` 对合法 JSON 不失败）⇒ 行为不变，
+			//	  但把"靠隐式依赖维持的安全属性"变成了显式契约。
+			g.audit.Record(auditEventForIdentity(id, AuditEvent{
+				Kind:    AuditKindUpstream,
+				Outcome: OutcomeError,
+				Method:  req.Method,
+				Reason:  "forward_mask_failed",
+				Detail:  map[string]any{"detail": "redaction produced unparsable output; refusing to return unmasked upstream data"},
+			}))
+			return nil, Errorf(CodeUpstreamError,
+				"forward result redaction failed; refusing to return unmasked upstream data").
+				WithData(map[string]any{"method": req.Method}), http.StatusBadGateway
+		}
 		after, _ := json.Marshal(masked)
 		if string(before) != string(after) {
 			redactionsTotal.Inc()
@@ -1417,6 +1443,14 @@ func (g *Gateway) forwardOwnerRecord(tenantID, uri, adapter string) {
 	//	观测到的归属 ⇒「刚拉过清单就立刻读 URI」的主路径不受影响。
 	for len(g.forwardOwnerOrder) > maxForwardOwnerEntries {
 		oldest := g.forwardOwnerOrder[0]
+		// ★ 2026-12-26（12h 修订审计轮 F-23）★：出队前先把槽位**置空**。
+		//
+		//	修复前：`order = order[1:]` 只是把 slice 的起点前移 ⇒ 被淘汰的
+		//	元素**仍留在底层数组里**、仍持有 key 字符串的引用 ⇒ 淘汰后
+		//	内存**不释放**（要等 append 触发重新分配才自愈）⇒ 归属表
+		//	「有界」的只是 map 条目数，**底层数组的字符串引用会滞留**。
+		//	★ 修法：出队前 `order[0] = ""` ⇒ 引用立即可回收，O(1) 不变。
+		g.forwardOwnerOrder[0] = ""
 		g.forwardOwnerOrder = g.forwardOwnerOrder[1:]
 		delete(g.forwardOwner, oldest)
 	}
@@ -1644,13 +1678,27 @@ func forwardEntryIdentity(item any) string {
 //	· 结构化路径下数字命中 PII 时换成**字符串占位符** ⇒ JSON 合法。
 //
 // ★ 结构保持不变：键名与 JSON 结构不动，只替换敏感**值**。
-func maskForwardResult(value map[string]any, r *Redactor) map[string]any {
-	if value == nil || r == nil {
-		return value
+// ★ 2026-12-26（12h 修订审计轮 F-22）★：**返回值加 ok 判据，失败即 fail-closed**
+//
+//	修复前：脱敏链路任何一环失败（没有脱敏器 / 序列化失败 / 脱敏结果
+//	不可解析）⇒ **回退到未脱敏的原始结构** ⇒ 注释写着「fail-closed」，
+//	行为却是 fail-open ⇒ 上游凭据与 PII 会**原样直达调用方**。
+//
+//	★ 为什么当前**不可达**：`merged` 来自 `json.Marshal` ⇒ 必是合法 JSON；
+//	  `maskJSONPreserving` 对合法 JSON 不失败 ⇒ 解码必成功。
+//	  但这条安全性**依赖隐式前提**（入参来源、规则表、序列化器行为）⇒
+//	  一旦前提变了就静默泄露 ⇒ 改为显式契约：失败 ⇒ 不返回任何数据。
+func maskForwardResult(value map[string]any, r *Redactor) (map[string]any, bool) {
+	if value == nil {
+		return nil, true
+	}
+	if r == nil {
+		// ★ 没有脱敏器 ⇒ 不得把未脱敏的原始值交出去。
+		return nil, false
 	}
 	raw, err := json.Marshal(value)
 	if err != nil {
-		return value
+		return nil, false
 	}
 	masked := r.MaskJSONResult(string(raw))
 	var out map[string]any
@@ -1658,12 +1706,11 @@ func maskForwardResult(value map[string]any, r *Redactor) map[string]any {
 	//	（默认 `float64` 会把 20 位 ID 改写成 `...67000` ⇒ 精度损失
 	//	直达调用方；见 `decodeJSONUseNumber`）。
 	if err := decodeJSONUseNumber([]byte(masked), &out); err != nil {
-		// ★ 脱敏后不可解析 ⇒ **不写**不可解析的结果（fail-closed）：
-		//   回退到原始结构（结构本身合法，只可能含未脱敏的敏感值）
-		//   比写一个客户端解析不了的响应体更可控。
-		return value
+		// ★ 脱敏后不可解析 ⇒ **不写**不可解析的结果，**也不写**未脱敏的
+		//	  原始结构（fail-closed）⇒ 由调用方报错。
+		return nil, false
 	}
-	return out
+	return out, true
 }
 
 // rateLimitFor 返回工具的每分钟限额（工具级 > 类别级 > 默认级）。
