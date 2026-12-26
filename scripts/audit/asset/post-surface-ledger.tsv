@@ -431,6 +431,7 @@
 /api/admin/security/ip-blocklist	ANY	admin/handler.go:1201	read		500	error	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/admin/security/ip-blocklist/	ANY	admin/handler.go:1203	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/security/ip-blocklist/reload	ANY	admin/handler.go:1202	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
+/api/admin/security/kernel	GET	cmd/gateway/main.go:7235	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/sensitive-words/match	ANY	admin/sensitive_words_handler.go:37	read	400-guard	200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/admin/sensitive-words/reload	ANY	admin/sensitive_words_handler.go:35	read		409	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/sensitive-words/status	ANY	admin/sensitive_words_handler.go:36	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用

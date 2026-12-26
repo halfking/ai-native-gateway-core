@@ -3170,8 +3170,8 @@ var embeddedSQLFiles = map[string][]byte{
 	"startup/1018_period_quota_policies.sql":      periodQuotaPolicies1018,
 	"startup/1018_period_quota_policies.down.sql": periodQuotaPolicies1018Down,
 	// ★ 1019（2026-12-25 T-05 / S-W4 P0）：models_canonical.residency 标签（有 down 件）。
-	"startup/1019_model_residency.sql":                modelResidency1019,
-	"startup/1019_model_residency.down.sql":           modelResidency1019Down,
+	"startup/1019_model_residency.sql":      modelResidency1019,
+	"startup/1019_model_residency.down.sql": modelResidency1019Down,
 	// ★ 1018 的 map 条目已在上方（1017 之后、1019 之前）唯一登记 ⇒
 	//   合并期两侧并取产生的第二份重复条目在此删除（duplicate key 编译错）。
 	"startup/1021_scoped_mcp.sql":                     scopedMCP1021,

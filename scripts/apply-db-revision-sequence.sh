@@ -4322,12 +4322,21 @@ ledger_artifact_probe "1017_balance_routing_and_access_packages.sql" \
 # ★ 1018（2026-12-23 管理台三级额度与用量轮）：产物＝period_quota_policies 表 ＋
 #   已验证的 scope CHECK 定义（名称由 PostgreSQL 自动生成）＋ 索引 idx_period_quota_policies_scope_subject ＋ schema_migrations 自登记行。
 ledger_artifact_probe "1018_period_quota_policies.sql" \
-  "to_regclass('public.period_quota_policies') IS NOT NULL AND to_regclass('public.idx_period_quota_policies_scope_subject') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_policies') AND attname IN ('scope','subject_key','period','limit_credits','overage_policy','enabled') AND NOT attisdropped) = 6 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'period_quota_policies_scope_check' AND conrelid = to_regclass('public.period_quota_policies')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1018') = 1"
+  "to_regclass('public.period_quota_policies') IS NOT NULL AND to_regclass('public.idx_period_quota_policies_scope_subject') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_policies') AND attname IN ('scope','subject_key','period','limit_credits','overage_policy','enabled') AND NOT attisdropped) = 6 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'period_quota_policies_scope_check' AND conrelid = to_regclass('public.period_quota_policies')) = 1 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.period_quota_policies') AND contype = 'c' AND convalidated AND pg_get_constraintdef(oid, true) = 'CHECK (scope = ANY (ARRAY[''tenant''::text, ''org''::text, ''user''::text]))') = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1018') = 1"
+# ★ 2026-12-26（minimax 合并收口轮）★：1018 的探针判据按**两侧并取**合成一条。
+#   · 合并前 main 侧判据按 **conname** 查约束（'period_quota_policies_scope_check'）。
+#   · 合并前 quota 侧判据按 **约束定义全文** 查（pg_get_constraintdef）。
+#   ★ 1018 的 CHECK 约束名由 PostgreSQL 自动生成（见 sql/migrations/startup/1018
+#     的注释：约束名由 PG 自动生成）⇒ **按名字查不可靠** ⇒ 两侧判据都保留
+#     （名字命中 + 定义全文命中）⇒ 任一形态漂移都会被探针逮到。
+#   ★ 合并期的残留形态：quota 侧那一行以**裸判据**的形式接在 1019 块之后
+#     （行首是字符串、上一行没有续行反斜杠）⇒ shell 把它当**命令**执行 ⇒
+#     `command not found` ⇒ 部署在 DB 修订序列阶段 FATAL（211 同型事故）。
+#     ⇒ 本轮把该判据并回 1018 探针并**删除**裸行。
 # ★ 1019（2026-12-25 T-05 / S-W4 P0）：产物＝models_canonical.residency 列 ＋
 #   models_canonical_residency_check 封闭词表约束 ＋ schema_migrations 自登记行。
 ledger_artifact_probe "1019_model_residency.sql" \
   "(SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.models_canonical') AND attname = 'residency' AND NOT attisdropped) = 1 AND (SELECT count(*) FROM pg_constraint WHERE conname = 'models_canonical_residency_check' AND conrelid = to_regclass('public.models_canonical')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1019') = 1"
-  "to_regclass('public.period_quota_policies') IS NOT NULL AND to_regclass('public.idx_period_quota_policies_scope_subject') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_policies') AND attname IN ('scope','subject_key','period','limit_credits','overage_policy','enabled') AND NOT attisdropped) = 6 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.period_quota_policies') AND contype = 'c' AND convalidated AND pg_get_constraintdef(oid, true) = 'CHECK (scope = ANY (ARRAY[''tenant''::text, ''org''::text, ''user''::text]))') = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1018') = 1"
 ledger_artifact_probe "1021_scoped_mcp.sql" \
   "to_regclass('public.mcp_scope_blocks') IS NOT NULL AND to_regclass('public.mcp_key_access') IS NOT NULL AND to_regclass('public.mcp_call_facts') IS NOT NULL AND to_regclass('public.idx_mcp_call_facts_scope') IS NOT NULL AND to_regclass('public.idx_mcp_call_facts_time') IS NOT NULL AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1021') = 1"
 ledger_artifact_probe "1022_period_quota_reservations.sql" \
