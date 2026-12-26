@@ -198,7 +198,8 @@ func matchesAuditFilter(ev AuditEvent, filter AuditFilter) bool {
 	//	  ⇒ ⇒ 按其中一个原值过滤 ⇒ **可能**多命中另一人的事件
 	//	  ⇒ ⇒ 这是「不泄漏」与「可按原值检索」**不可兼得**的固有代价
 	//	  ⇒ ⇒ 与 R-L491-1 / R-L491-2 同族。
-	if filter.TenantID != "" && ev.TenantID != filter.TenantID ||
+	if filter.AgentID != "" && ev.AgentID != maskAuditFreeText(filter.AgentID) ||
+		filter.TenantID != "" && ev.TenantID != filter.TenantID ||
 		filter.UserID != "" && ev.UserID != maskAuditFreeText(filter.UserID) ||
 		filter.OrgID != "" && ev.OrgID != maskAuditFreeText(filter.OrgID) ||
 		filter.Department != "" && ev.OrgID != maskAuditFreeText(filter.Department) ||
@@ -230,6 +231,7 @@ func matchesAuditFilter(ev AuditEvent, filter AuditFilter) bool {
 
 // AuditFilter 是审计查询条件。
 type AuditFilter struct {
+	AgentID         string
 	TenantID        string
 	UserID          string
 	OrgID           string

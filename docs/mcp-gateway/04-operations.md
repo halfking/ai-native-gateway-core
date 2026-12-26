@@ -98,7 +98,12 @@ curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters \
 
 `GET /mcp/control/analysis` 需要 `mcp.analyze`。返回内容按租户、MCP 服务/适配器、工具、用户、组织/部门、应用、工作负载、客户端画像、工作类型、能力域和敏感度聚合，并包含调用成功率、拒绝/错误数、P50/P95 延迟和达到最小样本门槛后的风险提示。
 
-业务 key 的分析始终固定在该 key 的租户，`tenant` 查询参数不能跨租户。管理令牌可用 `X-Tenant-Id` 或 `tenant` 选择租户，省略时查看当前进程保留的全部租户事件。可选过滤参数包括 `user_id`、`org_id`、`department`、`key_id`、`adapter`、`tool`、`application_code`、`client_profile`、`workload_id`、`team`、`capability`、`work`、`sensitivity`、`outcome`、`since` 和 `until`。当前凭证模型把 `department` 归入 `org_id` 维度，时间参数使用 RFC3339。
+业务 key 的分析始终固定在该 key 的租户，`tenant` 查询参数不能跨租户。管理令牌可用 `X-Tenant-Id` 或 `tenant` 选择租户，省略时查看当前进程保留的全部租户事件。可选过滤参数包括 `agent_id`、`kind`、`user_id`、`org_id`、`department`、`key_id`、`adapter`、`tool`、`application_code`、`client_profile`、`workload_id`、`team`、`capability`、`work`、`sensitivity`、`outcome`、`since` 和 `until`。当前凭证模型把 `department` 归入 `org_id` 维度，时间参数使用 RFC3339。
+
+第 18 轮修正了两个审计行为。此前查询、分析和 NDJSON 导出都会忽略 `agent_id`，现在三个接口都按脱敏后的智能体标识匹配。可以传原值或完整占位符。不同原值可能被替换成相同占位符，精确对账请结合 `key_id`。直接调用 `AuditLog.Record` 时，`work` 也按现有配置脱敏后进入内存和文件。旧文件不会自动改写。
+
+第 15 至 17 轮的负控脚本原有 10 组，历史记录误写为 11 组。本轮补充组织过滤负控，使用脚本所在工作树和独立编译缓存。运行时请使用隔离工作树，脚本会临时修改并恢复源码。
+
 
 分析明确标注 `source`、`retained_events` 和 `matched_events`。默认审计只有最近 200 条内存环，重启后不会保留历史数据。配置 `MCP_GATEWAY_AUDIT_FILE` 时会同时标注 JSONL 落盘，但分析接口仍以当前进程环为聚合边界，长期历史应由外部日志或 SIEM 查询。
 
