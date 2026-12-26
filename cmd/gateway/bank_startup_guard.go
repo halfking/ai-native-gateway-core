@@ -74,6 +74,14 @@
 //	     画像 / 非 v2 路径恒 nil（default 仍仅记 WARN，零行为变更）。Bank env 解析
 //	     失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断闸同口径）。
 //
+//	Sensitive Word Engine（敏感词配置缺失/非法，2026-12-27 收口）：
+//	  ⑪ Bank 画像生效且 configs/sensitive_words.json 读取/解析失败 ⇒ **拒绝启动**。
+//	     现状：BuildFromFile 失败仅 slog.Warn 并保持空引擎（所有检查放行）⇒ admin
+//	     管理面与 v2 governance_security 敏感词插件都拦不了任何东西 ⇒ Bank 下必须
+//	     fail-closed。default 画像恒 nil（既有行为零变更：仅 WARN＋空引擎）。Bank
+//	     env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2
+//	     PI 闸同口径）。有效 JSON 但词表为空（LoadedWordCount==0）不在此闸（记边界）。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -267,4 +275,24 @@ func bankV2PromptInjectionDetectorStartupError(lookup func(string) (string, bool
 	}
 	return fmt.Errorf("bank security profile is active and the v2 prompt-injection detector failed to initialise: %w; "+
 		"refusing to start with governance_prompt_injection silently left as a no-op", detectorErr)
+}
+
+// bankSensitiveWordEngineStartupError 判敏感词引擎初始化失败在启动期是否必须拒绝启动。
+// 返回 error ⇒ 调用方（main）必须 slog.Error 后 os.Exit(1)。
+//
+// 口径：Bank 画像生效且 initErr != nil ⇒ 拒绝启动（BuildFromFile 失败后引擎保持空，
+// 所有检查放行 ⇒ admin 管理面与 v2 governance_security 敏感词插件都拦不了任何东西）。
+// default 画像 / 无错 ⇒ nil（既有行为零变更：仍仅 WARN＋空引擎）。有效 JSON 但词表为
+// 空（LoadedWordCount==0）不算错误，记边界。
+// Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2 PI 闸同口径）。
+func bankSensitiveWordEngineStartupError(lookup func(string) (string, bool), initErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || initErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active and the sensitive word engine failed to initialise: %w; "+
+		"refusing to start with sensitive word filtering silently left empty (all checks pass)", initErr)
 }

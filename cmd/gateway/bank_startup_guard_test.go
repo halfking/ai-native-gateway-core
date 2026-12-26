@@ -213,6 +213,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankV2PromptInjectionDetectorStartupError(os.LookupEnv, errors.New("boom")); err != nil {
 		t.Fatalf("default profile must not block v2 prompt-injection detector startup: %v", err)
 	}
+	if err := bankSensitiveWordEngineStartupError(os.LookupEnv, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block sensitive word engine startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -534,5 +537,70 @@ func TestBankV2PromptInjectionDetectorGateWiredInMain(t *testing.T) {
 	if gateIdx < detectorIdx || gateIdx > afterIdx {
 		t.Fatalf("v2 PI detector gate must sit between NewDetector and SetV2DispatchAnalysisResources (detector=%d gate=%d after=%d)",
 			detectorIdx, gateIdx, afterIdx)
+	}
+}
+
+// 敏感词引擎初始化失败（Q4-b ⑪）：Bank 画像下拒启，default 零变更。
+func TestBankSensitiveWordEngineStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	initErr := errors.New("read config failed: open configs/sensitive_words.json: no such file or directory")
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		initErr     error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + init err → allowed (legacy WARN only)", vals: map[string]string{}, initErr: initErr},
+		{name: "default + ok → allowed", vals: map[string]string{}},
+		{name: "bank explicit false + init err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, initErr: initErr},
+		{name: "bank global + ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}},
+		{name: "bank global + init err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, initErr: initErr, wantErr: true, wantContain: "sensitive word filtering silently left empty"},
+		{name: "bank per-tenant + init err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, initErr: initErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, initErr: nil, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankSensitiveWordEngineStartupError(lookup(tc.vals), tc.initErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 必须在敏感词引擎 BuildFromFile 失败分支内接 Bank 闸（在 admin 接线之前）。
+func TestBankSensitiveWordEngineGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "bankSensitiveWordEngineStartupError(os.LookupEnv, err)"); got != 1 {
+		t.Fatalf("main.go bankSensitiveWordEngineStartupError call sites = %d, want 1", got)
+	}
+	buildIdx := strings.Index(text, "swEngine.BuildFromFile(swCfgPath)")
+	gateIdx := strings.Index(text, "bankSensitiveWordEngineStartupError(os.LookupEnv, err)")
+	adminIdx := strings.Index(text, "adminHandler.SetSensitiveWordEngine(swEngine)")
+	if buildIdx < 0 || gateIdx < 0 || adminIdx < 0 {
+		t.Fatalf("anchors missing: build=%d gate=%d admin=%d", buildIdx, gateIdx, adminIdx)
+	}
+	if gateIdx < buildIdx || gateIdx > adminIdx {
+		t.Fatalf("sensitive word engine gate must sit after BuildFromFile and before admin wiring (build=%d gate=%d admin=%d)",
+			buildIdx, gateIdx, adminIdx)
 	}
 }

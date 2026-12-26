@@ -7198,6 +7198,12 @@ func main() {
 	swCfgPath := "configs/sensitive_words.json"
 	if err := swEngine.BuildFromFile(swCfgPath); err != nil {
 		slog.Warn("sensitive word engine init skipped", "path", swCfgPath, "error", err)
+		// Q4-b ⑪（L500／第 369 轮）：Bank 画像下敏感词引擎初始化失败 ⇒ 拒启
+		// （default 画像零变更：仍仅 WARN＋空引擎）。
+		if bankErr := bankSensitiveWordEngineStartupError(os.LookupEnv, err); bankErr != nil {
+			slog.Error("bank profile: sensitive word engine init failed; refusing to start (fail-closed)", "error", bankErr)
+			os.Exit(1)
+		}
 	} else {
 		slog.Info("sensitive word engine ready", "words", swEngine.LoadedWordCount())
 	}
