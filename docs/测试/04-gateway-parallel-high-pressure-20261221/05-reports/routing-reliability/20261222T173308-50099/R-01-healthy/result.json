@@ -1,0 +1,63 @@
+{
+  "id": "R-01-healthy",
+  "status": "UNKNOWN",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=160/160 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_baseline",
+      "status": "UNKNOWN",
+      "detail": "no routing_decision_log_hot matches",
+      "phase": "warmup"
+    }
+  ],
+  "evidence": {
+    "id": "R-01-healthy",
+    "kind": "healthy",
+    "description": "healthy baseline + per-session sticky credential stability",
+    "warmup": {
+      "stats": {
+        "total": 160,
+        "ok": 160,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 3547.6,
+        "max_ms": 3835.4,
+        "started_at_utc": "2026-12-22T09:33:11Z",
+        "finished_at_utc": "2026-12-22T09:33:43Z"
+      },
+      "db_error": "ERROR:  function replace(uuid, unknown, unknown) does not exist\nLINE 1: SELECT replace(request_id,'-',''), chosen_credential_id, suc...\n               ^\nHINT:  No function matches the given name and a",
+      "matched_ok": 0,
+      "ok_total": 160,
+      "db_coverage": 0.0,
+      "pinned": {},
+      "cred_sessions": {},
+      "sticky_stable_rate": 0.0,
+      "mock_delta": {
+        "19080": 13,
+        "19081": 12,
+        "19082": 13,
+        "19083": 17,
+        "19084": 15,
+        "19085": 16,
+        "19086": 13,
+        "19087": 16,
+        "19088": 15,
+        "19089": 13,
+        "19090": 11,
+        "19091": 12
+      }
+    }
+  }
+}

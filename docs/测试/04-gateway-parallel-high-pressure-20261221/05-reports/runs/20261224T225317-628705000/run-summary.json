@@ -1,0 +1,41 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "target": "existing211",
+  "mode": "full",
+  "run_id": "20261224T225317-628705000",
+  "status": "FAIL",
+  "keep_going": true,
+  "started_at_utc": "2026-12-24T22:53:17Z",
+  "runner_totals": {
+    "total": 0,
+    "ok": 0,
+    "fail": 0
+  },
+  "mock_totals": {
+    "requests_total": 0,
+    "requests_success": 0,
+    "requests_error": 0
+  },
+  "reconciliation_status": "UNKNOWN",
+  "wallet_before_error": null,
+  "steps": [
+    {
+      "step_id": "00-L4-healthy",
+      "phase": "L4",
+      "scenario": "healthy",
+      "clients": 150,
+      "duration_seconds": 300,
+      "tiers": [
+        "short",
+        "medium",
+        "long"
+      ],
+      "started_at_utc": "2026-12-24T22:53:18Z",
+      "run_seed": 1254280475,
+      "status": "FAIL",
+      "infra_error": "RuntimeError: mock_pool reset failed rc=1: MOCK_POOL_ERROR RuntimeError: mock reset failed on ports ['19080', '19081', '19082', '19083', '19084', '19085', '19086', '19087', '19088', '19089', '19090', '19091'] (19080:rc=1:ConnectionRefusedError: [Errno 61] Connection refused; 19081:rc=1:ConnectionRefusedError: [Er",
+      "finished_at_utc": "2026-12-24T22:54:20Z"
+    }
+  ],
+  "finished_at_utc": "2026-12-24T22:54:24Z"
+}
