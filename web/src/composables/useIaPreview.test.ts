@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  DEFAULT_IA_PREVIEW,
   IA_PREVIEW_STORAGE_KEY,
   _resetIaPreviewForTests,
   applyIaPreviewFromUrl,
@@ -15,9 +16,16 @@ describe('useIaPreview', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  it('defaults to current (preview off)', () => {
-    expect(detectIaPreview()).toBe('current')
-    expect(document.documentElement.getAttribute('data-ia')).toBe('current')
+  it('defaults to next so the new sidebar is the entry without ?ia=next', () => {
+    expect(DEFAULT_IA_PREVIEW).toBe('next')
+    expect(detectIaPreview()).toBe('next')
+    expect(document.documentElement.getAttribute('data-ia')).toBe('next')
+  })
+
+  it('currentIaPreview defaults to next when neither data-ia nor storage is set', () => {
+    document.documentElement.removeAttribute('data-ia')
+    localStorage.removeItem(IA_PREVIEW_STORAGE_KEY)
+    expect(currentIaPreview()).toBe('next')
   })
 
   it('URL ?ia=next wins and persists', () => {
@@ -27,9 +35,11 @@ describe('useIaPreview', () => {
     expect(currentIaPreview()).toBe('next')
   })
 
-  it('URL ?ia=current turns preview off', () => {
-    setIaPreview('next')
+  it('URL ?ia=current opts out to the legacy IA and persists', () => {
     window.history.replaceState({}, '', '/?ia=current')
+    expect(applyIaPreviewFromUrl()).toBe('current')
+    expect(localStorage.getItem(IA_PREVIEW_STORAGE_KEY)).toBe('current')
+    expect(currentIaPreview()).toBe('current')
     expect(detectIaPreview()).toBe('current')
   })
 
@@ -56,10 +66,24 @@ describe('useIaPreview', () => {
     expect(localStorage.getItem(IA_PREVIEW_STORAGE_KEY)).toBe('next')
   })
 
+  it('explicit stored current preference is preserved across reload without ?ia=', () => {
+    setIaPreview('current')
+    window.history.replaceState({}, '', '/dashboard')
+    document.documentElement.removeAttribute('data-ia')
+    expect(detectIaPreview()).toBe('current')
+    expect(localStorage.getItem(IA_PREVIEW_STORAGE_KEY)).toBe('current')
+  })
+
   it('syncIaPreviewFromLocation ignores missing query (keeps stored next)', () => {
     setIaPreview('next')
     window.history.replaceState({}, '', '/keys')
     expect(syncIaPreviewFromLocation()).toBe('next')
+  })
+
+  it('syncIaPreviewFromLocation ignores missing query (keeps stored current)', () => {
+    setIaPreview('current')
+    window.history.replaceState({}, '', '/keys')
+    expect(syncIaPreviewFromLocation()).toBe('current')
   })
 
   it('syncIaPreviewFromLocation applies ?ia=current and persists', () => {

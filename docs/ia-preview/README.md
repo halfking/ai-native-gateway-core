@@ -1,20 +1,20 @@
 # IA 预览壳（本工作树）
 
-> 分支：`wt/ia-preview-20261206` · 基线：`0d120e85e`（切换时的 origin/main）  
-> **尚未 git commit / push。** 默认菜单仍是旧版。
+> 分支：`main` · 2026-12-26 起 **新 IA（左侧边栏）为默认入口**（无需 `?ia=next`）。  
+> 旧版 IA 仍通过 `?ia=current`、显式本地偏好或顶栏「返回旧版」可达。
 
 ## 这是什么
 
-在**不替换默认 IA** 的前提下，增加可开关的「目标信息架构」导航预览：
+默认使用「目标信息架构」导航（2026-12-26 切换），同时保留旧版回退入口：
 
-- 默认（`current`）：继续使用 `appNav.ts` 的 `NAV_GROUPS`（71 条目 / 8 组口径不变）。
-- 预览（`next`）：使用并列真源 `appNav.next.ts`，按 [product-ia/06](../../../docs/product-ia/06-target-ia-for-gateway.md) 重分组；**path 不变**。
+- 默认（`next`）：使用真源 `appNav.next.ts`，按 [product-ia/06](../../../docs/product-ia/06-target-ia-for-gateway.md) 重分组；**path 不变**；桌面端（>=1024）显示左侧边栏。
+- 旧版（`current`）：显式 `?ia=current` 或本地偏好 `current` 时读取 `appNav.ts` 的 `NAV_GROUPS`（71 条目 / 8 组口径不变），顶栏水平导航。
 
 ## 如何开关
 
 | 方式 | 操作 |
 |---|---|
-| URL | 地址栏加 `?ia=next` 开启；`?ia=current` 关闭。URL **优先于**本地存储（与主题 `?theme=` 同构）。 |
+| URL | 默认即 `next`（无需参数）；`?ia=current` 回退旧版，`?ia=next` 显式指定新版。URL **优先于**本地存储（与主题 `?theme=` 同构）。 |
 | 顶栏按钮 | 「试用新控制台」/「返回旧版」（八语种键 `nav.iaPreview.*`）。 |
 | 持久化 | `localStorage.llmgw_ia_preview` = `next` \| `current`。 |
 | DOM 标记 | `<html data-ia="next|current">`（幂等写入，供后续可选样式作用域）。 |
@@ -37,8 +37,8 @@
 ## 2026-12-06 收口说明
 
 - 供应商对账 `/admin/reconciliation` 挂在 next IA 的 **用量与账单**（`usage-billing`），不再放经营中心。
-- 浏览器偏好键：`localStorage.llmgw_ia_preview` = `next` | `current`；`?ia=` 优先并回写；无存储时默认 **current**（旧顶栏）。
-- 壳层：`?ia=next` / 存储为 next 时左侧分组导航；顶栏只保留状态/版本/主题语言/工作模式/新旧开关。
+- 浏览器偏好键：`localStorage.llmgw_ia_preview` = `next` | `current`；`?ia=` 优先并回写；无存储时默认 **next**（新左侧边栏），显式 `current` 保留旧顶栏回退。
+- 壳层：默认 / 存储为 next 时左侧分组导航（桌面 >=1024；<1024 由顶栏汉堡 + 抽屉接管）；顶栏只保留状态/版本/主题语言/工作模式/新旧开关。
 
 ## Maintain 运维中心融合（2026-12-07）
 

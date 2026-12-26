@@ -253,7 +253,7 @@ watch([isLoggedIn, () => store.authHydrated], ([loggedIn, hydrated]) => {
 
 // 2026-09-13 方案 §4.4 P1c：访客壳 <768px 收纳为汉堡 + AppNavDrawer。
 // guest-nav 桌面态（>=768）不动；断点用 isTablet(>=768) 而非 isMobile(<1024)。
-const { isTablet } = useBreakpoint()
+const { isTablet, isMobile } = useBreakpoint()
 const { isNextIa } = useIaPreview()
 
 // URL ?ia= 在任意页切换时立即覆盖并写入 localStorage（与 theme 同构）
@@ -357,7 +357,7 @@ async function handleChangePasswordSuccess() {
     />
     <DataHorizonBanner />
     <div class="app-body" :class="{ 'app-body--ia-next': isNextIa }">
-    <IaPreviewSidebar v-if="isNextIa" />
+    <IaPreviewSidebar v-if="isNextIa && !isMobile" />
     <main class="main-content">
       <div v-if="passwordSuccessMessage" class="main-banner">
         <div class="alert alert-success header-alert">{{ passwordSuccessMessage }}</div>

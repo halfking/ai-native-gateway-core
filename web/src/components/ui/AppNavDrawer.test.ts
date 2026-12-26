@@ -75,10 +75,10 @@ describe('AppNavDrawer', () => {
   })
 
   it('当前路由对应分组默认展开（aria-expanded）', async () => {
-    const w = await mountDrawer('/keys') // /keys 属于 tenant-users 分组
+    const w = await mountDrawer('/keys') // /keys 属于新 IA 的 access 分组
     const expandedHeaders = w.findAll('.app-nav-drawer__group-header[aria-expanded="true"]')
     const expandedTexts = expandedHeaders.map((h) => h.text())
-    expect(expandedTexts.some((txt) => txt.includes('nav.group.tenantUsers'))).toBe(true)
+    expect(expandedTexts.some((txt) => txt.includes('nav.group.access'))).toBe(true)
   })
 
   it('点击分组头切换手风琴展开/收起', async () => {
@@ -98,6 +98,13 @@ describe('AppNavDrawer', () => {
     const item = w.findAll('.app-nav-drawer__item')[0]
     await item.trigger('click')
     expect(navDrawerOpen.value).toBe(false)
+  })
+
+  it('新 IA 导航剥离 emoji 后，抽屉图标回退文案首字（不留白）', async () => {
+    const w = await mountDrawer('/keys')
+    const icons = w.findAll('.app-nav-drawer__icon')
+    expect(icons.length).toBeGreaterThan(0)
+    expect(icons.every((n) => n.text().trim().length > 0)).toBe(true)
   })
 
   it('宽度与方向源码断言：min(80vw, 320px)、direction=right（RTL 自动换边由 AppDrawer 逻辑属性承担）', () => {

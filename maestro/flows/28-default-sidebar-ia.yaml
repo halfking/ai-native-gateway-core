@@ -1,0 +1,132 @@
+# 28-default-sidebar-ia.yaml —— 新左侧边栏默认入口 + 旧版回退 + 菜单渲染（真机 Maestro）
+#
+# 验收目标：
+#   ① 无 `?ia=next` 参数访问 /dashboard ⇒ 默认即新 IA（左侧边栏），旧顶栏导航不渲染；
+#   ② 顶栏「返回旧版」可切回旧 IA（旧顶栏分组出现、侧栏消失），再点「试用新控制台」切回；
+#   ③ 显式 `?ia=current` 回退旧 IA；显式 `?ia=next` 仍可用；
+#   ④ 侧栏分组与点击导航可用（展开「接入」→ 点「API 密钥」→ 路由到 /keys）；
+#   ⑤ /users 页默认入口仍挂侧栏，且「身份与租户」组自动展开含「用户管理」。
+#
+# 视口：1440x1400（桌面档；视图层级只覆盖视口，见 maestro/README.md 选择器表）。
+# 登录：CDP 预置会话（245 现签短期 JWT + seed-session.mjs；口令不落仓内）。
+url: ${BASE_URL}
+---
+# ── 0. 会话分流：预置会话成功则不等登录弹窗；失败才走共享 UI 登录流 ─────────
+- extendedWaitUntil:
+    visible:
+      id: "app-user-menu-name"
+    timeout: 20000
+    optional: true
+- openLink: ${BASE_URL}/?login=admin
+- runFlow:
+    file: _shared/login.yaml
+    when:
+      visible:
+        id: "login-modal-title"
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+# ── ① 默认入口（无 ?ia=next）：新 IA 侧栏出现、旧 IA 分组不出现 ─────────────
+- openLink: ${BASE_URL}/dashboard
+- extendedWaitUntil:
+    visible:
+      text: "总览与观测"
+    timeout: 30000
+- assertVisible:
+    text: "接入"
+- assertVisible:
+    text: "身份与租户"
+- assertVisible:
+    text: "路由与可靠性"
+- assertVisible:
+    text: "安全与合规"
+- assertVisible:
+    text: "返回旧版"
+# 旧 IA 独有分组（默认入口下不应渲染）
+- assertNotVisible: "密钥与用户"
+- assertNotVisible: "请求与会话"
+
+# ── ② 顶栏切换回旧版：旧顶栏导航出现、新侧栏分组消失 ──────────────────────
+- tapOn:
+    text: "返回旧版"
+- extendedWaitUntil:
+    visible:
+      text: "密钥与用户"
+    timeout: 20000
+- assertVisible:
+    text: "试用新控制台"
+- assertNotVisible: "总览与观测"
+- assertNotVisible: "身份与租户"
+
+# ── ③ 显式 URL 回退：?ia=current 直接旧版 ──────────────────────────────────
+- openLink: ${BASE_URL}/dashboard?ia=current
+- extendedWaitUntil:
+    visible:
+      text: "密钥与用户"
+    timeout: 20000
+- assertVisible:
+    text: "试用新控制台"
+- assertNotVisible: "总览与观测"
+
+# ── ④ 从旧版切回新版（顶栏按钮）───────────────────────────────────────────
+- tapOn:
+    text: "试用新控制台"
+- extendedWaitUntil:
+    visible:
+      text: "总览与观测"
+    timeout: 20000
+- assertVisible:
+    text: "返回旧版"
+- assertNotVisible: "密钥与用户"
+
+# ── ⑤ 显式 ?ia=next 仍可用 ────────────────────────────────────────────────
+- openLink: ${BASE_URL}/dashboard?ia=next
+- extendedWaitUntil:
+    visible:
+      text: "总览与观测"
+    timeout: 20000
+- assertVisible:
+    text: "返回旧版"
+
+# ── ⑥ 侧栏交互：展开「接入」组 → 点击「API 密钥」→ 路由到 /keys ────────────
+- openLink: ${BASE_URL}/dashboard
+- extendedWaitUntil:
+    visible:
+      text: "接入"
+    timeout: 20000
+- tapOn:
+    text: "接入"
+- extendedWaitUntil:
+    visible:
+      text: "API 密钥"
+    timeout: 10000
+- tapOn:
+    text: "API 密钥"
+- extendedWaitUntil:
+    visible: ".*API 密钥管理.*"
+    timeout: 20000
+- assertVisible:
+    text: "总览与观测"
+- assertVisible:
+    text: "返回旧版"
+- assertNotVisible: "密钥与用户"
+
+# ── ⑦ /users 页：默认入口仍挂侧栏，身份与租户组自动展开 ────────────────────
+- openLink: ${BASE_URL}/users
+- extendedWaitUntil:
+    visible:
+      id: "user-change-role-btn"
+    timeout: 30000
+- assertVisible:
+    text: "总览与观测"
+- assertVisible:
+    text: "身份与租户"
+- assertVisible:
+    text: "租户管理"
+- assertVisible:
+    text: "用户管理"
+- assertVisible:
+    text: "返回旧版"
+- assertNotVisible: "密钥与用户"

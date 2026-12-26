@@ -44,6 +44,13 @@ function isActive(item: NavItem, exact?: boolean): boolean {
 function go(item: NavItem): void {
   emit('navigate', item)
 }
+
+// 新 IA（默认入口）的 next 导航真源会剥离 emoji 主图标（Pack C）⇒ 空 icon
+// 时回退到文案首字，与 IaPreviewSidebar.itemIcon 同口径（否则底栏图标留白）。
+function seatIcon(seat: { item: NavItem }): string {
+  if (seat.item.icon) return seat.item.icon
+  return navLabel(seat.item.labelKey, seat.item.label || '').charAt(0).toUpperCase()
+}
 </script>
 
 <template>
@@ -67,7 +74,7 @@ function go(item: NavItem): void {
       :data-nav-path="seat.item.path"
       @click="go(seat.item)"
     >
-      <span class="app-bottom-nav__icon" aria-hidden="true">{{ seat.item.icon }}</span>
+      <span class="app-bottom-nav__icon" aria-hidden="true">{{ seatIcon(seat) }}</span>
       <span class="app-bottom-nav__label">{{ navLabel(seat.item.labelKey, seat.item.label) }}</span>
     </button>
 

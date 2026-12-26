@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# maestro/run-default-sidebar-245.sh —— 新左侧边栏默认入口 245 真机验收 runner
+#
+# 三层（合并给唯一判定，口径走 maestro/tools/result.mjs）：
+#   ① Maestro flow 28（默认入口 / 旧版回退 / 侧栏交互 /users）—— 视口 1440x1400
+#   ② Maestro flow 28b（恰好 1024px 侧栏可见，回归 1px 断点真空）—— 视口 1024x1400
+#   ③ CDP 探针 assert-default-ia.mjs —— 布局/DOM/存储/1024-1023 断点/抽屉导航
+#
+# 预置会话（无口令路径）：
+#   · 在 245 本机用 /opt/llm-gateway-go/.env 的密钥现签短期 super_admin JWT
+#     （密钥与 token 不出机器；token 只经 ssh stdout 落到本机 0600 临时文件，跑完删除）；
+#   · 通过 maestro/tools/seed-session.mjs 注入 Maestro 自起 Chrome 与探针 Chrome。
+#
+# 用法：
+#   bash maestro/run-default-sidebar-245.sh
+#   BASE_URL=https://llm.kxpms.cn bash maestro/run-default-sidebar-245.sh
+#
+# 环境变量：
+#   BASE_URL            默认 https://llm.kxpms.cn（245）
+#   SEED_SSH_HOST       现签 JWT 的主机（默认 245；密钥不出该机）
+#   SEED_ENV_FILE       245 上的环境文件（默认 /opt/llm-gateway-go/.env）
+#   SEED_TTL            现签令牌 TTL 秒（默认 1800）
+#   ADMIN_USER          默认 admin（仅 UI 登录回退路径用）
+#   ADMIN_DISPLAY_NAME  默认 系统管理员
+#   MAESTRO_SCREEN_SIZE 默认 1440x1400；1024 flow 固定 1024x1400
+#   PROBE_CDP_PORT      默认 9224（被占用则顺延；Maestro 自起 Chrome 走 DevToolsActivePort）
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+BASE_URL="${BASE_URL:-https://llm.kxpms.cn}"
+SEED_SSH_HOST="${SEED_SSH_HOST:-245}"
+SEED_ENV_FILE="${SEED_ENV_FILE:-/opt/llm-gateway-go/.env}"
+SEED_TTL="${SEED_TTL:-1800}"
+ADMIN_USER="${ADMIN_USER:-admin}"
+ADMIN_DISPLAY_NAME="${ADMIN_DISPLAY_NAME:-系统管理员}"
+PROBE_CDP_PORT="${PROBE_CDP_PORT:-9224}"
+SCREEN_SIZE="${MAESTRO_SCREEN_SIZE:-1440x1400}"
+MAESTRO_BIN="${MAESTRO_BIN:-maestro}"
+REPORT_ROOT="${ROOT}/maestro/reports"
+mkdir -p "${REPORT_ROOT}"
+export PATH="${HOME}/.maestro/bin:${PATH}"
+
+# ── 1. JDK ────────────────────────────────────────────────────────────────
+find_jdk() {
+  local c
+  for c in "${MAESTRO_JAVA_HOME:-}" "${JAVA_HOME:-}"; do
+    [ -n "$c" ] && [ -x "$c/bin/java" ] && { printf '%s' "$c"; return; }
+  done
+  if command -v /usr/libexec/java_home >/dev/null 2>&1; then
+    c="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
+    [ -n "$c" ] && [ -x "$c/bin/java" ] && { printf '%s' "$c"; return; }
+  fi
+  for c in /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+           /usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+           "${HOME}"/jdk*/Contents/Home \
+           /Library/Java/JavaVirtualMachines/*/Contents/Home; do
+    [ -x "$c/bin/java" ] && { printf '%s' "$c"; return; }
+  done
+  printf ''
+}
+JAVA_HOME_CANDIDATE="$(find_jdk)"
+if [ -z "${JAVA_HOME_CANDIDATE}" ]; then
+  echo "!! 找不到 JDK。设 MAESTRO_JAVA_HOME=<jdk 根>。" >&2
+  exit 2
+fi
+export JAVA_HOME="${JAVA_HOME_CANDIDATE}"
+export PATH="${JAVA_HOME}/bin:${PATH}"
+
+command -v "$MAESTRO_BIN" >/dev/null 2>&1 || { echo "!! 找不到 maestro（${MAESTRO_BIN}）⇒ 量具失效"; exit 2; }
+command -v node >/dev/null 2>&1 || { echo "!! 找不到 node ⇒ 量具失效"; exit 2; }
+command -v ssh >/dev/null 2>&1 || { echo "!! 找不到 ssh ⇒ 量具失效"; exit 2; }
+
+find_chrome() {
+  if [ -n "${MAESTRO_CHROME_BIN:-}" ]; then printf '%s' "${MAESTRO_CHROME_BIN}"; return; fi
+  command -v chromium >/dev/null 2>&1 && { command -v chromium; return; }
+  command -v google-chrome >/dev/null 2>&1 && { command -v google-chrome; return; }
+  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+           "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+           "/usr/bin/google-chrome" "/usr/bin/chromium-browser"; do
+    [ -x "$c" ] && { printf '%s' "$c"; return; }
+  done
+  printf ''
+}
+CHROME_BIN="$(find_chrome)"
+[ -n "${CHROME_BIN}" ] || { echo "!! 找不到 Chrome。" >&2; exit 2; }
+
+TOKEN_FILE=""
+PROBE_PROFILE=""
+PROBE_PID=""
+cleanup() {
+  if [ -n "${PROBE_PID}" ]; then kill "${PROBE_PID}" 2>/dev/null || true; fi
+  if [ -n "${PROBE_PROFILE}" ] && [ -d "${PROBE_PROFILE}" ]; then rm -rf "${PROBE_PROFILE}"; fi
+  if [ -n "${TOKEN_FILE}" ] && [ -f "${TOKEN_FILE}" ]; then rm -f "${TOKEN_FILE}"; fi
+}
+trap cleanup EXIT INT TERM
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+OUT="${REPORT_ROOT}/${STAMP}-default-sidebar"
+mkdir -p "$OUT"
+SUMMARY="${OUT}/summary.txt"
+: >"${SUMMARY}"
+
+# ── 2. 在 245 本机现签短期 JWT（密钥与 token 不出远端）──────────────────────
+# ★ 脚本经 ssh stdin 送入远端 python3（远端不落临时脚本/令牌文件 ⇒ 无固定
+#   /tmp 路径与 TOCTOU）；token 只经 ssh stdout 落到本机 0600 临时文件。
+MINT_SCRIPT="${ROOT}/maestro/tools/mint-jwt-envfile.py"
+[ -f "${MINT_SCRIPT}" ] || { echo "!! 找不到 ${MINT_SCRIPT}" >&2; exit 2; }
+TOKEN_FILE="$(mktemp "${TMPDIR:-/tmp}/llmgw-jwt.XXXXXX")"
+chmod 600 "${TOKEN_FILE}"
+echo "== 预置会话：在 ${SEED_SSH_HOST} 本机现签 JWT（ttl=${SEED_TTL}s，密钥不出机器）"
+ssh -o ConnectTimeout=10 "${SEED_SSH_HOST}" \
+  "python3 - --env-file '${SEED_ENV_FILE}' --ttl ${SEED_TTL} --stdout" \
+  <"${MINT_SCRIPT}" >"${TOKEN_FILE}" 2>"${OUT}/mint.err" \
+  || { echo "!! 现签 JWT 失败 ⇒ 量具失效（见 ${OUT}/mint.err）" >&2; exit 2; }
+[ -s "${TOKEN_FILE}" ] || { echo "!! 现签 JWT 为空 ⇒ 量具失效" >&2; exit 2; }
+
+SEED_ME_RC="$(curl -s -m 15 -o /dev/null -w '%{http_code}' \
+  -H "Cookie: llmgw_session=$(cat "${TOKEN_FILE}")" "${BASE_URL}/api/auth/me" 2>/dev/null || echo 000)"
+if [ "${SEED_ME_RC}" != "200" ]; then
+  echo "!! 令牌未被后端认（/api/auth/me=${SEED_ME_RC}）⇒ 量具失效" >&2
+  exit 2
+fi
+echo "== 预置会话：令牌有效（/api/auth/me=200）"
+printf 'seed-me=200\n' >>"${SUMMARY}"
+
+# ── 通用：找 Maestro 自起 Chrome 的 DevToolsActivePort ─────────────────────
+maestro_chrome_profile() {
+  local pid="$1" drv chrome args dir
+  for drv in $(pgrep -P "${pid}" 2>/dev/null); do
+    ps -p "${drv}" -o args= 2>/dev/null | grep -q "chromedriver" || continue
+    for chrome in $(pgrep -P "${drv}" 2>/dev/null); do
+      args="$(ps -p "${chrome}" -o args= 2>/dev/null)"
+      case "${args}" in
+        *--user-data-dir=*)
+          dir="${args#*--user-data-dir=}"
+          dir="${dir%% *}"
+          printf '%s' "${dir}"
+          return 0
+          ;;
+      esac
+    done
+  done
+  return 1
+}
+
+maestro_cdp_port() {
+  local pid="$1" profile port i
+  for i in $(seq 1 80); do
+    profile="$(maestro_chrome_profile "${pid}" 2>/dev/null || true)"
+    if [ -n "${profile}" ] && [ -f "${profile}/DevToolsActivePort" ]; then
+      port="$(head -1 "${profile}/DevToolsActivePort" 2>/dev/null || true)"
+      if [ -n "${port}" ]; then printf '%s' "${port}"; return 0; fi
+    fi
+    kill -0 "${pid}" 2>/dev/null || return 1
+    sleep 0.5
+  done
+  return 1
+}
+
+port_busy() {
+  curl -s --max-time 2 "http://127.0.0.1:$1/json/version" >/dev/null 2>&1
+}
+pick_free_port() {
+  local base="$1" exclude="${2:-}" p
+  for p in $(seq "$base" $((base + 20))); do
+    [ -n "${exclude}" ] && [ "${p}" = "${exclude}" ] && continue
+    if ! port_busy "$p"; then printf '%s' "$p"; return 0; fi
+  done
+  return 1
+}
+
+run_with_timeout() {
+  local secs="$1"; shift
+  "$@" &
+  local pid=$! watchdog rc
+  ( sleep "${secs}"; kill -9 "${pid}" 2>/dev/null ) &
+  watchdog=$!
+  wait "${pid}"
+  rc=$?
+  kill "${watchdog}" 2>/dev/null
+  wait "${watchdog}" 2>/dev/null
+  return ${rc}
+}
+
+# ── 3. Maestro 层：flow 28（1440）与 flow 28b（1024）─────────────────────────
+run_maestro_flow() {
+  local label="$1" flow="$2" screen="$3" outdir="$4"
+  local rc log seed_note="no"
+  log="${outdir}/flow.log"
+  echo "== Maestro ${label}（${flow} @ ${screen}）"
+  "$MAESTRO_BIN" test \
+    --headless --no-ansi \
+    --screen-size "$screen" \
+    --test-output-dir "${outdir}" \
+    -e BASE_URL="$BASE_URL" \
+    -e ADMIN_USER="$ADMIN_USER" \
+    -e ADMIN_PASSWORD="" \
+    -e ADMIN_DISPLAY_NAME="$ADMIN_DISPLAY_NAME" \
+    "maestro/flows/${flow}" >"${log}" 2>&1 &
+  local mpid=$!
+  local mcdp
+  if mcdp="$(maestro_cdp_port "${mpid}")"; then
+    if run_with_timeout 60 node "${ROOT}/maestro/tools/seed-session.mjs" \
+      --cdp "http://127.0.0.1:${mcdp}" \
+      --url "${BASE_URL}" \
+      --token-file "${TOKEN_FILE}" \
+      --mode "expert" \
+      --reuse-tab >"${outdir}/seed-session.txt" 2>&1; then
+      seed_note="ok"
+    fi
+  fi
+  wait "${mpid}"
+  rc=$?
+  tail -8 "${log}" | sed 's/^/  /'
+  printf '%s-flow rc=%s seed=%s\n' "${label}" "${rc}" "${seed_note}" >>"${SUMMARY}"
+  # 登录段红 / YAML 解析失败 ⇒ 判量具失效（非产品红）
+  if [ "${rc}" != "0" ]; then
+    if grep -q "Run _shared/login.yaml.*FAILED" "${log}" 2>/dev/null; then
+      rc=2
+    elif grep -qE "Unknown Property|YamlException|ParseException|Unable to parse" "${log}" 2>/dev/null; then
+      rc=2
+    fi
+  fi
+  return "${rc}"
+}
+
+run_maestro_flow "28" "28-default-sidebar-ia.yaml" "${SCREEN_SIZE}" "${OUT}/flow28"
+FLOW28_RC=$?
+run_maestro_flow "28b" "28b-default-sidebar-1024.yaml" "1024x1400" "${OUT}/flow28b"
+FLOW28B_RC=$?
+
+# ── 4. 探针层：独立 Chrome + seed-session + assert-default-ia.mjs ────────────
+echo "== 探针层：assert-default-ia.mjs（1440 / 1024 / 1023 断点）"
+PROBE_RC=2
+PROBE_CDP_PORT="$(pick_free_port "${PROBE_CDP_PORT}")" || {
+  echo "  !! ${PROBE_CDP_PORT} 起 20 个端口全占用 ⇒ 量具失效"
+}
+if [ -n "${PROBE_CDP_PORT}" ]; then
+  PROBE_PROFILE="/tmp/defia-probe-chrome-${STAMP}-${PROBE_CDP_PORT}"
+  mkdir -p "${PROBE_PROFILE}"
+  nohup "${CHROME_BIN}" --headless=new --remote-debugging-port="${PROBE_CDP_PORT}" \
+    --user-data-dir="${PROBE_PROFILE}" --no-first-run --no-default-browser-check \
+    --disable-gpu --lang=zh-CN --window-size=1440,1400 about:blank \
+    >"${OUT}/probe-chrome.log" 2>&1 &
+  PROBE_PID=$!
+  for _ in $(seq 1 30); do
+    port_busy "${PROBE_CDP_PORT}" && break
+    sleep 1
+  done
+  if port_busy "${PROBE_CDP_PORT}"; then
+    if run_with_timeout 60 node "${ROOT}/maestro/tools/seed-session.mjs" \
+      --cdp "http://127.0.0.1:${PROBE_CDP_PORT}" \
+      --url "${BASE_URL}" \
+      --token-file "${TOKEN_FILE}" \
+      --mode "expert" >"${OUT}/probe-seed.txt" 2>&1; then
+      run_with_timeout 240 node "${ROOT}/maestro/tools/assert-default-ia.mjs" \
+        --cdp "http://127.0.0.1:${PROBE_CDP_PORT}" --url "${BASE_URL}" >"${OUT}/probe.log" 2>&1
+      PROBE_RC=$?
+      tail -12 "${OUT}/probe.log" | sed 's/^/  /'
+    else
+      echo "  !! 探针 Chrome 注入会话失败（见 ${OUT}/probe-seed.txt）⇒ 量具失效"
+    fi
+  else
+    echo "  !! 探针 Chrome 起不来（见 ${OUT}/probe-chrome.log）⇒ 量具失效"
+  fi
+fi
+printf 'probe rc=%s\n' "${PROBE_RC}" >>"${SUMMARY}"
+
+# ── 5. 判定（唯一口径：result.mjs）──────────────────────────────────────────
+MERGED_OUT="$(node -e "
+import('node:url').then(async (u) => {
+  const m = await import(u.pathToFileURL('${ROOT}/maestro/tools/result.mjs').href)
+  const codes = [${FLOW28_RC}, ${FLOW28B_RC}, ${PROBE_RC}]
+  process.stdout.write(m.unexpectedExitCodes(codes).join(',') + '\n' + String(m.mergeExitCodes(codes)))
+})
+" 2>/dev/null)"
+UNEXPECTED_RC="${MERGED_OUT%%$'\n'*}"
+MERGED_RC="${MERGED_OUT#*$'\n'}"
+if [ -z "${MERGED_RC}" ]; then
+  echo "!! 判定口径调用失败（result.mjs）⇒ 量具失效"
+  exit 2
+fi
+printf 'merged rc=%s\n' "${MERGED_RC}" >>"${SUMMARY}"
+
+echo "---- 汇总 ----"
+cat "${SUMMARY}"
+echo "report dir: ${OUT}"
+case "${MERGED_RC}" in
+  0) echo "VERDICT: PASS（flow28=${FLOW28_RC} flow28b=${FLOW28B_RC} probe=${PROBE_RC}）"; exit 0 ;;
+  1) echo "VERDICT: FAIL（flow28=${FLOW28_RC} flow28b=${FLOW28B_RC} probe=${PROBE_RC}${UNEXPECTED_RC:+；未知退出码=${UNEXPECTED_RC}}）"; exit 1 ;;
+  2) echo "VERDICT: 量具失效（flow28=${FLOW28_RC} flow28b=${FLOW28B_RC} probe=${PROBE_RC}：断言未完整评估）"; exit 2 ;;
+  *) echo "VERDICT: 量具失效（merged rc=${MERGED_RC} 不在 0/1/2）"; exit 2 ;;
+esac

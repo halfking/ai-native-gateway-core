@@ -1,7 +1,9 @@
 /**
  * appNav.next.ts — 目标信息架构（IA preview）导航真源。
  *
- * ★ 与 appNav.ts 的 NAV_PRIMARY_ITEMS / NAV_GROUPS **并列**，默认渲染绝不读本文件。
+ * ★ 与 appNav.ts 的 NAV_PRIMARY_ITEMS / NAV_GROUPS **并列**；2026-12-26 起
+ *   本文件是默认 IA 入口的导航真源（旧 IA 仅在 ?ia=current / 本地显式 current
+ *   回退时读取 NAV_GROUPS）。
  * ★ 条目对象从默认真源按 path **复制**（保留角色/门控/icon/external 等标记）；
  *   只改分组 id 与组 labelKey。path 一律不变。
  * ★ 对照：docs/product-ia/06-target-ia-for-gateway.md

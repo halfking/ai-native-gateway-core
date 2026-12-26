@@ -110,6 +110,13 @@ function itemLabel(item: ResolvedItem): string {
     item.resolved.activateAction ? t('nav.item.activateAction') : item.item.label,
   )
 }
+
+// 新 IA（默认入口）的 next 导航真源会剥离 emoji 主图标（Pack C）⇒ 空 icon
+// 时回退到文案首字，与 IaPreviewSidebar.itemIcon 同口径（否则抽屉里图标留白）。
+function itemIcon(item: ResolvedItem): string {
+  if (item.item.icon) return item.item.icon
+  return itemLabel(item).charAt(0).toUpperCase()
+}
 </script>
 
 <template>
@@ -151,7 +158,7 @@ function itemLabel(item: ResolvedItem): string {
               :rel="resolved.path.startsWith('http') ? 'noopener' : undefined"
               @click="navDrawerOpen = false"
             >
-              <span class="app-nav-drawer__icon" aria-hidden="true">{{ item.icon }}</span>
+              <span class="app-nav-drawer__icon" aria-hidden="true">{{ itemIcon({ item, resolved }) }}</span>
               <span>{{ itemLabel({ item, resolved }) }}</span>
               <span
                 v-if="item.path === '/format-anomalies' && requestAnomalyCount > 0"
@@ -168,7 +175,7 @@ function itemLabel(item: ResolvedItem): string {
               }"
               @click="navDrawerOpen = false"
             >
-              <span class="app-nav-drawer__icon" aria-hidden="true">{{ item.icon }}</span>
+              <span class="app-nav-drawer__icon" aria-hidden="true">{{ itemIcon({ item, resolved }) }}</span>
               <span>{{ itemLabel({ item, resolved }) }}</span>
               <span
                 v-if="item.path === '/format-anomalies' && requestAnomalyCount > 0"

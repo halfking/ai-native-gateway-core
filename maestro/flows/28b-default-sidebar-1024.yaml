@@ -1,0 +1,37 @@
+# 28b-default-sidebar-1024.yaml —— 恰好 1024px 视口下新 IA 侧栏必须可见（回归 1px 断点真空）
+#
+# 背景：历史上 CSS `@media (max-width: 1024px) { .ia-sidebar { display:none } }`
+# 含 1024，而 JS `useBreakpoint().isMobile` 是 `<1024` ⇒ 恰好 1024px 时侧栏隐藏且
+# 旧顶栏导航也不渲染（导航真空）。修复后显隐单一口径（App.vue 的 `isNextIa && !isMobile`），
+# 1024px 归桌面侧栏。本 flow 用 `--screen-size 1024x1400` 运行验证。
+#
+# 登录：CDP 预置会话（见 run-default-sidebar-245.sh）。
+url: ${BASE_URL}
+---
+- extendedWaitUntil:
+    visible:
+      id: "app-user-menu-name"
+    timeout: 20000
+    optional: true
+- openLink: ${BASE_URL}/?login=admin
+- runFlow:
+    file: _shared/login.yaml
+    when:
+      visible:
+        id: "login-modal-title"
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+- openLink: ${BASE_URL}/dashboard
+- extendedWaitUntil:
+    visible:
+      text: "总览与观测"
+    timeout: 30000
+- assertVisible:
+    text: "接入"
+- assertVisible:
+    text: "返回旧版"
+- assertNotVisible: "密钥与用户"
+- assertNotVisible: "请求与会话"

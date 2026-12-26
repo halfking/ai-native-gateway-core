@@ -12,7 +12,7 @@ ENV_FILE="${ENV_FILE:-.env.ia-preview}"
 SSH_TARGET="${SSH_TARGET:-211}"
 REMOTE_CONTAINER="${REMOTE_CONTAINER:-llm-gateway-211-a}"
 DATA_ROOT="${IA_PREVIEW_DATA_ROOT:-$HOME/Downloads/kaixuan/llm-gateway-ia-preview}"
-PREVIEW_URL="http://127.0.0.1:28781/?ia=next"
+PREVIEW_URL="http://127.0.0.1:28781/"
 
 if [ -f "$REPO_ROOT/scripts/lib/gocache.sh" ]; then
   # shellcheck disable=SC1091

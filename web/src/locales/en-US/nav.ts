@@ -167,6 +167,6 @@ export default {
     backCurrent: 'Back to classic',
     badge: 'New IA preview',
     hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
-    hintCurrent: 'Preview the target information architecture (default stays classic).',
+    hintCurrent: 'Switch to the new left sidebar navigation (routes unchanged; switch back anytime).',
   },
 }

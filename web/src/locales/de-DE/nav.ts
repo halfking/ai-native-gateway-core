@@ -170,6 +170,6 @@ export default {
     backCurrent: 'Zurück zur klassischen Ansicht',
     badge: 'Neue IA-Vorschau',
     hintNext: 'Vorschau der aufgabenbasierten Navigation; Routen bleiben unverändert. Jederzeit zurückwechselbar.',
-    hintCurrent: 'Vorschau der Ziel-Informationsarchitektur (Standard bleibt klassisch).',
+    hintCurrent: 'Zur neuen linken Seitenleiste wechseln (Routen unverändert, jederzeit zurückwechselbar).',
   },
 }

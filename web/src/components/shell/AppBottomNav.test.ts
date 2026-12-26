@@ -42,7 +42,8 @@ const i18n = createI18n({
 const PRIMARY = [
   { path: '/dashboard', label: '总览', labelKey: 'nav.item.overview', icon: '📊', exact: true },
   { path: '/requests', label: '请求', labelKey: 'nav.item.requests', icon: '📈' },
-  { path: '/chat', label: '对话', labelKey: 'nav.item.chat', icon: '💬' },
+  // 新 IA next 导航真源剥离 emoji（Pack C）⇒ 用空 icon 验证底栏首字回退
+  { path: '/chat', label: '对话', labelKey: 'nav.item.chat', icon: '' },
   { path: '/models', label: '模型', labelKey: 'nav.item.models', icon: '🧠' },
   { path: '/keys', label: '密钥', labelKey: 'nav.item.keys', icon: '🔑' },
 ]
@@ -144,6 +145,11 @@ describe('AppBottomNav：席位契约', () => {
     await w.find('[data-testid="app-bottom-nav-more"]').trigger('click')
     expect(w.emitted('more')).toHaveLength(1)
     expect(w.find('[data-testid="app-bottom-nav-more"]').attributes('data-nav-path')).toBeUndefined()
+  })
+
+  it('icon 为空时回退文案首字（新 IA 剥离 emoji 后底栏不留白）', async () => {
+    const w = await mountAt('/chat', 'compact')
+    expect(w.find('[data-nav-path="/chat"] .app-bottom-nav__icon').text()).toBe('对')
   })
 
   it('点击席位 emit navigate 并带上 NavItem', async () => {

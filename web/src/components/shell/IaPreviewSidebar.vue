@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * IaPreviewSidebar — ?ia=next 桌面左侧任务面导航。
+ * IaPreviewSidebar — 桌面左侧任务面导航（新 IA 默认入口）。
  * 数据与 AppTopbar / AppNavDrawer 同源（useAppNav）。
- * 仅在预览 IA + 非移动布局下由 App.vue 挂载；旧 IA 不渲染。
+ * 仅在新 IA + 非移动布局（>=1024）下由 App.vue 挂载；旧 IA 不渲染。
  * 2026-12-08: 支持折叠/展开状态（useSidebarCollapse）。
  * 2026-12-09: 折叠态点击分组按钮弹出浮层子菜单，保证收起后仍可完整操作。
  * 2026-12-25: 侧栏交互升级：
@@ -1473,22 +1473,12 @@ onBeforeUnmount(() => {
 }
 
 /*
-  ★ 2026-12-07 L417 轮订正：原写 1023px（白名单外）⇒ 收敛到白名单值 1024。
-  ★ 依据＝仓内 CSS 断点惯例：`config/breakpoints.ts` 的 desktop 档＝1024，
-  ★ 全仓 36 处 `max-width: 1024px`（含本壳同族 `components/ui/FilterBar.vue:277`
-  ★ 与 `components/shell/AppTopbar.vue` 体系）★，白名单值 480/640/768/1024/1440。
-  ★ ★ 1px 边界语义：1023 → 1024 后，恰好 1024px 视口由「显示侧栏」变为「隐藏侧栏」★
-  ★ ⇒ ★ 这不是纯读数订正、★ 是行为微调（1px 断点差）★。
-  ★ 选它而非 767.98 分数写法：分数边界是 window-class 层（compact 上界）的专用形态，
-  ★ `styles/hyper.css` 那两处有专门的门豁免（见 gates.spec.ts:78）★；本处是
-  ★ 「desktop 档以下不显示侧栏」⇒ 与 desktop=1024 档位对齐最贴切。
+  ★ 2026-12-26：桌面/移动显隐统一由 App.vue 的 `isNextIa && !isMobile` 决定
+  ★ （useBreakpoint 的 <1024 口径，桌面 >=1024 才挂载侧栏，<1024 由汉堡 +
+  ★ AppNavDrawer 接管）。不再在此写 `@media (max-width: 1024px) { display:none }`：
+  ★ CSS 的 max-width:1024 含 1024，而 JS isMobile 是 <1024 ⇒ 恰好 1024px 视口会
+  ★ 出现「侧栏隐藏 + 顶栏无旧导航」的导航真空。单一口径后 1024px 归桌面侧栏。
 */
-@media (max-width: 1024px) {
-  .ia-sidebar {
-    display: none;
-  }
-}
-
 /* 空间移动的 reduced-motion 路径：保留透明度/颜色反馈，去掉位移与旋转。 */
 @media (prefers-reduced-motion: reduce) {
   .ia-sidebar__indicator--ready,

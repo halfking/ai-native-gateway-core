@@ -26,7 +26,7 @@ cd web && ./node_modules/.bin/vitest run \
   src/config/navLabelCollision.test.ts
 ```
 
-确认：无 `?ia` 时菜单 emoji 与改前一致；`?ia=next` 时无回归、path 仍全覆盖。
+确认：`?ia=current` 时旧菜单 emoji 与改前一致；默认（next，无需 `?ia=next`）时无回归、path 仍全覆盖。
 
 ## 模型建议
 

@@ -28,7 +28,7 @@ cd web && ./node_modules/.bin/vitest run \
   src/components/shell/AppTopbar.responsive.test.ts
 ```
 
-手工：`?ia=next` 与不加参数各看 light/dark；RTL（`ar`）下版本号仍可见。
+手工：默认（新 IA）与 `?ia=current`（旧 IA）各看 light/dark；RTL（`ar`）下版本号仍可见。
 
 ## 模型建议
 

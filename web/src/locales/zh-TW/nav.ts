@@ -170,6 +170,6 @@ export default {
     backCurrent: '返回舊版',
     badge: '新 IA 預覽',
     hintNext: '正在預覽任務面選單；路徑未變，可隨時返回舊版',
-    hintCurrent: '切換到目標資訊架構選單預覽（不影響預設使用者）',
+    hintCurrent: '切換到新左側邊欄導覽（路徑不變，可隨時返回舊版）',
   },
 }

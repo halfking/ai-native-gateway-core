@@ -170,6 +170,6 @@ export default {
     backCurrent: 'Revenir à la console classique',
     badge: 'Nouvel aperçu IA',
     hintNext: 'Aperçu de la navigation par tâches ; les routes restent inchangées. Revenez à tout moment.',
-    hintCurrent: 'Aperçu de l’architecture d’information cible (le mode par défaut reste classique).',
+    hintCurrent: 'Passer à la nouvelle barre latérale gauche (les routes restent inchangées ; retour possible à tout moment).',
   },
 }

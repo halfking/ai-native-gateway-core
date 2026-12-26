@@ -1,8 +1,9 @@
 /**
- * useIaPreview — 信息架构预览开关（2026-12-06）。
+ * useIaPreview — 信息架构切换开关（2026-12-06；默认入口 2026-12-26 切换为 next）。
  *
  * 与 theme.ts 同构：`?ia=next|current` URL 永远赢，其次 localStorage
- * （`llmgw_ia_preview`），默认 `current`（旧菜单）。
+ * （`llmgw_ia_preview`），无显式选择时默认 `next`（新左侧边栏入口）。
+ * 旧版 IA 仍通过显式 `?ia=current` / localStorage `current` 或顶栏切换按钮可达。
  *
  * ★ 幂等写 data-ia：属性值未变不重写，避免 MutationObserver 自激
  *   （同类缺陷已在 applyTheme 修过，这里照抄纪律）。
@@ -16,6 +17,9 @@ export type IaPreviewMode = 'current' | 'next'
 
 export const IA_PREVIEW_STORAGE_KEY = 'llmgw_ia_preview'
 export const URL_IA_KEY = 'ia'
+
+/** 无 URL 参数且无本地偏好时的默认 IA：新左侧边栏（无需 ?ia=next）。 */
+export const DEFAULT_IA_PREVIEW: IaPreviewMode = 'next'
 
 export function isIaPreviewMode(value: unknown): value is IaPreviewMode {
   return value === 'current' || value === 'next'
@@ -74,8 +78,8 @@ export function detectIaPreview(): IaPreviewMode {
   } catch {
     /* ignore */
   }
-  applyIaPreview('current')
-  return 'current'
+  applyIaPreview(DEFAULT_IA_PREVIEW)
+  return DEFAULT_IA_PREVIEW
 }
 
 /** 纯读当前生效模式（观察者回调必须用这个，勿用 detect）。 */
@@ -90,7 +94,7 @@ export function currentIaPreview(): IaPreviewMode {
   } catch {
     /* ignore */
   }
-  return 'current'
+  return DEFAULT_IA_PREVIEW
 }
 
 export function setIaPreview(mode: IaPreviewMode): void {
@@ -172,6 +176,6 @@ export function _resetIaPreviewForTests(): void {
   } catch {
     /* ignore */
   }
-  applyIaPreview('current')
-  iaModeRef.value = 'current'
+  applyIaPreview(DEFAULT_IA_PREVIEW)
+  iaModeRef.value = DEFAULT_IA_PREVIEW
 }

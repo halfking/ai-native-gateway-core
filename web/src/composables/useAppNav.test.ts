@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { navDrawerOpen, useAppNav, _resetUseAppNavForTests } from './useAppNav'
+import { _resetIaPreviewForTests, setIaPreview } from './useIaPreview'
 
 // 角色开关（可按用例切换）
 const roleState = vi.hoisted(() => ({
@@ -71,48 +72,115 @@ describe('useAppNav', () => {
     roleState.superAdmin = true
     roleState.platformOps = true
     roleState.providerConsole = true
+    roleState.tenantAdmin = false
+    roleState.orgAdmin = false
     opsState.remote = null
     opsState.showOps = false
     _resetUseAppNavForTests()
+    _resetIaPreviewForTests()
+    window.history.replaceState({}, '', '/')
   })
 
   afterEach(() => {
     _resetUseAppNavForTests()
+    _resetIaPreviewForTests()
+    window.history.replaceState({}, '', '/')
   })
 
-  it('超管/运维视图：包含 super 分组与运维中心，且过滤租户专属分组', () => {
+  it('默认投影为新 IA（next）：超管/运维视图包含 next 分组并过滤 tenantOnly 与管理屏障', () => {
     const w = mountNav()
-    const groups = (w.vm.nav as ReturnType<typeof useAppNav>).navGroups.value
+    const nav = w.vm.nav as ReturnType<typeof useAppNav>
+    const groups = nav.navGroups.value
     const ids = groups.map((g) => g.id)
-    expect(ids).toContain('tenant-users')
-    expect(ids).toContain('data-ops')
-    expect(ids).not.toContain('tenant-portal') // tenantOnly 全部被过滤
-    // 本地 opsplatform 组带 opsPlatform 标记：维护服务未探测可达时隐藏（与
-    // AppTopbar 现状一致）；远端合并场景见下方用例
+    // 新 IA 分组（默认入口，无需 ?ia=next）
+    for (const id of ['overview', 'access', 'models-providers', 'identity', 'reliability', 'security', 'commerce', 'system', 'help']) {
+      expect(ids, id).toContain(id)
+    }
+    expect(ids).not.toContain('operations') // 旧 IA 分组不再默认出现
+    expect(ids).not.toContain('tenant-users')
+    // tenantOnly 条目对平台视图过滤（/tenant/models 在 next 的 models-providers 组）
+    const modelsProviders = groups.find((g) => g.id === 'models-providers')!
+    expect(modelsProviders.items.map(({ item }) => item.path)).not.toContain('/tenant/models')
+    expect(modelsProviders.items.map(({ item }) => item.path)).toContain('/models')
+    // 本地 opsplatform 组带 opsPlatform 标记：维护服务未探测可达时隐藏
     expect(ids).not.toContain('opsplatform')
+    expect(ids).not.toContain('extensions')
   })
 
-  it('租户门户：仅租户可见分组，super 项被过滤', () => {
+  it('租户门户（默认 next）：仅可见租户/用户面条目，super 与 management 项被过滤', () => {
     roleState.superAdmin = false
     roleState.platformOps = false
     roleState.providerConsole = false
     const w = mountNav()
     const nav = w.vm.nav as ReturnType<typeof useAppNav>
     const ids = nav.navGroups.value.map((g) => g.id)
-    // 2026-11-04 W1-T1：tenant-portal 组退役并入 operations（A-13）——
-    // 租户门户视角现在看到的是 operations 组的「我的服务」5 项。
-    expect(ids).toContain('operations') // tenantOnly 项迁入的新组
+    // 新 IA 把 tenantOnly 项拆到 models-providers / usage-billing
+    const usageBilling = nav.navGroups.value.find((g) => g.id === 'usage-billing')
+    expect(usageBilling).toBeTruthy()
+    // ★ 2026-11-27：/tenant/pricing 挂 navHidden；/my/usage 也挂隐藏清单；
+    //   /admin/usage-trends 为 userFacing ⇒ 仍可见。
+    expect(usageBilling!.items.map(({ item }) => item.path)).toEqual([
+      '/tenant/usage', '/tenant/bills', '/tenant/account', '/admin/usage-trends',
+    ])
+    expect(ids).not.toContain('identity') // 全部需要 tenantAdmin/orgAdmin/super
+    expect(ids).not.toContain('opsplatform')
+    const access = nav.navGroups.value.find((g) => g.id === 'access')
+    expect(access).toBeTruthy()
+    // key-applications 为 super 项被过滤；/keys 等用户面入口保留。
+    expect(access!.items.map(({ item }) => item.path)).toEqual([
+      '/keys', '/examples', '/examples#auto-config', '/chat',
+    ])
+    // system 组仅剩未激活专属入口；管理项（system-config / proxy / modules 等）
+    // 对租户门户隐藏。sanitize-rules 在 next 中归入 security 组且无角色门。
+    const system = nav.navGroups.value.find((g) => g.id === 'system')
+    expect(system).toBeTruthy()
+    expect(system!.items.map(({ item }) => item.path)).not.toContain('/admin/system-config')
+    expect(system!.items.map(({ item }) => item.path)).not.toContain('/admin/proxy')
+    const security = nav.navGroups.value.find((g) => g.id === 'security')
+    expect(security).toBeTruthy()
+    const securityPaths = security!.items.map(({ item }) => item.path)
+    expect(securityPaths).toContain('/admin/sanitize-rules')
+    expect(securityPaths).not.toContain('/model-integrity')
+  })
+
+  it('tenant_admin / org_admin：identity 组按管理级别开放（next 默认投影）', () => {
+    roleState.superAdmin = false
+    roleState.platformOps = false
+    roleState.providerConsole = false
+    roleState.tenantAdmin = true
+    roleState.orgAdmin = false
+    const w = mountNav()
+    const nav = w.vm.nav as ReturnType<typeof useAppNav>
+    const identity = nav.navGroups.value.find((g) => g.id === 'identity')
+    expect(identity).toBeTruthy()
+    expect(identity!.items.map(({ item }) => item.path)).toEqual(['/tenants', '/orgs', '/users'])
+
+    roleState.tenantAdmin = false
+    roleState.orgAdmin = true
+    const w2 = mountNav()
+    const nav2 = w2.vm.nav as ReturnType<typeof useAppNav>
+    const identity2 = nav2.navGroups.value.find((g) => g.id === 'identity')
+    expect(identity2).toBeTruthy()
+    expect(identity2!.items.map(({ item }) => item.path)).toEqual(['/orgs', '/users'])
+  })
+
+  it('显式回退旧 IA（?ia=current）仍使用 NAV_GROUPS：租户门户看到 operations 与密钥入口', () => {
+    setIaPreview('current')
+    roleState.superAdmin = false
+    roleState.platformOps = false
+    roleState.providerConsole = false
+    const w = mountNav()
+    const nav = w.vm.nav as ReturnType<typeof useAppNav>
+    expect(nav.isNextIa.value).toBe(false)
+    const ids = nav.navGroups.value.map((g) => g.id)
+    expect(ids).toContain('operations')
     const operations = nav.navGroups.value.find((g) => g.id === 'operations')
-    expect(operations).toBeTruthy()
-    // ★ 2026-11-27：/tenant/pricing（套餐与充值）挂 navHidden 路径隐藏清单
-    //   （owner 指令「将套餐与充值菜单进行隐藏」）⇒ 不再出现在任何视角。
     expect(operations!.items.map(({ item }) => item.path)).toEqual([
       '/tenant/models', '/tenant/usage', '/tenant/bills', '/tenant/account',
     ])
-    expect(ids).not.toContain('opsplatform') // 全部 super 项 → 组被过滤
+    expect(ids).not.toContain('opsplatform')
     const tenantUsers = nav.navGroups.value.find((g) => g.id === 'tenant-users')
     expect(tenantUsers).toBeTruthy()
-    // 用户管理标记为 management，租户门户只保留密钥入口。
     expect(tenantUsers!.items.map(({ item }) => item.path)).toEqual(['/keys'])
   })
 
@@ -227,7 +295,10 @@ describe('useAppNav', () => {
     expect(ops).toBeTruthy()
     const paths = ops!.items.map(({ item }) => item.path)
     expect(paths).toContain('/maintain/ops/releases')
-    expect(paths).toContain('/ops/vibecoding')
+    // 新 IA 把 /ops/vibecoding 归到 extensions 组（opsPlatform 门控仍保留）
+    const extensions = nav.navGroups.value.find((g) => g.id === 'extensions')
+    expect(extensions).toBeTruthy()
+    expect(extensions!.items.map(({ item }) => item.path)).toContain('/ops/vibecoding')
   })
 
 it('非管理视角：远端运维菜单整组不合并（tenant_admin 也不可见）', async () => {
@@ -251,9 +322,11 @@ it('非管理视角：远端运维菜单整组不合并（tenant_admin 也不可
     expect(nav.navGroups.value.map((g) => g.id)).not.toContain('opsplatform')
     // management 条目（凭据监控/自动路由闭环等）同轮对 tenant_admin 隐藏：
     // isManagementView = isPlatformOps，tenant_admin 不再是管理视角
-    const modelsRouting = nav.navGroups.value.find((g) => g.id === 'models-routing')
-    expect(modelsRouting).toBeTruthy()
-    expect(modelsRouting!.items.map(({ item }) => item.path)).not.toContain('/routing-v2/credentials')
+    const reliability = nav.navGroups.value.find((g) => g.id === 'reliability')
+    expect(reliability).toBeTruthy()
+    expect(reliability!.items.map(({ item }) => item.path)).not.toContain('/routing-v2/credentials')
+    expect(reliability!.items.map(({ item }) => item.path)).not.toContain('/routing-v2/auto-ops')
+    expect(reliability!.items.map(({ item }) => item.path)).toContain('/routing-v2')
   })
 
   // ★ 2026-11-27：userFacing 穿透 —— /dashboard、/live 等条目对普通用户可见
