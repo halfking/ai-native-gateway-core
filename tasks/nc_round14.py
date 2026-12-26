@@ -2,13 +2,16 @@
 """R14 负控 harness：每组负控必须「变红」，且还原后 sha256 逐字节一致。"""
 import hashlib, os, shutil, subprocess, sys, tempfile
 
-REPO = "/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor"
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "scripts", "lib"))
+import gocache
 
 def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
 def run_tests(pkg, pattern):
-    r = subprocess.run(["go", "test", pkg, "-run", pattern, "-count=1"], cwd=REPO, capture_output=True, text=True)
+    r = subprocess.run(["go", "test", pkg, "-run", pattern, "-count=1"],
+                       cwd=REPO, env=gocache.env("mutate", REPO), capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 NEG = [
