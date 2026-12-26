@@ -1082,25 +1082,61 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		//	  ⇒ 客户端拿到的是**别的上游的内容**（实测 PROBE-R3-14：
 		//	  发布者 A 的 URI 被 B 应答）。
 		//
-		//	★ 归属判定分**两层**（两层都要）：
+		//	★ 归属判定分**两层**（R3-19 收口后口径收紧）：
 		//	  ① **观测表**（`forwardOwner`）：网关自己在 `resources/list`
 		//	    时记下「哪个适配器发布了哪个 URI」⇒ **最可信**
 		//	    （是网关的观测，不是上游的自称）。
-		//	  ② **规范化前缀**（`<adapter>__`）：网关自己的命名格式
-		//	    （与 `NormalizeToolName` 同格式）⇒ 仍属网关侧信号。
+		//	  ② **规范化前缀**（`<adapter>__`）：★ **已移除**（见 R3-19）
+		//	    ⇒ 前缀同样取自**上游自称的 URI** ⇒ 保留它＝把 R3-14 的
+		//	    洞从「host 段」挪到「前缀段」而已。
 		//
-		//	★ 兜底：两层都判不中 ⇒ 回退**广播**（保留可用性）
+		//	★ 兜底：观测表判不中 ⇒ 回退**广播**（保留可用性）
 		//	  ⇒ 与 A-1 的「归属不可判定 ⇒ 广播」口径一致。
 		//
-		//	★ 为什么两层**都要**：只留观测表 ⇒ 客户端**未先拉清单**
-		//	  直接读 URI 时恒判不中 ⇒ 恒广播 ⇒ A-1 的「同名 URI 跨上游
-		//	  混在一起」的收益整个丢掉；只留前缀 ⇒ 上游仍可用
-		//	  `<adapter>__` 形状**冒充**别的适配器（R3-14 的根因）。
-		//	  ⇒ 观测表优先、前缀兜底 ⇒ 两者各取所长。
-		if name, ok := g.forwardOwnerLookup(id.TenantID, target.uri); ok {
+		//	★ 为什么**只能**信观测表：观测表是**网关自己的观测**
+		//	  ⇒ 即使 URI 形状被上游伪造，观测表也指向**真正的发布者**。
+		//	  ⇒ 任何**取自 URI 字符串**的信号（host 段、前缀）都可被
+		//	  上游伪造 ⇒ 一律不进路由判定。
+		//
+		//	★ 代价（诚实登记）：客户端**未先拉清单**就按上游声明的
+		//	  命名空间读 URI 时 ⇒ 归属恒判不中 ⇒ 恒广播 ⇒
+		//	  「同名 URI 跨上游混在一起」的收益整个丢掉（R-L481-1）。
+		//	  ⇒ 这是**用可用性换正确性**的取舍：宁可多打几个上游，
+		//	  也不要把读取**单播**给一个上游自称的、可能并非发布者的
+		//	  适配器 ⇒ 因为单播一旦判错，客户端拿到的是**别的上游的
+		//	  内容**（跨适配器内容替换），而广播最多是「多打几个上游」。
+		if name, ok := g.forwardOwnerLookupLive(id.TenantID, target.uri, adapters); ok {
 			routedAdapter = name
-		} else if name, ok := matchForwardAdapter(adapters, target.uri); ok {
-			routedAdapter = name
+		}
+	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-19）★：**前缀信号只用于授权闸，
+	//	不用于路由**。
+	//
+	//	★ 为什么把「归属判定」与「授权判定」拆成两个信号：
+	//	  · **路由**（打给谁）⇒ 必须是**可信**的 ⇒ 只信观测表
+	//	    （前缀取自上游自称的 URI ⇒ 可伪造 ⇒ 冒充别的适配器）。
+	//	  · **授权**（该不该访问）⇒ 只需知道「URI 指向的那个适配器
+	//	    对这把 key 不可见」⇒ 用前缀**判定不可见**是**安全**的：
+	//	    判错的方向是「多拒绝一次」⇒ **fail-closed** ⇒ 不会把
+	//	    内容发给无权的主体 ⇒ 也不会泄露内容。
+	//
+	//	★ 不拆开的后果（实测 PROBE-R3-19）：
+	//	  把前缀当路由信号 ⇒ 上游 A 声明 `memora2__secret` ⇒ 网关单播
+	//	  给 memora2 ⇒ 客户端拿到 B 的内容（"FROM-B-THE-OWNER"）。
+	//
+	//	★ 不拆开的**另一种**后果（本轮回归实测）：
+	//	  把前缀整个删掉 ⇒ A-1c 的 403 闸也一起没了 ⇒ 归属指向的
+	//	  适配器不可见时 ⇒ 200 + 空结果 ⇒ 「无权访问」又被伪装成
+	//	  「资源不存在」⇒ 回归第二轮已修的缺陷。
+	//
+	//	⇒ 拆开：前缀 ⇒ 授权闸（403）；观测表 ⇒ 路由（单播）。
+	if routedAdapter == "" && target.uri != "" {
+		if name, ok := forwardAdapterNamedByURI(adapters, target.uri); ok {
+			if !g.forwardAdapterVisible(id, adapters, name) {
+				return nil, Errorf(CodeToolNotAllowed, "forward target %q is not accessible", name).
+						WithData(map[string]any{"adapter": name}),
+					http.StatusForbidden
+			}
 		}
 	}
 	// ★ 2026-12-25（A-1c）★：**归属已判定但目标上游对调用方不可见** ⇒
@@ -1173,7 +1209,25 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		//	★ 只在**列表类**方法上记（`resources/read` 的响应是单条内容，
 		//	  它的 URI 是**读取目标**而非「发布声明」⇒ 记它会把
 		//	  「我回了这个 URI」误当成「我拥有这个 URI」）。
-		if req.Method == "resources/list" || req.Method == "prompts/list" {
+		// ★ 2026-12-26（第四轮批判式审计轮 R4-1）★：**只**把
+		//	`resources/list` 的 URI 记进**资源**归属表。
+		//
+		//	★ 修复前：`prompts/list` 也记 ⇒ 但提示词条目的标识是
+		//	  **`name`**（MCP 规范的 `Prompt` 只有 name/description/
+		//	  arguments，**没有 uri**）⇒ 提示词名与资源 URI 落进
+		//	  **同一个命名空间** ⇒ 上游 A 声明一个提示词叫
+		//	  `memora__doc` ⇒ 资源 `memora__doc` 的归属被**劫持**
+		//	  给 A ⇒ 后续 `resources/read` 被**单播**给 A ⇒
+		//	  客户端拿到 A 的内容而不是真正持有该资源的上游 B 的内容
+		//	  （实测 PROBE-R4-A）。
+		//
+		//	★ 口径：**资源 URI 与提示词名是两个命名空间**
+		//	  ⇒ 归属表**只**记资源 URI ⇒ 提示词永远不参与
+		//	  `resources/read` 的归属判定。
+		//
+		//	★ 提示词侧的归属另有其表（不在本轮范围）：`prompts/get`
+		//	  面尚未接线 ⇒ 本轮**只**是不再污染资源归属表。
+		if req.Method == "resources/list" {
 			g.recordForwardOwner(id.TenantID, a.Name, res.Result)
 		}
 		// ★ 2026-12-25（A-3）★：转发面的**成功**事件用 `AuditKindUpstream`
@@ -1203,6 +1257,18 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		return nil, Errorf(CodeUpstreamError, "forward to upstream failed: %s", lastErr.Error()).
 				WithData(map[string]any{"adapter": lastAdapt, "failed_adapters": failed}),
 			http.StatusBadGateway
+	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-20）★：**广播回退时按 URI 过滤**。
+	//
+	//	归属**不可判定** ⇒ 广播 ⇒ 每个上游都可能回**自己别的资源**
+	//	⇒ 合并结果里混进与本次请求**无关**的条目
+	//	（实测 PROBE-R3-20：请求 `mem://doc` ⇒ 结果里混进
+	//	`other__secret` ⇒ 客户端读 A 的资源却拿到 B 的无关内容）。
+	//
+	//	★ 只在**广播回退**（`routedAdapter == ""`）时生效
+	//	  ⇒ 归属已判定（单播）时结果本就只有一个上游 ⇒ 零行为变更。
+	if routedAdapter == "" && target.uri != "" {
+		filterForwardEntriesByURIWithAdapters(merged, target.uri, adapters)
 	}
 	// ★ 出参脱敏（R-F1）：与 `tools/call` 分支同口径。
 	//   合并结果里的**所有**字符串值都要过一遍脱敏器（结构保持不变）。
@@ -1305,29 +1371,43 @@ func resolveForwardTarget(req jsonrpcRequest) forwardTarget {
 	return forwardTarget{uri: strings.TrimSpace(params.URI)}
 }
 
-// matchForwardAdapter 在候选适配器里判定某个资源 URI 的**归属**。
+// ★ 2026-12-26（第四轮批判式审计轮 R4-4）★：`matchForwardAdapter`
+//	与 `matchForwardAdapterObserved` **已删除**（两个都是零调用的死代码）。
 //
-// ★ 2026-12-25（第二轮批判式审计轮 A-1）★：**两段式路由**。
+//	★ 为什么必须删（三条实测口径，缺一不可）：
+//	  ① Go **不会**因为「函数没被调用」而编译失败（只有未用的**变量**
+//	     与**导入**才编译失败）⇒ 「任何调用都会被编译期发现」是**假**的。
+//	  ② `TestRound3SourceGates` **并不**断言 `matchForwardAdapter`
+//	     存在（实测：该门只断言 host 段信号已移除 ＋ 观测表两个函数名）
+//	     ⇒ 注释里点名的那个守卫**根本不存在**。
+//	  ③ `golangci-lint` 的 `unused` 门**会**报它
+//	     （实测：`mcp/server.go: func matchForwardAdapter is unused`）
+//	     ⇒ 留着就是**挂着一条真 lint 红**。
 //
-//	根因：MCP 资源 URI 的 **host 段是上游自己定义的命名空间**
-//	（上游 A 用 `mem://doc`、上游 B 用 `doc://x`），**与本网关的
-//	适配器名（`memora`）没有必然对应关系**。初版（R-F7）把 host 段
-//	直接当适配器名做等值匹配 ⇒ 几乎永远判不中 ⇒ 全部上游被跳过
-//	⇒ 实测 `resources/read` 恒返回 `{}`（PROBE-H／PROBE-N：
-//	上游调用数 0）⇒ **R-F7 与 R-F4 互相抵消**，功能整体不可用。
+//	★ 归属判定的**真正**锚点改成**行为级**守卫
+//	  （`TestForwardOwnershipPrefixFallbackNotSpoofable` 等）
+//	  ⇒ 不再靠「留一个没人调的函数」当锚点。
 //
-//	★ 订正口径：
+//	★ 第二轮的 `TestRound2SourceGates` 断言随之改口径
+//	  （见 `mcp/critical_audit_round2_test.go` 的改动说明）。
+
+// forwardAdapterNamedByURI 按 **`<adapter>__` 前缀**取 URI 指向的适配器名。
 //
-//	① **归属可判定** ⇒ 只打那一个上游（保留 R-F7 的收益：
-//	  不再把不同上游的同名资源混在一起）。
-//	② **归属不可判定** ⇒ **回退广播**（保留既有可用性：上游自报的
-//	  URI 命名空间不透明时仍能把资源取回来），并由 `mergeListResult`
-//	  按 URI 去重 ⇒ 不会重复堆叠同名内容。
+// ★ 2026-12-26（第三轮批判式审计轮 R3-19）★：**只用于授权闸，不用于路由**。
 //
-//	归属判定信号：
-//	· URI 以 `<adapter>__` 开头 ⇒ 本网关的规范化前缀 ⇒ 归属明确。
-//	· URI 的 host 段**等值**等于某个适配器名 ⇒ 归属明确。
-func matchForwardAdapter(adapters []Adapter, uri string) (string, bool) {
+//	★ 为什么这个信号仍可用（虽然它取自**上游自称的 URI**）：
+//	  本函数**只**参与「这个适配器对调用方**可见吗**」的判定
+//	  ⇒ 判错的方向是「**多拒绝一次**」⇒ fail-closed
+//	  ⇒ 既不会把内容发给无权的主体 ⇒ 也不会泄露内容。
+//	  ⇒ 与「用它决定**打给谁**」有本质区别（后者判错 ⇒
+//	  **内容被跨适配器替换** ⇒ 实测 PROBE-R3-19）。
+//
+//	★ 与「路由」分开的后果：
+//	  · 路由只信 `forwardOwner` 观测表（网关自己的观测）。
+//	  · 授权额外认前缀 ⇒ 观测表判不中、但 URI 前缀指向一个
+//	    **对这把 key 不可见**的适配器时 ⇒ 仍回 **403**
+//	    （A-1c 口径不回归）⇒ 而不是 200 + 空结果。
+func forwardAdapterNamedByURI(adapters []Adapter, uri string) (string, bool) {
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
 		return "", false
@@ -1339,56 +1419,6 @@ func matchForwardAdapter(adapters []Adapter, uri string) (string, bool) {
 		if strings.HasPrefix(uri, a.Name+"__") {
 			return a.Name, true
 		}
-	}
-	// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：**host 段信号被移除**。
-	//
-	//	原因：URI 的 host 段是**上游自己声明的命名空间**（上游 A 用
-	//	`mem://doc`、上游 B 用 `doc://x`）⇒ 既**几乎永远判不中**
-	//	（上一轮 A-1 实测 ⇒ `resources/read` 恒空 ⇒ 功能整体不可用），
-	//	又是一个**上游可控**的路由信号（上游声明 `memora://x` ⇒
-	//	网关把读取单播给 memora ⇒ 内容被跨适配器替换）。
-	//
-	//	⇒ 两头都不划算 ⇒ **只保留网关自己的规范化前缀**信号
-	//	  （`<adapter>__`，与 `NormalizeToolName` 同一格式）
-	//	  ⇒ 归属判定不再受上游自称的 URI 形状左右。
-	//
-	//	★ 残留边界（R-L480-1）：客户端**未先拉清单**就按上游声明的
-	//	  命名空间读某个 URI 时，归属仍可能落到同名适配器上
-	//	  ⇒ 已拉过清单的场景由 `forwardOwner` 表**优先**接管。
-	return "", false
-}
-
-// matchForwardAdapterObserved 在**网关自己观测到**的归属表里判定 URI 的归属。
-//
-// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：**上游自称的 URI 不得决定路由**。
-//
-//	上一轮（A-1）的归属判定信号有两个：
-//	① URI 以 `<adapter>__` 开头；
-//	② URI 的 host 段**等值**等于某个适配器名。
-//
-//	★ 根因：这两个信号**都取自 URI 字符串**，而 URI 字符串是
-//	  **上游自己声明**的（上游在 `resources/list` 里回什么 URI 就是什么）
-//	  ⇒ 上游 M 可以声明 `otheradapter__x` ⇒ 网关把后续对该 URI 的
-//	  读取**单播**给 otheradapter ⇒ **内容被跨适配器替换**。
-//
-//	实测（PROBE-R3-14）：上游 A 发布 `memora2__secret`，上游 B 也持有
-//	同名 URI ⇒ 网关单播给 B ⇒ 客户端拿到的是 **B 的内容**（"FROM-B-THE-OWNER"）
-//	而不是**发布者 A 的内容**（"FROM-A"）⇒ 归属被上游左右。
-//
-//	★ 修法：归属只信**网关自己观测到的清单**：
-//	  `resources/list` / `prompts/list` 聚合时，网关顺手记下
-//	  「哪个适配器发布了哪个 URI」⇒ 后续 `resources/read` 只按这张表路由。
-//	  ⇒ 上游自称的 URI 形状**不再影响路由**（它只是 URI 的一部分）。
-//
-//	★ 兜底：表里查不到 ⇒ **回退广播**（保留可用性）⇒
-//	  与 A-1 的「归属不可判定 ⇒ 广播」口径一致。
-func matchForwardAdapterObserved(observed map[string]string, uri string) (string, bool) {
-	uri = strings.TrimSpace(uri)
-	if uri == "" || len(observed) == 0 {
-		return "", false
-	}
-	if adapter, ok := observed[uri]; ok && adapter != "" {
-		return adapter, true
 	}
 	return "", false
 }
@@ -1469,6 +1499,41 @@ func (g *Gateway) forwardOwnerLookup(tenantID, uri string) (string, bool) {
 		return "", false
 	}
 	return adapter, true
+}
+
+// forwardOwnerLookupLive 查归属表，**并剔除已下线的适配器**。
+//
+// ★ 2026-12-26（第四轮批判式审计轮 R4-3）★：**陈旧条目**把资源永久挡住。
+//
+//	根因：归属表**只增不减**（R3-16 只加了 FIFO 上限，没加**失效**语义）
+//	⇒ 适配器被**下线**（从 store 删除）后，表里那条归属**依然指向它**
+//	⇒ `forwardAdapterVisible` 在候选适配器里**找不到**它 ⇒ 判「不可见」
+//	⇒ `resources/read` **恒 403**（`forward_target_forbidden`）
+//	⇒ 而该资源此刻**根本没有任何上游持有**
+//	⇒ 「**无权访问**」的语义被用来表达「**资源已不存在**」
+//	⇒ 且因条目永不失效 ⇒ **永久**挡住（实测 PROBE-R4-D）。
+//
+//	★ 修法：查表时**顺带校验归属的适配器是否还在**。
+//	  · 适配器**仍在** ⇒ 照旧命中（零行为变更）。
+//	  · 适配器**已下线** ⇒ **当作判不中** ⇒ 归属不可判定 ⇒ 回退
+//	    **广播** ⇒ 与「该资源无人持有」的既有语义一致
+//	    （`forwarded == 0 && failed == 0` ⇒ 回 `200` + 空结果）。
+//
+//	★ 为什么**不**顺手删条目：陈旧条目的**键**仍对应一个**真实存在过**
+//	  的资源 URI ⇒ 若该适配器**被重新上线**（同名复用）⇒ 旧归属
+//	  恰好又是对的 ⇒ 删掉反而丢信息 ⇒ 只在**读路径**上做「存活校验」。
+func (g *Gateway) forwardOwnerLookupLive(tenantID, uri string, adapters []Adapter) (string, bool) {
+	adapter, ok := g.forwardOwnerLookup(tenantID, uri)
+	if !ok {
+		return "", false
+	}
+	// ★ 归属的适配器**已下线** ⇒ 条目陈旧 ⇒ 判不中（回退广播）。
+	for _, a := range adapters {
+		if strings.EqualFold(a.Name, adapter) {
+			return adapter, true
+		}
+	}
+	return "", false
 }
 
 // recordForwardOwner 从一个**列表类**上游响应里抽出「资源 URI」，
@@ -1644,6 +1709,102 @@ func dedupeForwardEntries(dst map[string]any) {
 			}
 			seen[ident] = true
 			out = append(out, item)
+		}
+		dst[key] = out
+	}
+}
+
+// filterForwardEntriesByURIWithAdapters 只保留**请求的那个 URI** 的条目。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-20）★：广播回退时的**内容污染**。
+//
+//	根因：`resources/read` 归属不可判定 ⇒ 回退**广播** ⇒ 每个上游
+//	都可能被要求读这个 URI ⇒ 但上游**可以回自己别的资源**
+//	（它不保证自己拥有该 URI）⇒ 合并结果里会混进
+//	**与本次请求无关的条目**。
+//
+//	实测（PROBE-R3-20）：请求 `mem://doc`；上游 A 回 `mem://doc`
+//	（正确），上游 B 回 `other__secret`（**完全无关的资源**）
+//	⇒ 网关把两条一起放进 `contents` ⇒ 客户端拿到
+//	`{"contents":[{"uri":"mem://doc"},{"uri":"other__secret"}]}`
+//	⇒ **读 A 的资源却拿到了 B 的无关内容** ⇒ 与 R3-14「跨适配器
+//	内容替换」同族，只是这里是**广播面**而不是**单播面**。
+//
+//	★ 修法：广播回退时，**只保留请求 URI 的条目**。
+//	  · 条目带 `uri` 且**等于**请求 URI ⇒ 保留。
+//	  · 条目**没有** `uri` 字段（`contents` 的常见形状：只有
+//	    `mimeType`/`text`）⇒ **无法判定** ⇒ 按「上游回的就是我读的那个」
+//	    处理 ⇒ 保留（否则 `resources/read` 会恒空 ⇒ 回到 A-1 的老坑）。
+//	  · 条目带 `uri` 但**不等于**请求 URI ⇒ 丢弃（明确的无关内容）。
+//
+// ★ 2026-12-26（第四轮批判式审计轮 R4-2）★：**等价 URI 不得被误丢**。
+//
+//	根因：R3-20 的判据是「**逐字相等**」⇒ 但上游**有权**用**自己的
+//	命名空间**回显同一条资源（MCP 规范里 `contents[].uri` 是
+//	**上游声明的** URI，不是客户端请求里的那串字符）⇒ 上游回
+//	`memora__mem://doc` 而客户端请求 `mem://doc` ⇒ **是同一条资源**
+//	（上游只是加了自己的规范化前缀）⇒ 但逐字比较判「不相等」
+//	⇒ **正确内容被当无关内容丢掉** ⇒ `resources/read` **恒空**
+//	（实测 PROBE-R4-B：回 `{"contents":[]}`）。
+//
+//	★ 修法：判据从「逐字相等」放宽为「**去掉适配器规范化前缀后相等**」
+//	  ⇒  · 条目 URI == 请求 URI ⇒ 保留（不变）。
+//	  · 条目 URI == `<某个适配器名>__` ＋ 请求 URI ⇒ 保留
+//	    （★ **只认网关自己的规范化前缀形状** ⇒ 上游**别处**加的
+//	    任意前缀仍然判不中 ⇒ 不会把别的资源放进来）。
+//	  · 其余 ⇒ 丢弃（明确的无关内容）。
+//
+//	★ 为什么只认「适配器规范化前缀」而不做通用 URL 归一：
+//	  通用归一（去 scheme／去尾斜杠／大小写折叠）会把**语义不同**的
+//	  URI 判成同一条 ⇒ 又变成「无关内容混进来」（R3-20 的原洞）
+//	  ⇒ ⇒ 口径必须**窄**：只认本网关自己那一种前缀形状。
+//
+//	★ 只在**广播回退**时生效（归属已判定 ⇒ 单播 ⇒ 结果本就只有
+//	  目标上游的条目）⇒ 零行为变更。
+//
+// filterForwardEntriesByURIWithAdapters 按 URI 过滤转发结果条目。
+//
+// ★ 2026-12-26（第四轮批判式审计轮 R4-2）★：**等价 URI** 判定需要知道
+//
+//	适配器名（才能剥掉规范化前缀）⇒ 故带候选集参数。
+func filterForwardEntriesByURIWithAdapters(dst map[string]any, wantURI string, adapters []Adapter) {
+	wantURI = strings.TrimSpace(wantURI)
+	if wantURI == "" {
+		return
+	}
+	// ★ R4-2：等价判定 = 请求 URI 本身 ＋ 「某适配器名__请求 URI」。
+	//
+	//	★ 只认**本网关自己的**规范化前缀形状 ⇒ 上游在**别处**加的
+	//	  任意前缀仍然判不中 ⇒ 不会把别的资源放进来（R3-20 的原洞
+	//	  不回归）。
+	equivalent := map[string]bool{wantURI: true}
+	for _, a := range adapters {
+		if a.Name == "" {
+			continue
+		}
+		equivalent[a.Name+"__"+wantURI] = true
+	}
+	for _, key := range []string{"resources", "prompts", "contents"} {
+		list, ok := dst[key].([]any)
+		if !ok || len(list) == 0 {
+			continue
+		}
+		out := make([]any, 0, len(list))
+		for _, item := range list {
+			obj, ok := item.(map[string]any)
+			if !ok {
+				out = append(out, item)
+				continue
+			}
+			uri, hasURI := obj["uri"].(string)
+			if !hasURI || uri == "" {
+				// ★ 无 `uri` 字段 ⇒ 无法判定归属 ⇒ 保留。
+				out = append(out, item)
+				continue
+			}
+			if equivalent[uri] {
+				out = append(out, item)
+			}
 		}
 		dst[key] = out
 	}

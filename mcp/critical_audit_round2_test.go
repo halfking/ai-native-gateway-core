@@ -842,8 +842,32 @@ func TestRound2SourceGates(t *testing.T) {
 	localSrc := readSource(t, "local_tools.go")
 
 	// A-1：resources/read 归属不可判定时**必须回退广播**（恒空是回归）。
-	if !strings.Contains(serverSrc, "matchForwardAdapter") {
-		t.Error("mcp/server.go lost the two-stage forward routing (resources/read regressed to always-empty)")
+	//
+	// ★ 2026-12-26（第四轮批判式审计轮 R4-4）★：断言口径改写。
+	//
+	//	★ 原断言：`serverSrc` 含字符串 `"matchForwardAdapter"`。
+	//	  它本意是「归属判定逻辑还在」，但那个字符串**只**出现在
+	//	  一个**零调用的死函数**（`matchForwardAdapter`）的名字里
+	//	  ⇒ ⇒ 断言命中时，归属判定其实**已经**被改成别的实现了
+	//	  ⇒ ⇒ 这是**假绿**：函数被删光、归属判定整个坏掉，
+	//	  只要文件里还留着那个字符串（含**注释**）就照样通过。
+	//
+	//	★ 新断言：锚到**行为级**的接管点。
+	//	  · `forwardOwnerLookupLive` ＝ 归属判定的**唯一**接管点
+	//	    （R4-3 起；R3-19 起是 `forwardOwnerLookup`）。
+	//	  · `forwardAdapterNamedByURI` ＝ 授权闸（403）的前缀判定
+	//	    （R3-19 拆出的第二信号）⇒ 它**不得**回到路由判定。
+	//	  · 归属表**只**信观测 ⇒ `recordForwardOwner` 必须在。
+	//	  ⇒ 这三条**合起来**＝「归属只信观测表 ＋ 不可见 403 闸在」
+	//	    ⇒ 比原来的字符串断言**更贴** A-1 的本意。
+	if !strings.Contains(serverSrc, "forwardOwnerLookupLive") {
+		t.Error("mcp/server.go lost the observed-ownership routing (resources/read regressed to always-empty)")
+	}
+	if !strings.Contains(serverSrc, "forwardAdapterNamedByURI") {
+		t.Error("mcp/server.go lost the prefix-based authorization gate (invisible targets regressed to empty success)")
+	}
+	if !strings.Contains(serverSrc, "recordForwardOwner") {
+		t.Error("mcp/server.go lost the gateway-observed ownership table recorder")
 	}
 	// A-2：脱敏必须走**结构化**路径（文本级会破坏 JSON）。
 	if !strings.Contains(redactSrc, "MaskJSONResult") {
