@@ -313,8 +313,22 @@ func TestRound5SourceGates(t *testing.T) {
 		t.Error("mcp/redact.go lost the JSON unicode escape decoder")
 	}
 	// R5-6：清单面必须脱敏。
-	if !strings.Contains(serverSrc, "g.redactor.MaskJSONResult(string(raw))") {
+	//
+	// ★ 2026-12-26（第十一轮批判式审计轮 R11-1）★：**门禁的锚点改了**。
+	//
+	//	原锚点：`g.redactor.MaskJSONResult(string(raw))`（整份 payload 过值级脱敏）
+	//	  ⇒ 第十一轮证明**这条路本身是错的**：值级脱敏器**按设计**改写**键名**
+	//	  ⇒ ⇒ 发现面的**契约位**被改写（工具名 ⇒ 客户端 404；
+	//	    schema 的属性名 / `required` / `enum` / 数字字面量 ⇒ 改写契约）
+	//	  ⇒ ⇒ 改为**逐字段**脱敏 ⇒ 只有**自由文本取值位**过脱敏器。
+	//
+	//	★ 门禁的**意图**（R5-6）**不变**：清单面**必须**过脱敏器
+	//	  ⇒ 新锚点钉的是**逐字段**那条路径 + 它的调用点。
+	if !strings.Contains(serverSrc, "maskToolViewsForDataPlane(views, g.redactor)") {
 		t.Error("mcp/server.go does not mask the tools/list payload again (upstream-declared descriptions reach the caller verbatim)")
+	}
+	if !strings.Contains(serverSrc, "func maskToolViewsForDataPlane(") {
+		t.Error("mcp/server.go lost the field-aware tools/list masker (R11-1: the whole-payload value-level masker rewrites contract fields)")
 	}
 	// R5-7：主体指纹必须参与自批判定。
 	if !strings.Contains(controlSrc, "approvalSubject(id)") {

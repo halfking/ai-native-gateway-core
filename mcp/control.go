@@ -1207,7 +1207,14 @@ func (c *ControlPlane) handleListAgents(w http.ResponseWriter, r *http.Request) 
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"agents": agents})
+	// ★ 2026-12-26（第十一轮批判式审计轮 R11-3）★：**智能体自由文本也脱敏**
+	//   ⇒ 与工具（R6-4）／适配器（R9-1/R10-3）**同口径**。
+	//   ⇒ 写响应面（`POST /agents`）**同样**走这条 ⇒ 与第十轮 R10-2 同款。
+	masked := make([]Agent, 0, len(agents))
+	for _, a := range agents {
+		masked = append(masked, c.gateway.maskAgentForControl(a))
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"agents": masked})
 }
 
 func (c *ControlPlane) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
@@ -1238,7 +1245,8 @@ func (c *ControlPlane) handleCreateAgent(w http.ResponseWriter, r *http.Request)
 		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
+	// ★ 第十一轮 R11-3 ★：写响应面与读响应面**同口径**（与第十轮 R10-2 同款）。
+	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", c.gateway.maskAgentForControl(in))
 }
 
 func (c *ControlPlane) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
@@ -1267,7 +1275,12 @@ func (c *ControlPlane) handleListSkills(w http.ResponseWriter, r *http.Request) 
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"skills": skills})
+	// ★ 第十一轮 R11-3 ★：技能自由文本也脱敏 ⇒ 与智能体、工具、适配器**同口径**。
+	masked := make([]Skill, 0, len(skills))
+	for _, s := range skills {
+		masked = append(masked, c.gateway.maskSkillForControl(s))
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"skills": masked})
 }
 
 func (c *ControlPlane) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
@@ -1298,7 +1311,8 @@ func (c *ControlPlane) handleCreateSkill(w http.ResponseWriter, r *http.Request)
 		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
+	// ★ 第十一轮 R11-3 ★：写响应面与读响应面**同口径**（与第十轮 R10-2 同款）。
+	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", c.gateway.maskSkillForControl(in))
 }
 
 func (c *ControlPlane) handleDeleteSkill(w http.ResponseWriter, r *http.Request) {

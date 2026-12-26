@@ -333,7 +333,11 @@ func (g *Gateway) localToolViews(ctx context.Context, id *Identity, group string
 		out = append(out, ToolView{
 			Name:        tool.Name,
 			Description: tool.Description,
-			InputSchema: tool.InputSchema,
+			// ★ 2026-12-26（第十一轮批判式审计轮 R11-1）★：本地工具的
+			//   schema 也走**结构感知**脱敏 ⇒ 与上游分支、控制面**同口径**。
+			//   ⇒ ★ 本地工具的描述是**内置常量**（不是上游自述）⇒
+			//     描述**不**走脱敏（避免误伤既有文案）★
+			InputSchema: g.maskToolSchema(tool.InputSchema),
 			Annotations: map[string]any{"readOnly": true},
 			Meta:        meta,
 		})

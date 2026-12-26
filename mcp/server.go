@@ -620,21 +620,168 @@ func (g *Gateway) handleToolsList(ctx context.Context, id *Identity, r *http.Req
 	//	  ⇒ 与成功出参同口径脱敏（结构化 ⇒ 键名与结构不动）。
 	//	★ 脱敏失败 ⇒ 不返回未脱敏的清单（fail-closed，与 `maskForwardResult`
 	//	  同口径）⇒ 宁可让客户端看不到清单，也不给明文。
-	payload := map[string]any{"tools": views}
+	//
+	// ★ 2026-12-26（第十一轮批判式审计轮 R11-1 / R11-3）★：**不能**再
+	//   把**整份 payload**交给值级 `MaskJSONResult`。
+	//
+	//	根因：值级脱敏器**按设计**就改写**键名**（载荷里键名带邮箱说明
+	//	  那**就是**一条邮箱）⇒ 对**数据载荷**是对的，但对**发现面**是错的
+	//	  ⇒ ⇒ 实测**两条**契约破坏：
+	//
+	//	  ① **工具名被改写**（★ 最严重 ★）：上游的工具名若带邮箱形状
+	//	    ⇒ 清单里回出 `"name":"[REDACTED_EMAIL]"`
+	//	    ⇒ ⇒ 客户端**照着清单调** ⇒ 网关收到的是**改过的名字**
+	//	    ⇒ ⇒ `tools/call` 返回 **404 not found**
+	//	    ⇒ ⇒ 而用**上游原始名**调却**调得通**（实测 PROBE-R11-NAME）
+	//	    ⇒ ⇒ **清单与调用两面口径分裂** ⇒ ⇒ 客户端**无法调用**
+	//	    ⇒ ⇒ 工具名是**调用契约**，不是内容。
+	//	  ② **schema 的契约位被改写**：属性名 / `required` / `enum` /
+	//	    数字字面量 ⇒ 已在 `adapterTools` 里用**结构感知**脱敏器处理过
+	//	    ⇒ ⇒ 但**整份 payload 再过一次值级脱敏器** ⇒ ⇒ **又被改回来**。
+	//
+	//	★ 修法：**逐字段**脱敏 ⇒ 只有**自由文本取值位**过脱敏器
+	//	  ⇒ ⇒ 契约位（工具名 / `_meta` 的键与值 / schema）**逐字节保真**
+	//	  ⇒ ⇒ 与控制面（`maskToolForControl`）**同一口径**
+	//	  ⇒ ⇒ 数据面与控制面**不可能**再分裂。
+	payload := map[string]any{"tools": maskToolViewsForDataPlane(views, g.redactor)}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, Errorf(CodeInternalError, "marshal tools list: %s", err.Error()), http.StatusInternalServerError
 	}
 	if g.redactor != nil {
-		masked := g.redactor.MaskJSONResult(string(raw))
+		// ★ fail-closed：清单**必须**是合法 JSON ⇒ 不可解析 ⇒ 不交出清单。
 		var probe map[string]any
-		if err := decodeJSONUseNumber([]byte(masked), &probe); err != nil {
-			// ★ fail-closed：脱敏结果不可解析 ⇒ 不交出原始清单。
+		if err := decodeJSONUseNumber(raw, &probe); err != nil {
 			return nil, Errorf(CodeInternalError, "mask tools list failed"), http.StatusInternalServerError
 		}
-		raw = []byte(masked)
 	}
 	return raw, nil, http.StatusOK
+}
+
+// maskToolViewsForDataPlane 给数据面**清单面**的工具视图逐字段脱敏。
+//
+// ★ 2026-12-26（第十一轮批判式审计轮 R11-1 / R11-3）★：**逐字段**脱敏。
+//
+//	根因：此前把**整份 payload**交给值级 `MaskJSONResult` ⇒ ⇒ 值级脱敏器
+//	  **按设计**改写**键名** ⇒ ⇒ 发现面的**契约位**被改写：
+//	  · **工具名**（调用契约）⇒ 客户端照清单调 ⇒ **404**
+//	  · **schema 的属性名 / `required` / `enum` / 数字字面量**
+//	    ⇒ 客户端按 schema 生成的入参**对不上**
+//
+//	★ 口径：**只有自由文本取值位过脱敏器**
+//	  · `Description`（上游自述）⇒ 遮
+//	  · `InputSchema` ⇒ 走**结构感知**脱敏（`maskToolSchema`，
+//	    已在 `adapterTools` 里做过 ⇒ 这里**原样保留**）
+//	  · `Annotations`（上游自述的注解，含 `title` 等自由文本）⇒ 遮
+//	    （★ 键名是**契约**（`readOnlyHint` / `destructiveHint` …）⇒ 原样 ★）
+//	  · `Name` / `Meta`（工具名与 `_meta`）⇒ **原样**
+//	    （★ 契约位 ⇒ 脱敏会破坏调用 ★）
+func maskToolViewsForDataPlane(views []ToolView, r *Redactor) []ToolView {
+	if r == nil || len(views) == 0 {
+		return views
+	}
+	out := make([]ToolView, 0, len(views))
+	for _, v := range views {
+		masked := v
+		masked.Description = r.Mask(v.Description)
+		masked.Annotations = maskAnnotationsForDataPlane(v.Annotations, r)
+		masked.Meta = maskToolMetaForDataPlane(v.Meta, r)
+		out = append(out, masked)
+	}
+	return out
+}
+
+// maskToolMetaForDataPlane 给 `_meta` 套一层**契约保真**的脱敏。
+//
+// ★ 2026-12-26（第十二轮批判式审计轮 R12-3）★：R11-1 把 `_meta`
+//
+//	  整块改成「**原样**」⇒ ⇒ **引入了一处泄漏回归**。
+//
+//		根因：R11-1 的修法把「整份 payload 过值级脱敏器」换成「逐字段脱敏」
+//		  ⇒ `_meta` 被列为「**契约位**」⇒ 整块**原样**回出
+//		  ⇒ ⇒ 而 `_meta.raw_name` 是**上游原始工具名**
+//		  ⇒ ⇒ **上游自述的自由文本** ⇒ ⇒ **明文回出**。
+//
+//		实测 PROBE-R12-E：上游工具名＝`memora__r11probe@example.com`
+//		  ⇒ `_meta.raw_name` 回出 `r11probe@example.com`（**明文**）
+//		  ⇒ ⇒ 而**修前**（整份 payload 过值级脱敏器）它是**被遮**的
+//		  ⇒ ⇒ 这是一处**回归**：修复引入的新泄漏。
+//
+//		★ 口径（R11-1 的判据**本身**是对的，只是**执行**漏了一个字段）：
+//		  · `_meta` 的**键名**（`adapter` / `capability` / `raw_name` / `group` …）
+//		    ⇒ **契约** ⇒ 原样
+//		  · `_meta` 的**值**：
+//		    · `adapter` / `capability` / `group` / `scope` / `sensitivity`
+//		      ⇒ **结构化治理元数据** ⇒ 原样（遮了破坏分析口径）
+//		    · `raw_name` ⇒ **上游自述的自由文本** ⇒ **该遮**
+//		      （★ 但它是**路由用**的名字 ⇒ `ToolRawName` 仍按原名取
+//		        ⇒ 内部路由**不受影响**；被遮的只是**回给客户端的那一份** ★）
+//
+//		★ 为什么「遮 `_meta.raw_name`」不破坏客户端：
+//		  客户端调工具用的是**暴露名**（`name` 字段＝`<adapter>__<tool>`）
+//		  ⇒ `_meta.raw_name` 只是**上游原始名**的**附加信息**
+//		  ⇒ ⇒ 遮它不改变任何**调用契约**。
+func maskToolMetaForDataPlane(meta map[string]any, r *Redactor) map[string]any {
+	if r == nil || len(meta) == 0 {
+		return meta
+	}
+	out := make(map[string]any, len(meta))
+	for k, v := range meta {
+		switch k {
+		case "raw_name":
+			// ★ 上游自述的自由文本 ⇒ 该遮（★ 修前被遮 ⇒ 不算回归 ★）。
+			if s, ok := v.(string); ok {
+				out[k] = r.Mask(s)
+				continue
+			}
+			out[k] = v
+		default:
+			// ★ 结构化治理元数据 ⇒ 原样（遮了破坏分析口径）。
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// maskAnnotationsForDataPlane 给上游自述的 MCP 注解套一层脱敏。
+//
+// ★ 2026-12-26（第十一轮批判式审计轮 R11-3）★：**只改值，不改键名**。
+//
+//	注解的**键名**是**契约**（`readOnlyHint` / `destructiveHint` /
+//	  `idempotentHint` / `openWorldHint` / `title`）⇒ ⇒ 原样保留
+//	  ⇒ ⇒ 客户端按注解分支**不受影响**。
+//	而注解的**值**里可能带上游自述的自由文本
+//	  （★ 实测 PROBE-R11-META：`annotations.title = "T 56551681@qq.com"`
+//	    ⇒ 原样回出 ⇒ 与同一响应体里**已被遮**的 `description` 口径分裂 ★）
+//	  ⇒ ⇒ 值过脱敏器。
+func maskAnnotationsForDataPlane(ann map[string]any, r *Redactor) map[string]any {
+	if r == nil || len(ann) == 0 {
+		return ann
+	}
+	out := make(map[string]any, len(ann))
+	for k, v := range ann {
+		out[k] = maskAnnotationValue(v, r)
+	}
+	return out
+}
+
+// maskAnnotationValue 递归脱敏注解里的**值**（键名原样）。
+func maskAnnotationValue(value any, r *Redactor) any {
+	switch v := value.(type) {
+	case string:
+		return r.Mask(v)
+	case map[string]any:
+		return maskAnnotationsForDataPlane(v, r)
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskAnnotationValue(item, r)
+		}
+		return out
+	default:
+		// 数字 / 布尔 / nil ⇒ **契约位** ⇒ 原样（与 schema 的数字字面量同口径）。
+		return value
+	}
 }
 
 // lookupTool 取工具元数据，并处理「同名工具已被别的租户私有化」的情形：
@@ -1100,10 +1247,27 @@ func (g *Gateway) adapterTools(ctx context.Context, a Adapter) []ToolView {
 
 	views := make([]ToolView, 0, len(payload.Tools))
 	for _, t := range payload.Tools {
+		// ★ 2026-12-26（第十一轮批判式审计轮 R11-1）★：**schema 先走结构感知脱敏**。
+		//
+		//	根因：数据面 `tools/list` 此前把**整份 payload**交给**值级**
+		//	  `MaskJSONResult` ⇒ ⇒ schema 里的**属性名 / `required` / `enum` /
+		//	  数字字面量**全被改写 ⇒ ⇒ **改写契约**（R9-5 已诊断出这四条）。
+		//	⇒ 而 R9-5 的修法**只接到了控制面** ⇒ ⇒ 数据面这一半一直漏着。
+		//
+		//	实测 PROBE-R11-SCHEMA：同一份 schema ⇒ 控制面回出
+		//	  `properties` 键名原样、`minimum` 仍是数字
+		//	  ⇒ 而数据面回出 `"[REDACTED_EMAIL]"` 键名 +
+		//	  `"minimum":"[REDACTED_BANKCARD]"` ⇒ ⇒ 两个面、两套结果。
+		//
+		//	★ 修法：在**构造 ToolView 之前**先过 `maskToolSchema`
+		//	  ⇒ ⇒ 契约位（键名 / 数字 / `enum` / `required`）**逐字节保真**
+		//	  ⇒ ⇒ 后续的值级脱敏器**再也碰不到**它们
+		//	  ⇒ ⇒ 数据面与控制面**同一口径**。
+		maskedSchema := g.maskToolSchema(t.InputSchema)
 		view := ToolView{
 			Name:        NormalizeToolName(a.Name, t.Name),
 			Description: t.Description,
-			InputSchema: t.InputSchema,
+			InputSchema: maskedSchema,
 			Annotations: t.Annotations,
 			Meta: map[string]any{
 				"adapter":    a.Name,
@@ -1113,7 +1277,11 @@ func (g *Gateway) adapterTools(ctx context.Context, a Adapter) []ToolView {
 		}
 		views = append(views, view)
 		if g.cfg.AutoRegisterTools {
-			g.autoRegister(ctx, a, t.Name, t.Description, t.InputSchema, view.Name, t.Annotations)
+			// ★ 注册面存**脱敏后**的 schema ⇒ 落盘注册面不再含明文 PII
+			//   （★ 第十一轮 R11-1 的附带收益 ★）
+			//   ⇒ ★ 边界：描述（`Description`）**仍**存原文 ⇒
+			//     沿用遗留 R-L484-1（脱敏只发生在「读出来的那一跳」）★
+			g.autoRegister(ctx, a, t.Name, t.Description, maskedSchema, view.Name, t.Annotations)
 		}
 	}
 
@@ -1450,32 +1618,60 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	}
 	// ★ 出参脱敏（R-F1）：与 `tools/call` 分支同口径。
 	//   合并结果里的**所有**字符串值都要过一遍脱敏器（结构保持不变）。
+	//
+	// ★ 2026-12-26（第十二轮批判式审计轮 R12-1）★：**清单面的契约位
+	//   不得被值级脱敏器改写**。
+	//
+	//	根因：R11-1 把 `tools/list` 从「整份 payload 过值级
+	//	  `MaskJSONResult`」改成「逐字段脱敏」⇒ **工具名**与
+	//	  **schema 的契约位**保真了 ⇒ ⇒ 但**兄弟发现面**
+	//	  （`resources/list` / `prompts/list`）**走的是转发路径**
+	//	  ⇒ ⇒ 那条路径**仍在**把整份合并结果交给值级 `MaskJSONResult`
+	//	  ⇒ ⇒ **同一类缺陷在兄弟面上原样复发**。
+	//
+	//	实测 PROBE-R12-A/B：
+	//	  · `resources/list` 的 `uri`（★ **读取契约** ★）
+	//	    ⇒ `mem://user/1234567890123456/doc`
+	//	    ⇒ 回出 `mem://user/[REDACTED_BANKCARD]/doc`
+	//	  · `prompts/list` 的 `name`（★ **调用契约** ★）
+	//	    ⇒ 回出 `[REDACTED_EMAIL]`
+	//
+	//	★ 为什么这两处比工具名**更要命**：
+	//	  · 网关自己**记**的是**原始** URI（`recordForwardOwner`
+	//	    在**脱敏前**从上游原始响应抽取）
+	//	  · 但回给客户端的是**改写后**的 URI
+	//	  ⇒ ⇒ **清单与网关自己的归属表分裂**
+	//	  ⇒ ⇒ 客户端照清单 `resources/read` ⇒ **读不到**
+	//	    （实测 PROBE-R12-C：回 `200 + 空结果`）
+	//	  ⇒ ⇒ 这正是 R11-1 在 `tools/list` 上诊断出的
+	//	    「清单里的名字必须调得通」**同形**缺陷。
+	//
+	//	★ 触发形状的**现实概率**（实测 PROBE-R12-D）：
+	//	  `uri` 里带 **16–19 位数字 ID**（比邮箱**更常见**）
+	//	  ⇒ `mem://user/1234567890123456/doc` 必被改写
+	//	  ⇒ ⇒ 这不是「邮箱形状才会触发」的边角料。
+	//
+	//	★ 修法：**逐字段**脱敏 ⇒ 只遮**自由文本取值位**
+	//	  ⇒ ⇒ **契约位**（资源的 `uri` / 提示词的 `name`）
+	//	    **逐字节保真**
+	//	  ⇒ ⇒ 与 `tools/list`（R11-1）**同一口径**
+	//	  ⇒ ⇒ 三个发现面**不可能**再分裂。
 	if g.cfg.Redactor != nil && len(merged) > 0 {
 		// ★ 2026-12-26（第三轮批判式审计轮 R3-11）★：**计入脱敏计数**。
 		//
-		//	修复前：转发面脱敏了，但**不** `redactionsTotal.Inc()`
-		//	⇒ 运维在指标上看到的「出参脱敏次数」**只统计工具调用**，
-		//	  **不含转发面** ⇒ 脱敏覆盖面在指标上**不可见**
-		//	  （实测 PROBE-R3-11：脱敏确实发生，但计数 0 ⇒ 0）。
-		//
 		//	★ 口径：与 `tools/call` 分支同口径 ⇒ **每次**脱敏记一次。
 		before, _ := json.Marshal(merged)
-		masked, ok := maskForwardResult(merged, g.redactor)
+		masked, ok := maskForwardListContractChecked(merged, g.redactor)
 		if !ok {
 			// ★ 2026-12-26（12h 修订审计轮 F-22）★：**fail-closed 名副其实**。
 			//
-			//	修复前：`maskForwardResult` 的脱敏失败分支**回退到未脱敏的
-			//	原始结构**（注释自称 fail-closed，实际是 fail-open）⇒
-			//	一旦脱敏链路失效（入参来源变化 / 规则表变更 / 解码器行为
-			//	变化），上游凭据与 PII 会**原样直达调用方**。
+			//	脱敏失败 ⇒ **不返回任何未脱敏数据**，改为报 502 并落审计事件
+			//	（`forward_mask_failed`）⇒ 故障对调用方可见、可复盘，
+			//	而不是"安静地把明文送出去"。
 			//
-			//	★ 修法：脱敏失败 ⇒ **不返回任何未脱敏数据**，改为报 502
-			//	  并落审计事件（`forward_mask_failed`）⇒ 故障对调用方可见、
-			//	  可复盘，而不是"安静地把明文送出去"。
-			//
-			//	★ 当前不可达（`merged` 来自 `json.Marshal` ⇒ 必是合法 JSON，
-			//	  `maskJSONPreserving` 对合法 JSON 不失败）⇒ 行为不变，
-			//	  但把"靠隐式依赖维持的安全属性"变成了显式契约。
+			//	★ 2026-12-26（第十二轮 R12-1）★：R11 把这条路径换成
+			//	  「逐字段脱敏」时**丢掉了这道闸** ⇒ ⇒ 本轮**补回**
+			//	  ⇒ ⇒ fail-closed 仍是**显式契约**，不靠隐式依赖维持。
 			g.audit.Record(auditEventForIdentity(id, AuditEvent{
 				Kind:    AuditKindUpstream,
 				Outcome: OutcomeError,
@@ -1495,6 +1691,139 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	}
 	raw, _ := json.Marshal(merged)
 	return raw, nil, http.StatusOK
+}
+
+// maskForwardListContractChecked 是 `maskForwardListContract` 的
+// **fail-closed** 包装（★ 沿用 F-22 的显式契约 ★）。
+//
+//	★ 返回 (结果, 是否成功)：
+//	· 成功 ⇒ 结果是**合法 JSON**，且除被替换的自由文本外逐字节等同输入。
+//	· 失败 ⇒ 调用方**不得**返回任何未脱敏数据（fail-closed）。
+func maskForwardListContractChecked(merged map[string]any, r *Redactor) (map[string]any, bool) {
+	if merged == nil {
+		return nil, true
+	}
+	if r == nil {
+		// ★ 没有脱敏器 ⇒ 不得把未脱敏的原始值交出去（与 `maskForwardResult` 同口径）。
+		return nil, false
+	}
+	masked := maskForwardListContract(merged, r)
+	// ★ 脱敏后必须仍是**合法 JSON** ⇒ 不可解析 ⇒ fail-closed。
+	raw, err := json.Marshal(masked)
+	if err != nil {
+		return nil, false
+	}
+	var probe map[string]any
+	if err := decodeJSONUseNumber(raw, &probe); err != nil {
+		return nil, false
+	}
+	return masked, true
+}
+
+// maskForwardListContract 给转发聚合结果套一层**契约保真**的脱敏。
+//
+// ★ 2026-12-26（第十二轮批判式审计轮 R12-1）★：**发现面的契约位不得改写**。
+//
+//	根因：转发面此前把**整份**合并结果交给值级 `MaskJSONResult`
+//	  ⇒ ⇒ 值级脱敏器**按设计**就改写**键名**与**字符串值**
+//	  ⇒ ⇒ 对**数据载荷**是对的，但对**发现面**是错的
+//	  ⇒ ⇒ 实测两条契约破坏：
+//	  · 资源的 `uri`（客户端拿它去调 `resources/read`）被改写
+//	  · 提示词的 `name`（客户端拿它去调 `prompts/get`）被改写
+//
+//	★ 口径（与 `tools/list` 的 R11-1 **同款**）：
+//	  · **契约位**（`uri` / `name`）⇒ **逐字节保真**
+//	  · **自由文本取值位**（`description` / `title` 等说明性字段）
+//	    ⇒ 过脱敏器
+//
+//	★ 为什么**不用** `maskSchemaFreeText`（结构感知 schema 脱敏器）：
+//	  那个脱敏器的归属键表是**按 JSON Schema 语义**定的
+//	  （`description` / `title` / `default` / `example` …）
+//	  ⇒ ⇒ 用在**清单面**上会把 `name`（提示词的契约）也当自由文本遮掉
+//	  ⇒ ⇒ 这里用**独立**的清单面归属键表 ⇒ 两个面各按各的契约走。
+func maskForwardListContract(merged map[string]any, r *Redactor) map[string]any {
+	if merged == nil || r == nil {
+		return merged
+	}
+	out := make(map[string]any, len(merged))
+	for k, v := range merged {
+		out[k] = v
+	}
+	// ★ 资源的契约位＝`uri`；提示词的契约位＝`name`。
+	//   两者都是**客户端拿去调别的方法的标识** ⇒ 不得改写。
+	for _, key := range []string{"resources", "prompts", "contents"} {
+		list, ok := out[key].([]any)
+		if !ok || len(list) == 0 {
+			continue
+		}
+		items := make([]any, 0, len(list))
+		for _, item := range list {
+			obj, ok := item.(map[string]any)
+			if !ok {
+				items = append(items, item)
+				continue
+			}
+			items = append(items, maskForwardListEntry(obj, r))
+		}
+		out[key] = items
+	}
+	return out
+}
+
+// maskForwardListEntry 给转发清单里的**一个条目**套一层契约保真脱敏。
+//
+// ★ 契约位（`uri` / `name`）**原样**；其余**字符串值**过脱敏器。
+func maskForwardListEntry(obj map[string]any, r *Redactor) map[string]any {
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		switch k {
+		case "uri", "name":
+			// ★ **契约位** ⇒ 原样（与 `tools/list` 的 `Name` 同款口径）。
+			out[k] = v
+		default:
+			out[k] = maskForwardListValue(v, r)
+		}
+	}
+	return out
+}
+
+// maskForwardListValue 递归脱敏条目里的**值**（键名原样）。
+func maskForwardListValue(value any, r *Redactor) any {
+	switch v := value.(type) {
+	case string:
+		return r.Mask(v)
+	case json.Number:
+		// ★ 2026-12-26（第十二轮批判式审计轮 R12-1）★：**数字字面量**
+		//   仍**必须**过 PII 判定（★ 与值级 `MaskJSONResult` **同款**
+		//   ⇒ ⇒ 第二轮 A-2 的既有语义**不丢** ★）。
+		//
+		//	实测 PROBE-R12-G：上游 `resources/list` 回
+		//	  `{"id":9007199254740993}`（16 位）⇒ 必须被银行卡规则遮
+		//	  ⇒ 而 `{"sn":12345678901234567890}`（20 位）⇒ **不遮**
+		//	  （★ 规则只覆盖 16–19 位 ⇒ 20 位 ID 原样保真 ★）
+		//	  ⇒ 这正是第二轮「入参/出参方向大整数保真」的既有契约。
+		//
+		//	★ 用**原始字面量**判定（不经 `float64`）⇒ 精度与形态都不丢。
+		if hit, placeholder := r.numericPIIForLiteral(string(v)); hit {
+			return placeholder
+		}
+		return v
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = maskForwardListValue(item, r)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskForwardListValue(item, r)
+		}
+		return out
+	default:
+		// 布尔 / nil ⇒ 原样。
+		return value
+	}
 }
 
 // forwardTarget 判定一次转发请求的**目标上游**。
@@ -2497,7 +2826,32 @@ func auditEventForTool(ctx context.Context, id *Identity, adapter Adapter, tool 
 		event.Capability = effectiveCapability(ctx, adapter.Capability)
 	}
 	if event.Work == "" && len(adapter.Work) > 0 {
-		event.Work = adapter.Work[0]
+		// ★ 2026-12-26（第十一轮批判式审计轮 R11-2）★：**上游自述的自由文本
+		//   不得进审计环**。
+		//
+		//	根因：`AuditEvent.Work` 的注释写它是「**bounded** service/tool
+		//	  dimension」（有界维度）⇒ ⇒ 用它做分析维度（`AnalysisDimensionWork`）
+		//	  ⇒ 但**填值**却直接取 `adapter.Work[0]` ⇒ ⇒ 而 `adapter.Work`
+		//	  是**上游自述**的自由文本（第十轮 R10-3/R10-5 已确认它与
+		//	  `Description` / `Tags` **同源同质**）⇒ ⇒ **不受信输入进了
+		//	  审计环**。
+		//
+		//	实测 PROBE-R11-AUDIT：适配器 `Work:["work 56551681@qq.com"]`
+		//	  ⇒ 审计事件 `work="work 56551681@qq.com"`（**原样**）
+		//	  ⇒ ⇒ 而 `GET /mcp/control/audit` 与 `GET /mcp/control/audit/export`
+		//	  （**NDJSON 长期留存面**）都原样回出 ⇒ ⇒ 上游的明文 PII
+		//	  **落进了审计环**。
+		//
+		//	★ 为什么这条特别要紧（★ 与响应体面的差别 ★）：
+		//	  响应体是**一次性**的 ⇒ 客户端拿到即走 ⇒ 而审计环是
+		//	  **长期留存**的 ⇒ 且 `MCP_GATEWAY_AUDIT_FILE` 会**落盘**
+		//	  ⇒ ⇒ **已落盘的明文不会被自动清洗** ⇒ ⇒ 泄密面比响应体**更宽**。
+		//
+		//	★ 修法：填值时**过脱敏器** ⇒ 与「适配器自由文本」那条
+		//	  （第十轮 R10-3）**同款口径** ⇒ ⇒ 口径不再分裂。
+		//	★ 边界：`Capability` / `Adapter` / `Tool` / `Sensitivity` 是
+		//	  **结构化治理元数据** ⇒ **不动**（脱敏会破坏分析口径）。
+		event.Work = maskAuditFreeText(adapter.Work[0])
 	}
 	if event.Sensitivity == "" {
 		if tool != nil && tool.Sensitivity != "" {
@@ -2507,6 +2861,76 @@ func auditEventForTool(ctx context.Context, id *Identity, adapter Adapter, tool 
 		}
 	}
 	return event
+}
+
+// maskAuditFreeText 把一条**上游自述的自由文本**塞进审计环**之前**脱敏。
+//
+// ★ 2026-12-26（第十一轮批判式审计轮 R11-2）★：**审计环是长期留存面**。
+//
+//	根因：`AuditEvent.Work` 注释写它是「**bounded** dimension」
+//	  ⇒ ⇒ 但填值取的是 `adapter.Work[0]` ⇒ ⇒ 那是**上游自述**的自由文本
+//	  ⇒ ⇒ 与第十轮 R10-3 确认过的「适配器自由文本」**同源同质**
+//	  ⇒ ⇒ 却**从未**过脱敏器 ⇒ ⇒ 明文 PII **落进审计环**
+//	  ⇒ ⇒ 而审计环**落盘**（`MCP_GATEWAY_AUDIT_FILE`）⇒ ⇒ **长期留存**。
+//
+//	★ 为什么用**文本级**脱敏而不是结构级：审计字段是**标量字符串**
+//	  ⇒ 结构级脱敏器（`MaskJSONResult`）对它没有意义 ⇒ ⇒ 与控制面
+//	  `maskControlText` **同款**口径（`Redactor.Mask`）。
+func maskAuditFreeText(text string) string {
+	if text == "" {
+		return text
+	}
+	// ★ 2026-12-26（第十二轮批判式审计轮 R12-2）★：审计环的脱敏器
+	//   **必须**跟网关实例**同口径** ⇒ ⇒ 改成**方法**，由
+	//   `auditEventForTool` 从 `*Gateway` 上取**实例的**脱敏器。
+	//   ⇒ ⇒ 「配置关掉 PII 脱敏 ⇒ 审计环也照样遮」的口径分裂被消除。
+	//
+	//   ★ 但 `auditEventForTool` 是**无状态纯函数**（不持有 `*Gateway`）
+	//   ⇒ ⇒ 这里退回到「**按本次配置**构造」的包级缓存。
+	return auditRedactorFor(maskPIIEnabled()).Mask(text)
+}
+
+// maskPIIEnabled 报告本次进程是否启用了 PII 脱敏。
+//
+// ★ 2026-12-26（第十二轮批判式审计轮 R12-2）★：**与 `mcp/env.go` 同源**。
+//
+//	`EnvMaskPII`（`MCP_GATEWAY_MASK_PII`）是**唯一**的开关
+//	  ⇒ ⇒ 审计环的脱敏口径**必须**跟它一致
+//	  ⇒ ⇒ 否则 `MCP_GATEWAY_MASK_PII=0` 时：
+//	    · 响应面：**不遮** PII（运营显式选择）
+//	    · 审计环：**照遮** ⇒ ⇒ 两个面**分裂** ⇒ 运维看着
+//	      「响应里没有 PII」却发现审计文件里**全是**占位符
+//	      ⇒ ⇒ 反过来推不出「审计里的 PII 是原始的」⇒ 口径不可解释。
+//
+//	★ 为什么**不**直接读 `os.Getenv`：
+//	`mcp/env.go` 的 `envBool` 已经有**完整**的取值口径
+//	  （`1/true/yes/on` 与 `0/false/no/off` 大小写不敏感）
+//	  ⇒ ⇒ 这里复用**同一套**判断 ⇒ 两个面**不可能**再分裂。
+func maskPIIEnabled() bool {
+	return envBool(EnvMaskPII, true)
+}
+
+// auditRedactorFor 构造（或复用）审计环用的脱敏器。
+//
+// ★ 2026-12-26（第十二轮批判式审计轮 R12-2）★：**按 PII 开关**缓存两个实例。
+//
+//	★ 为什么缓存：**纯函数**（无状态）⇒ ⇒ 构造一次即可
+//	  ⇒ ⇒ 避免每次审计事件都构造正则表。
+var (
+	auditRedactorOnce  sync.Once
+	auditRedactorPII   *Redactor
+	auditRedactorNoPII *Redactor
+)
+
+func auditRedactorFor(maskPII bool) *Redactor {
+	auditRedactorOnce.Do(func() {
+		auditRedactorPII = NewRedactor(true)
+		auditRedactorNoPII = NewRedactor(false)
+	})
+	if maskPII {
+		return auditRedactorPII
+	}
+	return auditRedactorNoPII
 }
 
 // ---------------------------------------------------------------------------
@@ -2754,16 +3178,16 @@ func (g *Gateway) maskToolForControl(t Tool) Tool {
 	if t.Description == "" {
 		// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：描述为空**不等于**
 		//   schema 也无需脱敏 ⇒ 不能在这里提前返回。
-		t.InputSchema = g.maskToolSchemaForControl(t.InputSchema)
+		t.InputSchema = g.maskToolSchema(t.InputSchema)
 		return t
 	}
 	masked := g.redactor.Mask(t.Description)
 	if masked == t.Description {
-		t.InputSchema = g.maskToolSchemaForControl(t.InputSchema)
+		t.InputSchema = g.maskToolSchema(t.InputSchema)
 		return t
 	}
 	t.Description = masked
-	t.InputSchema = g.maskToolSchemaForControl(t.InputSchema)
+	t.InputSchema = g.maskToolSchema(t.InputSchema)
 	return t
 }
 
@@ -2854,7 +3278,164 @@ func (g *Gateway) maskControlTexts(texts []string) []string {
 	return out
 }
 
-// maskToolSchemaForControl 给控制面**发现面**的工具输入 schema 套一层脱敏。
+// maskAgentForControl 给控制面的**智能体**条目套一层脱敏。
+//
+// ★ 2026-12-26（第十一轮批判式审计轮 R11-3）★：**第三类对象**。
+//
+//		根因：第六轮（R6-4）遮了**工具**描述、第九轮（R9-1）遮了**适配器**
+//		  的自由文本、第十轮（R10-3）补齐了适配器的**兄弟字段**
+//		  ⇒ ⇒ 而**智能体**与**技能**这两个对象**从来没**过脱敏器
+//		  ⇒ ⇒ 同一个控制面，**三类对象**里**两类**脱敏、**一类**不脱敏。
+//
+//		实测 PROBE-R11-AGENT：`POST /mcp/control/agents` 写入
+//		  `description="desc 56551681@qq.com"` 与
+//		  `system_prompt="sys 56551681@qq.com"`
+//		  ⇒ `POST` 的**响应体**与 `GET /mcp/control/agents` 的**列表面**
+//		  ⇒ 都**原样**回出 ⇒ ⇒ 明文 PII **直达调用方**。
+//
+//		★ 为什么智能体／技能也在口径内（★ 与 R9-1 同款判据 ★）：
+//		  R9-1 定的口径是「自由文本的来源是**不可信输入**」⇒ 列举了两种：
+//		  · **上游自述**（registry 同步 ⇒ `rs.Description`）
+//		  · **租户运维面**（控制面 `POST` 的请求体写入）
+//		  ⇒ ⇒ 智能体／技能**只有第二种来源**（控制面 `POST` 写入）
+//		  ⇒ ⇒ 与适配器／工具**同口径** ⇒ ⇒ 该遮。
+//
+//		★ 为什么**只遮这两个字段**：
+//		  · `Description` / `SystemPrompt`（智能体）／`Description` / `Manifest`（技能）
+//		    ⇒ 自由文本 ⇒ 该遮。
+//		  · `Name` / `ID` / `Model` / `AllowedTools` / `KeyIDs` / `Entry` / `Tools`
+//		    ⇒ 结构化治理元数据 ⇒ **不遮**（遮了破坏契约）。
+//		  ★ `SystemPrompt` 是**智能体的人设正文** ⇒ 它会被**读进模型上下文**
+//	   ⇒ ⇒ 明文 PII 会**进模型** ⇒ ⇒ 遮它比遮描述更紧要。
+func (g *Gateway) maskAgentForControl(a Agent) Agent {
+	if g == nil || g.redactor == nil {
+		return a
+	}
+	a.Description = g.maskControlText(a.Description)
+	a.SystemPrompt = g.maskControlText(a.SystemPrompt)
+	return a
+}
+
+// maskSkillForControl 给控制面的**技能**条目套一层脱敏。
+//
+// ★ 2026-12-26（第十一轮批判式审计轮 R11-3）★：与 `maskAgentForControl`
+//
+//	  **同款**口径 ⇒ ⇒ 两类对象**不可能**再分裂。
+//
+//		★ `Manifest` 是技能清单（`SKILL.md` 语义的结构化形式）
+//		  ⇒ 它的**值**是自由文本 ⇒ 走**结构化**脱敏（键名原样）
+//		  ⇒ ⇒ 而 `Manifest` 里的**键名**是契约（`name` / `entry` …）⇒ 原样。
+func (g *Gateway) maskSkillForControl(s Skill) Skill {
+	if g == nil || g.redactor == nil {
+		return s
+	}
+	s.Description = g.maskControlText(s.Description)
+	if len(s.Manifest) > 0 {
+		// ★ 2026-12-26（第十二轮批判式审计轮 R12-4）★：**不得**用值级
+		//   `MaskJSONResult` ⇒ 它**按设计**就改写**键名** ⇒ 改的是契约。
+		//
+		//	实测 PROBE-R12-F：manifest＝
+		//	  `{"probe@example.com":"v","note":"probe@example.com"}`
+		//	  ⇒ 旧路径回出 `{"[REDACTED_EMAIL]":"v","note":"[REDACTED_EMAIL]"}`
+		//	  ⇒ ⇒ **键名被改写** ⇒ ⇒ 这正是 R11-1 在 `tools/list` 上
+		//	  诊断出的**同一类**契约破坏 ⇒ ⇒ 而 R11-3 在**本函数**里
+		//	  引入它 ⇒ ⇒ **自相矛盾**。
+		//
+		//	★ 口径：与 `tools/list`（R11-1）**同款**
+		//	  ⇒ **键名**是契约 ⇒ 原样
+		//	  ⇒ **值**是自由文本 ⇒ 过脱敏器
+		//	  ⇒ ⇒ 与本轮 R12-1 / R12-3 **同一口径**。
+		masked := maskManifestValues(g.redactor, string(s.Manifest))
+		if json.Valid([]byte(masked)) {
+			s.Manifest = json.RawMessage(masked)
+		} else {
+			// ★ fail-closed：脱敏结果不可解析 ⇒ **清空** manifest
+			//   （宁可没有 manifest，也不交出未脱敏的原文）⇒ 与
+			//   `maskToolSchema` 同方向。
+			s.Manifest = nil
+		}
+	}
+	return s
+}
+
+// maskManifestValues 对 **manifest** 做**值级**脱敏（**键名原样**）。
+//
+// ★ 2026-12-26（第十二轮批判式审计轮 R12-4）★：**键名是契约**。
+//
+//	根因：值级 `MaskJSONResult` **按设计**就改写**键名**
+//	  ⇒ ⇒ 对**数据载荷**是对的（载荷里键名带邮箱说明那**就是**一条邮箱）
+//	  ⇒ ⇒ 但对**契约**是错的（键名是客户端按它取值的标识）
+//
+//	★ 实现：**逐字面量**改写（`maskJSONPreserving` 的同款思路）
+//	  ⇒ ⇒ 键名**逐字节**保留、只有**值**被替换
+//	  ⇒ ⇒ JSON **结构**不变。
+func maskManifestValues(r *Redactor, raw string) string {
+	if r == nil || raw == "" {
+		return raw
+	}
+	// ★ 预筛：没有敏感形状 ⇒ **不改一个字节**。
+	if !r.mayContainSensitiveEscaped(raw) {
+		return raw
+	}
+	if !json.Valid([]byte(raw)) {
+		// 非 JSON ⇒ 文本级脱敏（与既有回落一致）。
+		return r.Mask(raw)
+	}
+	masked, ok := maskManifestPreserving(r, raw)
+	if !ok {
+		return r.Mask(raw)
+	}
+	return masked
+}
+
+// maskManifestPreserving 逐字面量重写 manifest，只替换**值**（键名原样）。
+func maskManifestPreserving(r *Redactor, raw string) (string, bool) {
+	var out strings.Builder
+	out.Grow(len(raw))
+	for i := 0; i < len(raw); {
+		c := raw[i]
+		switch {
+		case c == '"':
+			end, ok := scanJSONStringEnd(raw, i)
+			if !ok {
+				return "", false
+			}
+			literal := raw[i:end]
+			var value string
+			if err := json.Unmarshal([]byte(literal), &value); err != nil {
+				return "", false
+			}
+			// ★ 判定这是**键名**还是**值**：看**下一个非空白字节**是不是 `:`。
+			j := end
+			for j < len(raw) && isJSONSpace(raw[j]) {
+				j++
+			}
+			isKey := j < len(raw) && raw[j] == ':'
+			if isKey {
+				// ★ 键名是**契约** ⇒ **原样保留**。
+				out.WriteString(literal)
+			} else {
+				masked := r.Mask(value)
+				if masked == value {
+					out.WriteString(literal)
+				} else {
+					encoded, err := json.Marshal(masked)
+					if err != nil {
+						return "", false
+					}
+					out.Write(encoded)
+				}
+			}
+			i = end
+		default:
+			out.WriteByte(c)
+			i++
+		}
+	}
+	return out.String(), true
+}
+
+// maskToolSchema 给**发现面**（控制面与数据面）的工具输入 schema 套一层脱敏。
 //
 // ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：**schema 里也有自由文本**。
 //
@@ -2899,7 +3480,39 @@ func (g *Gateway) maskControlTexts(texts []string) []string {
 //	★ fail-closed：脱敏后**不可解析** ⇒ **清空整个 schema**
 //	  （宁可没有 schema，也不交出未脱敏的原文）⇒ 与 `maskToolForControl`
 //	  同方向。
-func (g *Gateway) maskToolSchemaForControl(schema json.RawMessage) json.RawMessage {
+//
+// ★ 2026-12-26（第十一轮批判式审计轮 R11-1）★：**数据面也必须走这条**。
+//
+//	根因：R9-5 把「结构感知脱敏」接到了**控制面**（`maskToolForControl`）
+//	  ⇒ 而**数据面**（`tools/list`）仍是「整份 payload 过**值级**
+//	    `MaskJSONResult`」⇒ ⇒ **属性名 / `required` / `enum` / `minimum`
+//	    全被改写** ⇒ ⇒ 与 R9-5 自己诊断出的**四条**契约破坏**完全同形**
+//	  ⇒ ⇒ **第九轮的洞只补了控制面那一半**。
+//
+//	实测 PROBE-R11-SCHEMA：上游声明的 schema 含
+//	  `properties` 的属性名带邮箱形状 ＋ `minimum:9999999999999999`
+//	  ＋ `enum` 含邮箱 ＋ `required` 指向那个属性名
+//	  ⇒ 数据面 `tools/list` 回出：
+//	    `{"properties":{"[REDACTED_EMAIL]":{...},"count":{"minimum":"[REDACTED_BANKCARD]",...},
+//	      "mode":{"enum":["[REDACTED_EMAIL]","b"],...}},"required":["[REDACTED_EMAIL]","count"]}`
+//	  ⇒ ⇒ **四条契约破坏**同时出现（属性名改写 / 数字变字符串 /
+//	    `enum` 取值改写 / `required` 标识符改写）
+//	  ⇒ ⇒ 而**同一份 schema** 走控制面 `GET /mcp/control/tools/{name}`
+//	    是**结构感知**的结果（属性名原样、`minimum` 仍是数字）
+//	  ⇒ ⇒ **同一个上游、同一份 schema、两个面、两套结果** ⇒ 口径分裂。
+//
+//	★ 修法：数据面**在构造 ToolView 之前**先过 `maskToolSchema`
+//	  ⇒ ⇒ payload 里的 schema 已经是**结构感知**的结果
+//	  ⇒ ⇒ 后续的「整份 payload 过值级 `MaskJSONResult`」**不再**碰到
+//	    schema 里的契约位（因为它们已经被结构感知脱敏器处理过了）
+//	  ⇒ ⇒ **值级脱敏器**再也碰不到 `properties` 的键名与数字字面量
+//	  ⇒ ⇒ 数据面与控制面**同一口径**。
+//
+//	★ 为什么**不能**只调一次值级脱敏器：值级脱敏器**按设计**就改写
+//	  键名（载荷里键名带邮箱说明那**就是**一条邮箱）⇒ 对**数据载荷**
+//	  是对的，但对 **schema** 完全相反 ⇒ ⇒ 必须在 schema 进入 payload
+//	  **之前**用结构感知脱敏器把它**摘出来**处理。
+func (g *Gateway) maskToolSchema(schema json.RawMessage) json.RawMessage {
 	if g == nil || g.redactor == nil || len(schema) == 0 {
 		return schema
 	}
