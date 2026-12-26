@@ -250,7 +250,21 @@ func wiredSecurityKernelPointNames() []string {
 // initSecurityKernel initializes the dual-track security kernel from env.
 // By default (LLM_GATEWAY_SECURITY_KERNEL_ENABLED unset/false), it returns an
 // off-mode kernel and performs zero modifications to existing v1 handlers.
+//
+// Any config parse error is logged at ERROR and carried in Config().ConfigError
+// (off-mode fallback). main.go calls initSecurityKernelWithConfigError so the
+// Bank profile can turn that fallback into a startup refusal (Q4-b ⑫).
 func initSecurityKernel() *seckernel.Kernel {
+	k, _ := initSecurityKernelWithConfigError()
+	return k
+}
+
+// initSecurityKernelWithConfigError is initSecurityKernel with the config
+// parse error surfaced to the caller (nil when the env parsed cleanly).
+//
+// Q4-b ⑫（L502／第 371 轮）：Bank 画像下配置解析失败必须由调用方拒启——
+// 此处仍保持既有 off-mode 回落与 ERROR 日志（default 画像零行为变更）。
+func initSecurityKernelWithConfigError() (*seckernel.Kernel, error) {
 	cfg, err := seckernel.LoadConfigFromEnv()
 	if err != nil {
 		// A configuration error degrades the kernel to off-mode. That is a
@@ -264,7 +278,7 @@ func initSecurityKernel() *seckernel.Kernel {
 			"hint", "fix the env value; while the kernel is off the security decisions stay on the v1 path")
 		k := seckernel.New(fallback)
 		logSecurityKernelConfig(fallback, registerSecurityKernelBuiltins(k))
-		return k
+		return k, err
 	}
 	// 未接线的执行点显式关闭（见 disableUnwiredSecurityKernelPoints 的说明）。
 	disabled := disableUnwiredSecurityKernelPoints(&cfg)
@@ -272,7 +286,7 @@ func initSecurityKernel() *seckernel.Kernel {
 	if !cfg.Enabled || cfg.Mode == seckernel.ModeOff {
 		k := seckernel.New(cfg)
 		logSecurityKernelConfig(cfg, registerSecurityKernelBuiltins(k))
-		return k
+		return k, nil
 	}
 
 	k := seckernel.New(cfg, seckernel.WithDiffObserver(func(ev seckernel.ShadowDiffEvent) {
@@ -294,5 +308,5 @@ func initSecurityKernel() *seckernel.Kernel {
 
 	builtinIDs := registerSecurityKernelBuiltins(k)
 	logSecurityKernelConfig(cfg, builtinIDs)
-	return k
+	return k, nil
 }

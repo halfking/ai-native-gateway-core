@@ -216,6 +216,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankSensitiveWordEngineStartupError(os.LookupEnv, errors.New("boom")); err != nil {
 		t.Fatalf("default profile must not block sensitive word engine startup: %v", err)
 	}
+	if err := bankSecurityKernelStartupError(os.LookupEnv, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block security kernel startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -602,5 +605,70 @@ func TestBankSensitiveWordEngineGateWiredInMain(t *testing.T) {
 	if gateIdx < buildIdx || gateIdx > adminIdx {
 		t.Fatalf("sensitive word engine gate must sit after BuildFromFile and before admin wiring (build=%d gate=%d admin=%d)",
 			buildIdx, gateIdx, adminIdx)
+	}
+}
+
+// 安全内核配置 env 非法（Q4-b ⑫）：Bank 画像下拒启，default 零变更。
+func TestBankSecurityKernelStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	configErr := errors.New("LLM_GATEWAY_SECURITY_KERNEL_MODE: invalid mode \"not-a-mode\" (want off|shadow|active)")
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		configErr   error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + config err → allowed (legacy ERROR + off-mode fallback)", vals: map[string]string{}, configErr: configErr},
+		{name: "default + ok → allowed", vals: map[string]string{}},
+		{name: "bank explicit false + config err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, configErr: configErr},
+		{name: "bank global + ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}},
+		{name: "bank global + config err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, configErr: configErr, wantErr: true, wantContain: "dual-track security kernel silently disabled"},
+		{name: "bank per-tenant + config err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, configErr: configErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, configErr: nil, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankSecurityKernelStartupError(lookup(tc.vals), tc.configErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 必须在 initSecurityKernelWithConfigError 之后、内核接线之前接 Bank 闸。
+func TestBankSecurityKernelGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "bankSecurityKernelStartupError(os.LookupEnv, securityKernelConfigErr)"); got != 1 {
+		t.Fatalf("main.go bankSecurityKernelStartupError call sites = %d, want 1", got)
+	}
+	initIdx := strings.Index(text, "initSecurityKernelWithConfigError()")
+	gateIdx := strings.Index(text, "bankSecurityKernelStartupError(os.LookupEnv, securityKernelConfigErr)")
+	afterIdx := strings.Index(text, "wireSecurityKernelEgressGate(securityKernel)")
+	if initIdx < 0 || gateIdx < 0 || afterIdx < 0 {
+		t.Fatalf("anchors missing: init=%d gate=%d after=%d", initIdx, gateIdx, afterIdx)
+	}
+	if gateIdx < initIdx || gateIdx > afterIdx {
+		t.Fatalf("security kernel gate must sit between initSecurityKernelWithConfigError and wireSecurityKernelEgressGate (init=%d gate=%d after=%d)",
+			initIdx, gateIdx, afterIdx)
 	}
 }
