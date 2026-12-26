@@ -90,6 +90,7 @@ def database(env, out):
         # once, then let each numbered migration use its own transaction.
         load("--single-transaction", "-f", schema)
         load("-f", ROOT / "sql/migrations/startup/1018_period_quota_policies.sql",
+             "-f", ROOT / "sql/migrations/startup/1019_model_residency.sql",
              "-f", ROOT / "sql/migrations/startup/1021_scoped_mcp.sql",
              "-f", ROOT / "sql/migrations/startup/1022_period_quota_reservations.sql")
         # --schema-only omits singleton rows from 973 and 983j. Without the
