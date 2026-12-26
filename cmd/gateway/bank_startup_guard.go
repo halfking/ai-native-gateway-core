@@ -95,6 +95,22 @@
 //
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
+// ★ 作用域登记（12 小时内修订审计 F2，★ **进程级**判定 ★）
+//
+//	`BankProfileActiveFromLookup` 的口径是 `enabled || len(tenants) > 0`
+//	⇒ ⇒ **只要有任一租户被列为 Bank，本文件的全部闸都按「进程级 Bank」判**
+//	⇒ ⇒ 任一被守的装配面失败 ⇒ `os.Exit(1)` ⇒ **整个网关停摆**
+//	（含所有 default 租户）。
+//
+//	★ 与「按租户开启时其余租户保持 default 画像零行为变更」的文档口径
+//	  存在张力 ⇒ **本轮显式登记为取舍，不改判定**：
+//	  收窄到「仅 Bank 租户」意味着全局组件（SmartSaniGuard / 输出合规 /
+//	  敏感词 / 审计 sink）缺席时 default 租户仍带着降级跑 ⇒ ⇒ 净效果是
+//	  把 fail-closed 变成 fail-open ⇒ ⇒ 正确处置是**登记**，不是改语义。
+//	★ 待 owner 决策的三个方案见 `docs/12小时内修订审计-20261227-0715.md` §4.2
+//	  （推荐：Bank「按租户开启」须同时开启全局 Bank 开关 ⇒ 口径最简，
+//	  且不引入请求期分支）。
+//
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
 package main
 
@@ -331,4 +347,48 @@ func bankSecurityKernelStartupError(lookup func(string) (string, bool), configEr
 	}
 	return fmt.Errorf("bank security profile is active and the security kernel configuration is invalid: %w; "+
 		"refusing to start with the dual-track security kernel silently disabled (off-mode fallback)", configErr)
+}
+
+// bankRawAuditLogStartupError 判「原始审计数据落盘被显式关闭」在启动期是否必须
+// 拒绝启动（Q4-b ⑬；12 小时内修订审计 F3-1）。
+//
+// rawLogDisabled：LLM_GATEWAY_RAW_LOG_ENABLED=false（原始审计数据**不落盘**）。
+//
+// 口径：Bank 画像生效且 rawLogDisabled ⇒ 拒绝启动。现状：该开关只打一条 WARN
+// （"audit data will not be persisted"）⇒ ⇒ Bank 下 P0 审计原始数据**静默不落盘**
+// ⇒ ⇒ 与既有各闸同族的「能力缺席却不报错」形态 ⇒ 必须 fail-closed。
+// default 画像 / 开关未关 ⇒ nil（既有行为零变更：仅 WARN）。
+// Bank env 解析失败 ⇒ error（与既有各闸同口径）。
+func bankRawAuditLogStartupError(lookup func(string) (string, bool), rawLogDisabled bool) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || !rawLogDisabled {
+		return nil
+	}
+	return errors.New("bank security profile is active but LLM_GATEWAY_RAW_LOG_ENABLED=false " +
+		"disables raw audit persistence; refusing to start with P0 audit data not persisted")
+}
+
+// bankPluginRegistryStartupError 判插件注册表装配失败在启动期是否必须拒绝启动
+// （Q4-b ⑭；12 小时内修订审计 F3-2）。
+//
+// registryErr：插件注册表初始化错误（initializePluginRegistry 返回值）。
+//
+// 口径：Bank 画像生效且 registryErr != nil ⇒ 拒绝启动。现状：该错误只打 slog.Error
+// 后**继续跑**（"handlers will fall back to legacy implementations"）⇒ ⇒ Bank 下
+// 认证/审批插件面退回 legacy 实现 ⇒ ⇒ 能力降级却不中止 ⇒ 必须 fail-closed。
+// default 画像 / 无错 ⇒ nil（既有行为零变更：仅 ERROR＋legacy 回落）。
+// Bank env 解析失败 ⇒ error（与既有各闸同口径）。
+func bankPluginRegistryStartupError(lookup func(string) (string, bool), registryErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || registryErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active but the plugin registry failed to initialise: %w; "+
+		"refusing to start with auth/approval plugin faces silently falling back to legacy implementations", registryErr)
 }

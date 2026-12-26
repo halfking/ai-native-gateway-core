@@ -1845,6 +1845,14 @@ func main() {
 			// 改为开启；这样可以保证 P0 审计数据稳定落盘。
 			if os.Getenv("LLM_GATEWAY_RAW_LOG_ENABLED") == "false" {
 				slog.Warn("raw_data_logger: explicitly disabled by env; audit data will not be persisted")
+				// Q4-b ⑬（12 小时内修订审计 F3-1）：Bank 画像下 P0 审计原始数据
+				// 不落盘 ⇒ 审计链**静默缺一环** ⇒ 必须 fail-closed。
+				// default 画像零变更（仍仅 WARN）。
+				if bankErr := bankRawAuditLogStartupError(os.LookupEnv, true); bankErr != nil {
+					slog.Error("bank profile: raw audit persistence disabled by env; refusing to start (fail-closed)",
+						"error", bankErr)
+					os.Exit(1)
+				}
 			} else {
 				// R12（2026-09-11）：灰度开关。空值/legacy = 现网
 				// AsyncRawDataLogger（行为零变化）；buffered 切换
@@ -6007,7 +6015,26 @@ func main() {
 				}
 				switch configured {
 				case "auto_approve":
-					action = sessionaudit.TimeoutActionApprove
+					// Q4-b ⑮（12 小时内修订审计 F3-3）：Bank 画像下「超时自动批准」
+					// 等于**绕过人工审批闸**（人没响应 ⇒ 系统替他批）⇒ 必须 fail-closed。
+					//
+					// ★ 为什么是**运行期**闸而不是启动期闸：timeout_action 的 spec
+					//   声明 HotReload:true ⇒ ⇒ 每轮 sweep 都重读 ⇒ ⇒ 启动期取值
+					//   **盖不住**运行期被改成 auto_approve 的那一刀 ⇒ ⇒ 执法点
+					//   必须落在**消费点**（本函数）而不是启动期。
+					//
+					// ★ 口径：Bank 下 auto_approve 视同**非法值** ⇒ 沿用既有的
+					//   「未知值 ⇒ reject fail-safe」路径（不新增动作档）⇒
+					//   default 画像零变更（仍按配置自动批准）。
+					var bankErr error
+					action, configured, bankErr = sessionAuditTimeoutActionFor(configured, os.LookupEnv)
+					if bankErr != nil {
+						slog.Error("session audit timeout action: invalid bank security profile env; keeping reject fail-safe",
+							"error", bankErr)
+					} else if configured == "bank_forced_reject" {
+						slog.Error("session audit timeout action = auto_approve is not allowed under the bank security profile; " +
+							"keeping reject fail-safe (expired approvals will NOT be auto-approved)")
+					}
 				case "deny", "escalate", "":
 				default:
 					configured = "unknown:" + configured
@@ -6019,6 +6046,7 @@ func main() {
 					case "escalate":
 						slog.Warn("session audit timeout action = escalate: NOT IMPLEMENTED, acting as reject (fail-safe)")
 					case "deny", "":
+					case "bank_forced_reject":
 					default:
 						slog.Warn("session_audit.timeout_action unknown value, keeping reject fail-safe", "value", configured)
 					}
@@ -9119,6 +9147,14 @@ func main() {
 				if err != nil {
 					slog.Error("failed to initialize plugin registry", "error", err)
 					// Continue without plugin registry - handlers will fall back to legacy implementations
+					// Q4-b ⑭（12 小时内修订审计 F3-2）：Bank 画像下认证/审批插件面
+					// 退回 legacy 实现 ⇒ 能力降级却不中止 ⇒ 必须 fail-closed。
+					// default 画像零变更（仍仅 ERROR ＋ legacy 回落）。
+					if bankErr := bankPluginRegistryStartupError(os.LookupEnv, err); bankErr != nil {
+						slog.Error("bank profile: plugin registry assembly failed; refusing to start (fail-closed)",
+							"error", bankErr)
+						os.Exit(1)
+					}
 				} else {
 					slog.Info("plugin registry initialized successfully")
 					// 2026-12-17：兜底装配路径同样拉起 Casdoor 目录同步 worker
