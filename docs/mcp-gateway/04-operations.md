@@ -33,6 +33,7 @@
 | `MCP_GATEWAY_BOOTSTRAP_APPLY_DEVICE_LIMIT` | `3` | 每设备每 10 分钟申请上限 |
 | `MCP_GATEWAY_BOOTSTRAP_READ_IP_LIMIT` | `30` | status/claim 每 IP 每分钟上限 |
 | `MCP_GATEWAY_CONTROL_SCOPE` | `on` | 控制面 scope 鉴权开关。`off` ⇒ 控制面**只认管理令牌**（回退到「业务 key 无控制面权限」）；`on` ⇒ 业务 key 可按 `mcp.register`/`mcp.manage`/`mcp.analyze`/`mcp.topology` 访问控制面 |
+| `MCP_GATEWAY_TRUSTED_PROXY_CIDRS` | 空 | 可信代理网段（逗号分隔的 CIDR，**支持 IPv4 与 IPv6**）。**只在直接对端落在这些网段时**才采信 `X-Forwarded-For`／`X-Real-IP` ⇒ 引导面（**免认证**面）的每 IP 限流才不会被伪造头绕过。**未配置 ⇒ 一律不信转发头**（fail-closed）⇒ 所有人的限流计数落到**直接对端**（生产即 nginx 的 IP）⇒ **必须**把 nginx 来源网段配进来。★ 与主网关的 `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` 是**两个独立变量**（MCP 挂在另一个 mux ⇒ 不在中间件链内 ⇒ 不共享 ctx）⇒ **不能**互相顶替。单条非法 CIDR **忽略该条**（其余照常生效）。★ 部署脚本 `scripts/deploy-seamless-docker.sh` 已接线（读 env 文件跨部署保留 ＋ 写回落盘 ＋ 注入容器），判据门 `scripts/deploy-seamless-mcp_proxy_env_test.sh` |
 | `MCP_GATEWAY_LISTEN` | `:8089` | 独立进程的监听地址（`cmd/mcp-gateway` 用） |
 
 ## 2. 部署形态
@@ -522,6 +523,84 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
         出现在 label 取值里」＋「body 里的真实方法名**必须**出现」；
       ② **未认证**请求 ⇒ 断言「不产生任何 label 取值」。
       ⇒ ⇒ 实测负控（退回用头）⇒ 第 ① 条**变红** ⇒ 还原后**逐字节一致**。
+52. **控制面发现面的脱敏必须覆盖**适配器**与**schema（2026-12-26 第九轮新增）**：
+    第 38 条把「控制面两条发现面过脱敏器」这件事**做对了方向**，但覆盖面
+    只有**工具描述**一个字段 ⇒ ⇒ 同一类对象（**适配器**）的自由文本
+    （`Description` / `Instructions`）与同一类对象（**工具**）的
+    **输入 schema** ⇒ ⇒ **从来没有**过脱敏器。
+    ⇒ 实测：适配器描述含邮箱 ⇒ `GET /mcp/control/catalog`、
+      `GET /mcp/control/adapters`、`GET /mcp/control/adapters/{name}`
+      **三面**同时原样回出 ⇒ 而**同一次响应**里的**工具**描述**已被脱敏**
+      ⇒ ⇒ 口径分裂在**同一个响应体**里肉眼可见；
+      schema 的 `description` / `default` / `example` 同理。
+    ★ 现已统一：`maskAdapterForControl`（适配器的两个自由文本字段）
+      ＋ `maskToolSchemaForControl`（schema 走**结构感知**脱敏 ⇒
+      **键名与结构逐字节保真** ⇒ 客户端的 schema 校验器仍能用）
+      ⇒ ⇒ **六条**控制面发现面（`/catalog` `/adapters` `/adapters/{name}`
+      `/tools` `/tools/{name}` 与数据面 `tools/list`）**同一口径**。
+    ★ 边界：脱敏只发生在「读出来的那一跳」⇒ **注册面里存的**仍是上游原文
+      ⇒ 落盘的注册面仍含明文 PII ⇒ 沿用遗留 R-L484-1。
+53. **控制面**单条**视图也必须脱敏（2026-12-26 第九轮新增）**：
+    第 38 条只改了**列表面**（`GET /tools`）⇒ 而**单条面**
+    （`GET /tools/{name}`）**原样**回出 ⇒ ⇒ 同一个字段、同一个对象、
+    两条面 ⇒ ⇒ **列表面已脱敏、单条面未脱敏**。
+    ⇒ 实测：`GET /mcp/control/tools/{name}` 原样回出描述里的邮箱
+      ⇒ 而**同一次会话**的列表面回的是 `[REDACTED_EMAIL]` ⇒ 两面对拍
+      即可看出分裂。
+    ★ 现已统一：单条面走**同一个** `maskToolForControl` ⇒ 口径**不可能**
+      再分裂。
+54. **引导面的 IP 限流不得被伪造的转发头绕过（2026-12-26 第九轮新增）**：
+    引导面（`MCP_GATEWAY_BOOTSTRAP_ENABLED=true` 时 `POST /mcp/control/keys/apply`
+    **不要任何令牌**）的「每 IP 申请上限」与「每 IP 读取上限」是**唯一的**
+    滥用闸 ⇒ 但 `ClientIP` **无条件**取 `X-Forwarded-For` 的第一跳
+    ⇒ ⇒ 那个头是**客户端可任意伪造**的 ⇒ ⇒ 限流**完全可被绕过**
+    ⇒ ⇒ 实测：轮换 8 个伪造 IP ⇒ **8 次全部 200**（`ApplyIPLimit=2`
+    对**同一个**伪造 IP 早已生效 ⇒ 限流根本没约束到）。
+    ★ 现已统一：**只在直接对端属于可信代理网段时**才信转发头
+      （`MCP_GATEWAY_TRUSTED_PROXY_CIDRS`）⇒ 否则回落 `RemoteAddr`
+      ⇒ ⇒ 与仓内 `admin/auth.go` 的 `clientIPFromRequest` **同款口径**。
+    ★ **部署注意**：`MCP_GATEWAY_TRUSTED_PROXY_CIDRS` **未配置 ⇒ 不信 XFF**
+      ⇒ 所有人的限流计数落到**直接对端**（生产即 nginx 的 IP）⇒
+      「一个人输错会锁住所有人」⇒ ⇒ **必须**把 nginx 来源网段配进来
+      （与主网关的 `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` **同款要求**）。
+
+55. **schema 的脱敏必须是「结构感知」的（2026-12-26 第九轮补记，第 52 条的续）**：
+    第 52 条说「schema 走结构化脱敏 ⇒ 键名与结构逐字节保真」——
+    ★ **这句话在初版实现里是错的** ⇒ ★ 本条是**订正**，不是新增。
+    ⇒ 根因：初版直接调 `Redactor.MaskJSONResult`
+      ⇒ 而 `MaskJSONResult` 是给**数据载荷**用的**值级**脱敏器
+      ⇒ ⇒ 它明确「**键名也过脱敏**」⇒ ⇒ 对**数据载荷**是对的
+      （载荷里键名带邮箱 ⇒ 那**就是**一条邮箱）
+      ⇒ ⇒ 但对 **schema** 完全相反 —— **属性名是契约，不是数据**。
+    ⇒ 实测**四条**契约破坏（★ 每条都有 PROBE 证据 ★）：
+      ① **属性名被改写**（最严重）：`properties` 的属性名若带邮箱形状
+        ⇒ 被改成 `[REDACTED_EMAIL]` ⇒ 客户端按 schema 生成的入参
+        **键名对不上** ⇒ 调不通 ⇒ 这不是脱敏，是**改写契约**；
+      ② **数字字面量被改成字符串**：`"minimum":9999999999999999`
+        ⇒ `"minimum":"[REDACTED_BANKCARD]"` ⇒ **类型**从 number 变 string
+        ⇒ JSON Schema 的**类型契约**破了（客户端校验器会拒）；
+      ③ **`required` 里的标识符被改写** ⇒ 与 `properties` 的键名**对不上**
+        ⇒ 校验器报「required 指向不存在的属性」；
+      ④ **`enum` 的取值被改写** ⇒ 客户端按 enum 选值 ⇒ 选到**不存在的值**。
+    ★ 现已统一：`maskSchemaFreeText`（`mcp/schema_mask.go`）
+      ⇒ **只脱敏自由文本取值位**（`description` / `title` / `$comment` /
+      `deprecated` / `default` / `example` 的字符串值，`examples` 的元素）
+      ⇒ ⇒ **键名、`required` / `enum` / `const` / `pattern` 里的标识符、
+      以及一切数字字面量** ⇒ **一律原样保留**
+      ⇒ ⇒ schema 的**结构与契约**逐字节保真。
+    ★ 取舍（诚实登记）：`default` / `example` 脱敏后**仍是字符串**
+      ⇒ JSON **类型**不变 ⇒ 但若该字段同时被 `pattern` 约束
+      ⇒ 占位符可能**不再匹配**该 pattern ⇒ 选「脱敏」不选「保约束」
+      ⇒ 因为约束失配只影响**默认值提示**，而不泄漏会让上游自述的 PII
+      直达调用方。
+56. **可信代理网段必须能配到 IPv6（2026-12-26 第九轮补记）**：
+    第 54 条把「只在直接对端属于可信代理网段时才信转发头」落地了
+    ⇒ 但 `splitHostPort` 原本用 `strings.LastIndex(addr, ":")`
+    ⇒ ⇒ IPv6 的 `[::1]:8080` 被切出 host=`[::1]`（**带方括号**）
+    ⇒ ⇒ `net.ParseIP("[::1]")` 恒 nil ⇒ 网段判定恒 false
+    ⇒ ⇒ **IPv6 对端永远不被采信** ⇒ 即使把 `::1/128` 配进去也不行。
+    ★ 现已统一：改用 `net.SplitHostPort`（标准库自带 IPv6 括号处理）
+      ⇒ ⇒ 网段判定对 IPv6 成立 ⇒ 配置**不再**是摆设。
 
 ## 4. 排障
 
@@ -580,6 +659,11 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | `mcp_gateway_requests_by_method` 恒为 0 | 第七轮修复前：计数只认 `Mcp-Method` **头**（标准客户端把方法名放在 body 里）⇒ 第七轮起改用 body 的 `method` ⇒ 仍复现 ⇒ 检查网关版本 |
 | `PUT /mcp/control/adapters/{name}` 改了 ACL／超时／限流，**回 200 但库里没变** | 第七轮修复前：patch 结构体**漏掉了**这些字段 ⇒ 请求体里的值被**静默丢弃** ⇒ 第七轮起 patch 与资源模型**配平** ⇒ 仍复现 ⇒ 检查网关版本 |
 | 客户端发**无 `id`** 的 `tools/call` ⇒ 调用分析的 `success_rate` **仍被腰斩** | 第七轮修复前：notification 改记 `kind=protocol` 的判断在**派发之后** ⇒ 内层 `tools/call` 仍记 `kind=call` ⇒ 第七轮起「notification」标记进上下文 ⇒ 内层**同款**改记 `kind=protocol` ⇒ 仍复现 ⇒ 检查网关版本 |
+| `GET /mcp/control/catalog` 或 `/adapters` 里看到上游声明的**邮箱／卡号** | 第九轮修复前：第六轮只脱敏了**工具描述** ⇒ **适配器**的 `description` / `instructions`（来自上游自述）**从来没**过脱敏器 ⇒ 第九轮起适配器自由文本**同款**脱敏 ⇒ 仍复现 ⇒ 检查网关版本 ⇒ ★ `MCP_GATEWAY_AUTO_REGISTER` 默认 true ⇒ 上游描述**默认**进注册面 |
+| `GET /mcp/control/tools/{name}` 里看到上游声明的**邮箱／卡号**（而 `GET /mcp/control/tools` 里没有） | 第九轮修复前：第六轮只改了**列表面** ⇒ **单条面**原样回出 ⇒ 第九轮起单条面走**同一个**脱敏函数 ⇒ 仍复现 ⇒ 检查网关版本 |
+| `GET /mcp/control/tools` 或 `/catalog` 的 `input_schema` 里看到上游声明的**邮箱／卡号** | 第九轮修复前：schema 的 `description` / `default` / `example` **从来没**过脱敏器 ⇒ 第九轮起 schema 走**结构感知**脱敏（只遮自由文本位 ⇒ 键名与契约逐字节保真）⇒ 仍复现 ⇒ 检查网关版本 |
+| 客户端报「**schema 校验失败**」或「**入参键名对不上**」 | 第九轮**初版**把 schema 交给**值级**脱敏器 ⇒ ⇒ 属性名 / `required` / `enum` / `minimum` 被改写 ⇒ **改写契约** ⇒ 第九轮起改走**结构感知**脱敏（只遮 `description` / `title` / `default` / `example` 等自由文本位）⇒ 仍复现 ⇒ 检查网关版本 |
+| 引导面（`keys/apply`）的**每 IP 限流**形同虚设（换个 `X-Forwarded-For` 就能继续申请） | 第九轮修复前：`ClientIP` **无条件**信 XFF 第一跳 ⇒ ⇒ 限流**完全可被伪造头绕过** ⇒ 第九轮起**只在直接对端属于可信代理网段时**才信转发头 ⇒ 仍复现 ⇒ 检查 `MCP_GATEWAY_TRUSTED_PROXY_CIDRS` 是否配了 nginx 来源网段 ⇒ ★ **未配置 ⇒ 不信 XFF** ⇒ 所有人的计数落到 nginx 的 IP ⇒ 「一个人输错会锁住所有人」 |
 | 429 | 令牌桶按 key×类别限流；调 `MCP_GATEWAY_*_RATE_LIMIT` 或等窗口重置 |
 | 客户端拿到 JSON-RPC 错误 `-32603`（HTTP 500），或旧版本收到「200 + 空响应体」 | 出参**不可编码**（最常见：脱敏把**裸 JSON 数字**替换成无引号占位符 ⇒ JSON 非法）⇒ 首查 `mcp_gateway_rpc_encode_errors_total` 与日志 `mcp: json-rpc response encode failed` 的 `err=` ⇒ 修正**产出侧**（脱敏结果必须是合法 JSON） |
 

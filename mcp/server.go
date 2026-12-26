@@ -2752,12 +2752,127 @@ func (g *Gateway) maskToolForControl(t Tool) Tool {
 		return t
 	}
 	if t.Description == "" {
+		// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：描述为空**不等于**
+		//   schema 也无需脱敏 ⇒ 不能在这里提前返回。
+		t.InputSchema = g.maskToolSchemaForControl(t.InputSchema)
 		return t
 	}
 	masked := g.redactor.Mask(t.Description)
 	if masked == t.Description {
+		t.InputSchema = g.maskToolSchemaForControl(t.InputSchema)
 		return t
 	}
 	t.Description = masked
+	t.InputSchema = g.maskToolSchemaForControl(t.InputSchema)
 	return t
+}
+
+// maskAdapterForControl 给控制面**发现面**的适配器条目套一层脱敏。
+//
+// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：**R6-4 只覆盖了工具描述**。
+//
+//	根因：第六轮（R6-4）给控制面两条发现面（`GET /tools` 与 `GET /catalog`）
+//	  套了脱敏 ⇒ 但脱敏的**对象**只有 `Tool.Description`
+//	  ⇒ 而**适配器**自己也有两个自由文本字段：`Description` 与 `Instructions`
+//	  ⇒ ⇒ 这两个字段**从来没有**过脱敏器
+//	  ⇒ ⇒ 而它们的来源**同样是不可信输入**：
+//	  · `Adapter.Description` / `Adapter.Instructions` 由**上游自己声明**
+//	    （registry 同步的 `mapAdapter` ⇒ `rs.Description` ⇒ registry 服务的
+//	      **上游自述**）
+//	  · 或由控制面 `POST /adapters` 的请求体写入（**租户运维面**）
+//	  ⇒ ⇒ 上游在适配器描述里写一个邮箱 ⇒ 就**直达调用方**
+//	  ⇒ ⇒ 与「工具描述已脱敏」的既有口径**分裂**（同一个控制面，
+//	    一类对象脱敏、另一类对象不脱敏）。
+//
+//	实测 PROBE-R9-A：适配器 `Description` / `Instructions` 含邮箱
+//	  ⇒ `GET /mcp/control/catalog`、`GET /mcp/control/adapters`、
+//	    `GET /mcp/control/adapters/{name}` **三面**同时原样回出
+//	  ⇒ 而**同一次**请求里的**工具**描述**已被脱敏**（`[REDACTED_EMAIL]`）
+//	  ⇒ ⇒ 口径分裂在**同一个响应体**里肉眼可见。
+//
+//	★ 口径：适配器描述与工具描述是**同一类不可信输入** ⇒ **同款**脱敏
+//	  （只改值，键名与结构不动）。
+//	★ 为什么**只改这两个字段**：适配器的其余字段（name / endpoint /
+//	  capability / visibility …）都是**结构化**的治理元数据 ⇒ 不含自由文本
+//	  ⇒ 脱敏它们只会破坏契约。
+func (g *Gateway) maskAdapterForControl(a Adapter) Adapter {
+	if g == nil || g.redactor == nil {
+		return a
+	}
+	a.Description = g.maskControlText(a.Description)
+	a.Instructions = g.maskControlText(a.Instructions)
+	return a
+}
+
+// maskControlText 对控制面的一条自由文本做脱敏（空串原样返回）。
+//
+// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：抽出的小助手，让
+//
+//	`maskToolForControl` 与 `maskAdapterForControl` **共用同一条**脱敏路径
+//	⇒ ⇒ 两个函数的口径**不会**再分裂（这正是第六轮那次分裂的成因）。
+func (g *Gateway) maskControlText(text string) string {
+	if g == nil || g.redactor == nil || text == "" {
+		return text
+	}
+	return g.redactor.Mask(text)
+}
+
+// maskToolSchemaForControl 给控制面**发现面**的工具输入 schema 套一层脱敏。
+//
+// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：**schema 里也有自由文本**。
+//
+//	根因：R6-4 脱敏了 `Tool.Description`，R9-1 脱敏了 `Adapter.Description`
+//	  ⇒ 但**输入 schema**（`Tool.InputSchema`）一直是**原样**回出的
+//	  ⇒ ⇒ 而 JSON Schema 的**每一个**子字段都可能带自由文本：
+//	  `description` / `title` / `default` / `example` / `enum` 的字符串项
+//	  ⇒ ⇒ 上游在 schema 的 `description` 里写邮箱 ⇒ 同样**直达调用方**
+//	  ⇒ ⇒ 与「描述已脱敏」的既有口径**分裂**。
+//
+//	实测 PROBE-R9-I：工具的 `input_schema.properties.contact.description`
+//	  含邮箱 ⇒ `GET /mcp/control/tools`、`GET /mcp/control/tools/{name}`、
+//	  `GET /mcp/control/catalog` **三面**同时原样回出。
+//
+//	★ 2026-12-26（第九轮批判式审计轮 R9-5）★：**「结构化脱敏」不等于
+//	  「schema 适用」** ⇒ 本函数**曾经**直接调 `MaskJSONResult`
+//	  ⇒ 而 `MaskJSONResult` 是给**数据载荷**用的**值级**脱敏器
+//	  ⇒ ⇒ 它对 schema 这个**结构文档**做的是**值级**处理
+//	  ⇒ ⇒ 实测**四条**契约破坏（★ 每条都有 PROBE 证据 ★）：
+//
+//	  ① **键名被改写**（★ 最严重 ★）：`properties` 的属性名若带邮箱形状
+//	    ⇒ 属性名被改成 `[REDACTED_EMAIL]`
+//	    ⇒ ⇒ **客户端按 schema 生成的入参键名对不上**
+//	    ⇒ ⇒ **这不是脱敏，这是改写契约**。
+//	  ② **数字字面量被改成字符串**：`"minimum":9999999999999999`
+//	    ⇒ `"minimum":"[REDACTED_BANKCARD]"` ⇒ **类型**从 number 变成 string
+//	    ⇒ ⇒ JSON Schema 的**类型契约**破了（客户端的校验器会拒）。
+//	  ③ **`required` 数组里的标识符被改写** ⇒ 与 `properties` 的键名
+//	    **对不上** ⇒ 校验器报「required 指向不存在的属性」。
+//	  ④ **`enum` 的取值被改写** ⇒ 客户端按 enum 选值 ⇒ 选到**不存在的值**。
+//
+//	★ 修法：走 `maskSchemaFreeText`（**结构感知**，见 `mcp/schema_mask.go`）
+//	  ⇒ 只脱敏**自由文本取值位**（`description` / `title` / `$comment` /
+//	    `deprecated` / `default` / `example` 的**字符串值**）
+//	  ⇒ ⇒ **键名、`required` / `enum` / `const` / `pattern` 里的标识符、
+//	    以及一切数字字面量** ⇒ 一律**原样保留**
+//	  ⇒ ⇒ **schema 的结构与契约**逐字节保真（★ 客户端的校验器仍能用 ★）。
+//
+//	★ 为什么**不**用「值级 `MaskJSONResult`」：schema 是**契约**，
+//	  数据载荷是**内容** ⇒ 两者对「键名/数字/标识符」的处理**必须相反**。
+//
+//	★ fail-closed：脱敏后**不可解析** ⇒ **清空整个 schema**
+//	  （宁可没有 schema，也不交出未脱敏的原文）⇒ 与 `maskToolForControl`
+//	  同方向。
+func (g *Gateway) maskToolSchemaForControl(schema json.RawMessage) json.RawMessage {
+	if g == nil || g.redactor == nil || len(schema) == 0 {
+		return schema
+	}
+	masked := maskSchemaFreeText(g.redactor, string(schema))
+	if !json.Valid([]byte(masked)) {
+		// ★ fail-closed：脱敏结果不是合法 JSON ⇒ 不交出原文。
+		return nil
+	}
+	if masked == string(schema) {
+		return schema
+	}
+	return json.RawMessage(masked)
 }

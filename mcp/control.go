@@ -713,7 +713,10 @@ func (c *ControlPlane) handleListAdapters(w http.ResponseWriter, r *http.Request
 		if id != nil && !id.Admin && !bindingEnabled(c.gateway.keyOf(id), adapter.Name) {
 			continue
 		}
-		visible = append(visible, controlAdapterView(adapter, id))
+		// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：适配器的**自由文本**
+		//   （`Description` / `Instructions`）来自上游自述 ⇒ 不可信
+		//   ⇒ 与工具描述**同款**脱敏 ⇒ 与 `GET /tools` 的口径**一致**。
+		visible = append(visible, controlAdapterView(c.gateway.maskAdapterForControl(adapter), id))
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"adapters": visible})
 }
@@ -800,7 +803,10 @@ func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(*adapter, controlIdentity(r)))
+	// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：单条适配器视图**同样**脱敏
+	//   ⇒ 与列表面（`GET /adapters`）**同口径**。
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json",
+		controlAdapterView(c.gateway.maskAdapterForControl(*adapter), controlIdentity(r)))
 }
 
 // controlAdapterView keeps registration identities from receiving upstream
@@ -1089,7 +1095,22 @@ func (c *ControlPlane) handleGetTool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", tool)
+	// ★ 2026-12-26（第九轮批判式审计轮 R9-2）★：**单条面也必须脱敏**。
+	//
+	//	根因：R6-4 给**列表面**（`GET /tools`）套了 `maskToolForControl`
+	//	  ⇒ 而**单条面**（`GET /tools/{name}`）**原样**回出 `tool`
+	//	  ⇒ ⇒ 同一个字段（`description`）、同一个对象、两条面
+	//	  ⇒ ⇒ **列表面已脱敏、单条面未脱敏** ⇒ 口径**分裂**
+	//	  ⇒ ⇒ 只要客户端按「先列后取」或按 URI 直取，**都能拿到明文**
+	//	  ⇒ ⇒ 与 R6-4 想堵的洞**同族**（同一个洞的两条路径）。
+	//
+	//	实测 PROBE-R9-B：`GET /mcp/control/tools/{name}` 原样回出
+	//	  `description="reach someone@example.com now"`
+	//	  ⇒ 而**同一次**会话里的 `GET /mcp/control/tools`（列表面）
+	//	  回的是 `[REDACTED_EMAIL]` ⇒ ⇒ **两面对拍**即可看出分裂。
+	//
+	//	★ 口径：单条面与列表面**同一个**脱敏函数 ⇒ 口径**不可能**再分裂。
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", c.gateway.maskToolForControl(*tool))
 }
 
 func (c *ControlPlane) handleUpdateTool(w http.ResponseWriter, r *http.Request) {

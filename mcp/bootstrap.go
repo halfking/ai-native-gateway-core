@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -402,20 +404,150 @@ func stringField(m map[string]any, key string) string {
 	return v
 }
 
-// ClientIP 提取客户端 IP（信任 X-Forwarded-For 的第一跳）。
+// ClientIP 提取客户端 IP。
+//
+// ★ 2026-12-26（第九轮批判式审计轮 R9-4）★：**只在直接对端属于可信代理
+//
+//	网段时才信 `X-Forwarded-For`**。
+//
+//	根因：原实现**无条件**取 `X-Forwarded-For` 的第一跳
+//	  ⇒ 而这个头是**客户端可任意伪造**的
+//	  ⇒ ⇒ 引导面（**免认证**面）的「每 IP 申请上限」与「每 IP 读取上限」
+//	    **完全可被绕过** ⇒ ⇒ 免认证的凭证申请面可以被无限打
+//	    （实测 PROBE-R9-H：轮换 8 个伪造 IP ⇒ 8 次全部 200，
+//	      而 `ApplyIPLimit=2` 对**同一个**伪造 IP 早已生效 ⇒ 限流根本没约束到）。
+//
+//	★ 为什么这条特别要紧：引导面是**免认证**面
+//	  （`MCP_GATEWAY_BOOTSTRAP_ENABLED=true` 时 `POST /mcp/control/keys/apply`
+//	    **不要任何令牌**）⇒ ⇒ 它的 IP 限流是**唯一的**滥用闸
+//	  ⇒ ⇒ 闸被绕过 ⇒ 免认证面变成「无限制签发」。
+//
+//	★ 修法（★ 复用仓内**已有**的正确实现同款口径 ★）：
+//	  · **直接对端**（`RemoteAddr`）落在**可信代理网段**内 ⇒ 才信 XFF
+//	    （取第一跳，且必须是**合法 IP**）
+//	  · 否则 ⇒ **回落到 `RemoteAddr`**（★ 绝不无条件信 XFF ★）
+//	  · 与 `middleware.OriginMiddleware#resolveClientIP` **同款**
+//	    （★ 仓内 `admin/auth.go` 的 `clientIPFromRequest` 也是同款口径 ★）
+//
+//	★ 为什么**不**直接复用 `middleware.ContextClientIP(ctx)`：
+//	  MCP 网关的挂载点（`/mcp`）**不在**主链的中间件链内
+//	  （`cmd/gateway/main.go` 的 `registerMCPGateway` 把 handler 挂到**另一个**
+//	    `mux` ⇒ 而中间件链只包 `publicSurface`）⇒ ⇒ `ctx` 里**没有**
+//	    `origin.client_ip` ⇒ ⇒ 必须**自带**判定。
+//	  ⇒ ⇒ 判定逻辑与 `middleware` 的**同款**，但**各自实现**
+//	    （★ 避免 `mcp` → `middleware` 的依赖方向问题 ★）。
+//
+//	★ 默认（未配置可信代理网段）＝**不信 XFF** ⇒ 所有人的限流计数落到
+//	  **直接对端**（生产即 nginx 的 IP）⇒ ⇒ 「一个人输错会锁住所有人」
+//	  ⇒ ⇒ **部署必须把 nginx 来源网段配进 `MCP_GATEWAY_TRUSTED_PROXY_CIDRS`**
+//	    （★ 属配置变更、本轮不代改 ★）⇒ ★ 与 `admin/auth.go` 的既有口径
+//	    **完全一致**（那边也是「不配 ⇒ 不信 XFF ⇒ 计数落到 nginx 的 IP」）。
 func ClientIP(r *http.Request) string {
-	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
-		parts := strings.Split(fwd, ",")
-		return strings.TrimSpace(parts[0])
-	}
-	host, _, err := splitHostPort(r.RemoteAddr)
-	if err != nil {
+	if r == nil {
 		return "unknown"
 	}
-	return host
+	remoteHost, _, err := splitHostPort(r.RemoteAddr)
+	if err != nil {
+		remoteHost = strings.TrimSpace(r.RemoteAddr)
+	}
+	// ★ 直接对端**不在**可信代理网段 ⇒ 不信任何转发头。
+	if !trustedProxyPeer(remoteHost) {
+		if remoteHost == "" {
+			return "unknown"
+		}
+		return remoteHost
+	}
+	// ★ 直接对端可信 ⇒ 才认 XFF 的第一跳（且必须是合法 IP）。
+	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
+		hop := strings.TrimSpace(strings.Split(fwd, ",")[0])
+		if net.ParseIP(hop) != nil {
+			return hop
+		}
+	}
+	if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" && net.ParseIP(real) != nil {
+		return real
+	}
+	if remoteHost == "" {
+		return "unknown"
+	}
+	return remoteHost
 }
 
+// trustedProxyPeer 判定「直接对端」是否属于**可信代理**网段。
+//
+// ★ 2026-12-26（第九轮批判式审计轮 R9-4）★：可信代理网段来自
+//
+//	`MCP_GATEWAY_TRUSTED_PROXY_CIDRS`（逗号分隔）⇒
+//	· **未配置** ⇒ **无可信代理** ⇒ 一律不信 XFF（★ fail-closed ★）
+//	· **配置了** ⇒ 只信落在这些网段里的直接对端
+//	· 单条**非法** CIDR ⇒ **忽略该条**（其余照常生效）⇒ 一个坏条目
+//	  不能毒化整张表（与 `middleware.ParseTrustedProxyCIDRs` 同款口径）
+func trustedProxyPeer(remoteHost string) bool {
+	if remoteHost == "" {
+		return false
+	}
+	ip := net.ParseIP(remoteHost)
+	if ip == nil {
+		return false
+	}
+	for _, cidr := range trustedProxyCIDRs() {
+		if cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// trustedProxyCIDRs 解析 `MCP_GATEWAY_TRUSTED_PROXY_CIDRS`（进程内缓存）。
+var (
+	trustedProxyOnce sync.Once
+	trustedProxyNets []*net.IPNet
+)
+
+func trustedProxyCIDRs() []*net.IPNet {
+	trustedProxyOnce.Do(func() {
+		raw := strings.TrimSpace(os.Getenv(EnvTrustedProxyCIDRs))
+		if raw == "" {
+			return
+		}
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			_, n, err := net.ParseCIDR(part)
+			if err != nil {
+				// ★ 坏条目**忽略**（其余照常生效）⇒ 一个坏条目不能毒化整张表。
+				continue
+			}
+			trustedProxyNets = append(trustedProxyNets, n)
+		}
+	})
+	return trustedProxyNets
+}
+
+// splitHostPort 把 `host:port` 拆成 host 与 port。
+//
+// ★ 2026-12-26（第九轮批判式审计轮 R9-6）★：**IPv6 形态**。
+//
+//	原实现用 `strings.LastIndex(addr, ":")` ⇒ 对 IPv6 的
+//	`[::1]:8080` 会切出 host=`[::1]`（**带方括号**）
+//	⇒ ⇒ `net.ParseIP("[::1]")` 恒 nil
+//	⇒ ⇒ `trustedProxyPeer` 恒 false
+//	⇒ ⇒ **可信代理网段里的 IPv6 对端永远不被采信**
+//	⇒ ⇒ 即使运维把 `::1/128` 配进 `MCP_GATEWAY_TRUSTED_PROXY_CIDRS`
+//	⇒ ⇒ 转发头**也不会**被采信 ⇒ 限流计数全部落到直接对端。
+//
+//	★ 修法：改用 `net.SplitHostPort`（★ 标准库自带 IPv6 括号处理 ★）
+//	⇒ ⇒ `net.ParseIP` 能拿到裸 IP ⇒ CIDR 判定成立。
+//	★ 保持既有语义：`net.SplitHostPort` 对**无端口**输入报错
+//	⇒ ⇒ 调用方回落「原样当 host」⇒ 既有行为不变。
 func splitHostPort(addr string) (string, string, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err == nil {
+		return host, port, nil
+	}
+	// ★ 回落到旧语义：按最后一个 `:` 切（无端口时整串当 host）。
 	idx := strings.LastIndex(addr, ":")
 	if idx < 0 {
 		return addr, "", fmt.Errorf("no port in %q", addr)

@@ -4010,6 +4010,35 @@ if [[ -n "$TRUSTED_PROXY_CIDRS" && ! "$TRUSTED_PROXY_CIDRS" =~ ^[0-9a-fA-F:.,/]+
   TRUSTED_PROXY_CIDRS=""
 fi
 
+# MCP 网关的可信代理网段（2026-12-26 第九轮批判式审计轮 R9-4）。
+#
+# ★ 为什么要**单独**一个 env ★：MCP 网关（`/mcp` 与 `/mcp/control`）**不在**
+#   主链的中间件链内（`cmd/gateway/main.go` 的 `registerMCPGateway` 把 handler
+#   挂到**另一个** mux ⇒ 中间件链只包 `publicSurface`）
+#   ⇒ ⇒ `ctx` 里**没有** `origin.client_ip`
+#   ⇒ ⇒ MCP 网关**自带**判定（`mcp.ClientIP`）
+#   ⇒ ⇒ 它需要**自己**的可信代理网段，不能借主网关那个。
+#
+# ★ 口径与主网关**同款** ★：部署机环境变量 > env 文件里上次落下的值
+#   （运维手工改过的那份，跨部署保留） > 不设（**不信 XFF** ⇒ fail-closed）。
+#
+# ★ 不设的后果（★ 必须说清 ★）：MCP 引导面（`POST /mcp/control/keys/apply`
+#   在 `MCP_GATEWAY_BOOTSTRAP_ENABLED=true` 时**不要任何令牌**）的每 IP 限流
+#   ⇒ 计数全部落到**直接对端**（生产即 nginx 的 IP）
+#   ⇒ ⇒ 「一个人输错会锁住所有人」⇒ ⇒ **必须**把 nginx 来源网段配进来。
+MCP_TRUSTED_PROXY_CIDRS="${MCP_GATEWAY_TRUSTED_PROXY_CIDRS:-}"
+if [[ -z "$MCP_TRUSTED_PROXY_CIDRS" && -f "$ENV_FILE" ]]; then
+  MCP_TRUSTED_PROXY_CIDRS="$(sed -nE 's/^(export )?MCP_GATEWAY_TRUSTED_PROXY_CIDRS=(.*)$/\2/p' "$ENV_FILE" | tail -1)"
+  MCP_TRUSTED_PROXY_CIDRS="$(_dd_unq "$MCP_TRUSTED_PROXY_CIDRS")"
+  MCP_TRUSTED_PROXY_CIDRS="${MCP_TRUSTED_PROXY_CIDRS%\'}"; MCP_TRUSTED_PROXY_CIDRS="${MCP_TRUSTED_PROXY_CIDRS#\'}"
+  MCP_TRUSTED_PROXY_CIDRS="${MCP_TRUSTED_PROXY_CIDRS%\"}"; MCP_TRUSTED_PROXY_CIDRS="${MCP_TRUSTED_PROXY_CIDRS#\"}"
+fi
+# 格式体检：同主网关口径（只接受 CIDR 逗号列表字符集）。
+if [[ -n "$MCP_TRUSTED_PROXY_CIDRS" && ! "$MCP_TRUSTED_PROXY_CIDRS" =~ ^[0-9a-fA-F:.,/]+$ ]]; then
+  log "MCP 可信代理网段值含非法字符，忽略: ${MCP_TRUSTED_PROXY_CIDRS}"
+  MCP_TRUSTED_PROXY_CIDRS=""
+fi
+
 # ── 探测物理隔离车道（2026-11-02）────────────────────────────────────
 # 取值优先级同 HARD_BLOCK：部署机环境变量 > gateway.env 上次值 > 不设（关）。
 PROBE_LANE_PHYSICAL="${LLM_GATEWAY_PROBE_LANE_PHYSICAL:-}"
@@ -4483,6 +4512,11 @@ fi
   if [[ -n "$TRUSTED_PROXY_CIDRS" ]]; then
     printf 'export LLM_GATEWAY_TRUSTED_PROXY_CIDRS=%q\n' "$TRUSTED_PROXY_CIDRS"
   fi
+  # MCP 网关的可信代理网段（2026-12-26 第九轮 R9-4）：同样写进 env 文件
+  # 以**跨部署保留**（运维手工改过的值下次部署还在）。
+  if [[ -n "$MCP_TRUSTED_PROXY_CIDRS" ]]; then
+    printf 'export MCP_GATEWAY_TRUSTED_PROXY_CIDRS=%q\n' "$MCP_TRUSTED_PROXY_CIDRS"
+  fi
   # 网关 → ASM 事件投递开关（空 = 不投事件）。写进 env 文件是为了**跨部署保留**
   # （运维手工改过的值下次部署还在），不是给 docker --env-file 用的。
   # 运维服务（maintain）接线地址（2026-11-23，L1）：同样写进 env 文件以**跨部署
@@ -4667,6 +4701,15 @@ if [[ -n "$TRUSTED_PROXY_CIDRS" ]]; then
   log "可信代理网段 LLM_GATEWAY_TRUSTED_PROXY_CIDRS=${TRUSTED_PROXY_CIDRS}"
 else
   log "可信代理网段未配置 → X-Real-IP/XFF 只信任 loopback peer（容器部署 client_ip 将是网桥 IP）"
+fi
+# MCP 网关的可信代理网段（2026-12-26 第九轮 R9-4）：**独立**于主网关那个
+# （MCP 挂载在**另一个** mux ⇒ 不在中间件链内 ⇒ 不共享 ctx）。
+# ★ 空值不注入 ⇒ MCP 网关回落「不信 XFF」（fail-closed）。
+if [[ -n "$MCP_TRUSTED_PROXY_CIDRS" ]]; then
+  GW_ENV+=( -e "MCP_GATEWAY_TRUSTED_PROXY_CIDRS=${MCP_TRUSTED_PROXY_CIDRS}" )
+  log "MCP 可信代理网段 MCP_GATEWAY_TRUSTED_PROXY_CIDRS=${MCP_TRUSTED_PROXY_CIDRS}"
+else
+  log "MCP 可信代理网段未配置 → MCP 引导面只信直接对端（nginx 后 ⇒ 限流计数全落 nginx 的 IP）"
 fi
 
 # ── ASM-ENV-INJECT:BEGIN ──

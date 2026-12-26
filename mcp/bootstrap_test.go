@@ -157,14 +157,34 @@ func TestControlPlaneBootstrapRoutesOpenWhenEnabled(t *testing.T) {
 }
 
 func TestClientIPPrefersForwardedFor(t *testing.T) {
+	// ★ 2026-12-26（第九轮批判式审计轮 R9-4）★：口径**收紧**。
+	//
+	//	原断言：「有 XFF 就用 XFF 的第一跳」⇒ ⇒ 引导面（**免认证**面）的
+	//	  每 IP 限流**完全可被伪造头绕过**（实测 PROBE-R9-H：轮换 8 个伪造 IP
+	//	  ⇒ 8 次全部 200）⇒ ⇒ 免认证签发面变成「无限制签发」。
+	//
+	//	新口径：**只在直接对端属于可信代理网段时**才信 XFF
+	//	  ⇒ 未配置 ⇒ 一律回落 `RemoteAddr`（fail-closed）
+	//	  ⇒ 与仓内 `admin/auth.go` 的 `clientIPFromRequest` **同款**。
+	t.Setenv(EnvTrustedProxyCIDRs, "")
+	r9ResetTrustedProxyCache()
+
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.RemoteAddr = "10.0.0.1:1234"
 	if got := ClientIP(req); got != "10.0.0.1" {
 		t.Fatalf("ClientIP = %q", got)
 	}
+	// ★ 未配置可信代理 ⇒ **不信** XFF ⇒ 回落直接对端。
 	req.Header.Set("X-Forwarded-For", "203.0.113.7, 10.0.0.2")
+	if got := ClientIP(req); got != "10.0.0.1" {
+		t.Fatalf("ClientIP with untrusted XFF = %q (want the direct peer)", got)
+	}
+
+	// ★ 配置了可信代理网段 ⇒ **仍然**采信 XFF 的第一跳（不误伤既有部署）。
+	t.Setenv(EnvTrustedProxyCIDRs, "10.0.0.0/8")
+	r9ResetTrustedProxyCache()
 	if got := ClientIP(req); got != "203.0.113.7" {
-		t.Fatalf("ClientIP with XFF = %q", got)
+		t.Fatalf("ClientIP with trusted XFF = %q", got)
 	}
 }
 

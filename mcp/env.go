@@ -47,6 +47,20 @@ const (
 	//   mcp.topology 访问控制面。
 	EnvControlScope = "MCP_GATEWAY_CONTROL_SCOPE"
 
+	// EnvTrustedProxyCIDRs 可信代理网段（逗号分隔的 CIDR）。
+	//
+	// ★ 2026-12-26（第九轮批判式审计轮 R9-4）★：**引导面的 IP 限流
+	//	依赖真实的客户端 IP** ⇒ 而 `X-Forwarded-For` 是**客户端可伪造**的
+	//	⇒ ⇒ 只在**直接对端**属于这些网段时���信转发头
+	//	⇒ ⇒ **未配置 ⇒ 一律不信 XFF**（fail-closed）
+	//	⇒ ⇒ 与仓内 `LLM_GATEWAY_TRUSTED_PROXY_CIDRS`（主网关中间件）
+	//	  **同款口径**、**同款默认值**（loopback-only）。
+	//
+	//	★ 部署注意：不配 ⇒ 所有人的限流计数落到**直接对端**
+	//	  （生产即 nginx 的 IP）⇒ 「一个人输错会锁住所有人」
+	//	  ⇒ ⇒ **必须**把 nginx 来源网段配进来。
+	EnvTrustedProxyCIDRs = "MCP_GATEWAY_TRUSTED_PROXY_CIDRS"
+
 	// ---- registry 联邦（ADR 2026-11-27 §3 D1 / §4 D2a）----
 	// 全部默认关闭/为空 ⇒ 不配置时同步器不存在，行为与引入前完全一致
 	// （装配面默认关，对齐 W3 既定口径）。

@@ -83,10 +83,14 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 		//	★ 口径：与 `maskToolForControl` **同款**（描述是**不可信输入**）。
 		maskedTool := g.maskToolForControl(tool)
 		byAdapter[tool.Adapter] = append(byAdapter[tool.Adapter], ServiceCatalogTool{
-			Name:            tool.Name,
-			RawName:         tool.RawName,
-			Description:     maskedTool.Description,
-			InputSchema:     json.RawMessage(cloneRawMessage(tool.InputSchema)),
+			Name:        tool.Name,
+			RawName:     tool.RawName,
+			Description: maskedTool.Description,
+			// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：schema **也要**脱敏
+			//   ⇒ 用 `maskedTool.InputSchema`（**已经**是脱敏后的那份）
+			//   ⇒ 而**不是**从 `tool.InputSchema` 原样克隆 ⇒ ⇒ 否则
+			//   `/catalog` 这一面又漏（★ 本轮用例实测抓到的就是这一处 ★）。
+			InputSchema:     json.RawMessage(cloneRawMessage(maskedTool.InputSchema)),
 			Sensitivity:     tool.Sensitivity,
 			Class:           tool.Class,
 			Group:           tool.Group,
@@ -100,11 +104,19 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 			(!id.Admin && (!keyAllowsAdapter(g.keyOf(id), adapter.Name) || !bindingEnabled(g.keyOf(id), adapter.Name))) {
 			continue
 		}
+		// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：适配器的**自由文本**
+		//   （`Description` / `Instructions`）来自上游自述 ⇒ 不可信
+		//   ⇒ 与工具描述**同款**脱敏 ⇒ 与 `GET /catalog` 里**工具**那半
+		//   （`maskedTool`）的口径**一致**。
+		//
+		//	实测 PROBE-R9-A：`GET /mcp/control/catalog` 原样回出适配器描述里的
+		//	  邮箱 ⇒ 而**同一个响应体**里的工具描述**已被脱敏** ⇒ 口径分裂。
+		maskedAdapter := g.maskAdapterForControl(adapter)
 		entry := ServiceCatalogEntry{
 			Name:         adapter.Name,
-			DisplayName:  adapter.DisplayName,
-			Description:  adapter.Description,
-			Instructions: adapter.Instructions,
+			DisplayName:  maskedAdapter.DisplayName,
+			Description:  maskedAdapter.Description,
+			Instructions: maskedAdapter.Instructions,
 			UseCases:     cloneStrings(adapter.UseCases),
 			Tags:         cloneStrings(adapter.Tags),
 			Work:         cloneStrings(adapter.Work),
