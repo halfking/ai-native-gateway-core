@@ -6,8 +6,21 @@ import (
 	"testing"
 
 	"github.com/kaixuan/llm-gateway-go/domain" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
+
+func TestLocalInferenceSkipsContentAnalysis(t *testing.T) {
+	ctx := inferencepath.Pin(context.Background(), []inferencepath.Target{{BaseURL: "http://localhost"}})
+	h := NewSecurityHook(nil)
+	req := &domain.PipelineRequest{Metadata: map[string]any{"user_content": "test"}}
+	if h.Enabled(ctx, req) || h.Execute(ctx, req) != nil || len(req.Metadata) != 1 {
+		t.Error("local content processed")
+	}
+	if !h.Enabled(context.Background(), req) || h.Execute(context.Background(), req) != nil || req.Metadata["security_verdict"] == nil {
+		t.Error("cloud content check missing")
+	}
+}
 
 // IntentAnalyzer tests
 func TestIntentAnalyzer_Code(t *testing.T) {

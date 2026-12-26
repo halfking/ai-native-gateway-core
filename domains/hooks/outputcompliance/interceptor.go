@@ -26,6 +26,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
 	"github.com/kaixuan/llm-gateway-go/domains/outputcompliance"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/metrics"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -181,6 +182,9 @@ func enabled() bool {
 
 // InterceptNonStream 处理非流式响应：检测 + owner 规则脱敏。
 func (it *OutputComplianceInterceptor) InterceptNonStream(ctx context.Context, req *response.InterceptRequest) (*response.InterceptResult, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	if it == nil || it.checker == nil || req == nil || len(req.ResponseBody) == 0 {
 		return nil, nil
 	}
@@ -199,11 +203,17 @@ func (it *OutputComplianceInterceptor) InterceptNonStream(ctx context.Context, r
 // stream_compliance.go 的 processStreamChunk 实现；这里委托过去，启用与禁用
 // 规则按 OutputComplianceInterceptor.shouldEnable()。
 func (it *OutputComplianceInterceptor) InterceptStreamChunk(ctx context.Context, chunk []byte, meta *response.StreamMeta) (*response.ChunkResult, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	return it.processStreamChunk(ctx, chunk, meta)
 }
 
 // InterceptStreamEnd 流结束：body 已重组为非流式形态，复用非流式逻辑。
 func (it *OutputComplianceInterceptor) InterceptStreamEnd(ctx context.Context, meta *response.StreamMeta) (*response.EndResult, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	if it == nil || it.mandatory || it.checker == nil || meta == nil || len(meta.ResponseBody) == 0 {
 		return nil, nil
 	}

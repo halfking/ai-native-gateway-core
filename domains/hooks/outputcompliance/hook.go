@@ -17,6 +17,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domain"            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domain/governance" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/pipeline"  //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -62,8 +63,8 @@ func (h *Hook) Name() string { return "output_compliance.check" }
 func (h *Hook) Priority() int { return 50 }
 
 // Enabled 当 checker 非 nil 且 FinalResponse 非空时启用。
-func (h *Hook) Enabled(_ context.Context, env *domain.PipelineRequest) bool {
-	if h == nil || h.checker == nil || env == nil {
+func (h *Hook) Enabled(ctx context.Context, env *domain.PipelineRequest) bool {
+	if h == nil || h.checker == nil || env == nil || inferencepath.Local(ctx) {
 		return false
 	}
 	if !settings.GetPlatformBool("sanitize.output_check_enabled", true) {
@@ -79,6 +80,9 @@ func (h *Hook) Enabled(_ context.Context, env *domain.PipelineRequest) bool {
 //   - Blocked=true：返回 error，Pipeline 中断
 //   - Blocked=false 但 RedactedOutput != 原 output：回写 env.FinalResponse
 func (h *Hook) Execute(ctx context.Context, env *domain.PipelineRequest) error {
+	if inferencepath.Local(ctx) {
+		return nil
+	}
 	output := string(env.FinalResponse)
 	if output == "" {
 		return nil

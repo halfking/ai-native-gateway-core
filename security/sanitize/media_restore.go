@@ -22,6 +22,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 // ErrMediaRestoreBlocked 由 media handler 消费：还原通道 fail-closed 时
@@ -35,7 +37,7 @@ var ErrMediaRestoreBlocked = errors.New("sanitize restore: media body carries un
 //   - changed=true ⇒ restoredBody 是已还原的 JSON（字节序可能重排）；
 //   - error=ErrMediaRestoreBlocked（或其他内部错误）⇒ handler 必须 fail-closed。
 func (it *SanitizeRestoreInterceptor) RestoreMediaBody(ctx context.Context, body []byte) ([]byte, bool, error) {
-	if it == nil || it.sanitizer == nil || len(body) == 0 {
+	if inferencepath.Local(ctx) || it == nil || it.sanitizer == nil || len(body) == 0 {
 		return nil, false, nil
 	}
 	sm, _ := SanitizeMapFromContext(ctx)

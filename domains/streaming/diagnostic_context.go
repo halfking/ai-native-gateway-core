@@ -1,12 +1,14 @@
 package streaming
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
 	"sync/atomic"
 
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
 )
 
@@ -321,4 +323,12 @@ func (c *streamDiagnosticCollector) report(
 	if err := diagnostics.Anomaly.ReportAnomaly(requestID, "semantic_incomplete", details); err != nil {
 		slog.Warn("stream diagnostics: semantic anomaly reporting failed", "request_id", requestID, "error", err)
 	}
+}
+
+// ForRequest keeps raw unmasked stream frames out of optional diagnostics.
+func (d *DiagnosticContext) ForRequest(ctx context.Context) *DiagnosticContext {
+	if inferencepath.Local(ctx) {
+		return nil
+	}
+	return d
 }

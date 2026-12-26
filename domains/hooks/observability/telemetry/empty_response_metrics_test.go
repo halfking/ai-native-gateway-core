@@ -1,11 +1,37 @@
 package telemetry
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 )
+
+func TestLocalOmissionPreservesRealEmptyResponseCounter(t *testing.T) {
+	before := emptyResponseGateEnabled
+	defer func() { emptyResponseGateEnabled = before }()
+	emptyResponseGateEnabled = true
+	count := func() float64 { return readCounterVec(t, successResponseBodyMissingTotal, "chat", "non_stream") }
+	for _, tc := range []struct {
+		body string
+		want float64
+	}{{"a private answer", 0}, {"", 1}, {" \t", 1}} {
+		start := count()
+		entry := &RequestLogEntry{Success: true, RequestMode: strPtr("chat"), ResponseBody: &tc.body, RequestBody: strPtr("private question")}
+		entry.OmitInferenceContent()
+		entry.OmitInferenceContent() // Multiple emission paths can converge.
+		b, err := json.Marshal(entry)
+		var replay RequestLogEntry
+		if err != nil || json.Unmarshal(b, &replay) != nil || replay.ResponseBody != nil || replay.RequestBody != nil {
+			t.Fatal("unprotected entry in fallback queue")
+		}
+		recordEmptyResponseBody(&replay)
+		if got := count() - start; got != tc.want {
+			t.Errorf("missing-body counter delta %v, want %v", got, tc.want)
+		}
+	}
+}
 
 // TestEmptyResponseGate_RegistersHookWithoutPanic pins that the public
 // registration entry point is safe to call once with a valid Client and

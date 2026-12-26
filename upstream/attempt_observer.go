@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/httpwrite"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 // AttemptObserver is notified around transport calls, including HTTP redirects
@@ -61,9 +62,32 @@ func DoObserved(req *http.Request, client *http.Client) (*http.Response, error) 
 	return resp, err
 }
 
+var errLocalTargetChanged = errors.New("local inference destination no longer direct")
+
 func doObserved(req *http.Request, client *http.Client) (*http.Response, error, observedAttempt) {
 	if client == nil {
 		return nil, &Error{Message: "nil upstream HTTP client"}, observedAttempt{}
+	}
+	if inferencepath.Local(req.Context()) {
+		if !inferencepath.AllowedURL(req.Context(), req.URL) {
+			return nil, errLocalTargetChanged, observedAttempt{}
+		}
+		// 307/308 can resend the complete body. Never mutate the pooled client.
+		direct := *client
+		direct.CheckRedirect = func(*http.Request, []*http.Request) error { return errLocalTargetChanged }
+		rt := client.Transport
+		if rt == nil {
+			rt = http.DefaultTransport
+		}
+		if strict, ok := rt.(*strictProxyTransport); ok {
+			rt = strict.base
+		}
+		if tr, ok := rt.(*http.Transport); ok && tr.Proxy != nil {
+			if proxy, err := tr.Proxy(req); proxy != nil || err != nil {
+				return nil, errLocalTargetChanged, observedAttempt{}
+			}
+		}
+		client = &direct
 	}
 	observer, _ := req.Context().Value(attemptObserverKey{}).(AttemptObserver)
 	if observer == nil {

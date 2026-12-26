@@ -29,9 +29,16 @@ func NewProjectionProcessor(db *sql.DB) *ProjectionProcessor {
 func (p *ProjectionProcessor) Run(ctx context.Context, cfg Config) {
 	ticker := time.NewTicker(cfg.Interval)
 	defer ticker.Stop()
+	waitForSlot := false
 	for {
 		for range cfg.MaxRoundsPerTick {
-			n, err := p.ProcessBatch(ctx, cfg.BatchSize)
+			n, err := p.processBatch(ctx, cfg.BatchSize, waitForSlot)
+			// A slot that times out can reacquire the row before our next tick.
+			// Queue once after contention so the next rollback hands it over.
+			waitForSlot = errors.Is(err, errProjectionBusy)
+			if waitForSlot {
+				break
+			}
 			if err != nil && ctx.Err() == nil {
 				slog.Error("request metrics projection batch failed", "error", err)
 			}
@@ -47,10 +54,17 @@ func (p *ProjectionProcessor) Run(ctx context.Context, cfg Config) {
 	}
 }
 
-const lockProjectionSQL = `
-	SELECT singleton FROM public.request_metrics_projection_state
-	WHERE singleton FOR UPDATE SKIP LOCKED`
+var errProjectionBusy = errors.New("projection checkpoint already claimed")
 
+const waitProjectionSQL = `
+	SELECT singleton FROM public.request_metrics_projection_state
+	WHERE singleton FOR UPDATE`
+const lockProjectionSQL = waitProjectionSQL + " SKIP LOCKED"
+
+// Keep the per-request probes below the tenant filter. OFFSET 0 prevents
+// PostgreSQL from flattening them into a scan of a tenant's entire 48-hour
+// window for each pending key when partition statistics lag. The API key
+// directory can have many dead versions, so read each required id once.
 const projectBatchSQL = `
 WITH state AS (
 	SELECT cursor_fact_id, cursor_occurred_at
@@ -75,15 +89,25 @@ WITH state AS (
     SELECT tenant_id, request_id, occurred_at FROM history
     UNION
     SELECT f.tenant_id, f.request_id, f.occurred_at FROM released_pending p
-    JOIN public.usage_facts f USING (fact_id, occurred_at)
+    JOIN LATERAL (
+        SELECT f.tenant_id, f.request_id, f.occurred_at
+        FROM public.usage_facts f
+        WHERE f.fact_id=p.fact_id AND f.occurred_at=p.occurred_at
+        OFFSET 0
+    ) f ON true
     UNION
     SELECT tenant_id, request_id, occurred_at FROM pending WHERE kind='fact'
     UNION
     SELECT f.tenant_id, f.request_id, f.occurred_at
     FROM pending p
-    JOIN public.usage_facts f ON f.tenant_id=p.tenant_id AND f.request_id=p.request_id
-        AND f.occurred_at > p.occurred_at - interval '24 hours'
-        AND f.occurred_at <= p.occurred_at + interval '24 hours'
+    JOIN LATERAL (
+        SELECT f.tenant_id, f.request_id, f.occurred_at
+        FROM public.usage_facts f
+        WHERE f.request_id=p.request_id
+          AND f.occurred_at > p.occurred_at - interval '24 hours'
+          AND f.occurred_at <= p.occurred_at + interval '24 hours'
+        OFFSET 0
+    ) f ON f.tenant_id=p.tenant_id
     WHERE p.kind='dimension'
 ), latest AS MATERIALIZED (
     SELECT f.* FROM keys k
@@ -92,6 +116,10 @@ WITH state AS (
         WHERE f.tenant_id=k.tenant_id AND f.request_id=k.request_id AND f.occurred_at=k.occurred_at
         ORDER BY f.revision DESC, f.finalized_at DESC, f.fact_id DESC LIMIT 1
     ) f ON true
+), key_labels AS MATERIALIZED (
+	SELECT k.id, k.tenant_id, k.key_prefix, k.owner_user
+	FROM public.api_keys k
+	WHERE k.id = ANY(ARRAY(SELECT DISTINCT api_key_id FROM latest WHERE api_key_id IS NOT NULL))
 ), normalized AS (
 	SELECT f.*, coalesce(nullif(upper(btrim(f.cost_currency)),''), CASE
 		-- The terminal inbox writer copies Event.CostUSD into cost_amount.
@@ -182,7 +210,7 @@ WITH state AS (
 	FROM normalized f
 	LEFT JOIN public.providers p ON p.id=f.provider_id
 	LEFT JOIN public.credentials cred ON cred.id=f.credential_id AND cred.provider_id=f.provider_id
-	LEFT JOIN public.api_keys k ON k.id=f.api_key_id AND k.tenant_id=f.tenant_id
+	LEFT JOIN key_labels k ON k.id=f.api_key_id AND k.tenant_id=f.tenant_id
 	LEFT JOIN public.models_canonical mc ON mc.id=f.canonical_id
 	LEFT JOIN LATERAL (
 		SELECT a.gw_session_id, a.gw_task_id, a.virtual_client_id, a.owner_user, a.application_code, a.agent_name, a.client_ip, a.identity_hash
@@ -205,9 +233,13 @@ WITH state AS (
 		SELECT max(NULLIF(e.owner_user,'')) AS owner_user,
 		       COALESCE(max(substring(e.note FROM 8)) FILTER (WHERE e.pool='org_wallet' AND left(e.note,7)='org_id:'),
 		                max(NULLIF(e.detail->>'org_id',''))) AS org_id
-		FROM public.credit_ledger_with_current_month e
-		WHERE f.credits_charged>0 AND e.tenant_id=f.tenant_id AND e.ref_type='request'
-		  AND e.ref_id=f.request_id AND e.entry_type='consume'
+		FROM (
+			SELECT tenant_id, owner_user, pool, note, detail
+			FROM public.credit_ledger_with_current_month
+			WHERE ref_type='request' AND ref_id=f.request_id AND entry_type='consume'
+			OFFSET 0
+		) e
+		WHERE f.credits_charged>0 AND e.tenant_id=f.tenant_id
 	) post ON true
 	LEFT JOIN public.users u
 		ON u.username = COALESCE(post.owner_user, NULLIF(l.api_key_owner_user,''), NULLIF(c.owner_user,''), NULLIF(k.owner_user,''))
@@ -216,8 +248,12 @@ WITH state AS (
 		-- No charge (e.g. a rejected request) means no settlement snapshot.
 		-- Do not infer a past organization from a later membership change.
 		AND u.updated_at<=f.occurred_at
-	LEFT JOIN public.session_summaries s ON s.tenant_id=f.tenant_id
-		AND s.session_key=COALESCE(NULLIF(c.gw_session_id,''),NULLIF(l.gw_session_id,''))
+	LEFT JOIN LATERAL (
+		SELECT s.user_intent FROM public.session_summaries s
+		WHERE s.tenant_id=f.tenant_id
+		  AND s.session_key=COALESCE(NULLIF(c.gw_session_id,''),NULLIF(l.gw_session_id,''))
+		OFFSET 0
+	) s ON true
 	ON CONFLICT (request_id, occurred_at) DO UPDATE SET
 		provider_id=EXCLUDED.provider_id, credential_id=EXCLUDED.credential_id, credential_label=EXCLUDED.credential_label,
 		provider_code=EXCLUDED.provider_code, provider_name=EXCLUDED.provider_name,
@@ -282,7 +318,24 @@ SELECT GREATEST((SELECT count(*) FROM history),(SELECT count(*) FROM acknowledge
 `
 
 func (p *ProjectionProcessor) ProcessBatch(ctx context.Context, batchSize int) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// One-shot callers always yield to an active publisher.
+	n, err := p.processBatch(ctx, batchSize, false)
+	if errors.Is(err, errProjectionBusy) {
+		return 0, nil
+	}
+	return n, err
+}
+
+func (p *ProjectionProcessor) processBatch(ctx context.Context, batchSize int, waitForSlot bool) (int, error) {
+	// A queued worker can wait up to one old-slot batch. Keep the actual
+	// projection on its original deadline, separate from that lock wait.
+	const batchBudget = 30 * time.Second
+	budget, lockQuery := batchBudget, lockProjectionSQL
+	if waitForSlot {
+		budget += batchBudget
+		lockQuery = waitProjectionSQL
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	if batchSize <= 0 {
 		batchSize = 100
@@ -299,14 +352,19 @@ func (p *ProjectionProcessor) ProcessBatch(ctx context.Context, batchSize int) (
 	}
 
 	var locked bool
-	if err := tx.QueryRowContext(ctx, lockProjectionSQL).Scan(&locked); errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+	lockCtx, stopLock := context.WithTimeout(ctx, batchBudget)
+	err = tx.QueryRowContext(lockCtx, lockQuery).Scan(&locked)
+	stopLock()
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errProjectionBusy
 	} else if err != nil {
 		return 0, err
 	}
+	workCtx, stopWork := context.WithTimeout(ctx, batchBudget)
+	defer stopWork()
 	var processed int
 	var waitingSeconds pq.Float64Array
-	if err := tx.QueryRowContext(ctx, projectBatchSQL, batchSize).Scan(&processed, &waitingSeconds); err != nil {
+	if err := tx.QueryRowContext(workCtx, projectBatchSQL, batchSize).Scan(&processed, &waitingSeconds); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {

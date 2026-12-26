@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 // Default domains whose requests should NEVER go through an HTTP proxy.
@@ -300,8 +302,10 @@ func (r *ProxyResolver) isDomestic(host string) bool {
 func (r *ProxyResolver) ProxyFunc() func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
 		u := r.Resolve(req.URL)
-		if u == nil {
-			return nil, nil
+		// Proxy health may recover between preflight and RoundTrip. A pinned
+		// request must neither use that proxy nor bypass the egress policy.
+		if u != nil && inferencepath.Local(req.Context()) {
+			return nil, errLocalTargetChanged
 		}
 		return u, nil
 	}

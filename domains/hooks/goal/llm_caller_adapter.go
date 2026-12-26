@@ -23,6 +23,8 @@ package goal
 // keyword/heuristic detection strategies on error.
 
 import (
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -81,6 +83,9 @@ func ApplyHTTPLlmCallerDefaults(cfg *autoroute.HTTPLlmCallerConfig) {
 // target a specific audit model (e.g. "auto" routed to a code-audit model)
 // while sharing a single caller instance.
 func (c *chatLLMCaller) CallLLM(ctx context.Context, model string, messages []map[string]string) (string, error) {
+	if inferencepath.Local(ctx) {
+		return "", errors.New("goal: local inference cannot use an auxiliary model")
+	}
 	if c.cfg.Endpoint == "" {
 		return "", errors.New("goal: chat LLM caller endpoint not configured")
 	}

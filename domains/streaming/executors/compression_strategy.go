@@ -8,6 +8,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression/strategy"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 func forceCompression(params *ExecParams) bool {
@@ -29,7 +30,7 @@ func (e *Executor) runCompressionStrategies(ctx context.Context, body []byte, co
 }
 
 func (e *Executor) runCompressionStrategiesWithMeta(ctx context.Context, body []byte, contextWindow *int, mode compression.Mode, force bool) ([]byte, bool, []byte) {
-	if e == nil || e.Compressor == nil || !e.Compressor.StrategyRunnerEnabled ||
+	if inferencepath.Local(ctx) || e == nil || e.Compressor == nil || !e.Compressor.StrategyRunnerEnabled ||
 		e.Compressor.Mode() != mode || contextWindow == nil || *contextWindow <= 0 {
 		return body, false, nil
 	}

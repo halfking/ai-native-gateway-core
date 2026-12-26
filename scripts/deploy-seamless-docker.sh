@@ -790,13 +790,15 @@ esac
 CLAIM_FILE="$DD_STATE_DIR/redis-db.claim"
 ENV_FILE="$DD_STATE_DIR/env/gateway.env"
 
-# Carry explicit statistics and reconciliation settings to the candidate.
+# Forward only explicit candidate overrides. The DB boot budget is independent
+# of the outer readiness and projection deadlines. Omission keeps Go defaults.
 dd_statistics_candidate_env() {
   local key quoted
   DD_STATS_REMOTE_ENV=""
   DD_STATS_CONTAINER_ENV=()
   for key in LLM_GATEWAY_METRICS_INTERVAL LLM_GATEWAY_METRICS_BATCH_SIZE LLM_GATEWAY_METRICS_MAX_ROUNDS \
-             LLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED LLM_GATEWAY_RECONCILIATION_DAILY_DEFAULT_ENABLED; do
+             LLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED LLM_GATEWAY_RECONCILIATION_DAILY_DEFAULT_ENABLED \
+             LLM_GATEWAY_DB_BOOT_RETRY_SECONDS; do
     if [[ -n "${!key:-}" ]]; then
       printf -v quoted '%q' "${!key}"
       DD_STATS_REMOTE_ENV+=" ${key}=${quoted}"

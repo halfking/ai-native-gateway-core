@@ -108,6 +108,8 @@ func (c Candidate) BindingRawModel() string {
 }
 
 type Candidate struct {
+	// DirectLocal is a database fact, never accepted from serialized input.
+	DirectLocal bool `json:"-"`
 	// OmniFreeRank is one-based for explicit routing modes. Zero retains normal load balancing.
 	OmniFreeRank     int    `json:"-"`
 	CredentialID     int    `json:"credential_id"`
@@ -451,6 +453,13 @@ func DefaultPolicy() *Policy {
 	}
 }
 
+type planEntry = struct {
+	CredentialID int    `json:"credential_id"`
+	ProviderID   int    `json:"provider_id"`
+	RawModel     string `json:"raw_model"`
+	Tier         int    `json:"tier"`
+}
+
 type resolveResponse struct {
 	ClientModel    string   `json:"client_model"`
 	CanonicalName  string   `json:"canonical_name"`
@@ -464,14 +473,12 @@ type resolveResponse struct {
 	//   ⇒ 它**不该**被当成普通候选进 30s 全量候选缓存
 	//   ⇒ 否则缓存窗口内所有请求都路由到**同一个仍在 cooling/rate_limited** 的凭据
 	//   ⇒ 与本功能目的相反，且会复现「429 自我放大闭环」。
-	HasHalfOpen bool `json:"has_half_open,omitempty"`
-	PlanOrder   []struct {
-		CredentialID int    `json:"credential_id"`
-		ProviderID   int    `json:"provider_id"`
-		RawModel     string `json:"raw_model"`
-		Tier         int    `json:"tier"`
-	} `json:"plan_order"`
-	Candidates []json.RawMessage `json:"candidates"`
+	HasHalfOpen bool              `json:"has_half_open,omitempty"`
+	PlanOrder   []planEntry       `json:"plan_order"`
+	Candidates  []json.RawMessage `json:"candidates"`
+	// Candidate envelopes also pass through JSON on cache hits. Keep the
+	// verified credential → provider binding exclusively in this process.
+	localProviders map[int]int
 }
 
 type cacheEntry[T any] struct {
@@ -1725,7 +1732,7 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 	// invisible to probes.
 	rows, err := c.dbPool.Query(ctx, `
 		SELECT DISTINCT ON (c.id, mo.raw_model_name)
-		       c.id::int, p.id::int, p.base_url, p.protocol,
+		       c.id::int, p.id::int, p.base_url, p.protocol, `+directLocalSQL+`,
 		       COALESCE(mo.outbound_model_name, mo.raw_model_name),
 		       mo.raw_model_name, COALESCE(mo.billing_mode, 'per_token'), mo.canonical_id,
 		       COALESCE(mc.residency, 'unknown')
@@ -1773,7 +1780,7 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 	seen := make(map[string]struct{})
 	for rows.Next() {
 		var candidate Candidate
-		if err := rows.Scan(&candidate.CredentialID, &candidate.ProviderID, &candidate.BaseURL, &candidate.Protocol, &candidate.RawModel, &candidate.OfferRawModel, &candidate.BillingMode, &candidate.CanonicalID, &candidate.Residency); err != nil {
+		if err := rows.Scan(&candidate.CredentialID, &candidate.ProviderID, &candidate.BaseURL, &candidate.Protocol, &candidate.DirectLocal, &candidate.RawModel, &candidate.OfferRawModel, &candidate.BillingMode, &candidate.CanonicalID, &candidate.Residency); err != nil {
 			return nil, err
 		}
 		key := fmt.Sprintf("%d|%s", candidate.CredentialID, candidate.OfferRawModel)
@@ -1924,35 +1931,30 @@ func (c *Client) fetchCandidatesDB(ctx context.Context, model, profile, tenantID
 	if err != nil {
 		return nil, err
 	}
-	planOrder := make([]struct {
-		CredentialID int    `json:"credential_id"`
-		ProviderID   int    `json:"provider_id"`
-		RawModel     string `json:"raw_model"`
-		Tier         int    `json:"tier"`
-	}, 0, len(cands))
-	rawCandidates := make([]json.RawMessage, 0, len(cands))
-	for _, cand := range cands {
-		planOrder = append(planOrder, struct {
-			CredentialID int    `json:"credential_id"`
-			ProviderID   int    `json:"provider_id"`
-			RawModel     string `json:"raw_model"`
-			Tier         int    `json:"tier"`
-		}{CredentialID: cand.CredentialID, ProviderID: cand.ProviderID, RawModel: cand.RawModel, Tier: cand.Tier})
-		b, _ := json.Marshal(cand)
-		rawCandidates = append(rawCandidates, b)
-	}
-	res.PlanOrder = planOrder
-	res.Candidates = rawCandidates
-	// ★ 2026-12-21（12h 审计轮 · F3）：标记这份响应含半开候选
-	//   ⇒ 缓存层据此把 TTL 降到 candidateEmptyCacheTTL、且不让陈旧兜底路径
-	//     把它当「可用的新鲜候选」再端出去。
-	for _, cand := range cands {
-		if cand.HalfOpen {
-			res.HasHalfOpen = true
-			break
-		}
-	}
+	res.setCandidatePlan(cands)
 	return res, nil
+}
+
+func (res *resolveResponse) setCandidatePlan(cands []Candidate) {
+	res.localProviders = nil
+	res.HasHalfOpen = false
+	res.PlanOrder = make([]planEntry, len(cands))
+	res.Candidates = make([]json.RawMessage, len(cands))
+	for i, cand := range cands {
+		if cand.DirectLocal {
+			if res.localProviders == nil {
+				res.localProviders = make(map[int]int)
+			}
+			res.localProviders[cand.CredentialID] = cand.ProviderID
+		}
+		// A half-open plan must not survive as a normal or stale cache entry.
+		res.HasHalfOpen = res.HasHalfOpen || cand.HalfOpen
+		res.PlanOrder[i] = planEntry{
+			CredentialID: cand.CredentialID, ProviderID: cand.ProviderID,
+			RawModel: cand.RawModel, Tier: cand.Tier,
+		}
+		res.Candidates[i], _ = json.Marshal(cand)
+	}
 }
 
 func (c *Client) resolveModelDB(ctx context.Context, model, profile string) (*resolveResponse, error) {
@@ -2416,6 +2418,7 @@ SELECT
 			p.id::int AS provider_id,
 			p.base_url,
 			p.protocol,
+			` + directLocalSQL + `,
 			COALESCE(NULLIF(TRIM(p.catalog_code), ''), CASE WHEN mo.billing_mode='free' THEN p.code END, '') AS catalog_code,
 			COALESCE(mo.routing_tier, 2)::int AS tier,
 			COALESCE(mo.weight, 100)::int AS weight,
@@ -2829,6 +2832,7 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 			&cand.ProviderID,
 			&cand.BaseURL,
 			&cand.Protocol,
+			&cand.DirectLocal,
 			&cand.CatalogCode,
 			&cand.Tier,
 			&cand.Weight,
@@ -3044,6 +3048,7 @@ func (c *Client) loadHalfOpenFallback(ctx context.Context, clientModel, tenantID
 		&cand.ProviderID,
 		&cand.BaseURL,
 		&cand.Protocol,
+		&cand.DirectLocal,
 		&cand.CatalogCode,
 		&upstreamModel,
 		&offerRawModel,
@@ -3181,6 +3186,7 @@ func buildHalfOpenFallbackQuery(clientModel, tenantID, modality string) (string,
 			v.provider_id,
 			p.base_url,
 			p.protocol,
+			`+directLocalSQL+`,
 			COALESCE(NULLIF(TRIM(p.catalog_code), ''), CASE WHEN cmb.billing_mode='free' THEN p.code END, '') AS catalog_code,
 			-- ★ 2026-12-21 审计轮：上游模型名必须与正常路径同源。
 			-- 正常路径用 COALESCE(mo.outbound_model_name, mo.raw_model_name)，
@@ -3831,6 +3837,8 @@ func (c *Client) enrichWithAPIKeys(ctx context.Context, rr *resolveResponse) []C
 		if !planSet[cand.CredentialID] {
 			continue
 		}
+		pid, verified := rr.localProviders[cand.CredentialID]
+		cand.DirectLocal = verified && pid == cand.ProviderID
 
 		apiKey, err := c.RevealAPIKey(ctx, cand.ProviderID, cand.CredentialID)
 		if err != nil {

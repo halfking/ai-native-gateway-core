@@ -39,6 +39,7 @@ import (
 	ursmv2api "github.com/kaixuan/llm-gateway-go/domains/ursm/v2/api"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/internal/clienttype"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/irconv"
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
 	"github.com/kaixuan/llm-gateway-go/internal/paramledger"
@@ -1202,8 +1203,12 @@ func (e *Executor) beginUpstreamAttempt(params *ExecParams, cand provider.Candid
 	return nil
 }
 
+func (params *ExecParams) localInference() bool {
+	return params != nil && params.R != nil && inferencepath.Local(params.R.Context())
+}
+
 func (e *Executor) logUpstreamRequest(params *ExecParams, protocol string, body []byte) {
-	if e.RawDataLogger == nil {
+	if e.RawDataLogger == nil || params.localInference() {
 		return
 	}
 	if aware, ok := e.RawDataLogger.(envelopeAwareUpstreamRequestLogger); ok {
@@ -1220,7 +1225,7 @@ func (e *Executor) logUpstreamRequest(params *ExecParams, protocol string, body 
 }
 
 func (e *Executor) logUpstreamResponse(params *ExecParams, protocol string, body []byte) {
-	if e.RawDataLogger == nil {
+	if e.RawDataLogger == nil || params.localInference() {
 		return
 	}
 	if aware, ok := e.RawDataLogger.(envelopeAwareUpstreamResponseLogger); ok {
@@ -1241,7 +1246,7 @@ func safeUpstreamBodyDigest(body []byte) string {
 }
 
 func (e *Executor) redactClientResponse(params *ExecParams, body []byte) []byte {
-	if e == nil || len(body) == 0 {
+	if e == nil || len(body) == 0 || params.localInference() {
 		return body
 	}
 	ctx := context.Background()
@@ -1262,7 +1267,7 @@ func (e *Executor) redactClientResponse(params *ExecParams, body []byte) []byte 
 }
 
 func (e *Executor) logClientResponse(params *ExecParams, protocol string, body []byte) {
-	if e.RawDataLogger == nil {
+	if e.RawDataLogger == nil || params.localInference() {
 		return
 	}
 	if aware, ok := e.RawDataLogger.(envelopeAwareClientResponseLogger); ok {
@@ -2356,6 +2361,9 @@ func tenantFromRequestContext(params *ExecParams) {
 func (e *Executor) Execute(params *ExecParams) (result *ExecuteResult, err error) {
 	// ★ L378 轮：★ 先把租户接上（★ 之后所有读 params.TenantID 的地方都拿到同一个值 ★）
 	tenantFromRequestContext(params)
+	if params.R != nil {
+		params.Candidates = provider.RestrictInference(params.R.Context(), params.Candidates)
+	}
 	initContextBudgetWindows(params)
 	defer func() {
 		if result != nil && len(params.CompressionRunnerMeta) > 0 {
@@ -2441,7 +2449,7 @@ func (e *Executor) Execute(params *ExecParams) (result *ExecuteResult, err error
 	// attachment extraction.
 	params.BodyBytes = append([]byte(nil), params.BodyBytes...)
 	params.ResponsesBodyBytes = append([]byte(nil), params.ResponsesBodyBytes...)
-	if !params.diagnosticsLogged && e.RawDataLogger != nil {
+	if !params.diagnosticsLogged && e.RawDataLogger != nil && !params.localInference() {
 		requestID := diagnosticRequestID(params)
 		protocol := diagnosticProtocol(params.ClientProtocol, "openai-completions")
 		if err := e.RawDataLogger.LogRequest(requestID, protocol, params.BodyBytes); err != nil {
@@ -3526,7 +3534,7 @@ func (e *Executor) refreshedCandidatesAfterProbe(params *ExecParams) []provider.
 			"error", err)
 		return nil
 	}
-	candidates, _ = filterCandidatesByStreamMode(candidates, params.IsStream)
+	candidates, _ = filterCandidatesByStreamMode(provider.RestrictInference(ctx, candidates), params.IsStream)
 	slog.Info("executor: refreshed candidates after probe",
 		"model", params.ClientModel,
 		"tenant_id", params.TenantID,

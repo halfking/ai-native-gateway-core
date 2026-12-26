@@ -116,17 +116,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer finishRequestJourney(r, journeyWriter)
 	r = markExplicitStreamSession(r)
 	r = h.chatHandler.pinRules(r)
-	if h.chatHandler.sanitizeInputMiddleware != nil {
-		var authorized bool
-		r, authorized = h.chatHandler.prepareSanitizeRequest(r)
-		if !authorized {
-			h.serveHTTPInner(w, r)
-			return
-		}
-		kernelSanitizeInput(h.chatHandler.securityKernel, h.chatHandler.sanitizeInputMiddleware, chatTenantFromRequest)(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
-		return
-	}
-	h.serveHTTPInner(w, r)
+	h.chatHandler.serveModelInput(w, r, h.serveHTTPInner)
 }
 
 func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request) {

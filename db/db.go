@@ -2161,8 +2161,17 @@ func (d *DB) ensureRequestJourneyObservationSchema(ctx context.Context) error {
 				status <> 'processing' OR (claim_owner IS NOT NULL AND claim_until IS NOT NULL)
 			)
 		)`,
-		`ALTER TABLE request_journey_observation_outbox
-			ADD COLUMN IF NOT EXISTS claim_fencing_token BIGINT NOT NULL DEFAULT 0`,
+		// ADD COLUMN IF NOT EXISTS still queues an ACCESS EXCLUSIVE lock.
+		// A live slot can have a long-running claim open during a release.
+		`DO $$ BEGIN
+			IF NOT EXISTS (
+				SELECT 1 FROM pg_attribute WHERE attrelid = 'request_journey_observation_outbox'::regclass
+				  AND attname = 'claim_fencing_token' AND NOT attisdropped
+			) THEN
+				ALTER TABLE request_journey_observation_outbox
+					ADD COLUMN IF NOT EXISTS claim_fencing_token BIGINT NOT NULL DEFAULT 0;
+			END IF;
+		END $$`,
 		// Definition-guarded (see request_state_transitions_retry_at_event_chk
 		// above): the outbox takes per-request writes on the shared DB, so
 		// re-adding these CHECKs every boot is not acceptable.
@@ -2194,14 +2203,23 @@ func (d *DB) ensureRequestJourneyObservationSchema(ctx context.Context) error {
 					);
 			END IF;
 		END $$`,
-		`CREATE INDEX IF NOT EXISTS idx_request_journey_observation_outbox_due
-			ON request_journey_observation_outbox (next_retry_at, created_at)
-			WHERE status IN ('pending', 'failed')`,
-		`CREATE INDEX IF NOT EXISTS idx_request_journey_observation_outbox_lease
-			ON request_journey_observation_outbox (claim_until, created_at)
-			WHERE status = 'processing'`,
-		`CREATE INDEX IF NOT EXISTS idx_request_journey_observation_outbox_tenant
-			ON request_journey_observation_outbox (tenant_id, created_at)`,
+		// CREATE INDEX IF NOT EXISTS requests a SHARE lock before checking the name.
+		`DO $$ BEGIN
+			IF to_regclass('public.idx_request_journey_observation_outbox_due') IS NULL THEN
+				CREATE INDEX IF NOT EXISTS idx_request_journey_observation_outbox_due
+					ON request_journey_observation_outbox (next_retry_at, created_at)
+					WHERE status IN ('pending', 'failed');
+			END IF;
+			IF to_regclass('public.idx_request_journey_observation_outbox_lease') IS NULL THEN
+				CREATE INDEX IF NOT EXISTS idx_request_journey_observation_outbox_lease
+					ON request_journey_observation_outbox (claim_until, created_at)
+					WHERE status = 'processing';
+			END IF;
+			IF to_regclass('public.idx_request_journey_observation_outbox_tenant') IS NULL THEN
+				CREATE INDEX IF NOT EXISTS idx_request_journey_observation_outbox_tenant
+					ON request_journey_observation_outbox (tenant_id, created_at);
+			END IF;
+		END $$`,
 	}
 	// R60 S6-1（2026-09-23）定义感知守卫：outbox 是共享库热表，下面 6 条
 	// ENABLE/FORCE RLS + DROP/CREATE POLICY 每-boot 都要排 ACCESS EXCLUSIVE
@@ -5963,11 +5981,30 @@ func (d *DB) ensureProxyManagementCanonicalSchema(ctx context.Context) error {
 		CREATE INDEX IF NOT EXISTS idx_provider_domains_catalog ON public.provider_domains(catalog_code);
 		CREATE INDEX IF NOT EXISTS idx_provider_domains_probe ON public.provider_domains(probe_status);
 
-		ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS egress_profile TEXT DEFAULT 'direct';
-		ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS proxy_subscription_id INTEGER;
-		UPDATE public.providers SET egress_profile = 'direct' WHERE egress_profile IS NULL OR egress_profile = '';
-		ALTER TABLE public.providers ALTER COLUMN egress_profile SET DEFAULT 'direct';
-		ALTER TABLE public.providers ALTER COLUMN egress_profile SET NOT NULL;
+		-- Even a no-op ALTER queues behind the live slot's projection reads
+		-- and then blocks new readers. Inspect the actual shape on every boot,
+		-- including databases whose migration ledger predates a partial repair.
+		DO $$ BEGIN
+			IF NOT EXISTS (
+				SELECT 1 FROM pg_attribute WHERE attrelid = 'public.providers'::regclass
+				  AND attname = 'proxy_subscription_id' AND NOT attisdropped
+			) THEN
+				ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS proxy_subscription_id INTEGER;
+			END IF;
+			IF NOT EXISTS (
+				SELECT 1 FROM pg_attribute a
+				JOIN pg_attrdef d ON (d.adrelid, d.adnum) = (a.attrelid, a.attnum)
+				WHERE a.attrelid = 'public.providers'::regclass AND a.attname = 'egress_profile'
+				  AND NOT a.attisdropped AND a.attnotnull
+				  AND pg_get_expr(d.adbin, d.adrelid) = '''direct''::text'
+			) THEN
+				ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS egress_profile TEXT DEFAULT 'direct';
+				UPDATE public.providers SET egress_profile = 'direct' WHERE egress_profile IS NULL;
+				ALTER TABLE public.providers ALTER COLUMN egress_profile SET DEFAULT 'direct';
+				ALTER TABLE public.providers ALTER COLUMN egress_profile SET NOT NULL;
+			END IF;
+		END $$;
+		UPDATE public.providers SET egress_profile = 'direct' WHERE egress_profile = '';
 			DO $$ BEGIN
 				IF EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.providers'::regclass AND c.conname = 'providers_proxy_subscription_id_fkey' AND NOT (c.contype = 'f' AND c.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'public.providers'::regclass AND attname = 'proxy_subscription_id' AND NOT attisdropped)]::smallint[] AND c.confrelid = 'public.proxy_subscriptions'::regclass AND c.confdeltype = 'n')) THEN
 					ALTER TABLE public.providers DROP CONSTRAINT providers_proxy_subscription_id_fkey;
@@ -5975,9 +6012,13 @@ func (d *DB) ensureProxyManagementCanonicalSchema(ctx context.Context) error {
 				IF NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.providers'::regclass AND c.contype = 'f' AND c.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'public.providers'::regclass AND attname = 'proxy_subscription_id' AND NOT attisdropped)]::smallint[] AND c.confrelid = 'public.proxy_subscriptions'::regclass AND c.confdeltype = 'n') THEN
 					ALTER TABLE public.providers ADD CONSTRAINT providers_proxy_subscription_id_fkey FOREIGN KEY (proxy_subscription_id) REFERENCES public.proxy_subscriptions(id) ON DELETE SET NULL NOT VALID;
 				END IF;
+			IF to_regclass('public.idx_providers_egress') IS NULL THEN
+				CREATE INDEX IF NOT EXISTS idx_providers_egress ON public.providers(egress_profile) WHERE egress_profile IS NOT NULL;
+			END IF;
+			IF to_regclass('public.idx_providers_proxy_sub') IS NULL THEN
+				CREATE INDEX IF NOT EXISTS idx_providers_proxy_sub ON public.providers(proxy_subscription_id) WHERE proxy_subscription_id IS NOT NULL;
+			END IF;
 			END $$;
-			CREATE INDEX IF NOT EXISTS idx_providers_egress ON public.providers(egress_profile) WHERE egress_profile IS NOT NULL;
-			CREATE INDEX IF NOT EXISTS idx_providers_proxy_sub ON public.providers(proxy_subscription_id) WHERE proxy_subscription_id IS NOT NULL;
 
 			ALTER TABLE public.proxy_subscriptions ADD COLUMN IF NOT EXISTS banned_regions TEXT[] NOT NULL DEFAULT '{}';
 			ALTER TABLE public.proxy_nodes ADD COLUMN IF NOT EXISTS banned_regions TEXT[] NOT NULL DEFAULT '{}';

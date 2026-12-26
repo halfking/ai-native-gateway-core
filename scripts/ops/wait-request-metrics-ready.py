@@ -18,7 +18,11 @@ def timestamp(value):
     layout = "%Y-%m-%dT%H:%M:%S"
     if "." in value:
         layout += ".%f"
-    return datetime.strptime(value, layout + "%z")
+    parsed = datetime.strptime(value, layout + "%z")
+    # Python 3.15 can parse %z without an offset. Only compare absolute times.
+    if parsed.utcoffset() is None:
+        raise ValueError("projection timestamp must include a timezone")
+    return parsed
 
 
 def probe(port, token, timeout):

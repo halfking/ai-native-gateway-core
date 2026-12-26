@@ -1281,6 +1281,9 @@ func (c *RequestLogContext) buildEntry(errCode, errMessage string, providerID, c
 		c.SetOriginStage(*reqLog.OriginStage)
 	}
 
+	if c.localInference() {
+		reqLog.OmitInferenceContent()
+	}
 	return reqLog
 }
 

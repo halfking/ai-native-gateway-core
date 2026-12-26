@@ -21,6 +21,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/hotconfig"
 	"github.com/kaixuan/llm-gateway-go/internal/endpointselect"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
 	"github.com/kaixuan/llm-gateway-go/internal/requestflow"
 	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
@@ -1122,6 +1123,12 @@ func (e *Executor) dispatchCandidatesForModel(ctx context.Context, d *dispatchCt
 	if d == nil {
 		return nil
 	}
+	if d.params != nil && d.params.R != nil && inferencepath.Local(d.params.R.Context()) {
+		if model != "" && model != d.initialModel {
+			return nil
+		}
+		return provider.RestrictInference(d.params.R.Context(), d.candidates)
+	}
 	if model == "" || model == d.initialModel {
 		return d.candidates
 	}
@@ -1218,6 +1225,14 @@ func forwardCommittedBytes(params *ExecParams) bool {
 	return false
 }
 
+func localDestinationChanged() dispatch.ForwardOutcome {
+	return dispatch.ForwardOutcome{
+		Err:        fmt.Errorf("local inference destination changed"),
+		ErrorKind:  string(errorsx.KindRequestRejected),
+		HTTPStatus: http.StatusServiceUnavailable,
+	}
+}
+
 // forwardForDispatch performs ONE upstream forward attempt for a candidate and
 // returns the dispatch outcome. Mirrors the per-candidate core of the legacy
 // loop (fp slot → circuit → Limiter.AcquireAllNoCredLayer → key rotator →
@@ -1226,7 +1241,10 @@ func forwardCommittedBytes(params *ExecParams) bool {
 func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate, attemptID string, firstSemanticByte func(), extraUpstreamCall func(), dispatchContexts ...context.Context) (out dispatch.ForwardOutcome) {
 	paramsCopy := *dctx.params
 	if len(dispatchContexts) > 0 && dispatchContexts[0] != nil {
-		paramsCopy.R = paramsCopy.R.WithContext(dispatchContexts[0])
+		paramsCopy.R = paramsCopy.R.WithContext(inferencepath.Inherit(dispatchContexts[0], paramsCopy.R.Context()))
+	}
+	if paramsCopy.R != nil && !cand.AllowedForInference(paramsCopy.R.Context()) {
+		return localDestinationChanged()
 	}
 	paramsCopy.DispatchAttempt = true
 	paramsCopy.DispatchAttemptID = attemptID
@@ -1534,6 +1552,10 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		// SQL-loaded primary values (legacy routing behavior, zero overhead).
 		p4flags := settings.GetP4Flags()
 		cand = selectDispatchEndpoint(cand, params.ClientProtocol, p4flags)
+		if !cand.AllowedForInference(params.R.Context()) {
+			out = localDestinationChanged()
+			return
+		}
 
 		// ── MM-1/MM-2 outbound attachment transforms ─────────────────
 		// Native Responses candidates must transform their own preserved
@@ -1634,6 +1656,9 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		}
 	}()
 
+	if out.Err != nil {
+		return out
+	}
 	if errors.Is(execErr, errorsx.ErrOutputPolicyBlocked) {
 		return dispatch.ForwardOutcome{Err: execErr, ErrorKind: string(errorsx.KindContentFilter), HTTPStatus: http.StatusForbidden}
 	}

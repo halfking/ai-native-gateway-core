@@ -336,6 +336,59 @@ VALUES
 	if state := readProjectionWatermark(http.StatusOK); state.PendingSince != nil || state.UpdatedAt == nil {
 		t.Fatalf("projection watermark did not advance after processing: %+v", state)
 	}
+	t.Run("projection_worker_queues_after_contention", func(t *testing.T) {
+		active, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer active.Rollback()
+		var pid int
+		if err := active.QueryRowContext(ctx, `SELECT pg_backend_pid()
+			FROM public.request_metrics_projection_state WHERE singleton FOR UPDATE`).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		var before time.Time
+		if err := active.QueryRowContext(ctx, "SELECT updated_at FROM public.request_metrics_repair_state WHERE singleton").Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+
+		// A slot that rolls back on every deadline can claim the row again
+		// within milliseconds. The other worker must queue rather than depend
+		// on a lucky tick in that gap.
+		workerCtx, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			NewProjectionProcessor(db).Run(workerCtx, Config{Interval: 20 * time.Millisecond, BatchSize: 20, MaxRoundsPerTick: 1})
+		}()
+		defer func() { stop(); <-done }()
+		eventually := func(query string, arg any, failure string) {
+			t.Helper()
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) {
+				var ok bool
+				if err := pool.QueryRow(ctx, query, arg).Scan(&ok); err != nil {
+					t.Fatal(err)
+				}
+				if ok {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Fatal(failure)
+		}
+		eventually(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))`, pid, "second worker never queued behind active slot")
+		var during time.Time
+		if err := active.QueryRowContext(ctx, "SELECT updated_at FROM public.request_metrics_repair_state WHERE singleton").Scan(&during); err != nil || !during.Equal(before) {
+			t.Fatalf("publication advanced while the first slot held the lock: %v", err)
+		}
+		if err := active.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		eventually("SELECT updated_at > $1 FROM public.request_metrics_repair_state WHERE singleton", before, "second worker failed to publish after rollback")
+	})
+
 	t.Run("rolls_back_and_retries_under_two_slots", func(t *testing.T) {
 		exec(`INSERT INTO public.usage_facts
 			(event_id,request_id,occurred_at,tenant_id,status,total_tokens)
