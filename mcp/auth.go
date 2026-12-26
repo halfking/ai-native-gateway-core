@@ -426,15 +426,44 @@ func (g *Gateway) IssueKey(ctx context.Context, spec KeySpec) (*Key, string, err
 	}
 	now := g.now()
 	key := Key{
-		ID:               "key_" + HashSecret(secret + now.Format(time.RFC3339Nano))[:16],
-		TenantID:         spec.TenantID,
-		OrgID:            spec.OrgID,
-		UserID:           spec.UserID,
-		Name:             spec.Name,
-		Prefix:           secret[:len(KeyPrefix)+6],
-		Hash:             HashSecret(secret),
-		Status:           StatusActive,
-		Scopes:           spec.Scopes,
+		ID:       "key_" + HashSecret(secret + now.Format(time.RFC3339Nano))[:16],
+		TenantID: spec.TenantID,
+		OrgID:    spec.OrgID,
+		UserID:   spec.UserID,
+		Name:     spec.Name,
+		Prefix:   secret[:len(KeyPrefix)+6],
+		Hash:     HashSecret(secret),
+		Status:   StatusActive,
+		// ★ 2026-12-27（第十六轮批判式审计轮 R16-5）★：**归一放在**
+		//	**真正的写入口**（`IssueKey`）⇒ ⇒ 而**不是**某个
+		//	HTTP handler 上。
+		//
+		//	根因：第十五轮 R15-5 把 scope 归一挂在 `handleCreateKey`
+		//	  （**控制面签发**那**一个** handler）上 ⇒ ⇒ 而 `IssueKey`
+		//	  是**所有**签发路径的**唯一**写入口 ⇒ ⇒ 其余路径
+		//	  （**轮换** `RotateKey` → `IssueKey`、**bootstrap**
+		//	  `approveApplicationFor` → `IssueKey`、**直接**调用
+		//	  `IssueKey` 的**嵌入式**用法）**全部绕过**归一。
+		//
+		//	实测 PROBE-R16-E：直接 `IssueKey` 落库 scope＝
+		//	  `[" mcp.read ","mcp.execute"]` ⇒ ⇒ `HasScope` 的
+		//	  **精确相等**命中不了 ⇒ ⇒ **静默降权**。
+		//	实测 PROBE-R16-O（**可达性**）：把一把**存量**形态的 key
+		//	  （scope 带前后空白）塞进注册面 ⇒ ⇒ **轮换**它
+		//	  ⇒ ⇒ `RotateKey` **原样复制**存量 scope ⇒ ⇒ 新 key 的
+		//	  scope **仍然带空白** ⇒ ⇒ 静默降权**经轮换存活**。
+		//
+		//	★ 为什么放在这里**零副作用**★：
+		//	  · 归一只做「**去空白 + 去重**」⇒ ⇒ **不新增、不删除**
+		//	    任何词表外的值 ⇒ ⇒ 封闭词表校验（R14-1）**不受影响**。
+		//	  · 授权判定**零变化**（`HasScope` 仍是精确相等；只是落库的
+		//	    值不再带空白 ⇒ ⇒ 与判定口径**对齐**）。
+		//	  · **省略** scopes 时仍走既有默认档 `[mcp.read, mcp.execute]`
+		//	    （本函数下方的既有逻辑逐字不动 ⇒ ⇒ 既有契约不变）。
+		//	  · **存量** key **不受影响**（本函数不读注册面、不回写）。
+		//	    ⇒ ⇒ 存量 key 的 scope 保持原样 ⇒ ⇒ 授权语义**零变化**
+		//	    （只有**新签发／新轮换**出来的 key 拿到归一后的 scope）。
+		Scopes:           normalizeScopeList(spec.Scopes),
 		AllowedTools:     spec.AllowedTools,
 		DeniedTools:      spec.DeniedTools,
 		AllowedAdapters:  spec.AllowedAdapters,

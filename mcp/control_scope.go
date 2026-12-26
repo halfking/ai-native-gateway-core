@@ -331,6 +331,58 @@ func unknownScopes(requested []string) []string {
 	return out
 }
 
+// normalizeScopeList 把请求里的 scope 列表**归一**成落库形态。
+//
+// ★ 2026-12-26（第十五轮批判式审计轮 R15-5）★：**判定口径与落库口径
+//
+//	  必须同一个** ⇒ ⇒ 否则出现「**静默降权**」。
+//
+//		根因：R14-1 的 `unknownScopes` 用 `strings.TrimSpace(scope)` **判定**
+//		  ⇒ ⇒ 而 `IssueKey` **原样存** `spec.Scopes`
+//		  ⇒ ⇒ 客户端写 `" mcp.read "`（**带空格**）⇒ ⇒ 校验**通过**
+//		  ⇒ ⇒ 落库是 `" mcp.read "` ⇒ ⇒ 而 `HasScope` 只做**精确相等**
+//		  ⇒ ⇒ 这把 key **拿不到** `mcp.read` ⇒ ⇒ **静默降权**
+//		  ⇒ ⇒ 实测 PROBE-R15-O：`POST /mcp/control/keys` 带
+//		    `scopes:[" mcp.read ","mcp.execute"]` ⇒ ⇒ **201 Created**
+//		    ⇒ ⇒ 响应体里 `scopes` 原样带空格 ⇒ ⇒ 客户端拿到一把
+//		      **读不了**的 key（且**没有任何报错**）。
+//
+//		★ 为什么这是**静默**降权（比拒绝更危险）★：
+//		  拒绝（400）⇒ 客户端**知道**没生效 ⇒ ⇒ 会去查
+//		  静默通过（201）⇒ 客户端**以为**生效 ⇒ ⇒ 到运行期才发现
+//		  「key 能签发但调不动」⇒ ⇒ 排查成本高得多。
+//
+//		修法：**落库前**把每个 scope **去空白** ⇒ ⇒
+//		  · `" mcp.read "` ⇒ `"mcp.read"` ⇒ ⇒ 判定与落库**同形**
+//		    ⇒ ⇒ `HasScope` 精确相等**能**命中 ⇒ ⇒ 不再静默降权 ★
+//		  · 空串（`""` / `"   "`）⇒ ⇒ **丢弃**（不是落一个空 scope）
+//		    ⇒ ⇒ 落库里不出现空 scope ⇒ ⇒ 统计口径干净。
+//
+//		★ 口径影响（**只**在控制面**签发**这条写出路径上）：
+//		  · 存量 key **不受影响**（本函数不读注册面）
+//		  · 授权判定**零变化**（`HasScope` 仍是精确相等；只是落库的
+//		    值**不再**带空白 ⇒ ⇒ 与判定口径对齐）
+//		  · 重复 scope ⇒ ⇒ 去重（与 `normalizeSharedScopes` 同款口径）
+func normalizeScopeList(requested []string) []string {
+	if len(requested) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(requested))
+	seen := make(map[string]struct{}, len(requested))
+	for _, scope := range requested {
+		scope = strings.TrimSpace(scope)
+		if scope == "" {
+			continue
+		}
+		if _, ok := seen[scope]; ok {
+			continue
+		}
+		seen[scope] = struct{}{}
+		out = append(out, scope)
+	}
+	return out
+}
+
 // keyScopesWithinIssuer 报告目标 key 的 scope 集合是否都在签发者权限内。
 //
 // 用于**轮换**：轮换会返回新 key 的明文 ⇒ 若目标 key 的权限高于轮换者，

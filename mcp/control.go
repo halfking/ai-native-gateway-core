@@ -873,6 +873,44 @@ func validateAdapterPolicy(adapter Adapter) error {
 	if adapter.Sensitivity != "" && !adapter.Sensitivity.ValidSensitivity() {
 		return fmt.Errorf("sensitivity must be one of read/write/high")
 	}
+	// ★ 2026-12-27（第十六轮批判式审计轮 R16-3）★：**能力域**也要
+	//	**封闭词表** ⇒ ⇒ 与 `Visibility` / `Sensitivity` **同款**。
+	//
+	//	根因：`validateAdapterPolicy` 只校验 `Visibility` 与 `Sensitivity`
+	//	  ⇒ ⇒ **能力域没有任何词表约束** ⇒ ⇒ 控制面可写入
+	//	    `"capability":"cap <邮箱>"` ⇒ ⇒ 明文进审计环
+	//	  ⇒ ⇒ **随 NDJSON 落盘**（长期留存面）。
+	//
+	//	实测 PROBE-R16-I：数据面 `tools/call` 的审计事件
+	//	  `capability="<邮箱>"` ⇒ 落盘文件含明文。
+	//
+	//	★ 为什么这是**根因修法**而不是「遮一下」★：
+	//	  审计环侧遮蔽（R16-3 的兜底）只是**最后一道**闸
+	//	  ⇒ ⇒ 而**写入口收口**才是**第一道**闸
+	//	  ⇒ ⇒ 自由文本**根本进不来** ⇒ ⇒ 后续任何新增的
+	//	    审计维度位都**默认**拿不到明文。
+	//
+	//	★ 词表从哪来 ★：
+	//	  `ValidCapability`（`mcp/capability.go`）**正是**入站能力域
+	//	  已经在用的那张封闭词表（`code` / `memory` / `agent` / `wiki` /
+	//	  `apikey` / `federation` / `reasoning`）
+	//	  ⇒ ⇒ **同一张表** ⇒ ⇒ 适配器默认能力域与请求级覆盖
+	//	  **不可能**分裂（★ 与 R14-3「三份 scope 词表同源」**同款口径** ★）。
+	//
+	//	★ 为什么**空值放行** ★：
+	//	  能力域是**可选**的（`Adapter.Capability` 可为空 ⇒
+	//	  `effectiveCapability` 回落请求级覆盖 ⇒ ⇒ 空值是**合法**的
+	//	  「不设默认能力域」形态）⇒ ⇒ 空串**必须放行**
+	//	  ⇒ ⇒ 否则会误伤既有部署（`POST /adapters` 不带 capability
+	//	  是**既有契约**，见 `tests/mcp-gateway-maestro/run.sh` 的样本）。
+	//
+	//	★ 既有部署**零影响**（实测口径）★：
+	//	  全仓适配器 `capability` 的取值只有 `memory`（registry 同步
+	//	  固定值）与 `code`（Maestro 验收脚本）⇒ ⇒ **都在词表内**
+	//	  ⇒ ⇒ 既有注册与调用**行为零变化**。
+	if adapter.Capability != "" && !ValidCapability(adapter.Capability) {
+		return fmt.Errorf("capability must be one of %s", strings.Join(ValidCapabilities(), ", "))
+	}
 	return nil
 }
 
@@ -1420,6 +1458,29 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		}))
 		return
 	}
+	// ★ 2026-12-26（第十五轮批判式审计轮 R15-5）★ / 2026-12-27
+	//   （第十六轮批判式审计轮 R16-5）★：**归一 scope** ⇒ ⇒ 判定口径
+	//   与落库口径**同形** ⇒ ⇒ 不再「静默降权」。
+	//
+	//	根因：`unknownScopes` 用 `TrimSpace` **判定**（`" mcp.read "` 通过）
+	//	  ⇒ ⇒ 而落库曾**原样存** ⇒ ⇒ 落库带空白
+	//	  ⇒ ⇒ `HasScope` 精确相等 ⇒ ⇒ **不授权**
+	//	  ⇒ ⇒ 实测 PROBE-R15-O：**201 Created** 但 key 调不动。
+	//
+	//	★ 第十六轮把它**补成两层**（R16-5）★：
+	//	  · **本层**（handler）＝**判定前**归一 ⇒ ⇒ 下面那道
+	//	    `delegateScopesOK` 权限放大校验看到的**已是归一后的** scope
+	//	    ⇒ ⇒ 否则 `" mcp.read "` 会被误判成「超出签发者权限」
+	//	    ⇒ ⇒ **假拒绝**（签发者明明持有 `mcp.read`）。
+	//	  · **写入口层**（`IssueKey`，见 `mcp/auth.go`）＝**唯一**落库点
+	//	    ⇒ ⇒ 覆盖**轮换** / **bootstrap** / **嵌入式直调**等
+	//	    **全部**路径 ⇒ ⇒ 第十五轮的「只修一个 handler」缺口闭合。
+	//
+	//	★ 放在未知 scope 校验**之后** ⇒ ⇒
+	//	  · 未知 scope 仍被 400 拒（封闭词表的目的不受影响）
+	//	  · 归一只做**去空白 + 去重**（不新增/不删除任何词表外的值）
+	//	  ⇒ ⇒ 与 R14-1 的口径**同款**（封闭词表 + 归一）。
+	spec.Scopes = normalizeScopeList(spec.Scopes)
 	// ★ 权限放大防护：业务 key 签发的凭证**不得超出签发者自身权限**。
 	//   管理令牌不受限（超集）；业务 key 逐个 scope 校验（含省略 scopes 时
 	//   的既有默认档 [mcp.read, mcp.execute]）。
@@ -2081,18 +2142,38 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 // ---------------------------------------------------------------------------
 
 func (c *ControlPlane) handleAudit(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	filter := AuditFilter{
-		TenantID: c.auditTenant(r),
-		UserID:   q.Get("user_id"),
-		KeyID:    q.Get("key_id"),
-		Tool:     q.Get("tool"),
-		Adapter:  q.Get("adapter"),
-		Kind:     q.Get("kind"),
-		Outcome:  q.Get("outcome"),
-		Limit:    100,
+	// ★ 2026-12-27（第十六轮批判式审计轮 R16-1）★：**过滤面与
+	// `AuditFilter` 的字段集同形** ⇒ ⇒ 同一个过滤器**只有一个**装配点。
+	//
+	//	根因：此前 `handleAudit` **手抄**了一份**更短**的过滤维度
+	//	  （只有 `user_id` / `key_id` / `tool` / `adapter` / `kind` /
+	//	    `outcome` 六个）⇒ ⇒ 而 `AuditFilter` 有**十四个**维度
+	//	  ⇒ ⇒ 其余八个维度（`org_id` / `department` /
+	//	    `application_code` / `client_profile` / `workload_id` /
+	//	    `team` / `capability` / `work` / `sensitivity`）被
+	//	  **静默忽略** ⇒ ⇒ **不是零命中，是「以为过滤了、其实没过滤」**
+	//	  ⇒ ⇒ 运维按 `org_id` 查 ⇒ 拿回**别的组织**的事件
+	//	  ⇒ ⇒ 而 HTTP 200 + 一屏事件 ⇒ 看着像「查到了」。
+	//
+	//	实测 PROBE-R16-A：`GET /mcp/control/audit?org_id=org-A`
+	//	  ⇒ 返回 **2** 条事件（`org-A` 与 `org-B` 各一条）
+	//	  ⇒ ⇒ 而**已接线**的 `?tool=tool-A` ⇒ 返回 **1** 条 ⇒ 对照清晰。
+	//
+	//	★ 为什么不能「补几个字段」★：
+	//	  历轮的口径分裂（第六轮的 adapter/工具、第十三轮的审批…）
+	//	  全部源于「同一份过滤器在两处各手抄一次」⇒ ⇒ 本轮**改口径**
+	//	  ⇒ **两个查询面共用同一个装配函数** ⇒ ⇒ 以后新增维度
+	//	  **不可能**再分裂（新增只改一处）。
+	//
+	//	★ 边界：`Limit` 的默认值仍由本函数决定（`analysisFilterFromRequest`
+	//	  不设 limit ⇒ 分析面要全量）⇒ ⇒ 两个面的 limit 语义**有意不同**。
+	filter, err := analysisFilterFromRequest(r, c.auditTenant(r))
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
 	}
-	if v := q.Get("limit"); v != "" {
+	filter.Limit = 100
+	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
 		if n, err := parseInt(v); err == nil && n > 0 && n <= 1000 {
 			filter.Limit = n
 		}
@@ -2105,11 +2186,56 @@ func (c *ControlPlane) handleAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ControlPlane) handleAuditExport(w http.ResponseWriter, r *http.Request) {
+	// ★ 2026-12-27（第十七轮批判式审计轮 R17-1）★：**导出面**也是
+	//	审计查询面 ⇒ ⇒ 必须与 `/audit` / `/analysis` **共用同一个
+	//	过滤器装配函数** ⇒ ⇒ 否则「以为过滤了、其实没过滤」。
+	//
+	//	根因：第十六轮 R16-1 把 `/audit` 改成了共用
+	//	  `analysisFilterFromRequest` ⇒ ⇒ **方向完全正确**
+	//	  ⇒ ⇒ 但**那份「同一个过滤器只有一个装配点」的承诺只兑现了
+	//	    两个面** ⇒ ⇒ **第三个装配点被漏掉**：
+	//	    `handleAuditExport` 仍手写
+	//	    `AuditFilter{TenantID: c.auditTenant(r)}`
+	//	  ⇒ ⇒ 运维在导出 URL 上加 `?org_id=org-A` ⇒ ⇒ **静默忽略**
+	//	  ⇒ ⇒ 导出的是**整个租户**的事件 ⇒ ⇒ 拿着导出文件去做
+	//	    SIEM 对账 ⇒ ⇒ **按组织切片的结论是错的**。
+	//
+	//	实测 PROBE-R17-A：`GET /mcp/control/audit/export?org_id=org-A`
+	//	  ⇒ 回出 **org-B** 的事件行（`org-A` 的那一行没出现）
+	//	  ⇒ ⇒ 而同一租户下 `/audit?org_id=org-A` **正确**只回 org-A。
+	//
+	//	★ 为什么这是**本轮（第十六轮）修法自身的漏** ★：
+	//	  R16-1 的原话是「两个查询面共用同一个装配函数 ⇒ ⇒ 以后新增
+	//	  维度**不可能**再分裂（新增只改一处）」⇒ ⇒ 而「新增维度只改
+	//	  一处」确实做到了 ⇒ ⇒ 但「**新增一个查询面**」这条路径
+	//	  **没被覆盖** ⇒ ⇒ 第三个面**又手抄了一次** ⇒ ⇒
+	//	  ⇒ **同一个洞的第十七轮形态**（历轮反复复发的那一个）。
+	//
+	//	★ 为什么导出面**必须**支持同一套过滤维度 ★：
+	//	  `/audit/export` 是 **SIEM 友好**的 NDJSON 导出面
+	//	  （`docs/mcp-gateway/03-legacy-merge-map.md` 第 38 项）
+	//	  ⇒ ⇒ 而 SIEM 侧的切片口径**必须**与查询面**一致**
+	//	  ⇒ ⇒ 否则「查出来的」与「导出来的」不是同一批事件
+	//	  ⇒ ⇒ 对账口径分裂。
+	//
+	//	★ 边界 ★：
+	//	  · **limit 语义有意不同** ⇒ ⇒ 导出面**不设 limit**
+	//	    （导出的是**全量**已保留事件 ⇒ ⇒ 与 `/analysis` 同款）
+	//	  · **响应头**仍是 `application/x-ndjson`（既有契约不变）
+	//  · 非法 `sensitivity` / `since` / `until` ⇒ ⇒ **400**
+	//    （与另两个面**同款**⇒ ⇒ 口径同形 ⇒ 不再是「导出面独有的
+	//      宽松」）
+	filter, err := analysisFilterFromRequest(r, c.auditTenant(r))
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	filter.Limit = 0
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
 	bw := bufio.NewWriter(w)
 	defer func() { _ = bw.Flush() }()
-	if _, err := c.gateway.audit.ExportFilteredJSONL(bw, AuditFilter{TenantID: c.auditTenant(r)}); err != nil {
+	if _, err := c.gateway.audit.ExportFilteredJSONL(bw, filter); err != nil {
 		c.gateway.logger.Warn("mcp: audit export failed", "error", err)
 	}
 }

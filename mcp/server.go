@@ -405,7 +405,7 @@ func (g *Gateway) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	// ★ R7-11：方法名指标改用 **body 里的 `req.Method`**（见上方注释）。
 	//   放在鉴权之后 ⇒ 未认证请求不产生指标（防基数被无界撑爆）。
 	if req.Method != "" {
-		requestsByMethod.WithLabelValues(req.Method).Inc()
+		requestsByMethod.WithLabelValues(metricMethodLabel(req.Method)).Inc()
 	}
 
 	// ★ 2026-12-26（第七轮批判式审计轮 R7-9）★：**notification 不回响应**。
@@ -1128,6 +1128,55 @@ func (g *Gateway) metricToolLabel(ctx context.Context, tenantID string, adapter 
 		return adapter.Name + "__unregistered"
 	}
 	return "unregistered"
+}
+
+// metricMethodLabel 返回方法名指标的 method label。
+//
+// ★ 2026-12-26（第十五轮批判式审计轮 R15-4 指标面）★：R7-11 把这个
+//
+//		label 从 `Mcp-Method` **请求头**换成了 body 里的 `req.Method`
+//		⇒ ⇒ 修掉了「**未认证**即可无界撑爆基数」那个洞
+//		⇒ ⇒ **但取值仍然是客户端自由文本** ⇒ ⇒ 洞**没关上**，只是从
+//		  「未认证可达」挪到了「**已认证**可达」。
+//
+//		实测 PROBE-R15-G：一把**合法** key 连发 3 个**互不相同**的
+//		  自造方法名 ⇒ ⇒ `mcp_gateway_requests_by_method` 多出 3 条
+//		  **永久保留**的序列（counter 不会自动回收）⇒ ⇒ 已认证的客户端
+//		  仍能把基数撑到无界。
+//
+//		★ 为什么 R7-11 那条断言**测不出**这个洞 ★：
+//		  它钉的是「攻击者控制的**头值**不得成为 label 取值」
+//		  ⇒ ⇒ 而本轮的洞在**body 值**上 ⇒ ⇒ 那条用例**照样绿**
+//		  ⇒ ⇒ 与 R7-11 用例注释里自己写的「假绿」**同款**：
+//		    断言钉的**不是**这件事。
+//
+//		修法：**label 取值收敛到协议方法名词表** ⇒ ⇒
+//		  · 网关**认识**的方法名 ⇒ ⇒ **逐字节原样**（口径保真 ★）
+//	 · **不认识**的方法名 ⇒ ⇒ 归到 `unknown`
+//		⇒ ⇒ label 取值集合**由协议本身约束**（有界）
+//		⇒ ⇒ 客户端自造的方法名**不再**各占一条序列。
+//
+//		★ 为什么不能**直接丢弃**未知方法 ★：
+//		  `requests_by_method` 是**运维可观测面** ⇒ ⇒ 「有多少请求
+//		  用了协议外的方法名」本身是**有价值的信号**
+//		  ⇒ ⇒ 归到 `unknown` 而不是丢弃 ⇒ ⇒ 信号不丢、基数有界。
+//
+//		★ 边界：`tools/call` / `tools/list` / `initialize` / `ping` /
+//		  `resources/list` / `resources/read` / `prompts/list` ⇒ **原样**
+//		  ⇒ ⇒ 既有看板按真实方法名做的分面**不受影响**。
+func metricMethodLabel(method string) string {
+	switch method {
+	case "initialize", "ping", "tools/list", "tools/call",
+		"resources/list", "resources/read", "prompts/list",
+		// ★ MCP 的标准 notification 方法：握手最后一步
+		//   （`notifications/initialized`）与取消通知
+		//   ⇒ ⇒ 留在词表里 ⇒ ⇒ 运维看板仍能**分开**看
+		//   「握手噪声」与「真实调用」⇒ ⇒ 而 R7-9 那条
+		//   「notification 不进调用分析口径」的承诺不受影响。
+		"notifications/initialized", "notifications/cancelled":
+		return method
+	}
+	return "unknown"
 }
 
 // MCP tool failures may be represented by isError inside a successful
@@ -2997,6 +3046,76 @@ func maskAuditEventFreeText(ev AuditEvent) AuditEvent {
 	if ev.Team != "" {
 		ev.Team = maskAuditFreeText(ev.Team)
 	}
+	// ★ 2026-12-26（第十五轮批判式审计轮 R15-1）★：**应用／画像／负载**
+	//   三个维度位与上面四个**同源** ⇒ ⇒ 一并遮。
+	//
+	//	根因：R14-2 的口径清单列了 `UserID` / `OrgID` / `AgentID` /
+	//	  `Team` 四个位 ⇒ ⇒ 而**漏了** `ApplicationCode` /
+	//	  `ClientProfile` / `WorkloadID` ⇒ ⇒ 而这三个位的来源是
+	//	  **宿主 API key 的元数据**（`api_keys.application_code` /
+	//	  `default_client_profile` ⇒ 经 `SharedCredential` 投影）
+	//	  ⇒ ⇒ 客户端**可自填**（`POST /api/keys` 的请求体带
+	//	  `application_code` / `default_client_profile` 两个自由文本字段）
+	//	  ⇒ ⇒ 而它们会进**每一条**数据面审计事件
+	//	  ⇒ ⇒ 且**随 NDJSON 落盘**（长期留存面）。
+	//
+	//	实测 PROBE-R15-A / PROBE-R15-F：
+	//	  审计事件的 `application_code` / `client_profile` / `workload_id`
+	//	  **明文** ⇒ ⇒ 落盘文件里**明文**。
+	//
+	//	★ 为什么与 R14-2 **同款**（不推翻）：
+	//	  那四个位是「**控制面请求体**自填」⇒ ⇒ 这三个位是
+	//	  「**宿主 key 元数据**自填」⇒ ⇒ 来源不同、**可攻击性同质**
+	//	  ⇒ ⇒ 同一类（用户自填自由文本的维度位）⇒ ⇒ 同一口径。
+	//
+	//	★ 边界：`TenantID` / `KeyID` / `Capability` / `Sensitivity` /
+	//	  `Adapter` ⇒ **不动**（结构化治理元数据 ⇒ 遮了破坏统计口径）。
+	if ev.ApplicationCode != "" {
+		ev.ApplicationCode = maskAuditFreeText(ev.ApplicationCode)
+	}
+	if ev.ClientProfile != "" {
+		ev.ClientProfile = maskAuditFreeText(ev.ClientProfile)
+	}
+	if ev.WorkloadID != "" {
+		ev.WorkloadID = maskAuditFreeText(ev.WorkloadID)
+	}
+	// ★ 2026-12-27（第十六轮批判式审计轮 R16-3）★：**能力域**也是
+	//	**控制面自填**的自由文本 ⇒ ⇒ 与上面三位**同源**。
+	//
+	//	根因：R13-3 / R13-4 把脱敏闸前移到唯一的写入口
+	//	  ⇒ ⇒ 方向完全正确 ⇒ ⇒ 但那条闸的**口径清单**把
+	//	    `Capability` 列为「**结构化治理元数据** ⇒ 不动」
+	//	  ⇒ ⇒ 而这个前提**不成立**：
+	//	    `validateAdapterPolicy` 只校验 `Visibility` 与 `Sensitivity`
+	//	  ⇒ ⇒ **能力域没有任何封闭词表校验**
+	//	  ⇒ ⇒ 控制面 `POST /mcp/control/adapters` 可写入
+	//	    `"capability":"cap <邮箱>"` ⇒ ⇒ 明文进审计环
+	//	    ⇒ ⇒ **随 NDJSON 落盘**（长期留存面）。
+	//
+	//	实测 PROBE-R16-I：数据面 `tools/call` 的审计事件
+	//	  `capability="<邮箱>"` ⇒ 落盘文件含明文。
+	//
+	//	★ 为什么遮 `Capability` **不破坏路由** ★：
+	//	  能力路由读的是**注册面**（`effectiveCapability(ctx,
+	//	  adapter.Capability)` ⇒ `adapter` 来自 `store.GetAdapter`
+	//	  ⇒ ⇒ **不是**这里脱敏后的副本）⇒ ⇒ 出站
+	//	  `X-MCP-Capability` 头**仍是原值** ⇒ ⇒ 路由行为**零变化**。
+	//	  脱敏只作用于**审计环里那一份**（回显/分析用）。
+	//
+	//	★ 与「`Adapter` 位不遮」的**差别**（口径必须写清楚）★：
+	//	  · `Capability`：**能力路由的取值**（`X-MCP-Capability`）
+	//	    ⇒ ⇒ 内部读注册面 ⇒ ⇒ 遮回显副本零副作用 ✔
+	//	  · `Adapter`：**寻址键**（路由按名匹配、`GET /adapters/{name}`
+	//	    寻址、工具暴露名 `<adapter>__<tool>` 由它拼出）
+	//	    ⇒ ⇒ 遮它**破坏契约** ⇒ ⇒ 本轮**只登记不代改**
+	//	    （见遗留 R-L494-1）。
+	//
+	//	★ 合法能力域**逐字节原样**（脱敏器认不出 `code` / `memory` /
+	//	  `agent` / `wiki` / `apikey` / `federation` / `reasoning`）
+	//	  ⇒ ⇒ 分析面的「按能力域分面」口径**零变化** ✔
+	if ev.Capability != "" {
+		ev.Capability = maskAuditFreeText(ev.Capability)
+	}
 	if len(ev.Detail) == 0 {
 		return ev
 	}
@@ -3460,6 +3579,32 @@ func (g *Gateway) maskAdapterForControl(a Adapter) Adapter {
 	a.UseCases = g.maskControlTexts(a.UseCases)
 	a.Tags = g.maskControlTexts(a.Tags)
 	a.Work = g.maskControlTexts(a.Work)
+	// ★ 2026-12-27（第十六轮批判式审计轮 R16-2）★：**能力域**也是
+	//	**控制面自填**的自由文本 ⇒ ⇒ 与上面那六位**同源**。
+	//
+	//	根因：R10-5 的豁免判据是「`Name` / `Endpoint` / `Capability` /
+	//	  `Visibility` 等是**结构化的治理元数据** ⇒ 不含自由文本」
+	//	  ⇒ ⇒ 而这个前提**对 `Capability` 不成立**：
+	//	  `validateAdapterPolicy` 只校验 `Visibility` 与 `Sensitivity`
+	//	  ⇒ ⇒ **能力域没有任何封闭词表校验**
+	//	  ⇒ ⇒ 控制面 `POST /mcp/control/adapters` 可写入
+	//	    `"capability":"cap <邮箱>"` ⇒ ⇒ **明文进审计环**并
+	//	    **随 NDJSON 落盘**（长期留存面）。
+	//
+	//	实测 PROBE-R16-I：数据面 `tools/call` 的审计事件
+	//	  `capability="<邮箱>"` ⇒ 落盘文件含明文。
+	//
+	//	★ 为什么 `Capability` 可以遮而 `Name` 不遮 ★：
+	//	  · `Capability` 是**能力路由的取值**（`X-MCP-Capability` 头）
+	//	    ⇒ ⇒ 脱敏后的值只影响**回显**⇒ ⇒ 内部路由**仍取原样**
+	//	    （`effectiveCapability(ctx, adapter.Capability)` 读的是
+	//	      注册面，**不是**这里脱敏后的副本）⇒ ⇒ 路由行为**零变化**。
+	//	  · `Name` 是**寻址键**（路由表按名匹配、`GET /adapters/{name}`
+	//	    寻址、工具暴露名 `<adapter>__<tool>` 由它拼出）
+	//	    ⇒ ⇒ 遮它**破坏契约** ⇒ ⇒ 本轮**只登记不代改**
+	//	    （见遗留 R-L494-1：注册名应有封闭字符集 ⇒ 属**输入校验**类
+	//	      ⇒ ⇒ 需 owner 裁决走哪条：收口字符集 vs 允许自由文本）。
+	a.Capability = g.maskControlText(a.Capability)
 	return a
 }
 
@@ -3524,6 +3669,25 @@ func (g *Gateway) maskAgentForControl(a Agent) Agent {
 	if g == nil || g.redactor == nil {
 		return a
 	}
+	// ★ 2026-12-27（第十六轮批判式审计轮 R16-2）★：**注册名**也是
+	//	**控制面自填**的自由文本 ⇒ ⇒ 与描述**同源**。
+	//
+	//	根因：R11-3 给智能体套了脱敏 ⇒ 但只遮 `Description` /
+	//	  `SystemPrompt` ⇒ ⇒ 而 `Name`（**控制面请求体自填**）
+	//	  被归为「结构化治理元数据」⇒ ⇒ 而那个前提**不成立**：
+	//	  `handleCreateAgent` 只校验 `Name != ""` ⇒ ⇒ 无字符集约束
+	//	  ⇒ ⇒ 控制面可写 `"name":"agent <邮箱>"` ⇒ ⇒
+	//	  `GET /agents` **原样回出**。
+	//
+	//	实测 PROBE-R16-J：`GET /agents` 的 `name` 明文含邮箱。
+	//
+	//	★ 为什么遮 `Name` **不破坏寻址契约** ★：
+	//	  智能体是**按 `ID`** 寻址的（`GetAgent(ctx, tenant, id)`
+	//	  ⇒ `DELETE /agents/{id}` 也用 `r.PathValue("id")`）
+	//	  ⇒ ⇒ `Name` **不是**寻址键 ⇒ ⇒ 遮它**零副作用**。
+	//	  （★ 与工具 `Name` 的差别：工具是**按 `Name`** 寻址的 ⇒ ⇒
+	//	    ⇒ 工具那个见 `maskToolForControl` 里的说明 ★）
+	a.Name = g.maskControlText(a.Name)
 	a.Description = g.maskControlText(a.Description)
 	a.SystemPrompt = g.maskControlText(a.SystemPrompt)
 	return a
@@ -3542,6 +3706,14 @@ func (g *Gateway) maskSkillForControl(s Skill) Skill {
 	if g == nil || g.redactor == nil {
 		return s
 	}
+	// ★ 2026-12-27（第十六轮批判式审计轮 R16-2）★：同款（智能体）。
+	//
+	//	技能按 **`ID`** 寻址（`GetSkill(ctx, tenant, id)`
+	//	⇒ `DELETE /skills/{id}` 也用 `r.PathValue("id")`）
+	//	⇒ ⇒ `Name` **不是**寻址键 ⇒ ⇒ 遮它**零副作用**。
+	//
+	//	实测 PROBE-R16-J：`GET /skills` 的 `name` 明文含邮箱。
+	s.Name = g.maskControlText(s.Name)
 	s.Description = g.maskControlText(s.Description)
 	if len(s.Manifest) > 0 {
 		// ★ 2026-12-26（第十二轮批判式审计轮 R12-4）★：**不得**用值级
@@ -3605,6 +3777,35 @@ func (g *Gateway) maskApprovalForControl(a Approval) Approval {
 	if g == nil || g.redactor == nil {
 		return a
 	}
+	// ★ 2026-12-26（第十五轮批判式审计轮 R15-3）★：**申请人与裁决人**
+	//   也是**用户自填**的自由文本 ⇒ 必须过脱敏器。
+	//
+	//	根因：R13-1 给控制面的**审批对象**列了「申请理由（`Reason`）」
+	//	  ⇒ ⇒ 而**漏了** `Requester` / `RequesterSubject` / `DecidedBy`
+	//	  ⇒ ⇒ 而这三个位的来源是**服务端按调用者身份推导**
+	//	    （`approvalPrincipal(id)` / `approvalSubject(id)`）
+	//	  ⇒ ⇒ 而那个身份里的 `UserID` 是**控制面请求体自填**的
+	//	    （`POST /mcp/control/keys` 的 `user_id`）
+	//	  ⇒ ⇒ 客户端可写**任意文本**（实测 PROBE-R15-M：
+	//	    `requester: "alice <邮箱>"` ⇒ 创建响应与列表面**两处明文**）。
+	//
+	//	★ 为什么与 R13-1 **同款**（不推翻）：
+	//	  R13-1 的判据是「**用户自填**的自由文本必须遮」
+	//	  ⇒ ⇒ `Requester` / `DecidedBy` 的**取值**就是那个自填文本
+	//	  ⇒ ⇒ 同一类 ⇒ ⇒ 同一口径。
+	//
+	//	★ 为什么遮它**不破坏授权链**：
+	//	  审批闸的判定读的是**注册面**（`store.GetApproval`）
+	//	  ⇒ ⇒ **不读**这份响应 ⇒ ⇒ 零授权语义变化
+	//	  ⇒ ⇒ 与 R13-1 / R13-8 那些位**同款**口径（只遮**回出**的副本）。
+	//
+	//	★ 边界：`ID` / `TenantID` / `Tool` / `Status` / `ExpiresAt`
+	//	  与时间戳 ⇒ **不动**
+	//	  （`Tool` 是**精确工具名**、用于审批闸匹配 ⇒ 遮了会破坏授权链；
+	//	    `ID` 是审批凭据的**寻址键** ⇒ 遮了客户端就调不动了）。
+	a.Requester = g.maskControlText(a.Requester)
+	a.RequesterSubject = g.maskControlText(a.RequesterSubject)
+	a.DecidedBy = g.maskControlText(a.DecidedBy)
 	a.Reason = g.maskControlText(a.Reason)
 	return a
 }

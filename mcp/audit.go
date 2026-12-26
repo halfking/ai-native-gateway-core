@@ -148,21 +148,71 @@ func (l *AuditLog) Query(filter AuditFilter) []AuditEvent {
 }
 
 func matchesAuditFilter(ev AuditEvent, filter AuditFilter) bool {
+	// ★ 2026-12-26（第十五轮批判式审计轮 R15-2）★：**过滤值与事件值
+	//   必须走**同一个**脱敏口径** ⇒ ⇒ 否则过滤面静默恒零命中。
+	//
+	//	根因：R14-2 / R14-5 把**事件**里的自由文本维度位遮了
+	//	  ⇒ ⇒ 而 `matchesAuditFilter` 拿**原值**去比**已遮**的事件值
+	//	  ⇒ ⇒ 按 `user_id` / `org_id` / `application_code` 等过滤
+	//	    ⇒ ⇒ **恒零命中** ⇒ ⇒ 审计查询面**静默失效**
+	//	  ⇒ ⇒ 实测 PROBE-R15-I：`by_user` 查询恒 0 条
+	//	  ⇒ ⇒ 实测 PROBE-R15-P：`GET /mcp/control/audit?user_id=<原值>`
+	//	    ⇒ ⇒ `events: []`（HTTP 200 ⇒ 看着像「没事件」而不是「查不到」）。
+	//
+	//	修法：**过滤值也过同一个脱敏器** ⇒ ⇒
+	//	  · 按**原值**过滤 ⇒ 脱敏后与事件值**同形** ⇒ ⇒ **命中** ✔
+	//	  · 按**脱敏后**的值过滤 ⇒ 脱敏器对占位符**幂等**
+	//	    （`[REDACTED_EMAIL]` 等占位符不含 PII 形状 ⇒ 逐字节原样）
+	//	    ⇒ ⇒ **也命中** ✔
+	//	  ⇒ ⇒ 两种过滤口径**都可用** ⇒ ⇒ 查询面恢复可用。
+	//
+	//	★ ★ 为什么**不回显**过滤值 ★：
+	//	  过滤值**只用于比较** ⇒ ⇒ 响应里只有**已遮**的事件
+	//	  ⇒ ⇒ 本条**不引入**任何新的明文回出面
+	//	  ⇒ ⇒ 与 R14-2 的取舍**同族**（不泄漏 vs 可按原值检索）。
+	//
+	//	★ ★ 口径清单（与「事件侧被遮的位」**逐一对应** ★）：
+	//	  被遮的事件位：`UserID` / `OrgID`（＋ `Department` 别名）/
+	//	    `AgentID` / `Team` / `ApplicationCode` / `ClientProfile` /
+	//	    `WorkloadID` / `Tool`（R13-3）/ `Work`（R11-2 填值处）
+	//	  ⇒ ⇒ 这些位对应的**过滤值**一并遮。
+	//	  **不遮**的位：`TenantID` / `KeyID` / `Adapter` / `Kind` /
+	//	    `Outcome` / `Sensitivity`
+	//
+	//	★ 2026-12-27 订正（第十七轮 R17-2）★：`Capability` **已经**
+	//	  被移到「被遮」那一侧（第十六轮 R16-3 把能力域收进封闭词表
+	//	  ⇒ ⇒ 事件侧 `maskAuditEventFreeText` 也遮了它）
+	//	  ⇒ ⇒ 而**过滤侧**当时漏了 ⇒ ⇒ 唯一「事件侧被遮、过滤侧未遮」
+	//	  的维度位 ⇒ ⇒ 按**原值**过滤**恒零命中**、按**脱敏值**过滤
+	//	  也命中不了（事件值是「cap [REDACTED_EMAIL]」、过滤值是
+	//	  「[REDACTED_EMAIL]」⇒ ⇒ 前后缀不同 ⇒ ⇒ 也不命中）
+	//	  ⇒ ⇒ 实测 PROBE-R17-B：按原值过滤 count=0。
+	//	  ⇒ ⇒ 修法＝过滤侧**同口径**过脱敏器（与其它被遮位一致）。
+	//	  ⇒ ⇒ **合法能力域逐字节原样**（`memory` / `code` 等脱敏器
+	//	  认不出 ⇒ 原样）⇒ ⇒ 分析面「按能力域分面」口径零变化。
+	//	  ⇒ ⇒ 结构化治理元数据 ⇒ 遮了破坏筛选口径。
+	//
+	//	★ 已知取舍（登记为 R-L494-2）：
+	//	  两个**不同**的原值可能脱敏成**同一个**占位符
+	//	  （`a@x.com` 与 `b@x.com` 都成 `[REDACTED_EMAIL]`）
+	//	  ⇒ ⇒ 按其中一个原值过滤 ⇒ **可能**多命中另一人的事件
+	//	  ⇒ ⇒ 这是「不泄漏」与「可按原值检索」**不可兼得**的固有代价
+	//	  ⇒ ⇒ 与 R-L491-1 / R-L491-2 同族。
 	if filter.TenantID != "" && ev.TenantID != filter.TenantID ||
-		filter.UserID != "" && ev.UserID != filter.UserID ||
-		filter.OrgID != "" && ev.OrgID != filter.OrgID ||
-		filter.Department != "" && ev.OrgID != filter.Department ||
+		filter.UserID != "" && ev.UserID != maskAuditFreeText(filter.UserID) ||
+		filter.OrgID != "" && ev.OrgID != maskAuditFreeText(filter.OrgID) ||
+		filter.Department != "" && ev.OrgID != maskAuditFreeText(filter.Department) ||
 		filter.KeyID != "" && ev.KeyID != filter.KeyID ||
-		filter.Tool != "" && ev.Tool != filter.Tool ||
+		filter.Tool != "" && ev.Tool != maskAuditFreeText(filter.Tool) ||
 		filter.Adapter != "" && ev.Adapter != filter.Adapter ||
 		filter.Kind != "" && ev.Kind != filter.Kind ||
 		filter.Outcome != "" && ev.Outcome != filter.Outcome ||
-		filter.ApplicationCode != "" && ev.ApplicationCode != filter.ApplicationCode ||
-		filter.ClientProfile != "" && ev.ClientProfile != filter.ClientProfile ||
-		filter.WorkloadID != "" && ev.WorkloadID != filter.WorkloadID ||
-		filter.Team != "" && ev.Team != filter.Team ||
-		filter.Capability != "" && ev.Capability != filter.Capability ||
-		filter.Work != "" && ev.Work != filter.Work ||
+		filter.ApplicationCode != "" && ev.ApplicationCode != maskAuditFreeText(filter.ApplicationCode) ||
+		filter.ClientProfile != "" && ev.ClientProfile != maskAuditFreeText(filter.ClientProfile) ||
+		filter.WorkloadID != "" && ev.WorkloadID != maskAuditFreeText(filter.WorkloadID) ||
+		filter.Team != "" && ev.Team != maskAuditFreeText(filter.Team) ||
+		filter.Capability != "" && ev.Capability != maskAuditFreeText(filter.Capability) ||
+		filter.Work != "" && ev.Work != maskAuditFreeText(filter.Work) ||
 		filter.Sensitivity != "" && ev.Sensitivity != filter.Sensitivity {
 		return false
 	}
