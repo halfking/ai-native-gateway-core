@@ -176,6 +176,81 @@ func TestInstallSmartSaniGuardWith_ReportsAssemblyDegradeOrFailure(t *testing.T)
 			t.Fatalf("joined error must keep rule manager and restore causes, got %v", err)
 		}
 	})
+
+	t.Run("valid block output action env → no error and guard wired", func(t *testing.T) {
+		t.Setenv("LLM_GATEWAY_SANITIZE_OUTPUT_ACTION", " Block ")
+		h := &secplugstreaming.ChatHandler{}
+		detector, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
+			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, okSaniRestoreBuilder(), nil)
+		if err != nil {
+			t.Fatalf("valid block output action must not report error, got %v", err)
+		}
+		if detector == nil {
+			t.Fatal("detector must be returned")
+		}
+		if !responseChainHasRestore(h) {
+			t.Fatal("restore interceptor missing from response chain")
+		}
+	})
+
+	t.Run("invalid output action env → error reported, mask fallback kept, Bank gate refuses", func(t *testing.T) {
+		t.Setenv("LLM_GATEWAY_SANITIZE_OUTPUT_ACTION", "deny")
+		h := &secplugstreaming.ChatHandler{}
+		detector, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
+			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, okSaniRestoreBuilder(), nil)
+		if err == nil || !strings.Contains(err.Error(), "LLM_GATEWAY_SANITIZE_OUTPUT_ACTION") {
+			t.Fatalf("expected output action env error, got %v", err)
+		}
+		if detector == nil {
+			t.Fatal("detector must be returned")
+		}
+		if !responseChainHasRestore(h) {
+			t.Fatal("invalid output action must keep the guard assembled with mask fallback (default behaviour)")
+		}
+		bankLookup := func(k string) (string, bool) {
+			if k == "LLM_GATEWAY_BANK_SECURITY_PROFILE" {
+				return "true", true
+			}
+			return "", false
+		}
+		if bankErr := bankSmartSaniGuardStartupError(bankLookup, err); bankErr == nil ||
+			!strings.Contains(bankErr.Error(), "LLM_GATEWAY_SANITIZE_OUTPUT_ACTION") {
+			t.Fatalf("Bank profile must refuse startup on invalid output action env, got %v", bankErr)
+		}
+	})
+}
+
+// parseSanitizeOutputAction：空 ⇒ mask；"block"（大小写不敏感）⇒ block；
+// 其余值 ⇒ mask 回落 + 错误（default 保留回落语义，Bank 经既有 ⑥ 闸拒启）。
+func TestParseSanitizeOutputAction(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		want    sanitize.OutputSensitiveAction
+		wantErr bool
+	}{
+		{name: "empty → mask", raw: "", want: sanitize.OutputMask},
+		{name: "whitespace → mask", raw: "  ", want: sanitize.OutputMask},
+		{name: "block → block", raw: "block", want: sanitize.OutputBlock},
+		{name: "trim + case-insensitive block → block", raw: " Block ", want: sanitize.OutputBlock},
+		{name: "unknown → mask + error", raw: "deny", want: sanitize.OutputMask, wantErr: true},
+		{name: "explicit mask → mask + error (not accepted)", raw: "mask", want: sanitize.OutputMask, wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseSanitizeOutputAction(tc.raw)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "LLM_GATEWAY_SANITIZE_OUTPUT_ACTION") {
+					t.Fatalf("expected error mentioning env var, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("action = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 // 规则配置不可读时 loadSanitizePatternDetector 必须同时返回能用的内置 fallback

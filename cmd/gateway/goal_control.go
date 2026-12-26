@@ -579,7 +579,8 @@ func loadSanitizePatternDetector(configPath string) (*sanitize.PatternDetector, 
 //     ① 规则配置不可读，回落到内置 fallback 规则集；
 //     ② 规则版本管理器基线非法（installSanitizeRuleManager 失败，本地 detector 规则仍在）；
 //     ③ 输入侧脱敏中间件构造失败（跳过请求侧）；
-//     ④ 还原拦截器构造失败（按成对纪律撤回输入侧与 media 面）。
+//     ④ 还原拦截器构造失败（按成对纪律撤回输入侧与 media 面）；
+//     ⑤ LLM_GATEWAY_SANITIZE_OUTPUT_ACTION 非法（回落 mask 的既有语义保留）。
 //     任何一项都意味着 SmartSaniGuard 没有以完整形态在位。default 画像只记
 //     ERROR/WARN 并沿用既有降级路径（调用方可忽略）；Bank 画像下由
 //     bankSmartSaniGuardStartupError 转为**拒启**（Q4-b，见 bank_startup_guard.go ⑥）。
@@ -590,6 +591,21 @@ func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *st
 	}
 	detector, detectorErr := newSanitizePatternDetector()
 	return installSmartSaniGuardWith(chatHandler, imagesHandler, videosHandler, redisClient, db, detector, detectorErr, nil, nil, nil)
+}
+
+// parseSanitizeOutputAction 解析 LLM_GATEWAY_SANITIZE_OUTPUT_ACTION：
+// 空/未设置 ⇒ OutputMask（既有默认）；"block"（大小写不敏感）⇒ OutputBlock；
+// 其余值 ⇒ 返回 OutputMask 与错误（调用方保留回落 mask 的既有语义，并把非法值
+// 并入装配返回值 ⇒ Bank 画像经既有 bankSmartSaniGuardStartupError 拒启）。
+func parseSanitizeOutputAction(raw string) (sanitize.OutputSensitiveAction, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return sanitize.OutputMask, nil
+	}
+	if strings.EqualFold(raw, "block") {
+		return sanitize.OutputBlock, nil
+	}
+	return sanitize.OutputMask, fmt.Errorf("unrecognized LLM_GATEWAY_SANITIZE_OUTPUT_ACTION %q (accepted: block)", raw)
 }
 
 // installSmartSaniGuardWith 是 installSmartSaniGuard 的可注入实现：检测器、两个
@@ -616,6 +632,16 @@ func installSmartSaniGuardWith(
 	var rulesErr error
 	if err := installRules(chatHandler, detector, db, redisClient); err != nil {
 		rulesErr = fmt.Errorf("smart_sani_guard sanitize rules manager init failed: %w", err)
+	}
+	outputActionRaw := strings.TrimSpace(os.Getenv("LLM_GATEWAY_SANITIZE_OUTPUT_ACTION"))
+	action, actionErr := parseSanitizeOutputAction(outputActionRaw)
+	if actionErr != nil {
+		// 非法值此前仅 WARN 并回落 mask：运维把 block 拼错（Block/true/deny）
+		// 会无声降级成遮蔽，排障时无从发现。这里保留 WARN 与回落语义，同时把
+		// 非法值并入装配返回值（default 忽略；Bank 由既有 ⑥ 闸拒启）。
+		slog.Warn("smart_sani_guard: unrecognized LLM_GATEWAY_SANITIZE_OUTPUT_ACTION, falling back to mask",
+			"value", outputActionRaw, "accepted", "block")
+		actionErr = fmt.Errorf("smart_sani_guard output action init failed: %w", actionErr)
 	}
 	chatHandler.SetHistoryGuardFactory(detector.HistoryGuard)
 	// 2026-11-23：历史守卫判决缓存 + 归约逐条并行（见 history_guard_memo_init.go）。
@@ -689,7 +715,7 @@ func installSmartSaniGuardWith(
 		chatHandler.SetSanitizeInputMiddleware(nil)
 		slog.Warn("smart_sani_guard: chat input middleware retracted — paired-assembly discipline (§704②)",
 			"reason", "restore interceptor init failed")
-		return detector, errors.Join(detectorErr, rulesErr, inputErr, restoreReportErr)
+		return detector, errors.Join(detectorErr, rulesErr, inputErr, restoreReportErr, actionErr)
 	}
 	// media 面的响应侧还原补挂：输入中间件 + 还原拦截器成对生效。
 	if imagesHandler != nil {
@@ -714,18 +740,6 @@ func installSmartSaniGuardWith(
 	storeSanitizeRestoredValues(restoredValues)
 	wireRestoredValueSource(ordered, restoredValues)
 	s, _ := sanitize.NewSanitizer(detector)
-	action := sanitize.OutputMask
-	if raw := strings.TrimSpace(os.Getenv("LLM_GATEWAY_SANITIZE_OUTPUT_ACTION")); raw != "" {
-		if strings.EqualFold(raw, "block") {
-			action = sanitize.OutputBlock
-		} else {
-			// 非法值此前静默回落 mask：运维把 block 拼错（Block/true/deny）
-			// 会无声降级成遮蔽，排障时无从发现。这里补唯一消费点上的
-			// 启动告警，回落语义本身不变。
-			slog.Warn("smart_sani_guard: unrecognized LLM_GATEWAY_SANITIZE_OUTPUT_ACTION, falling back to mask",
-				"value", raw, "accepted", "block")
-		}
-	}
 	guard := sanitize.NewOutputSensitiveInterceptor(s, action)
 	for index, interceptor := range ordered {
 		if interceptor == restoreHook {
@@ -740,7 +754,7 @@ func installSmartSaniGuardWith(
 		"chain_length", len(ordered), "output_sensitive_action", action)
 	// 输入侧失败但还原侧成功时，链上只有「输出闸 + 还原」而无输入脱敏中间件：
 	// 仍是降级装配，必须如实上报（default 沿用既有行为；Bank 由启动闸拒启）。
-	return detector, errors.Join(detectorErr, rulesErr, inputErr)
+	return detector, errors.Join(detectorErr, rulesErr, inputErr, actionErr)
 }
 
 // wireRestoredValueSource 把还原器的会话原值来源注入给可选的输出合规拦截器。

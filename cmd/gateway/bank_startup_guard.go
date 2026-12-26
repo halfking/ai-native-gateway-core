@@ -33,9 +33,11 @@
 //
 //	SmartSaniGuard（输入脱敏 + 占位符还原 + 输出敏感闸，2026-12-26 收口）：
 //	  ⑥ Bank 画像生效且 SmartSaniGuard 装配降级/失败 ⇒ **拒绝启动**。降级/失败
-//	     三种形态：规则配置脱敏规则集不可读（回落内置 fallback 规则集）、输入侧
-//	     脱敏中间件构造失败、还原拦截器构造失败（成对纪律会撤回全部守卫）。而
-//	     default 画像下这三条只记 WARN 并沿用既有降级路径（「整面撤下」不再静默，
+//	     五种形态：规则配置脱敏规则集不可读（回落内置 fallback 规则集）、规则版本
+//	     管理器基线非法（installSanitizeRuleManager 失败，本地 detector 规则仍在）、
+//	     输入侧脱敏中间件构造失败、还原拦截器构造失败（成对纪律会撤回全部守卫）、
+//	     LLM_GATEWAY_SANITIZE_OUTPUT_ACTION 非法（回落 mask 的既有语义保留）。而
+//	     default 画像下这些只记 WARN 并沿用既有降级路径（「整面撤下」不再静默，
 //	     但在 Bank 下等于输入明文直出上游 + 原文不可还原 ⇒ 必须 Fail-closed）。
 //	     chatHandler == nil（没有挂载面）不判失败，记为边界。
 //
