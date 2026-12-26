@@ -55,9 +55,18 @@ func managedOutputRuleSource() outputcompliance.ManagedRuleCheck {
 	}
 	return nil
 }
-func installSanitizeRuleManager(h *streaming.ChatHandler, d *sanitize.PatternDetector, db *sql.DB, rc *redis.Client) {
+
+// installSanitizeRuleManager 装配规则版本管理器（DB 存在时）。
+//
+// 返回值：规则基线非法（newSanitizeRuleManager 失败：本地 detector 规则 ＋ 内置
+// 输出合规规则合并后 Compile 不通过，或实例身份生成失败）⇒ 保留原 slog.Error
+// 并返回错误。调用方（installSmartSaniGuardWith）把它并入 SmartSaniGuard
+// guardErr：default 画像沿用既有行为（仅 ERROR 日志，本地 detector 规则仍在）；
+// Bank 画像由 bankSmartSaniGuardStartupError 转为拒启（Q4-b ⑥，见
+// bank_startup_guard.go）。db == nil 或装配成功 ⇒ nil。
+func installSanitizeRuleManager(h *streaming.ChatHandler, d *sanitize.PatternDetector, db *sql.DB, rc *redis.Client) error {
 	if db == nil {
-		return
+		return nil
 	}
 	opts := sanitizerules.Options{
 		PollInterval: func() time.Duration {
@@ -74,7 +83,7 @@ func installSanitizeRuleManager(h *streaming.ChatHandler, d *sanitize.PatternDet
 	m, err := newSanitizeRuleManager(d, db, store, opts)
 	if err != nil {
 		slog.Error("sanitize rules baseline invalid; version manager unavailable", "error", err)
-		return
+		return err
 	}
 	// 2026-10-29 拦截持久化轮：审核记录 / 放行表 / 硬阻断清单管理面状态落库
 	// （迁移 917）。启动即装载放行与管理面清单；装载失败只告警（放行缺失的
@@ -101,6 +110,7 @@ func installSanitizeRuleManager(h *streaming.ChatHandler, d *sanitize.PatternDet
 			slog.Warn("sanitize rules shutdown timed out")
 		}
 	}
+	return nil
 }
 
 func newSanitizeRuleManager(d *sanitize.PatternDetector, db *sql.DB, store sanitizerules.Store, opts sanitizerules.Options) (*sanitizerules.Manager, error) {

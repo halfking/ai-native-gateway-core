@@ -58,7 +58,7 @@ func TestInstallSmartSaniGuardWith_ReportsAssemblyDegradeOrFailure(t *testing.T)
 	t.Run("complete assembly → nil error and guard wired", func(t *testing.T) {
 		h := &secplugstreaming.ChatHandler{}
 		detector, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
-			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, okSaniRestoreBuilder())
+			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, okSaniRestoreBuilder(), nil)
 		if err != nil {
 			t.Fatalf("complete assembly must not report error, got %v", err)
 		}
@@ -74,7 +74,7 @@ func TestInstallSmartSaniGuardWith_ReportsAssemblyDegradeOrFailure(t *testing.T)
 		h := &secplugstreaming.ChatHandler{}
 		detector, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
 			sanitize.NewPatternDetector(), errors.New("sensitive pattern config unavailable (built-in fallback active)"),
-			okSaniInputBuilder, okSaniRestoreBuilder())
+			okSaniInputBuilder, okSaniRestoreBuilder(), nil)
 		if err == nil || !strings.Contains(err.Error(), "sensitive pattern config unavailable") {
 			t.Fatalf("expected config fallback error, got %v", err)
 		}
@@ -91,7 +91,7 @@ func TestInstallSmartSaniGuardWith_ReportsAssemblyDegradeOrFailure(t *testing.T)
 		images := secplugstreaming.NewImagesGenerationsHandler(nil, nil)
 		videos := secplugstreaming.NewVideosGenerationsHandler(nil, nil)
 		detector, err := installSmartSaniGuardWith(h, images, videos, nil, nil,
-			sanitize.NewPatternDetector(), nil, failingSaniInputBuilder(), okSaniRestoreBuilder())
+			sanitize.NewPatternDetector(), nil, failingSaniInputBuilder(), okSaniRestoreBuilder(), nil)
 		if err == nil || !strings.Contains(err.Error(), "input middleware init failed") {
 			t.Fatalf("expected input middleware failure error, got %v", err)
 		}
@@ -108,7 +108,7 @@ func TestInstallSmartSaniGuardWith_ReportsAssemblyDegradeOrFailure(t *testing.T)
 		images := secplugstreaming.NewImagesGenerationsHandler(nil, nil)
 		videos := secplugstreaming.NewVideosGenerationsHandler(nil, nil)
 		detector, err := installSmartSaniGuardWith(h, images, videos, nil, nil,
-			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, failingSaniRestoreBuilder())
+			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, failingSaniRestoreBuilder(), nil)
 		if err == nil || !strings.Contains(err.Error(), "restore interceptor init failed") {
 			t.Fatalf("expected restore failure error, got %v", err)
 		}
@@ -126,12 +126,54 @@ func TestInstallSmartSaniGuardWith_ReportsAssemblyDegradeOrFailure(t *testing.T)
 	t.Run("both builders fail → joined error keeps both causes", func(t *testing.T) {
 		h := &secplugstreaming.ChatHandler{}
 		_, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
-			sanitize.NewPatternDetector(), nil, failingSaniInputBuilder(), failingSaniRestoreBuilder())
+			sanitize.NewPatternDetector(), nil, failingSaniInputBuilder(), failingSaniRestoreBuilder(), nil)
 		if err == nil {
 			t.Fatal("expected error")
 		}
 		if !strings.Contains(err.Error(), "input middleware init failed") || !strings.Contains(err.Error(), "restore interceptor init failed") {
 			t.Fatalf("joined error must keep both causes, got %v", err)
+		}
+	})
+
+	t.Run("sanitize rule manager failure → error reported and Bank gate refuses", func(t *testing.T) {
+		h := &secplugstreaming.ChatHandler{}
+		failRules := func(*secplugstreaming.ChatHandler, *sanitize.PatternDetector, *sql.DB, *redis.Client) error {
+			return errors.New("sanitize rules baseline invalid")
+		}
+		detector, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
+			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, okSaniRestoreBuilder(), failRules)
+		if err == nil || !strings.Contains(err.Error(), "sanitize rules manager init failed") ||
+			!strings.Contains(err.Error(), "sanitize rules baseline invalid") {
+			t.Fatalf("expected wrapped rule manager failure, got %v", err)
+		}
+		if detector == nil {
+			t.Fatal("detector must be returned")
+		}
+		if !responseChainHasRestore(h) {
+			t.Fatal("rule-manager failure alone must keep the rest of the guard assembled (default behaviour)")
+		}
+		bankLookup := func(k string) (string, bool) {
+			if k == "LLM_GATEWAY_BANK_SECURITY_PROFILE" {
+				return "true", true
+			}
+			return "", false
+		}
+		if bankErr := bankSmartSaniGuardStartupError(bankLookup, err); bankErr == nil ||
+			!strings.Contains(bankErr.Error(), "sanitize rules baseline invalid") {
+			t.Fatalf("Bank profile must refuse startup on rule manager failure, got %v", bankErr)
+		}
+	})
+
+	t.Run("rule manager failure + restore failure → joined error keeps both causes", func(t *testing.T) {
+		h := &secplugstreaming.ChatHandler{}
+		failRules := func(*secplugstreaming.ChatHandler, *sanitize.PatternDetector, *sql.DB, *redis.Client) error {
+			return errors.New("sanitize rules baseline invalid")
+		}
+		_, err := installSmartSaniGuardWith(h, nil, nil, nil, nil,
+			sanitize.NewPatternDetector(), nil, okSaniInputBuilder, failingSaniRestoreBuilder(), failRules)
+		if err == nil || !strings.Contains(err.Error(), "sanitize rules baseline invalid") ||
+			!strings.Contains(err.Error(), "restore interceptor init failed") {
+			t.Fatalf("joined error must keep rule manager and restore causes, got %v", err)
 		}
 	})
 }

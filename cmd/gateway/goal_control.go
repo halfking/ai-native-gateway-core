@@ -577,10 +577,11 @@ func loadSanitizePatternDetector(configPath string) (*sanitize.PatternDetector, 
 //   - 第一个返回值是检测器（装配降级时仍返回可用实例，default 画像行为不变）；
 //   - 第二个返回值报告本次装配是否**降级/失败**：
 //     ① 规则配置不可读，回落到内置 fallback 规则集；
-//     ② 输入侧脱敏中间件构造失败（跳过请求侧）；
-//     ③ 还原拦截器构造失败（按成对纪律撤回输入侧与 media 面）。
+//     ② 规则版本管理器基线非法（installSanitizeRuleManager 失败，本地 detector 规则仍在）；
+//     ③ 输入侧脱敏中间件构造失败（跳过请求侧）；
+//     ④ 还原拦截器构造失败（按成对纪律撤回输入侧与 media 面）。
 //     任何一项都意味着 SmartSaniGuard 没有以完整形态在位。default 画像只记
-//     WARN 并沿用既有降级路径（调用方可忽略）；Bank 画像下由
+//     ERROR/WARN 并沿用既有降级路径（调用方可忽略）；Bank 画像下由
 //     bankSmartSaniGuardStartupError 转为**拒启**（Q4-b，见 bank_startup_guard.go ⑥）。
 //   - chatHandler == nil：没有可挂载的请求面 ⇒ (nil, nil)（边界见同处注释）。
 func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *streaming.ImagesGenerationsHandler, videosHandler *streaming.VideosGenerationsHandler, redisClient *redis.Client, db *sql.DB) (*sanitize.PatternDetector, error) {
@@ -588,11 +589,12 @@ func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *st
 		return nil, nil
 	}
 	detector, detectorErr := newSanitizePatternDetector()
-	return installSmartSaniGuardWith(chatHandler, imagesHandler, videosHandler, redisClient, db, detector, detectorErr, nil, nil)
+	return installSmartSaniGuardWith(chatHandler, imagesHandler, videosHandler, redisClient, db, detector, detectorErr, nil, nil, nil)
 }
 
-// installSmartSaniGuardWith 是 installSmartSaniGuard 的可注入实现：检测器与两个
-// 构造函数由调用方传入，测试据此覆盖三条降级分支（而不依赖不可控的 DB/Redis）。
+// installSmartSaniGuardWith 是 installSmartSaniGuard 的可注入实现：检测器、两个
+// 构造函数与规则版本管理器装配函数由调用方传入，测试据此覆盖四条降级分支
+// （而不依赖不可控的 DB/Redis）。
 func installSmartSaniGuardWith(
 	chatHandler *streaming.ChatHandler,
 	imagesHandler *streaming.ImagesGenerationsHandler,
@@ -603,11 +605,18 @@ func installSmartSaniGuardWith(
 	detectorErr error,
 	buildInput func(*redis.Client, *sanitize.PatternDetector, *sql.DB) (func(http.Handler) http.Handler, error),
 	buildRestore func(*redis.Client, *sanitize.PatternDetector) (*sanitize.SanitizeRestoreInterceptor, error),
+	installRules func(*streaming.ChatHandler, *sanitize.PatternDetector, *sql.DB, *redis.Client) error,
 ) (*sanitize.PatternDetector, error) {
 	if chatHandler == nil {
 		return nil, nil
 	}
-	installSanitizeRuleManager(chatHandler, detector, db, redisClient)
+	if installRules == nil {
+		installRules = installSanitizeRuleManager
+	}
+	var rulesErr error
+	if err := installRules(chatHandler, detector, db, redisClient); err != nil {
+		rulesErr = fmt.Errorf("smart_sani_guard sanitize rules manager init failed: %w", err)
+	}
 	chatHandler.SetHistoryGuardFactory(detector.HistoryGuard)
 	// 2026-11-23：历史守卫判决缓存 + 归约逐条并行（见 history_guard_memo_init.go）。
 	installHistoryGuardMemo(chatHandler, detector, redisClient)
@@ -680,7 +689,7 @@ func installSmartSaniGuardWith(
 		chatHandler.SetSanitizeInputMiddleware(nil)
 		slog.Warn("smart_sani_guard: chat input middleware retracted — paired-assembly discipline (§704②)",
 			"reason", "restore interceptor init failed")
-		return detector, errors.Join(detectorErr, inputErr, restoreReportErr)
+		return detector, errors.Join(detectorErr, rulesErr, inputErr, restoreReportErr)
 	}
 	// media 面的响应侧还原补挂：输入中间件 + 还原拦截器成对生效。
 	if imagesHandler != nil {
@@ -731,7 +740,7 @@ func installSmartSaniGuardWith(
 		"chain_length", len(ordered), "output_sensitive_action", action)
 	// 输入侧失败但还原侧成功时，链上只有「输出闸 + 还原」而无输入脱敏中间件：
 	// 仍是降级装配，必须如实上报（default 沿用既有行为；Bank 由启动闸拒启）。
-	return detector, errors.Join(detectorErr, inputErr)
+	return detector, errors.Join(detectorErr, rulesErr, inputErr)
 }
 
 // wireRestoredValueSource 把还原器的会话原值来源注入给可选的输出合规拦截器。

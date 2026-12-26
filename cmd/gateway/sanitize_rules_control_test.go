@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,56 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/streaming"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 )
+
+// installSanitizeRuleManager 的返回值契约（Q4-b ⑥ 扩展）：基线 Compile 失败
+// 返回错误且不接管全局 detector；db == nil 为显式禁用返回 nil。
+func TestInstallSanitizeRuleManagerReportsBaselineError(t *testing.T) {
+	oldDetector, oldStop := activeRuleDetector.Load(), sanitizeRulesStop
+	defer func() { activeRuleDetector.Store(oldDetector); sanitizeRulesStop = oldStop }()
+
+	h := streaming.NewChatHandler(nil, nil, nil, nil, nil, nil)
+	detector, err := sanitize.NewPatternDetectorFromFile("../../configs/sensitive_patterns.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := installSanitizeRuleManager(h, detector, nil, nil); err != nil {
+		t.Fatalf("db == nil is explicit disable and must return nil, got %v", err)
+	}
+
+	// credential_declaration 会派生 <id>.assignment 规则；再显式命名同族
+	// password.assignment ⇒ 规则 ID 撞车 ⇒ Compile 必失败。
+	cfg := `secret:
+  enabled: true
+  patterns:
+    password:
+      regex: 'pwd=[a-z]+'
+      kind: credential_declaration
+      scopes: [input]
+    password.assignment:
+      regex: 'assign=[a-z]+'
+      kind: pattern
+      scopes: [input, output]
+`
+	path := filepath.Join(t.TempDir(), "sensitive_patterns.yaml")
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dup, err := sanitize.NewPatternDetectorFromFile(path)
+	if err != nil {
+		t.Fatalf("fixture detector must load: %v", err)
+	}
+	db, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := installSanitizeRuleManager(h, dup, db, nil); err == nil {
+		t.Fatal("duplicate rule ID baseline must report error")
+	}
+	if activeRuleDetector.Load() != oldDetector || dup.RuleManager() != nil {
+		t.Fatal("failed baseline import must not install manager or take over active detector")
+	}
+}
 
 // loadHardBlockPolicy 的返回值契约（Q4-b ⑨）：非法 env 返回错误且进程级清单不变；
 // 合法 env 保持默认 input:* 底线并累加配置项。
