@@ -65,6 +65,15 @@
 //	     （既有行为零变更：仅 slog.Error＋默认清单）。Bank env 解析失败 ⇒ error
 //	     （与 T-04/T-06/T-07/SmartSaniGuard/输出合规闸同口径）。
 //
+//	v2 Prompt Injection Detector（v2 管线 PI 检测器初始化失败，2026-12-27 收口）：
+//	  ⑩ Bank 画像生效且 v2 管线（LLM_GATEWAY_USE_V2_PIPELINE=true）已启用、数据库
+//	     可用，但 promptinjection.NewDetector 初始化失败 ⇒ **拒绝启动**。原因：该
+//	     检测器只在这一分支构造，失败后 governance_prompt_injection stage 空转
+//	     （no-op）⇒ v2 管线的提示词注入检查静默缺席。该分支本身已在
+//	     v2DispatchEnabled 且 dbConn.Pool()!=nil 之内 ⇒ 闸在失败分支内调用；default
+//	     画像 / 非 v2 路径恒 nil（default 仍仅记 WARN，零行为变更）。Bank env 解析
+//	     失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断闸同口径）。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -236,4 +245,26 @@ func bankHardBlockPolicyStartupError(lookup func(string) (string, bool), policyE
 	return fmt.Errorf("bank security profile is active but %s is invalid: %w; "+
 		"refusing to start with the configured hard-block policy silently dropped (default input:* list only)",
 		sanitizerules.HardBlockAllowEnv, policyErr)
+}
+
+// bankV2PromptInjectionDetectorStartupError 判 v2 管线提示词注入检测器初始化失败时
+// Bank 画像下是否必须拒绝启动（Q4-b ⑩；L499／第 368 轮）。
+//
+// detectorErr：promptinjection.NewDetector(piSQLDB) 的返回值（规则装载失败等）。
+//
+// 口径：Bank 画像生效且 detectorErr != nil ⇒ 拒绝启动（detector 只在 v2 管线且 DB
+// 可用分支构造；失败即 governance_prompt_injection stage 空转 ⇒ v2 管线提示词注入
+// 检查静默缺席）。该闸只在失败分支内调用，分支自身已保证 v2 启用且 DB 可用；
+// default 画像 / 无错 ⇒ nil（既有行为零变更：仍仅 WARN，stage 空转）。
+// Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断闸同口径）。
+func bankV2PromptInjectionDetectorStartupError(lookup func(string) (string, bool), detectorErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || detectorErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active and the v2 prompt-injection detector failed to initialise: %w; "+
+		"refusing to start with governance_prompt_injection silently left as a no-op", detectorErr)
 }

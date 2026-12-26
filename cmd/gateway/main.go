@@ -8305,6 +8305,12 @@ func main() {
 					slog.Warn("prompt injection detector init failed; governance_prompt_injection stays no-op",
 						"error", derr)
 					_ = piSQLDB.Close()
+					// Q4-b ⑩（L499／第 368 轮）：Bank 画像下 v2 管线已启用且 PI 检测器
+					// 初始化失败 ⇒ 拒启（default 画像零变更：仍仅 WARN，stage 空转）。
+					if bankErr := bankV2PromptInjectionDetectorStartupError(os.LookupEnv, derr); bankErr != nil {
+						slog.Error("bank profile: v2 prompt injection detector init failed; refusing to start (fail-closed)", "error", bankErr)
+						os.Exit(1)
+					}
 				} else {
 					piDetector = piDetectorAdapter{core: d}
 					// ★ 2026-11-18 PI 分析管理面优化轮：记录在役 detector，

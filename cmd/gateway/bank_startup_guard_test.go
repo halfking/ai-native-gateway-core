@@ -210,6 +210,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankHardBlockPolicyStartupError(os.LookupEnv, errors.New("boom")); err != nil {
 		t.Fatalf("default profile must not block hard-block-policy startup: %v", err)
 	}
+	if err := bankV2PromptInjectionDetectorStartupError(os.LookupEnv, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block v2 prompt-injection detector startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -466,5 +469,70 @@ func TestBankHardBlockPolicyGateWiredInMain(t *testing.T) {
 	}
 	if gateIdx < loadIdx {
 		t.Fatalf("hard-block gate must follow loadHardBlockPolicy (load=%d gate=%d)", loadIdx, gateIdx)
+	}
+}
+
+// v2 管线 PI 检测器初始化失败（Q4-b ⑩）：Bank 画像下拒启，default 零变更。
+func TestBankV2PromptInjectionDetectorStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	detectorErr := errors.New("failed to load rules: database unavailable")
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		detectorErr error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + init err → allowed (legacy WARN only)", vals: map[string]string{}, detectorErr: detectorErr},
+		{name: "default + ok → allowed", vals: map[string]string{}},
+		{name: "bank explicit false + init err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, detectorErr: detectorErr},
+		{name: "bank global + ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}},
+		{name: "bank global + init err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, detectorErr: detectorErr, wantErr: true, wantContain: "governance_prompt_injection"},
+		{name: "bank per-tenant + init err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, detectorErr: detectorErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, detectorErr: nil, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankV2PromptInjectionDetectorStartupError(lookup(tc.vals), tc.detectorErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 必须在 v2 PI 检测器初始化失败分支内接 Bank 闸（v2 启用且 DB 可用块内）。
+func TestBankV2PromptInjectionDetectorGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "bankV2PromptInjectionDetectorStartupError(os.LookupEnv, derr)"); got != 1 {
+		t.Fatalf("main.go bankV2PromptInjectionDetectorStartupError call sites = %d, want 1", got)
+	}
+	detectorIdx := strings.Index(text, "promptinjection.NewDetector(piSQLDB)")
+	gateIdx := strings.Index(text, "bankV2PromptInjectionDetectorStartupError(os.LookupEnv, derr)")
+	afterIdx := strings.Index(text, "SetV2DispatchAnalysisResources(v2Deps")
+	if detectorIdx < 0 || gateIdx < 0 || afterIdx < 0 {
+		t.Fatalf("anchors missing: detector=%d gate=%d after=%d", detectorIdx, gateIdx, afterIdx)
+	}
+	if gateIdx < detectorIdx || gateIdx > afterIdx {
+		t.Fatalf("v2 PI detector gate must sit between NewDetector and SetV2DispatchAnalysisResources (detector=%d gate=%d after=%d)",
+			detectorIdx, gateIdx, afterIdx)
 	}
 }
