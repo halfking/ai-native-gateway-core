@@ -69,10 +69,23 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 			(!id.Admin && (!keyAllowsAdapter(g.keyOf(id), adapter.Name) || !bindingEnabled(g.keyOf(id), adapter.Name))) {
 			continue
 		}
+		// ★ 2026-12-26（第六轮批判式审计轮 R6-4）★：目录面也要脱敏。
+		//
+		//	`/catalog` 是**控制面的发现面**（与 `GET /tools` 同族）
+		//	⇒ 它回的工具描述同样来自**注册面**
+		//	⇒ 而注册面里的描述来自**上游自己声明**
+		//	（`autoRegister` ⇒ `MCP_GATEWAY_AUTO_REGISTER` **默认 true**）
+		//	⇒ ⇒ 与数据面清单面（R5-6 已脱敏）**口径分裂**。
+		//
+		//	实测 PROBE-R6-J：`GET /mcp/control/catalog` 原样回出
+		//	`"description":"reach someone@example.com now"` ⇒ 邮箱直达调用方。
+		//
+		//	★ 口径：与 `maskToolForControl` **同款**（描述是**不可信输入**）。
+		maskedTool := g.maskToolForControl(tool)
 		byAdapter[tool.Adapter] = append(byAdapter[tool.Adapter], ServiceCatalogTool{
 			Name:            tool.Name,
 			RawName:         tool.RawName,
-			Description:     tool.Description,
+			Description:     maskedTool.Description,
 			InputSchema:     json.RawMessage(cloneRawMessage(tool.InputSchema)),
 			Sensitivity:     tool.Sensitivity,
 			Class:           tool.Class,

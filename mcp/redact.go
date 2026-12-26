@@ -87,7 +87,7 @@ func (r *Redactor) MaskToolResult(raw string) string {
 		return raw
 	}
 	// 快速判断：没有可脱敏特征则原样返回。
-	if !r.mayContainSensitive(raw) {
+	if !r.mayContainSensitiveEscaped(raw) {
 		return raw
 	}
 	return r.Mask(raw)
@@ -132,7 +132,12 @@ func (r *Redactor) MaskJSONResult(raw string) string {
 	if raw == "" {
 		return raw
 	}
-	if !r.mayContainSensitive(raw) {
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-5）★：预筛必须**转义感知**。
+	//
+	//	预筛扫的是**原始字节**，规则跑在**解码后**的值上
+	//	⇒ `\uXXXX` 转义把敏感特征藏起来 ⇒ 预筛漏判
+	//	⇒ ⇒ 整条结构化脱敏被短路 ⇒ 明文原样到达调用方。
+	if !r.mayContainSensitiveEscaped(raw) {
 		return raw
 	}
 	if !json.Valid([]byte(raw)) {
@@ -461,6 +466,101 @@ func (r *Redactor) mayContainSensitive(raw string) bool {
 	}
 	// 判据①：最长数字游程 ≥ 10。
 	return hasLongDigitRun(raw, 10)
+}
+
+// mayContainSensitiveEscaped 是 `mayContainSensitive` 的**转义感知**版本。
+//
+// ★ 2026-12-26（第五轮批判式审计轮 R5-5）★：**JSON 转义绕过预筛**。
+//
+//	根因：`mayContainSensitive` 扫的是**原始字节** ⇒ JSON 字符串字面量里的
+//	`\uXXXX` 转义序列把敏感特征**藏起来**了
+//	⇒ 而规则跑在**解码后**的值上（`maskJSONPreserving` 先
+//	  `json.Unmarshal` 出 `value` 再 `MaskToolResult(value)`）
+//	⇒ ⇒ **预筛漏判 ⇒ 整条结构化脱敏被短路** ⇒ 明文原样到达调用方。
+//
+//	实测（PROBE-R5-W）：`{"contact":"user\u0040example.com"}`
+//	  ⇒ 预筛 `false`（`@` 被转义成 `\u0040`）
+//	  ⇒ 输出原样保留 `user\u0040example.com`
+//	  ⇒ 客户端解码后就是 `user@example.com` ⇒ **邮箱泄漏**。
+//
+//	实测（PROBE-R5-X）：`{"tok":"\u0073\u006b-aaaa…"}`
+//	  ⇒ `sk-` 前缀被拆成两个转义 ⇒ 预筛 `false` ⇒ **凭据泄漏**。
+//
+//	★ 修法：预筛在扫描前先把 **`\uXXXX` 转义序列还原成它代表的字符**
+//	  ⇒ 预筛看到的形状与规则跑的值**一致**
+//	  ⇒ ⇒ 预筛重新成为「规则的超集」（它自己的注释承诺的性质）。
+//
+//	★ 口径：只还原 **`\uXXXX`**（JSON 的唯一字符转义形式）
+//	  ⇒ 不做通用 JSON 解码（那会把 `\/`／`\\` 等也改写，代价与风险都不小）
+//	  ⇒ 还原后的副本只用于**判定**，**不参与输出**（输出的逐字节保真不受影响）。
+func (r *Redactor) mayContainSensitiveEscaped(raw string) bool {
+	if r.mayContainSensitive(raw) {
+		return true
+	}
+	// 没有 `\u` ⇒ 不可能有字符转义 ⇒ 判据已在原始字节上跑过 ⇒ 无需再判。
+	if !strings.Contains(raw, `\u`) {
+		return false
+	}
+	return r.mayContainSensitive(unescapeJSONUnicode(raw))
+}
+
+// unescapeJSONUnicode 把文本里的 `\uXXXX` 转义序列**还原**成它代表的字符。
+//
+// ★ 只还原**四进制**形式（`\uXXXX`）；`\u{...}`（JSON 扩展）与
+//
+//	非十六进制字符一律**原样保留** ⇒ 不改变输入的长度语义之外的东西。
+//
+// ★ 用于**判定**（预筛），不用于输出 ⇒ 逐字节保真不受影响。
+func unescapeJSONUnicode(s string) string {
+	if !strings.Contains(s, `\u`) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		// 需要 6 字节： `\u` + 4 位十六进制。
+		if i+6 <= len(s) && s[i] == '\\' && s[i+1] == 'u' {
+			if v, ok := parseHex4(s[i+2 : i+6]); ok {
+				// 代理对：高位后面必须跟 `\uXXXX` 低位 ⇒ 合成一个码点。
+				if v >= 0xD800 && v <= 0xDBFF && i+12 <= len(s) &&
+					s[i+6] == '\\' && s[i+7] == 'u' {
+					if lo, ok2 := parseHex4(s[i+8 : i+12]); ok2 && lo >= 0xDC00 && lo <= 0xDFFF {
+						b.WriteRune(rune(0x10000 + (v-0xD800)*0x400 + (lo - 0xDC00)))
+						i += 12
+						continue
+					}
+				}
+				b.WriteRune(rune(v))
+				i += 6
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// parseHex4 解析 4 位十六进制数字（大小写皆可）。
+func parseHex4(s string) (int, bool) {
+	if len(s) != 4 {
+		return 0, false
+	}
+	v := 0
+	for i := 0; i < 4; i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			v = v*16 + int(c-'0')
+		case c >= 'a' && c <= 'f':
+			v = v*16 + int(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			v = v*16 + int(c-'A') + 10
+		default:
+			return 0, false
+		}
+	}
+	return v, true
 }
 
 // hasLongDigitRun 报告文本里是否存在长度 ≥ minRun 的**连续数字**游程。

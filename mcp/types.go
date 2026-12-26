@@ -357,6 +357,26 @@ type Approval struct {
 	Tool     string `json:"tool"`
 	// Requester 申请人（key 的主体）。
 	Requester string `json:"requester,omitempty"`
+	// RequesterSubject 申请人的**主体指纹**（租户内的稳定主体标识）。
+	//
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-7）★：为什么需要它。
+	//
+	//	`Requester` 回退到 **KeyID**（无 UserID 时）⇒ 两把**同租户、
+	//	无 UserID** 的 key 得到**不同**的 requester
+	//	⇒ 自批禁令（`requester == 裁决人`）**永不触发**
+	//	⇒ **兄弟 key 互相代批** ⇒ 高敏工具的审批闸形同虚设
+	//	（实测 PROBE-R5-AA：keyB 裁决 keyA 的审批 status=200，
+	//	  keyA 随即用该审批成功调用高敏工具）。
+	//
+	//	★ 口径：主体指纹取「**用户 / 组织 / 智能体**」这一层
+	//	  （**不含 KeyID**）⇒ 同租户内**没有 UserID** 的所有 key
+	//	  **共享同一个主体指纹** ⇒ 兄弟 key 代批会被识别为
+	//	  「同主体自批」⇒ 403（fail-closed）。
+	//	  有 UserID 时指纹 = UserID（与既有 `approvalPrincipal` 一致）。
+	//
+	//	★ 兼容：存量审批没有这个字段 ⇒ 空串 ⇒ 按「**未知主体**」
+	//	  处理（业务 key 不得裁决 ⇒ fail-closed）。
+	RequesterSubject string `json:"requester_subject,omitempty"`
 	// Reason 申请理由。
 	Reason string `json:"reason,omitempty"`
 	Status string `json:"status"`

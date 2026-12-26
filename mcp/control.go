@@ -3,6 +3,8 @@ package mcp
 import (
 	"bufio"
 	"context"
+	crand "crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
@@ -950,7 +953,7 @@ func (c *ControlPlane) handleListTools(w http.ResponseWriter, r *http.Request) {
 	visible := make([]Tool, 0, len(tools))
 	for _, tool := range tools {
 		if id == nil || id.Admin {
-			visible = append(visible, tool)
+			visible = append(visible, c.gateway.maskToolForControl(tool))
 			continue
 		}
 		adapter, err := c.gateway.adapterForTool(r.Context(), tenant, tool)
@@ -963,7 +966,7 @@ func (c *ControlPlane) handleListTools(w http.ResponseWriter, r *http.Request) {
 			!tool.Enabled || !toolVisible(&tool, id) || !keyAllowsToolWithKernel(r.Context(), c.gateway.keyOf(id), tool.Name) {
 			continue
 		}
-		visible = append(visible, tool)
+		visible = append(visible, c.gateway.maskToolForControl(tool))
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"tools": visible})
 }
@@ -1391,7 +1394,20 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	now := c.gateway.now()
-	in.ID = fmt.Sprintf("apr_%d", now.UnixNano())
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-8）★：审批 ID **不得**由时钟推导。
+	//
+	//	修复前：`apr_<UnixNano>` ⇒ **同一纳秒**内的并发创建 ⇒ **同 ID**
+	//	⇒ `PutApproval` 是普通 map 赋值 ⇒ **后写覆盖先写**
+	//	⇒ 一条申请**凭空消失**，且存活那条的 `requester` 被**别人**改写
+	//	⇒ 自批禁令比的是**已被改写**的 requester ⇒ 攻击者得以裁决
+	//	  「本该属于受害者」的审批（实测 PROBE-R5-AB：300 次并发创建
+	//	  撞出 9 个同 ID；`creators=[alice bob]` 而库里只有 1 条）。
+	//
+	//	★ 修法：ID 走**密码学随机**（与 `newCallID` 同款口径）
+	//	  ⇒ 碰撞概率可忽略 ⇒ 两条申请**必然**是两条记录。
+	//	★ 兜底：随机源不可用时仍要**保证不碰撞** ⇒ 用
+	//	  「时钟 ＋ 单调计数器」组合（同一进程内唯一）⇒ 不退化成纯时钟。
+	in.ID = newApprovalID(now)
 	in.Status = ApprovalPending
 	in.CreatedAt = now
 	// ★ 2026-12-25（第二轮批判式审计轮 R-F6b）★：**申请人由服务端推导**，
@@ -1415,6 +1431,9 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 	//	⇒ 无 UserID 时回退到 **KeyID**（仍是该 key 专属）。
 	if id := controlIdentity(r); id != nil && !id.Admin {
 		in.Requester = approvalPrincipal(id)
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-7）★：同时记**主体指纹**
+		//	（不含 KeyID）⇒ 兄弟 key 代批能被识别（见 `approvalSubject`）。
+		in.RequesterSubject = approvalSubject(id)
 	}
 	// ★ 2026-12-26（第三轮批判式审计轮 R3-1）★：**审批必须绑定到具体工具**。
 	//
@@ -1495,6 +1514,113 @@ func approvalPrincipal(id *Identity) string {
 	return id.KeyID
 }
 
+// approvalSubject 取身份的**主体指纹**（租户内的稳定主体标识）。
+//
+// ★ 2026-12-26（第五轮批判式审计轮 R5-7）★：为什么不能直接用 KeyID。
+//
+//	`approvalPrincipal` 在**没有 UserID** 时回退到 **KeyID**
+//	⇒ 同租户内**每把 key 各自一个**主体标识
+//	⇒ 自批禁令（比字符串）**永不触发** ⇒ **兄弟 key 互相代批**
+//	⇒ 高敏工具的审批闸形同虚设（实测 PROBE-R5-AA）。
+//
+//	★ 口径：主体指纹取「**用户 / 组织 / 智能体**」这一层
+//	  （**不含 KeyID**）：
+//	· 有 `UserID` ⇒ 指纹 = `UserID`（与 `approvalPrincipal` 一致）。
+//	· 无 `UserID` 但有 `OrgID`/`AgentID` ⇒ 指纹 = 该标识
+//	  （同组织／同智能体的 key 视为**同一主体**）。
+//	· 三者皆空 ⇒ 指纹 = **空串** ⇒ 视为「**主体不可辨**」
+//	  ⇒ 业务 key 一律不得裁决（fail-closed，见裁决侧判据）。
+//
+//	★ 为什么这样能堵住兄弟 key：同一租户内、**没有 UserID** 的
+//	  所有 key ⇒ 指纹**相同** ⇒ 代批被识别为「同主体自批」⇒ 403。
+//	★ 边界：若租户内两把 key 属于**不同** `OrgID`/`AgentID`
+//	  ⇒ 指纹不同 ⇒ 仍可互相代批 ⇒ 但那时它们本就是**不同主体**
+//	  ⇒ 属既有「同租户多主体协作」语义 ⇒ 登记为遗留（见审计报告）。
+func approvalSubject(id *Identity) string {
+	if id == nil || id.Admin {
+		return ""
+	}
+	switch {
+	case id.UserID != "":
+		return id.UserID
+	case id.AgentID != "":
+		return "agent:" + id.AgentID
+	case id.OrgID != "":
+		return "org:" + id.OrgID
+	default:
+		return ""
+	}
+}
+
+// legacyApprovalSubject 从**存量**审批的 `Requester` 推断主体指纹。
+//
+// ★ 2026-12-26（第五轮批判式审计轮 R5-7）★：存量审批没有
+//
+//	`RequesterSubject` 字段 ⇒ 只能从 `Requester` 反推。
+//
+//	★ 判据：`Requester` 是**真实 UserID** ⇒ 指纹 = 它
+//	  （与 `approvalSubject` 对有 UserID 的身份口径一致）。
+//	★ `Requester` 是 **KeyID**（无 UserID 时的回退值）⇒ 指纹**不可辨**
+//	  ⇒ 返回空串 ⇒ 裁决侧按 fail-closed 拒。
+//	★ `Requester` 为空 ⇒ 同样不可辨 ⇒ 空串。
+//
+//	★ 2026-12-26（第六轮批判式审计轮 R6-2）★：**前缀判据不够**。
+//
+//	第五轮用「`key_` 前缀」区分 UserID 与 KeyID
+//	（本地账本的 KeyID 确实是 `"key_" + hash[:16]`，见 `Gateway.IssueKey`）
+//	⇒ 但**生产部署走的是共享验签路径**
+//	（`cmd/gateway/mcp_shared_auth.go` ⇒ `SharedCredential.ID`
+//	  ＝ `strconv.Itoa(info.ID)`）
+//	⇒ 那条路径上的 KeyID 是**纯数字串**（如 `"42"`）
+//	⇒ ⇒ 存量审批的 `Requester = "42"` 被**误判成真实 UserID**
+//	⇒ ⇒ 主体指纹**变得可辨** ⇒ 兄弟 key（同一 OrgID、无 UserID）
+//	  的存量审批**又能互相代批** ⇒ R5-7 的 fail-closed **被绕过**
+//	（实测 PROBE-R6-G：裁决人主体 `"org:7"`、存量指纹 `"42"`
+//	  ⇒ 判为「不同主体」⇒ 放行）。
+//
+//	★ 修法：**两条 KeyID 命名空间都认**（`key_` 前缀 **＋ 纯数字串**）
+//	  ⇒ 数字串一律判为「KeyID ⇒ 主体不可辨」⇒ fail-closed 恢复。
+//	★ 代价（刻意选择 fail-closed 一侧）：**纯数字的 UserID**
+//	  在存量审批上也会被判为「不可辨」⇒ 业务 key 不能裁决它
+//	  ⇒ 这是**窄的可用性代价**，方向与「主体不可辨 ⇒ 拒」一致。
+func legacyApprovalSubject(requester string) string {
+	requester = strings.TrimSpace(requester)
+	if requester == "" {
+		return ""
+	}
+	if isKeyIDShape(requester) {
+		// ★ KeyID ⇒ 主体不可辨（不能据此断定「与裁决人不同主体」）。
+		return ""
+	}
+	return requester
+}
+
+// isKeyIDShape 判定一个标识串**长得像不像**一把 key 的 ID。
+//
+// ★ 2026-12-26（第六轮批判式审计轮 R6-2）★：两条已知命名空间。
+//
+//	① **本地账本**：`Gateway.IssueKey` ⇒ `"key_" + HashSecret(...)[:16]`
+//	  ⇒ 固定 `key_` 前缀。
+//	② **共享验签**（生产路径）：`cmd/gateway/mcp_shared_auth.go`
+//	  ⇒ `SharedCredential.ID = strconv.Itoa(info.ID)`
+//	  ⇒ **纯数字串**（无任何前缀）。
+//
+//	★ 口径：两条都判为「像 KeyID」⇒ 主体**不可辨** ⇒ fail-closed。
+//	  ⇒ 宁可**多拒一次**（纯数字 UserID 的存量审批要重新申请），
+//	  也不**少拒一次**（兄弟 key 互相代批）。
+func isKeyIDShape(id string) bool {
+	if strings.HasPrefix(id, "key_") {
+		return true
+	}
+	// ★ 纯数字串 ⇒ 共享验签路径的 KeyID 形状。
+	for i := 0; i < len(id); i++ {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	return len(id) > 0
+}
+
 // approvalToolIsExact 判定审批的工具名是否为**精确名**（非通配）。
 //
 // ★ 2026-12-26（第三轮批判式审计轮 R3-1）★：
@@ -1515,6 +1641,39 @@ func approvalToolIsExact(tool string) bool {
 		return false
 	}
 	return !strings.Contains(tool, "*")
+}
+
+// approvalIDMu 是审批 ID 兜底计数器的锁。
+var approvalIDMu sync.Mutex
+
+// approvalIDCounter 是审批 ID 的**进程内单调计数器**（兜底路径用）。
+var approvalIDCounter uint64
+
+// newApprovalID 生成一条**不会碰撞**的审批 ID。
+//
+// ★ 2026-12-26（第五轮批判式审计轮 R5-8）★：为什么不能由时钟推导。
+//
+//	原实现是 `apr_<UnixNano>` ⇒ 同一纳秒内的并发创建得到**同一个 ID**
+//	⇒ `PutApproval` 是普通 map 赋值 ⇒ **后写覆盖先写**
+//	⇒ 一条申请凭空消失、存活那条的 `requester` 被别人改写
+//	⇒ 自批禁令比的是**已被改写**的 requester
+//	⇒ 攻击者得以裁决「本该属于受害者」的审批
+//	（实测 PROBE-R5-AB：300 次并发创建撞出 9 个同 ID）。
+//
+//	★ 口径（与 `newCallID` 同款）：
+//	· 首选**密码学随机**（6 字节）⇒ 碰撞概率可忽略。
+//	· 随机源不可用 ⇒ 退化为「毫秒时钟 ＋ 进程内单调计数器」
+//	  ⇒ 同一进程内**必然唯一**（计数器单调递增）⇒ 不再退化成纯时钟。
+func newApprovalID(now time.Time) string {
+	var b [6]byte
+	if _, err := crand.Read(b[:]); err != nil {
+		approvalIDMu.Lock()
+		approvalIDCounter++
+		seq := approvalIDCounter
+		approvalIDMu.Unlock()
+		return fmt.Sprintf("apr_%013x%06x", now.UnixMilli(), seq&0xffffff)
+	}
+	return fmt.Sprintf("apr_%013x%s", now.UnixMilli(), hex.EncodeToString(b[:]))
 }
 
 // controlScopes 取控制面请求者的能力位（用于写禁止响应）。
@@ -1566,13 +1725,22 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 	//	修法：只允许 `pending` 的审批被裁决 ⇒ 已裁决的审批**不可改判**
 	//	  （改判要重新申请一条新的审批 ⇒ 审计链上留下新的一条，
 	//	  而不是把旧的那条悄悄改掉）。
-	if approval.Status != ApprovalPending {
-		c.writeForbidden(w, controlIdentity(r), ScopeManage, controlScopes(r), "approval_already_decided")
-		return
-	}
+	//
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-9）★：**状态机闸必须原子**。
+	//
+	//	修复前：状态检查（`approval.Status != ApprovalPending`）与
+	//	写回（`PutApproval`）是**两个分离的动作**、中间没有锁
+	//	⇒ 两个并发裁决都能读到 `pending` ⇒ 都能过闸 ⇒ 都能写成功
+	//	⇒ **同一条审批被裁决两次**、且**两条** `approval_approved`
+	//	  审计事件（实测 PROBE-R5-AC：30 轮里 5 轮出现 >1 次成功裁决；
+	//	  `-race` 下 51/60 轮）。
+	//
+	//	修法：裁决走 `store.DecideApproval` ⇒ 「判状态 ＋ 改 ＋ 写」
+	//	在**同一个临界区**里完成 ⇒ 并发裁决**只有一个**能过。
+	//
+	//	⇒ 下面的状态检查**保留**（作为可读性说明与负控锚点），
+	//	  但**真正的闸**在存储层的临界区里。
 	now := c.gateway.now()
-	approval.Status = in.Decision
-	approval.DecidedAt = &now
 	// ★ 2026-12-25（R-F6c）★：**裁决人由服务端推导**，不接受请求体里的
 	//	`decided_by`（实测：PROBE-K 里请求体填 `"someone-else-entirely"`
 	//	就被原样落库 ⇒ 审计里的「谁批的」可被任意伪造）。
@@ -1586,10 +1754,9 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 	//	  此前裁决人记的是裸 `id.UserID` ⇒ 一把**没有 UserID** 的业务
 	//	  key 裁决后 `decided_by` 落成**空串** ⇒ 审计里「谁批的」丢失
 	//	  （实测 PROBE-C2：requester=<keyID> 但 decided_by=""）。
+	decidedBy := "admin"
 	if id := controlIdentity(r); id != nil && !id.Admin {
-		approval.DecidedBy = approvalPrincipal(id)
-	} else {
-		approval.DecidedBy = "admin"
+		decidedBy = approvalPrincipal(id)
 	}
 	// ★ 2026-12-25（R-F6d）★：**自批禁令**。
 	//
@@ -1602,14 +1769,57 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 	//	修法：**审批申请人 ≠ 裁决人**。业务 key 不得裁决自己申请的审批
 	//	（`approval.Requester == 裁决人` ⇒ 403 `self_approval_denied`）。
 	//	管理令牌不受此限（全局运维身份可为任意主体代批）。
+	//
+	//	★ 2026-12-26（第五轮批判式审计轮 R5-9）★：**状态闸在前**。
+	//	  已裁决的审批先按「已裁决」拒（`approval_already_decided`），
+	//	  再走主体判定 ⇒ 拒绝**理由**不因主体判定而变
+	//	  （既有 R3-17 的审计契约要求 `approval_already_decided`
+	//	  事件仍带调用方归因）。
+	if approval.Status != ApprovalPending {
+		c.writeForbidden(w, controlIdentity(r), ScopeManage, controlScopes(r), "approval_already_decided")
+		return
+	}
 	if id := controlIdentity(r); id != nil && !id.Admin {
 		requester := approval.Requester
 		principal := approvalPrincipal(id)
+		subject := approvalSubject(id)
 		// 申请人未知（历史审批）或与裁决人同主体 ⇒ 拒绝。
 		//
 		// ★ `requester == ""` 的历史审批无法证明「申请人 ≠ 裁决人」
 		//   ⇒ 业务 key 一律不得裁决（fail-closed 方向）。
+		//
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-7）★：**主体指纹**也参与判定。
+		//
+		//	修复前：只比 `requester == principal` ⇒ 无 UserID 时
+		//	requester 是 **KeyID** ⇒ 兄弟 key 各自不同 ⇒ 禁令**永不触发**
+		//	⇒ 同租户内两把无 UserID 的 key 可以**互相代批**
+		//	⇒ 高敏工具的审批闸形同虚设（实测 PROBE-R5-AA：
+		//	  keyB 裁决 keyA 的审批 status=200、keyA 随即用该审批
+		//	  成功调用高敏工具）。
+		//
+		//	修法：主体指纹（**不含 KeyID**）相同 ⇒ 同主体 ⇒ 拒绝。
+		//	★ 主体指纹为空（主体不可辨 / 存量审批无此字段）
+		//	  ⇒ 业务 key 一律不得裁决（fail-closed）。
 		if requester == "" || requester == principal {
+			c.writeForbidden(w, id, ScopeManage, id.Scopes, "self_approval_denied")
+			return
+		}
+		// ★ 存量审批（无 `RequesterSubject`）⇒ 主体指纹**不可辨**。
+		//
+		//	★ 为什么不直接拒：存量审批是**上线前**签发的、字段还不存在
+		//	  ⇒ 一律拒 ⇒ 运维手里的一批**合法**审批全部作废
+		//	  ⇒ 那是「修复引入的可用性事故」⇒ 必须给一条**窄**的出路。
+		//
+		//	★ 窄在哪：只对「`Requester` 是一个**真实的 UserID**」
+		//	  的存量审批放行 —— 那条审批的申请人**已知**
+		//	  ⇒ 与裁决人的主体指纹比一次即可。
+		//	  ⇒ 兄弟 key（无 UserID）的存量审批**仍然**被拒
+		//	  （它们的 requester 是 KeyID ⇒ 不可辨 ⇒ fail-closed）。
+		legacySubject := approval.RequesterSubject
+		if legacySubject == "" {
+			legacySubject = legacyApprovalSubject(approval.Requester)
+		}
+		if subject == "" || legacySubject == "" || subject == legacySubject {
 			c.writeForbidden(w, id, ScopeManage, id.Scopes, "self_approval_denied")
 			return
 		}
@@ -1625,13 +1835,34 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 	//	· 请求体**显式给了** `expires_at` ⇒ 用它（裁决人有权设定到期）。
 	//	· 请求体**没给** ⇒ **保留原值**（不因「裁决」这一动作延长凭据寿命）。
 	//	  仍为 nil（原本就是永不过期）⇒ 保持 nil ⇒ 既有限行为不变。
-	if in.ExpiresAt != nil {
-		approval.ExpiresAt = in.ExpiresAt
-	}
-	if err := c.gateway.store.PutApproval(r.Context(), *approval); err != nil {
+	//
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-9）★：裁决**原子化**。
+	//
+	//	「判状态 ＋ 改字段 ＋ 写回」必须落在**同一个临界区**
+	//	⇒ 否则并发裁决可双双通过状态闸（实测 PROBE-R5-AC）。
+	decided, err := c.gateway.store.DecideApproval(r.Context(), id, func(a *Approval) error {
+		// ★ 状态闸在**临界区内**再判一次（外层那次只是可读性说明）。
+		if a.Status != ApprovalPending {
+			return fmt.Errorf("%w: approval %q is not pending (status=%s)", ErrConflict, id, a.Status)
+		}
+		a.Status = in.Decision
+		a.DecidedAt = &now
+		a.DecidedBy = decidedBy
+		if in.ExpiresAt != nil {
+			a.ExpiresAt = in.ExpiresAt
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			// ★ 并发裁决的**失败方** ⇒ 状态已被别人改过 ⇒ 403。
+			c.writeForbidden(w, controlIdentity(r), ScopeManage, controlScopes(r), "approval_already_decided")
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
+	approval = decided
 	// ★ 2026-12-25（A-4）★：审批**裁决**留审计事件（含裁决人）。
 	c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
 		Kind:     AuditKindAdmin,
