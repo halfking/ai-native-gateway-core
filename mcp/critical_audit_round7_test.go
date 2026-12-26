@@ -326,6 +326,65 @@ func TestRound7ResourcesReadRequiresURI(t *testing.T) {
 func TestRound7MethodMetricIgnoresUnauthenticatedHeader(t *testing.T) {
 	g, srv := newTestGateway(t, nil)
 	_ = g
+	// ★ 2026-12-26（★ 第八轮复核修正 ★）★：**判据必须钉在「攻击者控制的
+	//	头值**不得**成为 label 取值」**这件事上**，而不是钉在「序列数没变」
+	//	这一件**碰巧也成立**的事上。
+	//
+	//	★ 上一轮把它改成「数**时间序列数**（`len(mf.GetMetric())`）」⇒
+	//	  看似修好了「数错层」的问题 ⇒ **但仍然是假绿** ★
+	//	  ⇒ 实测负控 NC-G2（★ 第八轮 ★）：把实现退回「用 `Mcp-Method` 头」
+	//	  ⇒ **用例仍然绿** ★
+	//	  ⇒ 根因＝**未认证请求在鉴权处就 return，根本走不到指标自增**
+	//	  ⇒ ⇒ 无论实现用头还是用 body，**未认证请求都不会产生任何序列**
+	//	  ⇒ ⇒ 「序列数不变」这条断言**恒成立** ⇒ ⇒ 它**测不出**任何东西。
+	//
+	//	★ 修法（★ 分两半 ★）：
+	//	① **已认证**请求携带攻击者控制的头值 ⇒ 走得到指标自增
+	//	  ⇒ 此时「头值**不得**出现在 label 取值里」才是**能被测出来**的断言 ★
+	//	② **未认证**请求不产生任何 label 取值（鉴权在自增之前）
+	//	  ⇒ 这条**另立**一条用例钉（不与①混在一起 ⇒ 免得一条断言
+	//	  同时被两个原因满足 ⇒ 又变成假绿）。
+	secret := issueKey(t, g, KeySpec{TenantID: "default", Scopes: []string{ScopeRead, ScopeExecute}})
+	for i := 0; i < 3; i++ {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/mcp",
+			stringsReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+secret)
+		req.Header.Set("Mcp-Method", "attacker-method-"+strconv.Itoa(i))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("do: %v", err)
+		}
+		_ = resp.Body.Close()
+	}
+	// ★ 攻击者控制的 header 值**绝不能**成为 label 取值 ★
+	// （★ 这一条现在**真的**能被测出来：请求已认证 ⇒ 走得到自增 ★）
+	labels := prometheusMetricLabelValues(t, "mcp_gateway_requests_by_method", "method")
+	for v := range labels {
+		if strings.HasPrefix(v, "attacker-method-") {
+			t.Fatalf("★ 攻击者控制的 Mcp-Method 头值 %q 成了 label 取值 ⇒ 基数可被无界撑爆 ★", v)
+		}
+	}
+	// ★ 反向对照：body 里的真实方法名**必须**出现在 label 取值里 ★
+	// （★ 修复前该指标恒为 0 —— 这正是 R7-11 的第二个半边 ★）
+	if !labels["ping"] {
+		t.Fatalf("★ body 里的方法名 %q 没进 label 取值 ⇒ 该指标对真实流量恒为 0 ★（label 取值=%v）", "ping", labels)
+	}
+}
+
+// ── R7-11（★ 第八轮拆出 ★）：未认证请求不得产生任何方法名 label 取值 ──
+//
+// ★ 为什么**必须另立一条**：上一版把「未认证不产生序列」与「攻击者头值
+// 不得成为 label」**混在同一条断言**里 ⇒ 而未认证请求**根本走不到自增**
+// ⇒ ⇒ 两条断言**同时**被「走不到自增」这一个原因满足 ⇒ ⇒ **假绿** ★
+// ⇒ ⇒ 拆开之后：本条**只**测「未认证不产生序列」，R7-11 那条**只**测
+// 「攻击者头值不进 label」⇒ ⇒ 两条各有**各自**能失败的路径。
+func TestRound7UnauthenticatedRequestCreatesNoMethodLabel(t *testing.T) {
+	g, srv := newTestGateway(t, nil)
+	_ = g
 	before := prometheusMetricSeriesCount(t, "mcp_gateway_requests_by_method")
 	for i := 0; i < 3; i++ {
 		req, err := http.NewRequest(http.MethodPost, srv.URL+"/mcp",
@@ -343,7 +402,7 @@ func TestRound7MethodMetricIgnoresUnauthenticatedHeader(t *testing.T) {
 	}
 	after := prometheusMetricSeriesCount(t, "mcp_gateway_requests_by_method")
 	if after != before {
-		t.Fatalf("unauthenticated Mcp-Method header created %d new label series", after-before)
+		t.Fatalf("★ 未认证请求产生了 %d 条新的方法名序列 ⇒ 基数可被无界撑爆 ★", after-before)
 	}
 }
 
@@ -359,9 +418,33 @@ func prometheusMetricSeriesCount(t *testing.T, name string) int {
 		if mf.GetName() != name {
 			continue
 		}
-		for _, m := range mf.GetMetric() {
-			n += len(m.GetLabel())
+		for range mf.GetMetric() {
+			// ★ 数**时间序列数**（★ 而非 label 维度数 ★）★
+			n++
 		}
 	}
 	return n
+}
+
+// prometheusMetricLabelValues 取某指标某 label 维度的**全部取值**。
+func prometheusMetricLabelValues(t *testing.T, name, label string) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	mfs, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	for _, mf := range mfs {
+		if mf.GetName() != name {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			for _, lp := range m.GetLabel() {
+				if lp.GetName() == label {
+					out[lp.GetValue()] = true
+				}
+			}
+		}
+	}
+	return out
 }

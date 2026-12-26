@@ -2204,7 +2204,104 @@ func maskUpstreamError(r *Redactor, err error) string {
 		}
 		return "upstream error"
 	}
-	return r.Mask(err.Error())
+	// ★ 2026-12-26（第八轮批判式审计轮 R8-1）★：**上游错误体不得外传原文**。
+	//
+	//	根因（★ 与第五轮的 R5-4 不同的一个面 ★）：
+	//	  R5-4 把**脱敏器**挂到了错误面上 ⇒ 解决了「**规则认得**的形状」
+	//	  （邮箱／卡号／长凭据）⇒ 但**规则认不得**的形状仍原样穿过：
+	//	  · 纯字母的短 token（`Bearer memora`）⇒ `domains/secretmask` 的
+	//	    bearer 规则要求 20+ 字符 ⇒ 短 token 整个漏过
+	//	  · 任何**新出现**的凭据形态（上游自定义头名／新方案）
+	//	    ⇒ 掩码器**按设计**认不得
+	//	  ⇒ ⇒ **「用掩码器挡自由文本」这个思路本身有洞**：
+	//	    上游错误体是**不可信自由文本** ⇒ 掩码器只能挡**已知**形状。
+	//
+	//	★ 修法（★ fail-closed：**自由文本一律不外传** ★）：
+	//	  1. **先试结构化**：上游错误体若是 JSON ⇒ 提取其中的
+	//	     **JSON-RPC 错误码**（`code`）⇒ 那是**结构化、低熵**的
+	//	     ⇒ 可安全外传（运维靠它定位问题）。
+	//	  2. **再退到元数据**：拿不到 ⇒ 只交「`upstream http <status>`」
+	//	     这一条**状态码元数据**。
+	//	  3. **自由文本**（无论掩码器能不能识别）⇒ **不外传**。
+	//
+	//	★ 为什么**不**只依赖掩码器（★ 本轮的核心判断 ★）：
+	//	  掩码器是**黑名单**（按已知形状遮）⇒ 对**未知形状**无效
+	//	  ⇒ ⇒ 「先遮后传」永远留一条「认不得就漏」的尾巴
+	//	  ⇒ ⇒ 而错误体的**用途**是「让人知道出错了」⇒ **不需要原文**
+	//	  ⇒ ⇒ **白名单**（只放行结构化字段）才是与用途匹配的契约。
+	//
+	//	★ 既有契约不受影响（★ 逐条核对 ★）：
+	//	  · `docs/mcp-gateway/03-legacy-merge-map.md` 第 99／119 条：
+	//	    上游错误统一 **-32000** ⇒ **错误码**没变 ⇒ 客户端分支不受影响 ★
+	//	  · `docs/mcp-gateway/04-operations.md` 第 526／527 行的排查口径
+	//	    写的是「错误消息里**含**邮箱／卡号／凭据」⇒ 新口径**更强** ✓
+	//	  · 第五轮源码门（`TestRound5SourceGates`）钉的是**调用形态**
+	//	    `maskUpstreamError(g.redactor, err)` ⇒ 形态不变 ✓
+	//	  · 第五轮用例（`TestRound5UpstreamErrorBodyIsMasked`）断言的是
+	//	    「敏感值**不得**原样到达调用方」⇒ 新口径**仍成立** ✓
+	return r.Mask(upstreamErrorDigest(err))
+}
+
+// upstreamErrorDigest 把**上游错误**压成一条**可安全外传**的摘要。
+//
+// ★ 2026-12-26（第八轮批判式审计轮 R8-1）★：见 `maskUpstreamError` 的
+// 注释（根因与口径）。本函数是那段口径的实现。
+//
+// 返回值只可能包含：
+//
+//	· `upstream http <status>`（**状态码元数据**）—— 最保守的一档；
+//	· `upstream http <status> (code <jsonrpc-code>)`—— 上游错误体是
+//	  JSON 且带 JSON-RPC 错误码时。
+//
+// ★ **绝不**包含上游的自由文本（`message` / `error` 字段的字符串值）。
+func upstreamErrorDigest(err error) string {
+	var uerr *UpstreamHTTPError
+	if !errors.As(err, &uerr) {
+		// 非 HTTP 状态错误（网络层／超时／解码失败）⇒ 只交错误**类型**，
+		// 不交 `err.Error()`（那可能含 URL／凭据／路径）。
+		return "upstream call failed"
+	}
+	digest := fmt.Sprintf("upstream http %d", uerr.Status)
+	// ★ 上游错误体若是 JSON ⇒ 尝试提取 **JSON-RPC 错误码**。
+	//   · 码是**整数**（低熵、可校验）⇒ 安全可外传
+	//   · 码**缺失或非整数** ⇒ 什么都不加（退到纯状态码）
+	if code, ok := jsonrpcErrorCodeFromBody(uerr.Body); ok {
+		digest += fmt.Sprintf(" (code %d)", code)
+	}
+	return digest
+}
+
+// jsonrpcErrorCodeFromBody 从上游错误体里提取 **JSON-RPC 错误码**。
+//
+// ★ 只认**整数**码（JSON-RPC 2.0 规定 `code` 是整数）⇒
+//
+//	⇒ 提取出来的一定是**低熵、无自由文本**的 ⇒ 可安全外传。
+//
+// ★ 上游错误体可能是：
+//
+//	· `{"error":{"code":-32000,"message":"..."}}`（JSON-RPC 形状）
+//	· `{"code":-32000,...}`（裸形状）
+//	· 非 JSON（HTML 错误页／纯文本）⇒ 一律取不到 ⇒ false
+func jsonrpcErrorCodeFromBody(body string) (int, bool) {
+	if body == "" || len(body) > 4096 {
+		return 0, false
+	}
+	var probe struct {
+		Code  *int `json:"code"`
+		Error *struct {
+			Code *int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &probe); err != nil {
+		return 0, false
+	}
+	if probe.Error != nil && probe.Error.Code != nil {
+		return *probe.Error.Code, true
+	}
+	if probe.Code != nil {
+		return *probe.Code, true
+	}
+	return 0, false
 }
 
 // rateLimitFor 返回工具的每分钟限额（工具级 > 类别级 > 默认级）。
