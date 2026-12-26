@@ -201,6 +201,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankSmartSaniGuardStartupError(os.LookupEnv, errors.New("boom")); err != nil {
 		t.Fatalf("default profile must not block SmartSaniGuard startup: %v", err)
 	}
+	if err := bankOutputComplianceStartupError(os.LookupEnv, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block output compliance startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -262,5 +265,71 @@ func TestBankSmartSaniGuardGateWiredInMain(t *testing.T) {
 	}
 	if got := strings.Count(text, "bankSmartSaniGuardStartupError(os.LookupEnv, smartSaniGuardErr)"); got != 2 {
 		t.Fatalf("main.go bankSmartSaniGuardStartupError call sites = %d, want 2 (one after every installSmartSaniGuard call)", got)
+	}
+}
+
+// 输出合规装配失败（Q4-b 统一收口 ⑦）：Bank 画像下拒启，default 零变更。
+func TestBankOutputComplianceStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	guardErr := errors.New("output compliance interceptor init failed: boom")
+
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		guardErr    error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + guard err → allowed (legacy WARN only)", vals: map[string]string{}, guardErr: guardErr},
+		{name: "default + guard ok → allowed", vals: map[string]string{}},
+		{name: "bank explicit false + guard err → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, guardErr: guardErr},
+		{name: "bank global + guard ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}},
+		{name: "bank global + guard err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, guardErr: guardErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank per-tenant + guard err → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, guardErr: guardErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank global + joined err → refuse and keep cause", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, guardErr: errors.Join(errors.New("output compliance interceptor init failed"), errors.New("db down")), wantErr: true, wantContain: "db down"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, guardErr: nil, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankOutputComplianceStartupError(lookup(tc.vals), tc.guardErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 两处输出合规装配点（write-time 脱敏接线 + initGoalControl 响应侧
+// 拦截器装配）都必须紧跟 Bank 启动闸——漏一处即该装配面失败时 Bank 仍静默
+// 失去输出合规/脱敏。
+func TestBankOutputComplianceGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "buildRedactBodyWithContextFn(dbConn.Stdlib())"); got != 1 {
+		t.Fatalf("main.go buildRedactBodyWithContextFn call sites = %d, want 1", got)
+	}
+	if got := strings.Count(text, "initGoalControl(dbConn.Stdlib(), chatHandler)"); got != 1 {
+		t.Fatalf("main.go initGoalControl call sites = %d, want 1", got)
+	}
+	if got := strings.Count(text, "bankOutputComplianceStartupError(os.LookupEnv,"); got != 2 {
+		t.Fatalf("main.go bankOutputComplianceStartupError call sites = %d, want 2 (write-time redactor + initGoalControl)", got)
 	}
 }

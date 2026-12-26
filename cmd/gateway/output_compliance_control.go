@@ -43,6 +43,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 
@@ -53,21 +54,25 @@ import (
 )
 
 // buildOutputComplianceInterceptor constructs the output-compliance checker and
-// wraps it in a ResponseInterceptor. Returns nil (feature inert) when the DB is
-// unavailable or the checker cannot be built — the chain then simply omits it.
-func buildOutputComplianceInterceptor(db *sql.DB) *outputcompliancehook.OutputComplianceInterceptor {
+// wraps it in a ResponseInterceptor.
+//
+// 返回 (hook, nil) = 装配完成；(nil, nil) = 无 DB 的显式禁用；
+// (nil, err) = 装配**失败**（NewChecker 报错）——default 画像下仍返回 nil 让
+// 链跳过（仅记 WARN，既有行为不变），Bank 画像下由
+// bankOutputComplianceStartupError 转拒启（Q4-b，见 bank_startup_guard.go ⑦）。
+func buildOutputComplianceInterceptor(db *sql.DB) (*outputcompliancehook.OutputComplianceInterceptor, error) {
 	if db == nil {
 		slog.Info("output_compliance_control: disabled (no DB)")
-		return nil
+		return nil, nil
 	}
 	checker, err := outputcompliance.NewChecker(db)
 	if err != nil {
 		slog.Warn("output_compliance_control: NewChecker failed, feature inert", "error", err)
-		return nil
+		return nil, fmt.Errorf("output compliance interceptor init failed: %w", err)
 	}
 	checker.SetManagedRuleSource(managedOutputRuleSource)
 	ownerFn := makeDataOwnerLookup(db)
-	return outputcompliancehook.NewOutputComplianceInterceptor(checker, ownerFn)
+	return outputcompliancehook.NewOutputComplianceInterceptor(checker, ownerFn), nil
 }
 
 // sanitizeRestoredValues 持有「本会话已还原值」的来源函数，由
@@ -105,8 +110,8 @@ func loadSanitizeRestoredValues() sanitizeSessionValuesFunc {
 // buildRedactBodyFn 构造 write-time 客户端可见脱敏函数（2026-07-09，增强 1）。
 // Legacy adapter for callers without a request; gateway routing uses the context-aware form.
 func buildRedactBodyFn(db *sql.DB) func([]byte, string, string) []byte {
-	fn := buildRedactBodyWithContextFn(db)
-	if fn == nil {
+	fn, err := buildRedactBodyWithContextFn(db)
+	if err != nil || fn == nil {
 		return nil
 	}
 	return func(body []byte, session, tenant string) []byte {
@@ -114,14 +119,20 @@ func buildRedactBodyFn(db *sql.DB) func([]byte, string, string) []byte {
 	}
 }
 
-func buildRedactBodyWithContextFn(db *sql.DB) func(context.Context, []byte, string, string) []byte {
+// buildRedactBodyWithContextFn 构造 write-time 客户端可见脱敏函数。
+//
+// 返回 (fn, nil) = 装配完成；(nil, nil) = 无 DB 的显式禁用；
+// (nil, err) = 装配**失败**（NewChecker 报错）——default 画像下仍返回 nil
+// （既有行为：仅 WARN、write-time 脱敏缺席），Bank 画像下由
+// bankOutputComplianceStartupError 转拒启（Q4-b，见 bank_startup_guard.go ⑦）。
+func buildRedactBodyWithContextFn(db *sql.DB) (func(context.Context, []byte, string, string) []byte, error) {
 	if db == nil {
-		return nil
+		return nil, nil
 	}
 	checker, err := outputcompliance.NewChecker(db)
 	if err != nil {
 		slog.Warn("output_compliance_control: buildRedactBodyFn NewChecker failed", "error", err)
-		return nil
+		return nil, fmt.Errorf("output compliance write-time redactor init failed: %w", err)
 	}
 	checker.SetManagedRuleSource(managedOutputRuleSource)
 	return streaming.BuildRedactBodyWithContextFn(checker, makeRedactOwnerLookup(db), func(ctx context.Context, session, tenant string) ([]string, error) {
@@ -130,7 +141,7 @@ func buildRedactBodyWithContextFn(db *sql.DB) func(context.Context, []byte, stri
 			return source(ctx, session, tenant)
 		}
 		return nil, nil
-	})
+	}), nil
 }
 
 // lookupOwners resolves (callerOwner, dataOwner) for a session in one DB
@@ -139,8 +150,9 @@ func buildRedactBodyWithContextFn(db *sql.DB) func(context.Context, []byte, stri
 //   - callerOwner = **该会话最近一轮**的 api_key_owner_user（会话族 details 族）
 //
 // ★ 2026-10-20（迁移 890，v1 族退役）：callerOwner 的来源从
-//   「`_request_logs` 里最近一条请求行的 api_key_owner_user」换成
-//   「会话族 details 族里最近一轮的 api_key_owner_user」。
+//
+//	「`_request_logs` 里最近一条请求行的 api_key_owner_user」换成
+//	「会话族 details 族里最近一轮的 api_key_owner_user」。
 //
 // ⚠⚠ 为什么**不能**用 `session_dim.api_key_owner_user`（近在眼前、零额外往返）：
 //

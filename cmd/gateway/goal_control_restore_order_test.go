@@ -37,7 +37,11 @@ func TestLiteWithoutRedisStillInstallsOutputCompliance(t *testing.T) {
 }
 
 func TestLiteResponseChainAddsBuiltinComplianceBeforeRestore(t *testing.T) {
-	interceptors := []response.ResponseInterceptor{buildOutputComplianceInterceptor(nil)}
+	hook, err := buildOutputComplianceInterceptor(nil)
+	if err != nil {
+		t.Fatalf("buildOutputComplianceInterceptor(nil): %v", err)
+	}
+	interceptors := []response.ResponseInterceptor{hook}
 	if !hasOutputComplianceInterceptor(interceptors) {
 		t.Fatal("lite response chain has no output compliance hook")
 	}

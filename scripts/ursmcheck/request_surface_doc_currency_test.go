@@ -371,7 +371,8 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★★ 2026-12-25 第六十次重钉（T-06/T-04 收口轮 · 链前净增 +41：★ `e5716ef365` T-06 在 `cmd/gateway/main.go` 净增 32 行（43 增 11 删）＋ `4f4cb76fd5` T-04 净增 9 行 ⇒ 链体整体下移 +41、★ 语义锚与判据不变 ★★）⇒ ★ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9197**、★ `Add(middleware.NewRecoveryMiddleware())` **:9198**、★ `Add(middleware.NewAuthMiddleware(cfg.APIKey))` **:9214**、★ `Add(middleware.NewSecurityHeadersMiddleware())` **:9220**⇒ ★ 本门按现状重钉为 [9197,9220]（★ 前值 9156-9179 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（T-06 与 T-04 均在链体**之前**改 `cmd/gateway/main.go`）★★
 		// ★★ 2026-12-26 第六十一次重钉（Q4-b 启动拒启统一收口轮 · 链前净增 +23：本车道在 `cmd/gateway/main.go` 加 T-07 插件签名门禁启动闸（+8 行）＋ T-06 PI guard 启动拒启两处（+15 行）⇒ 链体整体下移 +23、★ 语义锚与判据不变 ★★）⇒ ★ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9220**、★ `Add(middleware.NewRecoveryMiddleware())` **:9221**、★ `Add(middleware.NewAuthMiddleware(cfg.APIKey))` **:9237**、★ `Add(middleware.NewSecurityHeadersMiddleware())` **:9243**⇒ ★ 本门按现状重钉为 [9220,9243]（★ 前值 9197-9220 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（三处均在链体**之前**改 `cmd/gateway/main.go`）★★
 		// ★★ 2026-12-27 第六十三次重钉（Bank 下 SmartSaniGuard 装配失败 fail-closed 轮 · 链前净增 +13：① `func main()` 早期加 `var smartSaniGuardErr error`（+3 行）；② 主链两处 `installSmartSaniGuard(...)` 调用点改双返回值并紧跟 Bank 拒启闸（+5 行 × 2）⇒ 链前净增 +13；另 origin/main 实测第六十二次重钉只同步了 maintain/mobile 锚、链体/Logging 钉未随 quota 合并 +6 同步（当时 NewBuilder :9226、SecurityHeaders :9249，关键字仍落旧区间故门未红）⇒ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9239**、Recovery **:9240**、Auth **:9256**、SecurityHeaders **:9262** ⇒ 本门按现状重钉为 [9239,9262]（★ 前值 9220-9243 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（三处均在链体**之前**改 `cmd/gateway/main.go`）★★
-		file: "cmd/gateway/main.go", from: 9239, to: 9262, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
+		// ★★ 2026-12-27 第六十四次重钉（Bank 下输出合规装配失败 fail-closed 轮 · R-L493-1 收口 · 链前净增 +11：① write-time 脱敏接线处补 Bank 拒启闸（+6 行）；② `initGoalControl` 改返回输出合规装配错误并由 main 紧跟 Bank 拒启闸（+5 行）⇒ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9250**、Recovery **:9251**、Auth **:9267**、SecurityHeaders **:9273** ⇒ 本门按现状重钉为 [9250,9273]（★ 前值 9239-9262 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（两处均在链体**之前**改 `cmd/gateway/main.go`）★★
+		file: "cmd/gateway/main.go", from: 9250, to: 9273, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
 		// ★ `cmd/gateway/main.go` 的 worker 接线处（★ `bg.NewLocalServiceWorker` ★）净增 **27 行**
 		// ★ ⇒ ★ 逐锚点实测 Recovery **:9435**、Auth **:9451**、SecurityHeaders **:9454**
 		// ★ ⇒ ★ 本门按现状重钉为 [9435,9454]（★ 前值 9408-9427 ★）★★
@@ -478,7 +479,8 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★★ 2026-12-25 第五十九次重钉（12h 审计轮 · 安全内核 S-W0/S-W4 的连带漂移）：★ 随链体再平移 **+24** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9159** ⇒ ★ 重钉 [9159,9166]（★ 仍 8 行自陈注释块；★ 前值 9135-9142 ★）★ ⇒ ★ 漂移归属：★ **本窗口内上游带入**（★ 见同批第五十九次重钉的归属说明：★ `6ed7e6219f` 在该链体之前净增 24 行 ⇒ ★ 链体整体下移 ★★）★★
 		// ★★ 2026-12-26 第六十一次重钉（Q4-b 启动拒启统一收口轮）：★ 随链体再平移 **+23** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9223** ⇒ ★ 重钉 [9223,9230]（★ 仍 8 行自陈注释块；★ 前值 9200-9207 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 本车道在 `cmd/gateway/main.go` 的该链体之前净增 23 行 ★）★
 		// ★★ 2026-12-27 第六十三次重钉（Bank 下 SmartSaniGuard 装配失败 fail-closed 轮）：★ 随链体再平移（含上轮 quota 合并遗留 +6 与本轮 +13）⇒ 逐字实测「Logging 必须排在 Auth」在 **:9242** ⇒ ★ 重钉 [9242,9249]（★ 仍 8 行自陈注释块；★ 前值 9223-9230 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 本车道在 `cmd/gateway/main.go` 的该链体之前净增 13 行 ＋ 上轮 quota 合并遗留 6 行 ★）★
-		file: "cmd/gateway/main.go", from: 9242, to: 9249,
+		// ★★ 2026-12-27 第六十四次重钉（Bank 下输出合规装配失败 fail-closed 轮）：★ 随链体再平移 **+11** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9253** ⇒ ★ 重钉 [9253,9260]（★ 仍 8 行自陈注释块；★ 前值 9242-9249 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 本车道在 `cmd/gateway/main.go` 的该链体之前净增 11 行 ★）★
+		file: "cmd/gateway/main.go", from: 9253, to: 9260,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -565,7 +567,8 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★★ 2026-12-25 第五十九次重钉（12h 审计轮 · 安全内核 S-W0/S-W4 的连带漂移）：★ 随链体再平移 **+24** ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9112** ⇒ ★ 重钉 [9112,9117]（★ 仍 6 行注释块；★ 前值 9088-9093 ★）★ ⇒ ★ 漂移归属：★ **本窗口内上游带入**（★ 见同批第五十九次重钉的归属说明：★ `6ed7e6219f` 在该链体之前净增 24 行 ⇒ ★ 链体整体下移 ★★）★★
 		// ★★ 2026-12-26 第六十二次重钉（minimax 合并收口轮）：★ quota 分支在 `cmd/gateway/main.go` 的该链体之前净增 6 行 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9182** ⇒ ★ 重钉 [9182,9187]（★ 仍 6 行注释块；★ 前值 9176-9181 ★）★ ⇒ ★ 漂移归属：★ **本轮合并带入**（★ quota 分支三级额度/范围目录接线在链体之前改 main.go ★）★
 		// ★★ 2026-12-27 第六十三次重钉（Bank 下 SmartSaniGuard 装配失败 fail-closed 轮）：★ 本轮在 `cmd/gateway/main.go` 链体之前净增 +13 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9195** ⇒ ★ 重钉 [9195,9200]（★ 仍 6 行注释块；★ 前值 9182-9187 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 早期 `var smartSaniGuardErr` +3 与主链两处 Bank 拒启闸 +5×2 均在链体之前 ★）★
-		file: "cmd/gateway/main.go", from: 9195, to: 9200,
+		// ★★ 2026-12-27 第六十四次重钉（Bank 下输出合规装配失败 fail-closed 轮）：★ 本轮在 `cmd/gateway/main.go` 链体之前净增 +11 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9206** ⇒ ★ 重钉 [9206,9211]（★ 仍 6 行注释块；★ 前值 9195-9200 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（write-time 脱敏 Bank 拒启闸 +6 与 initGoalControl 返回错误＋Bank 拒启闸 +5 均在链体之前 ★）★
+		file: "cmd/gateway/main.go", from: 9206, to: 9211,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页

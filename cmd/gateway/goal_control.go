@@ -128,10 +128,14 @@ func (a settingsAdapter) GetString(tenantID, key string, def string) string {
 // unconditionally via registerAutoControlSettings so admins can configure
 // handoff.* via the UI even in data-plane mode (where the runtime hook is
 // not wired).
-func initGoalControl(db *sql.DB, chatHandler *streaming.ChatHandler) {
+// 返回值：输出合规拦截器装配失败时返回非 nil error（default 画像由调用方
+// 忽略并沿用既有「feature inert」降级；Bank 画像由
+// bankOutputComplianceStartupError 转拒启，Q4-b）。db == nil 的显式禁用
+// 返回 nil（边界见 bank_startup_guard.go ⑦）。
+func initGoalControl(db *sql.DB, chatHandler *streaming.ChatHandler) error {
 	if db == nil {
 		slog.Info("goal_control: disabled (no DB)")
-		return
+		return nil
 	}
 
 	// 1. Register configuration specs (idempotent).
@@ -376,7 +380,8 @@ func initGoalControl(db *sql.DB, chatHandler *streaming.ChatHandler) {
 	// 「output compliance guard configured pending_max_bytes=1048576」★★
 	// ⇒ ⇒ **两处读数互相矛盾**，而矛盾的那一处（false）更显眼 ⇒ ⇒ 必须修。
 	ocEnabled := false
-	if ocHook := buildOutputComplianceInterceptor(db); ocHook != nil {
+	ocHook, ocErr := buildOutputComplianceInterceptor(db)
+	if ocHook != nil {
 		interceptors = append(interceptors, ocHook)
 		ocEnabled = true
 	}
@@ -416,6 +421,7 @@ func initGoalControl(db *sql.DB, chatHandler *streaming.ChatHandler) {
 		"completion_confidence", goalCfg.CompletionConfidence,
 		"llm_caller_configured", llmCallerConfigured(),
 	)
+	return ocErr
 }
 
 // minBudgetExhaustionMargin is the slack added on top of the strict

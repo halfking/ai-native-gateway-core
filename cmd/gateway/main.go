@@ -2039,7 +2039,13 @@ func main() {
 		routingExec.StripDeepSeekFields = streaming.StripDeepSeekFieldsBody
 		routingExec.StripDoubaoFields = streaming.StripDoubaoFieldsBody
 		// Write-time 客户端可见脱敏（2026-07-09，增强 1）
-		routingExec.RedactBodyWithContextFn = buildRedactBodyWithContextFn(dbConn.Stdlib())
+		var outputComplianceRedactErr error
+		routingExec.RedactBodyWithContextFn, outputComplianceRedactErr = buildRedactBodyWithContextFn(dbConn.Stdlib())
+		if bankErr := bankOutputComplianceStartupError(os.LookupEnv, outputComplianceRedactErr); bankErr != nil {
+			slog.Error("bank profile: output compliance assembly failed; refusing to start (fail-closed)",
+				"error", bankErr)
+			os.Exit(1)
+		}
 		routingExec.StreamTimeout = time.Duration(cfg.StreamTimeout) * time.Second
 		routingExec.UpstreamTimeout = time.Duration(cfg.UpstreamTimeout) * time.Second
 		routingExec.StreamRetryThreshold = cfg.StreamRetryThreshold
@@ -6393,7 +6399,12 @@ func main() {
 			// called. Runs after autoroute so the audit follow-up can reuse
 			// the autoroute model selection. The goal stores use database/sql,
 			// so bridge the app's pgxpool via dbConn.Stdlib().
-			initGoalControl(dbConn.Stdlib(), chatHandler)
+			goalControlErr := initGoalControl(dbConn.Stdlib(), chatHandler)
+			if bankErr := bankOutputComplianceStartupError(os.LookupEnv, goalControlErr); bankErr != nil {
+				slog.Error("bank profile: output compliance assembly failed; refusing to start (fail-closed)",
+					"error", bankErr)
+				os.Exit(1)
+			}
 
 			// ── SmartSaniGuard (2026-08-07) ─────────────────────────
 			// 输入脱敏 + 占位符还原（仅依赖 Redis）。必须放在 initGoalControl

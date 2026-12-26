@@ -25,7 +25,10 @@ func TestWriteRedactorLoadsRestorationSourceAfterConstruction(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("FROM pii_patterns").WillReturnRows(sqlmock.NewRows([]string{"id", "pattern_name", "pattern_type", "regex_pattern", "description", "enabled", "severity", "redact_format"}))
 	mock.ExpectQuery("FROM toxic_keywords").WillReturnRows(sqlmock.NewRows([]string{"id", "keyword", "category", "severity", "language", "enabled"}))
-	fn := buildRedactBodyWithContextFn(db)
+	fn, buildErr := buildRedactBodyWithContextFn(db)
+	if buildErr != nil {
+		t.Fatalf("buildRedactBodyWithContextFn: %v", buildErr)
+	}
 	if fn == nil {
 		t.Fatal("redactor missing")
 	}

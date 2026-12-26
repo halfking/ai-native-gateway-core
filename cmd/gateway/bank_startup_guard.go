@@ -39,6 +39,15 @@
 //	     但在 Bank 下等于输入明文直出上游 + 原文不可还原 ⇒ 必须 Fail-closed）。
 //	     chatHandler == nil（没有挂载面）不判失败，记为边界。
 //
+//	Output Compliance（输出合规拦截器 + write-time 客户端可见脱敏，2026-12-27 收口）：
+//	  ⑦ Bank 画像生效且输出合规装配失败 ⇒ **拒绝启动**。两处装配点：①
+//	     write-time 脱敏函数构造（buildRedactBodyWithContextFn，main.go 路由装配处）；
+//	     ② 响应侧输出合规拦截器构造（buildOutputComplianceInterceptor，经
+//	     initGoalControl 返回值上报）。二者共同依赖 outputcompliance.NewChecker(db)，
+//	     失败即 checker/脱敏函数缺席 ⇒ Bank 下输出不经合规拦截/脱敏直出客户端
+//	     ⇒ 必须 fail-closed。default 画像下两处仍仅 WARN 并沿用「feature inert」
+//	     降级（零行为变更）。db == nil 的显式禁用（lite/no-DB）不判失败，记为边界。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -138,4 +147,26 @@ func bankSmartSaniGuardStartupError(lookup func(string) (string, bool), guardErr
 	}
 	return fmt.Errorf("bank security profile is active but SmartSaniGuard failed to assemble: %w; "+
 		"refusing to start with input sanitization/restoration degraded or withdrawn", guardErr)
+}
+
+// bankOutputComplianceStartupError 判输出合规装配面在启动期是否必须拒绝启动。
+//
+// guardErr：两处装配点任一失败时传入的错误：
+//   - buildRedactBodyWithContextFn 的 error（write-time 客户端可见脱敏）；
+//   - initGoalControl 的返回值（响应侧输出合规拦截器装配失败）。
+//
+// 口径：Bank 画像生效且 guardErr != nil ⇒ 拒绝启动（不能带着输出合规拦截器或
+// write-time 脱敏缺席跑 Bank 流量）；default 画像恒 nil（既有 WARN＋降级路径
+// 零变更）。Bank env 解析失败 ⇒ error（无法判定画像，与 T-04/T-06/T-07/
+// SmartSaniGuard 闸同口径）。
+func bankOutputComplianceStartupError(lookup func(string) (string, bool), guardErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || guardErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active but output compliance failed to assemble: %w; "+
+		"refusing to start with output compliance/redaction silently disabled", guardErr)
 }
