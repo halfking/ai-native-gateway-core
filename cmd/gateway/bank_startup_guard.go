@@ -57,6 +57,14 @@
 //	     lite/no-DB（数据库不可用）下的 Bank 已由 T-04 闸（adminDB==nil）拒绝，
 //	     不在此闸重复；default 画像恒 nil（零行为变更）。
 //
+//	Hard Block Policy（硬阻断清单 env 非法，2026-12-27 收口 L493 审计边界项）：
+//	  ⑨ Bank 画像生效且 LLM_GATEWAY_HARD_BLOCK_RULES 解析失败 ⇒ **拒绝启动**。
+//	     现状：loadHardBlockPolicy 解析失败只 slog.Error 并保持默认清单（仅 input:*
+//	     硬阻断；运维配置的 output/egress 硬阻断项被静默丢弃）⇒ Bank 下必须把配置
+//	     错误暴露给启动脚本/探针，不能带着被丢弃的配置继续跑。default 画像恒 nil
+//	     （既有行为零变更：仅 slog.Error＋默认清单）。Bank env 解析失败 ⇒ error
+//	     （与 T-04/T-06/T-07/SmartSaniGuard/输出合规闸同口径）。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -67,6 +75,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kaixuan/llm-gateway-go/domains/sanitizerules"
 	pluginruntime "github.com/kaixuan/llm-gateway-go/plugin-runtime"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 )
@@ -204,4 +213,27 @@ func bankOutputComplianceBypassStartupError(lookup func(string) (string, bool), 
 	return errors.New("bank security profile is active and LLM_GATEWAY_CRED_RECOVERY_DISABLED is set; " +
 		"cred-recovery disable also skips the goal/audit/output-compliance interceptor chain " +
 		"(initGoalControl) in main.go; refusing to start with output compliance disabled")
+}
+
+// bankHardBlockPolicyStartupError 判硬阻断清单配置面在启动期是否必须拒绝启动
+// （Q4-b ⑨；L497／第 366 轮，收口 L493 审计边界项）。
+//
+// policyErr：loadHardBlockPolicy 的返回值（LLM_GATEWAY_HARD_BLOCK_RULES 解析失败）。
+//
+// 口径：Bank 画像生效且 policyErr != nil ⇒ 拒绝启动。解析失败时
+// LoadHardBlockAllowsFromEnv 直接返回、不调用 SetHardBlockAllows ⇒ 进程级清单仍是
+// 默认 input:*，运维配置的 output/egress 硬阻断项被静默丢弃 ⇒ Bank 必须 fail-closed。
+// default 画像 / 无错 ⇒ nil（既有行为零变更：仅 slog.Error 并保持默认清单）。
+// Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规闸同口径）。
+func bankHardBlockPolicyStartupError(lookup func(string) (string, bool), policyErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || policyErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active but %s is invalid: %w; "+
+		"refusing to start with the configured hard-block policy silently dropped (default input:* list only)",
+		sanitizerules.HardBlockAllowEnv, policyErr)
 }

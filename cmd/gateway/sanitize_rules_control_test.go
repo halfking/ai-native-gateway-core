@@ -14,6 +14,38 @@ import (
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 )
 
+// loadHardBlockPolicy 的返回值契约（Q4-b ⑨）：非法 env 返回错误且进程级清单不变；
+// 合法 env 保持默认 input:* 底线并累加配置项。
+func TestLoadHardBlockPolicyReportsInvalidEnv(t *testing.T) {
+	old := sanitizerules.HardBlockAllows()
+	defer sanitizerules.SetHardBlockAllows(old)
+
+	t.Setenv(sanitizerules.HardBlockAllowEnv, "egress:*")
+	if err := loadHardBlockPolicy(); err == nil {
+		t.Fatal("expected error for malformed LLM_GATEWAY_HARD_BLOCK_RULES")
+	}
+	if after := sanitizerules.HardBlockAllows(); len(after) != len(old) {
+		t.Fatalf("invalid env must leave hard-block list unchanged: before=%v after=%v", old, after)
+	}
+
+	t.Setenv(sanitizerules.HardBlockAllowEnv, "egress:builtin.egress_sink")
+	if err := loadHardBlockPolicy(); err != nil {
+		t.Fatalf("valid hard block allowlist env must load: %v", err)
+	}
+	hasDefault, hasConfigured := false, false
+	for _, a := range sanitizerules.HardBlockAllows() {
+		if a.Scope == "input" && a.Rule == "*" {
+			hasDefault = true
+		}
+		if a.Scope == "egress" && a.Rule == "builtin.egress_sink" {
+			hasConfigured = true
+		}
+	}
+	if !hasDefault || !hasConfigured {
+		t.Fatalf("valid env must keep default input:* and add configured allow: %v", sanitizerules.HardBlockAllows())
+	}
+}
+
 func TestSanitizeRulesInstallsLocalManagerWhenLegacyImportFails(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

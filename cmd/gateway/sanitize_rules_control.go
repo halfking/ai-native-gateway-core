@@ -24,12 +24,18 @@ var sanitizeRulesStop func()
 // owner 口径（2026-10-20）：默认**不**硬阻断；真要终止回合的规则由清单显式开
 // （LLM_GATEWAY_HARD_BLOCK_RULES）。清单错了必须在启动日志里看得见——否则线上
 // 「为什么没拦 / 为什么拦了」无从查起，只能翻代码猜。
-func loadHardBlockPolicy() {
+//
+// 返回值：env 解析失败时返回错误（LoadHardBlockAllowsFromEnv 在解析失败时不调用
+// SetHardBlockAllows ⇒ 进程级清单保持默认 input:*，运维配置的 output/egress 硬阻断
+// 项被静默丢弃）。调用方（main）据此在 Bank 画像下拒绝启动（Q4-b ⑨，见
+// bank_startup_guard.go）；default 画像沿用既有行为——只打 ERROR 日志并保持默认清单
+// （零行为变更）。
+func loadHardBlockPolicy() error {
 	allows, err := sanitizerules.LoadHardBlockAllowsFromEnv()
 	if err != nil {
 		slog.Error("hard block allowlist invalid; keeping default (no egress/output hard block)",
 			"error", err, "env_var", sanitizerules.HardBlockAllowEnv)
-		return
+		return err
 	}
 	items := make([]string, 0, len(allows))
 	for _, a := range allows {
@@ -40,6 +46,7 @@ func loadHardBlockPolicy() {
 		"allows", items,
 		"count", len(items),
 	)
+	return nil
 }
 
 func managedOutputRuleSource() outputcompliance.ManagedRuleCheck {

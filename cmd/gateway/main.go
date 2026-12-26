@@ -335,7 +335,14 @@ func main() {
 	// r1037（2026-10-20，211）：装载「硬阻断清单」。默认清单里 egress/output 一律
 	// 不终止回合（形状匹配只记录/遮蔽），要拦的规则由环境变量显式开。
 	// 必须在任何请求进来之前装载，否则前几秒的请求会走默认值。
-	loadHardBlockPolicy()
+	// Q4-b ⑨（L497／第 366 轮）：Bank 画像下硬阻断清单 env 解析失败 ⇒ 拒启
+	// （解析失败时进程级清单保持默认 input:*，运维配置的 output/egress 硬阻断项被
+	// 静默丢弃 ⇒ Bank 必须 fail-closed）；default 画像零变更（仍仅 slog.Error＋默认清单）。
+	hardBlockPolicyErr := loadHardBlockPolicy()
+	if bankErr := bankHardBlockPolicyStartupError(os.LookupEnv, hardBlockPolicyErr); bankErr != nil {
+		slog.Error("bank profile: hard block policy invalid; refusing to start (fail-closed)", "error", bankErr)
+		os.Exit(1)
+	}
 
 	// 2026-08-18 fix: explicitly register credential reveal-failure metric.
 	// The provider package's init() already calls this, but main()-time

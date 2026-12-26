@@ -207,6 +207,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankOutputComplianceBypassStartupError(os.LookupEnv, true, true); err != nil {
 		t.Fatalf("default profile must not block cred-recovery-disabled startup: %v", err)
 	}
+	if err := bankHardBlockPolicyStartupError(os.LookupEnv, errors.New("boom")); err != nil {
+		t.Fatalf("default profile must not block hard-block-policy startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -399,5 +402,69 @@ func TestBankOutputComplianceBypassGateWiredInMain(t *testing.T) {
 	}
 	if gateIdx > blockIdx {
 		t.Fatalf("bypass gate must precede the cred-recovery-gated block (gate=%d block=%d)", gateIdx, blockIdx)
+	}
+}
+
+// Hard Block Policy 装配面（Q4-b ⑨）：Bank 画像下硬阻断清单 env 非法 ⇒ 拒启；
+// default 画像零变更（仍仅 slog.Error＋默认 input:* 清单）。
+func TestBankHardBlockPolicyStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	policyErr := errors.New(`hard block allow "egress:*": egress scope 不接受通配 "*"`)
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		policyErr   error
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + invalid env → allowed (legacy ERROR log + default list)", vals: map[string]string{}, policyErr: policyErr},
+		{name: "default + ok → allowed", vals: map[string]string{}},
+		{name: "bank explicit false + invalid env → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, policyErr: policyErr},
+		{name: "bank global + ok → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}},
+		{name: "bank global + invalid env → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, policyErr: policyErr, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank per-tenant + invalid env → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, policyErr: policyErr, wantErr: true, wantContain: "LLM_GATEWAY_HARD_BLOCK_RULES"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, policyErr: nil, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankHardBlockPolicyStartupError(lookup(tc.vals), tc.policyErr)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 必须在 loadHardBlockPolicy 之后立刻接 Bank 闸（同一错误值），调用点=1。
+func TestBankHardBlockPolicyGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "bankHardBlockPolicyStartupError(os.LookupEnv, hardBlockPolicyErr)"); got != 1 {
+		t.Fatalf("main.go bankHardBlockPolicyStartupError call sites = %d, want 1", got)
+	}
+	loadIdx := strings.Index(text, "hardBlockPolicyErr := loadHardBlockPolicy()")
+	gateIdx := strings.Index(text, "bankHardBlockPolicyStartupError(os.LookupEnv, hardBlockPolicyErr)")
+	if loadIdx < 0 || gateIdx < 0 {
+		t.Fatalf("anchors missing: load=%d gate=%d", loadIdx, gateIdx)
+	}
+	if gateIdx < loadIdx {
+		t.Fatalf("hard-block gate must follow loadHardBlockPolicy (load=%d gate=%d)", loadIdx, gateIdx)
 	}
 }
