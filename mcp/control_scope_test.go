@@ -322,6 +322,45 @@ func TestControlScopeTenantConfinement(t *testing.T) {
 	}
 }
 
+// TestControlScopeTenantMismatchIsAudited locks the audit-trail contract for
+// the cross-tenant rejection path.
+//
+// ★ 2026-12-27（12 小时内修订审计 F4）★：跨租户越权尝试此前**只写响应体、
+// 不记审计** ⇒ ⇒ 入侵信号在审计环里查不到 ⇒ 而它的兄弟拒绝路径
+// （`writeForbidden`）在第三轮 R3-17 已按「403 审计必须带身份归因」修过。
+func TestControlScopeTenantMismatchIsAudited(t *testing.T) {
+	g, srv := newTestGateway(t, nil)
+	secret := scopeKey(t, g, "tenant-a", ScopeRegister)
+
+	status, _, raw := keyReqWithHeader(t, srv.URL, http.MethodGet, "/mcp/control/adapters",
+		secret, "X-Tenant-Id", "tenant-b", "")
+	if status != http.StatusForbidden {
+		t.Fatalf("status=%d, want 403 (body=%s)", status, raw)
+	}
+
+	events := g.audit.Query(AuditFilter{Kind: AuditKindAuthz, Outcome: OutcomeDenied})
+	if len(events) == 0 {
+		t.Fatal("cross-tenant rejection produced no audit event")
+	}
+	var found bool
+	for _, ev := range events {
+		if ev.Reason != "tenant_mismatch" {
+			continue
+		}
+		found = true
+		// 身份必须可归因（与放行事件同一条审计链）。
+		if ev.TenantID != "tenant-a" {
+			t.Errorf("audit event tenant=%q, want tenant-a (owner of the key)", ev.TenantID)
+		}
+		if ev.Detail["requested_tenant"] != "tenant-b" {
+			t.Errorf("audit event requested_tenant=%v, want tenant-b", ev.Detail["requested_tenant"])
+		}
+	}
+	if !found {
+		t.Fatalf("no tenant_mismatch audit event among %d authz denials", len(events))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 七、既有口径保持：管理令牌全权、未配置管理令牌 ⇒ 503、无效凭据 ⇒ 401
 // ---------------------------------------------------------------------------

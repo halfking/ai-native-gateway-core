@@ -128,7 +128,7 @@ func (c *ControlPlane) authorize(w http.ResponseWriter, r *http.Request, require
 
 	// ⑤ 租户收口：业务 key 只能操作自己所属租户；跨租户请求直接拒绝。
 	if req := requestedTenant(r); req != "" && req != id.TenantID {
-		c.writeTenantMismatch(w, id.TenantID)
+		c.writeTenantMismatch(w, id, id.TenantID, req)
 		return nil, false
 	}
 
@@ -200,13 +200,48 @@ func (c *ControlPlane) writeForbidden(w http.ResponseWriter, id *Identity, requi
 	}))
 }
 
-// writeTenantMismatch 写「跨租户访问」的失败响应（403）。
-func (c *ControlPlane) writeTenantMismatch(w http.ResponseWriter, tenantID string) {
+// writeTenantMismatch 写「跨租户访问」的失败响应（403）并**记审计**。
+//
+// ★ 2026-12-27（12 小时内修订审计 F4）★：**跨租户尝试必须进审计环**。
+//
+//	根因：本文件里的**兄弟拒绝路径** `writeForbidden` 在第三轮批判式审计轮
+//	  R3-17 已按「403 审计必须带身份归因」修过（显式接收身份 ⇒ 审计事件
+//	  统一走 `auditEventForIdentity` 补全归因字段）⇒ 而**本函数**当时
+//	  只写响应体、**不记审计** ⇒ ⇒ 跨租户越权尝试在审计环里**查不到**
+//	  ⇒ ⇒ 与 R3-17 修掉的「谁被拒绝了不可归因」**同族，却漏在同一条
+//	  文件的另一个分支上**。
+//
+//	⇒ 越权尝试是**最需要留痕**的一类事件（它是入侵信号）⇒ 必须落审计环。
+//
+//	★ 为什么这个缺口没被第十三轮～第十八轮抓到：那些轮次审的是
+//	  **写入口**（`maskAuditEventFreeText`）与**写出面**（scope 词表），
+//	  审的是「写进来的是什么」，而本缺口是「**拒绝事件有没有被记下来**」
+//	  ⇒ 属于**事件产生侧**，不在那几轮的覆盖面内。
+//
+//	★ ownerTenant / requested 显式传参（不从身份反推）：
+//	  `managed_control` 的 owner 是**绑定租户**（`c.tenantOf(r)`），
+//	  对管理令牌而言它**不等于** `id.TenantID`（后者是默认租户）
+//	  ⇒ ⇒ 若从身份反推会**改掉既有响应体契约**（`tenant_id` 字段）。
+//
+//	★ 记什么：kind=authz、outcome=denied、reason=tenant_mismatch，
+//	  身份字段由 `auditEventForIdentity` 补全（租户/主体/组织/agent）；
+//	  Detail 里同时带**被访问的租户**（requested）与**owner 租户**
+//	  ⇒ 排障时能直接看出「谁想访问哪个租户」。
+func (c *ControlPlane) writeTenantMismatch(w http.ResponseWriter, id *Identity, ownerTenant, requested string) {
 	_ = httpx.WriteJSON(w, http.StatusForbidden, "application/json", map[string]any{
 		"error":     "forbidden",
 		"reason":    "tenant_mismatch",
-		"tenant_id": tenantID,
+		"tenant_id": ownerTenant,
 	})
+	c.gateway.audit.Record(auditEventForIdentity(id, AuditEvent{
+		Kind:    AuditKindAuthz,
+		Outcome: OutcomeDenied,
+		Reason:  "tenant_mismatch",
+		Detail: map[string]any{
+			"requested_tenant": requested,
+			"owner_tenant":     ownerTenant,
+		},
+	}))
 }
 
 // writeLedgerUnavailable 写「账本不可达 ⇒ 无法判定身份」的失败响应（503）。

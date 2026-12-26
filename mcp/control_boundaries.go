@@ -18,7 +18,7 @@ func (c *ControlPlane) bindControlTenant(w http.ResponseWriter, r *http.Request,
 
 func (c *ControlPlane) controlOwnerOK(w http.ResponseWriter, r *http.Request, owner string) bool {
 	if id := controlIdentity(r); id != nil && !id.Admin && owner != id.TenantID {
-		c.writeTenantMismatch(w, id.TenantID)
+		c.writeTenantMismatch(w, id, id.TenantID, owner)
 		return false
 	}
 	return true

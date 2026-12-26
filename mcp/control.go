@@ -1487,7 +1487,7 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	//   的既有默认档 [mcp.read, mcp.execute]）。
 	if issuer := controlIdentity(r); issuer != nil && !issuer.Admin {
 		if spec.TenantID != issuer.TenantID {
-			c.writeTenantMismatch(w, issuer.TenantID)
+			c.writeTenantMismatch(w, issuer, issuer.TenantID, spec.TenantID)
 			return
 		}
 		if exceeded, err := delegateScopesOK(issuer, spec.Scopes); err != nil {

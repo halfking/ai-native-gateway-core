@@ -86,7 +86,7 @@ func (c *ControlPlane) writeManaged(w http.ResponseWriter, r *http.Request, reso
 			return
 		}
 		if in.TenantID != "" && in.TenantID != tenant {
-			c.writeTenantMismatch(w, tenant)
+			c.writeTenantMismatch(w, identity, tenant, in.TenantID)
 			return
 		}
 	}
