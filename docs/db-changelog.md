@@ -11343,3 +11343,10 @@ REFRESH 失败——`session_task_stats` 已由 ensure 链建好，效果已在�
 | 1018 | `1018_period_quota_policies.sql` | `6df87b83c794c7505c76dc6bc6366d792d3354f3e78d5d1987e66d79aef3e983` | applied+verified |
 | 1019 | `1019_model_residency.sql` | `e2721323b0eea317a93066c85b6935ed120311bc75999276b25afe8d73fbfb45` | applied+verified |
 
+## 2026-12-26T16:32:06Z — deploy 245 build_seq 3564 (7107d51c)
+
+| Migration | File | SHA-256 | Status |
+|-----------|------|---------|--------|
+| 1021 | `1021_scoped_mcp.sql` | `fdef4e2144776fdea05f13085848c30b362e072585771932392ce9530fd45c59` | applied+verified |
+| 1022 | `1022_period_quota_reservations.sql` | `fded5b36ce8237eb0e8912b84f20f64aa2df8a8e4a75ed186d87af51d0fb08be` | applied+verified |
+
