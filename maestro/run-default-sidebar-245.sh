@@ -188,6 +188,7 @@ run_with_timeout() {
 run_maestro_flow() {
   local label="$1" flow="$2" screen="$3" outdir="$4"
   local rc log seed_note="no"
+  mkdir -p "${outdir}"
   log="${outdir}/flow.log"
   echo "== Maestro ${label}（${flow} @ ${screen}）"
   "$MAESTRO_BIN" test \

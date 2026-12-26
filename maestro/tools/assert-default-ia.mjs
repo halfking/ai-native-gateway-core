@@ -69,7 +69,7 @@ async function setViewport(width, height) {
   await sleep(400)
 }
 
-async function goto(path, waitExpr = 'document.querySelector(".app-body")', timeout = 30000) {
+async function goto(path, waitExpr = '!!document.querySelector(".app-body")', timeout = 30000) {
   await navigateToDocument(cdp, sessionId, `${BASE}${path}`, timeout)
   await waitFor(cdp, sessionId, waitExpr, timeout).catch(() => {})
   await sleep(500)
@@ -143,9 +143,9 @@ const snapshotExpr = `(() => {
 
 // ── 0. 语言钉住 + 登录态 ──────────────────────────────────────────────────
 await setViewport(1440, 1400)
-await goto('/', 'document.body')
+await goto('/', '!!document.body')
 await js(`(() => { try { localStorage.setItem('llmgw_locale', 'zh-CN') } catch (e) {} })()`)
-await goto('/dashboard', 'document.body')
+await goto('/dashboard', '!!document.body')
 const lang = String(await js('document.documentElement.lang || ""'))
 if (!/^zh/i.test(lang)) {
   console.log(`❌ 界面语言不是 zh-CN（<html lang>="${lang}"）`)
@@ -162,7 +162,7 @@ check('预置会话可用（/api/auth/me=200，zh-CN）', true)
 
 // ── 1. 默认入口（无 ?ia 参数、无本地偏好）──────────────────────────────────
 await js(`(() => { try { localStorage.removeItem('llmgw_ia_preview') } catch (e) {} })()`)
-await goto('/dashboard', `document.querySelector('[data-testid="ia-preview-switch"]')`)
+await goto('/dashboard', `!!document.querySelector('[data-testid="ia-preview-switch"]')`)
 await waitDataIa('next')
 await sleep(500)
 let s = await js(snapshotExpr)
@@ -210,7 +210,7 @@ check('再切回新版：旧顶栏导航消失', !s.oldNav)
 check('再切回新版：localStorage=next 且 URL 带 ia=next', s.storage === 'next' && s.search.includes('ia=next'), `storage=${s.storage} search=${s.search}`)
 
 // ── 3. 显式 ?ia=current 回退 + 本地偏好保留 ───────────────────────────────
-await goto('/dashboard?ia=current', `document.querySelector('.app-topbar__nav')`)
+await goto('/dashboard?ia=current', `!!document.querySelector('.app-topbar__nav')`)
 await waitDataIa('current')
 await sleep(300)
 s = await js(snapshotExpr)
@@ -218,13 +218,13 @@ check('显式 ?ia=current：旧版 IA 生效', s.ia === 'current' && s.oldNav &&
 check('显式 ?ia=current：写入本地偏好 current', s.storage === 'current', `storage=${s.storage}`)
 
 // 无参访问：显式选择 current 应保持（不迁移用户显式偏好）
-await goto('/dashboard', `document.querySelector('.app-topbar__nav')`)
+await goto('/dashboard', `!!document.querySelector('.app-topbar__nav')`)
 await sleep(500)
 s = await js(snapshotExpr)
 check('无参再次访问：显式 current 偏好保留', s.ia === 'current' && s.oldNav && !s.sidebar, `ia=${s.ia} storage=${s.storage}`)
 
 // 显式 ?ia=next 仍可用
-await goto('/dashboard?ia=next', `document.querySelector('[data-testid="ia-preview-sidebar"]')`)
+await goto('/dashboard?ia=next', `!!document.querySelector('[data-testid="ia-preview-sidebar"]')`)
 await waitDataIa('next')
 await sleep(300)
 s = await js(snapshotExpr)
@@ -232,7 +232,7 @@ check('显式 ?ia=next：新版 IA 生效', s.ia === 'next' && s.sidebar && s.si
 
 // 清除偏好后再无参访问 ⇒ 默认 next
 await js(`(() => { try { localStorage.removeItem('llmgw_ia_preview') } catch (e) {} })()`)
-await goto('/dashboard', `document.querySelector('[data-testid="ia-preview-switch"]')`)
+await goto('/dashboard', `!!document.querySelector('[data-testid="ia-preview-switch"]')`)
 await waitDataIa('next')
 await sleep(500)
 s = await js(snapshotExpr)
@@ -240,7 +240,7 @@ check('清除本地偏好后无参访问：仍默认 next', s.ia === 'next' && s
 
 // ── 4. 恰好 1024px：桌面侧栏可见（回归 1px 断点真空）───────────────────────
 await setViewport(1024, 1000)
-await goto('/dashboard', `document.querySelector('[data-testid="ia-preview-switch"]')`)
+await goto('/dashboard', `!!document.querySelector('[data-testid="ia-preview-switch"]')`)
 await waitDataIa('next')
 await waitFor(cdp, sessionId, `!!document.querySelector('[data-testid="ia-preview-sidebar"]')`, 10000).catch(() => {})
 await sleep(400)
