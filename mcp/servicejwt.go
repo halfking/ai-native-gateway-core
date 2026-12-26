@@ -71,10 +71,22 @@ var memoraReadOnlyScopes = []string{
 // WriteScope 是 memora 唯一的写域（memory_ingest 工具所需）。
 const WriteScope = "memory.write"
 
-// ScopeMCPWrite 是网关侧的写授权位（正交，不派生、不被 mcp.admin 之外的位隐含）：
-// 只有 key 显式携带它且目标工具/适配器敏感度非 high 时，llm_gateway 出站
-// JWT 才扩入 memory.write（ADR §4：write 默认不可达）。
-const ScopeMCPWrite = "mcp.write"
+// ★ 2026-12-26（第十四轮批判式审计轮 R14-3）★：`ScopeMCPWrite` **搬回**
+//   `mcp/types.go`（与其它 scope 常量**同源**）⇒ ⇒ 且**写授权位词表**
+//   独立成 `WriteScopes()`（★ **不**混进控制面词表 ★）。
+//
+//	根因：写授权位此前**只**住在这里 ⇒ ⇒ 而共享凭证路径
+//	  （`normalizeSharedScopes`）按**控制面**词表（`ControlScopes()`）
+//	  过滤 ⇒ ⇒ **静默丢弃** `mcp.write`
+//	  ⇒ ⇒ 写授权在宿主 API key 路径上**不可达**
+//	  （PROBE-R14-F 实测：`normalizeSharedScopes([mcp.write])` = `[]`）。
+//
+//	★ 为什么**不**把它塞进 `ControlScopes()`：
+//	  控制面词表同时喂给 RFC 9728 的 `scopes_supported`（**对外广告**）
+//	  与控制面**签发**校验（`delegateScopesOK` 用 `HasScope`，
+//	  `mcp.admin` 是**超集**）⇒ ⇒ 塞进去会**静默放宽**
+//	  「admin 不隐含写授权」这条 ADR 契约 ⇒ ⇒ 两类词表**分开**
+//	  （详见 `mcp/types.go` 的 `ScopeMCPWrite` 注释）。
 
 // writeGranted 判定本次调用是否可在出站 service JWT 中扩入 write scope。
 // 条件（ADR §4，三者同时满足）：

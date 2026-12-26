@@ -345,9 +345,33 @@ func identityFromSharedCredential(credential *SharedCredential, defaultTenant st
 }
 
 func normalizeSharedScopes(scopes []string) []string {
-	allowed := map[string]struct{}{
-		ScopeRead: {}, ScopeExecute: {}, ScopeAdmin: {}, ScopeRegister: {},
-		ScopeManage: {}, ScopeAnalyze: {}, ScopeTopology: {},
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-3）★：**两份词表各自同源**。
+	//
+	//	根因：本函数此前**手抄**一份 scope 白名单
+	//	  ⇒ ⇒ 而控制面词表（`ControlScopes()`）与出站写授权位
+	//	    （`mcp.write`，住在 `servicejwt.go`）**各有一份**
+	//	  ⇒ ⇒ **三份清单互不一致**
+	//	  ⇒ ⇒ `mcp.write` 被**静默丢弃** ⇒ ⇒
+	//	    宿主 API key（共享凭证路径）**永远拿不到写授权**
+	//	  ⇒ ⇒ 文档 §8.2 已对外发布的能力**不可达**。
+	//
+	//	修法：**两份词表都从各自的 SSOT 取**
+	//	  ⇒ ⇒ `ControlScopes()`（控制面能力位）
+	//	  ⇒ ⇒ `WriteScopes()`（出站写授权位）
+	//	  ⇒ ⇒ 以后新增 scope **不可能**再分裂。
+	//
+	//	★ 口径不变：未知 scope **丢弃**（不报错）⇒ ⇒
+	//	  宿主能力面里那些非 MCP 的能力位（`session.audit` 等）仍被过滤。
+	//
+	//	★ 为什么 `mcp.write` **不在** `ControlScopes()` 里却仍要被认：
+	//	  见 `ScopeMCPWrite` 的注释 —— 它是**出站**写授权位，
+	//	  不是**控制面**能力位 ⇒ ⇒ 两类词表**分开**。
+	allowed := make(map[string]struct{}, len(ControlScopes())+len(WriteScopes()))
+	for _, scope := range ControlScopes() {
+		allowed[scope] = struct{}{}
+	}
+	for _, scope := range WriteScopes() {
+		allowed[scope] = struct{}{}
 	}
 	out := make([]string, 0, len(scopes))
 	seen := make(map[string]struct{}, len(scopes))

@@ -79,8 +79,26 @@ func sharedCredentialFromKeyInfo(info *authentication.KeyInfo) *mcp.SharedCreden
 }
 
 func mcpScopesFromCapabilities(capabilities []string) []string {
-	allowed := make(map[string]struct{}, len(mcp.ControlScopes()))
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-3）★：**两份词表各自同源**。
+	//
+	//	根因：宿主能力位 ⇒ MCP scope 的投影此前只认
+	//	  `mcp.ControlScopes()`（**控制面**能力位）
+	//	  ⇒ ⇒ 而**出站写授权位** `mcp.write` 不在该表里
+	//	  ⇒ ⇒ 宿主 API key **永远拿不到**写授权
+	//	  ⇒ ⇒ 文档 §8.2 已对外发布的能力**不可达**
+	//	  （PROBE-R14-F 实测：`normalizeSharedScopes([mcp.write])` = `[]`）。
+	//
+	//	修法：**两份词表都取各自的 SSOT**
+	//	  ⇒ ⇒ `ControlScopes()`（控制面能力位）
+	//	  ⇒ ⇒ `WriteScopes()`（出站写授权位）
+	//
+	//	★ 口径不变：未知能力位**丢弃**（不报错）⇒ ⇒
+	//	  宿主能力面里那些非 MCP 的能力位（`session.audit` 等）仍被过滤。
+	allowed := make(map[string]struct{}, len(mcp.ControlScopes())+len(mcp.WriteScopes()))
 	for _, scope := range mcp.ControlScopes() {
+		allowed[scope] = struct{}{}
+	}
+	for _, scope := range mcp.WriteScopes() {
 		allowed[scope] = struct{}{}
 	}
 	out := make([]string, 0, len(capabilities))

@@ -335,9 +335,94 @@ const (
 	ScopeAnalyze = "mcp.analyze"
 	// ScopeTopology 内部拓扑能力位（/health 这类暴露拓扑的面）。
 	ScopeTopology = "mcp.topology"
+
+	// ScopeMCPWrite 网关侧的**写授权位**（正交，不派生、**不被
+	// `mcp.admin` 隐含**）。
+	//
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-3）★：**搬回 `types.go`**
+	//   （★ 与**控制面词表**刻意分开 ★）。
+	//
+	//	根因：写授权位此前住在 `mcp/servicejwt.go`（`ScopeMCPWrite`）
+	//	  ⇒ ⇒ 而**共享凭证路径**（`normalizeSharedScopes`）此前按
+	//	    **控制面词表**（`ControlScopes()`）的同款白名单过滤
+	//	  ⇒ ⇒ **静默丢弃** `mcp.write`
+	//	  ⇒ ⇒ **写授权在共享凭证（宿主 API key）路径上不可达**
+	//	  ⇒ ⇒ 文档 §8.2 已对外发布的写授权能力**不可达**。
+	//
+	//	实测 PROBE-R14-F：
+	//	  `ControlScopes()` = [mcp.read mcp.execute mcp.admin mcp.register
+	//	                     mcp.manage mcp.analyze mcp.topology]
+	//	  `normalizeSharedScopes([mcp.write])` = **[]**（被丢弃）
+	//	  `normalizeSharedScopes([mcp.read mcp.write])` = **[mcp.read]**
+	//
+	//	★ ★★ 为什么**不能**把它塞进 `ControlScopes()` ★★：
+	//	  `ControlScopes()` 是**控制面能力位**词表 ⇒ ⇒ 它喂给
+	//	    `GET /.well-known/oauth-protected-resource` 的
+	//	    `scopes_supported`（RFC 9728 ⇒ **对外广告**「客户端可以
+	//	    申请哪些 scope」）
+	//	  ⇒ ⇒ 把 `mcp.write` 塞进去会**对外广告**了一个 ADR 明写
+	//	    「默认不可达」的写授权位 ⇒ ⇒ 客户端会据此申请
+	//	    ⇒ ⇒ 而契约说它必须**显式**给到**这把 key**
+	//	    （且 admin **不隐含**）
+	//	  ⇒ ⇒ 而 `writeGranted`（唯一消费 `mcp.write` 的地方）**刻意**
+	//	    **不走** `HasScope`（它要求**显式**携带）
+	//	  ⇒ ⇒ 所以 `mcp.write` 与控制面能力位**本就是两类东西**。
+	//
+	//	★ ★★★ 第十四轮 R14-3 修正：上一版注释里「塞进
+	//	  `ControlScopes()` 会连带**控制面签发路径**开始接受 `mcp.write`
+	//	  ⇒ ⇒ `delegateScopesOK` 用 `HasScope`（`mcp.admin` 是超集）
+	//	  ⇒ ⇒ 一把持 `mcp.admin` 的 key 能签出带写授权的子 key
+	//	  ⇒ ⇒ 静默放宽了 ADR §4 D2a」这条论证**已被证伪** ★
+	//
+	//	  证伪读数（PROBE-R14-WRITE，**实测**）：
+	//	    · HEAD（`0006f27233`）的控制面**签得出** `mcp.write`
+	//	      （`POST /mcp/control/keys` ⇒ **201**，`scopes` 含 `mcp.write`）
+	//	    · 且**持 `mcp.admin` 的业务 key 签得出**带 `mcp.write` 的子 key
+	//	      ⇒ ⇒ 「admin 不隐含写授权」这条契约**从来不是靠
+	//	      `ControlScopes()` 的词表边界保证的**
+	//	    ⇒ ⇒ 而**是靠 `writeGranted` 的显式携带判定保证的**
+	//	      （它**不走** `HasScope` ⇒ ⇒ `mcp.admin` 的超集语义
+	//	      **覆盖不到**它 ⇒ ⇒ 子 key 必须**显式**带 `mcp.write`
+	//	      才会在出站 JWT 里扩入 write scope）
+	//	    ⇒ ⇒ 既然「admin 隐式下发写授权」这条路**本来就走不通**，
+	//	      上一版那条论证就**不成立** ⇒ ⇒ 把它当「不进
+	//	      `ControlScopes()`」的理由是**错的**
+	//	    ⇒ ⇒ 而照上一版实施（`unknownScopes` 只认 `ControlScopes()`）
+	//	      会引入一个**行为回归**：控制面**签不出**带写授权位的 key
+	//	      ⇒ ⇒ §8.2 已对外发布的能力**彻底不可达**
+	//	      （本轮实测：在途改动下 `POST /mcp/control/keys` 带
+	//	        `mcp.write` ⇒ **400 unknown scope**）
+	//
+	//	★ 修正后的口径（R14-3 定谳）：
+	//	  · `ControlScopes()` ＝ **控制面能力位**词表（**不含** `mcp.write`）
+	//	    ⇒ ⇒ **对外广告**的口径不变（RFC 9728 `scopes_supported`
+	//	      **不广告**写授权位 ⇒ ⇒ 客户端不会误以为「申请得到」）
+	//	  · 控制面**签发**路径的**封闭词表校验**认**两类**位
+	//	    （`ControlScopes()` ＋ `WriteScopes()`）⇒ ⇒ 写授权位
+	//	    **可显式签发**（与 HEAD 行为**逐字一致** ⇒ 零回归）
+	//	  · 「admin 不隐含写授权」**由 `writeGranted` 保证**
+	//	    （**不走** `HasScope`）⇒ ⇒ 契约**逐字保留**
+	//
+	//	★ 契约纪律：`mcp.write` 的**字面值逐字不动**
+	//	  （`docs/mcp-gateway/04-operations.md` §8.2 已对外发布）。
+	ScopeMCPWrite = "mcp.write"
 )
 
-// ControlScopes 返回网关支持的全部 scope（RFC 9728 元数据与文档口径用）。
+// ControlScopes 返回网关**控制面**支持的全部 scope
+// （RFC 9728 元数据、控制面签发校验与文档口径用）。
+//
+// ★ 2026-12-26（第十四轮批判式审计轮 R14-3）★：**控制面词表**。
+//
+//	本函数是**控制面侧**共用的 scope 词表：
+//	  · `GET /.well-known/oauth-protected-resource` 的 `scopes_supported`
+//	    （RFC 9728 ⇒ 客户端据此知道**能申请**哪些 scope）
+//	  · `unknownScopes`（控制面**签发**路径的封闭词表校验 ⇒ R14-1）
+//	  · `adminScopes`（管理令牌的 scope 超集）
+//
+//	★ ★★ 关键边界 ★★：`mcp.write`（写授权位）**刻意不在**本表
+//	  ⇒ ⇒ 见 `ScopeMCPWrite` 的注释：它是**另一类**东西
+//	  （**出站**写授权位，不是**控制面**能力位）
+//	  ⇒ ⇒ 「admin 不隐含写授权」这条 ADR 契约**由词表边界保证**。
 func ControlScopes() []string {
 	return []string{
 		ScopeRead, ScopeExecute, ScopeAdmin,
@@ -345,7 +430,40 @@ func ControlScopes() []string {
 	}
 }
 
-// adminScopes 返回管理令牌对应的 scope 集（超集）。
+// WriteScopes 返回网关的**出站写授权位**词表。
+//
+// ★ 2026-12-26（第十四轮批判式审计轮 R14-3）★：**与控制面词表分开**。
+//
+//	根因：`mcp.write` 是**出站**写授权位（`writeGranted` 的判据）
+//	  ⇒ ⇒ 它的**唯一**消费点是出站 service JWT 的 scope 扩入
+//	  ⇒ ⇒ 而**控制面**词表（`ControlScopes()`）是另一类东西
+//	  ⇒ ⇒ 两类词表**分开**才能各自守住各自的语义。
+//
+//	★ 为什么共享凭证路径**必须**认它：
+//	  宿主 API key（`SharedCredential.Scopes`）→ `normalizeSharedScopes`
+//	  ⇒ ⇒ 此前按控制面词表过滤 ⇒ ⇒ `mcp.write` 被**静默丢弃**
+//	  ⇒ ⇒ 宿主路径**永远拿不到**写授权 ⇒ ⇒ §8.2 已对外发布的
+//	  能力**不可达**（PROBE-R14-F 实测）。
+//
+//	★ 为什么它**不**进 `ControlScopes()`：
+//	  见 `ScopeMCPWrite` 的注释（对外广告 + admin 隐式委派两重代价）。
+//
+//	★ 口径：只含 `mcp.write` 一个位 ⇒ ⇒ 与控制面词表**正交**
+//	  ⇒ ⇒ `HasScope`（`mcp.admin` 超集）**不覆盖**它
+//	  ⇒ ⇒ 写授权**只能显式**给到（`writeGranted` 的既有语义逐字保留）。
+func WriteScopes() []string {
+	return []string{ScopeMCPWrite}
+}
+
+// adminScopes 返回管理令牌对应的 scope 集（控制面超集）。
+//
+// ★ 第十四轮批判式审计轮 R14-3 ★：**与 `ControlScopes()` 同款**
+//
+//	  （★ 两者本就**同属控制面** ⇒ 无需分叉 ★）。
+//
+//		★ 口径：管理令牌是**控制面**超集 ⇒ ⇒ 但**不含** `mcp.write`
+//		  （写授权位不在控制面词表里 ⇒ 见 `ScopeMCPWrite` 的注释）
+//		  ⇒ ⇒ 「admin 不隐含写授权」这条 ADR 契约**逐字保留**。
 func adminScopes() []string {
 	return ControlScopes()
 }

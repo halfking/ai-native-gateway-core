@@ -330,16 +330,36 @@ func TestRound13AuditRingMasksClientMethodName(t *testing.T) {
 func TestRound13AuditRingMasksNestedDetail(t *testing.T) {
 	const pii = "r13probe" + "@" + "example.com"
 	g, srv := newTestGateway(t, nil)
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-1）★：**注入向量改了** ★
+	//
+	//	第十四轮给控制面**签发**路径加了 scope **封闭词表校验**
+	//	  ⇒ ⇒ `POST /mcp/control/keys` 申请 `mcp.weird/<邮箱>`
+	//	    现在**根本签不出去**（400）⇒ ⇒ 旧的注入向量**失效**
+	//	  ⇒ ⇒ 而这条用例的**被测对象**是「审计环的**嵌套容器**
+	//	    内部不得明文」⇒ ⇒ **与 scope 从哪来无关**
+	//
+	//	★ 新向量（**仍然生产可达** ★）：
+	//	  ① 直接 `IssueKey` 签一把**持有 PII 形状 scope** 的 key
+	//	    （★ 走的是**注册面**、**不是**控制面签发路径 ⇒ ⇒
+	//	      R14-1 的封闭词表校验**管不到**它 ⇒ ⇒ **存量 key 语义不变** ★）
+	//	  ② 用它打一个**需要 `mcp.manage`** 的控制面端点
+	//	    ⇒ ⇒ 触发 `writeForbidden` ⇒ ⇒ 审计事件的
+	//	    `detail.granted_scopes`（**`[]string`** ⇒ **正是嵌套容器** ★）
+	//	    携带该 PII ⇒ ⇒ **生产可达** ★
+	//
+	//	★ 为什么必须改而不是删：
+	//	  「审计环嵌套容器不漏明文」这条**契约**仍然成立
+	//	  ⇒ ⇒ 删掉它等于**让一条已确认的洞失去回归守护** ★
 	secret := issueKey(t, g, KeySpec{
 		TenantID: "default",
-		Scopes:   []string{ScopeRead, ScopeExecute, ScopeManage},
+		Scopes:   []string{ScopeRead, ScopeExecute, "mcp.weird/" + pii},
 	})
 
-	// ★ 申请一把**带 PII 形状 scope** 的子凭证 ⇒ 触发 scope 升级审计。
-	status, _, raw := keyReq(t, srv.URL, http.MethodPost, "/mcp/control/keys", secret,
-		`{"tenant_id":"default","scopes":["mcp.weird/`+pii+`"]}`)
+	// ★ 命中**只读**端点（`mcp.analyze`）⇒ ⇒ 触发 `writeForbidden`
+	//   ⇒ ⇒ 审计事件的 `detail.granted_scopes`（`[]string`）携带 PII。
+	status, _, raw := keyReq(t, srv.URL, http.MethodGet, "/mcp/control/stats", secret, "")
 	if status != http.StatusForbidden {
-		t.Fatalf("POST /control/keys status=%d body=%s", status, raw)
+		t.Fatalf("GET /control/stats status=%d body=%s", status, raw)
 	}
 
 	// ① 内存环：`Detail` 的**嵌套容器**内部不得明文。
@@ -436,8 +456,18 @@ func TestRound13ControlPlaneKeyFreeTextIsMasked(t *testing.T) {
 	const pii = "r13probe" + "@" + "example.com"
 	_, srv := newTestGateway(t, nil)
 
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-1）★：**注入向量改了** ★
+	//
+	//	第十四轮给控制面**签发**路径加了 scope **封闭词表校验**
+	//	  ⇒ ⇒ `mcp.weird/<邮箱>` 现在**签不出去**（400）
+	//	  ⇒ ⇒ 而这条用例的**被测对象**是「凭证对象的**七个用户自填位**
+	//	    在**读出面**必须脱敏」⇒ ⇒ **与 scope 是否合法无关**
+	//	  ⇒ ⇒ 所以 scope 换成**合法值**，PII 仍留在**其余六个位**
+	//	    （`name` / `allowed_tools` / `denied_tools` /
+	//	    `allowed_adapters` / `agent_id` / `bindings` 的键名）★
+	//	  ⇒ ⇒ 用例的**判据一字不改**，只换**注入通道** ★
 	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/keys",
-		`{"tenant_id":"default","scopes":["mcp.read","mcp.weird/`+pii+`"],`+
+		`{"tenant_id":"default","scopes":["mcp.read"],`+
 			`"name":"n-`+pii+`","allowed_tools":["t-`+pii+`"],`+
 			`"denied_tools":["d-`+pii+`"],"allowed_adapters":["a-`+pii+`"],`+
 			`"agent_id":"ag-`+pii+`","bindings":{"b-`+pii+`":true}}`)

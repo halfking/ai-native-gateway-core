@@ -1383,6 +1383,43 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	if spec.TenantID == "" {
 		spec.TenantID = c.tenantOf(r)
 	}
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-1）★：**scope 封闭词表校验**
+	//   （写出面收口 ⇒ 根治 R-L491-4）。
+	//
+	//	根因：scope **没有封闭词表** ⇒ ⇒ 客户端可把任意文本写进 `Scopes`
+	//	  ⇒ ⇒ 该文本进**注册面**（落盘）＋**审计环**（NDJSON 落盘）
+	//	  ⇒ ⇒ 而历轮修法**只遮了读出面** ⇒ ⇒ 本类只治了读侧。
+	//
+	//	修法：**未知 scope 直接拒绝**（400）⇒ ⇒ 写出面不再原样接收。
+	//
+	//	★ 口径：
+	//	  · **只**在控制面**签发**这条写出路径上收口
+	//	    ⇒ ⇒ 数据面**读**既有 key 的 scope **不受影响**
+	//	    ⇒ ⇒ 存量 key（可能含历史未知 scope）**继续可用**
+	//	  · 授权判定**零变化**（`HasScope` 只做精确相等 ⇒
+	//	    未知 scope 本来就不授权 ⇒ 拒绝它不改变任何授权语义）
+	//	  · **省略** scopes 时仍走既有默认档 `[mcp.read, mcp.execute]`
+	//	    （`IssueKey` 的既有行为逐字不动）
+	//	  · 词表**同源**＝`ControlScopes()` ＋ `WriteScopes()`
+	//	    （见 R14-3：**两类**位都要认 ⇒ ⇒ 否则控制面签不出
+	//	    `mcp.write` ⇒ ⇒ 与 HEAD 行为不一致 ⇒ ⇒ 行为回归）
+	if unknown := unknownScopes(spec.Scopes); len(unknown) > 0 {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
+			"error":          "unknown scope",
+			"unknown_scopes": unknown,
+			// ★ 回出口径含**两类**位 ⇒ ⇒ 客户端照着提示就能
+			//	  申请到合法 scope（**含**写授权位）⇒ ⇒ 零歧义。
+			"valid_scopes": append(append([]string{}, ControlScopes()...), WriteScopes()...),
+		})
+		c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
+			Kind:     AuditKindAuthz,
+			Outcome:  OutcomeDenied,
+			TenantID: spec.TenantID,
+			Reason:   "unknown_scope",
+			Detail:   map[string]any{"unknown_scopes": unknown},
+		}))
+		return
+	}
 	// ★ 权限放大防护：业务 key 签发的凭证**不得超出签发者自身权限**。
 	//   管理令牌不受限（超集）；业务 key 逐个 scope 校验（含省略 scopes 时
 	//   的既有默认档 [mcp.read, mcp.execute]）。

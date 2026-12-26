@@ -775,6 +775,25 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
  ★ 而**未知 scope 本就不授权**（`HasScope` 只做精确相等）
       ⇒ ⇒ 遮 `Scopes` **不改变任何授权语义**。
 
+66. **控制面签发凭证时 scope 必须在封闭词表内（2026-12-26 第十四轮新增，第 65 条的续）**：
+    `POST /mcp/control/keys` 此前原样接收任意 scope 字符串，未知 scope 会进入注册面、审计环与控制面读出面。
+    现在未知 scope 返回 400 `unknown scope`，响应列出 `unknown_scopes` 与 `valid_scopes`。
+    合法词表是控制面能力位 `ControlScopes()` 加上写授权位 `mcp.write`；省略 scopes 仍使用默认档 `[mcp.read, mcp.execute]`。
+    存量 key 的读取与授权判定不受影响。
+
+67. **审计环与控制面凭证的身份维度位同样脱敏（2026-12-26 第十四轮新增）**：
+    `UserID` / `OrgID` / `AgentID` / `Team` 来自签发请求体，属于用户自填文本。
+    审计环写入前对这四个位脱敏；控制面凭证响应（创建、列表、轮换）对 `user_id` / `org_id` 脱敏。
+    第 60 条与第 65 条中「`UserID` / `OrgID` 原样」的说法以本条为准。
+    审计 `Detail` 的键名也过脱敏器：不含 PII 形状的契约键名逐字节原样；键名在同一对象内撞名时追加 `#2`／`#3` 后缀，嵌套对象同样处理。
+    取舍：审计查询按 `user_id` 原值过滤不再命中已脱敏的事件，需按脱敏后的值过滤。
+
+68. **共享凭证路径保留 `mcp.write`，工具调用指标的 tool label 有界（2026-12-26 第十四轮新增）**：
+    宿主 API key 的能力位投影此前按控制面词表过滤，`mcp.write` 被静默丢弃。现在共享凭证路径同时认可 `WriteScopes()`。
+    `mcp.write` 仍不进入 `ControlScopes()`，因此不出现在 RFC 9728 的 `scopes_supported` 中；admin 仍不隐含写授权。
+    `mcp_gateway_tool_calls_total` 与 `mcp_gateway_tool_call_latency_seconds` 的 `tool` label 此前直接使用客户端自填的工具名。
+    现在只有注册表中登记过的工具使用登记名，经规范化名回退解析的未登记工具统一记为 `<adapter>__unregistered`。
+
 ## 4. 排障
 
 | 症状 | 排查 |

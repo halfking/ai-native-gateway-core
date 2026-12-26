@@ -1094,8 +1094,9 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	}
 
 	latency := res.Latency.Milliseconds()
-	toolCallsTotal.WithLabelValues(params.Name, "ok").Inc()
-	toolLatency.WithLabelValues(params.Name).Observe(res.Latency.Seconds())
+	metricTool := g.metricToolLabel(ctx, id.TenantID, adapter, params.Name)
+	toolCallsTotal.WithLabelValues(metricTool, "ok").Inc()
+	toolLatency.WithLabelValues(metricTool).Observe(res.Latency.Seconds())
 	g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
 		// ★ R7-13：notification 形态 ⇒ 记 protocol（不进调用分析口径）。
 		Kind:      callAuditKind(ctx),
@@ -1107,6 +1108,26 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 		LatencyMS: latency,
 	}))
 	return out, nil, http.StatusOK
+}
+
+// metricToolLabel 返回工具调用指标的 tool label。
+//
+// ★ 2026-12-26（第十四轮 R14-4 指标面）★：此前直接用客户端自填的
+//
+//	params.Name。<adapter>__<任意后缀> 会经规范化名回退解析成功
+//	（回退合成的 Tool.Name 就是客户端原文）⇒ 每个新后缀生成一条
+//	永久保留的 Prometheus 序列，基数无界（实测 PROBE-R14-G）。
+//
+//	口径：只有注册表里登记过的工具才用它的登记名；其余（回退解析的
+//	未登记工具）一律归到 <adapter>__unregistered，基数受适配器数量约束。
+func (g *Gateway) metricToolLabel(ctx context.Context, tenantID string, adapter Adapter, requested string) string {
+	if stored, err := g.store.GetTool(ctx, tenantID, requested); err == nil && stored != nil && stored.Name != "" {
+		return stored.Name
+	}
+	if adapter.Name != "" {
+		return adapter.Name + "__unregistered"
+	}
+	return "unregistered"
 }
 
 // MCP tool failures may be represented by isError inside a successful
@@ -2941,13 +2962,65 @@ func maskAuditEventFreeText(ev AuditEvent) AuditEvent {
 	if ev.Reason != "" {
 		ev.Reason = maskAuditFreeText(ev.Reason)
 	}
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-2）★：**身份维度位**也是
+	//   **用户自填**的自由文本 ⇒ 必须过脱敏器。
+	//
+	//	根因：第十三轮的口径清单把 `UserID` / `OrgID` / `AgentID` 归为
+	//	  「身份维度」⇒ ⇒ **不动** ⇒ ⇒ 而这三个位的来源是
+	//	  **控制面 `POST /mcp/control/keys` 的请求体**
+	//	  （`KeySpec.UserID` / `OrgID` / `AgentID`）⇒ ⇒
+	//	  客户端可写**任意文本**（实测 PROBE-R14-E：`user_id="alice <邮箱>"`）
+	//	  ⇒ ⇒ 而这些位会进**每一条**数据面审计事件
+	//	  ⇒ ⇒ 且**随 NDJSON 落盘**（长期留存面）
+	//	  ⇒ ⇒ 明文 PII **永久留存**。
+	//
+	//	★ 为什么这**不破坏**归因能力：
+	//	  归因（谁调用）靠的是 `KeyID`（网关生成的 `key_<hash>`）
+	//	  与 `SubjectUserID`（**数值**主体指纹，`json:"-"` ⇒ 不落盘）
+	//	  ⇒ ⇒ `UserID` 是**展示维度**（分析报告的 `by_user` 分组）
+	//	  ⇒ ⇒ 遮了它**只**影响「按原值分组」的检索
+	//	  ⇒ ⇒ 与 R-L491-1 / R-L491-2 **同族**（不泄漏 vs 可按原值检索）⇒
+	//	  ⇒ **本轮登记为取舍**（见 R-L492-2）。
+	//
+	//	★ 边界：`TenantID` / `KeyID` / `Capability` / `Sensitivity` /
+	//	  `Adapter` ⇒ **不动**（结构化治理元数据 ⇒ 遮了破坏统计口径）。
+	//	★ `Team` ＝ `OrgID` 的回退 ⇒ ⇒ 一并遮（否则同一份明文换个位再来）。
+	if ev.UserID != "" {
+		ev.UserID = maskAuditFreeText(ev.UserID)
+	}
+	if ev.OrgID != "" {
+		ev.OrgID = maskAuditFreeText(ev.OrgID)
+	}
+	if ev.AgentID != "" {
+		ev.AgentID = maskAuditFreeText(ev.AgentID)
+	}
+	if ev.Team != "" {
+		ev.Team = maskAuditFreeText(ev.Team)
+	}
 	if len(ev.Detail) == 0 {
 		return ev
 	}
-	detail := make(map[string]any, len(ev.Detail))
-	for k, v := range ev.Detail {
+	// ★ 第十四轮补漏 ★：键名脱敏改为逐层处理，并做同对象内防撞（见 maskAuditDetailKeys）。
+	detail := maskAuditDetailKeys(ev.Detail)
+	for k, v := range detail {
 		// ★ 键名是**契约**（`requested_tool` / `reject_reason` / …）⇒ 原样。
-		detail[k] = maskAuditDetailValue(v)
+		//
+		// ★ 2026-12-26（第十四轮批判式审计轮 R14-4）★：但**契约词汇**原样
+		//   ≠ **任意文本**原样。
+		//
+		//	根因：R12-4 / R13-5 的口径是「键名是契约 ⇒ 原样」
+		//	  ⇒ ⇒ 而这个口径**过宽** ⇒ ⇒ 客户端可以把**任意文本**当键名
+		//	  ⇒ ⇒ 明文 PII 从**键名位**漏出去（实测 PROBE-R14-C：
+		//	  `detail` 的键名原样带着邮箱）。
+		//
+		//	修法：**键名也过脱敏器** ⇒ ⇒
+		//	  · 契约词汇（`requested_tool` / `reject_reason` / `error` …）
+		//	    ⇒ 脱敏器认不出 ⇒ ⇒ **逐字节原样**（契约保真 ★）
+		//	  · PII 形状的键名 ⇒ ⇒ 被遮
+		//	⇒ ⇒ 这是对 R12-4 口径的**限窄**（不是推翻）：
+		//	  「键名原样」的口径从「**一切**键名原样」收窄为
+		//	  「**不含 PII 形状**的键名原样」。
+		detail[maskAuditFreeText(k)] = maskAuditDetailValue(v)
 	}
 	ev.Detail = detail
 	return ev
@@ -2972,6 +3045,24 @@ func maskAuditEventFreeText(ev AuditEvent) AuditEvent {
 //	  · `[]string` / `[]any` ⇒ **逐元素递归**（元素类型不变 ⇒ JSON 结构不变 ★）
 //	  · `map[string]any` ⇒ **逐值递归**（**键名仍原样** ⇒ 契约位保真 ★）
 //	  · 数字 / 布尔 / `nil` ⇒ **原样**（结构化计数与开关 ⇒ 遮了破坏统计口径 ★）
+//
+// maskAuditDetailKeys 对一个 Detail 对象的**键名**逐个脱敏，并保证同一对象内键名唯一。
+//
+// ★ 2026-12-26（第十四轮补漏）★：
+//
+//	① 顶层键名脱敏后，两个不同的 PII 键名会撞成同一个占位符
+//	   ⇒ 后者覆盖前者 ⇒ 静默丢一条 detail（实测探针：len=1）。
+//	   沿用 MaskJSONResult / R13-5 的「撞名追加 #2／#3 后缀」口径。
+//	② 嵌套 map 的键名同样处理。
+func maskAuditDetailKeys(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	used := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[uniqueJSONKey(maskAuditFreeText(k), used)] = v
+	}
+	return out
+}
+
 func maskAuditDetailValue(v any) any {
 	switch val := v.(type) {
 	case string:
@@ -2989,8 +3080,10 @@ func maskAuditDetailValue(v any) any {
 		}
 		return out
 	case map[string]any:
-		out := make(map[string]any, len(val))
-		for k, item := range val {
+		// ★ 第十四轮补漏 ★：嵌套对象的**键名**此前原样保留（实测嵌套邮箱键名明文），
+		//   与顶层键名同口径逐层脱敏，并防撞名。
+		out := maskAuditDetailKeys(val)
+		for k, item := range out {
 			out[k] = maskAuditDetailValue(item)
 		}
 		return out
@@ -3557,6 +3650,35 @@ func (g *Gateway) maskKeyForControl(k Key) Key {
 	}
 	k.Name = g.maskControlText(k.Name)
 	k.AgentID = g.maskControlText(k.AgentID)
+	// ★ 2026-12-26（第十四轮批判式审计轮 R14-5）★：**身份维度位**
+	//   也是**用户自填**的自由文本 ⇒ 必须过脱敏器。
+	//
+	//	根因：R13-8 给控制面凭证对象列了「六个用户自填自由文本位」
+	//	  （`Scopes` / `AllowedTools` / `DeniedTools` /
+	//	  `AllowedAdapters` / `Name` / `AgentID` / `Bindings` 的键名）
+	//	  ⇒ ⇒ 而**漏了** `UserID` 与 `OrgID`
+	//	  ⇒ ⇒ 这两个位的来源是**控制面 `POST /mcp/control/keys` 的
+	//	  请求体**（`KeySpec.UserID` / `OrgID`）⇒ ⇒ 客户端可写
+	//	  **任意文本**
+	//	  ⇒ ⇒ 而它们会进**写响应面**（`POST /keys` 201 的 `key` 对象）
+	//	  **和**读出面（`GET /mcp/control/keys` 的列表面）
+	//	  ⇒ ⇒ 两处都**明文**（实测 PROBE-R14-CTRL）。
+	//
+	//	★ 为什么遮它**不破坏**授权链：
+	//	  授权判定**读注册面**（`store.GetKey` / `identityFromKeyRecord`）
+	//	  ⇒ ⇒ **不读**这份响应 ⇒ ⇒ 零授权语义变化
+	//	  ⇒ ⇒ 与 R13-8 那六个位**同款**口径（只遮**回出**的副本）。
+	//
+	//	★ 为什么与 R14-2（审计环侧遮身份维度位）**同款**：
+	//	  同一个值在**两条出站面**上都明文 ⇒ ⇒ 遮审计环那一面
+	//	  而留控制面那一面 ⇒ ⇒ **同一个洞**从另一条路出来
+	//	  ⇒ ⇒ 本轮**两侧一起收口**。
+	//
+	//	★ 边界：`TenantID` / `KeyID` / `Status` / `Prefix` /
+	//	  `ToolAllowEnforce` / `ExpiresAt` ⇒ **不动**
+	//	  （结构化治理元数据 ⇒ 遮了破坏统计口径与生命周期判定）。
+	k.UserID = g.maskControlText(k.UserID)
+	k.OrgID = g.maskControlText(k.OrgID)
 	k.Scopes = g.maskControlTexts(k.Scopes)
 	k.AllowedTools = g.maskControlTexts(k.AllowedTools)
 	k.DeniedTools = g.maskControlTexts(k.DeniedTools)

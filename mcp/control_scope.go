@@ -253,6 +253,84 @@ func delegateScopesOK(issuer *Identity, requested []string) (string, error) {
 	return "", nil
 }
 
+// unknownScopes 返回请求里**不在**网关 scope 词表内的那些 scope。
+//
+// ★ 2026-12-26（第十四轮批判式审计轮 R14-1）★：**封闭词表校验**。
+//
+//	根因：R-L491-4（第十三轮移交项）—— scope **没有封闭词表校验**
+//	  ⇒ ⇒ `IssueKey` 原样存 `spec.Scopes`
+//	  ⇒ ⇒ 客户端可把**任意文本**写进 `Scopes`
+//	  ⇒ ⇒ 那个文本会：
+//	    · 进**注册面**（落盘注册表 ⇒ 长期留存）
+//	    · 进**审计环**（`detail.granted_scopes` ⇒ NDJSON 落盘）
+//	    · 进**控制面读出面**（`GET /mcp/control/keys`）
+//	  ⇒ ⇒ 而历轮修法**只遮了读出面**（R13-7 遮审计环、R13-8 遮控制面）
+//	  ⇒ ⇒ **写出面仍原样接收** ⇒ ⇒ **本类只治了读侧**。
+//
+//	★ 为什么这是**根治**而不是又一处打补丁：
+//	  scope 是**能力位** ⇒ ⇒ 它的取值集合**必须**是封闭的
+//	  ⇒ ⇒ 未知 scope **在写入口就拒绝** ⇒ ⇒
+//	  下游所有面（注册面／审计环／控制面／分析维度）**自动**干净
+//	  ⇒ ⇒ 读侧那些脱敏**仍然保留**（双保险：存量注册面仍有原文）。
+//
+//	★ 口径：**只**在控制面**签发**这条写出路径上收口
+//	  ⇒ ⇒ 数据面**读**既有 key 的 scope **不受影响**（存量 key 继续可用）
+//	  ⇒ ⇒ 授权判定**零变化**（`HasScope` 只做精确相等 ⇒
+//	    未知 scope 本来就不授权 ⇒ 拒绝它**不改变**任何授权语义）。
+//
+//	★ ★★★ 第十四轮 R14-3 修正：词表**不是**只有 `ControlScopes()` ★
+//
+//	  根因：上一版让本函数只认 `ControlScopes()` ⇒ ⇒ 而
+//	    `ControlScopes()` **刻意不含** `mcp.write`（写授权位）
+//	    ⇒ ⇒ 控制面**签不出**带写授权位的 key
+//	    ⇒ ⇒ 而 HEAD（`0006f27233`）**签得出**（实测 **201**）
+//	    ⇒ ⇒ 上一版引入了一个**行为回归**：§8.2 已对外发布的
+//	      写授权能力**彻底不可达**
+//	    ⇒ ⇒ 而这与本轮 R14-3 的本意（让共享凭证路径认 `mcp.write`）
+//	      **自相矛盾**（一条路修好、另一条路堵死 ⇒ ⇒ 能力整体仍不可达）。
+//
+//	  修法：词表取**两类**位的并集
+//	    ⇒ `ControlScopes()`（**控制面**能力位）
+//	    ⇒ `WriteScopes()`（**出站**写授权位）
+//	    ⇒ ⇒ 写授权位**可显式签发**（与 HEAD 逐字一致 ⇒ 零回归）
+//	    ⇒ ⇒ 未知 scope 仍被拒（封闭词表的目的仍在）
+//	    ⇒ ⇒ 「admin 不隐含写授权」**由 `writeGranted` 保证**
+//	      （它**不走** `HasScope` ⇒ ⇒ 契约逐字保留）
+//
+//	★ 边界：**对外广告**的口径**不变**
+//	  （`ControlScopes()` 仍是 RFC 9728 `scopes_supported` 的唯一来源
+//	  ⇒ ⇒ `mcp.write` **不**被对外广告 ⇒ ⇒ 客户端不会误以为
+//	    「在控制面申请得到」⇒ ⇒ 而它仍可由持有者**显式**申请/携带）。
+func unknownScopes(requested []string) []string {
+	if len(requested) == 0 {
+		return nil
+	}
+	known := make(map[string]struct{}, len(ControlScopes())+len(WriteScopes()))
+	for _, scope := range ControlScopes() {
+		known[scope] = struct{}{}
+	}
+	for _, scope := range WriteScopes() {
+		known[scope] = struct{}{}
+	}
+	out := make([]string, 0, len(requested))
+	seen := make(map[string]struct{}, len(requested))
+	for _, scope := range requested {
+		scope = strings.TrimSpace(scope)
+		if scope == "" {
+			continue
+		}
+		if _, ok := known[scope]; ok {
+			continue
+		}
+		if _, ok := seen[scope]; ok {
+			continue
+		}
+		seen[scope] = struct{}{}
+		out = append(out, scope)
+	}
+	return out
+}
+
 // keyScopesWithinIssuer 报告目标 key 的 scope 集合是否都在签发者权限内。
 //
 // 用于**轮换**：轮换会返回新 key 的明文 ⇒ 若目标 key 的权限高于轮换者，
