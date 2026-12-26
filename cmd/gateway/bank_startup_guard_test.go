@@ -204,6 +204,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankOutputComplianceStartupError(os.LookupEnv, errors.New("boom")); err != nil {
 		t.Fatalf("default profile must not block output compliance startup: %v", err)
 	}
+	if err := bankOutputComplianceBypassStartupError(os.LookupEnv, true, true); err != nil {
+		t.Fatalf("default profile must not block cred-recovery-disabled startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -331,5 +334,70 @@ func TestBankOutputComplianceGateWiredInMain(t *testing.T) {
 	}
 	if got := strings.Count(text, "bankOutputComplianceStartupError(os.LookupEnv,"); got != 2 {
 		t.Fatalf("main.go bankOutputComplianceStartupError call sites = %d, want 2 (write-time redactor + initGoalControl)", got)
+	}
+}
+
+// 输出合规链因 cred-recovery 开关被跳过（Q4-b ⑧，R-L495-1 收口）：Bank 画像下拒启，
+// default 零变更；lite/no-DB 的 Bank 由 T-04 闸覆盖（本闸返回 nil 不重复）。
+func TestBankOutputComplianceBypassStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	cases := []struct {
+		name                 string
+		vals                 map[string]string
+		dbAvailable          bool
+		credRecoveryDisabled bool
+		wantErr              bool
+		wantContain          string
+	}{
+		{name: "default + db + cred disabled → allowed", vals: map[string]string{}, dbAvailable: true, credRecoveryDisabled: true},
+		{name: "bank global + db + cred enabled → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, dbAvailable: true, credRecoveryDisabled: false},
+		{name: "bank global + no db + cred disabled → allowed (T-04 covers lite/no-DB)", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, dbAvailable: false, credRecoveryDisabled: true},
+		{name: "bank explicit false + db + cred disabled → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, dbAvailable: true, credRecoveryDisabled: true},
+		{name: "bank global + db + cred disabled → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, dbAvailable: true, credRecoveryDisabled: true, wantErr: true, wantContain: "refusing to start"},
+		{name: "bank per-tenant + db + cred disabled → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, dbAvailable: true, credRecoveryDisabled: true, wantErr: true, wantContain: "LLM_GATEWAY_CRED_RECOVERY_DISABLED"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, dbAvailable: true, credRecoveryDisabled: false, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankOutputComplianceBypassStartupError(lookup(tc.vals), tc.dbAvailable, tc.credRecoveryDisabled)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 的 cred-recovery 跳过路径必须接 Bank 闸：位于 initGoalControl 所在块之前，
+// 且参数取自同一 dbConn 判定与 config.IsCredRecoveryDisabled()。
+func TestBankOutputComplianceBypassGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	if got := strings.Count(text, "bankOutputComplianceBypassStartupError(os.LookupEnv,"); got != 1 {
+		t.Fatalf("main.go bankOutputComplianceBypassStartupError call sites = %d, want 1", got)
+	}
+	gateIdx := strings.Index(text, "bankOutputComplianceBypassStartupError(os.LookupEnv,")
+	blockIdx := strings.Index(text, "if dbConn != nil && dbConn.Enabled() && !config.IsCredRecoveryDisabled() {")
+	if gateIdx < 0 || blockIdx < 0 {
+		t.Fatalf("anchors missing: gate=%d block=%d", gateIdx, blockIdx)
+	}
+	if gateIdx > blockIdx {
+		t.Fatalf("bypass gate must precede the cred-recovery-gated block (gate=%d block=%d)", gateIdx, blockIdx)
 	}
 }

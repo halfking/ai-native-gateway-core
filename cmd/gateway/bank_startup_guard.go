@@ -48,6 +48,15 @@
 //	     ⇒ 必须 fail-closed。default 画像下两处仍仅 WARN 并沿用「feature inert」
 //	     降级（零行为变更）。db == nil 的显式禁用（lite/no-DB）不判失败，记为边界。
 //
+//	Output Compliance（cred-recovery 开关绕过路径，2026-12-27 收口 R-L495-1）：
+//	  ⑧ Bank 画像生效且数据库可用、但 LLM_GATEWAY_CRED_RECOVERY_DISABLED=true
+//	     ⇒ **拒绝启动**。原因：main.go 的 goal/audit/output-compliance 响应拦截器链
+//	     装配（initGoalControl）位于 `if dbConn != nil && dbConn.Enabled() &&
+//	     !config.IsCredRecoveryDisabled()` 块内 ⇒ 该开关会连带跳过响应侧输出合规
+//	     拦截器装配 ⇒ Bank 输出不经合规拦截直出客户端 ⇒ 必须 fail-closed。
+//	     lite/no-DB（数据库不可用）下的 Bank 已由 T-04 闸（adminDB==nil）拒绝，
+//	     不在此闸重复；default 画像恒 nil（零行为变更）。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -169,4 +178,30 @@ func bankOutputComplianceStartupError(lookup func(string) (string, bool), guardE
 	}
 	return fmt.Errorf("bank security profile is active but output compliance failed to assemble: %w; "+
 		"refusing to start with output compliance/redaction silently disabled", guardErr)
+}
+
+// bankOutputComplianceBypassStartupError 判输出合规拦截器链因 cred-recovery 开关被
+// 跳过时，Bank 画像下是否必须拒绝启动（R-L495-1 收口；Q4-b ⑧）。
+//
+// dbAvailable：数据库是否可用（main.go 的 initGoalControl 装配块前置条件之一）。
+// credRecoveryDisabled：LLM_GATEWAY_CRED_RECOVERY_DISABLED=true。
+//
+// 口径：Bank 画像生效且 dbAvailable 且 credRecoveryDisabled ⇒ 拒绝启动。原因：
+// main.go 的 goal/audit/output-compliance 拦截器链装配（initGoalControl）位于
+// `if dbConn != nil && dbConn.Enabled() && !config.IsCredRecoveryDisabled()` 块内
+// ⇒ 开关打开会连带跳过响应侧输出合规拦截器装配 ⇒ Bank 输出不经合规拦截直出。
+// 数据库不可用（lite/no-DB）下的 Bank 已由 T-04 闸（adminDB==nil）拒绝，此处返回
+// nil 不重复；default 画像 / 开关关闭 / DB 不可用 ⇒ nil（既有行为零变更）。
+// Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规闸同口径）。
+func bankOutputComplianceBypassStartupError(lookup func(string) (string, bool), dbAvailable, credRecoveryDisabled bool) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || !dbAvailable || !credRecoveryDisabled {
+		return nil
+	}
+	return errors.New("bank security profile is active and LLM_GATEWAY_CRED_RECOVERY_DISABLED is set; " +
+		"cred-recovery disable also skips the goal/audit/output-compliance interceptor chain " +
+		"(initGoalControl) in main.go; refusing to start with output compliance disabled")
 }

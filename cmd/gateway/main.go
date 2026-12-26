@@ -4364,6 +4364,13 @@ func main() {
 	}
 
 	// worker/gate matrix and residual-risk notes.
+	// Q4-b ⑧（R-L495-1 收口）：cred-recovery 关闭会连带跳过下方 initGoalControl 的
+	// 响应侧输出合规拦截器装配 ⇒ Bank 画像下必须 fail-closed（default 零变更）。
+	if bankErr := bankOutputComplianceBypassStartupError(os.LookupEnv,
+		dbConn != nil && dbConn.Enabled(), config.IsCredRecoveryDisabled()); bankErr != nil {
+		slog.Error("bank profile: output compliance chain skipped (cred recovery disabled); refusing to start (fail-closed)", "error", bankErr)
+		os.Exit(1)
+	}
 	if dbConn != nil && dbConn.Enabled() && !config.IsCredRecoveryDisabled() {
 		slog.Info("CHECKPOINT: inside bg services enabled block",
 			"runtime_role", cfg.RuntimeRole,
