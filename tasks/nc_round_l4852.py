@@ -196,8 +196,8 @@ def nc4_disable_destructive_guard():
     """Turn off the destructive-migration detection."""
     return Mutation(
         "NC-4", DERIVE,
-        "        if _DESTRUCTIVE.search(strip_sql_comments(body)):",
-        "        if False and _DESTRUCTIVE.search(strip_sql_comments(body)):",
+        "        if unsafe:",
+        "        if False and unsafe:",
         "TestE2ESandboxReplayRefusesDestructiveMigrations",
     )
 
@@ -219,12 +219,23 @@ def nc5_drop_1019_from_replay():
     )
 
 
+def nc6_ignore_dead_branch():
+    """Simulate a scanner that treats IF FALSE as reachable."""
+    return Mutation(
+        "NC-6", DERIVE,
+        'active = possible and condition != "FALSE"',
+        'active = possible',
+        "TestE2ESandboxDestructiveBranchReachability",
+    )
+
+
 CONTROLS = [
     ("NC-1", nc1_handwritten_list),
     ("NC-2", nc2_version_only_match),
     ("NC-3", nc3_watermark_too_far),
     ("NC-4", nc4_disable_destructive_guard),
     ("NC-5", nc5_drop_1019_from_replay),
+    ("NC-6", nc6_ignore_dead_branch),
 ]
 
 

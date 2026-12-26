@@ -142,10 +142,95 @@ _SELF_REGISTRATION = re.compile(
 # them applied, so a destructive file in the replay set is a defect in the
 # derivation, not a legitimate replay. The guard below makes that a loud,
 # early failure instead of a mid-replay abort.
-_DESTRUCTIVE = re.compile(
-    r"\b(?:DROP\s+TABLE|DROP\s+SCHEMA|RENAME\s+TO|DROP\s+COLUMN)\b",
-    re.IGNORECASE,
+# Tokenize first so comments cannot start inside literals or identifiers.
+_TOKEN = re.compile(
+    r"""\s+|--[^\r\n]*|/\*|\$(?:[^\W\d]\w*)?\$|"""
+    r"""[eE]'(?:\\.|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|[\w$]+|.""",
+    re.DOTALL,
 )
+
+
+def _tokens(sql):
+    pos = 0
+    while pos < len(sql):
+        match = _TOKEN.match(sql, pos)
+        value, pos = match.group(), match.end()
+        if value.isspace() or value.startswith("--"):
+            continue
+        if value == "/*":
+            depth = 1
+            for marker in re.finditer(r"/\*|\*/", sql[pos:]):
+                depth += 1 if marker.group() == "/*" else -1
+                if not depth:
+                    pos += marker.end()
+                    break
+            else:
+                raise ValueError("unterminated comment")
+            continue
+        if value.startswith("$") and value.endswith("$") and len(value) >= 2:
+            end = sql.index(value, pos)
+            yield (sql[pos:end],)
+            pos = end + len(value)
+        elif value.startswith("'") and len(value) > 1:
+            yield (value[1:-1].replace("''", "'"),)
+        elif value in ("'", '"'):
+            raise ValueError("unterminated quote")
+        else:
+            yield value.upper()
+
+
+def _unsafe_sql(sql, procedural=False):
+    """Only eliminate branches proven dead by literal boolean conditions."""
+    words = list(_tokens(sql))
+    active = True
+    branches = []
+    i = 0
+    while i < len(words):
+        word = words[i]
+        prev = words[i - 1] if i else ";"
+        following = words[i + 1] if i + 1 < len(words) else None
+        i += 1
+        if word == "DO" and following not in ("UPDATE", "NOTHING") and active:
+            if following == "LANGUAGE":
+                i += 2
+            if i >= len(words) or not isinstance(words[i], tuple):
+                return True  # Unknown body encoding, refuse replay.
+            if _unsafe_sql(words[i][0], procedural=True):
+                return True
+            continue
+        if procedural:
+            if word == "CASE":
+                # CASE owns its ELSE, including inside an IF condition.
+                branches.append(("CASE", active, active))
+            elif word == "END" and branches and branches[-1][0] == "CASE":
+                _, active, _ = branches.pop()
+                i += following == "CASE"
+            elif word == "END" and following == "IF":
+                if not branches:
+                    return True
+                _, active, _ = branches.pop()
+                i += 1
+            elif (word == "IF" and prev in (";", "BEGIN", "THEN", "ELSE", "LOOP")) or (
+                word in ("ELSIF", "ELSEIF") and branches
+            ):
+                parent, possible = active, active
+                if word in ("ELSIF", "ELSEIF"):
+                    _, parent, possible = branches.pop()
+                # Do not fold a prefix such as FALSE OR current_setting(...).
+                condition = following if words[i + 1:i + 2] == ["THEN"] else None
+                branches.append(("IF", parent, possible and condition != "TRUE"))
+                active = possible and condition != "FALSE"
+            elif word == "ELSE" and branches:
+                active = branches[-1][2]
+        if not active:
+            continue
+        if word == "EXECUTE":  # Dynamic SQL may be assembled at runtime.
+            return True
+        if word == "DROP" and following in ("TABLE", "SCHEMA", "COLUMN"):
+            return True
+        if word == "RENAME" and following == "TO":
+            return True
+    return bool(branches)  # Fail closed on an unbalanced block.
 
 
 def strip_sql_comments(text):
@@ -255,10 +340,7 @@ def replay_list(source_rows, manifest_path=MANIFEST_PATH, startup_dir=STARTUP_DI
 def destructive_entries(replay, startup_dir=STARTUP_DIR):
     """Return the replay entries that drop or rename a relation.
 
-    These must never be replayed onto a cloned source. The check is textual
-    (DROP TABLE / DROP SCHEMA / RENAME TO / DROP COLUMN) and therefore
-    conservative: it can flag a file whose destructive statement is unreachable
-    on this source, but it cannot miss one.
+    Unknown dynamic SQL and unparseable blocks also prevent replay.
     """
     flagged = []
     for index, name in replay:
@@ -266,7 +348,11 @@ def destructive_entries(replay, startup_dir=STARTUP_DIR):
         if not path.exists():
             continue
         body = path.read_text(encoding="utf-8", errors="replace")
-        if _DESTRUCTIVE.search(strip_sql_comments(body)):
+        try:
+            unsafe = _unsafe_sql(body)
+        except (ValueError, RecursionError):
+            unsafe = True
+        if unsafe:
             flagged.append((index, name))
     return flagged
 

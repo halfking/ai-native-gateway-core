@@ -401,3 +401,34 @@ func TestE2ESandboxDerivationModuleExists(t *testing.T) {
 		t.Fatalf("the derivation module %s is missing: %v", e2eDerivePy, err)
 	}
 }
+
+// The same DDL must trip the guard only when its branch can run.
+func TestE2ESandboxDestructiveBranchReachability(t *testing.T) {
+	cmd := exec.Command("python3", "-B", "-c", `
+import pathlib, tempfile
+from startup_migrations import destructive_entries
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = pathlib.Path(tmp) / "probe.sql"
+    replay = [(1, path.name)]
+    def check(sql, unsafe):
+        path.write_text(sql)
+        actual = destructive_entries(replay, tmp)
+        if actual != (replay if unsafe else []):
+            raise AssertionError((sql, unsafe, actual))
+
+    for condition, unsafe in [("TRUE", True), ("FALSE", False), ("FALSE OR flag", True)]:
+        check(f"DO $b$ BEGIN IF {condition} THEN DROP TABLE victim; END IF; END $b$;", unsafe)
+    check("DO $$ BEGIN IF true THEN NULL; ELSE DROP SCHEMA s; END IF; END $$;", False)
+    check("DO $$ BEGIN IF false THEN IF flag THEN DROP TABLE t; END IF; "
+          "ELSIF flag THEN ALTER TABLE t RENAME TO u; END IF; END $$;", True)
+    check("DO $$ BEGIN IF false THEN NULL; END IF; ALTER TABLE t DROP COLUMN c; END $$;", True)
+    check("SELECT 'DROP TABLE t', $$DROP SCHEMA s$$; /* DROP COLUMN c */", False)
+    check("SELECT '--'; DROP /* note */ TABLE t;", True)
+    check("DO $$ BEGIN EXECUTE 'DROP ' || 'TABLE t'; END $$;", True)
+`)
+	cmd.Dir = filepath.Join(e2eRepoRoot(t), e2eScopeDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("branch guard: %v\n%s", err, out)
+	}
+}
