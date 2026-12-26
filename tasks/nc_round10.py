@@ -7,14 +7,16 @@
 """
 import hashlib, os, shutil, subprocess, sys, tempfile
 
-REPO = os.path.expanduser("/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor")
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "scripts", "lib"))
+import gocache
 
 def sha(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 def run_tests(pattern):
     r = subprocess.run(["go", "test", "./mcp/", "-run", pattern, "-count=1"],
-                       cwd=REPO, capture_output=True, text=True)
+                       cwd=REPO, env=gocache.env("mutate", REPO), capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 def apply(path, old, new):

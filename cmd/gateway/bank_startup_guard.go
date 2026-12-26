@@ -31,6 +31,14 @@
 //	  ★ 单个插件清单缺 .sig / 验签失败仍维持 T-07 既有「逐插件拒载」口径，
 //	    不在此处拒启（见 plugin-runtime/signature_policy.go）。
 //
+//	SmartSaniGuard（输入脱敏 + 占位符还原 + 输出敏感闸，2026-12-26 收口）：
+//	  ⑥ Bank 画像生效且 SmartSaniGuard 装配降级/失败 ⇒ **拒绝启动**。降级/失败
+//	     三种形态：规则配置脱敏规则集不可读（回落内置 fallback 规则集）、输入侧
+//	     脱敏中间件构造失败、还原拦截器构造失败（成对纪律会撤回全部守卫）。而
+//	     default 画像下这三条只记 WARN 并沿用既有降级路径（「整面撤下」不再静默，
+//	     但在 Bank 下等于输入明文直出上游 + 原文不可还原 ⇒ 必须 Fail-closed）。
+//	     chatHandler == nil（没有挂载面）不判失败，记为边界。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -111,4 +119,23 @@ func bankPluginSignatureStartupError(lookup func(string) (string, bool), scanErr
 			manifestCandidates, pluginruntime.PluginSigningPubkeyEnvKey)
 	}
 	return nil
+}
+
+// bankSmartSaniGuardStartupError 判 SmartSaniGuard 装配面在启动期是否必须拒绝启动。
+//
+// guardErr：installSmartSaniGuard 的第二个返回值（装配降级/失败；nil 表示完整在位）。
+//
+// 口径：Bank 画像生效且 guardErr != nil ⇒ 拒绝启动（不能带着脱敏/还原/输出闸缺席
+// 或降级规则集跑 Bank 流量）；default 画像恒 nil（既有 WARN＋降级路径零变更）。
+// Bank env 解析失败 ⇒ error（无法判定画像，与 T-04/T-06/T-07 闸同口径）。
+func bankSmartSaniGuardStartupError(lookup func(string) (string, bool), guardErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || guardErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active but SmartSaniGuard failed to assemble: %w; "+
+		"refusing to start with input sanitization/restoration degraded or withdrawn", guardErr)
 }

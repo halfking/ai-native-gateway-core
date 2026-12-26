@@ -22,6 +22,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -530,15 +532,24 @@ func buildSanitizeInputMiddleware(redisClient *redis.Client, detector *sanitize.
 	return mw.Wrap, nil
 }
 
-func newSanitizePatternDetector() *sanitize.PatternDetector {
-	const configPath = "configs/sensitive_patterns.yaml"
+func newSanitizePatternDetector() (*sanitize.PatternDetector, error) {
+	return loadSanitizePatternDetector("configs/sensitive_patterns.yaml")
+}
+
+// loadSanitizePatternDetector 装载脱敏规则配置；失败时仍返回内置 fallback 检测器
+// （default 画像零行为变更）并把降级事实作为 error 上报。
+func loadSanitizePatternDetector(configPath string) (*sanitize.PatternDetector, error) {
 	detector, err := sanitize.NewPatternDetectorFromFile(configPath)
 	if err != nil {
 		slog.Warn("sanitize pattern config unavailable; using built-in fallback", "path", configPath, "error", err)
-		return sanitize.NewPatternDetector()
+		// 仍返回内置 fallback 检测器（default 画像零行为变更）；第二个返回值把
+		// 「本次装配跑的是降级规则集」这一事实交给调用方 —— Bank 画像下由
+		// bankSmartSaniGuardStartupError 判定为装配失败（fail-closed，见
+		// bank_startup_guard.go ⑥）。
+		return sanitize.NewPatternDetector(), fmt.Errorf("sensitive pattern config %q unavailable (built-in fallback active): %w", configPath, err)
 	}
 	slog.Info("sanitize pattern detector ready", "path", configPath)
-	return detector
+	return detector, nil
 }
 
 // installSmartSaniGuard 在 chatHandler 上挂载 SmartSaniGuard 的请求侧
@@ -555,11 +566,41 @@ func newSanitizePatternDetector() *sanitize.PatternDetector {
 // 入口：main.go 在调用 initGoalControl 之外单独调用本函数，
 //
 //	bgDataPlaneOnly 与 !bgDataPlaneOnly 两个分支都会执行。
-func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *streaming.ImagesGenerationsHandler, videosHandler *streaming.VideosGenerationsHandler, redisClient *redis.Client, db *sql.DB) *sanitize.PatternDetector {
+//
+// 返回值：
+//   - 第一个返回值是检测器（装配降级时仍返回可用实例，default 画像行为不变）；
+//   - 第二个返回值报告本次装配是否**降级/失败**：
+//     ① 规则配置不可读，回落到内置 fallback 规则集；
+//     ② 输入侧脱敏中间件构造失败（跳过请求侧）；
+//     ③ 还原拦截器构造失败（按成对纪律撤回输入侧与 media 面）。
+//     任何一项都意味着 SmartSaniGuard 没有以完整形态在位。default 画像只记
+//     WARN 并沿用既有降级路径（调用方可忽略）；Bank 画像下由
+//     bankSmartSaniGuardStartupError 转为**拒启**（Q4-b，见 bank_startup_guard.go ⑥）。
+//   - chatHandler == nil：没有可挂载的请求面 ⇒ (nil, nil)（边界见同处注释）。
+func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *streaming.ImagesGenerationsHandler, videosHandler *streaming.VideosGenerationsHandler, redisClient *redis.Client, db *sql.DB) (*sanitize.PatternDetector, error) {
 	if chatHandler == nil {
-		return nil
+		return nil, nil
 	}
-	detector := newSanitizePatternDetector()
+	detector, detectorErr := newSanitizePatternDetector()
+	return installSmartSaniGuardWith(chatHandler, imagesHandler, videosHandler, redisClient, db, detector, detectorErr, nil, nil)
+}
+
+// installSmartSaniGuardWith 是 installSmartSaniGuard 的可注入实现：检测器与两个
+// 构造函数由调用方传入，测试据此覆盖三条降级分支（而不依赖不可控的 DB/Redis）。
+func installSmartSaniGuardWith(
+	chatHandler *streaming.ChatHandler,
+	imagesHandler *streaming.ImagesGenerationsHandler,
+	videosHandler *streaming.VideosGenerationsHandler,
+	redisClient *redis.Client,
+	db *sql.DB,
+	detector *sanitize.PatternDetector,
+	detectorErr error,
+	buildInput func(*redis.Client, *sanitize.PatternDetector, *sql.DB) (func(http.Handler) http.Handler, error),
+	buildRestore func(*redis.Client, *sanitize.PatternDetector) (*sanitize.SanitizeRestoreInterceptor, error),
+) (*sanitize.PatternDetector, error) {
+	if chatHandler == nil {
+		return nil, nil
+	}
 	installSanitizeRuleManager(chatHandler, detector, db, redisClient)
 	chatHandler.SetHistoryGuardFactory(detector.HistoryGuard)
 	// 2026-11-23：历史守卫判决缓存 + 归约逐条并行（见 history_guard_memo_init.go）。
@@ -568,8 +609,26 @@ func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *st
 	installSessionDigest(chatHandler)
 
 	// 1. 输入侧中间件（chatHandler.ServeHTTP 入口处生效）
-	mwFn, mwErr := buildSanitizeInputMiddleware(redisClient, detector, db)
+	if buildInput == nil {
+		// 保持 buildSanitizeInputMiddleware 的 AST 调用级证据（dataplane_guard_surface_test.go）。
+		buildInput = func(redisClient *redis.Client, detector *sanitize.PatternDetector, db *sql.DB) (func(http.Handler) http.Handler, error) {
+			return buildSanitizeInputMiddleware(redisClient, detector, db)
+		}
+	}
+	if buildRestore == nil {
+		// 保持 buildSanitizeRestoreInterceptor 的 AST 调用级证据（dataplane_guard_surface_test.go）。
+		buildRestore = func(redisClient *redis.Client, detector *sanitize.PatternDetector) (*sanitize.SanitizeRestoreInterceptor, error) {
+			return buildSanitizeRestoreInterceptor(redisClient, detector)
+		}
+	}
+	var inputErr error
+	mwFn, mwErr := buildInput(redisClient, detector, db)
 	if mwErr != nil || mwFn == nil {
+		if mwErr != nil {
+			inputErr = fmt.Errorf("smart_sani_guard input middleware init failed: %w", mwErr)
+		} else {
+			inputErr = errors.New("smart_sani_guard input middleware init failed: nil middleware")
+		}
 		slog.Warn("smart_sani_guard: input middleware init failed, skip request-side",
 			"error", mwErr)
 	} else {
@@ -588,8 +647,14 @@ func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *st
 
 	// 2. 响应侧还原拦截器：先恢复输出中的原文，再让 output_compliance
 	//    检查真实客户端可见内容。此前反向排序会让合规检查只看到占位符。
-	restoreHook, restoreErr := buildSanitizeRestoreInterceptor(redisClient, detector)
+	restoreHook, restoreErr := buildRestore(redisClient, detector)
 	if restoreErr != nil || restoreHook == nil {
+		var restoreReportErr error
+		if restoreErr != nil {
+			restoreReportErr = fmt.Errorf("smart_sani_guard restore interceptor init failed: %w", restoreErr)
+		} else {
+			restoreReportErr = errors.New("smart_sani_guard restore interceptor init failed: nil interceptor")
+		}
 		slog.Warn("smart_sani_guard: restore interceptor init failed, skip response-side",
 			"error", restoreErr)
 		// media 面撤回到无守卫（输入中间件已在上段挂上）：半装配
@@ -609,7 +674,7 @@ func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *st
 		chatHandler.SetSanitizeInputMiddleware(nil)
 		slog.Warn("smart_sani_guard: chat input middleware retracted — paired-assembly discipline (§704②)",
 			"reason", "restore interceptor init failed")
-		return detector
+		return detector, errors.Join(detectorErr, inputErr, restoreReportErr)
 	}
 	// media 面的响应侧还原补挂：输入中间件 + 还原拦截器成对生效。
 	if imagesHandler != nil {
@@ -658,7 +723,9 @@ func installSmartSaniGuard(chatHandler *streaming.ChatHandler, imagesHandler *st
 	chatHandler.SetResponseInterceptor(response.NewInterceptorChain(ordered...))
 	slog.Info("smart_sani_guard: restore interceptor wired",
 		"chain_length", len(ordered), "output_sensitive_action", action)
-	return detector
+	// 输入侧失败但还原侧成功时，链上只有「输出闸 + 还原」而无输入脱敏中间件：
+	// 仍是降级装配，必须如实上报（default 沿用既有行为；Bank 由启动闸拒启）。
+	return detector, errors.Join(detectorErr, inputErr)
 }
 
 // wireRestoredValueSource 把还原器的会话原值来源注入给可选的输出合规拦截器。

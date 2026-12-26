@@ -24,6 +24,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
+import gocache
 DERIVE = ROOT / "scripts/e2e/scope-usage/startup_migrations.py"
 SANDBOX = ROOT / "scripts/e2e/scope-usage/sandbox.py"
 
@@ -39,7 +41,7 @@ def sha256(path):
 def run_gate():
     """Run the drift gate. Returns (passed: bool, output: str)."""
     proc = subprocess.run(
-        GATE_CMD, cwd=ROOT, capture_output=True, text=True, timeout=600,
+        GATE_CMD, cwd=ROOT, env=gocache.env("mutate", ROOT), capture_output=True, text=True, timeout=600,
     )
     out = proc.stdout + proc.stderr
     return proc.returncode == 0, out
