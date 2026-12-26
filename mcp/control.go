@@ -775,7 +775,8 @@ func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Reques
 		Adapter:  in.Name,
 		Reason:   "adapter_created",
 	})
-	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", controlAdapterView(in, controlIdentity(r)))
+	// ★ 第十轮审计 ★：写响应面与读出面同口径脱敏（此前原样回出注册面原文）。
+	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", controlAdapterView(c.gateway.maskAdapterForControl(in), controlIdentity(r)))
 }
 
 func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) {
@@ -941,7 +942,8 @@ func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	c.gateway.invalidateToolCache(name)
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(merged, controlIdentity(r)))
+	// ★ 第十轮审计 ★：局部更新会保留既有 description / instructions ⇒ 响应面必须脱敏。
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(c.gateway.maskAdapterForControl(merged), controlIdentity(r)))
 }
 
 func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Request) {
@@ -1068,7 +1070,8 @@ func (c *ControlPlane) handleCreateTool(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	c.gateway.registerCatalogTool(&in)
-	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
+	// ★ 第十轮审计 ★：写响应面与 GET /tools 同口径脱敏（描述 + 输入 schema）。
+	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", c.gateway.maskToolForControl(in))
 }
 
 func (c *ControlPlane) handleGetTool(w http.ResponseWriter, r *http.Request) {
@@ -1166,7 +1169,8 @@ func (c *ControlPlane) handleUpdateTool(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	c.gateway.registerCatalogTool(&merged)
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", merged)
+	// ★ 第十轮审计 ★：局部更新会保留既有描述与 schema ⇒ 响应面必须脱敏。
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", c.gateway.maskToolForControl(merged))
 }
 
 func (c *ControlPlane) handleDeleteTool(w http.ResponseWriter, r *http.Request) {

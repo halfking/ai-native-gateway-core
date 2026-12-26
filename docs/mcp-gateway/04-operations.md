@@ -33,7 +33,7 @@
 | `MCP_GATEWAY_BOOTSTRAP_APPLY_DEVICE_LIMIT` | `3` | 每设备每 10 分钟申请上限 |
 | `MCP_GATEWAY_BOOTSTRAP_READ_IP_LIMIT` | `30` | status/claim 每 IP 每分钟上限 |
 | `MCP_GATEWAY_CONTROL_SCOPE` | `on` | 控制面 scope 鉴权开关。`off` ⇒ 控制面**只认管理令牌**（回退到「业务 key 无控制面权限」）；`on` ⇒ 业务 key 可按 `mcp.register`/`mcp.manage`/`mcp.analyze`/`mcp.topology` 访问控制面 |
-| `MCP_GATEWAY_TRUSTED_PROXY_CIDRS` | 空 | 可信代理网段（逗号分隔的 CIDR，**支持 IPv4 与 IPv6**）。**只在直接对端落在这些网段时**才采信 `X-Forwarded-For`／`X-Real-IP` ⇒ 引导面（**免认证**面）的每 IP 限流才不会被伪造头绕过。**未配置 ⇒ 一律不信转发头**（fail-closed）⇒ 所有人的限流计数落到**直接对端**（生产即 nginx 的 IP）⇒ **必须**把 nginx 来源网段配进来。★ 与主网关的 `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` 是**两个独立变量**（MCP 挂在另一个 mux ⇒ 不在中间件链内 ⇒ 不共享 ctx）⇒ **不能**互相顶替。单条非法 CIDR **忽略该条**（其余照常生效）。★ 部署脚本 `scripts/deploy-seamless-docker.sh` 已接线（读 env 文件跨部署保留 ＋ 写回落盘 ＋ 注入容器），判据门 `scripts/deploy-seamless-mcp_proxy_env_test.sh` |
+| `MCP_GATEWAY_TRUSTED_PROXY_CIDRS` | 空 | 可信代理网段（逗号分隔的 CIDR，**支持 IPv4 与 IPv6**）。**只在直接对端落在这些网段时**才采信 `X-Forwarded-For`／`X-Real-IP` ⇒ 引导面（**免认证**面）的每 IP 限流才不会被伪造头绕过。**未配置 ⇒ 一律不信转发头**（fail-closed）⇒ 所有人的限流计数落到**直接对端**（生产即 nginx 的 IP）⇒ **必须**把 nginx 来源网段配进来。★ **采信是「两条通道互证」口径**（第十轮）：XFF 取**右端向左第一个非可信代理跳**（nginx 用 `$proxy_add_x_forwarded_for` ⇒ 第一跳是客户端自己写的 ⇒ 不可信），且 `X-Real-IP` 必须**与该值一致**才采信（211 的 nginx 对客户端自带的 `X-Real-IP` 是**原样透传**⇒ 同样可伪造）。★ 与主网关的 `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` 是**两个独立变量**（MCP 挂在另一个 mux ⇒ 不在中间件链内 ⇒ 不共享 ctx）⇒ **不能**互相顶替。单条非法 CIDR **忽略该条**（其余照常生效）。★ 部署脚本 `scripts/deploy-seamless-docker.sh` 已接线（读 env 文件跨部署保留 ＋ 写回落盘 ＋ 注入容器），判据门 `scripts/deploy-seamless-mcp_proxy_env_test.sh` |
 | `MCP_GATEWAY_LISTEN` | `:8089` | 独立进程的监听地址（`cmd/mcp-gateway` 用） |
 
 ## 2. 部署形态
@@ -602,6 +602,68 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
     ★ 现已统一：改用 `net.SplitHostPort`（标准库自带 IPv6 括号处理）
       ⇒ ⇒ 网段判定对 IPv6 成立 ⇒ 配置**不再**是摆设。
 
+57. **转发头的采信必须是「两条通道互证」（2026-12-26 第十轮新增，第 54/56 条的续）**：
+    第 54 条把「只在直接对端可信时才信转发头」落地了
+    ⇒ 但**取 XFF 的哪一跳**、以及**要不要信 `X-Real-IP`**，两个问题都还开着
+    ⇒ ⇒ 本条把两个口径都定死。
+    ★ **XFF 必须取「右端向左第一个非可信代理跳」**：
+      仓内与 211 的 nginx 一律用
+      `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`
+      ⇒ nginx **追加**它看到的真实对端
+      ⇒ XFF = `<客户端自己伪造的>, <真实客户端>`
+      ⇒ ⇒ **第一跳恰恰是攻击者可控的**
+      ⇒ ⇒ 实测：轮换伪造 IP ⇒ 每次都落到不同的桶 ⇒ 限流被绕过。
+    ★ **`X-Real-IP` 也不能无条件优先采信**（★ 本条最容易被漏掉 ★）：
+      211 的真实 nginx 形态是
+      `map $http_x_real_ip $ns_real_ip { default $http_x_real_ip; '' $remote_addr; }`
+      ＋ `proxy_set_header X-Real-IP $ns_real_ip;`
+      ⇒ ⇒ 客户端**自带** `X-Real-IP` 时 nginx **原样透传**（不覆盖）
+      ⇒ ⇒ `X-Real-IP` **同样是客户端可伪造的**
+      ⇒ ⇒ 把它放在最高优先级等于把刚补上的绕过口子重新打开。
+    ★ 现已统一（**互证**口径）：
+      ① 先从 XFF **右端向左**推出可信的客户端 IP（不可伪造 ⇒ 链由代理追加）；
+      ② `X-Real-IP` **合法**且**等于**①的值 ⇒ 采信（两条独立通道互证成功）；
+      ③ `X-Real-IP` **合法**但**不等于**① ⇒ **不采信**（与代理链矛盾 ⇒ fail-closed）；
+      ④ **没有 XFF** ⇒ `X-Real-IP` 也**不采信**（无对照 ⇒ 无法证明）。
+      ⇒ ⇒ 单条通道被伪造时**无法生效** ⇒ 两条通道必须同时指向同一个 IP。
+    ★ 与主网关的差异（诚实登记）：`middleware.resolveClientIP` 是
+      「`X-Real-IP` 优先」，但它的调用方是**主网关**
+      （有 `origin.client_ip` 中间件兜底）⇒ 两处口径**有意不同**。
+
+58. **同一类对象的**所有**自由文本字段必须一起过脱敏器（2026-12-26 第十轮新增，第 52/53 条的续）**：
+    第 52 条要求「控制面发现面的脱敏必须覆盖适配器与 schema」，
+    第 53 条要求「单条视图也必须脱敏」
+    ⇒ 但两者都只遮了**部分字段** ⇒ ⇒ 口径继续分裂。
+    ★ **适配器（Adapter）**：R9-1 只遮了 `Description` / `Instructions` 两个标量
+      ⇒ 而 `DisplayName`（展示名）与 `UseCases` / `Tags` / `Work`
+      （面向智能体的自由文本数组）**同样来自上游自述**
+      ⇒ ⇒ 来源与可攻击性**完全同质** ⇒ ⇒ 必须一起遮。
+      实测：四个字段同时原样回出上游写的邮箱，
+      而**同一个响应体**里的 `Description` 已是 `[REDACTED_EMAIL]`。
+    ★ **工具（Tool）**：**写响应面**（`POST /tools` / `PUT /tools/{name}`）
+      与**读响应面**（`GET /tools` / `GET /tools/{name}`）口径**分裂**
+      ⇒ ⇒ 且 `PUT` 是**局部更新** ⇒ 不带 `description` 时
+      响应里是**注册面存的既有原文** ⇒ ⇒ 写响应面必须与读响应面同口径。
+    ★ 现已统一：`maskAdapterForControl` 覆盖适配器的**六个**自由文本字段；
+      `maskToolForControl` 同时用于读写两面；
+      `/catalog` 的三组数组改用**脱敏后**的那份（不再从原文克隆）。
+    ★ **不改**的字段：适配器 `Name` / `Endpoint` / `Capability` / `Visibility`
+      与工具的 `Name` / `Adapter` 等**结构化治理元数据**
+      ⇒ ⇒ 它们不是自由文本 ⇒ 脱敏会破坏契约。
+
+59. **schema 的自由文本位包括**容器内部（2026-12-26 第十轮新增，第 55 条的续）**：
+    第 55 条定的是「只脱敏自由文本**取值位**」，
+    但「取值位」的**实现**只处理了**标量** ⇒ ⇒ 容器漏了。
+    ★ 实测**四条**漏法（每条都有 PROBE 证据）：
+      ① `default` 的值是**对象** ⇒ 对象内部的字符串不过脱敏器；
+      ② `default` 的值是**数组** ⇒ 数组元素不过脱敏器；
+      ③ `examples` 的元素是**对象** ⇒ 对象内部不过脱敏器；
+      ④ `example` 的值是**对象或数组** ⇒ 同上。
+    ★ 现已统一：容器帧继承「我在自由文本位之内」的标记
+      ⇒ ⇒ 容器**内部**的**字符串值**该遮
+      ⇒ ⇒ 而容器**内部的键名**仍**原样保留**（键名是契约，不是内容）
+      ⇒ ⇒ 与第 55 条「键名／标识符／数字字面量一律原样」**不冲突**。
+
 ## 4. 排障
 
 | 症状 | 排查 |
@@ -664,6 +726,10 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | `GET /mcp/control/tools` 或 `/catalog` 的 `input_schema` 里看到上游声明的**邮箱／卡号** | 第九轮修复前：schema 的 `description` / `default` / `example` **从来没**过脱敏器 ⇒ 第九轮起 schema 走**结构感知**脱敏（只遮自由文本位 ⇒ 键名与契约逐字节保真）⇒ 仍复现 ⇒ 检查网关版本 |
 | 客户端报「**schema 校验失败**」或「**入参键名对不上**」 | 第九轮**初版**把 schema 交给**值级**脱敏器 ⇒ ⇒ 属性名 / `required` / `enum` / `minimum` 被改写 ⇒ **改写契约** ⇒ 第九轮起改走**结构感知**脱敏（只遮 `description` / `title` / `default` / `example` 等自由文本位）⇒ 仍复现 ⇒ 检查网关版本 |
 | 引导面（`keys/apply`）的**每 IP 限流**形同虚设（换个 `X-Forwarded-For` 就能继续申请） | 第九轮修复前：`ClientIP` **无条件**信 XFF 第一跳 ⇒ ⇒ 限流**完全可被伪造头绕过** ⇒ 第九轮起**只在直接对端属于可信代理网段时**才信转发头 ⇒ 仍复现 ⇒ 检查 `MCP_GATEWAY_TRUSTED_PROXY_CIDRS` 是否配了 nginx 来源网段 ⇒ ★ **未配置 ⇒ 不信 XFF** ⇒ 所有人的计数落到 nginx 的 IP ⇒ 「一个人输错会锁住所有人」 |
+| 引导面限流**仍**可被伪造头绕过（**自带** `X-Real-IP` 就能换桶） | 第九轮**只**修了「不配置可信网段就信 XFF」⇒ ⇒ 但第十轮复审发现：**取 XFF 第一跳**同样可伪造（nginx 用 `$proxy_add_x_forwarded_for` ⇒ 第一跳是客户端自己写的）⇒ 且 **`X-Real-IP` 在 211 的 nginx 上是原样透传**（`map $http_x_real_ip`）⇒ 第十轮起改走**互证**口径：XFF 取**右端向左第一个非可信代理跳**，且 `X-Real-IP` 必须**与之一致**才采信 ⇒ 仍复现 ⇒ 检查网关版本 |
+| `POST`/`PUT /mcp/control/adapters`（或 `/tools`）的**响应体**里看到上游声明的**邮箱／卡号**（而 `GET` 同一对象时没有） | 第十轮修复前：**写响应面**没过脱敏器 ⇒ ⇒ 且 `PUT` 是**局部更新** ⇒ 不带 `description` 时响应里是**注册面存的既有原文** ⇒ 第十轮起写响应面与读响应面**同口径** ⇒ 仍复现 ⇒ 检查网关版本 |
+| `GET /mcp/control/adapters` 的 `display_name` / `use_cases` / `tags` / `work` 里看到上游声明的**邮箱／卡号**（而 `description` 已经是 `[REDACTED_EMAIL]`） | 第十轮修复前：第九轮只遮了适配器的 `description` / `instructions` 两个**标量** ⇒ ⇒ 同样来自上游自述的 `display_name` / `use_cases` / `tags` / `work` **从没**过脱敏器 ⇒ 第十轮起六个自由文本字段**一起**遮 ⇒ 仍复现 ⇒ 检查网关版本 |
+| `GET /mcp/control/tools` 的 `input_schema` 里，`default` / `example` 是**对象或数组**时仍能看到上游声明的**邮箱／卡号** | 第十轮修复前：第九轮的结构感知脱敏只处理了**标量**自由文本位 ⇒ ⇒ 容器内部漏过 ⇒ 第十轮起容器帧继承「在自由文本位之内」的标记 ⇒ **容器内部的字符串值**该遮、**键名**仍原样 ⇒ 仍复现 ⇒ 检查网关版本 |
 | 429 | 令牌桶按 key×类别限流；调 `MCP_GATEWAY_*_RATE_LIMIT` 或等窗口重置 |
 | 客户端拿到 JSON-RPC 错误 `-32603`（HTTP 500），或旧版本收到「200 + 空响应体」 | 出参**不可编码**（最常见：脱敏把**裸 JSON 数字**替换成无引号占位符 ⇒ JSON 非法）⇒ 首查 `mcp_gateway_rpc_encode_errors_total` 与日志 `mcp: json-rpc response encode failed` 的 `err=` ⇒ 修正**产出侧**（脱敏结果必须是合法 JSON） |
 

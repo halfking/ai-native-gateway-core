@@ -457,15 +457,65 @@ func ClientIP(r *http.Request) string {
 		}
 		return remoteHost
 	}
-	// ★ 直接对端可信 ⇒ 才认 XFF 的第一跳（且必须是合法 IP）。
+	// ★ 直接对端可信 ⇒ 才认转发头。
+	//
+	// ★ 第十轮审计 ★：**不能**取 XFF 的第一跳。
+	//   仓内 nginx 配置一律 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`
+	//   ⇒ nginx **追加**它看到的真实对端 ⇒ XFF = "<客户端自己伪造的>, <真实客户端>"
+	//   ⇒ 第一跳恰恰是**攻击者可控**的 ⇒ 轮换伪造值即可绕过引导面的每 IP 限流。
+	//   ⇒ 右端是最近一跳可信代理追加的 ⇒ 客户端伪造的内容只会出现在更左侧。
+	//
+	// ★ 第十轮审计 R10-4 ★：**X-Real-IP 也**不能无条件优先采信。
+	//   211 的真实 nginx 形态是：
+	//     map $http_x_real_ip $ns_real_ip { default $http_x_real_ip; '' $remote_addr; }
+	//     proxy_set_header X-Real-IP $ns_real_ip;
+	//   ⇒ 客户端**自带** X-Real-IP 时 nginx **原样透传**（不覆盖）⇒ ⇒ X-Real-IP
+	//     同样是**客户端可伪造**的 ⇒ ⇒ 优先采信它等于把绕过口子重新打开
+	//     （实测 PROBE-R10-XREAL：真实客户端 203.0.113.9，伪造 6.6.6.6 ⇒ 采信 6.6.6.6）。
+	//
+	//   ⇒ ⇒ 判据改成「**该值必须与 XFF 链推导出的客户端 IP 一致**才采信」：
+	//     · 先从 XFF **右端向左**推出可信的客户端 IP（不可伪造 ⇒ 链由代理追加）
+	//     · X-Real-IP **合法**且**等于**该值 ⇒ 采信（两条独立通道互证）
+	//     · X-Real-IP **合法**但**不等于** ⇒ 说明它与代理链矛盾 ⇒ **不采信**
+	//       （★ 这正是「客户端自带 X-Real-IP」的情形 ⇒ 落回 XFF 推导值 ⇒ 不可伪造 ★）
+	//     · 没有 XFF ⇒ X-Real-IP 也**不采信**（无对照 ⇒ 无法证明 ⇒ fail-closed）
+	//
+	//   ⇒ ⇒ 两条通道的**一致性**成为采信条件 ⇒ 单条通道被伪造时无法生效。
+	//   （★ 与 `middleware.resolveClientIP` 的差异已登记：那边是「X-Real-IP 优先」，
+	//     但它的调用方是**主网关**（有 `origin.client_ip` 中间件兜底）⇒ 口径不同 ★）
+	//
+	//   从 XFF **右端**向左找第一个**不在**可信代理网段里的合法 IP
+	//   ⇒ 右端是最近一跳可信代理追加的 ⇒ 客户端伪造的内容只会出现在更左侧。
+	chainClient := ""
 	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
-		hop := strings.TrimSpace(strings.Split(fwd, ",")[0])
-		if net.ParseIP(hop) != nil {
-			return hop
+		hops := strings.Split(fwd, ",")
+		leftmostTrusted := ""
+		allTrusted := true
+		for i := len(hops) - 1; i >= 0; i-- {
+			hop := strings.TrimSpace(hops[i])
+			if net.ParseIP(hop) == nil {
+				// 非法跳 ⇒ 链条不可信 ⇒ 停止向左追溯。
+				allTrusted = false
+				break
+			}
+			if !trustedProxyPeer(hop) {
+				chainClient = hop
+				break
+			}
+			leftmostTrusted = hop
+		}
+		// 整条链都是合法且可信的代理 ⇒ 取最左跳。
+		if chainClient == "" && allTrusted && leftmostTrusted != "" {
+			chainClient = leftmostTrusted
 		}
 	}
-	if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" && net.ParseIP(real) != nil {
-		return real
+	// ★ X-Real-IP 只有在**与代理链推导值一致**时才采信（互证）。
+	if chainClient != "" {
+		if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" &&
+			net.ParseIP(real) != nil && real == chainClient {
+			return real
+		}
+		return chainClient
 	}
 	if remoteHost == "" {
 		return "unknown"

@@ -2799,8 +2799,30 @@ func (g *Gateway) maskAdapterForControl(a Adapter) Adapter {
 	if g == nil || g.redactor == nil {
 		return a
 	}
+	// ★ 2026-12-26（第十轮批判式审计轮 R10-5）★：**同类自由文本**一起遮。
+	//
+	//	根因：R9-1 只遮了 `Description` / `Instructions` 两个标量字段
+	//	  ⇒ 而 `DisplayName`（展示名）与 `UseCases` / `Tags` / `Work`
+	//	  （面向智能体的自由文本数组）**同样来自上游自述**
+	//	  ⇒ ⇒ 它们的来源与可攻击性**完全同质**
+	//	  ⇒ ⇒ 「一类对象脱敏、另一类字段不脱敏」⇒ **口径分裂**。
+	//
+	//	实测 PROBE-R10-D1：`DisplayName` / `UseCases` / `Tags` / `Work`
+	//	  四处同时原样回出上游写的邮箱 ⇒ 而**同一个响应体**里的
+	//	  `Description` 已是 `[REDACTED_EMAIL]` ⇒ 口径分裂肉眼可见。
+	//
+	//	★ 为什么 `DisplayName` 也要遮：它是**上游自述**的展示名
+	//	  （registry 同步的 `mapAdapter` ⇒ `rs.Name`）
+	//	  ⇒ 与 `Description` 同源 ⇒ 同样可能是邮箱 / 卡号。
+	//
+	//	★ 为什么**不改** `Name` / `Endpoint` / `Capability` / `Visibility` 等：
+	//	  它们是**结构化的治理元数据** ⇒ 不是自由文本 ⇒ 脱敏会破坏契约。
+	a.DisplayName = g.maskControlText(a.DisplayName)
 	a.Description = g.maskControlText(a.Description)
 	a.Instructions = g.maskControlText(a.Instructions)
+	a.UseCases = g.maskControlTexts(a.UseCases)
+	a.Tags = g.maskControlTexts(a.Tags)
+	a.Work = g.maskControlTexts(a.Work)
 	return a
 }
 
@@ -2815,6 +2837,21 @@ func (g *Gateway) maskControlText(text string) string {
 		return text
 	}
 	return g.redactor.Mask(text)
+}
+
+// maskControlTexts 对控制面的一组自由文本逐条脱敏。
+//
+// ★ 2026-12-26（第十轮批判式审计轮 R10-5）★：与 `maskControlText` **同款**口径
+// ⇒ ⇒ 标量与数组两种形态**不可能**再分裂。
+func (g *Gateway) maskControlTexts(texts []string) []string {
+	if g == nil || g.redactor == nil || len(texts) == 0 {
+		return texts
+	}
+	out := make([]string, len(texts))
+	for i, t := range texts {
+		out[i] = g.maskControlText(t)
+	}
+	return out
 }
 
 // maskToolSchemaForControl 给控制面**发现面**的工具输入 schema 套一层脱敏。

@@ -117,13 +117,17 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 			DisplayName:  maskedAdapter.DisplayName,
 			Description:  maskedAdapter.Description,
 			Instructions: maskedAdapter.Instructions,
-			UseCases:     cloneStrings(adapter.UseCases),
-			Tags:         cloneStrings(adapter.Tags),
-			Work:         cloneStrings(adapter.Work),
-			Capability:   adapter.Capability,
-			Sensitivity:  adapter.Sensitivity,
-			Enabled:      adapter.Enabled,
-			Tools:        byAdapter[adapter.Name],
+			// ★ 2026-12-26（第十轮批判式审计轮 R10-5）★：这三组自由文本
+			//   **同样来自上游自述** ⇒ 必须过脱敏器 ⇒ ⇒ 用**脱敏后**的那份
+			//   （`maskedAdapter`）而不是从 `adapter` 原样克隆
+			//   ⇒ ⇒ 否则 `/catalog` 这一面又漏（★ 与工具那半同一个成因 ★）。
+			UseCases:    maskedAdapter.UseCases,
+			Tags:        maskedAdapter.Tags,
+			Work:        maskedAdapter.Work,
+			Capability:  adapter.Capability,
+			Sensitivity: adapter.Sensitivity,
+			Enabled:     adapter.Enabled,
+			Tools:       byAdapter[adapter.Name],
 		}
 		if entry.DisplayName == "" {
 			entry.DisplayName = entry.Name

@@ -118,6 +118,11 @@ type schemaFrame struct {
 	hasPending bool
 	// elemFreeText 标记「本数组帧的元素**是不是**自由文本」。
 	elemFreeText bool
+	// inFreeText 标记「本容器**整体**处在自由文本取值位之内」
+	//（例如 default / example 的值是对象或数组，或 examples 的元素是容器）。
+	// ★ 第十轮审计 ★：容器内部的**字符串值**同样是样例值 ⇒ 该遮；
+	//   容器内部的**键名**仍原样保留。
+	inFreeText bool
 }
 
 // maskSchemaPreserving 逐字面量重写 JSON Schema，只替换**自由文本取值位**。
@@ -164,9 +169,15 @@ func maskSchemaPreserving(r *Redactor, raw string) (string, bool) {
 			// ★ 推入子容器帧：数组帧的「元素是否自由文本」
 			//   由**父帧的归属键**决定（`examples` ⇒ 是；`enum` / `const` ⇒ 否）。
 			frame := schemaFrame{isObject: c == '{'}
+			parent := top()
+			// ★ 第十轮审计 ★：父容器本身在自由文本位之内，或父对象的归属键
+			//   是自由文本取值位（default / example …）⇒ 子容器整体也在自由文本位之内。
+			frame.inFreeText = parent.inFreeText ||
+				(!parent.isObject && parent.elemFreeText) ||
+				(parent.isObject && parent.hasPending && schemaFreeTextValueKeys[parent.pendingKey])
 			if !frame.isObject {
-				parent := top()
-				frame.elemFreeText = parent.hasPending && schemaFreeTextArrayKeys[parent.pendingKey]
+				frame.elemFreeText = frame.inFreeText ||
+					(parent.hasPending && schemaFreeTextArrayKeys[parent.pendingKey])
 			}
 			frames = append(frames, frame)
 			out.WriteByte(c)
@@ -209,6 +220,8 @@ func maskSchemaPreserving(r *Redactor, raw string) (string, bool) {
 			// ★ ② 这是**值位** ⇒ 只在「归属键是自由文本」时脱敏。
 			masked := value
 			switch {
+			case cur.inFreeText:
+				masked = r.MaskToolResult(value)
 			case cur.isObject && cur.hasPending && schemaFreeTextValueKeys[cur.pendingKey]:
 				masked = r.MaskToolResult(value)
 			case !cur.isObject && cur.elemFreeText:
