@@ -242,3 +242,48 @@ func TestScanPluginsWithReport_CandidatesCountedUnderBankRejection(t *testing.T)
 		}
 	})
 }
+
+// TestScanPluginsCountsSymlinkedPluginDir —— ★ 2026-12-26（12h 修订审计轮 G-1，P1）★
+//
+//	**符号链接目录必须计入候选**：启动扫描（`os.ReadDir` ＋ `DirEntry.IsDir()`）
+//	与 controller 的加载路径（`filepath.Join(dir,id)` ＋ `EvalSymlinks`）
+//	必须看到**同一批**插件目录。
+//
+//	★ 修复前：符号链接目录被启动扫描**跳过**（`IsDir()` 对符号链接返回 false）
+//	⇒ 候选数 0 ⇒ Bank 画像 + 缺签名公钥时，T-07「有候选却没装配签名门禁
+//	⇒ 拒绝启动」**被绕过**（网关照常启动）。
+//	★ 边界：插件本身仍会被验签拒载 ⇒ 不会执行未签名代码；
+//	  被修复的是「拒启」这一层。
+func TestScanPluginsCountsSymlinkedPluginDir(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real-plugin")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatalf("mkdir real plugin dir: %v", err)
+	}
+	manifest := filepath.Join(real, "plugin-manifest.json")
+	writeTestManifest(t, manifest, "demo-a", "0.1.0")
+
+	root := filepath.Join(base, "plugins")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatalf("mkdir plugins root: %v", err)
+	}
+	// 插件根目录下放一个**指向真实目录的符号链接**。
+	if err := os.Symlink(real, filepath.Join(root, "linked-plugin")); err != nil {
+		t.Skipf("symlink unsupported on this platform: %v", err)
+	}
+
+	_, report, err := scanPluginsWithReport(root, pluginruntime.NewRegistry())
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if report.Candidates != 1 {
+		t.Fatalf("candidates = %d, want 1（符号链接目录必须计入候选，⇒ 否则 T-07 启动拒启可被绕过）", report.Candidates)
+	}
+	// ★ 端到端：候选数 > 0 且缺签名公钥 ⇒ 启动闸必须**拒绝启动**。
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_PROFILE", "true")
+	t.Setenv("LLM_GATEWAY_BANK_SECURITY_TENANTS", "")
+	t.Setenv(pluginruntime.PluginSigningPubkeyEnvKey, "")
+	if err := bankPluginSignatureStartupError(os.LookupEnv, nil, report.Candidates, os.Getenv(pluginruntime.PluginSigningPubkeyEnvKey)); err == nil {
+		t.Fatalf("符号链接插件目录 + 缺签名公钥 ⇒ 必须拒绝启动，却放行了")
+	}
+}

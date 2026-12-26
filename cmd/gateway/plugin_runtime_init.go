@@ -45,7 +45,32 @@ func scanPluginsWithReport(pluginsDir string, reg *pluginruntime.Registry) ([]*p
 	}
 	var manifests []*pluginruntime.Manifest
 	for _, e := range entries {
-		if !e.IsDir() {
+		// ★ 2026-12-26（12h 修订审计轮 G-1，P1）★：**符号链接目录也必须计入候选**。
+		//
+		//	修复前：`e.IsDir()` 对**符号链接**返回 false（`DirEntry` 报的是
+		//	链接自身的类型，不是它指向的目标）⇒ 指向真实插件目录的符号链接
+		//	被**整体跳过** ⇒ 启动扫描**看不到**它。
+		//
+		//	★ 为什么这是安全缺陷：controller 的加载路径
+		//	  （`plugin-runtime/controller/manifests.go`）用
+		//	  `filepath.Join(dir,id)` ＋ `EvalSymlinks` ⇒ **能**解析同一
+		//	  符号链接目录 ⇒ **两套发现口径不一致** ⇒
+		//	  Bank 画像 + 缺 `LLM_GATEWAY_PLUGIN_SIGNING_PUBKEY` 时，
+		//	  T-07「有候选清单却没装配签名门禁 ⇒ 拒绝启动」**被绕过**
+		//	  （实测：符号链接目录 ⇒ 候选数 0 ⇒ 网关照常启动）。
+		//
+		//	修法：符号链接条目用 `os.Stat`（**跟随**链接）判定真实类型，
+		//	  与 controller 的 `EvalSymlinks` 口径对齐 ⇒ 候选计数不再漏。
+		//	  ★ 边界：插件本身仍会被 `plugin-runtime/manifest.go` 的验签
+		//	    拒载 ⇒ 不会执行未签名代码；被修复的是「拒启」这一层。
+		isDir := e.IsDir()
+		if !isDir && e.Type()&os.ModeSymlink != 0 {
+			// 跟随符号链接判定真实类型（`os.Stat` 跟随，`Lstat` 不跟随）。
+			if info, statErr := os.Stat(filepath.Join(pluginsDir, e.Name())); statErr == nil {
+				isDir = info.IsDir()
+			}
+		}
+		if !isDir {
 			continue
 		}
 		pluginDir := filepath.Join(pluginsDir, e.Name())
@@ -58,15 +83,22 @@ func scanPluginsWithReport(pluginsDir string, reg *pluginruntime.Registry) ([]*p
 				continue
 			}
 		}
-		report.Candidates++
 		m, err := pluginruntime.LoadManifest(manifestPath)
 		if err != nil {
+			// ★ 清单**存在但无效** ⇒ 仍算「候选」⇒ 缺签名公钥时照样拒启
+			//   （口径：只要目录里有清单，就不能用「没装插件」绕过 T-07）。
+			report.Candidates++
 			fmt.Fprintf(os.Stderr, "plugin %s manifest invalid: %v\n", e.Name(), err)
 			continue
 		}
 		if remediation.IsPluginID(m.PluginID) {
+			// ★ remediation 插件由**配置管理的 controller** 拥有
+			//   （`plugin-runtime/controller`），不属于启动扫描的装配面
+			//   ⇒ 不计入启动候选（否则「只装 remediation 插件」的部署会被
+			//   误判成「有候选却缺签名公钥」⇒ 过度拒启）。
 			continue // the background pilot is owned by the configuration-managed controller
 		}
+		report.Candidates++
 		reg.SetPlugin(&pluginruntime.PluginState{
 			PluginID: m.PluginID, PluginVersion: m.PluginVersion, Status: "discovered",
 		})
