@@ -2890,6 +2890,116 @@ func maskAuditFreeText(text string) string {
 	return auditRedactorFor(maskPIIEnabled()).Mask(text)
 }
 
+// maskAuditEventFreeText 在**审计事件写入前**统一脱敏自由文本。
+//
+// ★ 2026-12-26（第十三轮批判式审计轮 R13-3 / R13-4）★：**唯一的写入口闸**。
+//
+//	根因：历轮修法按**字段**逐个补脱敏（R11-2 的 `Work`、R5-4 的
+//	  `Detail.error` …）⇒ ⇒ 而 `Tool` 与 `Detail.requested_tool`
+//	  是**另外两个**入口 ⇒ ⇒ 从没被审过 ⇒ ⇒ 明文进审计环。
+//
+//	★ 为什么放在**写入前**这一个闸（而不是继续逐字段补）：
+//	  审计环是**长期留存面**（`MCP_GATEWAY_AUDIT_FILE` 会落盘）
+//	  ⇒ ⇒ **每一个**未来新增的自由文本字段都会重演同一个洞
+//	  ⇒ ⇒ 在**唯一的写入口**统一脱敏 ⇒ 新字段**默认**就是安全的
+//	  ⇒ ⇒ 这是「默认安全」而不是「默认不安全 + 逐条打补丁」。
+//
+//	★ 口径（**只**动自由文本，不动结构化治理元数据）：
+//	  · `Tool` ⇒ 过脱敏器
+//	    （★ 工具名＝`<adapter>__<上游原始名>` ⇒ 内嵌**上游自述的自由文本** ★）
+//	  · `Method` ⇒ 过脱敏器
+//	    （★ 第十三轮 R13-6：方法名**完全由客户端自填** ⇒ 且它在两条路上
+//	      进审计环：`Method` 字段本身＋ `Reason`（见下）★）
+//	  · `Reason` ⇒ 过脱敏器
+//	    （★ 第十三轮 R13-6：`Reason` 绝大多数是**原因码**
+//	      （`unauthorized` / `rate_limited` / `approval_created` …）
+//	      ⇒ ⇒ 原因码**不受影响**（脱敏器认不出它们 ⇒ 逐字节原样 ★）
+//	      ⇒ ⇒ 但**方法未找到**那条把**客户端自填的方法名**塞进了
+//	        `Reason`（`method %q not supported`）⇒ ⇒ 那是**自由文本** ★）
+//	  · `Detail` 的**字符串值** ⇒ 过脱敏器
+//	    （★ `requested_tool` 是**用户自填**的工具名 ★）
+//	  · `Detail` 的**嵌套容器**（`[]string` / `[]any` / `map[string]any`）
+//	    ⇒ **递归**过脱敏器
+//	    （★ 第十三轮 R13-7：`Detail.granted_scopes` 是 `[]string`
+//	      ⇒ 而 **scope 字符串没有封闭词表校验** ⇒ 客户端能把任意文本
+//	      写进 scope ⇒ ⇒ 第十三轮的「只遮字符串值」漏掉了它 ★）
+//	  · `Detail` 的**键名**与**非字符串标量**（计数、布尔）⇒ **原样**
+//	    （结构化治理元数据 ⇒ 遮了破坏统计口径）
+//	  · 其余字段（`Adapter` / `Capability` / `Sensitivity` / `Work` /
+//	    `UserID` …）⇒ **不动**
+//	    （结构化治理元数据、身份维度）
+//
+//	★ 与 R11-2 的关系：`Work` 已经在**填值**处（`auditEventForTool`）脱敏
+//	  ⇒ 这里**不再重复**处理（幂等 ⇒ 重复遮一次结果相同）。
+func maskAuditEventFreeText(ev AuditEvent) AuditEvent {
+	if ev.Tool != "" {
+		ev.Tool = maskAuditFreeText(ev.Tool)
+	}
+	if ev.Method != "" {
+		ev.Method = maskAuditFreeText(ev.Method)
+	}
+	if ev.Reason != "" {
+		ev.Reason = maskAuditFreeText(ev.Reason)
+	}
+	if len(ev.Detail) == 0 {
+		return ev
+	}
+	detail := make(map[string]any, len(ev.Detail))
+	for k, v := range ev.Detail {
+		// ★ 键名是**契约**（`requested_tool` / `reject_reason` / …）⇒ 原样。
+		detail[k] = maskAuditDetailValue(v)
+	}
+	ev.Detail = detail
+	return ev
+}
+
+// maskAuditDetailValue 递归脱敏审计 `Detail` 里的**一个值**。
+//
+// ★ 2026-12-26（第十三轮批判式审计轮 R13-7）★：**容器也要递归**。
+//
+//	根因：第十三轮的 R13-4 只遮 `Detail` 的**顶层字符串值**
+//	  ⇒ ⇒ 而 `Detail` 的**嵌套容器**（`[]string` / `[]any` /
+//	    `map[string]any`）**原样** ⇒ ⇒ 明文从**容器内部**漏出去。
+//
+//	★ 实测 PROBE-R13-Q（**生产可达**）：
+//	  `POST /mcp/control/keys` 申请一个 scope＝`"mcp.weird/<邮箱>"`
+//	  ⇒ ⇒审计事件的 `detail.granted_scopes`（`[]string`）
+//	    **明文** ⇒ ⇒ 而 scope 字符串**没有封闭词表校验**
+//	    （`IssueKey` 原样存 `spec.Scopes`）⇒ ⇒ 客户端可自由写入。
+//
+//	★ 口径：
+//	  · `string` ⇒ 过脱敏器
+//	  · `[]string` / `[]any` ⇒ **逐元素递归**（元素类型不变 ⇒ JSON 结构不变 ★）
+//	  · `map[string]any` ⇒ **逐值递归**（**键名仍原样** ⇒ 契约位保真 ★）
+//	  · 数字 / 布尔 / `nil` ⇒ **原样**（结构化计数与开关 ⇒ 遮了破坏统计口径 ★）
+func maskAuditDetailValue(v any) any {
+	switch val := v.(type) {
+	case string:
+		return maskAuditFreeText(val)
+	case []string:
+		out := make([]string, len(val))
+		for i, s := range val {
+			out[i] = maskAuditFreeText(s)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, item := range val {
+			out[i] = maskAuditDetailValue(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, item := range val {
+			out[k] = maskAuditDetailValue(item)
+		}
+		return out
+	default:
+		// ★ 数字 / 布尔 / nil ⇒ 原样。
+		return v
+	}
+}
+
 // maskPIIEnabled 报告本次进程是否启用了 PII 脱敏。
 //
 // ★ 2026-12-26（第十二轮批判式审计轮 R12-2）★：**与 `mcp/env.go` 同源**。
@@ -3175,18 +3285,28 @@ func (g *Gateway) maskToolForControl(t Tool) Tool {
 	if g == nil || g.redactor == nil {
 		return t
 	}
-	if t.Description == "" {
-		// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：描述为空**不等于**
-		//   schema 也无需脱敏 ⇒ 不能在这里提前返回。
-		t.InputSchema = g.maskToolSchema(t.InputSchema)
-		return t
-	}
-	masked := g.redactor.Mask(t.Description)
-	if masked == t.Description {
-		t.InputSchema = g.maskToolSchema(t.InputSchema)
-		return t
-	}
-	t.Description = masked
+	// ★ 2026-12-26（第十三轮批判式审计轮 R13-2）★：**原始名**也是上游自述
+	//   的**自由文本** ⇒ 必须与描述**同款**脱敏。
+	//
+	//	根因：R6-4 起的历轮修法只遮了 `Description`（＋ schema）
+	//	  ⇒ 而 `RawName`（**上游自己声明的原始工具名**）**从未**被遮
+	//	  ⇒ ⇒ 上游把工具名叫 `reach r12probe@example.com` ⇒
+	//	  `GET /tools`、`GET /tools/{name}`、`GET /catalog`、`GET /routes`
+	//	  **四面**原样回出 ⇒ ⇒ 而**同一个响应体**里的 `description`
+	//	  **已被遮** ⇒ ⇒ **同一个对象、两条面、口径分裂**肉眼可见。
+	//
+	//	实测 PROBE-R13-C/F/L：`/routes` 与 `/catalog` 与 `/tools` 的
+	//	  `raw_name` 全部明文。
+	//
+	//	★ 为什么遮 `RawName` **不破坏任何调用契约**：
+	//	  客户端调工具用的是**暴露名**（`name`＝`<adapter>__<tool>`）
+	//	  ⇒ `raw_name` 只是**附加信息** ⇒ 遮它零副作用。
+	//	★ 边界：内部路由**仍取原样**（`ToolRawName` 读的是注册面，
+	//	  不是这里脱敏后的副本）⇒ 路由行为**零变化**。
+	t.Description = g.maskControlText(t.Description)
+	t.RawName = g.maskControlText(t.RawName)
+	// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：描述为空**不等于**
+	//   schema 也无需脱敏 ⇒ schema **总是**要过结构感知脱敏器。
 	t.InputSchema = g.maskToolSchema(t.InputSchema)
 	return t
 }
@@ -3358,6 +3478,99 @@ func (g *Gateway) maskSkillForControl(s Skill) Skill {
 	return s
 }
 
+// maskApprovalForControl 给控制面的**审批**条目套一层脱敏。
+//
+// ★ 2026-12-26（第十三轮批判式审计轮 R13-1）★：**审批理由**是
+//
+//	  **用户自填**的自由文本 ⇒ 必须脱敏。
+//
+//		根因：历轮修法（R6-4 / R9-1 / R10-3 / R11-3 / R12-*）把控制面
+//		  的**四类对象**都纳入了脱敏口径：
+//		  · **工具**（`Description` / schema）—— R6-4 / R9-3
+//		  · **适配器**（六个自由文本字段）—— R9-1 / R10-3
+//		  · **智能体**（`Description` / `SystemPrompt`）—— R11-3
+//		  · **技能**（`Description` / `Manifest`）—— R11-3 / R12-4
+//		  ⇒ ⇒ 而**审批**（`Approval`）是**第五类对象**
+//		  ⇒ ⇒ 它的 `Reason`（**申请理由**，**用户自己写**）
+//		  ⇒ ⇒ **从来没被审过** ⇒ ⇒ 原样回出。
+//
+//		实测 PROBE-R13-A：`POST /mcp/control/approvals` 的响应体、
+//		  `GET /mcp/control/approvals` 的列表面 ⇒ **两处都明文**。
+//
+//		★ 为什么「用户自填」也必须遮：
+//		  审批理由是**租户运维/业务方**写的自由文本
+//		  ⇒ ⇒ 里面写客户邮箱、身份证、手机号是**完全正常**的用法
+//		  ⇒ ⇒ 而审批列表是**管理面**（`mcp.manage`）的常驻视图
+//		  ⇒ ⇒ 明文会**长期停留**在运维屏幕上
+//		  ⇒ ⇒ 与「上游自述」的自由文本**同源同质** ⇒ 同款脱敏。
+//
+//		★ 口径：只遮 `Reason`（**自由文本**）
+//		  ⇒ `Tool` / `Requester` / `DecidedBy` / `Status` / `ID`
+//		  是**契约与治理元数据** ⇒ **不动**
+//		  （`Tool` 是**精确工具名**、用于审批闸匹配 ⇒ 遮了会破坏授权链）。
+func (g *Gateway) maskApprovalForControl(a Approval) Approval {
+	if g == nil || g.redactor == nil {
+		return a
+	}
+	a.Reason = g.maskControlText(a.Reason)
+	return a
+}
+
+// maskKeyForControl 给控制面的**凭证**条目套一层脱敏。
+//
+// ★ 2026-12-26（第十三轮批判式审计轮 R13-8）★：**凭证的六个自由文本位**。
+//
+//	根因：控制面历轮把**工具／适配器／智能体／技能／审批**都纳入了脱敏口径
+//	  ⇒ ⇒ 而**凭证**（`Key`）是**第六类对象**
+//	  ⇒ ⇒ 它的六个**用户自填**位从没被审过 ⇒ ⇒ 原样回出。
+//
+//	实测 PROBE-R13-T：`POST /mcp/control/keys` 在这六个位里各写一个邮箱
+//	  ⇒ ⇒ `GET /mcp/control/keys` 的**列表面**六处**明文**。
+//
+//	★ 为什么这六个位是自由文本（**不是**契约）：
+//	  · `Scopes` —— scope **没有封闭词表校验**（`IssueKey` 原样存
+//	    `spec.Scopes`）⇒ ⇒ 客户端可写任意文本 ⇒ ⇒ 而**授权判定**
+//	    （`HasScope`）只做**精确相等**⇒ ⇒ 未知 scope **不授权**
+//	    ⇒ ⇒ **遮它不改变任何授权语义**（★ 关键安全读数 ★）。
+//	  · `AllowedTools` / `DeniedTools` / `AllowedAdapters` —— 允许表
+//	    **支持通配语义**（`keyAllowsTool` 的通配匹配）⇒ ⇒ 这些位
+//	    是**上游/运营自述**的工具名 ⇒ ⇒ 与 `Tool.RawName` **同源同质**。
+//	  · `Name` —— 人写的凭证备注 ⇒ ⇒ 典型的「顺手写了客户邮箱」。
+//	  · `AgentID` —— 智能体标识 ⇒ ⇒ 与 `Tool.AgentID` 同类。
+//	  · `Bindings` 的**键名** —— 后端标识 ⇒ ⇒ 同上。
+//
+//	★ 口径：
+//	  · 六个自由文本位 ⇒ 过脱敏器
+//	  · `ID` / `Prefix` / `Status` / `TenantID` / `OrgID` / `UserID` /
+//	    `ToolAllowEnforce` / `ExpiresAt` / 时间戳 ⇒ **原样**
+//	    （标识与治理元数据）
+//	  · `Bindings` 的**值**（bool）⇒ **原样**（开关）
+//	    ⇒ ⇒ **键名**过脱敏器（它也是自由文本）
+//
+//	★ 为什么遮响应**不破坏授权链**：
+//	  授权判定（`HasScope` / `keyAllowsTool` / `keyAllowsAdapter`）
+//	  **读的是注册面**（`g.store.GetKey`）⇒ ⇒ **不是**这份响应
+//	  ⇒ ⇒ 遮响应里的展示值**零行为变化**。
+func (g *Gateway) maskKeyForControl(k Key) Key {
+	if g == nil || g.redactor == nil {
+		return k
+	}
+	k.Name = g.maskControlText(k.Name)
+	k.AgentID = g.maskControlText(k.AgentID)
+	k.Scopes = g.maskControlTexts(k.Scopes)
+	k.AllowedTools = g.maskControlTexts(k.AllowedTools)
+	k.DeniedTools = g.maskControlTexts(k.DeniedTools)
+	k.AllowedAdapters = g.maskControlTexts(k.AllowedAdapters)
+	if len(k.Bindings) > 0 {
+		bindings := make(map[string]bool, len(k.Bindings))
+		for backend, enabled := range k.Bindings {
+			bindings[g.maskControlText(backend)] = enabled
+		}
+		k.Bindings = bindings
+	}
+	return k
+}
+
 // maskManifestValues 对 **manifest** 做**值级**脱敏（**键名原样**）。
 //
 // ★ 2026-12-26（第十二轮批判式审计轮 R12-4）★：**键名是契约**。
@@ -3392,9 +3605,31 @@ func maskManifestValues(r *Redactor, raw string) string {
 func maskManifestPreserving(r *Redactor, raw string) (string, bool) {
 	var out strings.Builder
 	out.Grow(len(raw))
+	// ★ 2026-12-26（第十三轮批判式审计轮 R13-5）★：**键名防撞**。
+	//
+	//	键名被脱敏后可能与**同一对象**里的另一个键名撞名
+	//	（实测形状：两个不同邮箱 ⇒ 都脱成 `[REDACTED_EMAIL]`）
+	//	⇒ ⇒ 输出 JSON 出现**重复键**
+	//	⇒ ⇒ RFC 8259 只说键「SHOULD be unique」⇒ 客户端按 map 解析时
+	//	  **后者覆盖前者** ⇒ ⇒ **静默丢数据**。
+	//
+	//	★ 沿用 `MaskJSONResult` 的既有口径（第二轮 A-2c）：
+	//	  **同一对象内**键名唯一 ⇒ 撞名时追加 `#2`／`#3` 后缀。
+	//	★ 作用域是**每个对象**（不同对象的同名键是**合法** JSON）。
+	scopes := []map[string]bool{}
 	for i := 0; i < len(raw); {
 		c := raw[i]
 		switch {
+		case c == '{':
+			out.WriteByte(c)
+			scopes = append(scopes, map[string]bool{})
+			i++
+		case c == '}':
+			out.WriteByte(c)
+			if len(scopes) > 0 {
+				scopes = scopes[:len(scopes)-1]
+			}
+			i++
 		case c == '"':
 			end, ok := scanJSONStringEnd(raw, i)
 			if !ok {
@@ -3412,8 +3647,48 @@ func maskManifestPreserving(r *Redactor, raw string) (string, bool) {
 			}
 			isKey := j < len(raw) && raw[j] == ':'
 			if isKey {
-				// ★ 键名是**契约** ⇒ **原样保留**。
-				out.WriteString(literal)
+				// ★ 2026-12-26（第十三轮批判式审计轮 R13-5）★：
+				//   **键名位**也可能携带 PII ⇒ 该遮。
+				//
+				//	根因：R12-4 把 manifest 从「值级 `MaskJSONResult`」
+				//	  换成「逐字面量」⇒ ⇒ **键名**被**保住了**
+				//	  ⇒ ⇒ 而键名本身是**上游自述的自由文本**
+				//	  （manifest 由上游/租户运维写入）
+				//	  ⇒ ⇒ PII 从**键名位**漏出去。
+				//
+				//	实测 PROBE-R13-L：manifest＝
+				//	  `{"note":"…","probecat@example.com":"v"}`
+				//	  ⇒ 回出键名仍是**明文**。
+				//
+				//	★ 为什么这次**遮键名**不破坏契约：
+				//	  manifest 的键名**不被网关自身按名取用**
+				//	  （全仓 `mcp/` 只有 `maskSkillForControl` 读它 ⇒ 只做脱敏）
+				//	  ⇒ ⇒ 键名是**给人看的**自由文本，不是**机器依赖的**契约
+				//	  ⇒ ⇒ 遮它零副作用。
+				//	★ 对比：schema 的键名**必须**保真
+				//	  （`properties` 的属性名是**入参契约**）
+				//	  ⇒ ⇒ 两个面各按各的契约走（与 R12-1 同款口径）。
+				//
+				//	★ 口径：**键名**与**值**同款脱敏
+				//	  ⇒ ⇒ 键名被遮后**可能**与另一个键名撞名
+				//	  ⇒ ⇒ 沿用 `MaskJSONResult` 的「同对象内 `#2` 后缀」防撞
+				//	  ⇒ ⇒ 不产生**重复键**（重复键 ⇒ 静默丢数据）。
+				masked := r.Mask(value)
+				// ★ 键名**总是**登记进作用域（★ 与 `MaskJSONResult` 同款 ★）
+				//   ⇒ ⇒ 「原样保留的键名」也参与撞名检测
+				//   ⇒ ⇒ 遮出来的占位符键名不会与既有键名撞上。
+				if len(scopes) > 0 {
+					masked = uniqueJSONKey(masked, scopes[len(scopes)-1])
+				}
+				if masked == value {
+					out.WriteString(literal)
+				} else {
+					encoded, err := json.Marshal(masked)
+					if err != nil {
+						return "", false
+					}
+					out.Write(encoded)
+				}
 			} else {
 				masked := r.Mask(value)
 				if masked == value {

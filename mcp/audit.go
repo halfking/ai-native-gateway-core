@@ -61,6 +61,34 @@ func (l *AuditLog) Record(ev AuditEvent) {
 	if ev.At.IsZero() {
 		ev.At = time.Now()
 	}
+	// ★ 2026-12-26（第十三轮批判式审计轮 R13-3 / R13-4）★：**写入前**统一脱敏。
+	//
+	//	根因：历轮修法把「上游自述自由文本」按**字段**逐个补
+	//	  （R11-2 的 `Work`、R5-4 的 `Detail.error` …）
+	//	  ⇒ ⇒ 而 `Tool` 与 `Detail.requested_tool` 是**另外两个**入口
+	//	  ⇒ ⇒ **从没被审过** ⇒ ⇒ 明文进审计环。
+	//
+	//	实测 PROBE-R13-I：审批创建被拒（工具名带邮箱）
+	//	  ⇒ 审计事件的 `tool` 与 `detail.requested_tool` 与
+	//	    `stats.by_tool` **三处**明文。
+	//	实测 PROBE-R13-M：工具名内嵌**上游自述的原始名**
+	//	  ⇒ 审计事件的 `tool` 明文 ⇒ 且**随 NDJSON 落盘**
+	//	  ⇒ ⇒ 已落盘的明文**不会被自动清洗**。
+	//
+	//	★ 为什么放在**写入前**这一个闸（而不是继续逐字段补）：
+	//	  审计环是**长期留存面**（`MCP_GATEWAY_AUDIT_FILE` 会落盘）
+	//	  ⇒ ⇒ **每一个**未来新增的自由文本字段都会重演同一个洞
+	//	  ⇒ ⇒ 在**唯一的写入口**统一脱敏 ⇒ 新字段**默认**就是安全的
+	//	  ⇒ ⇒ 这是「默认安全」而不是「默认不安全 + 逐条打补丁」。
+	//
+	//	★ 口径：
+	//	  · `Tool` ⇒ 过脱敏器（工具名内嵌上游自述的原始名 ⇒ 是自由文本）
+	//	  · `Detail` 的**字符串值** ⇒ 过脱敏器（`requested_tool` 是用户自填）
+	//	  · `Detail` 的**键名**与**非字符串值**（计数、布尔）⇒ **原样**
+	//	    （结构化治理元数据 ⇒ 遮了破坏统计口径）
+	//	  · 其余字段（`Adapter` / `Capability` / `Sensitivity` / `Reason` …）
+	//	    ⇒ **不动**（结构化治理元数据 / 原因码）
+	ev = maskAuditEventFreeText(ev)
 	l.mu.Lock()
 	l.ring = append(l.ring, ev)
 	if len(l.ring) > l.maxSize {

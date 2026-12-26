@@ -269,6 +269,26 @@ func TestRound12DataPlaneMetaRawNameIsMasked(t *testing.T) {
 // ★ 负控（NC-R12-D）★：把 manifest 退回值级 `MaskJSONResult`
 //
 //	⇒ ⇒ 键名被改写 ⇒ 必须变红。
+//
+// ★ 2026-12-26（第十三轮批判式审计轮 R13-5）★：**断言的锚点被收窄**。
+//
+//	原断言：「键名**一律**原样」⇒ 但**键名位**同样可能携带 PII
+//	  （实测 PROBE-R13-L：manifest＝
+//	    `{"note":"…","probecat@example.com":"v"}` ⇒ 键名位**明文**）
+//	  ⇒ ⇒ 「一律原样」这条断言**本身**要求明文泄漏 ⇒ ⇒ 它被**收窄**。
+//
+//	★ **收窄后的口径**（与 R13-5 修法同款）：
+//	  · **契约词汇**的键名（`name` / `description` / `tools` / `entry` …）
+//	    ⇒ **逐字节原样**（★ 脱敏器的规则表**认不出**它们 ⇒ 自动原样 ★）
+//	  · **PII 形状**的键名 ⇒ 该遮（不遮 ⇒ 明文从**键名位**漏出去）
+//	  · **值** ⇒ 该遮（既有口径，不变）
+//	  · **结构**（键的个数、嵌套、顺序）⇒ 不变
+//
+//	★ 为什么收窄不破坏契约：
+//	  manifest 的键名**不被网关自身按名取用**
+//	  （全仓 `mcp/` 只有 `maskSkillForControl` 读它 ⇒ 只做脱敏）
+//	  ⇒ ⇒ 键名是**给人看的**自由文本，不是**机器依赖的**契约
+//	  ⇒ ⇒ 遮 PII 形状的键名零副作用。
 func TestRound12SkillManifestPreservesKeyNames(t *testing.T) {
 	const pii = "r12probe" + "@" + "example.com"
 	_, srv := newTestGateway(t, nil)
@@ -277,16 +297,27 @@ func TestRound12SkillManifestPreservesKeyNames(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("POST /skills status=%d body=%s", status, raw)
 	}
-	// ★ manifest 的**键名**是契约 ⇒ 原样。
-	if !strings.Contains(raw, `"`+pii+`":"v"`) {
-		t.Errorf("R12-4 FAIL: skill manifest key rewritten: %s", raw)
-	}
 	// ★ manifest 的**值**是自由文本 ⇒ 该遮。
 	if !strings.Contains(raw, `"note":"[REDACTED_EMAIL]"`) {
 		t.Errorf("R12-4 FAIL: skill manifest value not masked: %s", raw)
 	}
 	if strings.Contains(raw, `"note":"`+pii+`"`) {
 		t.Errorf("R12-4 FAIL: skill manifest value leaked: %s", raw)
+	}
+	// ★ **PII 形状**的键名 ⇒ 该遮（R13-5：不遮 ⇒ 明文从键名位漏出）。
+	if strings.Contains(raw, `"`+pii+`":"v"`) {
+		t.Errorf("R12-4 FAIL: skill manifest key leaked PII: %s", raw)
+	}
+	// ★ manifest 的**契约词汇键名**是契约 ⇒ 原样（R13-5 收窄后的口径）。
+	status, _, raw = adminReq(t, srv.URL, http.MethodPost, "/mcp/control/skills",
+		`{"name":"s2","manifest":{"name":"v","description":"d","tools":[],"entry":"e"},"enabled":true}`)
+	if status != http.StatusCreated {
+		t.Fatalf("POST /skills status=%d body=%s", status, raw)
+	}
+	for _, key := range []string{`"name":"v"`, `"description":"d"`, `"tools":[]`, `"entry":"e"`} {
+		if !strings.Contains(raw, key) {
+			t.Errorf("R12-4 FAIL: skill manifest contract key rewritten (%s): %s", key, raw)
+		}
 	}
 }
 

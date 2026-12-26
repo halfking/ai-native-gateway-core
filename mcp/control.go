@@ -394,8 +394,11 @@ func (c *ControlPlane) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		toolList = append(toolList, map[string]any{
-			"name":        t.Name,
-			"raw_name":    t.RawName,
+			"name": t.Name,
+			// ★ 2026-12-26（第十三轮批判式审计轮 R13-2）★：`raw_name` 是
+			//   **上游自述**的自由文本 ⇒ 必须过脱敏器
+			//   （与 `/tools` / `/catalog` 两面**同口径**）。
+			"raw_name":    c.gateway.maskControlText(t.RawName),
 			"adapter":     t.Adapter,
 			"enabled":     t.Enabled,
 			"visibility":  string(t.Visibility),
@@ -1351,6 +1354,12 @@ func (c *ControlPlane) handleListKeys(w http.ResponseWriter, r *http.Request) {
 	// 列表不暴露哈希与明文。
 	for i := range keys {
 		keys[i].Hash = ""
+		// ★ 2026-12-26（第十三轮批判式审计轮 R13-8）★：凭证的六个
+		//   **用户自填**自由文本位（`Scopes` / `AllowedTools` /
+		//   `DeniedTools` / `AllowedAdapters` / `Name` / `AgentID` /
+		//   `Bindings` 的键名）⇒ 列表面必须脱敏。
+		//   ⇒ 授权判定**读注册面**、不读这份响应 ⇒ 零行为变化。
+		keys[i] = c.gateway.maskKeyForControl(keys[i])
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"keys": keys})
 }
@@ -1410,7 +1419,9 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", map[string]any{
-		"key":    key,
+		// ★ 2026-12-26（第十三轮批判式审计轮 R13-8）★：写响应面同样脱敏
+		//   （与列表面同口径）⇒ 六个用户自填自由文本位不得原样回出。
+		"key":    c.gateway.maskKeyForControl(*key),
 		"secret": secret,
 		"note":   "secret is returned once and never stored in plaintext",
 	})
@@ -1470,7 +1481,9 @@ func (c *ControlPlane) handleRotateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{
-		"key":    key,
+		// ★ 2026-12-26（第十三轮批判式审计轮 R13-8）★：写响应面同样脱敏
+		//   （与列表面／创建面同口径）。
+		"key":    c.gateway.maskKeyForControl(*key),
 		"secret": secret,
 		"note":   "old credential revoked; new secret is returned once",
 	})
@@ -1486,7 +1499,13 @@ func (c *ControlPlane) handleListApprovals(w http.ResponseWriter, r *http.Reques
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"approvals": approvals})
+	// ★ 2026-12-26（第十三轮批判式审计轮 R13-1）★：**申请理由**是用户自填的
+	//   自由文本 ⇒ 列表面必须脱敏（与写响应面同口径）。
+	masked := make([]Approval, 0, len(approvals))
+	for _, a := range approvals {
+		masked = append(masked, c.gateway.maskApprovalForControl(a))
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"approvals": masked})
 }
 
 func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
@@ -1621,7 +1640,9 @@ func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Reque
 			"status":      in.Status,
 		},
 	}))
-	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", in)
+	// ★ 2026-12-26（第十三轮批判式审计轮 R13-1）★：**申请理由**是用户自填的
+	//   自由文本 ⇒ 写响应面必须脱敏（与列表面同口径）。
+	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", c.gateway.maskApprovalForControl(in))
 }
 
 // approvalPrincipal 取调用者的审批主体标识。
@@ -2013,7 +2034,9 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 			"requester":   approval.Requester,
 		},
 	}))
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", approval)
+	// ★ 2026-12-26（第十三轮批判式审计轮 R13-1）★：裁决响应面同样脱敏
+	//   （申请理由会被原样带回 ⇒ 与创建/列表两面同口径）。
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", c.gateway.maskApprovalForControl(*approval))
 }
 
 // ---------------------------------------------------------------------------

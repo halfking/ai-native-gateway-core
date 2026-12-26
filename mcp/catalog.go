@@ -83,8 +83,12 @@ func (g *Gateway) ServiceCatalog(ctx context.Context, id *Identity, tenantID str
 		//	★ 口径：与 `maskToolForControl` **同款**（描述是**不可信输入**）。
 		maskedTool := g.maskToolForControl(tool)
 		byAdapter[tool.Adapter] = append(byAdapter[tool.Adapter], ServiceCatalogTool{
-			Name:        tool.Name,
-			RawName:     tool.RawName,
+			Name: tool.Name,
+			// ★ 2026-12-26（第十三轮批判式审计轮 R13-2）★：`raw_name` 是
+			//   **上游自述**的自由文本 ⇒ 用**脱敏后**的那份
+			//   （`maskedTool.RawName`）而不是从 `tool` 原样克隆
+			//   ⇒ ⇒ 否则 `/catalog` 这一面又漏（★ 与 `Description` 同一个成因 ★）。
+			RawName:     maskedTool.RawName,
 			Description: maskedTool.Description,
 			// ★ 2026-12-26（第九轮批判式审计轮 R9-3）★：schema **也要**脱敏
 			//   ⇒ 用 `maskedTool.InputSchema`（**已经**是脱敏后的那份）
