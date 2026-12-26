@@ -7140,7 +7140,13 @@ func main() {
 	// stays reachable for the request-path wiring phase. Discarding it (as an
 	// earlier revision did) made the kernel unreachable — the switch then had no
 	// effect at all, without saying so.
-	securityKernel = initSecurityKernel()
+	var securityKernelConfigErr error
+	securityKernel, securityKernelConfigErr = initSecurityKernelWithConfigError()
+	// Q4-b ⑫（L502／第 371 轮）：Bank 画像下安全内核配置 env 非法 ⇒ 拒启（default 零变更）。
+	if bankErr := bankSecurityKernelStartupError(os.LookupEnv, securityKernelConfigErr); bankErr != nil {
+		slog.Error("bank profile: security kernel configuration invalid; refusing to start (fail-closed)", "error", bankErr)
+		os.Exit(1)
+	}
 	// T-05: P5 residency egress gate on routing candidate resolution. Always
 	// installed (default-profile tenants hit the always-allow fast path) so a
 	// runtime Bank Profile change takes effect without restart.

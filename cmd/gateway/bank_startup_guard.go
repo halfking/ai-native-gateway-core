@@ -84,6 +84,15 @@
 //	     env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2
 //	     PI 闸同口径）。有效 JSON 但词表为空（LoadedWordCount==0）不在此闸（记边界）。
 //
+//	Security Kernel（配置 env 非法，2026-12-27 收口）：
+//	  ⑫ Bank 画像生效且 LLM_GATEWAY_SECURITY_KERNEL_* 配置解析失败 ⇒ **拒绝启动**。
+//	     现状：initSecurityKernel 解析失败仅 slog.Error 并把内核降级为 off-mode
+//	     （fail-open）⇒ 运营把 MODE/POINTS/EVAL_TIMEOUT_MS 等写错会被静默忽略，
+//	     Bank 下双轨内核检查整体缺席 ⇒ 必须 fail-closed。default 画像恒 nil（既有
+//	     行为零变更：仍仅 ERROR＋off-mode 回落）。内核显式关闭（ENABLED=false／
+//	     MODE=off）不会产生解析错误，不在此闸。Bank env 解析失败 ⇒ error（与
+//	     T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2 PI/敏感词引擎闸同口径）。
+//
 // default 画像（两个开关均未设置 / 关闭 / 全空）⇒ 恒 nil，既有启动行为零变更。
 //
 // 回滚：关闭 Bank 开关即恢复正常启动；或 revert 本文件与 main.go 的调用点。
@@ -297,4 +306,29 @@ func bankSensitiveWordEngineStartupError(lookup func(string) (string, bool), ini
 	}
 	return fmt.Errorf("bank security profile is active and the sensitive word engine failed to initialise: %w; "+
 		"refusing to start with sensitive word filtering silently left empty (all checks pass)", initErr)
+}
+
+// bankSecurityKernelStartupError 判安全内核配置解析失败在启动期是否必须拒绝启动
+// （Q4-b ⑫；L502／第 371 轮）。
+//
+// configErr：seckernel.LoadConfigFromEnv 的返回值（LLM_GATEWAY_SECURITY_KERNEL_*
+// 任一非法值；空/未设置不算错误）。
+//
+// 口径：Bank 画像生效且 configErr != nil ⇒ 拒绝启动。解析失败时
+// initSecurityKernel 退回 DefaultConfig（off-mode，仅 slog.Error），内核执行点
+// 静默退回 v1 路径 ⇒ Bank 下双轨内核检查整体缺席 ⇒ 必须 fail-closed。
+// default 画像 / 无错 ⇒ nil（既有行为零变更：仍仅 ERROR＋off-mode 回落）。
+// 内核显式关闭（ENABLED=false／MODE=off）不会产生 configErr，不在此闸。
+// Bank env 解析失败 ⇒ error（无法判定画像，与 T-04/T-06/T-07/SmartSaniGuard/
+// 输出合规/硬阻断/v2 PI/敏感词引擎闸同口径）。
+func bankSecurityKernelStartupError(lookup func(string) (string, bool), configErr error) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || configErr == nil {
+		return nil
+	}
+	return fmt.Errorf("bank security profile is active and the security kernel configuration is invalid: %w; "+
+		"refusing to start with the dual-track security kernel silently disabled (off-mode fallback)", configErr)
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +155,38 @@ func TestBuiltinLegacyCompatMissingLegacyFailsClosedUnderBank(t *testing.T) {
 	}, nil)
 	if v.Action != seckernel.ActionBlock || v.Reason != "builtin_v1_compat_legacy_missing" {
 		t.Fatalf("bank active builtin without legacy verdict must fail closed, got %+v", v)
+	}
+}
+
+// Q4-b ⑫（L502／第 371 轮）：initSecurityKernelWithConfigError 必须把配置解析
+// 错误交还调用方（供 Bank 拒启闸使用），同时保持既有 off-mode 回落不变。
+func TestInitSecurityKernelWithConfigErrorSurfacesParseError(t *testing.T) {
+	for _, key := range []string{
+		"LLM_GATEWAY_SECURITY_KERNEL_ENABLED",
+		"LLM_GATEWAY_SECURITY_KERNEL_MODE",
+		"LLM_GATEWAY_SECURITY_KERNEL_TENANTS",
+		"LLM_GATEWAY_SECURITY_KERNEL_POINTS",
+		"LLM_GATEWAY_SECURITY_KERNEL_ALLOW_LOCAL_FALLBACK",
+		"LLM_GATEWAY_SECURITY_KERNEL_EVAL_TIMEOUT_MS",
+		"LLM_GATEWAY_SECURITY_KERNEL_LOCAL_MODEL",
+		"LLM_GATEWAY_SECURITY_KERNEL_POLICY_VERSION",
+		"LLM_GATEWAY_BANK_SECURITY_PROFILE",
+		"LLM_GATEWAY_BANK_SECURITY_TENANTS",
+	} {
+		t.Setenv(key, "")
+	}
+	k, err := initSecurityKernelWithConfigError()
+	if err != nil || k == nil {
+		t.Fatalf("clean env: expected non-nil kernel and nil error, got k=%v err=%v", k, err)
+	}
+
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_ENABLED", "true")
+	t.Setenv("LLM_GATEWAY_SECURITY_KERNEL_MODE", "not-a-mode")
+	k2, err2 := initSecurityKernelWithConfigError()
+	if err2 == nil || !strings.Contains(err2.Error(), "LLM_GATEWAY_SECURITY_KERNEL_MODE") {
+		t.Fatalf("invalid mode: expected parse error naming the env key, got %v", err2)
+	}
+	if k2 == nil || k2.Config().Enabled || k2.Config().Mode != seckernel.ModeOff || k2.Config().ConfigError == "" {
+		t.Fatalf("invalid mode: expected legacy off-mode fallback with ConfigError carried, got %+v", k2.Config())
 	}
 }
