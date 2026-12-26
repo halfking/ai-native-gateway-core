@@ -377,7 +377,8 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★★ 2026-12-27 第六十七次重钉（Bank 下 v2 PI detector 初始化失败 fail-closed 轮 · L499／第 368 轮 · 链前净增 +6：`main.go` 在 v2 promptinjection.NewDetector 失败分支内补 `bankV2PromptInjectionDetectorStartupError` Bank 拒启闸（+6 行）⇒ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9270**、Recovery **:9271**、Auth **:9287**、SecurityHeaders **:9293** ⇒ 本门按现状重钉为 [9270,9293]（★ 前值 9264-9287 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（闸在链体之前）★★
 		// ★★ 2026-12-27 第六十八次重钉（Bank 下敏感词引擎配置缺失/非法 fail-closed 轮 · L500／第 369 轮 · 链前净增 +6：`main.go` 在敏感词引擎 `BuildFromFile` 失败分支内补 `bankSensitiveWordEngineStartupError` Bank 拒启闸（+6 行）⇒ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9276**、Recovery **:9277**、Auth **:9293**、SecurityHeaders **:9299** ⇒ 本门按现状重钉为 [9276,9299]（★ 前值 9270-9293 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（闸在链体之前）★★
 		// ★★ 2026-12-27 第六十九次重钉（Bank 下安全内核配置非法 fail-closed 轮 · Q4-b ⑫ · L502／第 371 轮 · 链前净增 +6：`main.go` 在安全内核初始化处改用 `initSecurityKernelWithConfigError` 并紧跟 `bankSecurityKernelStartupError` Bank 拒启闸（+6 行）⇒ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9282**、Recovery **:9283**、Auth **:9299**、SecurityHeaders **:9305** ⇒ 本门按现状重钉为 [9282,9305]（★ 前值 9276-9299 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **本轮改动**（闸在链体之前）★★
-		file: "cmd/gateway/main.go", from: 9282, to: 9305, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
+		// ★★ 2026-12-27 第七十次重钉（12h 修订审计 F3/F5 落地笔 b7f5dd16e9 的连带漂移补钉 · 独立复验轮实测 · 链前净增 +36：该笔四处 Bank 闸/注释均在链体之前 —— ① raw-log 闸 +8（@1845）；② ⑮ 运行期闸 +20（@6007，含抽出的 `sessionAuditTimeoutActionFor` 调用块）；③ sweep 分支 +1（@6019）；④ ⑭ 插件注册表闸 +8（@9119）；合计 +37 增 −1 删 ＝ 净 +36 行（★ 该笔只重钉了 admin-routes 路由快照、**漏了本三面** ⇒ 独立审计补钉 ★）⇒ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:9318**、Recovery **:9319**、Auth **:9335**、SecurityHeaders **:9341** ⇒ 本门按现状重钉为 [9318,9341]（★ 前值 9282-9305 ★）★★（★ 设计页与认证表 A1 同笔同步 ★）★★ ★ 漂移归属：★ **b7f5dd16e9 改动带入、独立复验轮补钉**（闸与注释全在链体之前）★★
+		file: "cmd/gateway/main.go", from: 9318, to: 9341, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
 		// ★ `cmd/gateway/main.go` 的 worker 接线处（★ `bg.NewLocalServiceWorker` ★）净增 **27 行**
 		// ★ ⇒ ★ 逐锚点实测 Recovery **:9435**、Auth **:9451**、SecurityHeaders **:9454**
 		// ★ ⇒ ★ 本门按现状重钉为 [9435,9454]（★ 前值 9408-9427 ★）★★
@@ -490,7 +491,8 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★★ 2026-12-27 第六十七次重钉（Bank 下 v2 PI detector 初始化失败 fail-closed 轮 · L499／第 368 轮）：★ 随链体再平移 **+6** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9273** ⇒ ★ 重钉 [9273,9280]（★ 仍 8 行自陈注释块；★ 前值 9267-9274 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 本车道在 `main.go` 链体之前净增 6 行 ★）★
 		// ★★ 2026-12-27 第六十八次重钉（Bank 下敏感词引擎配置缺失/非法 fail-closed 轮 · L500／第 369 轮）：★ 随链体再平移 **+6** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9279** ⇒ ★ 重钉 [9279,9286]（★ 仍 8 行自陈注释块；★ 前值 9273-9280 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 本车道在 `main.go` 链体之前净增 6 行 ★）★
 		// ★★ 2026-12-27 第六十九次重钉（Bank 下安全内核配置非法 fail-closed 轮 · Q4-b ⑫ · L502／第 371 轮）：★ 随链体再平移 **+6** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9285** ⇒ ★ 重钉 [9285,9292]（★ 仍 8 行自陈注释块；★ 前值 9279-9286 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（★ 本车道在 `main.go` 链体之前净增 6 行 ★）★
-		file: "cmd/gateway/main.go", from: 9285, to: 9292,
+		// ★★ 2026-12-27 第七十次重钉（12h 修订审计 F3/F5 落地笔 b7f5dd16e9 的连带漂移补钉 · 独立复验轮实测）：★ 随链体再平移 **+36** ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:9321** ⇒ ★ 重钉 [9321,9328]（★ 仍 8 行自陈注释块；★ 前值 9285-9292 ★）★ ⇒ ★ 漂移归属：★ **b7f5dd16e9 改动带入、独立复验轮补钉**（★ 该笔四处 Bank 闸/注释均在链体之前、净增 36 行；★ 该笔漏钉本面 ⇒ 独立审计补钉 ★）★
+		file: "cmd/gateway/main.go", from: 9321, to: 9328,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -583,7 +585,8 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★★ 2026-12-27 第六十七次重钉（Bank 下 v2 PI detector 初始化失败 fail-closed 轮 · L499／第 368 轮）：★ 本轮在 `main.go` 链体之前净增 +6 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9226** ⇒ ★ 重钉 [9226,9231]（★ 仍 6 行注释块；★ 前值 9220-9225 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（v2 PI detector Bank 拒启闸在链体之前 ★）★
 		// ★★ 2026-12-27 第六十八次重钉（Bank 下敏感词引擎配置缺失/非法 fail-closed 轮 · L500／第 369 轮）：★ 本轮在 `main.go` 链体之前净增 +6 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9232** ⇒ ★ 重钉 [9232,9237]（★ 仍 6 行注释块；★ 前值 9226-9231 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（敏感词引擎 Bank 拒启闸在链体之前 ★）★
 		// ★★ 2026-12-27 第六十九次重钉（Bank 下安全内核配置非法 fail-closed 轮 · Q4-b ⑫ · L502／第 371 轮）：★ 本轮在 `main.go` 链体之前净增 +6 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9238** ⇒ ★ 重钉 [9238,9243]（★ 仍 6 行注释块；★ 前值 9232-9237 ★）★ ⇒ ★ 漂移归属：★ **本轮改动**（安全内核 Bank 拒启闸在链体之前 ★）★
-		file: "cmd/gateway/main.go", from: 9238, to: 9243,
+		// ★★ 2026-12-27 第七十次重钉（12h 修订审计 F3/F5 落地笔 b7f5dd16e9 的连带漂移补钉 · 独立复验轮实测）：★ 本轮在 `main.go` 链体之前净增 +36 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:9274** ⇒ ★ 重钉 [9274,9279]（★ 仍 6 行注释块；★ 前值 9238-9243 ★）★ ⇒ ★ 漂移归属：★ **b7f5dd16e9 改动带入、独立复验轮补钉**（⑭ 插件注册表 Bank 闸等四处均在链体之前；该笔漏钉本面 ⇒ 独立审计补钉 ★）★
+		file: "cmd/gateway/main.go", from: 9274, to: 9279,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页
