@@ -6,7 +6,9 @@
 """
 import hashlib, os, shutil, subprocess, sys, tempfile
 
-REPO = "/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor"
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "scripts", "lib"))
+import gocache
 
 
 def sha(p):
@@ -14,12 +16,16 @@ def sha(p):
 
 
 def run_tests(pkg, pattern):
-    r = subprocess.run(["go", "test", pkg, "-run", pattern, "-count=1"], cwd=REPO,
+    r = subprocess.run(["go", "test", pkg, "-run", pattern, "-count=1"], cwd=REPO, env=gocache.env("mutate", REPO),
                        capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 
 NEG = [
+    ("NC-R16-1", "mcp/control.go",
+     'OrgID:           strings.TrimSpace(q.Get("org_id")),',
+     'OrgID:           "",',
+     "./mcp/", "TestRound16AuditQueryHonorsEveryFilterDimension"),
     # R15-1：审计环的应用／画像／负载三位不再遮。
     ("NC-R15-1", "mcp/server.go",
      "\tif ev.ApplicationCode != \"\" {\n\t\tev.ApplicationCode = maskAuditFreeText(ev.ApplicationCode)\n\t}",
@@ -97,7 +103,8 @@ def main():
     failures = []
     for name, path, old, new, pkg, pattern in NEG:
         full = os.path.join(REPO, path)
-        backup = tempfile.mktemp()
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            backup = tmp.name
         shutil.copyfile(full, backup)
         before = sha(full)
         try:
@@ -108,7 +115,7 @@ def main():
                 continue
             open(full, "w", encoding="utf-8").write(src.replace(old, new, 1))
             rc, out = run_tests(pkg, pattern)
-            red = rc != 0
+            red = rc != 0 and f"--- FAIL: {pattern} (" in out
             compiled_fail = "[build failed]" in out
             print(f"[{name}] red={red} rc={rc} build_failed={compiled_fail}")
             if not red or compiled_fail:
@@ -116,6 +123,7 @@ def main():
                 print(out[-1500:])
         finally:
             shutil.copyfile(backup, full)
+            os.unlink(backup)
             after = sha(full)
         ok = before == after
         print(f"[{name}] restored_sha_identical={ok} ({before[:16]} / {after[:16]})")

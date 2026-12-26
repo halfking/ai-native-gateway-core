@@ -2993,15 +2993,11 @@ func maskAuditFreeText(text string) string {
 //	    （★ 第十三轮 R13-7：`Detail.granted_scopes` 是 `[]string`
 //	      ⇒ 而 **scope 字符串没有封闭词表校验** ⇒ 客户端能把任意文本
 //	      写进 scope ⇒ ⇒ 第十三轮的「只遮字符串值」漏掉了它 ★）
-//	  · `Detail` 的**键名**与**非字符串标量**（计数、布尔）⇒ **原样**
-//	    （结构化治理元数据 ⇒ 遮了破坏统计口径）
-//	  · 其余字段（`Adapter` / `Capability` / `Sensitivity` / `Work` /
-//	    `UserID` …）⇒ **不动**
-//	    （结构化治理元数据、身份维度）
+//	  · Detail 键名和身份、应用、能力、工作维度也脱敏。租户和适配器保留寻址值。
 //
-//	★ 与 R11-2 的关系：`Work` 已经在**填值**处（`auditEventForTool`）脱敏
-//	  ⇒ 这里**不再重复**处理（幂等 ⇒ 重复遮一次结果相同）。
+// Record 也可由嵌入方直接调用，不能依赖工具调用链预处理 Work。
 func maskAuditEventFreeText(ev AuditEvent) AuditEvent {
+	ev.Work = maskAuditFreeText(ev.Work)
 	if ev.Tool != "" {
 		ev.Tool = maskAuditFreeText(ev.Tool)
 	}

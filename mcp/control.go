@@ -469,6 +469,7 @@ func (c *ControlPlane) handleAnalysis(w http.ResponseWriter, r *http.Request) {
 func analysisFilterFromRequest(r *http.Request, tenant string) (AuditFilter, error) {
 	q := r.URL.Query()
 	filter := AuditFilter{
+		AgentID:         strings.TrimSpace(q.Get("agent_id")),
 		TenantID:        tenant,
 		UserID:          strings.TrimSpace(q.Get("user_id")),
 		OrgID:           strings.TrimSpace(q.Get("org_id")),
