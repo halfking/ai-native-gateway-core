@@ -16,6 +16,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
 	"github.com/kaixuan/llm-gateway-go/i18n"
 	"github.com/kaixuan/llm-gateway-go/internal/contextbudget"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/largebody"
 	"github.com/kaixuan/llm-gateway-go/internal/modelattr"
 	"github.com/kaixuan/llm-gateway-go/internal/sessioncontext"
@@ -190,6 +191,14 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), largeArchiveKey{}, largeArchive{ref, report}))
 		w.Header().Set("X-Gw-Archive-Id", ref.RequestID)
 		if ref.Size > largeMemoryThreshold {
+			if ref.Size > int64(g.config.ContextBytes) && g.handler.provider != nil {
+				model := g.archivedRequestModel(prepCtx, ref)
+				prepCtx = g.handler.inferenceContext(r.WithContext(prepCtx), nil, model)
+				if inferencepath.Local(prepCtx) {
+					prepCtx = sessioncontext.WithHistoryGuard(prepCtx, nil)
+					prepCtx = sessioncontext.WithDigest(prepCtx, sessioncontext.DigestConfig{})
+				}
+			}
 			reduceStarted := time.Now()
 			body, report, err = sessioncontext.Reduce(prepCtx, g.store, ref, g.config.ContextBytes)
 			observeContextReduce(prepCtx, reduceStarted, report, err)
@@ -263,10 +272,13 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 			}
 			sid = resolved
 		}
+		if ref.Size <= largeMemoryThreshold || ref.Size <= int64(g.config.ContextBytes) {
+			prepCtx = g.handler.inferenceContext(r.WithContext(prepCtx), body, "")
+		}
 		stop()
 		cancel()
 		_ = controller.SetReadDeadline(time.Time{})
-		ctx := context.WithValue(r.Context(), largeArchiveKey{}, largeArchive{ref, report})
+		ctx := context.WithValue(inferencepath.Inherit(r.Context(), prepCtx), largeArchiveKey{}, largeArchive{ref, report})
 		ctx = contextbudget.WithSpec(ctx, contextbudget.Spec{}) // Buckets supply their own window later.
 		r = r.Clone(ctx)
 		r.Body = io.NopCloser(bytes.NewReader(body))

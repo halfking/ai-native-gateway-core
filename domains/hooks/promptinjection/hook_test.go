@@ -8,7 +8,20 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domain"            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domain/governance" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
+
+func TestLocalInferenceSkipsPromptPlugin(t *testing.T) {
+	ctx := inferencepath.Pin(context.Background(), []inferencepath.Target{{BaseURL: "http://localhost"}})
+	h := NewHook(&fakeDetector{result: &DetectionResult{ActionTaken: "pass"}})
+	req := &domain.PipelineRequest{Metadata: map[string]any{"user_content": "test"}}
+	if h.Enabled(ctx, req) || h.Execute(ctx, req) != nil || len(req.Metadata) != 1 {
+		t.Error("local content processed")
+	}
+	if !h.Enabled(context.Background(), req) || h.Execute(context.Background(), req) != nil || req.Metadata["prompt_injection_result"] == nil {
+		t.Error("cloud prompt check missing")
+	}
+}
 
 type fakeDetector struct {
 	result *DetectionResult

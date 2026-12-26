@@ -31,6 +31,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	redissafe "github.com/kaixuan/llm-gateway-go/internal/redis"
 	"github.com/kaixuan/llm-gateway-go/internal/sessionid"
 	"github.com/kaixuan/llm-gateway-go/metrics"
@@ -790,6 +791,9 @@ func (it *SanitizeRestoreInterceptor) Name() string { return RestoreInterceptorN
 
 // InterceptNonStream 还原非流式响应中的占位符。
 func (it *SanitizeRestoreInterceptor) InterceptNonStream(ctx context.Context, req *response.InterceptRequest) (*response.InterceptResult, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	if it == nil || it.sanitizer == nil || req == nil || len(req.ResponseBody) == 0 {
 		return nil, nil
 	}
@@ -953,6 +957,9 @@ func (it *SanitizeRestoreInterceptor) InterceptNonStream(ctx context.Context, re
 // 映射为空或 Redis 读取失败时仍检查/遮蔽 placeholder；已知值因无映射不能恢复。
 // 不含待续 marker 且无可处理 delta 的 chunk 返回 nil，交由 chain 原样透传。
 func (it *SanitizeRestoreInterceptor) InterceptStreamChunk(ctx context.Context, chunk []byte, meta *response.StreamMeta) (*response.ChunkResult, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	if it == nil || it.sanitizer == nil || len(chunk) == 0 {
 		return nil, nil
 	}
@@ -1122,6 +1129,9 @@ func isNativeResponsesShape(root map[string]any) bool {
 // 于观测——restored 非 nil 表示该响应体存在可还原的可见 lane。
 // 注意 meta.ResponseBody 仍保持占位符原文。
 func (it *SanitizeRestoreInterceptor) InterceptStreamEnd(ctx context.Context, meta *response.StreamMeta) (*response.EndResult, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	if it == nil || it.sanitizer == nil || meta == nil || len(meta.ResponseBody) == 0 || meta.SessionID == "" {
 		return nil, nil
 	}

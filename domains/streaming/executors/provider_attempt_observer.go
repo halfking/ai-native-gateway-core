@@ -10,6 +10,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	upstreampkg "github.com/kaixuan/llm-gateway-go/upstream"
 )
@@ -34,6 +35,9 @@ var _ upstreampkg.AttemptObserver = (*providerAttemptBatch)(nil)
 var _ upstreampkg.AttemptErrorBodyObserver = (*providerAttemptBatch)(nil)
 
 func (e *Executor) observeProviderCalls(req *http.Request, params *ExecParams, cand provider.Candidate, initial reconciliation.Attempt) (*http.Request, *providerAttemptBatch) {
+	if req != nil && params != nil && params.R != nil && inferencepath.Local(params.R.Context()) {
+		req = req.WithContext(inferencepath.Inherit(req.Context(), params.R.Context()))
+	}
 	if e == nil || e.AttemptRecorder == nil || req == nil {
 		return req, nil
 	}

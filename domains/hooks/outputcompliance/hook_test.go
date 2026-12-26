@@ -6,7 +6,40 @@ import (
 	"testing"
 
 	"github.com/kaixuan/llm-gateway-go/domain" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
+
+func TestLocalInferenceSkipsBothOutputChecks(t *testing.T) {
+	ctx := inferencepath.Pin(context.Background(), []inferencepath.Target{{BaseURL: "http://localhost"}})
+	h := NewHook(&fakeChecker{result: &ComplianceResult{Blocked: true}})
+	env := &domain.PipelineRequest{FinalResponse: []byte("private")}
+	if h.Enabled(ctx, env) || h.Execute(ctx, env) != nil || env.Governance != nil {
+		t.Error("processed local output in the pipeline")
+	}
+	if !h.Enabled(context.Background(), env) || h.Execute(context.Background(), env) == nil {
+		t.Error("cloud output escaped the pipeline check")
+	}
+	checker := &switchChecker{}
+	guard := NewMandatoryOutputComplianceInterceptor(checker, "local-test")
+	req := &response.InterceptRequest{ResponseBody: []byte(`{"choices":[{"message":{"role":"assistant","content":"private"}}]}`)}
+	meta := &response.StreamMeta{ResponseBody: req.ResponseBody, State: response.NewStreamState()}
+	if res, err := guard.InterceptNonStream(ctx, req); err != nil || res != nil {
+		t.Error("checked local body")
+	}
+	if res, err := guard.InterceptStreamChunk(ctx, []byte("data: {}\n\n"), meta); err != nil || res != nil {
+		t.Error("checked local frame")
+	}
+	if res, err := guard.InterceptStreamEnd(ctx, meta); err != nil || res != nil {
+		t.Error("checked local stream end")
+	}
+	if data, err := guard.FlushStreamPending(ctx, meta); err != nil || len(data) != 0 || checker.calls != 0 {
+		t.Error("checked or buffered local content")
+	}
+	if _, err := guard.InterceptNonStream(context.Background(), req); err != nil || checker.calls == 0 {
+		t.Error("cloud response was not inspected")
+	}
+}
 
 type fakeChecker struct {
 	result *ComplianceResult

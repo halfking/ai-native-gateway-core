@@ -12,6 +12,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domain"            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domain/governance" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/pipeline"  //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 // DetectionResult 是 promptinjection.Detector.Detect 的返回的精简镜像。
@@ -98,8 +99,8 @@ func (h *Hook) Name() string { return "prompt_injection.detect" }
 func (h *Hook) Priority() int { return 120 }
 
 // Enabled 仅当 detector 非 nil 且请求有 user_content 时启用。
-func (h *Hook) Enabled(_ context.Context, env *domain.PipelineRequest) bool {
-	if h == nil || h.detector == nil || env == nil {
+func (h *Hook) Enabled(ctx context.Context, env *domain.PipelineRequest) bool {
+	if h == nil || h.detector == nil || env == nil || inferencepath.Local(ctx) {
 		return false
 	}
 	content, _ := env.Metadata["user_content"].(string)
@@ -108,6 +109,9 @@ func (h *Hook) Enabled(_ context.Context, env *domain.PipelineRequest) bool {
 
 // Execute 执行检测并写入 governance verdict。
 func (h *Hook) Execute(ctx context.Context, env *domain.PipelineRequest) error {
+	if inferencepath.Local(ctx) {
+		return nil
+	}
 	// ★ F2 修复：递归面关闭——PI 分析器自己的请求不应再被检测。
 	//
 	//	llm_client_gateway.go:149 设置此头标识分析请求，但全仓零消费方 ⇒

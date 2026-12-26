@@ -11,7 +11,16 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/autoroute"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
+
+func TestLocalInferenceRejectsAuxiliaryGoalCalls(t *testing.T) {
+	ctx := inferencepath.Pin(context.Background(), []inferencepath.Target{{BaseURL: "http://localhost"}})
+	caller := NewChatLLMCaller(autoroute.HTTPLlmCallerConfig{})
+	if _, err := caller.CallLLM(ctx, "", nil); err == nil || err.Error() != "goal: local inference cannot use an auxiliary model" {
+		t.Fatalf("no local boundary on the goal model: %v", err)
+	}
+}
 
 // fakeStore is an in-memory GoalStore for testing the hook state machine
 // without a database. It implements the AtomicAutoContinue CAS faithfully so

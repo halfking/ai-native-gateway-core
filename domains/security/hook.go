@@ -14,6 +14,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/moduleexec"     // 模块执行记录器
 	"github.com/kaixuan/llm-gateway-go/domains/moduleregistry" // 模块标识注册表
 	"github.com/kaixuan/llm-gateway-go/domains/pipeline"       //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -120,8 +121,8 @@ func (h *SecurityHook) maybeReloadConfig() {
 //   - security.enabled = false: 跳过所有安全检测
 //   - security.mode = "observe": 检测但不拦截，只记录
 func (h *SecurityHook) loadConfig() {
-	enabled := true      // 默认启用（向后兼容，settings == nil 时不改变行为）
-	mode := "enforce"    // 默认拦截模式
+	enabled := true   // 默认启用（向后兼容，settings == nil 时不改变行为）
+	mode := "enforce" // 默认拦截模式
 
 	if h.settings != nil {
 		// 读取 security.enabled
@@ -133,7 +134,7 @@ func (h *SecurityHook) loadConfig() {
 				}
 			}
 		}
-		
+
 		// 读取 security.mode
 		if sp := h.settings.Spec("security.mode"); sp != nil {
 			if v, _, err := h.settings.EffectiveValue(sp.Scope, sp.Key, ""); err == nil {
@@ -171,8 +172,8 @@ func (h *SecurityHook) Priority() int { return 100 }
 //
 // ★ 2026-11-23（12h 变更审计 B）：这里顺带触发 TTL 热加载（不阻塞请求），
 // 使运行时改 security.enabled 能在 TTL 内生效（见 maybeReloadConfig）。
-func (h *SecurityHook) Enabled(_ context.Context, env *domain.PipelineRequest) bool {
-	if env == nil {
+func (h *SecurityHook) Enabled(ctx context.Context, env *domain.PipelineRequest) bool {
+	if env == nil || inferencepath.Local(ctx) {
 		return false
 	}
 	h.maybeReloadConfig()
@@ -181,6 +182,9 @@ func (h *SecurityHook) Enabled(_ context.Context, env *domain.PipelineRequest) b
 
 // Execute 调 Registry.RunAll 并写入 env.Governance。
 func (h *SecurityHook) Execute(ctx context.Context, env *domain.PipelineRequest) error {
+	if inferencepath.Local(ctx) {
+		return nil
+	}
 	// ★ 2026-11-23（12h 变更审计 B）：Execute 也触发一次 TTL 热加载 ——
 	// security.mode 是 observe/enforce 的来源，只在 Enabled 里刷新的话，
 	// 绕过 Enabled 直接调 Execute 的路径会一直用旧 mode。
@@ -373,9 +377,9 @@ func (h *SecurityHook) Registry() *Registry { return h.registry }
 //   - Severity < 10（低危威胁）：只观察不拦截
 //
 // 这种分级策略允许在生产环境中：
-//   1. 保持对高危威胁的防护能力
-//   2. 对低危威胁收集数据而不影响业务
-//   3. 在观察模式下仍然能拦截真正的攻击
+//  1. 保持对高危威胁的防护能力
+//  2. 对低危威胁收集数据而不影响业务
+//  3. 在观察模式下仍然能拦截真正的攻击
 //
 // 判据：Severity >= 10 的威胁保持原判决（拦截），< 10 的转为观察。
 const severityThresholdForObserve = 10

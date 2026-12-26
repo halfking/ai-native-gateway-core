@@ -1727,11 +1727,11 @@ func main() {
 				case "deepseek":
 					stripFn = streaming.StripDeepSeekFieldsBody
 				}
-				diagnostics := &streaming.DiagnosticContext{
+				diagnostics := (&streaming.DiagnosticContext{
 					RawLogger: routingExec.RawDataLogger,
 					Anomaly:   routingExec.AnomalyReporter,
 					Semantic:  routingExec.SemanticAnalyzer,
-				}
+				}).ForRequest(ctx)
 				resp.Body = streaming.NewXMLToolCallCoercingBodyWithNames(resp.Body, tooloffer.FromContext(ctx))
 				outcome := streaming.StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 					ctx, w, resp, clientModel, outboundModel, norm, capture, toolsRequested, stripFn, vendorCode, pc, diagnostics,
@@ -1793,11 +1793,11 @@ func main() {
 				pc = streaming.NewPendingCapturer(0)
 				markCapturedPendingInProgress(pendingStore, resp, tenantID)
 			}
-			diagnostics := &streaming.DiagnosticContext{
+			diagnostics := (&streaming.DiagnosticContext{
 				RawLogger: routingExec.RawDataLogger,
 				Anomaly:   routingExec.AnomalyReporter,
 				Semantic:  routingExec.SemanticAnalyzer,
-			}
+			}).ForRequest(ctx)
 			outcome := streaming.StreamAnthropicPassthroughWithDiagnostics(ctx, w, resp, clientModel, outboundModel, requestID, cap, pc, diagnostics)
 			saveCapturedPending(pendingStore, pc, resp, tenantID)
 			return outcome
@@ -1930,11 +1930,11 @@ func main() {
 				pc = streaming.NewPendingCapturer(0)
 				markCapturedPendingInProgress(pendingStore, resp, tenantID)
 			}
-			diagnostics := &streaming.DiagnosticContext{
+			diagnostics := (&streaming.DiagnosticContext{
 				RawLogger: routingExec.RawDataLogger,
 				Anomaly:   routingExec.AnomalyReporter,
 				Semantic:  routingExec.SemanticAnalyzer,
-			}
+			}).ForRequest(ctx)
 			outcome := streaming.StreamAnthropicSSEToOpenAIWithDiagnostics(ctx, w, resp, clientModel, outboundModel, requestID, cap, pc, diagnostics)
 			saveCapturedPending(pendingStore, pc, resp, tenantID)
 			return outcome
@@ -1963,11 +1963,11 @@ func main() {
 				pc = streaming.NewPendingCapturer(0)
 				markCapturedPendingInProgress(pendingStore, resp, tenantID)
 			}
-			diagnostics := &streaming.DiagnosticContext{
+			diagnostics := (&streaming.DiagnosticContext{
 				RawLogger: routingExec.RawDataLogger,
 				Anomaly:   routingExec.AnomalyReporter,
 				Semantic:  routingExec.SemanticAnalyzer,
-			}
+			}).ForRequest(ctx)
 			// 2026-09-23 (leak fix): agent clients on /v1/messages over an
 			// OpenAI-shaped upstream previously bypassed the XML/minimax
 			// tool-call coercer entirely (it was wired only into the chat
@@ -1999,11 +1999,11 @@ func main() {
 				pc = streaming.NewPendingCapturer(0)
 				markCapturedPendingInProgress(pendingStore, resp, tenantID)
 			}
-			diagnostics := &streaming.DiagnosticContext{
+			diagnostics := (&streaming.DiagnosticContext{
 				RawLogger: routingExec.RawDataLogger,
 				Anomaly:   routingExec.AnomalyReporter,
 				Semantic:  routingExec.SemanticAnalyzer,
-			}
+			}).ForRequest(ctx)
 			outcome := streaming.StreamAnthropicSSEToResponsesWithDiagnostics(ctx, w, resp, clientModel, outboundModel, requestID, cap, pc, diagnostics)
 			saveCapturedPending(pendingStore, pc, resp, tenantID)
 			return outcome
@@ -2027,11 +2027,11 @@ func main() {
 				pc = streaming.NewPendingCapturer(0)
 				markCapturedPendingInProgress(pendingStore, resp, tenantID)
 			}
-			diagnostics := &streaming.DiagnosticContext{
+			diagnostics := (&streaming.DiagnosticContext{
 				RawLogger: routingExec.RawDataLogger,
 				Anomaly:   routingExec.AnomalyReporter,
 				Semantic:  routingExec.SemanticAnalyzer,
-			}
+			}).ForRequest(ctx)
 			// 2026-09-23 (leak fix): see the OpenAIToAnthropicStream wiring
 			// above — coerce XML/minimax tool-call text before conversion.
 			resp.Body = streaming.NewXMLToolCallCoercingBodyWithNames(resp.Body, tooloffer.FromContext(ctx))
@@ -7187,7 +7187,7 @@ func main() {
 
 	// S-W2: attach the dual-track kernel after SmartSaniGuard assembly (no-op when off).
 	wireSecurityKernelHandlers(securityKernel, chatHandler, imagesGenerationsHandler, videosGenerationsHandler)
-
+	streaming.WireAuxiliaryInput(embeddingsHandler, audioService, sanitizePatternDetector, securityKernel)
 	// ── Sensitive Word Engine (2026-07-18) ───────────────────────────────
 	// AC automaton for multi-pattern sensitive word detection. Lifted out
 	// of buildV2DispatchPipeline so it's always available regardless of

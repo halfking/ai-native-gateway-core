@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/security/armor"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
 )
@@ -387,6 +388,9 @@ func isEgressRule(rules []string) bool {
 // observeChain records P6 (and P5 when the block is a tool egress rule).
 // Returns true when active mode requires blocking the response.
 func (o *kernelChainObserver) observeChain(ctx context.Context, meta seckernel.RequestMeta, blocked, modified bool, rules []string, failed bool) bool {
+	if inferencepath.Local(ctx) {
+		return false
+	}
 	lv := seckernel.Verdict{Point: seckernel.P6OutputGuard, Action: seckernel.ActionAllow, Modified: modified, RuleIDs: rules}
 	switch {
 	case blocked || failed:

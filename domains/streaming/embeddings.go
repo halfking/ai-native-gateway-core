@@ -47,6 +47,7 @@ type embeddingKeyVerifier interface {
 
 // EmbeddingsHandler proxies OpenAI-compatible embedding requests.
 type EmbeddingsHandler struct {
+	inputGuard  auxiliaryInput
 	provider    embeddingProviderResolver
 	upstream    *upstream.Client
 	keyVerifier embeddingKeyVerifier
@@ -74,7 +75,7 @@ type EmbeddingsHandler struct {
 }
 
 func NewEmbeddingsHandler(providerResolver embeddingProviderResolver, upstreamClient *upstream.Client) *EmbeddingsHandler {
-	return &EmbeddingsHandler{provider: providerResolver, upstream: upstreamClient}
+	return &EmbeddingsHandler{provider: providerResolver, upstream: upstreamClient, inputGuard: newAuxiliaryInput(nil, nil)}
 }
 
 // SetFailureLogger wires the shared candidate-failure ledger writer. Pass nil
@@ -242,6 +243,14 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 502, and Retry-After is kept per Kind family (R27 #11-3) so a window
 	// quoted by one family can never leak onto another family's terminal
 	// response. Same-family windows collapse to the max (worst constraint).
+	ctx := h.inputGuard.prepare(r.Context(), tenantID, candidates)
+	r = r.WithContext(ctx)
+	payload["input"], err = h.inputGuard.embedding(ctx, payload["input"])
+	if err != nil {
+		writeErrorJSON(w, http.StatusBadRequest, requestID, "Embedding input rejected", "invalid_request_error", "invalid_input")
+		return
+	}
+
 	var lastKind errorsx.ErrorKind
 	retryAfterByKind := make(map[errorsx.ErrorKind]time.Duration)
 	var lastErr string

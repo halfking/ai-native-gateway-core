@@ -104,6 +104,7 @@ type AudioKeyVerifier interface {
 
 // AudioService is the shared core behind the audio HTTP handlers.
 type AudioService struct {
+	inputGuard  auxiliaryInput
 	provider    AudioProviderResolver
 	upstream    *upstream.Client
 	keyVerifier AudioKeyVerifier
@@ -138,9 +139,10 @@ type AudioService struct {
 
 func NewAudioService(resolver AudioProviderResolver, upstreamClient *upstream.Client) *AudioService {
 	return &AudioService{
-		provider: resolver,
-		upstream: upstreamClient,
-		sem:      make(chan struct{}, maxConcurrentAudioOps),
+		inputGuard: newAuxiliaryInput(nil, nil),
+		provider:   resolver,
+		upstream:   upstreamClient,
+		sem:        make(chan struct{}, maxConcurrentAudioOps),
 	}
 }
 
@@ -353,6 +355,10 @@ func (s *AudioService) Transcribe(ctx context.Context, req TranscribeRequest, em
 	usable := audioCandidateSelection(candidates, true)
 	if len(usable) == 0 {
 		return nil, newAudioNoProviderError("no audio provider available for model %q", req.Model)
+	}
+	ctx = s.inputGuard.prepare(ctx, req.TenantID, usable)
+	if err := s.inputGuard.protect(ctx, &req.Prompt); err != nil {
+		return nil, newAudioClientInputError("transcription prompt rejected")
 	}
 	format := audioFileFormat(req.Filename, req.ContentType)
 
@@ -904,6 +910,10 @@ func (s *AudioService) Synthesize(ctx context.Context, req SynthesizeRequest) (*
 	usable := audioCandidateSelection(candidates, false)
 	if len(usable) == 0 {
 		return nil, newAudioNoProviderError("no audio provider available for model %q", req.Model)
+	}
+	ctx = s.inputGuard.prepare(ctx, req.TenantID, usable)
+	if err := s.inputGuard.speech(ctx, &req, usable); err != nil {
+		return nil, newAudioClientInputError("speech input rejected")
 	}
 
 	var lastErr error

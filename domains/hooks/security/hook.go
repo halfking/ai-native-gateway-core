@@ -13,6 +13,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domain"            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domain/governance" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/pipeline"  //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -327,7 +328,7 @@ func (h *SecurityHook) Priority() int { return 100 }
 
 // Enabled 是否启用
 func (h *SecurityHook) Enabled(ctx context.Context, env *domain.PipelineRequest) bool {
-	return env != nil
+	return env != nil && !inferencepath.Local(ctx)
 }
 
 // Execute 执行安全检查
@@ -342,6 +343,9 @@ func (h *SecurityHook) Enabled(ctx context.Context, env *domain.PipelineRequest)
 // 「忽略/绕过/扮演」、tel+数字 …）第一次以 403 的形式砸到用户脸上。
 // 修复后 observe/enforce 契约生效：只有 enforce 才拦，observe 留痕放行。
 func (h *SecurityHook) Execute(ctx context.Context, env *domain.PipelineRequest) error {
+	if inferencepath.Local(ctx) {
+		return nil
+	}
 	// 热加载配置：无锁 atomic Load + TTL 节流刷新（见 currentConfig）
 	config := h.currentConfig()
 	severityThreshold := h.threat.severityThreshold
