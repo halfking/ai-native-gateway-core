@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-REGISTRY="docs/domains/DOMAIN_REGISTRY.md"
+REGISTRY="docs/03-design/01-architecture/domains/DOMAIN_REGISTRY.md"
 GO_SRC_DIRS=("cmd" "internal" "domains" "installer" "maas" "admin")
 
 # 从 registry 提取已知域名（忽略注释行和表头行）

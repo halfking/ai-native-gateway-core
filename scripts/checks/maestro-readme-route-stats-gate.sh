@@ -132,14 +132,19 @@ fi
 # ── 4. 对照臂 C：半回填（只改表、忘了改标题）──────────────────────────────
 cp maestro/README.md "$TMP_DIR/readme-half.md"
 python3 - "$TMP_DIR/readme-half.md" <<'PY' 2>/dev/null || true
-import sys
+import re, sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-s = s.replace('### 1.2 纯 redirect 路由（20 条）', '### 1.2 纯 redirect 路由（19 条）', 1)
+# ★ 2026-12-27：改成**按当前标题里的数字减一**注入半回填 —— 原写法把
+#   「（20 条）」「（19 条）」写死 ⇒ README 的 §1.2 条数一变（上游加路由），
+#   对照臂 C 的注入就匹配不上 ⇒ 对照臂自己先失效 ⇒ 判据强度不可信 ⇒ 门恒红。
+m = re.search(r'(### 1\.2 纯 redirect 路由（)(\d+)( 条）)', s)
+if m:
+    s = s[:m.start()] + m.group(1) + str(int(m.group(2)) - 1) + m.group(3) + s[m.end():]
 open(p, 'w', encoding='utf-8').write(s)
 PY
 
-if ! grep -q '纯 redirect 路由（19 条）' "$TMP_DIR/readme-half.md"; then
+if ! grep -qE '纯 redirect 路由（[0-9]+ 条）' "$TMP_DIR/readme-half.md"; then
   bad "对照臂 C 没能注入半回填（README 结构变了？）—— 对照臂本身失效，判据强度不可信"
 else
   arm_out="$(python3 "$TOOL" --readme="$TMP_DIR/readme-half.md" --json 2>&1)"

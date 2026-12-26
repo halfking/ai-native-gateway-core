@@ -248,11 +248,11 @@ We provide an **interactive TUI installer** for Linux/macOS/Windows with complet
 
 #### 🖥️ TUI Installer (Terminal UI) — ✅ Production Ready
 
-**Download** (Version 2.6.20):
-- **Linux** (amd64): [llm-gateway-installer-linux-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/linux/llm-gateway-installer-linux-amd64) (15 MB)
-- **Windows** (amd64): [llm-gateway-installer-windows-amd64.exe](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/windows/llm-gateway-installer-windows-amd64.exe) (12 MB)
-- **macOS** (arm64/M1+): [llm-gateway-installer-darwin-arm64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/darwin/llm-gateway-installer-darwin-arm64) (11 MB)
-- **macOS** (amd64/Intel): [llm-gateway-installer-darwin-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/darwin/llm-gateway-installer-darwin-amd64) (15 MB)
+**Download** (Version 2.6.22):
+- **Linux** (amd64): [llm-gateway-installer-linux-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.22/install/linux/llm-gateway-installer-linux-amd64) (15 MB)
+- **Windows** (amd64): [llm-gateway-installer-windows-amd64.exe](https://files.kxpms.cn/release/llm-gateway-go/2.6.22/install/windows/llm-gateway-installer-windows-amd64.exe) (12 MB)
+- **macOS** (arm64/M1+): [llm-gateway-installer-darwin-arm64](https://files.kxpms.cn/release/llm-gateway-go/2.6.22/install/darwin/llm-gateway-installer-darwin-arm64) (11 MB)
+- **macOS** (amd64/Intel): [llm-gateway-installer-darwin-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.22/install/darwin/llm-gateway-installer-darwin-amd64) (15 MB)
 
 **Alternative**: Clone from source: `installer-gui/cmd/tui` (zero dependencies)
 
@@ -282,9 +282,9 @@ go build -o dist/llm-gateway-installer-tui ./cmd/tui/
 
 #### 🖼️ GUI Installer (Windows / macOS) — ✅ Production Ready
 
-**Download** (Version 2.6.20):
-- **Windows** (amd64): [LLM-Gateway-Installer.exe](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/gui/windows/LLM-Gateway-Installer.exe) (16 MB)
-- **macOS** (Universal): [llm-gateway-installer.app](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/gui/darwin/llm-gateway-installer.app/) (26 MB, supports Intel & Apple Silicon)
+**Download** (Version 2.6.22):
+- **Windows** (amd64): [LLM-Gateway-Installer.exe](https://files.kxpms.cn/release/llm-gateway-go/2.6.22/gui/windows/LLM-Gateway-Installer.exe) (16 MB)
+- **macOS** (Universal): [llm-gateway-installer.app](https://files.kxpms.cn/release/llm-gateway-go/2.6.22/gui/darwin/llm-gateway-installer.app/) (26 MB, supports Intel & Apple Silicon)
 
 **Features**: Same as TUI, but with native graphical user interface for Windows and macOS.
 
