@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 from local_db import simulation_source
+import startup_migrations
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -24,6 +25,28 @@ import seed_fixtures as fixtures  # noqa: E402
 
 
 allocated = set()
+
+
+def source_ledger(src, env=None):
+    """Read the source database's migration ledger as (version, description) pairs.
+
+    The source is the database the sandbox clones. Its ledger says which
+    migrations it has already applied; the replay list is derived from it.
+    A source with no ledger table at all yields an empty list, which the
+    caller treats as "nothing proven applied" (and refuses to run on).
+    """
+    result = subprocess.run(
+        ["psql", "-X", "-At", "-F", "\t",
+         "-c", "SELECT version, description FROM public.schema_migrations",
+         src.geturl()],
+        check=True, capture_output=True, text=True, env=env)
+    rows = []
+    for line in result.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        version, description = line.split("\t", 1)
+        rows.append((version.strip(), description.strip()))
+    return rows
 
 
 def port():
@@ -89,10 +112,30 @@ def database(env, out):
         # The dump has thousands of DDL statements. Commit the empty schema
         # once, then let each numbered migration use its own transaction.
         load("--single-transaction", "-f", schema)
-        load("-f", ROOT / "sql/migrations/startup/1018_period_quota_policies.sql",
-             "-f", ROOT / "sql/migrations/startup/1019_model_residency.sql",
-             "-f", ROOT / "sql/migrations/startup/1021_scoped_mcp.sql",
-             "-f", ROOT / "sql/migrations/startup/1022_period_quota_reservations.sql")
+        # Replay the startup migrations the source database has not applied yet.
+        # The list is DERIVED from the installer's manifest
+        # (sql/schema/installed_startup_migrations.tsv) against the source's own
+        # ledger, so a newly registered startup migration reaches the sandbox
+        # without anyone editing this file. It used to be a hand-written
+        # enumeration, which failed silently once (1019 was missing and the
+        # protocols suite died with "column mc.residency does not exist").
+        # See startup_migrations.py for the derivation rule and its evidence.
+        replay = startup_migrations.replay_list(source_ledger(src))
+        if not replay:
+            raise RuntimeError(
+                "The source ledger proves no startup migration applied, so the "
+                "replay list is empty. Refusing to run: the sandbox would "
+                "exercise a schema the gateway was never tested against."
+            )
+        destructive = startup_migrations.destructive_entries(replay)
+        if destructive:
+            raise RuntimeError(
+                "The derived replay list contains migrations that drop or "
+                "rename a relation, which would damage the cloned schema: "
+                + ", ".join(name for _, name in destructive)
+            )
+        load(*[arg for _, name in replay
+                for arg in ("-f", str(ROOT / "sql/migrations/startup" / name))])
         # --schema-only omits singleton rows from 973 and 983j. Without the
         # lock row the live projection worker cannot claim a single batch.
         load("-c", """INSERT INTO request_metrics_projection_state(singleton) VALUES(true);
