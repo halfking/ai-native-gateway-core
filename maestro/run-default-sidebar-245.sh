@@ -13,10 +13,10 @@
 #
 # 用法：
 #   bash maestro/run-default-sidebar-245.sh
-#   BASE_URL=https://llm.kxpms.cn bash maestro/run-default-sidebar-245.sh
+#   BASE_URL=https://llmgo.kxpms.cn bash maestro/run-default-sidebar-245.sh
 #
 # 环境变量：
-#   BASE_URL            默认 https://llm.kxpms.cn（245）
+#   BASE_URL            默认 https://llmgo.kxpms.cn（245；★ 154 的 llm.kxpms.cn 不是 245）
 #   SEED_SSH_HOST       现签 JWT 的主机（默认 245；密钥不出该机）
 #   SEED_ENV_FILE       245 上的环境文件（默认 /opt/llm-gateway-go/.env）
 #   SEED_TTL            现签令牌 TTL 秒（默认 1800）
@@ -29,7 +29,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-BASE_URL="${BASE_URL:-https://llm.kxpms.cn}"
+BASE_URL="${BASE_URL:-https://llmgo.kxpms.cn}"
 SEED_SSH_HOST="${SEED_SSH_HOST:-245}"
 SEED_ENV_FILE="${SEED_ENV_FILE:-/opt/llm-gateway-go/.env}"
 SEED_TTL="${SEED_TTL:-1800}"
@@ -147,7 +147,9 @@ maestro_chrome_profile() {
 
 maestro_cdp_port() {
   local pid="$1" profile port i
-  for i in $(seq 1 80); do
+  # ★ 600 × 0.5s = 300s：Maestro 首次启动（驱动/浏览器冷启动）实测可达 3~4 分钟，
+  #   旧上限 40s 会错过 Chrome ⇒ 预置会话来不及注入 ⇒ flow 在访客态跑（假红）。
+  for i in $(seq 1 600); do
     profile="$(maestro_chrome_profile "${pid}" 2>/dev/null || true)"
     if [ -n "${profile}" ] && [ -f "${profile}/DevToolsActivePort" ]; then
       port="$(head -1 "${profile}/DevToolsActivePort" 2>/dev/null || true)"
@@ -221,6 +223,10 @@ run_maestro_flow() {
     if grep -q "Run _shared/login.yaml.*FAILED" "${log}" 2>/dev/null; then
       rc=2
     elif grep -qE "Unknown Property|YamlException|ParseException|Unable to parse" "${log}" 2>/dev/null; then
+      rc=2
+    elif [ "${seed_note}" != "ok" ]; then
+      # 预置会话没注入成功 ⇒ 后续断言跑在访客态 ⇒ 判量具失效，不冒充产品红。
+      echo "  !! 预置会话未注入（seed=no）且 flow 失败 ⇒ 判量具失效" >&2
       rc=2
     fi
   fi

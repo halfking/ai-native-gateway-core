@@ -13,7 +13,7 @@
 //          1023px 视口：侧栏不挂载、汉堡可见、抽屉里是 next 导航（无导航真空）。
 //
 // 用法：
-//   node maestro/tools/assert-default-ia.mjs --cdp http://127.0.0.1:9224 --url https://llm.kxpms.cn
+//   node maestro/tools/assert-default-ia.mjs --cdp http://127.0.0.1:9224 --url https://llmgo.kxpms.cn
 //
 // 退出码（统一走 result.mjs）：
 //   0 = 全绿；1 = 有断言失败（产品红）；2 = 量具失效（未登录/语言钉不住/页面没起来）。
@@ -35,7 +35,7 @@ for (let i = 0; i < argv.length; i += 1) {
 }
 
 const CDP_URL = args.cdp || 'http://127.0.0.1:9224'
-const BASE = String(args.url || 'https://llm.kxpms.cn').replace(/\/$/, '')
+const BASE = String(args.url || 'https://llmgo.kxpms.cn').replace(/\/$/, '')
 
 const checks = []
 const skipped = []
@@ -72,6 +72,15 @@ async function setViewport(width, height) {
 async function goto(path, waitExpr = '!!document.querySelector(".app-body")', timeout = 30000) {
   await navigateToDocument(cdp, sessionId, `${BASE}${path}`, timeout)
   await waitFor(cdp, sessionId, waitExpr, timeout).catch(() => {})
+  // 等待 RouterView 真正渲染出当前视图再交互：只等顶栏开关出现时，初始路由
+  // 守卫（bootstrap 状态探测等）可能仍在途；此时切换 IA 写入的 ?ia= 会被
+  // Vue Router 初始导航 finalize 时的 replaceState 覆盖回无 query URL。
+  await waitFor(
+    cdp,
+    sessionId,
+    `!!((document.querySelector('.main-body') && document.querySelector('.main-body').childElementCount > 0) || (document.querySelector('.guest-main') && document.querySelector('.guest-main').childElementCount > 0))`,
+    timeout,
+  ).catch(() => {})
   await sleep(500)
 }
 
