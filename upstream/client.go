@@ -18,6 +18,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/identity" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/internal/httpwrite"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 )
 
@@ -265,6 +266,10 @@ func (c *Client) SetEgressProvider(p EgressTransportProvider) {
 // doWithRoundTripper mirrors doWithClient's retry/error policy but dials
 // through the supplied transport (subscription node pool).
 func (c *Client) doWithRoundTripper(req *http.Request, rt http.RoundTripper) (*http.Response, *Error) {
+	// A proxy policy may have changed between candidate selection and dial.
+	if inferencepath.Local(req.Context()) {
+		return nil, &Error{Kind: KindUpstreamDown, Message: errLocalTargetChanged.Error()}
+	}
 	return c.doWithClient(req, &http.Client{Transport: rt, Timeout: c.hc.Timeout})
 }
 

@@ -1,0 +1,114 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "total": 218,
+  "ok": 218,
+  "fail": 0,
+  "ok_rate": 1.0,
+  "p50_ms": 1719.2,
+  "p95_ms": 3537.6,
+  "p99_ms": 3722.3,
+  "error_classes": {},
+  "missing_server_request_id": 0,
+  "unknown_credential_id": 218,
+  "by_model": {
+    "__gwload_20261221__standard-beta": {
+      "count": 218,
+      "ok": 218,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1719.2,
+      "p95_ms": 3537.6,
+      "p99_ms": 3722.3
+    }
+  },
+  "by_endpoint": {
+    "chat": {
+      "count": 218,
+      "ok": 218,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1719.2,
+      "p95_ms": 3537.6,
+      "p99_ms": 3722.3
+    }
+  },
+  "by_shape": {
+    "unknown": {
+      "count": 218,
+      "ok": 218,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1719.2,
+      "p95_ms": 3537.6,
+      "p99_ms": 3722.3
+    }
+  },
+  "by_tenant": {
+    "unknown": {
+      "count": 218,
+      "ok": 218,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1719.2,
+      "p95_ms": 3537.6,
+      "p99_ms": 3722.3
+    }
+  },
+  "by_tier": {
+    "unknown": {
+      "count": 218,
+      "ok": 218,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1719.2,
+      "p95_ms": 3537.6,
+      "p99_ms": 3722.3
+    }
+  },
+  "by_scenario": {
+    "unknown": {
+      "count": 218,
+      "ok": 218,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1719.2,
+      "p95_ms": 3537.6,
+      "p99_ms": 3722.3
+    }
+  },
+  "meta": {
+    "scenario": "recovery-21",
+    "phase": "recovery-21",
+    "model": "__gwload_20261221__standard-beta",
+    "clients": 20,
+    "duration_seconds": 20.0,
+    "run_seed": 2026122210,
+    "session_prefix": "rr",
+    "endpoint": "chat"
+  },
+  "phase": "recovery-21",
+  "clients": 20,
+  "model": "__gwload_20261221__standard-beta",
+  "sessions": [
+    "gw_rr-2026122210-c0",
+    "gw_rr-2026122210-c1",
+    "gw_rr-2026122210-c10",
+    "gw_rr-2026122210-c11",
+    "gw_rr-2026122210-c12",
+    "gw_rr-2026122210-c13",
+    "gw_rr-2026122210-c14",
+    "gw_rr-2026122210-c15",
+    "gw_rr-2026122210-c16",
+    "gw_rr-2026122210-c17",
+    "gw_rr-2026122210-c18",
+    "gw_rr-2026122210-c19",
+    "gw_rr-2026122210-c2",
+    "gw_rr-2026122210-c3",
+    "gw_rr-2026122210-c4",
+    "gw_rr-2026122210-c5",
+    "gw_rr-2026122210-c6",
+    "gw_rr-2026122210-c7",
+    "gw_rr-2026122210-c8",
+    "gw_rr-2026122210-c9"
+  ]
+}

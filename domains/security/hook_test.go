@@ -6,7 +6,22 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domain"            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domain/governance" // Verdict 类型
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
+
+func TestLocalInferenceDoesNotInvokePolicyPlugins(t *testing.T) {
+	reg := NewRegistry()
+	mustReg(t, reg, &stubPlugin{name: "deny", allow: false})
+	h := NewSecurityHook(reg, Scope{}, nil)
+	env := &domain.PipelineRequest{TenantID: "t1"}
+	local := inferencepath.Pin(context.Background(), []inferencepath.Target{{BaseURL: "http://localhost"}})
+	if h.Enabled(local, env) || h.Execute(local, env) != nil || env.Governance != nil {
+		t.Fatal("local request entered a content policy plugin")
+	}
+	if h.Execute(context.Background(), env) != nil || env.Governance == nil || !env.Governance.HasBlock() {
+		t.Fatal("lost cloud policy")
+	}
+}
 
 func TestSecurityHook_EnabledRequiresEnv(t *testing.T) {
 	h := NewSecurityHook(nil, Scope{}, nil)
@@ -117,12 +132,12 @@ func TestSecurityHook_ApplyObserveMode_ObserveMode_TieredProtection(t *testing.T
 	h.mode.Store("observe")
 
 	tests := []struct {
-		name             string
-		severity         int
-		originalAllow    bool
-		originalReason   string
-		expectAllow      bool
-		expectReasonPfx  string
+		name            string
+		severity        int
+		originalAllow   bool
+		originalReason  string
+		expectAllow     bool
+		expectReasonPfx string
 	}{
 		{
 			name:            "severity_15_jailbreak_still_blocked",

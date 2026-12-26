@@ -1,0 +1,13 @@
+# Checkpoint for gateway parallel load-test goal
+
+- Goal: fix the three-host topology, use 192.168.31.32 as request client, 192.168.31.30 as mock provider, 192.168.31.211 for an isolated Docker gateway and isolated test data services. Use only unique `__gwload_20261221__` models. Complete L0 isolation and test preparation without starting pressure traffic, and preserve full evidence/report.
+- Current goal status: active. Do not mark complete because L0 is still blocked.
+- Original/user request: internal continuation of active goal, item context was the objective above.
+- Prior work: topology plan and HTML are committed. L0 scripts and evidence exist under `docs/测试/04-gateway-parallel-high-pressure-20261221/`. Commits `4805c16692` and `6c2700a642` were pushed. Local and origin/main matched at `6c2700a642ea2a44192d3f697ccefedea41b8b0a`.
+- Fresh current-state check in this continuation: L0 saved evidence still reports `ISOLATION_REMEDIATION_REQUIRED`, single blocker `L0-ISO-06-LEGACY`. `.32` can reach `.30:8086`, `.30:8090`, `.30:8899`. `.211` blocks those ports. `.32` model ports to `.211` remain blocked. No campaign containers or load processes are running on `.211`.
+- Current privilege finding: SSH user on `.32` is `uid=501(xutaohuang)`, `sudo -n` requires a password, and `pfctl` returns `/dev/pf: Permission denied`. No client PF rule can be applied from the current shell.
+- CUA was initialized and browser/HTML state had previously been inspected. The latest CUA call only checked native app inventory and no UI change was made. Browser activity was closed with completion marker.
+- User confirmation request is pending via `request_user_input_async`: asked whether to apply a reversible PF rule on `.32` or only save script/report. No answer has arrived yet.
+- Potential next action after context reset: if user grants application, prepare/run a reversible client-side PF anchor rule blocking outbound `.32 -> .30` ports 8086/8090/8899, then re-run `l0_inventory.py` and `l0_gate.py`. This is a security-sensitive network setting and requires action-time confirmation. If user declines or no privilege exists, create a safe owner-run client PF script and document blocker, then keep pressure traffic stopped.
+- Existing checks already passed: model positive/negative guard, offline docker compose config, Python compile, firewall script syntax, synthetic gate pass, docs snapshot ledger 1910/1910, task-stop audit. Do not claim L0 PASS until the live client probes are false and gate exits 0.
+- Unrelated dirty worktree changes from the Ollama task must remain untouched. Do not stage them.

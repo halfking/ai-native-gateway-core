@@ -105,14 +105,6 @@ func (h *VideosGenerationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// SmartSaniGuard 入口：与 images 同款（鉴权后绑定租户，中间件改写 body）。
-	if h.sanitizeInput != nil {
-		r = r.WithContext(sanitize.WithAuthenticatedTenant(r.Context(), mediaTenantID(keyInfo)))
-		kernelSanitizeInput(h.securityKernel, h.sanitizeInput, func(*http.Request) string { return mediaTenantID(keyInfo) })(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			h.serveMediaInner(w, req, keyInfo)
-		})).ServeHTTP(w, r)
-		return
-	}
 	h.serveMediaInner(w, r, keyInfo)
 }
 
@@ -158,6 +150,12 @@ func (h *VideosGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 			"server_error", "no_provider")
 		return
 	}
+
+	r, body = prepareMediaInput(w, r.WithContext(ctx), body, mediaTenantID(keyInfo), candidates, h.securityKernel, h.sanitizeInput, maxVideosRequestBytes)
+	if r == nil {
+		return
+	}
+	ctx = r.Context()
 
 	var lastErr error
 	sawNotFound := 0

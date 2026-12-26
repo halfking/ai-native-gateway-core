@@ -33,9 +33,26 @@ package streaming
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"net/http"
 	"strconv"
 	"strings"
 )
+
+func (h *ChatHandler) dispatchPin(r *http.Request, body []byte) *int {
+	if pinned := parsePinCredentialHeader(r); pinned != nil {
+		return pinned
+	}
+	token := r.Header.Get(PreferredCredentialAdminTokenHeader)
+	if h.adminAPIKey == "" || token == "" {
+		return nil
+	}
+	pref := ExtractPreferredCredential(r.Header.Get(PreferredCredentialHeader), body, token, h.adminAPIKey)
+	id, err := strconv.Atoi(pref)
+	if err != nil || id <= 0 {
+		return nil
+	}
+	return &id
+}
 
 // PreferredCredentialHeader is the HTTP header that overrides routing for
 // the next request. The header is consumed once per request by the v2

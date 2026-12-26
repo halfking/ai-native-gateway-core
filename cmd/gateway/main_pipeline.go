@@ -125,7 +125,8 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/sessionsummary"                               //nolint:depguard // session summary worker wiring
 	"github.com/kaixuan/llm-gateway-go/domains/streaming"
 	"github.com/kaixuan/llm-gateway-go/eventbus"
-	"github.com/kaixuan/llm-gateway-go/extpoints"          //nolint:depguard // 2026-11-19: 16-Phase Plugin 架构桥接
+	"github.com/kaixuan/llm-gateway-go/extpoints" //nolint:depguard // 2026-11-19: 16-Phase Plugin 架构桥接
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/sessionid" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/internal/taskbus"   //nolint:depguard // 03: Hook 双模 taskbus 内核
 	"github.com/kaixuan/llm-gateway-go/security/sensitive" //nolint:depguard // AC敏感词引擎
@@ -1102,15 +1103,14 @@ func v2DispatchHandler(deps *v2DispatchDeps, fallback http.Handler) http.Handler
 		// 取最后一条 user 消息（注入检测面向「当前这条用户输入」）。
 		// 泄漏面审查（§全面审计v3 02 F-41 修复前提）：① 事件面契约
 		// （event_fields.go）明确剥离 user_content；② 全仓无 env.Metadata
-		// 全量 dump 进日志的写点（本轮逐点排查留痕）⇒ 写入仅限进程内
-		// hook 消费；③ 大小上限 64KiB（detector 侧另有 policy.MaxInputLength
-		// 截断），避免多 MB 请求把 Metadata 撑爆。
-		if userContentEnabled() {
+		// 全量写入日志；③ 上限 64KiB。直连本地的原文不进入检测或压缩模块。
+		// 只省略内容字段，保留路由和用量统计所需的元数据。
+		if !inferencepath.Local(ctx) && userContentEnabled() {
 			if uc := userContentFromBody(rawBody); uc != "" {
 				env.Metadata["user_content"] = uc
 			}
 		}
-		if setForceCompressionMetadata(env.Metadata, r.Header.Get("X-Gw-Force-Compression")) {
+		if !inferencepath.Local(ctx) && setForceCompressionMetadata(env.Metadata, r.Header.Get("X-Gw-Force-Compression")) {
 			if messages := compressionMessagesFromBody(rawBody); len(messages) > 0 {
 				env.Metadata[compression.MetaKeyMessages] = messages
 			}

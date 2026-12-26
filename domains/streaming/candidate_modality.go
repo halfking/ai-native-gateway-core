@@ -11,5 +11,5 @@ import (
 func resolveCandidatesForRequest(ctx context.Context, resolver providerResolver, model, profile, tenantID string, body []byte) ([]provider.Candidate, *provider.Policy, string, error) {
 	modality := detectRequestModality(body)
 	candidates, policy, err := resolver.GetCandidatesByModality(ctx, model, profile, tenantID, modality)
-	return candidates, policy, modality, err
+	return provider.RestrictInference(ctx, candidates), policy, modality, err
 }

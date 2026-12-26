@@ -19,6 +19,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/internal/emptyoutcome"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
 	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/internal/sse"
@@ -2720,7 +2721,7 @@ func ClientHasSessionID(w http.ResponseWriter, resp *http.Response) bool {
 	// w in production is the gateway response writer; we
 	// cannot read the original request headers from it.
 	// The canonical source is resp.Request.
-	if resp == nil || resp.Request == nil {
+	if resp == nil || resp.Request == nil || inferencepath.Local(resp.Request.Context()) {
 		return false
 	}
 	if v := resp.Request.Header.Get("X-Gw-Session-Id"); v != "" {

@@ -613,7 +613,8 @@ make_nginx_conf 8781
 rm -f "$TMP/docker/llm-gateway-211-a" "$TMP/docker/llm-gateway-211-b"
 out="$(run_stub 'dd_require_211_live_primary')"
 check "常规发布预检拒绝两槽均不可用" "9" "$?"
-check "主槽预检没有执行 Docker 或 Nginx 操作" "" "$(cat "$TMP/docker/.calls")"
+check "两槽缺失时只查询配置主槽状态，无启停、删除或 nginx 操作" \
+  'inspect llm-gateway-211-a --format {{.State.Status}}' "$(cat "$TMP/docker/.calls")"
 out="$(run_stub 'dd_switch_and_verify')"
 check "缓存候选身份不允许两槽失效时切流" "1" "$?"
 check "两槽失效时保持旧配置" "8781" "$(upstream_port_now)"

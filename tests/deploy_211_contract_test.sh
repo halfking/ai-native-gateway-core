@@ -808,9 +808,7 @@ if command -v python3 >/dev/null 2>&1; then
   #      里加了 os ⇒ 旧锚点 `^import json, sys, time$` **一行都抽不出来** ⇒
   #      python 拿空脚本空跑（rc=0）⇒ 断言拿**没被改写**的种子去比 ⇒
   #      报出来的是「版本戳没改写」，而真因是「门没测到东西」。
-  #   ② argv 契约漂移：引擎现在收 5 个参数
-  #      （path / sha / target / 对侧槽版本戳 / 机器级 build_seq floor）⇒
-  #      旧调用只传 3 个 ⇒ 即便抽出来也是 ValueError（不是断言红，是空跑）。
+  #   ② 引擎还接收对侧槽版本戳、机器级 build_seq floor 和部署机下发的构建序号。
   # ⇒ 只修锚点仍是红；两条都修才真正测到「版本戳按构建提交号改写」。
   sed -n '/^import json, os, sys, time$/,/^json.dump(v, open(path, "w"), indent=2)$/p' "$SCRIPT" > "$TMP/vstamp.py"
   # ★★★ 量具自证：抽取为空 ⇒ 锚点又漂了 ⇒ **响亮报红并说清根因**，
@@ -818,16 +816,27 @@ if command -v python3 >/dev/null 2>&1; then
   #   argv 契约不一致 ⇒ 同样响亮（引擎改了参数个数/顺序，门没跟上）。
   if [[ ! -s "$TMP/vstamp.py" ]]; then
     bad "版本戳改写脚本抽取为空 —— 引擎 python 块的 sed 锚点漂移（门测不到东西）"
-  elif ! grep -qE '^path, sha, target, other, floor_file = sys\.argv\[1:6\]$' "$TMP/vstamp.py"; then
+  elif ! grep -qE '^path, sha, target, other, floor_file, override = sys\.argv\[1:7\]$' "$TMP/vstamp.py"; then
     bad "版本戳改写脚本的 argv 契约与门不一致（引擎改过参数个数/顺序，门没跟上）"
   else
     printf '{"version":"2.5.8-76e185e7-20261015-2661","git_tag":"2.5.8","git_sha":"76e185e7","build_seq":2661}\n' > "$TMP/v.json"
-    # ★ 五个参数：路径 / sha / target / 对侧槽版本戳 / 机器级 build_seq floor。
-    #   floor 必须指向临时目录 —— 门不得写真实的 ~/.llm-gateway-go/build_seq.floor
-    #   （它只增不减，门去写会污染部署机的计数器）。
-    python3 "$TMP/vstamp.py" "$TMP/v.json" "75bf327a" "211" "$TMP/v_other.json" "$TMP/build_seq.floor" >/dev/null 2>&1
-    _vs="$(python3 -c 'import json,sys;v=json.load(open(sys.argv[1]));print(v["git_sha"], v["version"].split("-")[1], v["version"].endswith("-211"), v.get("target"))' "$TMP/v.json" 2>/dev/null)"
-    check "种子 version.json 按构建提交号改写（sha/version 后缀 -211）" "75bf327a 75bf327a True 211" "$_vs"
+    # 只用临时 floor，验证部署机下发序号和本机续号两条路径。
+    printf '{"build_seq":2670}\n' > "$TMP/v_other.json"
+    for override in "" 2700; do
+      expected="${override:-2671}"
+      python3 "$TMP/vstamp.py" "$TMP/v.json" "75bf327a" "211" "$TMP/v_other.json" "$TMP/build_seq.floor" "$override" >/dev/null || {
+        bad "候选槽版本戳写入失败"
+        continue
+      }
+      _vs="$(python3 -c '
+import json, re, sys
+v = json.load(open(sys.argv[1]))
+stamp = "2.5.8-75bf327a-%s-%s" % (v["build_date"], v["build_seq"])
+print(v["git_sha"], v["target"], v["build_seq"], v["version"] == stamp and bool(re.fullmatch("[0-9]{8}", v["build_date"])))
+' "$TMP/v.json")"
+      check "候选槽版本、提交号、目标及构建序号 $expected 一致" "75bf327a 211 $expected True" "$_vs"
+      check "构建序号下限已更新到 $expected" "$expected" "$(cat "$TMP/build_seq.floor")"
+    done
   fi
 else
   printf '  SKIP 版本戳改写行为（本机无 python3）\n'
@@ -955,7 +964,7 @@ if extract_fn dd_statistics_candidate_env > "$TMP/stats-env.sh"; then
     _stats_output="$(
       source "$TMP/stats-env.sh"
       unset LLM_GATEWAY_METRICS_INTERVAL LLM_GATEWAY_METRICS_BATCH_SIZE LLM_GATEWAY_METRICS_MAX_ROUNDS
-      unset LLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED
+      unset LLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED LLM_GATEWAY_RECONCILIATION_DAILY_DEFAULT_ENABLED LLM_GATEWAY_DB_BOOT_RETRY_SECONDS
       dd_statistics_candidate_env
       [[ -z "$DD_STATS_REMOTE_ENV" && -z "${DD_STATS_CONTAINER_ENV[*]:-}" ]] || exit 1
 
@@ -963,15 +972,16 @@ if extract_fn dd_statistics_candidate_env > "$TMP/stats-env.sh"; then
       LLM_GATEWAY_METRICS_BATCH_SIZE="1250"
       LLM_GATEWAY_METRICS_MAX_ROUNDS="3"
       LLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED="true"
+      LLM_GATEWAY_DB_BOOT_RETRY_SECONDS="75s"
       dd_statistics_candidate_env
       _dd_fwd=""
       eval "$_stats_forward"
       eval "_args=($_stats_args)"
       printf '%s\n' "${_args[@]}"
-      bash -c "$_dd_fwd env" | grep -E '^LLM_GATEWAY_(METRICS_|RECONCILIATION_SHADOW_ENABLED=)' | sort
+      bash -c "$_dd_fwd env" | grep -E '^LLM_GATEWAY_(METRICS_|RECONCILIATION_SHADOW_ENABLED=|DB_BOOT_RETRY_SECONDS=)' | sort
     )"
-    check "投影覆盖和影子采集仅显式开启，实际转发并注入候选容器" \
-      $'-e\nLLM_GATEWAY_METRICS_INTERVAL=1.5s\n-e\nLLM_GATEWAY_METRICS_BATCH_SIZE=1250\n-e\nLLM_GATEWAY_METRICS_MAX_ROUNDS=3\n-e\nLLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED=true\nLLM_GATEWAY_METRICS_BATCH_SIZE=1250\nLLM_GATEWAY_METRICS_INTERVAL=1.5s\nLLM_GATEWAY_METRICS_MAX_ROUNDS=3\nLLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED=true' \
+    check "显式设置的投影、影子采集和数据库启动等待参数经 SSH 传入候选容器" \
+      $'-e\nLLM_GATEWAY_METRICS_INTERVAL=1.5s\n-e\nLLM_GATEWAY_METRICS_BATCH_SIZE=1250\n-e\nLLM_GATEWAY_METRICS_MAX_ROUNDS=3\n-e\nLLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED=true\n-e\nLLM_GATEWAY_DB_BOOT_RETRY_SECONDS=75s\nLLM_GATEWAY_DB_BOOT_RETRY_SECONDS=75s\nLLM_GATEWAY_METRICS_BATCH_SIZE=1250\nLLM_GATEWAY_METRICS_INTERVAL=1.5s\nLLM_GATEWAY_METRICS_MAX_ROUNDS=3\nLLM_GATEWAY_RECONCILIATION_SHADOW_ENABLED=true' \
       "$_stats_output"
   else
     bad "投影覆盖或影子采集缺少实际远端转发或容器参数接线"

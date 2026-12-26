@@ -16,6 +16,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
 	"github.com/kaixuan/llm-gateway-go/domains/outputcompliance"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	sseparser "github.com/kaixuan/llm-gateway-go/internal/sse"
 	"github.com/kaixuan/llm-gateway-go/metrics"
 )
@@ -633,6 +634,9 @@ func (it *OutputComplianceInterceptor) overCapacityResult(state *complianceStrea
 // arbitrary-length regex rules are active, which trades streaming latency for
 // a guarantee that no previously sent byte must later be retracted.
 func (it *OutputComplianceInterceptor) FlushStreamPending(ctx context.Context, meta *response.StreamMeta) ([]byte, error) {
+	if inferencepath.Local(ctx) {
+		return nil, nil
+	}
 	if it == nil || it.checker == nil {
 		return nil, nil
 	}

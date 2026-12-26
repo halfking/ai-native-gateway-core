@@ -340,6 +340,8 @@ type RequestLogEntry struct {
 	ResponseBody       *string `json:"response_body,omitempty"`
 	GwSessionID        *string `json:"gw_session_id,omitempty"`
 	GwTaskID           *string `json:"gw_task_id,omitempty"`
+	// A nonempty response was intentionally excluded before entering the queue.
+	ResponseBodyOmitted bool `json:"response_body_omitted,omitempty"`
 	// AgentRole/ParentSessionID（R50 F15，2026-09-21）：会话角色归因三列的
 	// 前两列（第三列 parent_task_id 复用 GwTaskID）。与下方 Mirror-only
 	// 维度同款契约：宽表持久化 SQL 不落这些字段，仅作进程内 +
@@ -1312,7 +1314,7 @@ func (c *Client) persistRequestLog(entry *RequestLogEntry) error {
 	}
 	if err == nil {
 		c.firePersistedHooks(entry)
-		if entry.Success && entry.Op != RequestLogStandaloneUsage && len(strings.TrimSpace(stringValue(entry.ResponseBody))) == 0 {
+		if entry.Success && !entry.ResponseBodyOmitted && entry.Op != RequestLogStandaloneUsage && len(strings.TrimSpace(stringValue(entry.ResponseBody))) == 0 {
 			metrics.RecordSuccessfulResponseBodyMissing()
 			slog.Warn("successful request log missing response body",
 				"request_id", entry.RequestID,
@@ -1327,9 +1329,17 @@ func (c *Client) persistRequestLog(entry *RequestLogEntry) error {
 	return err
 }
 
-// releaseBodies drops the three largest telemetry payloads only after their
-// transaction committed and every synchronous persisted hook consumed entry.
-// Failed and degraded writes retain bodies so the fallback writer can retry.
+// OmitInferenceContent retains usage and routing metadata without replicating
+// private model text. Preserve the distinction between a suppressed body and
+// a genuinely empty answer, including after fallback queue replay.
+func (entry *RequestLogEntry) OmitInferenceContent() {
+	entry.ResponseBodyOmitted = entry.ResponseBodyOmitted || hasMeaningfulResponseBody(entry.ResponseBody)
+	entry.RequestPreview, entry.ResponsePreview, entry.ToolCalls = nil, nil, nil
+	entry.releaseBodies()
+}
+
+// releaseBodies drops the three largest payloads. For ordinary requests this
+// happens after commit and synchronous hooks so the fallback can retry.
 func (entry *RequestLogEntry) releaseBodies() {
 	if entry == nil {
 		return

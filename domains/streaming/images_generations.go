@@ -112,17 +112,6 @@ func (h *ImagesGenerationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// SmartSaniGuard 入口（与 ChatHandler.ServeHTTP 同款形态）：租户身份先于
-	// 中间件绑定（占位符映射按租户隔离，攻击者预置的租户头不被采信——
-	// sanitize.WithAuthenticatedTenant 的契约），中间件改写 body 后
-	// serveMediaInner 读到的已是脱敏后的请求。
-	if h.sanitizeInput != nil {
-		r = r.WithContext(sanitize.WithAuthenticatedTenant(r.Context(), mediaTenantID(keyInfo)))
-		kernelSanitizeInput(h.securityKernel, h.sanitizeInput, func(*http.Request) string { return mediaTenantID(keyInfo) })(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			h.serveMediaInner(w, req, keyInfo)
-		})).ServeHTTP(w, r)
-		return
-	}
 	h.serveMediaInner(w, r, keyInfo)
 }
 
@@ -177,6 +166,12 @@ func (h *ImagesGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 			"server_error", "no_provider")
 		return
 	}
+
+	r, body = prepareMediaInput(w, r.WithContext(ctx), body, mediaTenantID(keyInfo), candidates, h.securityKernel, h.sanitizeInput, maxImagesRequestBytes)
+	if r == nil {
+		return
+	}
+	ctx = r.Context()
 
 	var lastErr error
 	for _, cand := range candidates {
@@ -289,12 +284,12 @@ func (h *ImagesGenerationsHandler) authenticate(w http.ResponseWriter, r *http.R
 		return nil, false
 	}
 	if outcome := checkGatewayRateLimit(r.Context(), keyInfo, h.rateLimiter, nil, 0); !outcome.Skipped {
-		markModalityRateLimited(r, "rate_limit_exceeded")
-		// 2026-11-15（限流统一按 key 轮）：code 与其它面统一为
-		// rate_limit_exceeded（旧 rate_limited 是本面独有的第五种限流词汇）。
 		writeRateLimitHeaders(w, outcome)
-		writeErrorJSON(w, http.StatusTooManyRequests, requestID, "Rate limit exceeded", "rate_limit_error", "rate_limit_exceeded")
-		return nil, false
+		if outcome.Blocked {
+			markModalityRateLimited(r, "rate_limit_exceeded")
+			writeErrorJSON(w, http.StatusTooManyRequests, requestID, "Rate limit exceeded", "rate_limit_error", "rate_limit_exceeded")
+			return nil, false
+		}
 	}
 	if err := h.keyVerifier.CheckBudget(r.Context(), keyInfo.ID); err != nil {
 		// 2026-11-15（限流统一按 key 轮）：与 handler.go 的 budget 闸同形——

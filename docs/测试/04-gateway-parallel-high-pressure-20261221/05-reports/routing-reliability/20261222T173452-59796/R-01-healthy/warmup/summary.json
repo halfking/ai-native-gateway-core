@@ -1,0 +1,106 @@
+{
+  "campaign_id": "gateway-parallel-high-pressure-20261221",
+  "total": 173,
+  "ok": 173,
+  "fail": 0,
+  "ok_rate": 1.0,
+  "p50_ms": 1294.9,
+  "p95_ms": 3080.8,
+  "p99_ms": 3492.0,
+  "error_classes": {},
+  "missing_server_request_id": 0,
+  "unknown_credential_id": 173,
+  "by_model": {
+    "__gwload_20261221__standard-beta": {
+      "count": 173,
+      "ok": 173,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1294.9,
+      "p95_ms": 3080.8,
+      "p99_ms": 3492.0
+    }
+  },
+  "by_endpoint": {
+    "chat": {
+      "count": 173,
+      "ok": 173,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1294.9,
+      "p95_ms": 3080.8,
+      "p99_ms": 3492.0
+    }
+  },
+  "by_shape": {
+    "unknown": {
+      "count": 173,
+      "ok": 173,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1294.9,
+      "p95_ms": 3080.8,
+      "p99_ms": 3492.0
+    }
+  },
+  "by_tenant": {
+    "unknown": {
+      "count": 173,
+      "ok": 173,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1294.9,
+      "p95_ms": 3080.8,
+      "p99_ms": 3492.0
+    }
+  },
+  "by_tier": {
+    "unknown": {
+      "count": 173,
+      "ok": 173,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1294.9,
+      "p95_ms": 3080.8,
+      "p99_ms": 3492.0
+    }
+  },
+  "by_scenario": {
+    "unknown": {
+      "count": 173,
+      "ok": 173,
+      "fail": 0,
+      "errors": {},
+      "p50_ms": 1294.9,
+      "p95_ms": 3080.8,
+      "p99_ms": 3492.0
+    }
+  },
+  "meta": {
+    "scenario": "warmup",
+    "phase": "warmup",
+    "model": "__gwload_20261221__standard-beta",
+    "clients": 12,
+    "duration_seconds": 20.0,
+    "run_seed": 2026122202,
+    "session_prefix": "rr",
+    "endpoint": "chat"
+  },
+  "phase": "warmup",
+  "clients": 12,
+  "model": "__gwload_20261221__standard-beta",
+  "sessions": [
+    "rr-2026122202-c0",
+    "rr-2026122202-c1",
+    "rr-2026122202-c10",
+    "rr-2026122202-c11",
+    "rr-2026122202-c2",
+    "rr-2026122202-c3",
+    "rr-2026122202-c4",
+    "rr-2026122202-c5",
+    "rr-2026122202-c6",
+    "rr-2026122202-c7",
+    "rr-2026122202-c8",
+    "rr-2026122202-c9"
+  ]
+}

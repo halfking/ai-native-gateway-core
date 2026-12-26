@@ -98,7 +98,7 @@ func recordEmptyResponseBody(entry *RequestLogEntry) {
 	if !entry.Success {
 		return
 	}
-	if hasMeaningfulResponseBody(entry.ResponseBody) {
+	if entry.ResponseBodyOmitted || hasMeaningfulResponseBody(entry.ResponseBody) {
 		return
 	}
 

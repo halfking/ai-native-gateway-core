@@ -209,7 +209,7 @@ func (e *Executor) tryMemoraCompression(
 	params *ExecParams,
 	sourceBody []byte,
 ) ([]byte, bool) {
-	if e.Memora == nil || e.Memora.Disabled() || params == nil || len(sourceBody) == 0 {
+	if params.localInference() || e.Memora == nil || e.Memora.Disabled() || params == nil || len(sourceBody) == 0 {
 		return nil, false
 	}
 	apiKeyID := extractAPIKeyID(params.R, params.ClientID)
@@ -272,7 +272,7 @@ func (e *Executor) tryLLMContextCompaction(
 	targetCand provider.Candidate,
 	sourceBody []byte,
 ) ([]byte, bool) {
-	if compactionDisabled() {
+	if params.localInference() || compactionDisabled() {
 		return sourceBody, false
 	}
 	if params == nil || params.R == nil {

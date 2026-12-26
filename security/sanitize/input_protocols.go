@@ -51,8 +51,9 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 	}
 	changed := false
 	var refs []compression.SanitizedMessageRef
-	switch path {
-	case "/v1/messages":
+	// LargeIngress accepts both mounted and versioned protocol paths.
+	switch strings.TrimSuffix(path, "/") {
+	case "/messages", "/v1/messages":
 		if raw, ok := envelope["system"]; ok {
 			updated, didChange, err := s.sanitizeContent(raw, "system")
 			if err != nil {
@@ -67,7 +68,7 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 		if err != nil {
 			return nil, nil, err
 		}
-	case "/v1/responses":
+	case "/responses", "/v1/responses":
 		if raw, ok := envelope["instructions"]; ok {
 			updated, didChange, err := s.sanitizeText(raw, "instructions")
 			if err != nil {
@@ -87,7 +88,7 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 				envelope["input"], changed = updated, true
 			}
 		}
-	case "/v1/completions":
+	case "/completions", "/v1/completions", "/chat/completions", "/v1/chat/completions":
 		if raw, ok := envelope["prompt"]; ok {
 			updated, promptRefs, didChange, err := s.sanitizeCompletionPrompt(raw)
 			if err != nil {
@@ -96,6 +97,15 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 			refs = promptRefs
 			if didChange {
 				envelope["prompt"], changed = updated, true
+			}
+		}
+		// Both routes share ChatHandler. A compatibility request can carry
+		// both fields, and the executor uses messages for chat providers.
+		if _, ok := envelope["messages"]; ok {
+			var err error
+			refs, changed, err = s.sanitizeMessageList(envelope, "messages", changed)
+			if err != nil {
+				return nil, nil, err
 			}
 		}
 	case "/v1/images/generations", "/v1/videos/generations":

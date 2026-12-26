@@ -1,0 +1,63 @@
+{
+  "id": "R-01-healthy",
+  "status": "UNKNOWN",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=173/173 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_baseline",
+      "status": "UNKNOWN",
+      "detail": "no routing_decision_log_hot matches",
+      "phase": "warmup"
+    }
+  ],
+  "evidence": {
+    "id": "R-01-healthy",
+    "kind": "healthy",
+    "description": "healthy baseline + per-session sticky credential stability",
+    "warmup": {
+      "stats": {
+        "total": 173,
+        "ok": 173,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 3080.8,
+        "max_ms": 3582.1,
+        "started_at_utc": "2026-12-22T09:34:55Z",
+        "finished_at_utc": "2026-12-22T09:35:25Z"
+      },
+      "db_error": null,
+      "matched_ok": 0,
+      "ok_total": 173,
+      "db_coverage": 0.0,
+      "pinned": {},
+      "cred_sessions": {},
+      "sticky_stable_rate": 0.0,
+      "mock_delta": {
+        "19080": 10,
+        "19081": 16,
+        "19082": 16,
+        "19083": 11,
+        "19084": 16,
+        "19085": 15,
+        "19086": 12,
+        "19087": 17,
+        "19088": 18,
+        "19089": 10,
+        "19090": 18,
+        "19091": 14
+      }
+    }
+  }
+}

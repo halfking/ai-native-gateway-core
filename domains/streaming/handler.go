@@ -52,6 +52,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/transformation"                      //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/i18n"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
 	"github.com/kaixuan/llm-gateway-go/internal/memoraprewarm"
@@ -1308,7 +1309,7 @@ func (h *ChatHandler) SetProvisionalMetadataExtractor(extractor interface {
 }
 
 func (h *ChatHandler) invokeProvisionalMetadataOnArrival(r *http.Request, sessionID string, keyInfo *authentication.KeyInfo, logCtx *RequestLogContext, bodyBytes []byte) {
-	if h == nil || h.provisionalMetadataExtractor == nil || sessionID == "" || isBranchSessionID(sessionID) || keyInfo == nil || logCtx == nil {
+	if h == nil || h.provisionalMetadataExtractor == nil || sessionID == "" || isBranchSessionID(sessionID) || keyInfo == nil || logCtx == nil || logCtx.localInference() {
 		return
 	}
 	taskID := sanitizeRequestCorrelationID(r.Header.Get("X-Gw-Task-Id"))
@@ -1613,17 +1614,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer finishRequestJourney(r, journeyWriter)
 	r = markExplicitStreamSession(r)
 	r = h.pinRules(r)
-	if h.sanitizeInputMiddleware != nil {
-		var authorized bool
-		r, authorized = h.prepareSanitizeRequest(r)
-		if !authorized {
-			h.serveHTTPInner(w, r)
-			return
-		}
-		kernelSanitizeInput(h.securityKernel, h.sanitizeInputMiddleware, chatTenantFromRequest)(http.HandlerFunc(h.serveHTTPInner)).ServeHTTP(w, r)
-		return
-	}
-	h.serveHTTPInner(w, r)
+	h.serveModelInput(w, r, h.serveHTTPInner)
 }
 
 func (h *ChatHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request) {
@@ -3160,7 +3151,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// Block → 403; NeedApproval → 202 + approval_id; Pass/Warn → 继续。
 	// hook 为 nil 时不调用（chat-time audit 关闭）。
 	// hook 内部失败 / 降级 → 返回 StatusCode=0, 不阻断主流程。
-	if h.sessionAuditHook != nil && len(bodyBytes) > 0 {
+	if !inferencepath.Local(r.Context()) && h.sessionAuditHook != nil && len(bodyBytes) > 0 {
 		hookContent, parsed := extractFirstUserMessage(bodyBytes)
 		if !parsed {
 			// The hook will receive empty content and degrade to Pass, so an
@@ -3540,7 +3531,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// guard 未装配 ⇒ 这段零开销、零行为变更。租户策略
 	// prompt_injection_policies.detection_mode=enforce 时检测器才会给出
 	// Blocked=true；guard 报错按 fail-closed 处理（见 prompt_injection_guard.go）。
-	if h.promptInjectionGuard != nil {
+	if !inferencepath.Local(r.Context()) && h.promptInjectionGuard != nil {
 		guardTenant := "default"
 		if keyInfo != nil && keyInfo.TenantID != "" {
 			guardTenant = keyInfo.TenantID
@@ -3578,7 +3569,7 @@ func (h *ChatHandler) serveWithExecutor(
 	//   armor 判定 ⇒ 判官请求再调判官 ⇒ **无限递归**。
 	//   ⇒ 判官请求带 X-LLMGW-Armor-Judge 头（httpJudge 自动加），
 	//     这里见到它就跳过判定 —— 判官不判自己。
-	if h.armorJudge != nil && h.armorLogger != nil && keyInfo != nil && !armor.IsJudgeRequest(r.Header) {
+	if !inferencepath.Local(r.Context()) && h.armorJudge != nil && h.armorLogger != nil && keyInfo != nil && !armor.IsJudgeRequest(r.Header) {
 		// Extract last user message from body
 		var promptText string
 		var messages []map[string]interface{}
@@ -4155,7 +4146,7 @@ func (h *ChatHandler) serveWithExecutor(
 	//   - timeout/crash → pass through (logged but not blocked)
 	//   - block decision → return error to client
 	//   - protected field change → pass through (logged)
-	if h.externalHooks != nil {
+	if !inferencepath.Local(r.Context()) && h.externalHooks != nil {
 		// Build hook context from request metadata
 		tenantID := "default"
 		if keyInfo != nil && keyInfo.TenantID != "" {
@@ -4240,7 +4231,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// The handoff runs after routing resolves the real context window and
 	// before compression. It may return an explicit resume packet, but it must
 	// never rewrite the request body forwarded to the provider.
-	if h.handoffHook != nil && gwSessionID != "" {
+	if !logCtx.localInference() && h.handoffHook != nil && gwSessionID != "" {
 		contextWindow := 0
 		if len(candidates) > 0 && candidates[0].ContextWindow != nil {
 			contextWindow = *candidates[0].ContextWindow
@@ -4323,7 +4314,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// for Chat/Anthropic envelopes. Native Responses retains its input-shaped
 	// body through dispatch, where candidate-window and 4xx recovery use the
 	// Responses-specific compressor without corrupting session-cache state.
-	if h.sessionCompressor != nil && gwSessionID != "" && clientProtocolFromPath(r.URL.Path) != "openai-responses" {
+	if !logCtx.localInference() && h.sessionCompressor != nil && gwSessionID != "" && clientProtocolFromPath(r.URL.Path) != "openai-responses" {
 		// entering the compressing block — runtime transitioned EventRouted → EventCompressing below
 		tenantForSC := "default"
 		if keyInfo != nil {
@@ -5003,31 +4994,13 @@ func (h *ChatHandler) serveWithExecutor(
 			DispatchAutoSignals:         autoSignalsFromLogContext(logCtx),
 			DispatchAllowProviderChange: dispatchAllowProviderChange,
 			InternalRequest:             internalKeyRequest(keyInfo),
-			PinCredentialID: func() *int {
-				if pinned := parsePinCredentialHeader(r); pinned != nil {
-					return pinned
-				}
-				if h.adminAPIKey == "" {
-					return nil
-				}
-				pref := ExtractPreferredCredential(
-					r.Header.Get(PreferredCredentialHeader),
-					bodyBytes,
-					r.Header.Get(PreferredCredentialAdminTokenHeader),
-					h.adminAPIKey,
-				)
-				id, err := strconv.Atoi(pref)
-				if err != nil || id <= 0 {
-					return nil
-				}
-				return &id
-			}(),
-			RequestModality: requestModality,
-			AuditBuilder:    auditBuilder,
-			Capture:         streamCapture,
-			ToolsRequested:  requestHasTools(bodyBytes),
-			SessionKey:      sessionKey,
-			StickyKey:       stickyKey,
+			PinCredentialID:             h.dispatchPin(r, bodyBytes),
+			RequestModality:             requestModality,
+			AuditBuilder:                auditBuilder,
+			Capture:                     streamCapture,
+			ToolsRequested:              requestHasTools(bodyBytes),
+			SessionKey:                  sessionKey,
+			StickyKey:                   stickyKey,
 			KeyID: func() int {
 				if keyInfo != nil {
 					return keyInfo.ID
@@ -8001,6 +7974,9 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	// 这里与失败终态对齐：补 ctx 权威值 + DB 系统键兜底（applyOriginMetadata），
 	// 只补空位、不覆盖 entry 上已有值。
 	applyRequestContextFields(reqLog, keyInfo, logCtx)
+	if logCtx.localInference() {
+		reqLog.OmitInferenceContent()
+	}
 
 	h.telemetryClient.EmitRequestLogUpdate(reqLog)
 	if h.requestLogHook != nil {
@@ -8048,7 +8024,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	// LLM call's _request_logs_hot.parent_request_id is filled — operators can
 	// SQL JOIN child ↔ parent to find "08aa2a8a → 3a03f7db".
 	// Fire-and-forget async call; never blocks the request path.
-	if h.autoTitleGenerator != nil && reqLog.Success && reqLog.GwSessionID != nil && *reqLog.GwSessionID != "" && !shouldSkipAutoTitleGeneration(logCtx) {
+	if !logCtx.localInference() && h.autoTitleGenerator != nil && reqLog.Success && reqLog.GwSessionID != nil && *reqLog.GwSessionID != "" && !shouldSkipAutoTitleGeneration(logCtx) {
 		preview := ""
 		if reqLog.RequestPreview != nil {
 			preview = *reqLog.RequestPreview
@@ -8071,7 +8047,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	// shouldSkipAutoSummaryGeneration keeps summary requests from
 	// re-triggering themselves — the loopback sets X-Gw-Is-Auto: true
 	// and the next pass sees logCtx.IsAutoRequest.
-	if h.autoSummaryGenerator != nil && reqLog.Success && reqLog.GwSessionID != nil && *reqLog.GwSessionID != "" && !shouldSkipAutoSummaryGeneration(logCtx) {
+	if !logCtx.localInference() && h.autoSummaryGenerator != nil && reqLog.Success && reqLog.GwSessionID != nil && *reqLog.GwSessionID != "" && !shouldSkipAutoSummaryGeneration(logCtx) {
 		preview := ""
 		if reqLog.RequestPreview != nil {
 			preview = *reqLog.RequestPreview
@@ -8486,7 +8462,7 @@ func buildClientDisconnectProbeEntry(originalRequestID string, r *http.Request, 
 		// Client-disconnect probe rows are synthetic diagnostic events. Keep
 		// compact request metadata, but do not duplicate the original body into
 		// the probe row; the original row is linked through ClientRequestID.
-		if len(logCtx.Body) > 0 {
+		if !logCtx.localInference() && len(logCtx.Body) > 0 {
 			var reqBodyParsed map[string]any
 			if err := json.Unmarshal(logCtx.Body, &reqBodyParsed); err == nil {
 				preview := buildRequestPreview(reqBodyParsed)
@@ -8952,6 +8928,9 @@ func (h *ChatHandler) recordInitialRequestLog(
 	// 2026-08-06: flow X-Gw-Parent-Request-Id / X-Gw-Source-Actor into the
 	// persisted row. See applyParentCorrelationFields for rationale.
 	applyParentCorrelationFields(reqLog, autoCtx)
+	if inferencepath.Local(ctx) || autoCtx.localInference() {
+		reqLog.OmitInferenceContent()
+	}
 	if h.requestLogHook != nil {
 		h.requestLogHook(reqLog)
 	}
