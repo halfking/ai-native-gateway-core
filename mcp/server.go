@@ -326,10 +326,30 @@ func (g *Gateway) HandleMCP(w http.ResponseWriter, r *http.Request) {
 		requestsByCapability.WithLabelValues(capability).Inc()
 	}
 	ctx := withCapability(r.Context(), capability)
+	// ★ 2026-12-26（第七轮批判式审计轮 R7-11）★：**方法名指标不得用未校验的
+	//	客户端头做 label**。
+	//
+	//	修复前：`requestsByMethod.WithLabelValues(method).Inc()` 用 `Mcp-Method`
+	//	**请求头**直接当 label ⇒ 两个问题：
+	//
+	//	① **未认证即可无界撑爆基数**：计数发生在**鉴权之前**
+	//	  （`authenticate()` 在本函数更下方）⇒ 不带任何 `Authorization` 头
+	//	  就能发任意 `Mcp-Method` 值 ⇒ 每个新值在 Prometheus 里生成一条
+	//	  **永久保留**的时间序列（counter 不会自动回收）
+	//	  ⇒ 实测 PROBE-R7-BA：5 个未认证请求 ⇒ 5 条新 label 序列。
+	//	② **口径反过来坏了**：计数只在**头**存在时发生，而标准 MCP 客户端
+	//	  是**在 JSON-RPC body 的 `method` 字段**里带方法名的
+	//	  ⇒ 实测 PROBE-R7-BB：3 次 body-only 的 `tools/list` ⇒ 计数 **0**
+	//	  ⇒ 这条指标在**真实负载下恒为 0**，却在攻击者可控的输入下无界增长。
+	//
+	//	修法：改用 **body 里的 `req.Method`**（真实方法名，取值集合有界）
+	//	  ⇒ ① 计数移到鉴权之后（未认证请求不产生指标）
+	//	  ⇒ ② 真实流量的方法名终于被统计
+	//	  ⇒ ③ label 取值集合由协议本身约束，不再是客户端自由文本。
+	//
+	//	★ 保留 `Mcp-Method` 头的读取（`method` 变量在下游用于
+	//	  「头里带方法名 ⇒ 允许用头补 method」），只是**不再拿它当指标 label**。
 	method := r.Header.Get("Mcp-Method")
-	if method != "" {
-		requestsByMethod.WithLabelValues(method).Inc()
-	}
 
 	// 请求体上限：**显式拒绝**（413 + -32004，与既有 gateway.js:295 逐字一致）。
 	//
@@ -382,15 +402,82 @@ func (g *Gateway) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	g.touchKey(ctx, id)
 
+	// ★ R7-11：方法名指标改用 **body 里的 `req.Method`**（见上方注释）。
+	//   放在鉴权之后 ⇒ 未认证请求不产生指标（防基数被无界撑爆）。
+	if req.Method != "" {
+		requestsByMethod.WithLabelValues(req.Method).Inc()
+	}
+
+	// ★ 2026-12-26（第七轮批判式审计轮 R7-9）★：**notification 不回响应**。
+	//
+	//	JSON-RPC 2.0 §4.1：「Notifications are not confirmable by definition...
+	//	the Server **MUST NOT** reply to a Notification」（含 batch 内的）。
+	//	判定＝请求**没有 `id`**（`jsonrpcRequest.ID` 为空）。
+	//
+	//	修复前的三个问题：
+	//
+	//	① **回响应**：带 id 与不带 id 得到**同样的 200 + 响应体**
+	//	  ⇒ 违反 MUST NOT。
+	//	② **审计环被污染**：`notifications/initialized`（MCP 握手的**标准最后一步**，
+	//	  每个客户端每次 `initialize` 都会发）被当成普通方法派发
+	//	  ⇒ 落到 default 分支 ⇒ 记一条 `kind=call outcome=denied`
+	//	  ⇒ 而 `AnalysisReport.Calls` / `SuccessRate` 只按 `AuditKindCall` 累加
+	//	  ⇒ 实测 PROBE-R7-AH：一次正常工具调用 + 一条 `notifications/initialized`
+	//	  ⇒ `success_rate` 从 `1` **掉到 `0.5`** ⇒ 真实成功率被协议噪声腰斩。
+	//	③ 客户端拿不到「握手成功」的信号。
+	//
+	//	★ 口径（fail-closed 但不丢功能）：
+	//	· 请求**无 `id`** ⇒ 是 notification ⇒ **不写任何响应体**（HTTP 200 + 空 body）
+	//	  ⇒ 符合 MUST NOT。
+	//	· **仍然执行**（副作用照常发生）⇒ HTTP 传输层没有别的通知通道，
+	//	  丢弃执行会让 MCP 客户端的 `initialize` 握手失效。
+	//	· **不记 `AuditKindCall` 审计事件** ⇒ 协议噪声不进调用分析口径
+	//	  ⇒ 改记 `AuditKindSystem`（协议层事件）⇒ 既留痕又不污染成功率。
+	isNotification := len(req.ID) == 0
+	// ★ 2026-12-26（第七轮批判式审计轮 R7-13）★：**notification 标记要传进 ctx**。
+	//
+	//	根因：R7-9 把「notification ⇒ 不回响应体」放在 `dispatch` **之后**
+	//	⇒ 而 `handleToolsCall` / `handleForward` / `handleLocalTool`
+	//	**内部**各自记了一条 `AuditKindCall`
+	//	⇒ ⇒ 「notification 不记 `AuditKindCall`」的承诺**只覆盖了 default 分支**
+	//	⇒ ⇒ 一条 **notification 形态的 `tools/call`**（无 `id`）
+	//	⇒   仍然记一条 `AuditKindCall`
+	//	⇒ ⇒ `AnalysisReport.Calls` / `SuccessRate`（只按 `AuditKindCall` 累加）
+	//	⇒   仍被协议噪声污染 ⇒ ⇒ **R7-9 的洞只堵了三分之二**
+	//	（这正是前六轮反复出现的「**修复只覆盖了一个面**」）。
+	//
+	//	实测 PROBE-R7-X：一次正常 `tools/call` ＋ 一条 **notification 形态**的
+	//	`tools/call` ⇒ 审计环 `kind=call` **2 条**（应为 1 条）
+	//	⇒ `SuccessRate` 被腰斩成 0.5。
+	//
+	//	修法：把「本次是 notification」写进 ctx ⇒ 所有**内层**记
+	//	`AuditKindCall` 的地方都改成记 `AuditKindProtocol`
+	//	⇒ ⇒ 一处开关，**三个面**（工具调用／本地工具／转发）**同口径**。
+	if isNotification {
+		ctx = withNotification(ctx)
+	}
 	started := time.Now()
 	result, rpcErr, status := g.dispatch(ctx, id, r, req)
+	if isNotification {
+		// notification ⇒ 只留痕，**不回响应体**。
+		g.audit.Record(AuditEvent{
+			Kind:      AuditKindProtocol,
+			Outcome:   OutcomeAllowed,
+			Method:    req.Method,
+			Reason:    "notification",
+			LatencyMS: time.Since(started).Milliseconds(),
+		})
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if rpcErr != nil {
 		outcome := OutcomeDenied
 		if rpcErr.Code == CodeUpstreamError || status >= http.StatusInternalServerError {
 			outcome = OutcomeError
 		}
 		event := AuditEvent{
-			Kind:      AuditKindCall,
+			// ★ R7-13：notification 形态 ⇒ 记 protocol（不进调用分析口径）。
+			Kind:      callAuditKind(ctx),
 			Outcome:   outcome,
 			Method:    req.Method,
 			Reason:    rpcErr.Message,
@@ -863,7 +950,8 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	toolCallsTotal.WithLabelValues(params.Name, "ok").Inc()
 	toolLatency.WithLabelValues(params.Name).Observe(res.Latency.Seconds())
 	g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
-		Kind:      AuditKindCall,
+		// ★ R7-13：notification 形态 ⇒ 记 protocol（不进调用分析口径）。
+		Kind:      callAuditKind(ctx),
 		Outcome:   toolResultOutcome(res.Result),
 		Tool:      params.Name,
 		Adapter:   adapter.Name,
@@ -1138,7 +1226,10 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	//	★ 口径订正（A-1）：初版「判不中 ⇒ 不广播」是**错的**
 	//	（URI 的 host 段是上游自命名空间 ⇒ 几乎永远判不中 ⇒
 	//	 `resources/read` 恒空）⇒ 改为「判不中 ⇒ 广播 ＋ 按 URI 去重」。
-	target := resolveForwardTarget(req)
+	target, targetErr := resolveForwardTarget(req)
+	if targetErr != nil {
+		return nil, targetErr.(*RPCError), http.StatusOK
+	}
 	// ★ 2026-12-25（A-1）★：两段式路由 —— 先判归属，判不中才广播。
 	//
 	//   `routedAdapter` 非空 ⇒ 归属已判定 ⇒ 只打那一个上游。
@@ -1444,18 +1535,50 @@ type forwardTarget struct {
 //	⇒ 本函数只负责**取出 URI**；广播与否由 `matchForwardAdapter`
 //	  的命中结果决定（命中 ⇒ 单播；未命中 ⇒ 广播）。
 //
-// 返回空串表示「没有可判定的 URI」（⇒ 广播）。
-func resolveForwardTarget(req jsonrpcRequest) forwardTarget {
+// ★ 2026-12-26（第七轮批判式审计轮 R7-10）★：**URI 缺失 ⇒ 报错，不广播**。
+//
+//	修复前：`resources/read` **必须**带 `params.uri`（MCP 规范），
+//	但本函数把三种「拿不到 URI」的情况**一律降级成广播**：
+//
+//	① `json.Unmarshal` 的错误被 `_ =` **吞掉**（`params` 是字符串/数组时
+//	  静默当成「没有 URI」）。
+//	② `uri` 为空串。
+//
+//	⇒ 合并层的 URI 过滤条件是 `routedAdapter == "" && target.uri != ""`
+//	  ⇒ URI 为空时**根本不过滤** ⇒ 客户端问「读 `mem://doc`」
+//	  却拿到 **`mem://secret-A` ＋ `other://secret-B` 两份不相关的内容**
+//	  （实测 PROBE-R7-S）。
+//
+//	★ 与 R3-20 是**同一个洞**：R3-20 修的是「URI 非空但归属不可判定」，
+//	  **没堵住「URI 根本为空」这条路径** ⇒ 而 R3-20 自己的口径明写
+//	  「广播回退时，**只保留请求 URI 的条目**」⇒ 请求 URI 为空时，
+//	  「只保留请求 URI 的条目」的语义就是「**一条都不保留**」，
+//	  而不是「全部保留」⇒ 当前实现给出的是**与该口径相反**的结果。
+//
+//	修法：`resources/read` 拿不到 URI ⇒ 回 `-32602`（参数非法）
+//	  ⇒ 客户端立刻知道「你少传了 uri」，而不是拿到一堆无关内容。
+//
+//	★ 注意：`resources/list` / `prompts/list` 的广播是**正确**语义
+//	  （聚合清单）⇒ 它们的零值 target 不受影响。
+func resolveForwardTarget(req jsonrpcRequest) (forwardTarget, error) {
 	if req.Method != "resources/read" {
-		return forwardTarget{}
+		return forwardTarget{}, nil
 	}
 	var params struct {
 		URI string `json:"uri"`
 	}
 	if len(req.Params) > 0 {
-		_ = json.Unmarshal(req.Params, &params)
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return forwardTarget{}, Errorf(CodeInvalidParams,
+				"resources/read requires params.uri: %s", err.Error())
+		}
 	}
-	return forwardTarget{uri: strings.TrimSpace(params.URI)}
+	uri := strings.TrimSpace(params.URI)
+	if uri == "" {
+		return forwardTarget{}, Errorf(CodeInvalidParams,
+			"resources/read requires a non-empty params.uri")
+	}
+	return forwardTarget{uri: uri}, nil
 }
 
 // ★ 2026-12-26（第四轮批判式审计轮 R4-4）★：`matchForwardAdapter`
@@ -2308,6 +2431,38 @@ func withCapability(ctx context.Context, cap string) context.Context {
 func capabilityFromContext(ctx context.Context) string {
 	v, _ := ctx.Value(ctxKeyCapability{}).(string)
 	return v
+}
+
+// ctxKeyNotification 是「本次请求是 JSON-RPC notification」在 context 里的键。
+type ctxKeyNotification struct{}
+
+// withNotification 标记本次请求是 notification（无 `id` ⇒ 不可确认 ⇒
+// **不得**回响应、**不得**记 `AuditKindCall`）。
+//
+// ★ 2026-12-26（第七轮批判式审计轮 R7-13）★：见 `HandleMCP` 里的说明。
+func withNotification(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxKeyNotification{}, true)
+}
+
+// isNotificationContext 判断本次请求是否 notification。
+func isNotificationContext(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxKeyNotification{}).(bool)
+	return v
+}
+
+// callAuditKind 返回本次调用该记的审计 kind。
+//
+// ★ notification 形态 ⇒ 记 `AuditKindProtocol`（协议层事件）
+//
+//	⇒ **不进** `AnalysisReport.Calls` / `SuccessRate` 口径
+//	⇒ 协议噪声不再把真实成功率腰斩（R7-9 / R7-13）。
+//
+// ★ 正常调用 ⇒ 记 `AuditKindCall`（既有语义不变）。
+func callAuditKind(ctx context.Context) string {
+	if isNotificationContext(ctx) {
+		return AuditKindProtocol
+	}
+	return AuditKindCall
 }
 
 // effectiveCapability 返回本次上游调用生效的能力域：

@@ -445,6 +445,16 @@ const (
 	AuditKindKey      = "key"
 	AuditKindAdmin    = "admin"
 	AuditKindUpstream = "upstream"
+	// AuditKindProtocol 协议层事件（JSON-RPC notification 等）。
+	//
+	// ★ 2026-12-26（第七轮批判式审计轮 R7-9）★：
+	// notification（无 `id` 的请求）按 JSON-RPC 2.0 §4.1 **不得回响应**
+	// ⇒ 它不是一次「调用」⇒ **不能**记 `AuditKindCall`
+	// ⇒ 否则 `AnalysisReport.Calls` / `SuccessRate`（只按 `AuditKindCall` 累加）
+	//   会被协议噪声污染（实测：一次正常调用 + 一条 `notifications/initialized`
+	//   ⇒ success_rate 从 1 掉到 0.5）。
+	//   ⇒ 独立成一个 kind：既留痕，又不进调用分析口径。
+	AuditKindProtocol = "protocol"
 
 	OutcomeAllowed = "allowed"
 	OutcomeDenied  = "denied"

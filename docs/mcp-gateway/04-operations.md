@@ -386,6 +386,111 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
     （错误的**种类**仍在）；远端错误体**过脱敏器**。
     ★ 边界：审计环里**已落盘**的明文**不会被回溯清洗** ⇒ 需按密钥轮换
     流程处置 ⇒ 登记遗留 R-L484-2。
+40. **控制面 PUT 必须是局部更新（2026-12-26 第七轮新增）**：
+    `PUT /mcp/control/tools/{name}` 与 `PUT /mcp/control/adapters/{name}`
+    此前用**值类型**解码请求体 ⇒ **未出现的字段 = Go 零值 = 覆盖为空**
+    ⇒ 一次「只改 `description`」的 PUT 会把其余字段**静默清空**：
+    · 工具 ⇒ `sensitivity` / `require_approval` / `allowed_params` /
+      `input_schema` 被清空 ⇒ **高敏工具的审批闸被击穿**（实测：不带审批
+      凭据即可调用成功，且真调到上游）。
+    · 适配器 ⇒ `endpoint` 被清空（调用直接 502 `unsupported protocol scheme ""`）、
+      `auth_mode` 被清空（出站**不再带凭据头**，凭据却仍留在注册面 ⇒ 凭据黑洞）。
+    ★ 现已统一：两条 PUT 改用**指针字段**的 patch 结构体（`toolPatch` /
+      `adapterPatch`）⇒ 没传的字段**保留原值**，传了的才覆盖；
+      枚举字段（`visibility` / `sensitivity` / `class`）**仍要校验**
+      （与 POST 同口径 ⇒ 非法值回 400）。
+    ★ 口径依据：`providers` 集合的更新行为明写「**可改 `description`**」
+    ⇒ 只带 description 的 PUT **不得**动别的字段。
+41. **控制面写路径必须有请求体上限（2026-12-26 第七轮新增）**：
+    数据面用 `MCP_GATEWAY_MAX_BODY_BYTES`（默认 1 MiB）显式拒绝超限
+    （413 + -32004），受管资源写入面用 `http.MaxBytesReader(…, 64 KiB)`
+    ⇒ 但 legacy 控制面 9 处解码**没有任何上限** ⇒ 一个 8 MiB 的
+    `description` 就能被整份存进注册面（实测：POST 8 MiB ⇒ 201，
+    随后 GET 回 8.3 MB）。
+    ★ 现已统一：控制面写路径统一走 `decodeControlBody`
+    ⇒ 超限回 **413**（连接层即拒绝，不把超限体读进内存）。
+42. **上游重试必须看得到「不可重试」与「超时」（2026-12-26 第七轮新增）**：
+    `UpstreamHTTPError.Fatal` 的注释明写「不可重试」、`do()` 对所有 4xx
+    都置了 `Fatal: true` ⇒ 但重试循环**从不读它** ⇒ 实测：上游
+    400/401/403/404 时只读类工具**真的把请求打了两遍**（401/403 是上游的
+    鉴权判定 ⇒ 重试既无意义又可能触发上游的滥用检测）。
+    另一侧：`do()` 在**派生 ctx** 上设超时 ⇒ 父 ctx 还没到期
+    ⇒ 超时**也被重试** ⇒ 实测：适配器超时 100 ms ⇒ 实际耗时 **203 ms**
+    ⇒ **超时预算被重试整整放大一倍**。
+    ★ 现已统一：重试循环按 `retryableUpstreamError` 判定
+    ⇒ **4xx（Fatal）不重试**、**超时不重试**；
+      **5xx 与网络层错误仍可重试**（既有语义不变）。
+43. **上游响应必须按 id 关联（2026-12-26 第七轮新增）**：
+    出站请求带了 JSON-RPC `id`，但响应侧**从不校验 id** ⇒
+    上游回了不匹配的 id，网关照样把它当成自己的结果返回。
+    另一侧：SSE 解析取的是**最后一个** `data:` 事件 ⇒ 而
+    「响应事件之后再跟一条通知」是**合法**的 MCP 形态 ⇒
+    此时取到的是那条通知 ⇒ **工具结果被静默丢弃成 `result: null`**
+    （客户端看到 200 成功却拿不到任何结果，不触发任何错误分支）。
+    ★ 现已统一：`extractSSEData` 按 **id 匹配**取事件（无 id 的事件是
+      notification ⇒ 不是响应）；非 SSE 路径也校验响应 id
+      ⇒ 不匹配 ⇒ 拒（`Fatal`，不重试）。
+44. **notification 不得回响应（2026-12-26 第七轮新增）**：
+    JSON-RPC 2.0 §4.1：请求**没有 `id`** ⇒ 它是 notification ⇒
+    服务端 **MUST NOT** 回复。修复前带 id 与不带 id 得到**同样的 200 + 响应体**
+    ⇒ 且 `notifications/initialized`（MCP 握手的标准最后一步，每个客户端
+    每次 `initialize` 都会发）被记成 `kind=call outcome=denied`
+    ⇒ 而调用分析口径只按 `AuditKindCall` 累加 ⇒ 实测：一次正常调用 +
+    一条 `notifications/initialized` ⇒ `success_rate` 从 **1 掉到 0.5**
+    ⇒ 真实成功率被协议噪声腰斩。
+    ★ 现已统一：notification ⇒ **不写响应体**（HTTP 200 + 空 body），
+      但**仍然执行**（副作用照常发生，否则 MCP 握手会失效）；
+      审计改记 `kind=protocol` ⇒ 既留痕，又不进调用分析口径。
+45. **`resources/read` 必须带 `uri`（2026-12-26 第七轮新增）**：
+    `resources/read` 按 MCP 规范**必须**带 `params.uri`。修复前三种
+    「拿不到 URI」的情况（无 params / params 不是对象 / uri 空串）
+    **一律降级成广播** ⇒ 合并层不做 URI 过滤 ⇒ 客户端读 `mem://doc`
+    却拿到 `mem://secret-A` ＋ `other://secret-B` **两份不相关的内容**。
+    ★ 这与第三轮 R3-20 是**同一个洞**（当时只堵了「URI 非空但归属不可判定」）。
+    ★ 现已统一：缺 `uri` ⇒ 回 **-32602**（客户端立刻知道少传了参数）
+      ⇒ 不再广播。`resources/list` / `prompts/list` 的广播仍是**正确**语义。
+46. **入参方向的大整数不得被静默改写（2026-12-26 第七轮新增）**：
+    第 18 条（第二轮 R-A-6）已登记「全链路 `json.Number`」⇒ 但
+    `decodeJSONUseNumber` **只用在出参方向**（上游 ⇒ 客户端）
+    ⇒ **入参方向**（客户端 ⇒ 上游）至今是裸 `map[string]any` 往返
+    ⇒ 实测：客户端发的 `9007199254740993`（2^53+1）与
+    `12345678901234567890` 到达上游时已变成 `9007199254740992` 与
+    `12345678901234567000` ⇒ **上游按错的订单号查库**
+    ⇒ 且 20 位及以上的 ID **不被银行卡规则脱敏** ⇒ 改写痕迹不可见。
+    ★ 现已统一：`decodeArgs`（`mcp/policy.go`）与 `injectProtocolMeta`
+      （`mcp/proxy.go`）都改用 `decodeJSONUseNumber` ⇒ **精度保真**。
+47. **方法名指标不得用未校验的客户端头做 label（2026-12-26 第七轮新增）**：
+    `requests_by_method` 此前用 `Mcp-Method` **请求头**直接当 label，
+    且计数发生在**鉴权之前** ⇒ ① **未认证即可无界撑爆** Prometheus 基数
+    （counter 时间序列不会自动回收）；② 计数只在**头**存在时发生，
+    而标准 MCP 客户端把方法名放在 **body** 里 ⇒ **真实负载下该指标恒为 0**。
+    ★ 现已统一：改用 **body 里的 `req.Method`**，且计数移到**鉴权之后**
+      ⇒ 未认证请求不产生指标，真实流量的方法名终于被统计。
+48. **局部更新的字段集合必须与资源模型配平（2026-12-26 第七轮新增）**：
+    第 40 条把控制面 PUT 改成**局部更新**（指针字段）⇒ 但 patch 结构体
+    **漏掉了 `Adapter` 的一部分可写字段** ⇒ 那部分字段**永远改不了**
+    （请求体里带了也被**静默丢弃**）⇒ 实测：PUT
+    `{"allowed_users":["bob"],"timeout_ms":1234,…}` ⇒ 回 **200**
+    ⇒ 但库里 `allowed_users` 仍是**旧值**、`timeout_ms` 仍是 **0**。
+    ⇒ ★ 也就是说：第 40 条修好了「**未提及**的字段被清空」，
+      却引入了「**带了的**字段也改不了」⇒ 两条缺陷的**交集**才是正确行为。
+    ★ 现已统一：patch 结构体补齐全部可写字段（`allowed_users` /
+      `allowed_orgs` / `allowed_tenants` / `denied_users` / `denied_orgs` /
+      `denied_tenants` / `timeout_ms` / `max_concurrent` /
+      `rate_limit_per_min` / `manual`）
+      ⇒ 并加**结构性配平门**（反射比对 patch 与资源模型的字段集合
+      ⇒ 今后新增资源字段若忘了加进 patch ⇒ 门**立刻变红**）。
+49. **notification 形态的调用也不得进调用分析口径（2026-12-26 第七轮新增）**：
+    第 44 条让 notification 不回响应体、审计改记 `kind=protocol`
+    ⇒ 但那个判断发生在**派发之后** ⇒ 而**内层**的 `tools/call` 处理
+    **自己**又记了一条 `kind=call` ⇒ ⇒ **一条无 `id` 的 `tools/call`**
+    ⇒ 仍然污染 `AnalysisReport.Calls` / `SuccessRate`
+    ⇒ 实测：一次正常调用 ＋ 一条 notification 形态调用
+    ⇒ 审计环 `kind=call` **2 条**（应为 1 条）⇒ 成功率仍被腰斩成 0.5
+    ⇒ ⇒ **第 44 条的洞只堵了三分之二**。
+    ★ 现已统一：「本次是 notification」写进上下文 ⇒ 所有内层记
+      `kind=call` 的位置（工具调用／本地工具／错误分支）**同款**改记
+      `kind=protocol` ⇒ ⇒ **一处开关，三个面**。
 
 ## 4. 排障
 
@@ -428,6 +533,20 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | 审计环里出现**明文 API key**（`detail` 里带 `?key=` 的完整 URL） | 第六轮修复前：账本把 key 放 **URL query** ⇒ `http.Client` 的错误**带整条 URL** ⇒ 第六轮起账本错误**只保留路径** ⇒ 仍复现 ⇒ 检查网关版本 ⇒ ★ **已落盘的明文需按密钥轮换流程处置** |
 | `GET /mcp/control/tools` 或 `/catalog` 里看到上游声明的**邮箱／卡号** | 第六轮修复前：控制面两条**发现面**没有过脱敏器 ⇒ 第六轮起控制面 `/tools` 与 `/catalog` 的工具描述**过脱敏器** ⇒ 仍复现 ⇒ 检查网关版本 ⇒ ★ `MCP_GATEWAY_AUTO_REGISTER` 默认 true ⇒ 上游描述**默认**进注册面 |
 | 审批裁决 403 `self_approval_denied`（**存量**审批，申请人是**纯数字** UserID） | 第六轮起**纯数字串**一律判为「KeyID ⇒ 主体不可辨」⇒ fail-closed ⇒ ⇒ 请**重新申请**一条审批（这是**刻意**的可用性代价，方向与「不可辨 ⇒ 拒」一致） |
+| `PUT /mcp/control/tools/{name}` 之后高敏工具**不再需要审批** | 第七轮修复前：PUT 用**值类型**解码 ⇒ 未传的字段被**清空** ⇒ `require_approval` / `sensitivity` 丢失 ⇒ 审批闸被击穿 ⇒ 第七轮起 PUT 是**局部更新** ⇒ 仍复现 ⇒ 检查网关版本 ⇒ ★ 已被清空的工具需**重新登记**治理字段 |
+| `PUT /mcp/control/adapters/{name}` 之后该适配器的工具**全部 502** | 第七轮修复前：PUT 把 `endpoint` 清空 ⇒ 调用报 `unsupported protocol scheme ""` ⇒ 第七轮起是局部更新 ⇒ 仍复现 ⇒ 检查网关版本 ⇒ ★ 已被清空的适配器需**重新 PUT 回 `endpoint`**（并核对 `auth_mode`） |
+| 控制面写入返回 **413** | 第七轮起控制面写路径有 **64 KiB** 请求体上限（超限不落库）⇒ 拆分请求或改用受管资源写入面 |
+| 上游返回 4xx 时**上游被打了两遍** | 第七轮修复前：`Fatal`（不可重试）标记到不了重试决策点 ⇒ 第七轮起 4xx **不重试** ⇒ 仍复现 ⇒ 检查网关版本 |
+| 适配器超时 100 ms 但客户端**约 200 ms** 才收到 502 | 第七轮修复前：超时发生在**派生 ctx** ⇒ 父 ctx 未到期 ⇒ **又被重试一次** ⇒ 第七轮起超时**不重试** ⇒ 仍复现 ⇒ 检查网关版本 |
+| 上游用 SSE 回「结果 + 尾随通知」⇒ 客户端拿到 `result: null` | 第七轮修复前：SSE 取**最后一个** `data:` 事件 ⇒ 取到的是那条通知 ⇒ 结果被丢弃 ⇒ 第七轮起按 **id 匹配**取事件 ⇒ 仍复现 ⇒ 检查网关版本 |
+| 上游回了一个**不属于本次调用**的载荷 | 第七轮修复前：响应侧**从不校验 id** ⇒ 第七轮起不匹配即拒（502 + `upstream response id does not match the request id`）⇒ 仍复现 ⇒ 检查上游是否复用了响应缓存 |
+| 客户端发**无 `id`** 的 JSON-RPC 帧 ⇒ 网关回了响应体 | 第七轮修复前：notification 也回响应（违反 JSON-RPC 2.0 §4.1 的 MUST NOT）⇒ 第七轮起 notification 回 **200 + 空 body** ⇒ 仍复现 ⇒ 检查网关版本 |
+| 调用分析的 `success_rate` 被**握手噪声**腰斩 | 第七轮修复前：`notifications/initialized` 被记成 `kind=call outcome=denied` ⇒ 第七轮起 notification 改记 `kind=protocol`（不进调用分析口径）⇒ 仍复现 ⇒ 检查网关版本 |
+| `resources/read` 回 **-32602** `requires a non-empty params.uri` | 第七轮起该方法**必须**带 `params.uri`（此前缺 uri 会**降级成广播**，把无关上游的内容混进来）⇒ 请补上 uri |
+| 上游收到的订单号**与客户端发的不一致**（末几位变了） | 第七轮修复前：**入参方向**用裸 `map[string]any` ⇒ 大整数落进 `float64` ⇒ 第七轮起入参也走 `json.Number` ⇒ 仍复现 ⇒ 检查网关版本 |
+| `mcp_gateway_requests_by_method` 恒为 0 | 第七轮修复前：计数只认 `Mcp-Method` **头**（标准客户端把方法名放在 body 里）⇒ 第七轮起改用 body 的 `method` ⇒ 仍复现 ⇒ 检查网关版本 |
+| `PUT /mcp/control/adapters/{name}` 改了 ACL／超时／限流，**回 200 但库里没变** | 第七轮修复前：patch 结构体**漏掉了**这些字段 ⇒ 请求体里的值被**静默丢弃** ⇒ 第七轮起 patch 与资源模型**配平** ⇒ 仍复现 ⇒ 检查网关版本 |
+| 客户端发**无 `id`** 的 `tools/call` ⇒ 调用分析的 `success_rate` **仍被腰斩** | 第七轮修复前：notification 改记 `kind=protocol` 的判断在**派发之后** ⇒ 内层 `tools/call` 仍记 `kind=call` ⇒ 第七轮起「notification」标记进上下文 ⇒ 内层**同款**改记 `kind=protocol` ⇒ 仍复现 ⇒ 检查网关版本 |
 | 429 | 令牌桶按 key×类别限流；调 `MCP_GATEWAY_*_RATE_LIMIT` 或等窗口重置 |
 | 客户端拿到 JSON-RPC 错误 `-32603`（HTTP 500），或旧版本收到「200 + 空响应体」 | 出参**不可编码**（最常见：脱敏把**裸 JSON 数字**替换成无引号占位符 ⇒ JSON 非法）⇒ 首查 `mcp_gateway_rpc_encode_errors_total` 与日志 `mcp: json-rpc response encode failed` 的 `err=` ⇒ 修正**产出侧**（脱敏结果必须是合法 JSON） |
 

@@ -720,7 +720,14 @@ func (c *ControlPlane) handleListAdapters(w http.ResponseWriter, r *http.Request
 
 func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Request) {
 	var in Adapter
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
@@ -878,31 +885,57 @@ func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Reques
 		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{"error": "managed connection"})
 		return
 	}
-	var in Adapter
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	// ★ 2026-12-26（第七轮批判式审计轮 R7-2）★：**局部更新语义**。
+	//
+	//	修复前：用**值类型** `Adapter` 解码 ⇒ 未出现的字段 = 零值 = 覆盖为空
+	//	⇒ 一次「只改 description」的 PUT 把 `endpoint`（⇒ 空串 ⇒ 调用 502
+	//	`unsupported protocol scheme ""`）、`auth_mode`（⇒ 空串 ⇒ 出站
+	//	**不再带凭据头**，凭据却仍留在 Store ⇒ 凭据黑洞）、`capability` /
+	//	`visibility` / `teams` / `sensitivity` **全部静默清空**。
+	//
+	//	修法：改用**指针字段**的 patch 结构体（`adapterPatch`）
+	//	⇒ 没传的字段**保留原值**，传了的才覆盖。
+	//
+	//	★ `AuthSecret` 是 `json:"-"` ⇒ 请求体**根本传不进来**
+	//	  ⇒ 它由既有逻辑「为空则保留原值」处理（不在 patch 里）。
+	var in adapterPatch
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	in.Name = name
-	in.TenantID = existing.TenantID
-	in.CreatedAt = existing.CreatedAt
-	in.UpdatedAt = c.gateway.now()
-	if in.ProviderName == "" {
-		in.ProviderName = existing.ProviderName
-	}
-	if in.AuthSecret == "" {
-		in.AuthSecret = existing.AuthSecret
-	}
-	if err := validateAdapterPolicy(in); err != nil {
+	merged, err := in.apply(*existing)
+	if err != nil {
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	if err := c.gateway.store.PutAdapter(r.Context(), in); err != nil {
+	merged.Name = name
+	merged.TenantID = existing.TenantID
+	merged.CreatedAt = existing.CreatedAt
+	merged.UpdatedAt = c.gateway.now()
+	// ★ 旧客户端省略 `provider_name` 时**保留已有分组**（既有契约）。
+	if in.ProviderName == nil || *in.ProviderName == "" {
+		merged.ProviderName = existing.ProviderName
+	}
+	if merged.AuthSecret == "" {
+		merged.AuthSecret = existing.AuthSecret
+	}
+	if err := validateAdapterPolicy(merged); err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	if err := c.gateway.store.PutAdapter(r.Context(), merged); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
 	c.gateway.invalidateToolCache(name)
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(in, controlIdentity(r)))
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(merged, controlIdentity(r)))
 }
 
 func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Request) {
@@ -973,7 +1006,14 @@ func (c *ControlPlane) handleListTools(w http.ResponseWriter, r *http.Request) {
 
 func (c *ControlPlane) handleCreateTool(w http.ResponseWriter, r *http.Request) {
 	var in Tool
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
@@ -1067,22 +1107,45 @@ func (c *ControlPlane) handleUpdateTool(w http.ResponseWriter, r *http.Request) 
 	if !c.controlOwnerOK(w, r, existing.TenantID) {
 		return
 	}
-	var in Tool
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	// ★ 2026-12-26（第七轮批判式审计轮 R7-1）★：**局部更新语义**。
+	//
+	//	修复前：用**值类型** `Tool` 解码 ⇒ 未出现的字段 = 零值 = 覆盖为空
+	//	⇒ 一次「只改 description」的 PUT 把 `sensitivity` / `require_approval`
+	//	/ `allowed_params` / `input_schema` / `enabled` **全部静默清空**
+	//	⇒ 高敏工具的**审批闸被击穿**（实测：不带审批凭据即可调用成功）
+	//	⇒ 且非法枚举（`sensitivity:"nuclear"`）可落库。
+	//
+	//	修法：改用**指针字段**的 patch 结构体（`toolPatch`）
+	//	⇒ 没传的字段**保留原值**，传了的才覆盖；
+	//	枚举字段**仍要校验**（与 POST 侧同口径）。
+	var in toolPatch
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	in.Name = name
-	in.TenantID = existing.TenantID
-	in.Adapter = existing.Adapter
-	in.CreatedAt = existing.CreatedAt
-	in.UpdatedAt = c.gateway.now()
-	if err := c.gateway.store.PutTool(r.Context(), in); err != nil {
+	merged, err := in.apply(*existing)
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	merged.Name = name
+	merged.TenantID = existing.TenantID
+	merged.Adapter = existing.Adapter
+	merged.CreatedAt = existing.CreatedAt
+	merged.UpdatedAt = c.gateway.now()
+	if err := c.gateway.store.PutTool(r.Context(), merged); err != nil {
 		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	c.gateway.registerCatalogTool(&in)
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", in)
+	c.gateway.registerCatalogTool(&merged)
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", merged)
 }
 
 func (c *ControlPlane) handleDeleteTool(w http.ResponseWriter, r *http.Request) {
@@ -1124,7 +1187,14 @@ func (c *ControlPlane) handleListAgents(w http.ResponseWriter, r *http.Request) 
 
 func (c *ControlPlane) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	var in Agent
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
@@ -1177,7 +1247,14 @@ func (c *ControlPlane) handleListSkills(w http.ResponseWriter, r *http.Request) 
 
 func (c *ControlPlane) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 	var in Skill
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
@@ -1244,7 +1321,14 @@ func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var spec KeySpec
-	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+	status, err := decodeControlBody(w, r, &spec)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
@@ -1368,7 +1452,14 @@ func (c *ControlPlane) handleListApprovals(w http.ResponseWriter, r *http.Reques
 
 func (c *ControlPlane) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 	var in Approval
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
@@ -1703,7 +1794,14 @@ func (c *ControlPlane) handleDecideApproval(w http.ResponseWriter, r *http.Reque
 		DecidedBy string     `json:"decided_by"`
 		ExpiresAt *time.Time `json:"expires_at"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
 		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
 		return
 	}

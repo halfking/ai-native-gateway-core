@@ -264,12 +264,30 @@ func validateParams(t *Tool, args map[string]any) error {
 }
 
 // decodeArgs 把 JSON-RPC params.arguments 解码为 map。
+// decodeArgs 解析工具调用的 `arguments`。
+//
+// ★ 2026-12-26（第七轮批判式审计轮 R7-8）★：**数字保留原始字面量**。
+//
+//	修复前：用裸 `json.Unmarshal` ⇒ 数字落进 `float64`
+//	⇒ `12345678901234567890` ⇒ `12345678901234567000`
+//	⇒ `9007199254740993`（2^53+1）⇒ `9007199254740992`
+//	⇒ 且**键序被重排、重复键被坍缩**（Go map 序列化按 key 排序）。
+//
+//	★ 文档 `04-operations.md` 第 18 条（第二轮 R-A-6）已登记「**大整数不被静默
+//	  改写** ⇒ 全链路 `json.Number`（`UseNumber`）⇒ 精度/数字形态/**键序逐字节
+//	  保真**」⇒ ⇒ **出参方向**（`decodeJSONUseNumber`）已修，
+//	  **入参方向**（本函数）至今是裸 `map[string]any` 往返
+//	  ⇒ ★ 这正是「**修复只覆盖了一个面**」的第七轮版本。
+//
+//	★ 后果直达上游：上游按被改写的订单号查库 ⇒ 客户端查 A、上游查 B。
+//	  且 20 位及以上的 ID **不被银行卡规则脱敏**（`\d{16,19}`）
+//	  ⇒ 改写后的数字原样到达，**没有任何脱敏痕迹掩盖它**。
 func decodeArgs(raw json.RawMessage) (map[string]any, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return map[string]any{}, nil
 	}
 	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := decodeJSONUseNumber(raw, &m); err != nil {
 		return nil, fmt.Errorf("%w: arguments must be a JSON object", ErrForbidden)
 	}
 	if m == nil {

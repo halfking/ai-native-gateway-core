@@ -224,7 +224,10 @@ func (g *Gateway) handleLocalToolCall(
 		text = masked
 	}
 	g.audit.Record(auditEventForLocalTool(id, tool, AuditEvent{
-		Kind:      AuditKindCall,
+		// ★ 2026-12-26（第七轮批判式审计轮 R7-13）★：notification 形态
+		//	⇒ 记 `AuditKindProtocol` ⇒ 不进 `AnalysisReport.Calls` /
+		//	`SuccessRate` 口径（与上游工具分支**同口径**）。
+		Kind:      callAuditKind(ctx),
 		Outcome:   OutcomeAllowed,
 		Tool:      lt.Name,
 		Method:    "tools/call",
