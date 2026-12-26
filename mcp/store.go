@@ -95,6 +95,26 @@ type Store interface {
 	GetApproval(ctx context.Context, id string) (*Approval, error)
 	// PutApproval 新增或更新审批。
 	PutApproval(ctx context.Context, a Approval) error
+	// DecideApproval **原子地**裁决一条待审审批。
+	//
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-9）★：为什么需要这个方法。
+	//
+	//	「读 ⇒ 判状态 ⇒ 写」这三步在 `PutApproval` 之前是**分离**的
+	//	⇒ 两个并发裁决都能读到 `pending` ⇒ 都能通过状态检查
+	//	⇒ 都能写成功 ⇒ **同一条审批被裁决两次**
+	//	⇒ 且每次都落一条 `approval_approved` 审计事件
+	//	⇒ ⇒ 「谁批了什么」的链条被**重复**（实测 PROBE-R5-AC：
+	//	30 轮里 5 轮出现 >1 次成功裁决；`-race` 下更甚）。
+	//
+	//	★ 口径：判据与裁决**必须**在**同一个临界区**里完成
+	//	  ⇒ 只有 `pending` 会被裁决 ⇒ 第二次拿到的是**已裁决**的状态
+	//	  ⇒ 第二次必须**失败**。
+	//
+	//	返回语义：
+	//	· (nil, nil)      ⇒ 裁决成功，*out 是裁决后的审批。
+	//	· (ErrConflict, nil) ⇒ 审批**不存在**或**已不是 pending**（不可裁决）。
+	//	· (nil, err)      ⇒ 存储层错误。
+	DecideApproval(ctx context.Context, id string, mutate func(*Approval) error) (*Approval, error)
 	// ListApprovals 列出审批。
 	ListApprovals(ctx context.Context, tenantID string) ([]Approval, error)
 
@@ -424,6 +444,31 @@ func (s *memoryStore) PutApproval(_ context.Context, a Approval) error {
 	defer s.mu.Unlock()
 	s.approvals[a.ID] = a
 	return nil
+}
+
+// DecideApproval 原子地裁决一条待审审批（见 Store 接口的口径说明）。
+func (s *memoryStore) DecideApproval(_ context.Context, id string, mutate func(*Approval) error) (*Approval, error) {
+	if id == "" {
+		return nil, fmt.Errorf("%w: approval id required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.approvals[id]
+	if !ok {
+		return nil, fmt.Errorf("%w: approval %q not found", ErrConflict, id)
+	}
+	// ★ 状态检查与写**必须**在同一个临界区 ⇒ 并发裁决只有一个能过。
+	if a.Status != ApprovalPending {
+		return nil, fmt.Errorf("%w: approval %q is not pending (status=%s)", ErrConflict, id, a.Status)
+	}
+	if mutate != nil {
+		if err := mutate(&a); err != nil {
+			return nil, err
+		}
+	}
+	s.approvals[id] = a
+	out := a
+	return &out, nil
 }
 
 func (s *memoryStore) ListApprovals(_ context.Context, tenantID string) ([]Approval, error) {
@@ -838,6 +883,34 @@ func (s *fileStore) PutApproval(_ context.Context, a Approval) error {
 	defer s.mu.Unlock()
 	s.data.Approvals[a.ID] = a
 	return s.persistLocked()
+}
+
+// DecideApproval 原子地裁决一条待审审批（见 Store 接口的口径说明）。
+func (s *fileStore) DecideApproval(_ context.Context, id string, mutate func(*Approval) error) (*Approval, error) {
+	if id == "" {
+		return nil, fmt.Errorf("%w: approval id required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.data.Approvals[id]
+	if !ok {
+		return nil, fmt.Errorf("%w: approval %q not found", ErrConflict, id)
+	}
+	// ★ 状态检查与写**必须**在同一个临界区 ⇒ 并发裁决只有一个能过。
+	if a.Status != ApprovalPending {
+		return nil, fmt.Errorf("%w: approval %q is not pending (status=%s)", ErrConflict, id, a.Status)
+	}
+	if mutate != nil {
+		if err := mutate(&a); err != nil {
+			return nil, err
+		}
+	}
+	s.data.Approvals[id] = a
+	if err := s.persistLocked(); err != nil {
+		return nil, err
+	}
+	out := a
+	return &out, nil
 }
 
 func (s *fileStore) ListApprovals(_ context.Context, tenantID string) ([]Approval, error) {

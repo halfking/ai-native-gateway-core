@@ -465,6 +465,22 @@ func (g *Gateway) handleToolsList(ctx context.Context, id *Identity, r *http.Req
 	if err != nil {
 		return nil, Errorf(CodeInternalError, "list adapters: %s", err.Error()), http.StatusInternalServerError
 	}
+	// ★ 2026-12-26（第六轮批判式审计轮 R6-3）★：清单面也要**同名去重**。
+	//
+	//	根因：第五轮（R5-2）的 `effectiveAdapters` 去重**只落在**
+	//	`handleForward` 一处 ⇒ `tools/list` **整个路径**仍按**可见性**
+	//	遍历适配器 ⇒ **共享**适配器（owner 为空）与**租户自有**同名适配器
+	//	**同时**被列出 ⇒ 客户端在清单里看到**两个同名条目**
+	//	（实测 PROBE-R6-H：`memora__a_tool` 出现两次，
+	//	  `_meta.capability` 一个 `"memory"` 一个 `""`）
+	//	⇒ ⇒ **发现面与数据面口径分裂**：数据面已按 `GetAdapter`
+	//	  口径「一个名字对应一个实例」，发现面却给出两个实例
+	//	  ⇒ 客户端按清单做的判定（选哪个、调谁）**分不清**。
+	//
+	//	★ 修法：清单面**同款**去重（租户自有遮蔽同名共享）
+	//	  ⇒ 一个名字在租户内**唯一对应一个实例**
+	//	  ⇒ 发现面与数据面、转发面**三处同口径**。
+	adapters = effectiveAdapters(adapters, id.TenantID)
 	views := make([]ToolView, 0, 32)
 	// ★ 网关本地工具也要出现在清单里 —— 否则客户端根本不知道有这条路可走。
 	//	group 过滤与上游分支同一口径（审计轮修复：本地分支原本无条件全列）。
@@ -502,7 +518,35 @@ func (g *Gateway) handleToolsList(ctx context.Context, id *Identity, r *http.Req
 		}
 	}
 	sort.Slice(views, func(i, j int) bool { return views[i].Name < views[j].Name })
-	raw, _ := json.Marshal(map[string]any{"tools": views})
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-6）★：**清单面也要脱敏**。
+	//
+	//	修复前：整个 `handleToolsList` **没有任何**脱敏调用
+	//	⇒ 上游**自己声明**的 `description` 原样回给客户端
+	//	⇒ 而转发面（R-F1）与工具调用面（M-05）**都**脱敏了
+	//	⇒ ⇒ 同一个上游的同一份描述，**走清单面就漏、走调用面不漏**
+	//	⇒ 面与面口径分裂。
+	//
+	//	实测 PROBE-R5-D3：上游声明
+	//	`description="reach user@example.com now"` ⇒ 客户端原样收到。
+	//
+	//	★ 口径：清单面是**发现面** ⇒ 上游的描述文本是**不可信输入**
+	//	  ⇒ 与成功出参同口径脱敏（结构化 ⇒ 键名与结构不动）。
+	//	★ 脱敏失败 ⇒ 不返回未脱敏的清单（fail-closed，与 `maskForwardResult`
+	//	  同口径）⇒ 宁可让客户端看不到清单，也不给明文。
+	payload := map[string]any{"tools": views}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, Errorf(CodeInternalError, "marshal tools list: %s", err.Error()), http.StatusInternalServerError
+	}
+	if g.redactor != nil {
+		masked := g.redactor.MaskJSONResult(string(raw))
+		var probe map[string]any
+		if err := decodeJSONUseNumber([]byte(masked), &probe); err != nil {
+			// ★ fail-closed：脱敏结果不可解析 ⇒ 不交出原始清单。
+			return nil, Errorf(CodeInternalError, "mask tools list failed"), http.StatusInternalServerError
+		}
+		raw = []byte(masked)
+	}
 	return raw, nil, http.StatusOK
 }
 
@@ -765,6 +809,13 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 	if err != nil {
 		g.breaker.Failure(adapter.Name)
 		upstreamErrorsTotal.Inc()
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-4）★：**错误面也要脱敏**。
+		//
+		//	修复前：审计 `Detail` 与客户端可见的 `message` 都直接用
+		//	  `err.Error()` ⇒ 上游响应体里的凭据／PII **原样**落进
+		//	  审计环与客户端（实测 PROBE-R5-T）。
+		//	⇒ 审计环是**长期留存**的 ⇒ 泄密面比响应体更宽。
+		safeErr := maskUpstreamError(g.redactor, err)
 		g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
 			Kind:      AuditKindUpstream,
 			Outcome:   OutcomeError,
@@ -772,20 +823,20 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 			Adapter:   adapter.Name,
 			RequestID: callID,
 			Reason:    "upstream_error",
-			Detail:    map[string]any{"error": err.Error()},
+			Detail:    map[string]any{"error": safeErr},
 		}))
 		// ★ 超时**不单列错误码**：既有的上游错误（含超时）统一是 -32000 ⇒
 		//   拆码会打断既有客户端的 -32000 分支。超时用 data.timeout 区分。
 		if isTimeout(err) {
-			return nil, Errorf(CodeUpstreamError, "upstream call timed out: %s", err.Error()).
+			return nil, Errorf(CodeUpstreamError, "upstream call timed out: %s", safeErr).
 				WithData(map[string]any{"timeout": true}), http.StatusBadGateway
 		}
 		var rpcErr *RPCError
 		if uerr, ok := err.(*UpstreamHTTPError); ok && uerr.Fatal {
-			rpcErr = Errorf(CodeUpstreamError, "upstream error: %s", uerr.Error())
+			rpcErr = Errorf(CodeUpstreamError, "upstream error: %s", maskUpstreamError(g.redactor, uerr))
 			return nil, rpcErr, http.StatusBadGateway
 		}
-		return nil, Errorf(CodeUpstreamError, "upstream call failed: %s", err.Error()), http.StatusBadGateway
+		return nil, Errorf(CodeUpstreamError, "upstream call failed: %s", safeErr), http.StatusBadGateway
 	}
 	g.breaker.Success(adapter.Name)
 
@@ -926,7 +977,23 @@ func (g *Gateway) adapterTools(ctx context.Context, a Adapter) []ToolView {
 	if err != nil {
 		healthCheckFailuresTotal.Inc()
 		upstreamHealthy.WithLabelValues(a.Name).Set(0)
-		g.logger.Warn("mcp: tools/list failed", "adapter", a.Name, "error", err)
+		// ★ 2026-12-26（第六轮批判式审计轮 R6-1）★：**日志面也要脱敏**。
+		//
+		//	根因：第五轮（R5-4）把脱敏闸加在「客户端可见 message」
+		//	与「审计 Detail」两个插值点上 ⇒ 但**网关自己的日志**
+		//	（`logger.Warn(..., "error", err)`）**没有**过脱敏器
+		//	⇒ 上游响应体（最多 512 字节原文）**原样落进日志**
+		//	⇒ 日志是**长期留存**的面（比一次性的响应体更宽）
+		//	⇒ ⇒ R5-4 的洞只堵了三分之二。
+		//
+		//	实测 PROBE-R6-A：上游 500 且体含邮箱与卡号
+		//	⇒ 日志行 `error="mcp: upstream http 500: {\"error\":{...email...}}"`
+		//	⇒ **邮箱与卡号双双进日志**。
+		//
+		//	★ 修法：日志里的错误文本走**同一个** `maskUpstreamError`
+		//	  ⇒ 日志面与客户端面、审计面**同口径**
+		//	  ⇒ 没有脱敏器时退化成「上游 HTTP 状态码」这一条元数据。
+		g.logger.Warn("mcp: tools/list failed", "adapter", a.Name, "error", maskUpstreamError(g.redactor, err))
 		return nil
 	}
 	upstreamHealthy.WithLabelValues(a.Name).Set(1)
@@ -1024,6 +1091,12 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	if err != nil {
 		return nil, Errorf(CodeInternalError, "list adapters: %s", err.Error()), http.StatusInternalServerError
 	}
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-2）★：数据面按 `GetAdapter`
+	//	的**遮蔽口径**去重（租户自有遮蔽同名共享适配器）
+	//	⇒ 一个名字在租户内**唯一对应一个实例**
+	//	⇒ 按名字做的归属 / 可见性 / 路由判定才有意义
+	//	⇒ ⇒ 避免「客户端读到共享适配器那份内容」的跨适配器替换。
+	adapters = effectiveAdapters(adapters, id.TenantID)
 	merged := map[string]any{}
 	// ★ 2026-12-25（第二轮批判式审计轮 R-F1/R-F2/R-F3/R-F4）★：
 	//
@@ -1082,25 +1155,61 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		//	  ⇒ 客户端拿到的是**别的上游的内容**（实测 PROBE-R3-14：
 		//	  发布者 A 的 URI 被 B 应答）。
 		//
-		//	★ 归属判定分**两层**（两层都要）：
+		//	★ 归属判定分**两层**（R3-19 收口后口径收紧）：
 		//	  ① **观测表**（`forwardOwner`）：网关自己在 `resources/list`
 		//	    时记下「哪个适配器发布了哪个 URI」⇒ **最可信**
 		//	    （是网关的观测，不是上游的自称）。
-		//	  ② **规范化前缀**（`<adapter>__`）：网关自己的命名格式
-		//	    （与 `NormalizeToolName` 同格式）⇒ 仍属网关侧信号。
+		//	  ② **规范化前缀**（`<adapter>__`）：★ **已移除**（见 R3-19）
+		//	    ⇒ 前缀同样取自**上游自称的 URI** ⇒ 保留它＝把 R3-14 的
+		//	    洞从「host 段」挪到「前缀段」而已。
 		//
-		//	★ 兜底：两层都判不中 ⇒ 回退**广播**（保留可用性）
+		//	★ 兜底：观测表判不中 ⇒ 回退**广播**（保留可用性）
 		//	  ⇒ 与 A-1 的「归属不可判定 ⇒ 广播」口径一致。
 		//
-		//	★ 为什么两层**都要**：只留观测表 ⇒ 客户端**未先拉清单**
-		//	  直接读 URI 时恒判不中 ⇒ 恒广播 ⇒ A-1 的「同名 URI 跨上游
-		//	  混在一起」的收益整个丢掉；只留前缀 ⇒ 上游仍可用
-		//	  `<adapter>__` 形状**冒充**别的适配器（R3-14 的根因）。
-		//	  ⇒ 观测表优先、前缀兜底 ⇒ 两者各取所长。
-		if name, ok := g.forwardOwnerLookup(id.TenantID, target.uri); ok {
+		//	★ 为什么**只能**信观测表：观测表是**网关自己的观测**
+		//	  ⇒ 即使 URI 形状被上游伪造，观测表也指向**真正的发布者**。
+		//	  ⇒ 任何**取自 URI 字符串**的信号（host 段、前缀）都可被
+		//	  上游伪造 ⇒ 一律不进路由判定。
+		//
+		//	★ 代价（诚实登记）：客户端**未先拉清单**就按上游声明的
+		//	  命名空间读 URI 时 ⇒ 归属恒判不中 ⇒ 恒广播 ⇒
+		//	  「同名 URI 跨上游混在一起」的收益整个丢掉（R-L481-1）。
+		//	  ⇒ 这是**用可用性换正确性**的取舍：宁可多打几个上游，
+		//	  也不要把读取**单播**给一个上游自称的、可能并非发布者的
+		//	  适配器 ⇒ 因为单播一旦判错，客户端拿到的是**别的上游的
+		//	  内容**（跨适配器内容替换），而广播最多是「多打几个上游」。
+		if name, ok := g.forwardOwnerLookupLive(id.TenantID, target.uri, adapters); ok {
 			routedAdapter = name
-		} else if name, ok := matchForwardAdapter(adapters, target.uri); ok {
-			routedAdapter = name
+		}
+	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-19）★：**前缀信号只用于授权闸，
+	//	不用于路由**。
+	//
+	//	★ 为什么把「归属判定」与「授权判定」拆成两个信号：
+	//	  · **路由**（打给谁）⇒ 必须是**可信**的 ⇒ 只信观测表
+	//	    （前缀取自上游自称的 URI ⇒ 可伪造 ⇒ 冒充别的适配器）。
+	//	  · **授权**（该不该访问）⇒ 只需知道「URI 指向的那个适配器
+	//	    对这把 key 不可见」⇒ 用前缀**判定不可见**是**安全**的：
+	//	    判错的方向是「多拒绝一次」⇒ **fail-closed** ⇒ 不会把
+	//	    内容发给无权的主体 ⇒ 也不会泄露内容。
+	//
+	//	★ 不拆开的后果（实测 PROBE-R3-19）：
+	//	  把前缀当路由信号 ⇒ 上游 A 声明 `memora2__secret` ⇒ 网关单播
+	//	  给 memora2 ⇒ 客户端拿到 B 的内容（"FROM-B-THE-OWNER"）。
+	//
+	//	★ 不拆开的**另一种**后果（本轮回归实测）：
+	//	  把前缀整个删掉 ⇒ A-1c 的 403 闸也一起没了 ⇒ 归属指向的
+	//	  适配器不可见时 ⇒ 200 + 空结果 ⇒ 「无权访问」又被伪装成
+	//	  「资源不存在」⇒ 回归第二轮已修的缺陷。
+	//
+	//	⇒ 拆开：前缀 ⇒ 授权闸（403）；观测表 ⇒ 路由（单播）。
+	if routedAdapter == "" && target.uri != "" {
+		if name, ok := forwardAdapterNamedByURI(adapters, target.uri); ok {
+			if !g.forwardAdapterVisible(id, adapters, name) {
+				return nil, Errorf(CodeToolNotAllowed, "forward target %q is not accessible", name).
+						WithData(map[string]any{"adapter": name}),
+					http.StatusForbidden
+			}
 		}
 	}
 	// ★ 2026-12-25（A-1c）★：**归属已判定但目标上游对调用方不可见** ⇒
@@ -1137,7 +1246,19 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		}
 		// ★ 2026-12-25（A-1）★：归属**已判定** ⇒ 只打目标上游；
 		//   归属**不可判定** ⇒ 广播（回退既有语义）。
-		if routedAdapter != "" && !strings.EqualFold(routedAdapter, a.Name) {
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-3）★：匹配**必须逐字**。
+		//
+		//	修复前：用 `EqualFold`（大小写不敏感）⇒ 归属表记的是
+		//	**逐字**的适配器名（`a.Name`）⇒ 而路由按**忽略大小写**匹配
+		//	⇒ 两个只差大小写的适配器（"Memora" 与 "memora"）**同时**
+		//	被调用（实测 PROBE-R5-S：upA=1 upB=1）
+		//	⇒ 客户端拿到的首条内容来自**另一个**适配器
+		//	⇒ ⇒ 与 R5-2 同族的「跨适配器内容替换」。
+		//
+		//	★ 口径：Store 用**逐字**键存适配器（`storeKey(tenant, name)`）
+		//	  ⇒ "Memora" 与 "memora" 是**两个不同的适配器**
+		//	  ⇒ 数据面的按名匹配也必须**逐字**。
+		if routedAdapter != "" && routedAdapter != a.Name {
 			continue
 		}
 		res, err := g.upstream.Call(ctx, CallContext{
@@ -1159,7 +1280,8 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 				Method:  req.Method,
 				Adapter: a.Name,
 				Reason:  "forward_failed",
-				Detail:  map[string]any{"error": err.Error()},
+				// ★ 2026-12-26（第五轮批判式审计轮 R5-4）★：错误面脱敏。
+				Detail: map[string]any{"error": maskUpstreamError(g.redactor, err)},
 			}))
 			continue
 		}
@@ -1173,7 +1295,25 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 		//	★ 只在**列表类**方法上记（`resources/read` 的响应是单条内容，
 		//	  它的 URI 是**读取目标**而非「发布声明」⇒ 记它会把
 		//	  「我回了这个 URI」误当成「我拥有这个 URI」）。
-		if req.Method == "resources/list" || req.Method == "prompts/list" {
+		// ★ 2026-12-26（第四轮批判式审计轮 R4-1）★：**只**把
+		//	`resources/list` 的 URI 记进**资源**归属表。
+		//
+		//	★ 修复前：`prompts/list` 也记 ⇒ 但提示词条目的标识是
+		//	  **`name`**（MCP 规范的 `Prompt` 只有 name/description/
+		//	  arguments，**没有 uri**）⇒ 提示词名与资源 URI 落进
+		//	  **同一个命名空间** ⇒ 上游 A 声明一个提示词叫
+		//	  `memora__doc` ⇒ 资源 `memora__doc` 的归属被**劫持**
+		//	  给 A ⇒ 后续 `resources/read` 被**单播**给 A ⇒
+		//	  客户端拿到 A 的内容而不是真正持有该资源的上游 B 的内容
+		//	  （实测 PROBE-R4-A）。
+		//
+		//	★ 口径：**资源 URI 与提示词名是两个命名空间**
+		//	  ⇒ 归属表**只**记资源 URI ⇒ 提示词永远不参与
+		//	  `resources/read` 的归属判定。
+		//
+		//	★ 提示词侧的归属另有其表（不在本轮范围）：`prompts/get`
+		//	  面尚未接线 ⇒ 本轮**只**是不再污染资源归属表。
+		if req.Method == "resources/list" {
 			g.recordForwardOwner(id.TenantID, a.Name, res.Result)
 		}
 		// ★ 2026-12-25（A-3）★：转发面的**成功**事件用 `AuditKindUpstream`
@@ -1200,9 +1340,22 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 	// ★ 全部适配器都失败（且至少尝试过一个）⇒ 报错而不是回空结果。
 	//   上游故障被伪装成「没有资源」会让客户端拿到错误的成功语义。
 	if forwarded == 0 && failed > 0 {
-		return nil, Errorf(CodeUpstreamError, "forward to upstream failed: %s", lastErr.Error()).
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-4）★：错误面脱敏。
+		return nil, Errorf(CodeUpstreamError, "forward to upstream failed: %s", maskUpstreamError(g.redactor, lastErr)).
 				WithData(map[string]any{"adapter": lastAdapt, "failed_adapters": failed}),
 			http.StatusBadGateway
+	}
+	// ★ 2026-12-26（第三轮批判式审计轮 R3-20）★：**广播回退时按 URI 过滤**。
+	//
+	//	归属**不可判定** ⇒ 广播 ⇒ 每个上游都可能回**自己别的资源**
+	//	⇒ 合并结果里混进与本次请求**无关**的条目
+	//	（实测 PROBE-R3-20：请求 `mem://doc` ⇒ 结果里混进
+	//	`other__secret` ⇒ 客户端读 A 的资源却拿到 B 的无关内容）。
+	//
+	//	★ 只在**广播回退**（`routedAdapter == ""`）时生效
+	//	  ⇒ 归属已判定（单播）时结果本就只有一个上游 ⇒ 零行为变更。
+	if routedAdapter == "" && target.uri != "" {
+		filterForwardEntriesByURIWithAdapters(merged, target.uri, adapters)
 	}
 	// ★ 出参脱敏（R-F1）：与 `tools/call` 分支同口径。
 	//   合并结果里的**所有**字符串值都要过一遍脱敏器（结构保持不变）。
@@ -1305,29 +1458,43 @@ func resolveForwardTarget(req jsonrpcRequest) forwardTarget {
 	return forwardTarget{uri: strings.TrimSpace(params.URI)}
 }
 
-// matchForwardAdapter 在候选适配器里判定某个资源 URI 的**归属**。
+// ★ 2026-12-26（第四轮批判式审计轮 R4-4）★：`matchForwardAdapter`
+//	与 `matchForwardAdapterObserved` **已删除**（两个都是零调用的死代码）。
 //
-// ★ 2026-12-25（第二轮批判式审计轮 A-1）★：**两段式路由**。
+//	★ 为什么必须删（三条实测口径，缺一不可）：
+//	  ① Go **不会**因为「函数没被调用」而编译失败（只有未用的**变量**
+//	     与**导入**才编译失败）⇒ 「任何调用都会被编译期发现」是**假**的。
+//	  ② `TestRound3SourceGates` **并不**断言 `matchForwardAdapter`
+//	     存在（实测：该门只断言 host 段信号已移除 ＋ 观测表两个函数名）
+//	     ⇒ 注释里点名的那个守卫**根本不存在**。
+//	  ③ `golangci-lint` 的 `unused` 门**会**报它
+//	     （实测：`mcp/server.go: func matchForwardAdapter is unused`）
+//	     ⇒ 留着就是**挂着一条真 lint 红**。
 //
-//	根因：MCP 资源 URI 的 **host 段是上游自己定义的命名空间**
-//	（上游 A 用 `mem://doc`、上游 B 用 `doc://x`），**与本网关的
-//	适配器名（`memora`）没有必然对应关系**。初版（R-F7）把 host 段
-//	直接当适配器名做等值匹配 ⇒ 几乎永远判不中 ⇒ 全部上游被跳过
-//	⇒ 实测 `resources/read` 恒返回 `{}`（PROBE-H／PROBE-N：
-//	上游调用数 0）⇒ **R-F7 与 R-F4 互相抵消**，功能整体不可用。
+//	★ 归属判定的**真正**锚点改成**行为级**守卫
+//	  （`TestForwardOwnershipPrefixFallbackNotSpoofable` 等）
+//	  ⇒ 不再靠「留一个没人调的函数」当锚点。
 //
-//	★ 订正口径：
+//	★ 第二轮的 `TestRound2SourceGates` 断言随之改口径
+//	  （见 `mcp/critical_audit_round2_test.go` 的改动说明）。
+
+// forwardAdapterNamedByURI 按 **`<adapter>__` 前缀**取 URI 指向的适配器名。
 //
-//	① **归属可判定** ⇒ 只打那一个上游（保留 R-F7 的收益：
-//	  不再把不同上游的同名资源混在一起）。
-//	② **归属不可判定** ⇒ **回退广播**（保留既有可用性：上游自报的
-//	  URI 命名空间不透明时仍能把资源取回来），并由 `mergeListResult`
-//	  按 URI 去重 ⇒ 不会重复堆叠同名内容。
+// ★ 2026-12-26（第三轮批判式审计轮 R3-19）★：**只用于授权闸，不用于路由**。
 //
-//	归属判定信号：
-//	· URI 以 `<adapter>__` 开头 ⇒ 本网关的规范化前缀 ⇒ 归属明确。
-//	· URI 的 host 段**等值**等于某个适配器名 ⇒ 归属明确。
-func matchForwardAdapter(adapters []Adapter, uri string) (string, bool) {
+//	★ 为什么这个信号仍可用（虽然它取自**上游自称的 URI**）：
+//	  本函数**只**参与「这个适配器对调用方**可见吗**」的判定
+//	  ⇒ 判错的方向是「**多拒绝一次**」⇒ fail-closed
+//	  ⇒ 既不会把内容发给无权的主体 ⇒ 也不会泄露内容。
+//	  ⇒ 与「用它决定**打给谁**」有本质区别（后者判错 ⇒
+//	  **内容被跨适配器替换** ⇒ 实测 PROBE-R3-19）。
+//
+//	★ 与「路由」分开的后果：
+//	  · 路由只信 `forwardOwner` 观测表（网关自己的观测）。
+//	  · 授权额外认前缀 ⇒ 观测表判不中、但 URI 前缀指向一个
+//	    **对这把 key 不可见**的适配器时 ⇒ 仍回 **403**
+//	    （A-1c 口径不回归）⇒ 而不是 200 + 空结果。
+func forwardAdapterNamedByURI(adapters []Adapter, uri string) (string, bool) {
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
 		return "", false
@@ -1340,57 +1507,66 @@ func matchForwardAdapter(adapters []Adapter, uri string) (string, bool) {
 			return a.Name, true
 		}
 	}
-	// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：**host 段信号被移除**。
-	//
-	//	原因：URI 的 host 段是**上游自己声明的命名空间**（上游 A 用
-	//	`mem://doc`、上游 B 用 `doc://x`）⇒ 既**几乎永远判不中**
-	//	（上一轮 A-1 实测 ⇒ `resources/read` 恒空 ⇒ 功能整体不可用），
-	//	又是一个**上游可控**的路由信号（上游声明 `memora://x` ⇒
-	//	网关把读取单播给 memora ⇒ 内容被跨适配器替换）。
-	//
-	//	⇒ 两头都不划算 ⇒ **只保留网关自己的规范化前缀**信号
-	//	  （`<adapter>__`，与 `NormalizeToolName` 同一格式）
-	//	  ⇒ 归属判定不再受上游自称的 URI 形状左右。
-	//
-	//	★ 残留边界（R-L480-1）：客户端**未先拉清单**就按上游声明的
-	//	  命名空间读某个 URI 时，归属仍可能落到同名适配器上
-	//	  ⇒ 已拉过清单的场景由 `forwardOwner` 表**优先**接管。
 	return "", false
 }
 
-// matchForwardAdapterObserved 在**网关自己观测到**的归属表里判定 URI 的归属。
+// effectiveAdapters 把候选适配器按**名字**去重，应用与
+// `Store.GetAdapter` **同款**的遮蔽规则。
 //
-// ★ 2026-12-26（第三轮批判式审计轮 R3-14）★：**上游自称的 URI 不得决定路由**。
+// ★ 2026-12-26（第五轮批判式审计轮 R5-2）★：**同名适配器遮蔽**。
 //
-//	上一轮（A-1）的归属判定信号有两个：
-//	① URI 以 `<adapter>__` 开头；
-//	② URI 的 host 段**等值**等于某个适配器名。
+//	根因：`ListAdapters` 按**可见性**过滤 ⇒ 一个**共享**适配器
+//	（owner=""）与一个**租户自有**同名适配器（owner=租户）
+//	**同时**出现在候选集里（实测：2 条都叫 "memora"）。
+//	而 `GetAdapter` 的口径是「**租户自有遮蔽共享**」
+//	⇒ ⇒ **同一个名字在数据面有两个不同实例**，而**按名字**做的
+//	  判定（归属表 / 可见性闸 / 路由）分不清是哪一个。
 //
-//	★ 根因：这两个信号**都取自 URI 字符串**，而 URI 字符串是
-//	  **上游自己声明**的（上游在 `resources/list` 里回什么 URI 就是什么）
-//	  ⇒ 上游 M 可以声明 `otheradapter__x` ⇒ 网关把后续对该 URI 的
-//	  读取**单播**给 otheradapter ⇒ **内容被跨适配器替换**。
+//	实测 PROBE-R5-H 的后果（**跨适配器内容替换**）：
+//	· 全局共享适配器 "memora"（owner=""）发布 `global://secret`
+//	· 租户自有同名适配器 "memora"（owner=default）发布 `tenant://doc`
+//	· 归属表按**名字**记 ⇒ `owner("tenant://doc") = "memora"`
+//	· 路由按**名字**打 ⇒ **两个同名适配器都被调用**
+//	⇒ 客户端拿到的 `contents[0]` 是**共享适配器**那份内容
+//	  （`CONTENT-FROM-GLOBAL-SHADOW`），而真正持有该资源的是
+//	  **租户自有适配器**（`CONTENT-FROM-TENANT-OWNER`）
+//	⇒ ⇒ 客户端读到的是**别人的内容**。
 //
-//	实测（PROBE-R3-14）：上游 A 发布 `memora2__secret`，上游 B 也持有
-//	同名 URI ⇒ 网关单播给 B ⇒ 客户端拿到的是 **B 的内容**（"FROM-B-THE-OWNER"）
-//	而不是**发布者 A 的内容**（"FROM-A"）⇒ 归属被上游左右。
-//
-//	★ 修法：归属只信**网关自己观测到的清单**：
-//	  `resources/list` / `prompts/list` 聚合时，网关顺手记下
-//	  「哪个适配器发布了哪个 URI」⇒ 后续 `resources/read` 只按这张表路由。
-//	  ⇒ 上游自称的 URI 形状**不再影响路由**（它只是 URI 的一部分）。
-//
-//	★ 兜底：表里查不到 ⇒ **回退广播**（保留可用性）⇒
-//	  与 A-1 的「归属不可判定 ⇒ 广播」口径一致。
-func matchForwardAdapterObserved(observed map[string]string, uri string) (string, bool) {
-	uri = strings.TrimSpace(uri)
-	if uri == "" || len(observed) == 0 {
-		return "", false
+//	★ 修法：在**数据面消费前**按 `GetAdapter` 的口径去重
+//	  （租户自有**遮蔽**同名共享适配器）⇒ 一个名字在租户内
+//	  **唯一对应一个实例** ⇒ 按名字的判定才有意义。
+//	★ 为什么**不改** `ListAdapters`：控制面 `GET /adapters` 合法地
+//	  要列出**全部**可见适配器（含同名的那两条）⇒ 改它会破坏
+//	  管理面的可见性语义 ⇒ 只在**数据面**去重。
+func effectiveAdapters(adapters []Adapter, tenantID string) []Adapter {
+	if len(adapters) == 0 {
+		return adapters
 	}
-	if adapter, ok := observed[uri]; ok && adapter != "" {
-		return adapter, true
+	out := make([]Adapter, 0, len(adapters))
+	// 先记每个名字**最具体**的那条（租户自有 > 共享）。
+	best := make(map[string]Adapter, len(adapters))
+	order := make([]string, 0, len(adapters))
+	for _, a := range adapters {
+		if a.Name == "" {
+			continue
+		}
+		prev, seen := best[a.Name]
+		if !seen {
+			best[a.Name] = a
+			order = append(order, a.Name)
+			continue
+		}
+		// ★ 遮蔽规则：两者都非空租户时，**租户自有**的更具体
+		//　（与 `GetAdapter` 的 `storeKey(tenantID, name)` 优先于
+		//　 `storeKey("", name)` 同口径）。
+		if prev.TenantID == "" && a.TenantID != "" {
+			best[a.Name] = a
+		}
 	}
-	return "", false
+	for _, name := range order {
+		out = append(out, best[name])
+	}
+	return out
 }
 
 // maxForwardOwnerEntries 是归属表的**条目上限**（进程内）。
@@ -1406,8 +1582,22 @@ func matchForwardAdapterObserved(observed map[string]string, uri string) (string
 const maxForwardOwnerEntries = 20000
 
 // forwardOwnerKey 生成归属表的键（按租户隔离）。
+//
+// ★ 2026-12-26（第五轮批判式审计轮 R5-10）★：分隔符必须**不可出现在
+//
+//	租户 ID 里**。
+//
+//	修复前：`tenantID + "|" + uri` ⇒ 租户 ID 里**含 `|`** 时，
+//	两个不同的 (租户, URI) 组合会**落到同一个键**
+//	（实测 PROBE-R5-L：`forwardOwnerKey("a|b", "x")` 与
+//	`forwardOwnerKey("a", "b|x")` **完全相同**
+//	⇒ 租户 "a" 查到了租户 "a|b" 的归属 ⇒ **跨租户串味**）。
+//
+//	★ 修法：改用 **`\x00`** 作分隔符（与 Store 的 `storeKey` 同口径）
+//	  ⇒ NUL 字节不出现在租户 ID / URI 里（租户 ID 来自 HTTP 头或请求体，
+//	  不含控制字符）⇒ 键**无歧义**。
 func forwardOwnerKey(tenantID, uri string) string {
-	return tenantID + "|" + uri
+	return tenantID + "\x00" + uri
 }
 
 // forwardOwnerRecord 记下「**哪个适配器发布了哪个 URI**」。
@@ -1471,6 +1661,43 @@ func (g *Gateway) forwardOwnerLookup(tenantID, uri string) (string, bool) {
 	return adapter, true
 }
 
+// forwardOwnerLookupLive 查归属表，**并剔除已下线的适配器**。
+//
+// ★ 2026-12-26（第四轮批判式审计轮 R4-3）★：**陈旧条目**把资源永久挡住。
+//
+//	根因：归属表**只增不减**（R3-16 只加了 FIFO 上限，没加**失效**语义）
+//	⇒ 适配器被**下线**（从 store 删除）后，表里那条归属**依然指向它**
+//	⇒ `forwardAdapterVisible` 在候选适配器里**找不到**它 ⇒ 判「不可见」
+//	⇒ `resources/read` **恒 403**（`forward_target_forbidden`）
+//	⇒ 而该资源此刻**根本没有任何上游持有**
+//	⇒ 「**无权访问**」的语义被用来表达「**资源已不存在**」
+//	⇒ 且因条目永不失效 ⇒ **永久**挡住（实测 PROBE-R4-D）。
+//
+//	★ 修法：查表时**顺带校验归属的适配器是否还在**。
+//	  · 适配器**仍在** ⇒ 照旧命中（零行为变更）。
+//	  · 适配器**已下线** ⇒ **当作判不中** ⇒ 归属不可判定 ⇒ 回退
+//	    **广播** ⇒ 与「该资源无人持有」的既有语义一致
+//	    （`forwarded == 0 && failed == 0` ⇒ 回 `200` + 空结果）。
+//
+//	★ 为什么**不**顺手删条目：陈旧条目的**键**仍对应一个**真实存在过**
+//	  的资源 URI ⇒ 若该适配器**被重新上线**（同名复用）⇒ 旧归属
+//	  恰好又是对的 ⇒ 删掉反而丢信息 ⇒ 只在**读路径**上做「存活校验」。
+func (g *Gateway) forwardOwnerLookupLive(tenantID, uri string, adapters []Adapter) (string, bool) {
+	adapter, ok := g.forwardOwnerLookup(tenantID, uri)
+	if !ok {
+		return "", false
+	}
+	// ★ 归属的适配器**已下线** ⇒ 条目陈旧 ⇒ 判不中（回退广播）。
+	for _, a := range adapters {
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-3）★：逐字匹配（见
+		//	路由处的同款说明：Store 按逐字键存适配器）。
+		if a.Name == adapter {
+			return adapter, true
+		}
+	}
+	return "", false
+}
+
 // recordForwardOwner 从一个**列表类**上游响应里抽出「资源 URI」，
 // 记进归属表。
 //
@@ -1490,25 +1717,34 @@ func (g *Gateway) recordForwardOwner(tenantID, adapter string, raw json.RawMessa
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return
 	}
-	for _, spec := range []struct {
-		key   string
-		field string
-	}{
-		{"resources", "uri"},
-		{"prompts", "name"},
-	} {
-		items, ok := payload[spec.key]
-		if !ok {
-			continue
-		}
-		var list []map[string]any
-		if err := decodeJSONUseNumber(items, &list); err != nil {
-			continue
-		}
-		for _, item := range list {
-			uri, _ := item[spec.field].(string)
-			g.forwardOwnerRecord(tenantID, uri, adapter)
-		}
+	// ★ 2026-12-26（第五轮批判式审计轮 R5-1）★：**只认 `resources[].uri`**。
+	//
+	//	修复前：这里认两个键 —— `resources`（字段 `uri`）与 `prompts`
+	//	（字段 `name`）⇒ 而**提示词名**与**资源 URI** 是**两个命名空间**
+	//	（MCP 规范的 `Prompt` 只有 name/description/arguments，**没有 uri**）
+	//	⇒ 提示词名落进资源归属表 ⇒ 一个提示词名就能占住一条资源 URI
+	//	的归属 ⇒ `resources/read` 被单播给**错误**的上游。
+	//
+	//	★ 第四轮（R4-1）只把**调用点**收窄成「只 `resources/list`」
+	//	  ⇒ 但**数据源**没堵：上游在 `resources/list` 的响应里**夹带**
+	//	  一个 `prompts` 键 ⇒ 提示词名照样进资源归属表
+	//	  ⇒ ⇒ R4-1 的洞**没被真正闭合**（实测 PROBE-R5-P：
+	//	  `owner(memora__doc)="memora"` ⇒ 读取被**单播**给 A
+	//	  ⇒ 客户端拿到 A 的内容，而真正持有该资源的是 B）。
+	//
+	//	★ 修法：**数据源层面**只认 `resources` 键的 `uri` 字段
+	//	  ⇒ 无论上游怎么夹带，提示词名都**进不了**资源归属表。
+	items, ok := payload["resources"]
+	if !ok {
+		return
+	}
+	var list []map[string]any
+	if err := decodeJSONUseNumber(items, &list); err != nil {
+		return
+	}
+	for _, item := range list {
+		uri, _ := item["uri"].(string)
+		g.forwardOwnerRecord(tenantID, uri, adapter)
 	}
 }
 
@@ -1527,7 +1763,9 @@ func (g *Gateway) recordForwardOwner(tenantID, adapter string, raw json.RawMessa
 //	⇒ 或者反过来「循环体调它但这里判不可见」⇒ 误报 403。
 func (g *Gateway) forwardAdapterVisible(id *Identity, adapters []Adapter, name string) bool {
 	for _, a := range adapters {
-		if !strings.EqualFold(a.Name, name) {
+		// ★ 2026-12-26（第五轮批判式审计轮 R5-3）★：逐字匹配（与路由
+		//	与存活校验同口径 ⇒ 三处不得分裂）。
+		if a.Name != name {
 			continue
 		}
 		if !a.Enabled {
@@ -1649,6 +1887,102 @@ func dedupeForwardEntries(dst map[string]any) {
 	}
 }
 
+// filterForwardEntriesByURIWithAdapters 只保留**请求的那个 URI** 的条目。
+//
+// ★ 2026-12-26（第三轮批判式审计轮 R3-20）★：广播回退时的**内容污染**。
+//
+//	根因：`resources/read` 归属不可判定 ⇒ 回退**广播** ⇒ 每个上游
+//	都可能被要求读这个 URI ⇒ 但上游**可以回自己别的资源**
+//	（它不保证自己拥有该 URI）⇒ 合并结果里会混进
+//	**与本次请求无关的条目**。
+//
+//	实测（PROBE-R3-20）：请求 `mem://doc`；上游 A 回 `mem://doc`
+//	（正确），上游 B 回 `other__secret`（**完全无关的资源**）
+//	⇒ 网关把两条一起放进 `contents` ⇒ 客户端拿到
+//	`{"contents":[{"uri":"mem://doc"},{"uri":"other__secret"}]}`
+//	⇒ **读 A 的资源却拿到了 B 的无关内容** ⇒ 与 R3-14「跨适配器
+//	内容替换」同族，只是这里是**广播面**而不是**单播面**。
+//
+//	★ 修法：广播回退时，**只保留请求 URI 的条目**。
+//	  · 条目带 `uri` 且**等于**请求 URI ⇒ 保留。
+//	  · 条目**没有** `uri` 字段（`contents` 的常见形状：只有
+//	    `mimeType`/`text`）⇒ **无法判定** ⇒ 按「上游回的就是我读的那个」
+//	    处理 ⇒ 保留（否则 `resources/read` 会恒空 ⇒ 回到 A-1 的老坑）。
+//	  · 条目带 `uri` 但**不等于**请求 URI ⇒ 丢弃（明确的无关内容）。
+//
+// ★ 2026-12-26（第四轮批判式审计轮 R4-2）★：**等价 URI 不得被误丢**。
+//
+//	根因：R3-20 的判据是「**逐字相等**」⇒ 但上游**有权**用**自己的
+//	命名空间**回显同一条资源（MCP 规范里 `contents[].uri` 是
+//	**上游声明的** URI，不是客户端请求里的那串字符）⇒ 上游回
+//	`memora__mem://doc` 而客户端请求 `mem://doc` ⇒ **是同一条资源**
+//	（上游只是加了自己的规范化前缀）⇒ 但逐字比较判「不相等」
+//	⇒ **正确内容被当无关内容丢掉** ⇒ `resources/read` **恒空**
+//	（实测 PROBE-R4-B：回 `{"contents":[]}`）。
+//
+//	★ 修法：判据从「逐字相等」放宽为「**去掉适配器规范化前缀后相等**」
+//	  ⇒  · 条目 URI == 请求 URI ⇒ 保留（不变）。
+//	  · 条目 URI == `<某个适配器名>__` ＋ 请求 URI ⇒ 保留
+//	    （★ **只认网关自己的规范化前缀形状** ⇒ 上游**别处**加的
+//	    任意前缀仍然判不中 ⇒ 不会把别的资源放进来）。
+//	  · 其余 ⇒ 丢弃（明确的无关内容）。
+//
+//	★ 为什么只认「适配器规范化前缀」而不做通用 URL 归一：
+//	  通用归一（去 scheme／去尾斜杠／大小写折叠）会把**语义不同**的
+//	  URI 判成同一条 ⇒ 又变成「无关内容混进来」（R3-20 的原洞）
+//	  ⇒ ⇒ 口径必须**窄**：只认本网关自己那一种前缀形状。
+//
+//	★ 只在**广播回退**时生效（归属已判定 ⇒ 单播 ⇒ 结果本就只有
+//	  目标上游的条目）⇒ 零行为变更。
+//
+// filterForwardEntriesByURIWithAdapters 按 URI 过滤转发结果条目。
+//
+// ★ 2026-12-26（第四轮批判式审计轮 R4-2）★：**等价 URI** 判定需要知道
+//
+//	适配器名（才能剥掉规范化前缀）⇒ 故带候选集参数。
+func filterForwardEntriesByURIWithAdapters(dst map[string]any, wantURI string, adapters []Adapter) {
+	wantURI = strings.TrimSpace(wantURI)
+	if wantURI == "" {
+		return
+	}
+	// ★ R4-2：等价判定 = 请求 URI 本身 ＋ 「某适配器名__请求 URI」。
+	//
+	//	★ 只认**本网关自己的**规范化前缀形状 ⇒ 上游在**别处**加的
+	//	  任意前缀仍然判不中 ⇒ 不会把别的资源放进来（R3-20 的原洞
+	//	  不回归）。
+	equivalent := map[string]bool{wantURI: true}
+	for _, a := range adapters {
+		if a.Name == "" {
+			continue
+		}
+		equivalent[a.Name+"__"+wantURI] = true
+	}
+	for _, key := range []string{"resources", "prompts", "contents"} {
+		list, ok := dst[key].([]any)
+		if !ok || len(list) == 0 {
+			continue
+		}
+		out := make([]any, 0, len(list))
+		for _, item := range list {
+			obj, ok := item.(map[string]any)
+			if !ok {
+				out = append(out, item)
+				continue
+			}
+			uri, hasURI := obj["uri"].(string)
+			if !hasURI || uri == "" {
+				// ★ 无 `uri` 字段 ⇒ 无法判定归属 ⇒ 保留。
+				out = append(out, item)
+				continue
+			}
+			if equivalent[uri] {
+				out = append(out, item)
+			}
+		}
+		dst[key] = out
+	}
+}
+
 // forwardEntryIdentity 取一条转发结果条目的**稳定标识**。
 func forwardEntryIdentity(item any) string {
 	obj, ok := item.(map[string]any)
@@ -1711,6 +2045,43 @@ func maskForwardResult(value map[string]any, r *Redactor) (map[string]any, bool)
 		return nil, false
 	}
 	return out, true
+}
+
+// maskUpstreamError 对**上游错误文本**做脱敏。
+//
+// ★ 2026-12-26（第五轮批判式审计轮 R5-4）★：**错误面从不过脱敏器**。
+//
+//	根因：脱敏闸只挂在**成功**出参上
+//	  · `tools/call` 成功分支 ⇒ `g.redactor.MaskJSONResult(...)`
+//	  · 转发成功分支 ⇒ `maskForwardResult(...)`
+//	⇒ 而**错误**分支把上游的原始响应体（最多 512 字节）
+//	  **原样插进**客户端可见的 `message` 与审计事件的 `Detail`
+//	  ⇒ 上游的凭据／PII **原样直达调用方**（实测 PROBE-R5-T）。
+//
+//	实测：上游 500 且响应体含邮箱与银行卡
+//	  ⇒ 客户端拿到
+//	    `"upstream call failed: mcp: upstream http 500: {\"error\":{\"message\":\"failed for user@example.com with card 4111111111111111\"}}"`
+//	  ⇒ **邮箱与卡号双双泄漏**。
+//	  转发面同族：`"forward to upstream failed: mcp: upstream http 502: ..."`
+//	  审计环同族：`detail={"error":"mcp: upstream http 500: {...}"}`
+//
+//	★ 口径：上游错误体是**不可信文本** ⇒ 与成功出参**同口径**脱敏
+//	  ⇒ 只改**值**，不改结构（错误文本不是 JSON ⇒ 走文本级 `Mask`）。
+//	★ 没有脱敏器时**不**把原始体交出去 ⇒ 退化成
+//	  「上游 HTTP 状态码」这一条**元数据**（fail-closed）。
+func maskUpstreamError(r *Redactor, err error) string {
+	if err == nil {
+		return ""
+	}
+	if r == nil {
+		// ★ 没有脱敏器 ⇒ 只能交**状态码元数据**，不得交原始体。
+		var uerr *UpstreamHTTPError
+		if errors.As(err, &uerr) {
+			return fmt.Sprintf("upstream http %d", uerr.Status)
+		}
+		return "upstream error"
+	}
+	return r.Mask(err.Error())
 }
 
 // rateLimitFor 返回工具的每分钟限额（工具级 > 类别级 > 默认级）。
@@ -2100,4 +2471,41 @@ func retryAfterSeconds(rpcErr *RPCError) (string, bool) {
 		sec = 1
 	}
 	return strconv.Itoa(sec), true
+}
+
+// maskToolForControl 给控制面**发现面**的工具条目套一层脱敏。
+//
+// ★ 2026-12-26（第六轮批判式审计轮 R6-4）★：**控制面的发现面也得脱敏**。
+//
+//	根因：第五轮（R5-6）只把 `tools/list`（**数据面**清单）纳入脱敏
+//	⇒ 而控制面的 `GET /tools` 与 `GET /catalog` 是**另外两条**发现面
+//	⇒ 它们回的是**注册面里登记的工具描述**
+//	⇒ 而注册面里的描述来自**上游自己声明**（`autoRegister`
+//	  ⇒ `MCP_GATEWAY_AUTO_REGISTER` **默认 true** ⇒ 生产默认开启）
+//	⇒ ⇒ 上游在 `description` 里写一个邮箱 / 卡号
+//	⇒ 就会被**登记进注册面** ⇒ 再由控制面两条发现面**原样**回给调用方
+//	⇒ ⇒ 与数据面「清单面已脱敏」的既有口径**分裂**。
+//
+//	实测 PROBE-R6-J：登记一个 `description="reach someone@example.com now"`
+//	的工具 ⇒ `GET /mcp/control/tools` 与 `GET /mcp/control/catalog`
+//	**双双原样回出**该描述 ⇒ 邮箱**直达调用方**。
+//
+//	★ 口径：工具描述是**不可信输入** ⇒ 与数据面清单面**同口径**脱敏
+//	  （结构化脱敏 ⇒ 键名与结构不动，只改值）。
+//	★ 脱敏失败 ⇒ 交出**未脱敏**的原文会让本条修复形同虚设
+//	  ⇒ ⇒ 失败时**清空描述**（fail-closed：宁可没有描述，
+//	  也不给明文）⇒ 与 `maskForwardResult` 的 fail-closed 同方向。
+func (g *Gateway) maskToolForControl(t Tool) Tool {
+	if g == nil || g.redactor == nil {
+		return t
+	}
+	if t.Description == "" {
+		return t
+	}
+	masked := g.redactor.Mask(t.Description)
+	if masked == t.Description {
+		return t
+	}
+	t.Description = masked
+	return t
 }

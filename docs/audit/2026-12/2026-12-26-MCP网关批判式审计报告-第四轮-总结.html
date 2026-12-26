@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP 网关批判式审计第四轮总结（L481／第 350 轮）</title>
+<style>
+  :root { --bg:#0f1720; --card:#16202b; --ink:#e6edf3; --mute:#93a1b1; --line:#25313f;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; --purple:#bc8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1120px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--mute); font-size:13px; margin-bottom:24px; }
+  h2 { font-size:18px; margin:34px 0 12px; padding-left:10px; border-left:3px solid var(--info); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:16px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card .k { color:var(--mute); font-size:12px; }
+  .card .v { font-size:24px; font-weight:600; margin-top:4px; }
+  .card .n { color:var(--mute); font-size:12px; margin-top:2px; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); gap:14px; margin:16px 0; }
+  .chart { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .chart .title { font-size:13.5px; font-weight:600; margin-bottom:10px; }
+  table { width:100%; border-collapse:collapse; background:var(--card);
+          border:1px solid var(--line); border-radius:10px; overflow:hidden; margin:12px 0 18px; }
+  th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); font-size:13.5px; vertical-align:top; }
+  th { background:#1b2733; color:var(--mute); font-weight:600; font-size:12.5px; letter-spacing:.3px; }
+  tr:last-child td { border-bottom:none; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); white-space:nowrap; }
+  .ok { color:var(--ok); border-color:#1f4a2c; background:#12261a; }
+  .warn { color:var(--warn); border-color:#4a3a12; background:#251d0b; }
+  .bad { color:var(--bad); border-color:#4a1f1f; background:#2a1414; }
+  .info { color:var(--info); border-color:#1f3a55; background:#101f2c; }
+  .purple { color:var(--purple); border-color:#432f63; background:#1d1529; }
+  code { background:#1b2733; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  ul { margin:8px 0 8px 18px; padding:0; }
+  li { margin:4px 0; }
+  .foot { color:var(--mute); font-size:12px; margin-top:36px; border-top:1px solid var(--line); padding-top:14px; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:11.5px; color:var(--mute); margin-top:6px; }
+  .legend span::before { content:"■ "; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MCP 网关批判式审计 · 第四轮总结</h1>
+  <div class="sub">L481／第 350 轮 · 2026-12-26 · 第三轮收口轮成果的复审轮 · 基线 <code>56634e5630</code> · 零生产写／零 schema／零凭据轮换</div>
+
+  <div class="cards">
+    <div class="card"><div class="k">定案事实</div><div class="v">5</div><div class="n">3 确认缺陷 ＋ 1 死代码 ＋ 1 文档失真</div></div>
+    <div class="card"><div class="k">负控实跑</div><div class="v">5 / 5</div><div class="n">全部变红 · 还原后 sha256 一致</div></div>
+    <div class="card"><div class="k">本轮回归用例</div><div class="v">5</div><div class="n">＋ 第三轮 13 条 ＋ 前两轮 40 条</div></div>
+    <div class="card"><div class="k">lint 发现</div><div class="v">9 → 8</div><div class="n">净减 1 · 其余 8 条为既有债</div></div>
+    <div class="card"><div class="k">新增遗留</div><div class="v">3</div><div class="n">R-L482-1..3</div></div>
+  </div>
+
+  <h2>一、事实定案分布</h2>
+  <div class="charts">
+    <div class="chart">
+      <div class="title">按判定分布</div>
+      <svg viewBox="0 0 320 186" width="100%" height="186" role="img" aria-label="按判定分布：确认缺陷 3、死代码 1、文档失真 1">
+        <g transform="translate(20,18)">
+          <rect x="0" y="0" width="110" height="26" rx="5" fill="#f85149" opacity="0.85"/>
+          <text x="8" y="18" fill="#0f1720" font-size="13" font-weight="700">确认缺陷 · 3</text>
+          <rect x="0" y="34" width="58" height="26" rx="5" fill="#d29922" opacity="0.85"/>
+          <text x="66" y="52" fill="#93a1b1" font-size="12.5">死代码 · 1</text>
+          <rect x="0" y="68" width="58" height="26" rx="5" fill="#bc8cff" opacity="0.8"/>
+          <text x="66" y="86" fill="#93a1b1" font-size="12.5">文档失真 · 1</text>
+          <text x="0" y="122" fill="#93a1b1" font-size="11">判定口径：可执行探针读数，不是读源码臆断</text>
+          <text x="0" y="140" fill="#93a1b1" font-size="11">本轮盯「上一轮改完之后还剩什么洞」</text>
+          <text x="0" y="158" fill="#93a1b1" font-size="11">★ 三条都是第三轮收口轮自己引入或遗留的</text>
+        </g>
+      </svg>
+    </div>
+    <div class="chart">
+      <div class="title">按域分布（3 条已修缺陷）</div>
+      <svg viewBox="0 0 320 200" width="100%" height="200" role="img" aria-label="按域分布：归属判定 2、归属表生命周期 1">
+        <g transform="translate(20,18)">
+          <text x="0" y="12" fill="#93a1b1" font-size="11.5">归属判定</text>
+          <rect x="80" y="2" width="62" height="16" rx="4" fill="#58a6ff" opacity="0.85"/>
+          <text x="147" y="15" fill="#e6edf3" font-size="11.5">2</text>
+          <text x="0" y="40" fill="#93a1b1" font-size="11.5">归属表生命周期</text>
+          <rect x="80" y="30" width="31" height="16" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="116" y="43" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="68" fill="#93a1b1" font-size="11.5">死代码清理</text>
+          <rect x="80" y="58" width="31" height="16" rx="4" fill="#d29922" opacity="0.85"/>
+          <text x="116" y="71" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="96" fill="#93a1b1" font-size="11.5">文档诚实性</text>
+          <rect x="80" y="86" width="31" height="16" rx="4" fill="#bc8cff" opacity="0.85"/>
+          <text x="116" y="99" fill="#e6edf3" font-size="11.5">1</text>
+          <text x="0" y="130" fill="#93a1b1" font-size="11">归属判定 2 条＝R4-1（提示词名劫持）／R4-2（等价 URI 误丢）</text>
+          <text x="0" y="148" fill="#93a1b1" font-size="11">归属表生命周期＝R4-3（陈旧条目永久挡住）</text>
+          <text x="0" y="166" fill="#93a1b1" font-size="11">死代码＝R4-4（两个零调用的函数）</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <h2>二、事实定案明细</h2>
+  <table>
+    <tr><th>编号</th><th>事实</th><th>探针读数</th><th>修法</th></tr>
+    <tr>
+      <td><span class="tag bad">R4-1</span></td>
+      <td>提示词名<b>劫持</b>资源归属<br><span class="tag info">第四轮补记</span></td>
+      <td>归属表把 <code>prompts/list</code> 的 <b>name</b> 也记进<b>资源 URI</b> 键空间 ⇒ 但 MCP 规范的 <code>Prompt</code> <b>没有 uri</b> ⇒ 两个命名空间混成一个 ⇒ 上游 A 声明提示词 <code>memora__doc</code> ⇒ 该<b>资源</b> 归属被劫持给 A ⇒ 读取<b>单播</b>给 A ⇒ 客户端拿到 A 的内容（真正持有该资源的是 B）<br><br>PROBE-R4-A：<code>owner="memora"</code>（提示词名进来了）· <code>upB.count=0</code> ⇒ 单播</td>
+      <td>归属表<b>只</b>记 <code>resources/list</code> 的资源 URI ⇒ 提示词永远不参与 <code>resources/read</code> 的归属判定</td>
+    </tr>
+    <tr>
+      <td><span class="tag bad">R4-2</span></td>
+      <td>等价 URI 被<b>误丢</b><br><span class="tag info">第四轮补记</span></td>
+      <td>R3-20 的过滤按<b>逐字相等</b>判 ⇒ <code>contents[].uri</code> 是<b>上游声明的</b> URI ⇒ 上游回 <code>memora__mem://doc</code>（客户端请求 <code>mem://doc</code>）⇒ <b>同一条资源</b> ⇒ 但逐字判不等 ⇒ <b>正确内容被当无关条目丢掉</b> ⇒ <code>resources/read</code> <b>恒空</b><br><br>PROBE-R4-B：回 <code>{"contents":[]}</code> ⇒ 正确内容消失</td>
+      <td>判据放宽为「<b>剥掉适配器规范化前缀后相等</b>」⇒ 只认本网关自己那<b>一种</b>前缀形状 ⇒ 别的资源仍然进不来</td>
+    </tr>
+    <tr>
+      <td><span class="tag bad">R4-3</span></td>
+      <td>陈旧归属条目<b>永久挡住</b>资源<br><span class="tag info">第四轮补记</span></td>
+      <td>归属表<b>只增不减</b>（R3-16 只加 FIFO 上限，无<b>失效</b>语义）⇒ 适配器<b>下线</b>后归属<b>依然指向它</b> ⇒ 可见性判定判「不可见」⇒ <code>resources/read</code> <b>恒 403</b> ⇒ 「<b>无权访问</b>」被用来表达「<b>资源已不存在</b>」⇒ 条目永不失效 ⇒ <b>永久</b>挡住<br><br>PROBE-R4-D：<code>owner="memora"</code> ⇒ 删适配器 ⇒ 读同一 URI ⇒ <code>status=403</code></td>
+      <td>查表时顺带<b>存活校验</b>（<code>forwardOwnerLookupLive</code>）⇒ 已下线 ⇒ 判不中 ⇒ 回退广播（200 + 空结果）</td>
+    </tr>
+    <tr>
+      <td><span class="tag warn">R4-4</span></td>
+      <td>两个<b>零调用</b>的死函数<br><span class="tag info">已清理</span></td>
+      <td><code>matchForwardAdapter</code>（R3-19 退役但保留）＋ <code>matchForwardAdapterObserved</code>（R3-14 引入但从未接线）⇒ <code>golangci-lint</code> 的 <code>unused</code> 门<b>会</b>报它们（实测 2 条）<br><br>★ 收口轮注释声称「保留只为让源码门留锚点 ⇒ 任何调用都会被编译期发现」⇒ <b>三条实测口径全错</b>：① Go <b>不会</b>因「函数未被调用」而编译失败；② <code>TestRound3SourceGates</code> <b>并不</b>断言它存在；③ <code>unused</code> 门<b>会</b>报</td>
+      <td>两个函数<b>删除</b>；第二轮的源码门改锚到<b>行为级</b>接管点（<code>forwardOwnerLookupLive</code>／<code>forwardAdapterNamedByURI</code>／<code>recordForwardOwner</code>）</td>
+    </tr>
+    <tr>
+      <td><span class="tag purple">R4-5</span></td>
+      <td>第三轮报告的用例数<b>少算 1 条</b><br><span class="tag info">已订正</span></td>
+      <td>第三轮报告 §5 写「本轮 12 条（10 ＋ 2）」⇒ 实测 <code>grep -c '^func Test'</code> ＝ <b>11</b>／<b>2</b> ⇒ 合计 <b>13</b> ⇒ 漏的是 <code>TestRejectedApprovalCreationIsAudited</code>（R3-18 的守卫）</td>
+      <td>第三轮报告 §5 加订正行；第三轮 HTML 的卡片数字 12 → 13</td>
+    </tr>
+  </table>
+
+  <h2>三、转发面「归属判定」的最终形态</h2>
+  <div class="charts">
+    <div class="chart">
+      <div class="title">路由 / 授权 两分（第四轮收口后）</div>
+      <svg viewBox="0 0 320 232" width="100%" height="232" role="img" aria-label="归属判定最终形态：路由只信观测表且校验适配器存活，授权闸额外认前缀">
+        <g transform="translate(18,14)">
+          <rect x="0" y="0" width="284" height="50" rx="7" fill="#3fb950" opacity="0.22" stroke="#3fb950"/>
+          <text x="12" y="19" fill="#e6edf3" font-size="12" font-weight="600">① 观测表（唯一进路由的信号）</text>
+          <text x="12" y="35" fill="#93a1b1" font-size="10.5">resources/list 时记「谁发布了哪个 URI」</text>
+          <text x="12" y="47" fill="#93a1b1" font-size="10.5">★ 第四轮：只记<b>资源 URI</b>（提示词名不得占位）</text>
+          <rect x="0" y="60" width="284" height="42" rx="7" fill="#58a6ff" opacity="0.2" stroke="#58a6ff"/>
+          <text x="12" y="79" fill="#e6edf3" font-size="12" font-weight="600">② &lt;adapter&gt;__ 前缀（只进授权闸）</text>
+          <text x="12" y="95" fill="#93a1b1" font-size="10.5">判错方向是「多拒绝一次」⇒ fail-closed</text>
+          <rect x="0" y="112" width="284" height="46" rx="7" fill="#f85149" opacity="0.2" stroke="#f85149"/>
+          <text x="12" y="131" fill="#e6edf3" font-size="12" font-weight="600">③ 存活校验（第四轮新增）</text>
+          <text x="12" y="147" fill="#93a1b1" font-size="10.5">归属的适配器已下线 ⇒ 判不中 ⇒ 回退广播</text>
+          <text x="12" y="155" fill="#93a1b1" font-size="10.5">（否则陈旧条目会永久 403）</text>
+          <text x="0" y="180" fill="#93a1b1" font-size="10.5">观测表判不中 ⇒ 回退广播 ＋ 按 URI 过滤</text>
+          <text x="0" y="196" fill="#93a1b1" font-size="10.5">★ 第四轮：过滤认<b>等价 URI</b>（剥适配器前缀）</text>
+          <text x="0" y="212" fill="#93a1b1" font-size="10.5">⇒ 上游回显规范化 URI 时不再恒空</text>
+        </g>
+      </svg>
+    </div>
+    <div class="chart">
+      <div class="title">改前改后对照：三个场景</div>
+      <svg viewBox="0 0 320 232" width="100%" height="232" role="img" aria-label="三个场景的改前改后对照">
+        <g transform="translate(18,14)">
+          <text x="0" y="12" fill="#93a1b1" font-size="11">R4-1 提示词名劫持</text>
+          <rect x="96" y="2" width="80" height="15" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="180" y="14" fill="#f85149" font-size="10.5">单播给错适配器</text>
+          <rect x="96" y="20" width="188" height="15" rx="4" fill="#3fb950" opacity="0.85"/>
+          <text x="288" y="32" fill="#3fb950" font-size="10.5">回退广播</text>
+          <text x="0" y="56" fill="#93a1b1" font-size="11">R4-2 等价 URI</text>
+          <rect x="96" y="46" width="80" height="15" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="180" y="58" fill="#f85149" font-size="10.5">恒空</text>
+          <rect x="96" y="64" width="188" height="15" rx="4" fill="#3fb950" opacity="0.85"/>
+          <text x="288" y="76" fill="#3fb950" font-size="10.5">取得到内容</text>
+          <text x="0" y="100" fill="#93a1b1" font-size="11">R4-3 适配器下线</text>
+          <rect x="96" y="90" width="80" height="15" rx="4" fill="#f85149" opacity="0.85"/>
+          <text x="180" y="102" fill="#f85149" font-size="10.5">永久 403</text>
+          <rect x="96" y="108" width="188" height="15" rx="4" fill="#3fb950" opacity="0.85"/>
+          <text x="288" y="120" fill="#3fb950" font-size="10.5">回退广播</text>
+          <text x="0" y="146" fill="#93a1b1" font-size="10.5">★ 三条都把「错内容／空结果／永久拒绝」</text>
+          <text x="0" y="162" fill="#93a1b1" font-size="10.5">换成了「多打几个上游」⇒ <b>用可用性换正确性</b></text>
+          <text x="0" y="184" fill="#93a1b1" font-size="10.5">负控 5 组全部实测变红 ⇒ 修复点确实在起作用</text>
+          <text x="0" y="200" fill="#93a1b1" font-size="10.5">mcp/server.go sha256 c671d94e… 还原后逐字节一致</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <h2>四、负控实跑（5 组全部变红）</h2>
+  <table>
+    <tr><th>组</th><th>撤掉的修复点</th><th>实跑读数</th><th>还原</th></tr>
+    <tr><td><span class="tag bad">NC-K</span></td><td>R4-1（<code>prompts/list</code> 重新进归属表）</td><td><code>a prompts/list NAME was recorded into the resource ownership table (owner="memora")</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-L</span></td><td>R4-2（等价判定改回逐字相等）</td><td><code>the correct content was dropped because the upstream echoed a canonicalized URI (body=…contents:[])</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-M</span></td><td>R4-2 <b>放宽过头</b>（过滤<b>全放行</b>）</td><td><code>unrelated URI content leaked into the result: […FROM-B-UNRELATED…]</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-N</span></td><td>R4-3（查表去掉存活校验）</td><td><code>a stale ownership entry blocked the resource forever (status=403, …)</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+    <tr><td><span class="tag bad">NC-O</span></td><td>R4-4（把两个死函数放回去）</td><td><code>golangci-lint</code> 报 2 条 <code>unused</code> ＋ 源码门红：<code>mcp/server.go still contains the dead function "func matchForwardAdapter("</code></td><td><span class="tag ok">sha256 一致</span></td></tr>
+  </table>
+
+  <div class="chart" style="margin:0 0 18px">
+    <div class="title">★ 方法论：负控本身也要被验证（NC-M 的两次构造）</div>
+    <svg viewBox="0 0 900 96" width="100%" height="96" role="img" aria-label="负控方法论：负控没红的第一反应应是负控构造错了">
+      <g transform="translate(14,12)">
+        <rect x="0" y="0" width="272" height="62" rx="7" fill="#f85149" opacity="0.16" stroke="#f85149"/>
+        <text x="12" y="19" fill="#e6edf3" font-size="12" font-weight="600">✘ 第一次构造的负控<b>没红</b></text>
+        <text x="12" y="36" fill="#93a1b1" font-size="10.5">放宽成「任意前缀 + 请求 URI」⇒ 但用例里的</text>
+        <text x="12" y="52" fill="#d29922" font-size="10.5">无关 URI 是别的串 ⇒ 仍进不来 ⇒ <b>假绿</b></text>
+        <rect x="304" y="0" width="272" height="62" rx="7" fill="#3fb950" opacity="0.16" stroke="#3fb950"/>
+        <text x="316" y="19" fill="#e6edf3" font-size="12" font-weight="600">✔ 第二次构造 ⇒ 实测变红</text>
+        <text x="316" y="36" fill="#93a1b1" font-size="10.5">改成「过滤全放行」⇒ 必然让无关内容进来</text>
+        <text x="316" y="52" fill="#93a1b1" font-size="10.5">⇒ 负控<b>有牙</b> ⇒ 口径的「窄」是被测出来的</text>
+        <rect x="608" y="0" width="264" height="62" rx="7" fill="#58a6ff" opacity="0.16" stroke="#58a6ff"/>
+        <text x="620" y="19" fill="#e6edf3" font-size="12" font-weight="600">★ 探针自己出错的两次</text>
+        <text x="620" y="36" fill="#93a1b1" font-size="10.5">① R4-1 判据选错层（拿「结果文本」当判据）</text>
+        <text x="620" y="52" fill="#93a1b1" font-size="10.5">② R4-2 负控构造错（没红 ≠ 修复无效）</text>
+      </g>
+    </svg>
+  </div>
+
+  <h2>五、测试与门禁读数</h2>
+  <table>
+    <tr><th>项</th><th>读数</th></tr>
+    <tr><td><code>go build ./...</code></td><td><span class="tag ok">EXIT=0</span></td></tr>
+    <tr><td><code>go vet ./mcp/...</code></td><td><span class="tag ok">零输出</span></td></tr>
+    <tr><td><code>gofmt -l mcp/</code></td><td><span class="tag ok">零输出</span></td></tr>
+    <tr><td><code>go test ./mcp/ -count=1</code></td><td><span class="tag ok">ok（0.529s）</span></td></tr>
+    <tr><td><code>go test ./mcp/ -race -count=1</code></td><td><span class="tag ok">ok（2.477s）</span></td></tr>
+    <tr><td><code>go test ./cmd/gateway/ -run 'MCP|SharedCredential' -count=1</code></td><td><span class="tag ok">ok（0.889s）</span></td></tr>
+    <tr><td><code>golangci-lint run ./mcp/...</code></td><td><span class="tag warn">8 issues</span>（基线 9 ⇒ 净减 1；其余 8 条<b>全部是既有债</b>，本轮未动）</td></tr>
+    <tr><td>回归用例</td><td>本轮 <b>5 条</b>（<code>mcp/critical_audit_round4b_test.go</code>）＋ 第三轮 13 条 ＋ 前两轮 40 条</td></tr>
+  </table>
+
+  <h2>六、遗留问题（待裁决）</h2>
+  <table>
+    <tr><th>编号</th><th>遗留</th><th>级别</th><th>说明</th></tr>
+    <tr><td><span class="tag warn">R-L482-1</span></td><td>归属表条目<b>无 TTL／无失效标记</b></td><td>P3</td><td>R4-3 只在<b>读路径</b>上做了存活校验 ⇒ 条目本身仍会留到 FIFO 淘汰为止 ⇒ 长跑进程里「已下线的适配器」条目占着名额（上限 20,000）⇒ 影响<b>淘汰窗口</b>而非正确性 ⇒ 彻底清掉需 TTL 或删除事件 ⇒ 本轮不做（收益小于风险）</td></tr>
+    <tr><td><span class="tag warn">R-L482-2</span></td><td>提示词侧<b>无归属表</b></td><td>P3</td><td>R4-1 把提示词名<b>移出</b>资源归属表 ⇒ 提示词的「谁发布」仍无观测 ⇒ 但 <code>prompts/get</code> 尚未接线 ⇒ 建表是<b>过度设计</b> ⇒ 待接线时同批做</td></tr>
+    <tr><td><span class="tag warn">R-L482-3</span></td><td>既有 lint 债 <b>8 条</b>未清</td><td>P3</td><td><code>errcheck</code> 2 ＋ <code>ineffassign</code> 1 ＋ <code>staticcheck</code> 1 ＋ <code>unused</code> 4（<code>auditToolDenied</code>／<code>registrysync</code> 两字段／<code>registryFixture</code>）⇒ 全部是既有债 ⇒ 本轮只清与本轮改动相关的两条 ⇒ 其余留给专项，避免把审计轮变成重构轮</td></tr>
+    <tr><td><span class="tag warn">R-L481-1..2</span></td><td>未先拉清单 ⇒ 恒广播／无 <code>uri</code> 字段的条目无法判定</td><td>P3</td><td>沿用第三轮登记，本轮未动（R4-1 修的是<b>另一个</b>方向：提示词名劫持）</td></tr>
+    <tr><td><span class="tag warn">R-L480-2..3</span></td><td>同 UserID 的多把 key 共享审批主体／转发面部分上游失败静默降级</td><td>P3</td><td>沿用第三轮登记，本轮未动</td></tr>
+    <tr><td><span class="tag warn">R-L479-1..3</span></td><td>广播去重只留首条／管理令牌裁决人恒为 admin／contents 单对象被包成数组</td><td>P3</td><td>沿用第二轮登记，本轮未动</td></tr>
+    <tr><td><span class="tag info">R-MCP-1..3</span></td><td>业务 key 直连恒 401／共享 key 无工具级收口／智能体未进入授权裁决</td><td>P2</td><td>沿用第一轮登记，本轮未动</td></tr>
+  </table>
+
+  <h2>七、边界</h2>
+  <ul>
+    <li><b>零生产写、零 schema 变更、零凭据轮换</b>（报告落笔时）。</li>
+    <li>既有行为未改：未登记工具由上游裁定、<code>resources/list</code> 广播聚合、fail-open 只用于外部账本、工具允许表的通配语义、管理令牌裁决人 <code>admin</code>。</li>
+    <li>★ <b>本轮的行为变更（三条）</b>：<code>prompts/list</code> 不再进资源归属表（提示词名不能占位）；广播回退认<b>等价 URI</b>（不再恒空）；归属命中后<b>校验适配器存活</b>（不再永久 403）。</li>
+    <li>归属已判定但目标不可见 ⇒ 仍是 <b>403</b>（<code>forward_target_forbidden</code>）⇒ A-1c 口径<b>未回归</b>。</li>
+    <li>回滚：<code>git revert</code> 即可（无 schema／无配置／无凭据变更 ⇒ 一行回滚成立）。</li>
+  </ul>
+
+  <div class="legend">
+    <span class="bad">确认缺陷（已修）</span>
+    <span class="warn">死代码／遗留</span>
+    <span class="ok">已收口</span>
+    <span class="purple">文档失真（已订正）</span>
+    <span class="info">沿用登记</span>
+  </div>
+
+  <div class="foot">
+    MCP 网关批判式审计第四轮总结 · L481／第 350 轮 · 2026-12-26 ·
+    报告：<code>docs/audit/2026-12/2026-12-26-MCP网关批判式审计报告-第四轮.md</code> ·
+    回归用例 5 条：<code>mcp/critical_audit_round4b_test.go</code>
+  </div>
+</div>
+</body>
+</html>

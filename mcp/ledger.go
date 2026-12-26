@@ -205,7 +205,24 @@ func (l *RemoteLedger) fetch(ctx context.Context, apiKey string) (*KeyRecord, er
 	req.Header.Set("X-Internal-Token", l.token)
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return nil, err
+		// ★ 2026-12-26（第六轮批判式审计轮 R6-5）★：**凭据不得进错误文本**。
+		//
+		//	根因：远端账本把 API key 放在 **URL query**（`?key=<明文>`）
+		//	⇒ `client.Do` 失败时返回的 `*url.Error` **带着整条 URL**
+		//	⇒ 而那条 URL 里**含明文 key**
+		//	⇒ ⇒ 该错误文本一路传到 `mcp/auth.go` 的
+		//	  `ledger_unavailable` **审计事件**（`Detail["error"]`）
+		//	⇒ ⇒ **明文 API key 落进审计环**（长期留存、可被导出、可被下载）。
+		//
+		//	实测 PROBE-R6-M：远端账本不可达 ⇒ 审计环里出现
+		//	  `error=Get "http://…/mcp-keys/bindings?key=SUPERSECRETPLAINTEXTKEY": …`
+		//	⇒ **明文凭据泄漏**。
+		//
+		//	★ 修法：**不回传原始 URL** ⇒ 只交「请求失败」这一条元数据
+		//	  （错误的**种类** ＋ 端点**路径**，路径里**没有** key）
+		//	⇒ ⇒ 排障信息（超时？连接被拒？DNS？）**仍在**
+		//	  （`urlErr.Err` 保留）⇒ 只是**不再带明文凭据**。
+		return nil, sanitizeLedgerError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -219,10 +236,12 @@ func (l *RemoteLedger) fetch(ctx context.Context, apiKey string) (*KeyRecord, er
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 			if isLedgerRouteMissing(body) {
 				toolAllowAccRouteMissingTotal.Inc()
-				return nil, fmt.Errorf("mcp: remote ledger route missing (enforcement plane not deployed): %s", truncate(string(body), 200))
+				return nil, fmt.Errorf("mcp: remote ledger route missing (enforcement plane not deployed): %s",
+					redactLedgerText(truncate(string(body), 200)))
 			}
 			toolAllowAcc404UnrecognizedTotal.Inc()
-			return nil, fmt.Errorf("mcp: remote ledger returned unrecognized 404: %s", truncate(string(body), 200))
+			return nil, fmt.Errorf("mcp: remote ledger returned unrecognized 404: %s",
+				redactLedgerText(truncate(string(body), 200)))
 		}
 		return nil, fmt.Errorf("mcp: remote ledger status %d", resp.StatusCode)
 	}
@@ -259,6 +278,49 @@ func (l *RemoteLedger) fetch(ctx context.Context, apiKey string) (*KeyRecord, er
 		AllowedAdapters: payload.AllowedAdapters,
 		Enforce:         payload.ToolAllowEnforce,
 	}, nil
+}
+
+// sanitizeLedgerError 把账本请求失败错误**降级**成「不含凭据」的元数据。
+//
+// ★ 2026-12-26（第六轮批判式审计轮 R6-5）★：为什么不能直接回传 `err`。
+//
+//	`http.Client.Do` 失败时返回 `*url.Error` ⇒ 它的 `Error()` 里
+//	**含完整 URL** ⇒ 而账本的 URL 里**含明文 API key**
+//	（`?key=<明文>`）⇒ ⇒ 回传即泄漏。
+//
+//	★ 保留什么：错误的**种类**（超时 / 连接被拒 / DNS）与**路径**
+//	（路径里**没有** key）⇒ 排障信息不丢。
+//	★ 丢掉什么：query string（＝ 明文 key）。
+func sanitizeLedgerError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		// ★ 只保留**路径**（无 query）⇒ 明文 key 不再出现。
+		path := urlErr.URL
+		if i := strings.Index(path, "?"); i >= 0 {
+			path = path[:i]
+		}
+		return fmt.Errorf("mcp: remote ledger request failed: %s: %w", path, urlErr.Err)
+	}
+	return fmt.Errorf("mcp: remote ledger request failed: %w", err)
+}
+
+// redactLedgerText 对远端账本返回的**错误体**做脱敏。
+//
+// ★ 2026-12-26（第六轮批判式审计轮 R6-5）★：远端错误体是**不可信文本**
+//
+//	⇒ 与上游错误体（R5-4）**同口径** ⇒ 只改值，不改结构。
+//
+//	实测 PROBE-R6-K：远端 404 且体含
+//	`{"detail":"no such user someone@example.com card 4111111111111111"}`
+//	⇒ 该体被原样截断进错误文本 ⇒ 文本进审计环 ⇒ **PII 泄漏**。
+func redactLedgerText(text string) string {
+	if text == "" {
+		return text
+	}
+	return NewRedactor(true).Mask(text)
 }
 
 // isLedgerRouteMissing 判断 404 响应体是否是「远端没有这条路由」的形状。
