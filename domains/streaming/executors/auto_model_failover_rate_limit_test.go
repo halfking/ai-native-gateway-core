@@ -151,7 +151,7 @@ func TestExecuteDispatchAutoRequestSwitchesModelOnUpstream429(t *testing.T) {
 		Policy:                      &provider.Policy{TierFallbackMax: DefaultUpstreamAttemptLimit, RetryPerCredential: dispatch.MaxNodeFailures - 1},
 		DispatchAllowProviderChange: true,
 		DispatchAllowModelChange:    true,
-		DispatchModelAlternatives:    []string{"auto-model-b"},
+		DispatchModelAlternatives:   []string{"auto-model-b"},
 		DispatchModelAllowed: func(_ context.Context, model string) bool {
 			return model == "auto-model-b"
 		},
