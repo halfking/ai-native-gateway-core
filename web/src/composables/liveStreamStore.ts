@@ -119,6 +119,7 @@ export interface ActionEvent {
   stage_category?: 'routing' | 'llm' | 'retrying' | 'terminal'
   // §2 per-action detail fields (only present on the actions that use them)
   client_protocol?: string
+  local_inference?: string
   auto_decision?: string
   queue_depth?: number
   weight?: number

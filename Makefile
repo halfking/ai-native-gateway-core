@@ -1286,6 +1286,11 @@ guards-shell-syntax: ## 「shell 语法解析」全仓门（★ 逐文件 `bash 
 #   ⇒ ★★ 余量由「~1.8x」收窄到 **1800/1122.817 ≈ 1.60x** ⇒ ★★ **仍然够用**
 #   （⇒ 预算不必再提；★ 但余量已非「宽松」，下一轮若继续变重需重新评估）。
 .PHONY: guards-ursmcheck
+.PHONY: guards-ursmcheck-isolated
+guards-ursmcheck-isolated: ## PostgreSQL 17 + Docker 隔离全量检查，任何跳过或失败均阻断
+	python3 -B -m unittest discover -s tests -p test_ursm_isolated.py
+	python3 -B scripts/run-ursm-isolated.py
+
 guards-ursmcheck: ## scripts/ursmcheck 全量门（@URSMCK_GATE_COUNT@ 个门文件；★ 实时数，与 scripts/checks/guards-sync.sh 的 find 同源；★ 2026-11-13 起**不含**掏空门家族——那批门拆到 guards-hollowout 专用通道）
 	$(GO) test $(GUARD_PACKAGES_SLOW) -count=1 -timeout=3600s
 # ★★ 2026-11-13 拆通道轮：7200s → **3600s**。掏空门家族（tsv_hollowout_gate /

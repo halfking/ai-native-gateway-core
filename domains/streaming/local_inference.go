@@ -99,3 +99,15 @@ func (h *ChatHandler) serveModelInput(w http.ResponseWriter, r *http.Request, ne
 	}
 	kernelSanitizeInput(h.securityKernel, h.sanitizeInputMiddleware, chatTenantFromRequest)(next).ServeHTTP(w, r)
 }
+
+// Report the admission decision, never infer it from the eventual provider.
+func arrivalDetail(r *http.Request) map[string]string {
+	detail := map[string]string{
+		"client_protocol": clientProtocolFromPath(r.URL.Path),
+		"method":          r.Method,
+	}
+	if inferencepath.Local(r.Context()) {
+		detail["local_inference"] = "true"
+	}
+	return detail
+}

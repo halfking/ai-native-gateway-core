@@ -23,6 +23,7 @@ export default {
     routing: '路由选择', queue: '并发排队', upstream: '上游调用',
     accessInfo: '接收并解析请求，验证调用方身份。',
     throttleInfo: '检查请求频率和可用配额。网关限流时在这里拦截并返回。',
+    localBypass: '本地直连 · 已跳过',
     securityInfo: '检查审批、注入风险与敏感内容，按策略放行或拦截。',
     routingInfo: '选择模型、供应商和可用凭据，必要时切换线路。',
     queueInfo: '模型或节点达到并发上限时，排队等待空位。',

@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CompressionView from './CompressionView.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 
@@ -25,6 +26,7 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
 
 /**
  * ★ 满页 fixture 依赖组件里的 `sessionPageSize`，所以从源码取值而不是写死 50。
@@ -180,23 +182,41 @@ const i18n = createI18n({
   },
 })
 
+let mockWidth = 1280
+const mediaListeners = new Set<() => void>()
+
 function mockWindowClass(cls: 'compact' | 'expanded'): void {
   _resetForTests()
-  const lo = cls === 'compact' ? 0 : 1280
+  mockWidth = cls === 'compact' ? 0 : 1280
+  mediaListeners.clear()
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
     value: (q: string) => {
       const min = q.match(/min-width:\s*([\d.]+)px/)
       const max = q.match(/max-width:\s*([\d.]+)px/)
-      const matches = min ? lo >= parseFloat(min[1]) : max ? lo <= parseFloat(max[1]) : false
+      const matches = () => (min ? mockWidth >= parseFloat(min[1]) : max ? mockWidth <= parseFloat(max[1]) : false)
       return {
-        matches, media: q, onchange: null,
-        addEventListener: () => {}, removeEventListener: () => {},
+        get matches() {
+          return matches()
+        },
+        media: q, onchange: null,
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === 'change' && typeof fn === 'function') mediaListeners.add(fn)
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          if (type === 'change') mediaListeners.delete(fn)
+        },
         addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
       }
     },
   })
+}
+
+/** 同一实例上动态切档并通知监听者（useWindowClass 的 sync 重算档位）。 */
+function switchWindowClass(cls: 'compact' | 'expanded'): void {
+  mockWidth = cls === 'compact' ? 0 : 1280
+  for (const fn of [...mediaListeners]) fn()
 }
 
 async function factory() {
@@ -578,27 +598,105 @@ describe('CompressionView：跨层契约', () => {
     expect(body).not.toMatch(/page_size/)
   })
 
-  it('rowKey 用后端主键 gw_session_id，不是数组下标', () => {
-    expect(codeOnly).toContain('rowKey: (s) => s.gw_session_id')
-    expect(codeOnly).not.toMatch(/rowKey:\s*\(.*\)\s*=>\s*i\b/)
+  it('rowKey 用后端主键 gw_session_id，不是数组下标', async () => {
+    mockWindowClass('compact')
+    ctrl.fullPage1 = true
+    const w = await factory()
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE)
+    await w.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    // 第 2 页两条与第 1 页下标相同、主键不同 ⇒ 按后端主键去重得到满页 + 2 张
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE + 2)
+    expect(scriptOnly).toContain('rowKey: (s) => s.gw_session_id')
+    w.unmount()
   })
 
-  it('页码与连续加载各自独立，不共享同一个 ref', () => {
-    expect(codeOnly).toContain('const sessions = ref<CompressionSessionItem[]>([])')
-    expect(codeOnly).toContain('const continuous = createHyperPages<CompressionSessionItem>(')
+  it('页码与连续加载各自独立，不共享同一个 ref', async () => {
+    // 桌面取数不写连续加载：切 compact 后没有卡片，容器显示空态
+    const desktop = await factory()
+    expect(desktop.findAll('table tbody tr')).toHaveLength(3)
+    switchWindowClass('compact')
+    await flushPromises()
+    expect(desktop.find('table').exists()).toBe(false)
+    expect(cardsOf(desktop)).toHaveLength(0)
+    expect(desktop.find('.app-empty-state').exists()).toBe(true)
+    desktop.unmount()
+
+    // compact 取数不写桌面页码状态：切回桌面后不是卡片/表格，而是桌面空态文案
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsOf(compact)).toHaveLength(3)
+    switchWindowClass('expanded')
+    await flushPromises()
+    expect(compact.find('[data-testid="card-list"]').exists()).toBe(false)
+    expect(compact.find('table').exists()).toBe(false)
+    expect(compact.find('.empty-hint').text()).toContain('所选时间段内没有压缩会话记录')
+    compact.unmount()
+
+    // 连续加载状态只由 createHyperPages 维护，页面不得直接写它的 ref
+    expect(scriptOnly).toContain('const continuous = createHyperPages<CompressionSessionItem>(')
     // `(?!=)` 是必需的：`compactBusy` 里写的是 `===`，不带负向先行会永远红
-    expect(codeOnly).not.toMatch(/continuous\.(rows|hasMore|state)\.value\s*=(?!=)/)
+    expect(scriptOnly).not.toMatch(/continuous\.(rows|hasMore|state)\.value\s*=(?!=)/)
   })
 
-  it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', () => {
-    expect(codeOnly).toContain('!isCompact.value && sessionsCount.value > sessionPageSize')
-    expect(codeOnly).toMatch(/<HyperLoadMore[\s\S]{0,60}v-if="isCompact"/)
+  it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', async () => {
+    const w = await factory()
+    expect(w.find('.pagination').exists()).toBe(true)
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
+
+    // 同一实例动态切到 compact：桌面已取回的 sessionsCount=120 仍在，
+    // 若 showPager 少了 `!isCompact` 前置，页码条会残留在卡片下方
+    switchWindowClass('compact')
+    await flushPromises()
+    expect(w.find('.pagination').exists(), 'compact 下不得出页码条').toBe(false)
+    expect(w.find('.hyper-load-more').exists()).toBe(true)
+
+    switchWindowClass('expanded')
+    await flushPromises()
+    expect(w.find('.pagination').exists()).toBe(true)
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
+    w.unmount()
   })
 
-  it('reload() 统一分派两条路径，且 compact 下先作废再重取', () => {
-    expect(codeOnly).toMatch(
-      /async function reload\(\)[\s\S]{0,400}continuous\.invalidate\(\)[\s\S]{0,80}continuous\.loadFirst\(\)/,
-    )
+  it('reload() 统一分派两条路径，且 compact 下先作废再重取', async () => {
+    // 桌面：翻到第 2 页后点刷新 ⇒ 回到 page=1
+    const desktop = await factory()
+    await desktop.findAll('.pagination button')[1].trigger('click')
+    await flushPromises()
+    expect(sessionCalls).toHaveLength(2)
+    expect(sessionCalls[1].page).toBe(2)
+    await desktop.find('.refresh-btn').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(sessionCalls).toHaveLength(3)
+    expect(sessionCalls[2].page, '桌面刷新后页码应复位到 1').toBe(1)
+    expect(desktop.findAll('table tbody tr')).toHaveLength(3)
+    desktop.unmount()
+
+    // compact：在途第 1 页未落地时切档位 ⇒ 必须先作废再重取（顺序反了会被单飞吞掉）
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compact = mount(CompressionView, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(sessionCalls).toHaveLength(1)
+    await compact.findAll('.tab-btn')[1].trigger('click')
+    await flushPromises()
+    expect(sessionCalls, '没有 invalidate 时第二次切档位会被单飞吞掉').toHaveLength(2)
+    expect(sessionCalls[1].hours).toBe(168)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    const list = compact.find('[data-testid="card-list"]').text()
+    expect(list, '旧请求（gen 1）的结果不应落地').not.toMatch(/g1(?![\d])/)
+    expect(list, '新请求（gen 2）的结果应落地').toMatch(/g2(?![\d])/)
+    compact.unmount()
   })
 
   it('连续加载的 fetchPage 不吞异常（否则尾部控件永远停在「加载中」）', () => {
@@ -608,52 +706,240 @@ describe('CompressionView：跨层契约', () => {
     expect(body).toContain('getCompressionSessions')
   })
 
-  it('switchTab 不再自己调 reload（否则切档位发两遍）', () => {
-    const start = codeOnly.indexOf('function switchTab(')
-    expect(start, '没找到 switchTab').toBeGreaterThan(-1)
-    // 按块定位到函数结尾，不用固定窗口（见上面那条门注）
-    const body = codeOnly.slice(start, codeOnly.indexOf('\n}', start))
-    expect(body).not.toMatch(/reload\(\)/)
-    expect(body).not.toMatch(/loadSessions\(\)/)
-    // watch 仍必须存在，否则切档位就完全不刷新了
-    expect(codeOnly).toMatch(/watch\(activeTab,\s*\(\)\s*=>\s*\{\s*void reload\(\)\s*\}\)/)
+  it('switchTab 不再自己调 reload（否则切档位发两遍）', async () => {
+    const w = await factory()
+    expect(statCalls).toHaveLength(1)
+    expect(sessionCalls).toHaveLength(1)
+    await w.findAll('.tab-btn')[1].trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(statCalls, '切档位发了两遍统计').toHaveLength(2)
+    expect(sessionCalls, '切档位发了两遍列表').toHaveLength(2)
+    expect(sessionCalls[1].hours).toBe(168)
+    expect(sessionCalls[1].page).toBe(1)
+    w.unmount()
   })
 
   /**
    * ★ 容器只裁 compact 的三态（桌面那两个 div 仍在自己手里）。
    *   摘掉前置 = 桌面刷新时那句「加载中…」被换成转圈、空态文案被换掉。
    */
-  it('容器的 loading/empty 只在 compact 生效（桌面三态仍归本页）', () => {
-    expect(codeOnly).toMatch(/:loading="isCompact\s*&&\s*compactBusy"/)
-    expect(codeOnly).toMatch(/:empty="isCompact\s*&&\s*!compactBusy\s*&&\s*rows\.length\s*===\s*0"/)
+  it('容器的 loading/empty 只在 compact 生效（桌面三态仍归本页）', async () => {
+    // 桌面在途：本页 .loading-hint，容器不接手
+    ctrl.defer = true
+    const desktopLoading = await factory()
+    expect(desktopLoading.find('.loading-hint').text()).toContain('加载中')
+    expect(desktopLoading.find('.responsive-data-view').exists()).toBe(false)
+    expect(desktopLoading.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(desktopLoading.find('.app-empty-state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(desktopLoading.findAll('table tbody tr')).toHaveLength(3)
+    desktopLoading.unmount()
+
+    // 桌面空态：本页 .empty-hint，容器不接手
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('expanded')
+    ctrl.empty = true
+    const desktopEmpty = await factory()
+    expect(desktopEmpty.find('.empty-hint').text()).toContain('所选时间段内没有压缩会话记录')
+    expect(desktopEmpty.find('.responsive-data-view').exists()).toBe(false)
+    expect(desktopEmpty.find('.app-empty-state').exists()).toBe(false)
+    desktopEmpty.unmount()
+
+    // compact 在途：容器 spinner 接管，本页提示不出现
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compactLoading = await factory()
+    expect(compactLoading.find('.responsive-data-view__state').exists()).toBe(true)
+    expect(compactLoading.find('.app-empty-state').exists()).toBe(false)
+    expect(compactLoading.find('.loading-hint').exists()).toBe(false)
+    expect(compactLoading.find('table').exists()).toBe(false)
+    const loadingRdv = compactLoading.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(loadingRdv.props('loading')).toBe(true)
+    expect(loadingRdv.props('empty')).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(cardsOf(compactLoading)).toHaveLength(3)
+    compactLoading.unmount()
+
+    // compact 空结果：容器 EmptyState 接管
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compactEmpty = await factory()
+    expect(compactEmpty.find('.app-empty-state').exists()).toBe(true)
+    expect(compactEmpty.find('.app-empty-state').text()).toContain('所选时间段内没有压缩会话记录')
+    expect(compactEmpty.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(compactEmpty.find('.empty-hint').exists()).toBe(false)
+    const emptyRdv = compactEmpty.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(emptyRdv.props('loading')).toBe(false)
+    expect(emptyRdv.props('empty')).toBe(true)
+    compactEmpty.unmount()
+
+    // 动态切档：compact 刷新在途时切回桌面，容器 loading 必须随之关闭
+    // （`:loading` 少了 isCompact 前置会把桌面表格换成转圈）
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('expanded')
+    const w = await factory()
+    expect(w.findAll('table tbody tr')).toHaveLength(3)
+    switchWindowClass('compact')
+    await flushPromises()
+    ctrl.defer = true
+    await w.find('.refresh-btn').trigger('click')
+    await flushPromises()
+    expect(w.find('.responsive-data-view__state').exists(), 'compact 在途应显示容器 spinner').toBe(true)
+    switchWindowClass('expanded')
+    await flushPromises()
+    expect(w.find('.responsive-data-view__state').exists(), '切回桌面后容器 loading 必须关闭').toBe(false)
+    expect(w.findAll('table tbody tr')).toHaveLength(3)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    w.unmount()
   })
 
-  it('桌面三态两个 div 仍在模板里，且都被 isCompact 前置排除', () => {
-    expect(codeOnly).toMatch(/class="loading-hint"/)
-    expect(codeOnly).toMatch(/v-if="sessionsLoading\s*&&\s*!isCompact"/)
-    expect(codeOnly).toMatch(/v-else-if="!isCompact\s*&&\s*!sessions\.length"/)
+  it('桌面三态两个 div 仍在模板里，且都被 isCompact 前置排除', async () => {
+    // 桌面在途：.loading-hint 在，没有容器 state/空态
+    ctrl.defer = true
+    const desktopLoading = await factory()
+    expect(desktopLoading.find('.loading-hint').exists()).toBe(true)
+    expect(desktopLoading.find('.loading-hint').text()).toContain('加载中')
+    expect(desktopLoading.find('.empty-hint').exists()).toBe(false)
+    expect(desktopLoading.find('.responsive-data-view__state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    desktopLoading.unmount()
+
+    // 桌面在途切到 compact：sessionsLoading 仍为 true（桌面请求未回来），
+    // `.loading-hint` 必须被 `!isCompact` 前置挡住
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('expanded')
+    ctrl.defer = true
+    const switching = await factory()
+    expect(switching.find('.loading-hint').exists()).toBe(true)
+    switchWindowClass('compact')
+    await flushPromises()
+    expect(switching.find('.loading-hint').exists(), 'compact 下不得残留桌面 .loading-hint').toBe(false)
+    expect(switching.find('.app-empty-state').exists()).toBe(true)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    switching.unmount()
+
+    // 桌面空态：.empty-hint 在，没有容器 EmptyState
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('expanded')
+    ctrl.empty = true
+    const desktopEmpty = await factory()
+    expect(desktopEmpty.find('.empty-hint').exists()).toBe(true)
+    expect(desktopEmpty.find('.empty-hint').text()).toContain('所选时间段内没有压缩会话记录')
+    expect(desktopEmpty.find('.loading-hint').exists()).toBe(false)
+    expect(desktopEmpty.find('.app-empty-state').exists()).toBe(false)
+    desktopEmpty.unmount()
+
+    // compact 在途：两个本页 div 都被 isCompact 前置排除（否则会与容器 spinner 同屏）
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compactLoading = await factory()
+    expect(compactLoading.find('.loading-hint').exists()).toBe(false)
+    expect(compactLoading.find('.empty-hint').exists()).toBe(false)
+    expect(compactLoading.find('.responsive-data-view__state').exists()).toBe(true)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    compactLoading.unmount()
+
+    // compact 空结果：只有容器 EmptyState，没有本页 .empty-hint
+    ctrl.reset()
+    statCalls.length = 0
+    sessionCalls.length = 0
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compactEmpty = await factory()
+    expect(compactEmpty.find('.empty-hint').exists()).toBe(false)
+    expect(compactEmpty.find('.app-empty-state').exists()).toBe(true)
+    compactEmpty.unmount()
   })
 
-  it('删掉本页的 .table-wrap（避免与容器自带的 overflow-x 嵌套出双滚动条）', () => {
-    expect(codeOnly).not.toContain('table-wrap')
+  it('删掉本页的 .table-wrap（避免与容器自带的 overflow-x 嵌套出双滚动条）', async () => {
+    const w = await factory()
+    expect(w.find('.table-wrap').exists()).toBe(false)
+    const wrap = w.find('.responsive-data-view__table')
+    expect(wrap.exists()).toBe(true)
+    expect(wrap.find('table.data-table').exists()).toBe(true)
+    expect(wrap.element.children).toHaveLength(1)
+    expect(wrap.element.children[0].tagName).toBe('TABLE')
+    w.unmount()
   })
 
-  it('table-min-width 显式传 0px，保持本页原有的列宽策略', () => {
-    expect(codeOnly).toContain('table-min-width="0px"')
+  it('table-min-width 显式传 0px，保持本页原有的列宽策略', async () => {
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (key: string) => unknown }
+    expect(rdv.props('tableMinWidth')).toBe('0px')
+    expect(w.find('.responsive-data-view').attributes('style') ?? '').toContain('--rdv-table-min-width: 0px')
+    expect(w.find('.responsive-data-view__table table.data-table').exists()).toBe(true)
+    w.unmount()
   })
 
-  it('卡头走 titleFormat（否则完整长串会话 id 会把卡片撑爆）', () => {
-    expect(codeOnly).toContain(':title-format="cardTitle"')
-    expect(codeOnly).toContain('title-key="gw_session_id"')
-    expect(codeOnly).toMatch(/function cardTitle\(row: Record<string, unknown>\): string \{\s*return shortID\(/)
+  it('卡头走 titleFormat（否则完整长串会话 id 会把卡片撑爆）', async () => {
+    mockWindowClass('compact')
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (key: string) => unknown }
+    expect(rdv.props('titleKey')).toBe('gw_session_id')
+    const titleFormat = rdv.props('titleFormat') as (row: Record<string, unknown>) => string | null | undefined
+    expect(typeof titleFormat).toBe('function')
+    expect(titleFormat({ gw_session_id: 'abcdefghijklmnop' })).toBe('abcdefgh…')
+    expect(titleFormat({ gw_session_id: 'abc' })).toBe('abc')
+    const firstTitle = w.findAll('.card__title')[0].text()
+    expect(firstTitle).toBe('g1-sessi…')
+    expect(firstTitle.length).toBeLessThan(12)
+    expect(cardsOf(w)[0].attributes('data-title')).toBe('g1-sessi…')
+    w.unmount()
   })
 
-  it('没有新增请求端点（仍走 api 层的 getCompressionSessions / getCompressionStats）', () => {
+  it('没有新增请求端点（仍走 api 层的 getCompressionSessions / getCompressionStats）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getCompressionSessions')
-    expect(codeOnly).toContain('getCompressionStats')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      const api = await import('../api')
+      const sessionsSpy = vi.mocked(api.getCompressionSessions)
+      const statsSpy = vi.mocked(api.getCompressionStats)
+      sessionsSpy.mockClear()
+      statsSpy.mockClear()
+      const w = await factory()
+      expect(sessionsSpy, '首屏只应通过 api 层取会话列表').toHaveBeenCalledTimes(1)
+      expect(statsSpy, '首屏只应通过 api 层取统计').toHaveBeenCalledTimes(1)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {

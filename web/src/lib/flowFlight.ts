@@ -22,11 +22,15 @@ export function throughGateway(journey: Journey, retryHops?: Set<number>): Journ
   let at = 0
   for (const [i, station] of visits.entries()) {
     const next = GATEWAY_STATIONS.indexOf(station)
-    if (retriesAt.has(i)) {
-      for (let j = 0; j < Math.abs(at - next); j++) retryHops?.add(path.length + j)
+    const direction = next > at ? 1 : -1
+    while (at !== next) {
+      if (retriesAt.has(i)) retryHops?.add(path.length)
+      const bypass = Math.abs(next - at) > 1 && journey.trace?.localBypass && GATEWAY_STATIONS[at + direction] === 'security'
+      const destination = at + direction * (bypass ? 2 : 1)
+      const rail = bypass ? 'local' : Math.min(at, destination)
+      path.push((direction > 0 ? 'rail:' : 'back:') + rail)
+      at = destination
     }
-    while (at < next) path.push('rail:' + at++)
-    while (at > next) path.push('back:' + --at)
   }
   return { ...journey, status: journey.trace?.status ?? journey.status, edges: path.concat(edges.slice(1)) }
 }

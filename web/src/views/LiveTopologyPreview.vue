@@ -146,6 +146,12 @@ function buildActions(): Map<string, ActionEvent[]> {
     { seq: 6, action: 'node_enqueued', detail: { queue_depth: '2' } },
     { seq: 7, action: 'upstream_request', detail: { attempt: '1' } },
   ]
+  for (let k = 0; k < 5; k++) {
+    map.set(`preview-local-${k}`, [
+      { seq: 1, action: 'arrive', detail: { local_inference: 'true' } },
+      ...pipeline.slice(3),
+    ])
+  }
   const classified = pipeline.map(event => event.action === 'route_resolved'
     ? { ...event, detail: { ...event.detail, auto: 'true', auto_task_type: 'code', auto_confidence: '0.94' } } : event)
   map.set('preview-delivered', [...classified, { seq: 8, action: 'first_byte', detail: { ttfb_ms: '173' } },

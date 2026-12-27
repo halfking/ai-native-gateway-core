@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import RoutingAuditView from './RoutingAuditView.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 import { fmtDateTime24h } from '../i18n/useFormat'
@@ -33,6 +34,8 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+const styleOnly = codeOnly.slice(codeOnly.indexOf('<style'))
 
 const { ctrl, ENTRIES } = vi.hoisted(() => {
   const ctrl = {
@@ -102,35 +105,35 @@ vi.mock('../api', () => ({
   }),
 }))
 
+const zhMessages = {
+  routingAudit: {
+    title: '路由覆盖审计',
+    subtitle: '说明文案',
+    summary: { total: '总计', inserts: '新增', updates: '更新', deletes: '删除' },
+    filter: {
+      action: '动作', all: '(全部)', actor: '操作者', actorPlaceholder: '管理员用户名',
+      overrideId: '覆盖 ID', overrideIdPlaceholder: '如 42', window: '时间窗口',
+      limit: '条数限制', refresh: '刷新', loading: '加载中…',
+      days: { d1: '1 天', d7: '7 天', d30: '30 天', d90: '90 天' },
+      limits: { l50: '50', l200: '200', l500: '500', l1000: '1000' },
+    },
+    actions: { insert: '新增', update: '更新', delete: '删除' },
+    table: {
+      title: '审计记录 ({n})', empty: '没有匹配的审计记录。', details: '详情',
+      headers: {
+        when: '时间', action: '动作', override: '覆盖',
+        taskProfileMode: '任务 / Profile / 模式', model: '模型', reason: '原因', actor: '操作者',
+      },
+    },
+    expand: { oldExpires: '变更前 expires_at', newExpires: '变更后 expires_at', noDiff: '此操作无差异字段' },
+  },
+  hyper: { dataView: { table: '表格', cards: '卡片' }, list: { empty: '暂无数据' } },
+}
+
 const i18n = createI18n({
   legacy: false,
   locale: 'zh-CN',
-  messages: {
-    'zh-CN': {
-      routingAudit: {
-        title: '路由覆盖审计',
-        subtitle: '说明文案',
-        summary: { total: '总计', inserts: '新增', updates: '更新', deletes: '删除' },
-        filter: {
-          action: '动作', all: '(全部)', actor: '操作者', actorPlaceholder: '管理员用户名',
-          overrideId: '覆盖 ID', overrideIdPlaceholder: '如 42', window: '时间窗口',
-          limit: '条数限制', refresh: '刷新', loading: '加载中…',
-          days: { d1: '1 天', d7: '7 天', d30: '30 天', d90: '90 天' },
-          limits: { l50: '50', l200: '200', l500: '500', l1000: '1000' },
-        },
-        actions: { insert: '新增', update: '更新', delete: '删除' },
-        table: {
-          title: '审计记录 ({n})', empty: '没有匹配的审计记录。', details: '详情',
-          headers: {
-            when: '时间', action: '动作', override: '覆盖',
-            taskProfileMode: '任务 / Profile / 模式', model: '模型', reason: '原因', actor: '操作者',
-          },
-        },
-        expand: { oldExpires: '变更前 expires_at', newExpires: '变更后 expires_at', noDiff: '此操作无差异字段' },
-      },
-      hyper: { dataView: { table: '表格', cards: '卡片' }, list: { empty: '暂无数据' } },
-    },
-  },
+  messages: { 'zh-CN': zhMessages },
 })
 
 function mockWindowClass(cls: 'compact' | 'expanded'): void {
@@ -152,9 +155,9 @@ function mockWindowClass(cls: 'compact' | 'expanded'): void {
   })
 }
 
-async function factory() {
+async function factory(i18nInstance: typeof i18n = i18n) {
   const w = mount(RoutingAuditView, {
-    global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub } },
+    global: { plugins: [i18nInstance], stubs: { RouterLink: RouterLinkStub } },
   })
   await flushPromises()
   await flushPromises()
@@ -557,15 +560,64 @@ describe('RoutingAuditView：跨层契约', () => {
     expect(emptyAt, '空态分支必须排在 v-else 链之前').toBeLessThan(rdvAt)
   })
 
-  it('不传 :empty 也不传 :loading（容器不挂载，传了是死代码）', () => {
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:empty=/)
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:loading=/)
+  it('不传 :empty 也不传 :loading（容器不挂载，传了是死代码）', async () => {
+    // 桌面在途：容器随 v-else 挂载、rows 为空；loading / empty 都必须保持默认 false
+    ctrl.pending = true
+    const desktopPending = await factory()
+    const rdvDesktop = desktopPending.findComponent(ResponsiveDataView) as unknown as {
+      exists: () => boolean
+      props: (k: string) => unknown
+    }
+    expect(rdvDesktop.exists()).toBe(true)
+    expect(rdvDesktop.props('loading')).toBe(false)
+    expect(rdvDesktop.props('empty')).toBe(false)
+    expect(desktopPending.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(desktopPending.find('.app-empty-state').exists()).toBe(false)
+    expect(desktopPending.find('.audit-table').exists()).toBe(true)
+    desktopPending.unmount()
+
+    // compact 在途：0 张卡的空列表，而不是容器 spinner / 容器空态
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.pending = true
+    const compactPending = await factory()
+    const rdvCompact = compactPending.findComponent(ResponsiveDataView) as unknown as {
+      props: (k: string) => unknown
+    }
+    expect(rdvCompact.props('loading')).toBe(false)
+    expect(rdvCompact.props('empty')).toBe(false)
+    expect(compactPending.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(compactPending.find('.app-empty-state').exists()).toBe(false)
+    expect(compactPending.find('[data-testid="card-list"]').exists()).toBe(true)
+    expect(cardsOf(compactPending)).toHaveLength(0)
+    compactPending.unmount()
+
+    // 有行时同样不传：容器三态由页面自己裁，容器自身 loading / empty 不接管
+    ctrl.reset()
+    mockWindowClass('expanded')
+    const loaded = await factory()
+    const rdvLoaded = loaded.findComponent(ResponsiveDataView) as unknown as {
+      props: (k: string) => unknown
+    }
+    expect(rdvLoaded.props('loading')).toBe(false)
+    expect(rdvLoaded.props('empty')).toBe(false)
+    loaded.unmount()
   })
 
-  it('table-min-width 传 0px（.audit-table 本页没有 min-width，传默认 720 会凭空出横滚）', () => {
-    expect(codeOnly).toContain('table-min-width="0px"')
-    expect(codeOnly).toMatch(/\.audit-table\s*\{[^}]*\}/)
-    expect(codeOnly).not.toMatch(/\.audit-table\s*\{[^}]*min-width/)
+  it('table-min-width 传 0px（.audit-table 本页没有 min-width，传默认 720 会凭空出横滚）', async () => {
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as {
+      exists: () => boolean
+      props: (k: string) => unknown
+    }
+    expect(rdv.exists()).toBe(true)
+    expect(rdv.props('tableMinWidth')).toBe('0px')
+    // 容器根节点把 0px 写进 CSS 变量，slotted table 的 min-width 才跟着归零
+    expect(w.find('.responsive-data-view').attributes('style') ?? '').toContain('--rdv-table-min-width: 0px')
+    // 本页 .audit-table 样式块存在，而且自己不再叠一层 min-width
+    expect(styleOnly).toMatch(/\.audit-table\s*\{[^}]*\}/)
+    expect(styleOnly).not.toMatch(/\.audit-table\s*\{[^}]*min-width/)
+    w.unmount()
   })
 
   /**
@@ -574,49 +626,125 @@ describe('RoutingAuditView：跨层契约', () => {
    *   `AuditLogView` 现在用的正是 `title-key="action"`（已单独登记）。
    *   这里必须钉住「键用后端主键、脸用 titleFormat」。
    */
-  it('title-key 是唯一主键 id（不是 action —— action 三个取值不唯一）', () => {
-    expect(codeOnly).toContain('title-key="id"')
-    expect(codeOnly).not.toContain('title-key="action"')
-    expect(codeOnly).toContain(':title-format="cardTitle"')
+  it('title-key 是唯一主键 id（不是 action —— action 三个取值不唯一）', async () => {
+    mockWindowClass('compact')
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as {
+      props: (k: string) => unknown
+    }
+    expect(rdv.props('titleKey')).toBe('id')
+    expect(rdv.props('titleKey')).not.toBe('action')
+    const titleFormat = rdv.props('titleFormat') as (row: Record<string, unknown>) => string | null | undefined
+    expect(typeof titleFormat, ':title-format 必须传 cardTitle').toBe('function')
+    // 脸用 titleFormat：有覆盖 ID 出 #N，没有退回动作译名
+    expect(titleFormat({ override_id: 42, action: 'insert' })).toBe('#42')
+    expect(titleFormat({ override_id: null, action: 'insert' })).toBe('新增')
+    expect(titleFormat({ override_id: undefined, action: 'update' })).toBe('更新')
+    expect(titleFormat({ override_id: null, action: 'delete' })).toBe('删除')
+    w.unmount()
   })
 
-  it('卡片里两个动作的触控目标都 ≥48px（Android 控件基线）', () => {
+  it('卡片里两个动作的触控目标都 ≥48px（Android 控件基线）', async () => {
     // ★ 补这条是因为变异 M24 无牙：撤掉 `.card-link` 的 `min-height: 48px` 全绿。
     //   桌面 `.btn-expand` 是 24×24 的小方钮（贴着表格行），**直接搬到卡片上不够 48px**
     //   —— 卡片的展开钮由 `CardList` 的 `.card__actions :deep(button)` 兜住，
     //   但它是**页面自己**的 CSS，只能由本页门禁守。
-    expect(codeOnly).toMatch(/\.card-link\s*\{[^}]*min-height:\s*48px;/)
+    mockWindowClass('compact')
+    const w = await factory()
+    const card = cardById(w, 101)
+    // 两个动作都真实渲染在卡片的动作区里
+    expect(card.find('.card__actions .card-link').exists()).toBe(true)
+    expect(card.find('.card__actions .btn-expand').exists()).toBe(true)
+    // CSS 段收窄：`.card-link` 在页面样式里显式抬到 48px
+    expect(styleOnly).toMatch(/\.card-link\s*\{[^}]*min-height:\s*48px;/)
+    w.unmount()
   })
 
-  it('本页不引入连续加载（getRoutingAudit 一次取回整段）', () => {
-    expect(codeOnly).not.toContain('HyperLoadMore')
-    expect(codeOnly).not.toContain('createHyperPages')
+  it('本页不引入连续加载（getRoutingAudit 一次取回整段）', async () => {
+    // 桌面与卡片两条路径都不出连续加载尾部
+    const desktop = await factory()
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsOf(compact)).toHaveLength(6)
+    expect(compact.find('.hyper-load-more').exists()).toBe(false)
+    compact.unmount()
+    // 脚本段收窄：连组件/组合式函数都没引
+    expect(scriptOnly).not.toContain('HyperLoadMore')
+    expect(scriptOnly).not.toContain('createHyperPages')
   })
 
-  it('表格与卡片共用同一份格式化/译名函数（不写第二份）', () => {
-    expect((codeOnly.match(/function shortModel\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function actionLabel\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function actionTone\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function cardTitle\(/g) ?? []).length).toBe(1)
-    // 表格单元格与卡片字段都调它们
-    expect(codeOnly).toContain('{{ shortModel(e.model_chosen) }}')
-    expect(codeOnly).toContain('format: (v) => shortModel(v == null ? undefined : String(v))')
-    expect(codeOnly).toContain('{{ actionLabel(e.action) }}')
-    expect(codeOnly).toContain('format: (v) => actionLabel(String(v ?? \'\')) || null')
-    // 时间只有一份格式化，表格与卡片字段共用
-    expect(codeOnly).toContain('{{ fmtDateTime24h(e.ts) }}')
-    expect(codeOnly).toContain('format: (v) => (v == null ? null : fmtDateTime24h(String(v)))')
+  it('表格与卡片共用同一份格式化/译名函数（不写第二份）', async () => {
+    expect((scriptOnly.match(/function shortModel\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function actionLabel\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function actionTone\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function cardTitle\(/g) ?? []).length).toBe(1)
+
+    // 同一份 fixture 分别渲染桌面表格与卡片：时间 / 动作 / 模型三列必须逐行一致
+    const desktop = await factory()
+    const rows = desktop.findAll('.audit-table tbody tr.audit-row')
+    expect(rows).toHaveLength(6)
+    const tableCell = (i: number, col: number) => rows[i]!.findAll('td')[col]!.text()
+    const tableValues = ENTRIES.map((_, i) => ({
+      ts: tableCell(i, 0),
+      action: tableCell(i, 1),
+      model: tableCell(i, 4),
+    }))
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const cardValues = ENTRIES.map((e) => {
+      const card = cardById(compact, e.id)
+      return {
+        ts: fieldValue(card, '时间').text(),
+        action: fieldValue(card, '动作').text(),
+        model: fieldValue(card, '模型').text(),
+      }
+    })
+    expect(cardValues).toEqual(tableValues)
+
+    // 关键分支都实际命中（截断 / 阈值两侧 / 缺值 / 译名 / 时间格式）
+    expect(cardValues[0]!.ts).toBe(fmtDateTime24h(ENTRIES[0]!.ts))
+    expect(cardValues[0]!.model).toBe('gpt-4o-2024-08-...')
+    expect(cardValues[3]!.model).toBe('m12345678901234567')
+    expect(cardValues[4]!.model).toBe('m12345678901234...')
+    expect(cardValues[2]!.model).toBe('—')
+    expect(cardValues.map((v) => v.action)).toEqual(['新增', '删除', '更新', '新增', '更新', '新增'])
+    compact.unmount()
   })
 
-  it('卡片字段标签全部复用既有表头词条（本次切片 0 新增 i18n 键）', () => {
-    const labels = [...codeOnly.matchAll(/t\('routingAudit\.table\.headers\.(\w+)'\)/g)].map((m) => m[1])
-    // 表头 7 个 + 卡片 6 个 = 13 次引用（覆盖只出现在表头，卡片侧折进卡头）
-    expect(labels.length).toBe(13)
-    expect(new Set(labels)).toEqual(
-      new Set(['when', 'action', 'override', 'taskProfileMode', 'model', 'reason', 'actor']),
-    )
-    // 链接标签用的是此前从未被引用的 details 键
-    expect(codeOnly).toContain("t('routingAudit.table.details')")
+  it('卡片字段标签全部复用既有表头词条（本次切片 0 新增 i18n 键）', async () => {
+    const desktop = await factory()
+    const headers = desktop.findAll('.audit-table thead th').map((th) => th.text()).filter((x) => x !== '')
+    expect(headers).toEqual(['时间', '动作', '覆盖', '任务 / Profile / 模式', '模型', '原因', '操作者'])
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const cardLabels = cardsOf(compact)[0]!.findAll('.card__field').map((f) => f.find('dt').text())
+    expect(cardLabels).toHaveLength(6)
+    expect(new Set(cardLabels).size, `卡片标签有重复：${cardLabels.join('/')}`).toBe(6)
+    for (const label of cardLabels) {
+      expect(headers, `卡片标签「${label}」不在既有表头词条里`).toContain(label)
+    }
+    compact.unmount()
+
+    // 链接文案走既有 details 键：换一份 i18n，链接文字立刻跟着变（排除硬编码/新词条）
+    const sentinelZh = {
+      ...zhMessages,
+      routingAudit: {
+        ...zhMessages.routingAudit,
+        table: { ...zhMessages.routingAudit.table, details: 'DETAILS-SENTINEL' },
+      },
+    }
+    const sentinelI18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': sentinelZh } })
+    const sentinel = await factory(sentinelI18n)
+    const link = sentinel.find('.card-link')
+    expect(link.exists()).toBe(true)
+    expect(link.text(), '「详情」链接必须绑定 routingAudit.table.details 词条').toBe('DETAILS-SENTINEL')
+    sentinel.unmount()
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {
@@ -624,10 +752,27 @@ describe('RoutingAuditView：跨层契约', () => {
     expect(cjk, `出现了硬编码中文：${cjk?.join('')}`).toBeNull()
   })
 
-  it('没有新增请求端点（仍走 api 层的 getRoutingAudit）', () => {
+  it('没有新增请求端点（仍走 api 层的 getRoutingAudit）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getRoutingAudit')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      const api = await import('../api')
+      const auditSpy = vi.mocked(api.getRoutingAudit)
+      auditSpy.mockClear()
+      const w = await factory()
+      expect(auditSpy, '首屏只应通过 api 层取审计记录').toHaveBeenCalledTimes(1)
+      const params = auditSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+      expect(params).toMatchObject({ action: '', limit: 200, days: 7 })
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import DecisionsView from './DecisionsView.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 
@@ -26,11 +27,17 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+const templateOnly = codeOnly.slice(codeOnly.indexOf('</script>'))
 
 const { ctrl, getDecisions } = vi.hoisted(() => {
   // ★ total 用 null 当「未设置」哨兵：用 0 会被 `0 ?? ALL.length` 判成 0
   //   （`??` 只接 null/undefined），total 恒为 0 ⇒ 页码条与「继续加载」全被干掉。
-  const ctrl = { fail: false, failFirst: false, empty: false, total: null as number | null, calls: [] as Record<string, unknown>[] }
+  const ctrl = {
+    fail: false, failFirst: false, empty: false, total: null as number | null,
+    defer: false, resolvers: [] as Array<() => void>, dupRequestId: false,
+    calls: [] as Record<string, unknown>[],
+  }
   const getDecisions = vi.fn()
   return { ctrl, getDecisions }
 })
@@ -96,8 +103,19 @@ function mkRow(i: number) {
  */
 const ALL = Array.from({ length: 51 }, (_, i) => mkRow(i))
 
-vi.mock('../api', () => ({
-  getDecisions: (params: Record<string, unknown> = {}) => {
+function resetCtrl() {
+  ctrl.fail = false
+  ctrl.failFirst = false
+  ctrl.empty = false
+  ctrl.total = null
+  ctrl.defer = false
+  ctrl.resolvers.length = 0
+  ctrl.dupRequestId = false
+  ctrl.calls.length = 0
+}
+
+vi.mock('../api', () => {
+  getDecisions.mockImplementation((params: Record<string, unknown> = {}) => {
     ctrl.calls.push({ ...params })
     if (ctrl.fail) return Promise.reject(new Error('decisions boom'))
     if (ctrl.failFirst && ctrl.calls.length === 1) return Promise.reject(new Error('first boom'))
@@ -106,10 +124,22 @@ vi.mock('../api', () => ({
     const offset = Number(params.offset ?? 0)
     const total = ctrl.total ?? ALL.length
     // 返回的行数也受 total 约束：只改 total 不裁行会得到「声称 3 条却回 25 行」的自相矛盾
-    const src = ALL.slice(0, total)
-    return Promise.resolve({ decisions: src.slice(offset, offset + limit), total })
-  },
-}))
+    let src = ALL.slice(0, total)
+    // 第 2 页首行与第 1 页首行同 request_id、不同 ts（验证 rowKey 复合键）
+    if (ctrl.dupRequestId && src.length > 25) {
+      src = src.slice()
+      src[25] = { ...src[0], ts: '2026-10-06T01:15:30.000Z' }
+    }
+    const rowsPage = src.slice(offset, offset + limit)
+    if (ctrl.defer) {
+      return new Promise<{ decisions: unknown[]; total: number }>((resolve) => {
+        ctrl.resolvers.push(() => resolve({ decisions: rowsPage, total }))
+      })
+    }
+    return Promise.resolve({ decisions: rowsPage, total })
+  })
+  return { getDecisions }
+})
 
 vi.mock('../components/ModelPicker.vue', () => ({
   default: {
@@ -170,23 +200,41 @@ const i18n = createI18n({
   },
 })
 
+let mockWidth = 1280
+const mediaListeners = new Set<() => void>()
+
 function mockWindowClass(cls: 'compact' | 'expanded'): void {
   _resetForTests()
-  const lo = cls === 'compact' ? 0 : 1280
+  mockWidth = cls === 'compact' ? 0 : 1280
+  mediaListeners.clear()
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
     value: (q: string) => {
       const min = q.match(/min-width:\s*([\d.]+)px/)
       const max = q.match(/max-width:\s*([\d.]+)px/)
-      const matches = min ? lo >= parseFloat(min[1]) : max ? lo <= parseFloat(max[1]) : false
+      const matches = () => (min ? mockWidth >= parseFloat(min[1]) : max ? mockWidth <= parseFloat(max[1]) : false)
       return {
-        matches, media: q, onchange: null,
-        addEventListener: () => {}, removeEventListener: () => {},
+        get matches() {
+          return matches()
+        },
+        media: q, onchange: null,
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === 'change' && typeof fn === 'function') mediaListeners.add(fn)
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          if (type === 'change') mediaListeners.delete(fn)
+        },
         addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
       }
     },
   })
+}
+
+/** 同一实例上动态切档并通知监听者（useWindowClass 的 sync 重算档位）。 */
+function switchWindowClass(cls: 'compact' | 'expanded'): void {
+  mockWidth = cls === 'compact' ? 0 : 1280
+  for (const fn of [...mediaListeners]) fn()
 }
 
 async function factory() {
@@ -212,11 +260,7 @@ function fieldValue(card: ReturnType<typeof cardsOf>[number], label: string) {
 
 beforeEach(() => {
   _resetDataViewModeForTests()
-  ctrl.fail = false
-  ctrl.failFirst = false
-  ctrl.empty = false
-  ctrl.total = null
-  ctrl.calls = []
+  resetCtrl()
   getDecisions.mockClear()
   mockWindowClass('expanded')
   localStorage.clear()
@@ -388,9 +432,14 @@ describe('DecisionsView：空态 / 加载态（第一种三态归属）', () => 
    *   本切片**不改桌面**，但把当前值钉住 —— 将来修它必须是一次可见的桌面变更。
    */
   it('【存量缺陷】空态行的 colspan 是 13，而表头是 14 列', async () => {
-    expect(codeOnly).toMatch(/<td colspan="13"/)
-    const thCount = (codeOnly.match(/<th>/g) ?? []).length
-    expect(thCount, '表头列数变了，这条 off-by-one 的说明也要改').toBe(14)
+    ctrl.empty = true
+    const w = await factory()
+    const ths = w.findAll('.data-table thead th')
+    expect(ths).toHaveLength(14)
+    const emptyRow = w.findAll('.data-table tbody tr').find((tr) => tr.text() === '暂无决策记录')
+    expect(emptyRow, '空态时应有一行「暂无决策记录」').toBeTruthy()
+    expect(emptyRow!.find('td').attributes('colspan')).toBe('13')
+    expect(emptyRow!.find('td').attributes('colspan'), '表头列数变了，这条 off-by-one 的说明也要改').not.toBe(String(ths.length))
   })
 
   it('compact 无数据时走 EmptyState，不出空表壳', async () => {
@@ -471,10 +520,16 @@ describe('DecisionsView：compact 卡片形态', () => {
     expect(fieldValue(cards[3]!, 'Usage').text()).toBe('103 / —')
   })
 
-  it('整卡可点的可访问名绑定到既有词条（变异 M20 无牙后补的）', () => {
+  it('整卡可点的可访问名绑定到既有词条（变异 M20 无牙后补的）', async () => {
     // CardList 在 clickableLabel 为空时会回落到卡头文本（这里是时间），
-    // 行为退化不明显 ⇒ 补一条源码门禁钉住「绑的是一个真实词条」。
-    expect(codeOnly).toContain(`:clickable-label="t('decisionsView.detail.title')"`)
+    // 行为退化不明显 ⇒ 断渲染出的按钮 aria-label 绑的是一个真实词条。
+    const w = await factory()
+    const card = cardsOf(w)[0]!
+    const head = card.find('.card__head')
+    const title = card.find('.card__title').text()
+    expect(head.element.tagName).toBe('BUTTON')
+    expect(head.attributes('aria-label')).toBe('决策详情')
+    expect(head.attributes('aria-label'), '不得回落到卡头时间文本').not.toBe(title)
   })
 
   it('整卡可点：打开同一个详情抽屉', async () => {
@@ -604,35 +659,116 @@ describe('DecisionsView：5s 自动刷新（compact 与累积页的冲突）', (
 })
 
 describe('DecisionsView：跨层契约', () => {
-  it('第一种三态归属：`:loading` / `:empty` 都带 isCompact 前置（桌面像素不变）', () => {
-    expect(codeOnly).toContain(':loading="isCompact && compactBusy"')
-    // ★ `:empty` 必须**再**排除 failed —— 首屏失败时 rows 为空，
-    //   只判 busy 会让空态与错误横幅同时出现（违反 13 §7）。
-    expect(codeOnly).toContain(':empty="isCompact && !compactBusy && !compactFailed && displayRows.length === 0"')
+  it('第一种三态归属：`:loading` / `:empty` 都带 isCompact 前置（桌面像素不变）', async () => {
+    // 桌面在途：表壳恒在，容器 loading/empty 不接管
+    ctrl.defer = true
+    const desktopLoading = await factory()
+    expect(desktopLoading.find('.data-table').exists()).toBe(true)
+    expect(desktopLoading.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(desktopLoading.find('.app-empty-state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(desktopLoading.findAll('.data-table tbody tr')).toHaveLength(50)
+    desktopLoading.unmount()
+
+    // 桌面空结果：表内空态行，容器不接管
+    resetCtrl()
+    ctrl.empty = true
+    const desktopEmpty = await factory()
+    expect(desktopEmpty.find('.data-table').exists()).toBe(true)
+    expect(desktopEmpty.findAll('.data-table tbody tr').filter((tr) => tr.text() === '暂无决策记录')).toHaveLength(1)
+    expect(desktopEmpty.find('.app-empty-state').exists()).toBe(false)
+    expect(desktopEmpty.find('.responsive-data-view__state').exists()).toBe(false)
+    desktopEmpty.unmount()
+
+    // compact 在途：容器 spinner 接管，无桌面表壳
+    resetCtrl()
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compactLoading = await factory()
+    expect(compactLoading.find('.responsive-data-view__state').exists()).toBe(true)
+    expect(compactLoading.find('.app-empty-state').exists()).toBe(false)
+    expect(compactLoading.find('.data-table').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(cardsOf(compactLoading)).toHaveLength(PAGE)
+    compactLoading.unmount()
+
+    // compact 首屏失败：`:empty` 再排除 failed（否则错误横幅与空态同屏）
+    resetCtrl()
+    mockWindowClass('compact')
+    ctrl.failFirst = true
+    const compactFailed = await factory()
+    expect(compactFailed.find('.error-banner').exists()).toBe(true)
+    expect(compactFailed.find('.app-empty-state').exists()).toBe(false)
+    expect(compactFailed.find('.data-table').exists()).toBe(false)
+    compactFailed.unmount()
+
+    // compact 空结果：容器 EmptyState
+    resetCtrl()
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compactEmpty = await factory()
+    expect(compactEmpty.find('.app-empty-state').exists()).toBe(true)
+    expect(compactEmpty.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(compactEmpty.find('.data-table').exists()).toBe(false)
+    compactEmpty.unmount()
   })
 
-  it('空态文案复用既有词条（0 新增 i18n 键）', () => {
-    expect(codeOnly).toContain(`:empty-text="t('decisionsView.table.noData')"`)
+  it('空态文案复用既有词条（0 新增 i18n 键）', async () => {
+    ctrl.empty = true
+    const desktop = await factory()
+    expect(desktop.findAll('.data-table tbody tr').find((tr) => tr.text() === '暂无决策记录')).toBeTruthy()
+    desktop.unmount()
+
+    resetCtrl()
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compact = await factory()
+    expect(compact.find('.app-empty-state').text()).toBe('暂无决策记录')
+    compact.unmount()
   })
 
-  it('table-min-width 传 1500px（页面自带 min-width:1500px，传 0 会改小）', () => {
-    expect(codeOnly).toContain('table-min-width="1500px"')
-    expect(codeOnly).toMatch(/<table class="data-table" style="min-width:1500px">/)
+  it('table-min-width 传 1500px（页面自带 min-width:1500px，传 0 会改小）', async () => {
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (key: string) => unknown }
+    expect(rdv.props('tableMinWidth')).toBe('1500px')
+    expect(w.find('.responsive-data-view').attributes('style') ?? '').toContain('--rdv-table-min-width: 1500px')
+    const table = w.find('.data-table')
+    expect((table.element as HTMLElement).style.minWidth).toBe('1500px')
   })
 
-  it('★ `pageSize` 与 `fetchPage` 发出的 limit 同源（13 §7：短页判据读配置那份）', () => {
-    expect(codeOnly).toMatch(/const COMPACT_PAGE_SIZE = 25/)
-    expect(codeOnly).toContain('pageSize: COMPACT_PAGE_SIZE')
-    expect(codeOnly).toContain('limit: COMPACT_PAGE_SIZE')
-    // 请求 offset 必须由同一个数推出来，不能再写一份字面量
-    expect(codeOnly).toContain('offset: (p - 1) * COMPACT_PAGE_SIZE')
-    expect(codeOnly).not.toMatch(/offset:\s*\(p - 1\)\s*\*\s*\d/)
+  it('★ `pageSize` 与 `fetchPage` 发出的 limit 同源（13 §7：短页判据读配置那份）', async () => {
+    mockWindowClass('compact')
+    const w = await factory()
+    expect(ctrl.calls[0]).toMatchObject({ limit: PAGE, offset: 0 })
+    expect(cardsOf(w)).toHaveLength(PAGE)
+    const btn = w.find('.hyper-load-more__btn')
+    expect(btn.exists(), '满页后仍应可继续加载（pageSize 与 fetch limit 不同源会提前 exhausted）').toBe(true)
+    await btn.trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(ctrl.calls[1]).toMatchObject({ limit: PAGE, offset: PAGE })
+    expect(cardsOf(w)).toHaveLength(PAGE * 2)
+    // 请求 offset 必须由同一个常量推出来，不能再写一份字面量
+    expect(scriptOnly).toMatch(/offset:\s*\(p - 1\)\s*\*\s*COMPACT_PAGE_SIZE/)
+    expect(scriptOnly).not.toMatch(/offset:\s*\(p - 1\)\s*\*\s*\d/)
   })
 
-  it('rowKey 用 request_id + ts（重试会产出新决策行，只用 request_id 会丢行）', () => {
-    expect(codeOnly).toContain('rowKey: (r) => `${r.request_id}#${r.ts}`')
+  it('rowKey 用 request_id + ts（重试会产出新决策行，只用 request_id 会丢行）', async () => {
+    mockWindowClass('compact')
+    ctrl.dupRequestId = true
+    const w = await factory()
+    expect(cardsOf(w)).toHaveLength(PAGE)
+    await w.find('.hyper-load-more__btn').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    // 第 2 页首行与第 1 页首行同 request_id、不同 ts ⇒ 复合键保留 50 张；只按 request_id 会误去重成 49
+    expect(cardsOf(w)).toHaveLength(PAGE * 2)
     // 表格自己的 :key 也要是同一个口径
-    expect(codeOnly).toContain(':key="r.request_id + r.ts"')
+    expect(templateOnly).toContain(':key="r.request_id + r.ts"')
   })
 
   it('fetchPage 失败继续抛出（否则 state 停在 idle，UI 会撒谎）', () => {
@@ -640,14 +776,28 @@ describe('DecisionsView：跨层契约', () => {
     expect(seg).toContain('throw e')
   })
 
-  it('筛选条件单一真源：两条路径都走 filterBody()', () => {
-    expect(codeOnly).toMatch(/function filterBody\(\): Record<string, unknown>/)
-    // 桌面路径
-    expect(codeOnly).toContain('const resp = await getDecisions({ ...filterBody(), limit: limit.value, offset: offset.value })')
-    // 连续加载路径
-    expect(codeOnly).toContain('const resp = await getDecisions({\n        ...filterBody(),')
+  it('筛选条件单一真源：两条路径都走 filterBody()', async () => {
+    const desktop = await factory()
+    await desktop.findAll('.cf-select')[0]!.setValue('true')
+    await flushPromises()
+    await flushPromises()
+    expect(ctrl.calls.at(-1)).toMatchObject({ since_minutes: 30, success: true, limit: 50, offset: 0 })
+    expect(ctrl.calls.at(-1)).not.toHaveProperty('model')
+    desktop.unmount()
+
+    resetCtrl()
+    mockWindowClass('compact')
+    const compact = await factory()
+    await compact.findAll('.cf-select')[0]!.setValue('true')
+    await flushPromises()
+    await flushPromises()
+    expect(ctrl.calls.at(-1)).toMatchObject({ since_minutes: 30, success: true, limit: PAGE, offset: 0 })
+    expect(ctrl.calls.at(-1)).not.toHaveProperty('model')
+    compact.unmount()
+
+    expect(scriptOnly).toMatch(/function filterBody\(\): Record<string, unknown>/)
     // 不许再有第二处内联拼筛选
-    expect(codeOnly).not.toMatch(/qs\.set|new URLSearchParams/)
+    expect(scriptOnly).not.toMatch(/qs\.set|new URLSearchParams/)
   })
 
   it('compact 刷新先 invalidate 再 loadFirst（顺序反了旧请求会落在新请求之后）', () => {
@@ -655,24 +805,86 @@ describe('DecisionsView：跨层契约', () => {
     expect(seg).toMatch(/continuous\.invalidate\(\)[\s\S]{0,120}await continuous\.loadFirst\(\)/)
   })
 
-  it('页码条仅桌面（showPager 带 !isCompact）', () => {
-    expect(codeOnly).toMatch(/const showPager = computed\(\(\) => !isCompact\.value && total\.value > 0\)/)
-    expect((codeOnly.match(/v-if="showPager"/g) ?? []).length).toBe(2)
+  it('页码条仅桌面（showPager 带 !isCompact）', async () => {
+    const w = await factory()
+    const pagerButtons = (text: string) => w.findAll('button').filter((b) => b.text().includes(text))
+    expect(pagerButtons('上一页')).toHaveLength(2)
+    expect(pagerButtons('下一页')).toHaveLength(2)
+
+    switchWindowClass('compact')
+    await flushPromises()
+    await flushPromises()
+    expect(w.findAll('button').filter((b) => /上一页|下一页/.test(b.text()))).toHaveLength(0)
+    expect(w.find('.hyper-load-more').exists()).toBe(true)
+
+    switchWindowClass('expanded')
+    await flushPromises()
+    expect(pagerButtons('上一页')).toHaveLength(2)
   })
 
-  it('「每页条数」选择器在 compact 下隐藏（显示却不用是谎）', () => {
-    expect(codeOnly).toContain('<select v-if="!isCompact" v-model="limit"')
+  it('「每页条数」选择器在 compact 下隐藏（显示却不用是谎）', async () => {
+    const desktop = await factory()
+    const desktopSelects = desktop.findAll('.cf-select')
+    expect(desktopSelects).toHaveLength(3)
+    expect(desktopSelects[2]!.findAll('option').map((o) => o.text())).toEqual(['20条', '50条', '100条', '200条'])
+    desktop.unmount()
+
+    resetCtrl()
+    mockWindowClass('compact')
+    const compact = await factory()
+    const compactSelects = compact.findAll('.cf-select')
+    expect(compactSelects).toHaveLength(2)
+    expect(compactSelects.filter((s) => s.findAll('option').some((o) => o.text() === '200条'))).toHaveLength(0)
+    compact.unmount()
   })
 
-  it('连续加载尾部只在 compact 出现', () => {
-    expect(codeOnly).toMatch(/<HyperLoadMore\s+v-if="isCompact"/)
-    expect(codeOnly).toContain('@load-more="continuous.loadNext()"')
-    expect(codeOnly).toContain('@retry="continuous.retry()"')
+  it('连续加载尾部只在 compact 出现', async () => {
+    const desktop = await factory()
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+
+    resetCtrl()
+    mockWindowClass('compact')
+    ctrl.failFirst = true
+    const w = await factory()
+    expect(w.find('.hyper-load-more').exists()).toBe(true)
+    expect(w.find('.hyper-load-more').attributes('data-state')).toBe('failed')
+    const retryBtn = w.find('.hyper-load-more__btn')
+    expect(retryBtn.exists()).toBe(true)
+    await retryBtn.trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(ctrl.calls).toHaveLength(2)
+    expect(cardsOf(w)).toHaveLength(PAGE)
+    const moreBtn = w.find('.hyper-load-more__btn')
+    expect(moreBtn.exists()).toBe(true)
+    await moreBtn.trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(ctrl.calls).toHaveLength(3)
+    expect(ctrl.calls[2]).toMatchObject({ limit: PAGE, offset: PAGE })
+    expect(cardsOf(w)).toHaveLength(PAGE * 2)
   })
 
-  it('没有新增请求端点（仍走 api 层的 getDecisions）', () => {
+  it('没有新增请求端点（仍走 api 层的 getDecisions）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+    }
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      const api = await import('../api')
+      const spy = vi.mocked(api.getDecisions)
+      spy.mockClear()
+      const w = await factory()
+      expect(spy, '首屏只应通过 api 层取决策流水').toHaveBeenCalledTimes(1)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 

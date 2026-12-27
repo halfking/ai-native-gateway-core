@@ -99,7 +99,7 @@ func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), adminLLMHandlerCtxTimeout())
 	defer cancel()
 
 	logs, err := h.loadSessionLogsForSummary(ctx, r, req.GwSessionID)

@@ -106,7 +106,7 @@ func (api *SessionSummaryV2API) ServeHTTP(w http.ResponseWriter, r *http.Request
 		req.Tenant = "default"
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), adminLLMHandlerCtxTimeout())
 	defer cancel()
 
 	// 2026-08-30: enforce tenant isolation. The standalone summary endpoint

@@ -18,6 +18,8 @@ import { resolve } from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import AuditLogView from './AuditLogView.vue'
 import KxDateRangePicker from '../components/ui/KxDateRangePicker.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
+import { makeDateRangePresets } from '../components/ui/kxDatePresets'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 import { useBreakpoint } from '../composables/useBreakpoint'
@@ -52,12 +54,18 @@ const { calls, ctrl, mockApi } = vi.hoisted(() => {
     empty: false,
     /** 失败：验错误提示与可重试状态。 */
     fail: false,
+    /**
+     * 跨页同 id：第 2 页带回第 1 页的 901 与一条新行 951。
+     * 按主键 id 去重 ⇒ 901 被丢掉、951 留下（共 51 张）；按其它键会错。
+     */
+    duplicateId: false,
     reset() {
       ctrl.defer = false
       ctrl.resolvers = []
       ctrl.fullPage1 = false
       ctrl.empty = false
       ctrl.fail = false
+      ctrl.duplicateId = false
       // ★ `gen` 是闭包变量，不在 ctrl 上 —— 漏清它第 N 个用例就拿到 #g15，
       //   而 '#g1' 是 '#g15' 的子串，断言会两边一起错却照样绿。
       gen = 0
@@ -106,7 +114,12 @@ const { calls, ctrl, mockApi } = vi.hoisted(() => {
         if (ctrl.fail) throw new Error('audit boom')
         let entries: Entry[]
         if (ctrl.empty) entries = []
-        else if (ctrl.fullPage1) {
+        else if (ctrl.duplicateId) {
+          entries =
+            page === 1
+              ? Array.from({ length: 50 }, (_, k) => mk(k + 1, generation))
+              : [mk(1, generation), mk(51, generation)]
+        } else if (ctrl.fullPage1) {
           entries =
             page === 1
               ? Array.from({ length: 50 }, (_, k) => mk(k + 1, generation))
@@ -176,23 +189,42 @@ const i18n = createI18n({
   },
 })
 
+let mockWidth = 1280
+const mediaListeners = new Set<() => void>()
+
 function mockWindowClass(cls: 'compact' | 'expanded'): void {
   _resetForTests()
-  const lo = cls === 'compact' ? 0 : 1280
+  mockWidth = cls === 'compact' ? 0 : 1280
+  mediaListeners.clear()
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
     value: (q: string) => {
       const min = q.match(/min-width:\s*([\d.]+)px/)
       const max = q.match(/max-width:\s*([\d.]+)px/)
-      const matches = min ? lo >= parseFloat(min[1]) : max ? lo <= parseFloat(max[1]) : false
+      const matches = () => (min ? mockWidth >= parseFloat(min[1]) : max ? mockWidth <= parseFloat(max[1]) : false)
       return {
-        matches, media: q, onchange: null,
-        addEventListener: () => {}, removeEventListener: () => {},
+        get matches() {
+          return matches()
+        },
+        media: q,
+        onchange: null,
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === 'change' && typeof fn === 'function') mediaListeners.add(fn)
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          if (type === 'change') mediaListeners.delete(fn)
+        },
         addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
       }
     },
   })
+}
+
+/** 同一实例上动态切档并通知监听者（useWindowClass 的 sync 重算档位）。 */
+function switchWindowClass(cls: 'compact' | 'expanded'): void {
+  mockWidth = cls === 'compact' ? 0 : 1280
+  for (const fn of [...mediaListeners]) fn()
 }
 
 /**
@@ -542,13 +574,38 @@ describe('AuditLogView：失败态不得显示空态（13 §7）', () => {
    *   `banner="audit boom"` 与 `empty="暂无审计记录"` 并存。
    *   ⇒ 处置是**改实现**（`:empty` 加上 `!compactFailed`），不是改门禁。
    */
-  it('判据排除了 failed 态（compactFailed 存在且被 :empty 引用）', () => {
-    expect(codeOnly).toContain("const compactFailed = computed(() => continuous.state.value === 'failed')")
-    expect(codeOnly).toContain(':empty="isCompact && !compactBusy && !compactFailed && rows.length === 0"')
+  it('失败态不出空态：错误条与可重试尾部并存，EmptyState 不出现', async () => {
+    mockWindowClass('compact')
+    ctrl.fail = true
+    const w = await factory()
+    expect(w.find('.alert-danger').text()).toContain('audit boom')
+    expect(w.find('.hyper-load-more').attributes('data-state')).toBe('failed')
+    expect(w.find('.app-empty-state').exists(), '失败态不允许渲染空态').toBe(false)
+    expect(w.find('.responsive-data-view__state').exists()).toBe(false)
   })
 
-  it('compactBusy 仍只认 refreshing（loadingNext 不该把刷新钮按成忙碌态）', () => {
-    expect(codeOnly).toContain("const compactBusy = computed(() => continuous.state.value === 'refreshing')")
+  it('加载下一页（loadingNext）不会把刷新钮按成忙碌态', async () => {
+    mockWindowClass('compact')
+    ctrl.fullPage1 = true
+    const w = await factory()
+    const btn = w.find('.header-actions button.btn-primary')
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE)
+    expect(btn.attributes('disabled')).toBeUndefined()
+    expect(btn.text()).toContain('刷新')
+    expect(btn.text()).not.toContain('刷新中')
+
+    ctrl.defer = true
+    await w.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    // 尾部处于 loadingNext：刷新钮仍不是忙碌态
+    expect(w.find('.hyper-load-more').attributes('data-state')).toBe('loadingNext')
+    expect(btn.attributes('disabled')).toBeUndefined()
+    expect(btn.text()).not.toContain('刷新中')
+
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE + 2)
   })
 })
 
@@ -579,48 +636,185 @@ describe('AuditLogView：跨层契约', () => {
     expect((codeOnly.match(/parseLocalMinute\(/g) ?? []).length).toBe(2)
   })
 
-  it('rowKey 用后端主键 id，不是数组下标', () => {
-    expect(codeOnly).toContain('rowKey: (e) => e.id')
-    expect(codeOnly).not.toMatch(/rowKey:\s*\(.*\)\s*=>\s*i\b/)
+  it('rowKey 用后端主键 id：跨页同 id 去重、新 id 保留', async () => {
+    mockWindowClass('compact')
+    ctrl.duplicateId = true
+    const w = await factory()
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE)
+    await w.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    const list = w.find('[data-testid="card-list"]')
+    // 第 2 页 = [mk(1) 与第 1 页同 id 901, mk(51) 新 id 951] ⇒ 只新增 1 张
+    expect(cardsOf(w), '同 id 901 应被去重，新 id 951 应保留').toHaveLength(PAGE_SIZE + 1)
+    expect(list.text()).toContain('u51#')
+    expect(list.text(), '第 2 页的同 id 行不应覆盖/追加').not.toMatch(/u1#g2(?!\d)/)
   })
 
-  it('页码与连续加载各自独立，不共享同一个 ref', () => {
-    expect(codeOnly).toContain('const entries = ref<AuditLogEntry[]>([])')
-    expect(codeOnly).toContain('const continuous = createHyperPages<AuditLogEntry>(')
-    // `(?!=)` 是必需的：`compactBusy` 里写的是 `continuous.state.value === '...'`
-    //，不带负向先行的话这条断言会匹配到 `===` 的第一个 `=` —— 然后永远红。
-    expect(codeOnly).not.toMatch(/continuous\.(rows|hasMore|state)\.value\s*=(?!=)/)
-    // 顶栏计数是第三条独立读数，不得回退去写页码的 total
-    expect(codeOnly).not.toMatch(/continuousTotal\.value\s*=[^=]*r\.total[\s\S]{0,40}total\.value\s*=/)
+  it('页码与连续加载各自独立：桌面翻页不写连续加载，compact 取数不写桌面页码状态', async () => {
+    // 桌面：翻到第 2 页只走页码路径
+    const desktop = await factory()
+    const next = desktop.findAll('.pagination-bar')[0].findAll('.pagination-controls button')[1]
+    await next.trigger('click')
+    await flushPromises()
+    expect(calls).toHaveLength(2)
+    expect(calls[1].page).toBe(2)
+    expect(desktop.findAll('.pagination-bar')).toHaveLength(2)
+    expect(desktop.find('table thead').exists()).toBe(true)
+    desktop.unmount()
+
+    // compact：从第 1 页起、满页 50 张，继续加载到 52 张；不渲染页码条
+    calls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.fullPage1 = true
+    const compact = await factory()
+    expect(cardsOf(compact)).toHaveLength(PAGE_SIZE)
+    expect(compact.findAll('.pagination-bar')).toHaveLength(0)
+    expect(compact.find('.count-chip').text()).toContain('共 120 条')
+    await compact.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(cardsOf(compact)).toHaveLength(PAGE_SIZE + 2)
+    expect(calls[calls.length - 1].page).toBe(2)
+
+    // 同一实例切回桌面：连续加载带回来的 total 不得写进页码路径的 total，
+    // 连续加载的行也不得写进桌面 entries（否则会凭空多出页码条/行）。
+    switchWindowClass('expanded')
+    await flushPromises()
+    await flushPromises()
+    expect(compact.findAll('.pagination-bar'), 'compact 取数不得写桌面 total').toHaveLength(0)
+    expect(compact.find('table thead').exists()).toBe(true)
+    expect(compact.find('table tbody tr.audit-row').exists(), 'compact 取数不得写桌面 entries').toBe(false)
   })
 
-  it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', () => {
-    expect(codeOnly).toContain('!isCompact.value && !loading.value && total.value > 0')
-    expect(codeOnly).toMatch(/<HyperLoadMore[\s\S]{0,60}v-if="isCompact"/)
+  it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', async () => {
+    const w = await factory()
+    expect(w.findAll('.pagination-bar')).toHaveLength(2)
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
+
+    switchWindowClass('compact')
+    await flushPromises()
+    await flushPromises()
+    expect(w.findAll('.pagination-bar')).toHaveLength(0)
+    expect(w.find('.hyper-load-more').exists()).toBe(true)
+
+    switchWindowClass('expanded')
+    await flushPromises()
+    await flushPromises()
+    expect(w.findAll('.pagination-bar')).toHaveLength(2)
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
   })
 
-  it('reload() 统一分派两条路径，且 compact 下先作废再重取', () => {
-    expect(codeOnly).toMatch(
-      /async function reload\(\)[\s\S]{0,320}continuous\.invalidate\(\)[\s\S]{0,80}continuous\.loadFirst\(\)/,
-    )
+  it('reload() 统一分派两条路径：桌面回第 1 页，compact 先作废在途再重取', async () => {
+    // 桌面：翻到第 2 页后点刷新 → 回到第 1 页重取
+    const desktop = await factory()
+    const next = desktop.findAll('.pagination-bar')[0].findAll('.pagination-controls button')[1]
+    await next.trigger('click')
+    await flushPromises()
+    expect(calls).toHaveLength(2)
+    expect(calls[1].page).toBe(2)
+    await desktop.find('.header-actions button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(calls).toHaveLength(3)
+    expect(calls[2].page).toBe(1)
+    desktop.unmount()
+
+    // compact：第 1 页在途时改筛选 → 先 invalidate（否则 loadFirst 被单飞吞掉），
+    // 新请求发出且旧结果不落地。
+    calls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compact = mount(AuditLogView, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(calls).toHaveLength(1)
+    await compact.findAll('input.filter-bar__control')[0].setValue('bob')
+    await compact.find('.filter-bar__search').trigger('click')
+    await flushPromises()
+    expect(calls, '没有 invalidate 时第二次筛选会被单飞吞掉').toHaveLength(2)
+    expect(calls[1].actor).toBe('bob')
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    const list = compact.find('[data-testid="card-list"]').text()
+    expect(list).not.toMatch(/u1#g1(?!\d)/)
+    expect(list).toMatch(/u1#g2(?!\d)/)
   })
 
   /**
    * ★ 桌面三态必须**留**在表格里，所以容器的 `:loading` / `:empty` 都要带
    *   `isCompact` 前置。摘掉前置 = 桌面刷新时整张表连表头一起消失。
    */
-  it('容器的 loading/empty 只在 compact 生效（桌面三态仍归表格）', () => {
-    expect(codeOnly).toMatch(/:loading="isCompact\s*&&\s*compactBusy"/)
-    // ★ 2026-10-06：这条原先只断到 `!compactBusy && rows.length === 0`，
-    //   **把「失败态也显示空态」这个缺陷值钉住了**（见上面那个 describe）。
-    //   现在加上 `!compactFailed` —— 是把判据改严，不是放松。
-    expect(codeOnly).toMatch(/:empty="isCompact\s*&&\s*!compactBusy\s*&&\s*!compactFailed\s*&&\s*rows\.length\s*===\s*0"/)
+  it('容器的 loading/empty 只在 compact 生效：桌面两态仍由表格自己出', async () => {
+    // 桌面 + 在途：表头与表内状态行都在，容器不接管
+    ctrl.defer = true
+    const desktopLoading = await factory()
+    expect(desktopLoading.find('table thead').exists()).toBe(true)
+    expect(desktopLoading.find('.state-cell').text()).toContain('加载中')
+    expect(desktopLoading.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(desktopLoading.find('.app-empty-state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    desktopLoading.unmount()
+
+    // 桌面 + 空结果：表内两段文字，不出 EmptyState
+    ctrl.reset()
+    ctrl.empty = true
+    const desktopEmpty = await factory()
+    expect(desktopEmpty.find('.state-cell').exists()).toBe(true)
+    expect(desktopEmpty.find('.app-empty-state').exists()).toBe(false)
+    desktopEmpty.unmount()
+
+    // compact + 在途：容器接管成 spinner，不渲染表格
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compactLoading = await factory()
+    expect(compactLoading.find('.responsive-data-view__state').exists()).toBe(true)
+    expect(compactLoading.find('.app-empty-state').exists()).toBe(false)
+    expect(compactLoading.find('table').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    compactLoading.unmount()
+
+    // compact + 空结果：容器接管成 EmptyState，表内状态行不存在
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compactEmpty = await factory()
+    expect(compactEmpty.find('.app-empty-state').exists()).toBe(true)
+    expect(compactEmpty.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(compactEmpty.find('.state-cell').exists()).toBe(false)
+    compactEmpty.unmount()
   })
 
-  it('表内两行 state-cell 仍在模板里（桌面三态的实现没被删）', () => {
-    expect((codeOnly.match(/class="state-cell"/g) ?? []).length).toBe(2)
-    expect(codeOnly).toMatch(/<tr\s+v-if="loading"/)
-    expect(codeOnly).toMatch(/v-else-if="!entries\.length"/)
+  it('表内两行 state-cell 仍在：加载中一行、空态两段文字', async () => {
+    ctrl.defer = true
+    const loadingW = await factory()
+    const loadingRows = loadingW.findAll('table tbody tr')
+    expect(loadingRows).toHaveLength(1)
+    const loadingCell = loadingRows[0].find('.state-cell')
+    expect(loadingCell.exists()).toBe(true)
+    expect(loadingCell.attributes('colspan')).toBe('5')
+    expect(loadingCell.text()).toContain('加载中')
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    loadingW.unmount()
+
+    ctrl.reset()
+    ctrl.empty = true
+    const emptyW = await factory()
+    const cells = emptyW.findAll('table tbody td.state-cell')
+    expect(cells).toHaveLength(1)
+    const ps = cells[0].findAll('p')
+    expect(ps).toHaveLength(2)
+    expect(ps[0].text()).toBe('暂无审计记录')
+    expect(ps[1].text()).toContain('调整筛选条件')
+    emptyW.unmount()
   })
 
   /**
@@ -628,8 +822,12 @@ describe('AuditLogView：跨层契约', () => {
    *   `.table-wrap` 是**全局**类（`style.css` 里有），删掉本页的 div 之后
    *   横向滚动由 `ResponsiveDataView` 自带的 `overflow-x` 承担，只剩一层。
    */
-  it('删掉本页的 .table-wrap（避免与容器自带的 overflow-x 嵌套出双滚动条）', () => {
-    expect(codeOnly).not.toContain('table-wrap')
+  it('删掉本页的 .table-wrap（避免与容器自带的 overflow-x 嵌套出双滚动条）', async () => {
+    const w = await factory()
+    expect(w.find('.table-wrap').exists()).toBe(false)
+    const scroller = w.find('.responsive-data-view__table')
+    expect(scroller.exists()).toBe(true)
+    expect(scroller.find('table.audit-table').exists()).toBe(true)
   })
 
   /**
@@ -637,22 +835,51 @@ describe('AuditLogView：跨层契约', () => {
    *   本页原本**没有**表级 min-width（列宽由 `.col-*` 的 min/max 自己撑）。
    *   传 720 会在 1024–1200 的内容宽度上多出一条原本不存在的横滚动条。
    */
-  it('table-min-width 显式传 0px，保持本页原有的列宽策略', () => {
-    expect(codeOnly).toContain('table-min-width="0px"')
+  it('table-min-width 显式传 0px，保持本页原有的列宽策略', async () => {
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (key: string) => unknown; element: Element }
+    expect(rdv.props('tableMinWidth')).toBe('0px')
+    const root = rdv.element as HTMLElement
+    expect(root.style.getPropertyValue('--rdv-table-min-width').trim()).toBe('0px')
   })
 
-  it('卡头走 titleFormat（否则裸动作码会被当标题甩给用户）', () => {
-    expect(codeOnly).toContain(':title-format="cardTitle"')
-    expect(codeOnly).toContain('title-key="action"')
-    // 兜底：卡头取不到译名时回落到原始码，而不是空白
-    expect(codeOnly).toMatch(/function cardTitle\(row: Record<string, unknown>\): string \{\s*return actionLabel\(/)
+  it('卡头走 titleFormat（否则裸动作码会被当标题甩给用户）', async () => {
+    mockWindowClass('compact')
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (key: string) => unknown; element: Element }
+    expect(rdv.props('titleKey')).toBe('action')
+    const fmt = rdv.props('titleFormat') as (row: Record<string, unknown>) => string | null | undefined
+    expect(typeof fmt).toBe('function')
+    // 译名链路：归一化命中 / 无词条回落原始码（不是空白）
+    expect(fmt({ action: 'authentication.logout' })).toBe('登出')
+    expect(fmt({ action: 'zzz.unknown' })).toBe('zzz.unknown')
+    // 接线结果：卡面标题出译名
+    expect(w.findAll('.card__title').map((n) => n.text())).toEqual(['删除用户', '登录', '登出', 'zzz.unknown'])
   })
 
-  it('没有新增请求端点（仍走 api 层的 getAuditLogs）', () => {
+  it('没有新增请求端点（仍走 api 层的 getAuditLogs）', async () => {
+    const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getAuditLogs')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      const { getAuditLogs } = await import('../api')
+      const apiSpy = vi.mocked(getAuditLogs)
+      apiSpy.mockClear()
+      const w = await factory()
+      await w.findAll('.pagination-bar')[0].findAll('.pagination-controls button')[1].trigger('click')
+      await flushPromises()
+      expect(apiSpy, '两条路径都只应通过 getAuditLogs 取数').toHaveBeenCalledTimes(2)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {
@@ -661,27 +888,56 @@ describe('AuditLogView：跨层契约', () => {
   })
 
   // ── 2026-11-20 时间范围统一轮 + 筛选外显轮 ────────────────────────────────
-  it('页头时间范围走全站统一 KxDateRangePicker：datetime 精度 + 365 天上限 + 即时生效', () => {
-    // 页头右上角（header-actions 内），带预设/上限/instant
-    expect(codeOnly).toMatch(
-      /<KxDateRangePicker\s+v-model="dateRange"\s+precision="datetime"\s+:max-span-days="auditLogMaxSpan"\s+instant\s+@apply="onApplyDateRange"/,
-    )
-    expect(codeOnly).toContain('const auditLogMaxSpan = 365')
-    // 默认档近 7 天（datetime 精度的日界窗口工厂）
-    expect(codeOnly).toContain("makeDateRangePresets('datetime', ['last7d'])[0]!.resolve()")
+  it('页头时间范围走全站统一 KxDateRangePicker：datetime 精度 + 365 天上限 + 即时生效', async () => {
+    const w = await factory()
+    expect(w.find('.header-actions .kx-dr-trigger').exists()).toBe(true)
+    const picker = w.findComponent(KxDateRangePicker)
+    expect(picker.props('precision')).toBe('datetime')
+    expect(picker.props('maxSpanDays')).toBe(365)
+    expect(picker.props('instant')).toBe(true)
+    // 默认档近 7 天：首屏请求的 from/to 与预设解析结果一致（本地墙上分钟 → ISO）
+    const expected = makeDateRangePresets('datetime', ['last7d'])[0]!.resolve()
+    const localIso = (minute: string) => new Date(minute.replace(' ', 'T') + ':00').toISOString()
+    expect(calls[0].from).toBe(localIso(expected.start))
+    expect(calls[0].to).toBe(localIso(expected.end))
   })
 
-  it('时间范围并入 filterBody 单一真源；filters 只剩 actor/action', () => {
-    // from/to 的 ISO 换算仍在 filterBody（两条路径都拿到），但取值源改为 dateRange
-    const start = codeOnly.indexOf('function filterBody(')
-    const body = codeOnly.slice(start, start + 400)
-    expect(body).toContain('dateRange.value.start')
-    expect(body).toContain('dateRange.value.end')
-    expect(body).not.toContain('filters.value.from')
-    expect(body).not.toContain('filters.value.to')
-    // 初始 filters 不再有 from/to 键（旧 daterange def 已退役）
-    expect(codeOnly).toContain("const filters = ref<Record<string, string>>({ actor: '', action: '' })")
-    expect(codeOnly).not.toContain("{ key: 'time', type: 'daterange'")
+  it('时间范围并入 filterBody 单一真源；filters 只剩 actor/action', async () => {
+    const w = await factory()
+    // 筛选面板只有 actor/action 两个输入，旧 daterange 定义已退役
+    expect(w.findAll('input.filter-bar__control')).toHaveLength(2)
+    expect(w.find('.filter-bar__panel').findAll('.kx-dr-trigger')).toHaveLength(0)
+    expect(w.findAllComponents(KxDateRangePicker)).toHaveLength(1)
+    const panelText = w.find('.filter-bar__panel').text()
+    expect(panelText).toContain('操作员')
+    expect(panelText).toContain('动作')
+    expect(panelText).not.toContain('起始时间')
+
+    // 桌面：改 actor + 换时间范围后，请求同时带上 actor 与新的 from/to（同一份 filterBody）
+    await w.findAll('input.filter-bar__control')[0].setValue('alice')
+    const picker = w.findComponent(KxDateRangePicker)
+    picker.vm.$emit('apply', { start: '2026-09-01 00:00', end: '2026-09-07 23:59' })
+    await flushPromises()
+    const from = new Date('2026-09-01T00:00:00').toISOString()
+    const to = new Date('2026-09-07T23:59:00').toISOString()
+    let last = calls[calls.length - 1]
+    expect(last.actor).toBe('alice')
+    expect(last.from).toBe(from)
+    expect(last.to).toBe(to)
+    expect(Object.keys(last).sort()).toEqual(['action', 'actor', 'from', 'page', 'size', 'to'])
+
+    // compact：连续加载路径拿到同一份 from/to 与 actor
+    switchWindowClass('compact')
+    await flushPromises()
+    await flushPromises()
+    await w.findAll('input.filter-bar__control')[0].setValue('bob')
+    await w.find('.filter-bar__search').trigger('click')
+    await flushPromises()
+    last = calls[calls.length - 1]
+    expect(last.actor).toBe('bob')
+    expect(last.from).toBe(from)
+    expect(last.to).toBe(to)
+    expect(last.page).toBe(1)
   })
 
   it('预设变更走 onApplyDateRange：写回 dateRange 并回到第 1 页重取', async () => {
