@@ -34,7 +34,7 @@ function mountPanel(props: Partial<InstanceType<typeof NodeDetailMaintainPanel>[
       saving: false,
       coreLoading: false,
       selectedModel: 'minimax-m3',
-      pingResult: null,
+      credentialId: 7,
       candidate,
       candidateLoading: false,
       lifecycle: 'active' as CredentialLifecycleStatus,

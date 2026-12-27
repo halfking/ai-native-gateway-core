@@ -130,10 +130,12 @@ func (h *Handler) handleNodeTestNow(w http.ResponseWriter, r *http.Request) {
 // nodeProbeTargets 取 provider 的候选 base URL 与一个可用 credential 的解密 apiKey。
 // 复用现有 probe 模式：secret_ciphertext + decryptCredStr + modelsURLCandidatesForBase。
 type credentialSessionPingResponse struct {
-	CredentialID int    `json:"credential_id"`
-	Model        string `json:"model"`
-	LatencyMs    int64  `json:"latency_ms"`
-	Status       string `json:"status"`
+	HTTPStatus    int    `json:"http_status,omitempty"`
+	CredentialID  int    `json:"credential_id"`
+	Model         string `json:"model"`
+	OutboundModel string `json:"outbound_model"`
+	LatencyMs     int64  `json:"latency_ms"`
+	Status        string `json:"status"`
 	// Probe 显式标记本响应来自 session-ping 探测端点，便于审计与流量治理将
 	// "只发 ping、无真实业务" 的请求从生产统计里剥离。2026-09-23。
 	Probe     bool   `json:"probe"`
@@ -173,17 +175,18 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 	defer cancel()
 
 	var providerID int
-	var baseURL, protocol, catalogCode, providerKind string
+	var baseURL, protocol, catalogCode, providerKind, outboundModel string
 	var ciphertext []byte
 	err := h.db.QueryRow(ctx, `
-		SELECT p.id, p.base_url, COALESCE(p.protocol, ''), COALESCE(p.catalog_code, ''), COALESCE(p.kind, ''), c.secret_ciphertext
+		SELECT p.id, p.base_url, COALESCE(p.protocol, ''), COALESCE(p.catalog_code, ''), COALESCE(p.kind, ''), c.secret_ciphertext,
+		       COALESCE(NULLIF(TRIM(pm.outbound_model_name), ''), pm.raw_model_name)
 		FROM credentials c
 		JOIN providers p ON p.id = c.provider_id
 		JOIN credential_model_bindings cmb ON cmb.credential_id = c.id
-		JOIN provider_models pm ON pm.id = cmb.provider_model_id
+		JOIN provider_models pm ON pm.id = cmb.provider_model_id AND pm.provider_id = p.id
 		WHERE c.id = $1 AND pm.raw_model_name = $2 AND p.enabled = TRUE
 		LIMIT 1
-	`, credentialID, req.Model).Scan(&providerID, &baseURL, &protocol, &catalogCode, &providerKind, &ciphertext)
+	`, credentialID, req.Model).Scan(&providerID, &baseURL, &protocol, &catalogCode, &providerKind, &ciphertext, &outboundModel)
 	if err != nil {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "credential-model binding not found", nil)
 		return
@@ -196,16 +199,16 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 	operatorID := extractOperatorID(r)
 	if h.rateLimiter != nil {
 		if err := h.rateLimiter.checkTestNow(ctx, credentialID, operatorID); err != nil {
-			respPkg.WriteJSONError(w, http.StatusTooManyRequests, err.Error(), nil)
+			respPkg.WriteJSONError(w, http.StatusTooManyRequests, "session ping rate limit exceeded", nil)
 			return
 		}
 	}
 
 	startedAt := time.Now()
-	status, errorCode, message := h.runCredentialSessionPing(ctx, baseURL, protocol, catalogCode, apiKey, req.Model)
+	status, errorCode, message, httpStatus := h.runCredentialSessionPing(ctx, baseURL, protocol, catalogCode, apiKey, outboundModel)
 	latency := time.Since(startedAt).Milliseconds()
-	response := newCredentialSessionPingResponse(credentialID, req.Model, status, errorCode, message, latency)
-	slog.Info("credential session ping", "credential_id", credentialID, "model", req.Model, "status", status, "latency_ms", latency, "operator_id", operatorID, "source", "web_api")
+	response := newCredentialSessionPingResponse(credentialID, req.Model, outboundModel, status, errorCode, message, latency, httpStatus)
+	slog.Info("credential session ping", "credential_id", credentialID, "model", req.Model, "outbound_model", outboundModel, "status", status, "latency_ms", latency, "operator_id", operatorID, "source", "web_api")
 	if h.auditLogger != nil {
 		h.auditLogger.auditTestNow(providerID, operatorID, status, latency)
 	}
@@ -216,12 +219,14 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 // 从 handleCredentialSessionPing 内联字面量抽出为纯函数：原字面量漏赋
 // Probe 字段（恒 false，死字段），现在此处单点置 true，并使响应构造可脱离
 // DB 依赖直接单测。
-func newCredentialSessionPingResponse(credentialID int, model, status, errorCode, message string, latencyMs int64) credentialSessionPingResponse {
+func newCredentialSessionPingResponse(credentialID int, model, outboundModel, status, errorCode, message string, latencyMs int64, httpStatus int) credentialSessionPingResponse {
 	return credentialSessionPingResponse{
-		CredentialID: credentialID,
-		Model:        model,
-		LatencyMs:    latencyMs,
-		Status:       status,
+		HTTPStatus:    httpStatus,
+		CredentialID:  credentialID,
+		Model:         model,
+		OutboundModel: outboundModel,
+		LatencyMs:     latencyMs,
+		Status:        status,
 		// R64（2026-09-25）：显式标记本响应来自 session-ping 探测端点——
 		// 审计与流量治理凭它把"只发 ping、无真实业务"的请求从生产统计剥离。
 		Probe:     true,
@@ -231,7 +236,7 @@ func newCredentialSessionPingResponse(credentialID int, model, status, errorCode
 	}
 }
 
-func (h *Handler) runCredentialSessionPing(ctx context.Context, baseURL, protocol, catalogCode, apiKey, model string) (status, errorCode, message string) {
+func (h *Handler) runCredentialSessionPing(ctx context.Context, baseURL, protocol, catalogCode, apiKey, model string) (status, errorCode, message string, httpStatus int) {
 	// 2026-09-06: 复用 providercap 动态协议适配，支持 anthropic-messages 等多协议。
 	// 2026-09-25: 先归一协议拼写（providers.protocol 无 CHECK 约束，"openai-
 	// response" 等别名会静默落入 chat 默认分支），与 bg.probeDescriptorFor
@@ -242,7 +247,7 @@ func (h *Handler) runCredentialSessionPing(ctx context.Context, baseURL, protoco
 	desc := providercap.Resolve(protocol, catalogCode)
 	endpoint := providercap.ProbeEndpointURL(baseURL, desc)
 	if endpoint == "" {
-		return "error", "invalid_protocol", "unsupported protocol or empty base URL"
+		return "error", "invalid_protocol", "unsupported protocol or empty base URL", 0
 	}
 
 	// 根据协议构造请求体：Anthropic Messages / OpenAI Responses / OpenAI Chat
@@ -280,83 +285,131 @@ func (h *Handler) runCredentialSessionPing(ctx context.Context, baseURL, protoco
 		})
 	}
 	if err != nil {
-		return "error", "encode_error", "could not encode ping request"
+		return "error", "encode_error", "could not encode ping request", 0
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return "error", "invalid_endpoint", "provider endpoint is invalid"
+		return "error", "invalid_endpoint", "provider endpoint is invalid", 0
 	}
 	providercap.ApplyAuthHeaders(req, desc, apiKey)
 	h.applyCatalogHeaderProfile(ctx, req, catalogCode)
 	req.Header.Set("Content-Type", "application/json")
 	// 2026-09-25: 5s → 15s，与 ctx 预算及 bg.probeChatClient 对齐——
 	// responses 中转冷启动首连即超 5s（vapeur 实测误报 timeout）。
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
-	if err != nil {
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		// A redirect would send a second request and could forward provider-specific credentials.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	return inferenceProbeResult(ctx, desc.ChatProbeEndpoint, resp, err)
+}
+
+// inferenceProbeResult consumes and closes the response body.
+func inferenceProbeResult(ctx context.Context, endpoint upstreamurl.Endpoint, resp *http.Response, err error) (status, errorCode, message string, httpStatus int) {
+	if err != nil || resp == nil {
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded {
-			return "timeout", "timeout", "session ping timed out"
+			return "timeout", "timeout", "session ping timed out", 0
 		}
-		return "unreachable", "transport_error", "provider could not be reached"
+		return "unreachable", "transport_error", "provider could not be reached", 0
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices && isChatPingResponse(body) {
-		return "healthy", "", ""
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		const maxBody = 64 << 10
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded {
+			return "timeout", "timeout", "session ping timed out", resp.StatusCode
+		}
+		if err == nil && len(body) <= maxBody {
+			switch pingOutputCode(endpoint, body) {
+			case "":
+				return "healthy", "", "", resp.StatusCode
+			case "output_limit":
+				return "error", "output_limit", "provider exhausted the output token budget", resp.StatusCode
+			}
+		}
+		return "error", "invalid_response", "provider returned an invalid chat response", resp.StatusCode
 	}
-	message = strings.TrimSpace(string(body))
-	if len(message) > 500 {
-		message = message[:500]
-	}
-	// 2026-09-06: 当供应商返回空响应体时，使用通用错误提示避免前端显示"会话 Ping 失败：error"
-	if message == "" {
-		message = fmt.Sprintf("provider returned HTTP %d with empty body", resp.StatusCode)
-	}
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return "auth_failed", "auth_failed", "credential rejected by provider"
-	case resp.StatusCode == http.StatusNotFound:
-		return "model_not_found", "model_not_found", message
-	case resp.StatusCode >= http.StatusInternalServerError:
-		return "upstream_error", "upstream_5xx", message
-	case resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices:
-		return "error", "invalid_response", "provider returned an invalid chat response"
+	// Upstream errors may echo credentials or prompts. Never forward the body.
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "auth_failed", "auth_failed", "credential rejected by provider", resp.StatusCode
+	case http.StatusNotFound:
+		return "model_not_found", "model_not_found", "provider model or endpoint not found", resp.StatusCode
 	default:
-		return "error", fmt.Sprintf("http_%d", resp.StatusCode), message
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return "upstream_error", "upstream_5xx", "provider server error", resp.StatusCode
+		}
+		return "error", fmt.Sprintf("http_%d", resp.StatusCode), "provider rejected the request", resp.StatusCode
 	}
 }
 
-func isChatPingResponse(body []byte) bool {
-	// OpenAI Chat Completions format
-	var oaiResp struct {
-		Choices json.RawMessage `json:"choices"`
+// A successful ping must contain generated text in the requested protocol.
+func pingOutputCode(endpoint upstreamurl.Endpoint, body []byte) string {
+	type block struct{ Type, Text string }
+	var result struct {
+		Error                      any
+		Type, Object, Status, Role string
+		Choices                    []struct {
+			Message      struct{ Role, Content string }
+			FinishReason string `json:"finish_reason"`
+		}
+		Content    []block
+		StopReason string `json:"stop_reason"`
+		Output     []struct {
+			Type, Role string
+			Content    []block
+		}
+		IncompleteDetails struct{ Reason string } `json:"incomplete_details"`
 	}
-	if json.Unmarshal(body, &oaiResp) == nil && len(oaiResp.Choices) > 0 {
-		return true
+	if json.Unmarshal(body, &result) != nil || result.Error != nil {
+		return "invalid_response"
 	}
-	// Anthropic Messages format (2026-09-06)
-	var anthResp struct {
-		Type    string          `json:"type"`
-		Content json.RawMessage `json:"content"`
+	switch endpoint {
+	case upstreamurl.EpResponses:
+		if result.Object != "response" {
+			return "invalid_response"
+		}
+		if result.Status == "incomplete" && result.IncompleteDetails.Reason == "max_output_tokens" {
+			return "output_limit"
+		}
+		if result.Status == "completed" {
+			for _, item := range result.Output {
+				if item.Type != "message" || (item.Role != "" && item.Role != "assistant") {
+					continue
+				}
+				for _, part := range item.Content {
+					if part.Type == "output_text" && strings.TrimSpace(part.Text) != "" {
+						return ""
+					}
+				}
+			}
+		}
+	case upstreamurl.EpMessages:
+		if result.Type == "message" && (result.Role == "" || result.Role == "assistant") {
+			for _, part := range result.Content {
+				if part.Type == "text" && strings.TrimSpace(part.Text) != "" {
+					return ""
+				}
+			}
+			if result.StopReason == "max_tokens" {
+				return "output_limit"
+			}
+		}
+	default:
+		for _, choice := range result.Choices {
+			if choice.Message.Role != "" && choice.Message.Role != "assistant" {
+				continue
+			}
+			if strings.TrimSpace(choice.Message.Content) != "" {
+				return ""
+			}
+			if choice.FinishReason == "length" {
+				return "output_limit"
+			}
+		}
 	}
-	if json.Unmarshal(body, &anthResp) == nil && anthResp.Type == "message" && len(anthResp.Content) > 0 {
-		return true
-	}
-	// OpenAI Responses API format (2026-09-25)：status=completed/incomplete
-	// 且带 output 数组即证明上游按 Responses 协议应答（incomplete 仍证明
-	// key/模型/端点全部可用，仅输出预算耗尽）。chat completion 的
-	// object="chat.completion" 不会命中。
-	var responsesResp struct {
-		Object string          `json:"object"`
-		Status string          `json:"status"`
-		Output json.RawMessage `json:"output"`
-	}
-	if json.Unmarshal(body, &responsesResp) == nil &&
-		responsesResp.Object == "response" &&
-		responsesResp.Status != "" &&
-		json.Valid(responsesResp.Output) {
-		return true
-	}
-	return false
+	return "invalid_response"
 }
 
 func (h *Handler) nodeProbeTargets(ctx context.Context, providerID int) ([]string, string, error) {

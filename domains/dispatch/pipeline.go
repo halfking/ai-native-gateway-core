@@ -486,6 +486,53 @@ func (p *Pipeline) governorForCredential(cred CredentialRef, specRevision uint64
 	if mode == "" {
 		mode = ModeConcurrency
 	}
+
+	// Special handling for composite mode (RPM + Concurrent)
+	if mode == ModeRPMAndConcurrent {
+		// Composite mode requires Redis backend for cross-instance coordination
+		if backend == nil || backend.Kind() != BackendRedisEnforce {
+			return nil, fmt.Errorf("credential %d: rpm_and_concurrent mode requires Redis backend (BackendRedisEnforce)", cred.CredentialID)
+		}
+
+		// Validate both limits are set
+		if cred.RPMLimit <= 0 || cred.ConcurrencyLimit <= 0 {
+			return nil, fmt.Errorf("credential %d: rpm_and_concurrent mode requires both rpm_limit (%d) and concurrency_limit (%d) > 0",
+				cred.CredentialID, cred.RPMLimit, cred.ConcurrencyLimit)
+		}
+
+		// Build concurrent governor (redis_enforce backend)
+		concSpec := GovernorSpec{
+			CredentialID: cred.CredentialID,
+			ProviderID:   cred.ProviderID,
+			Mode:         ModeConcurrency,
+			Limit:        cred.ConcurrencyLimit,
+			Backend:      BackendRedisEnforce,
+			Revision:     specRevision,
+		}
+		concGov, err := backend.New(context.Background(), concSpec)
+		if err != nil {
+			return nil, fmt.Errorf("credential %d: failed to build concurrent governor: %w", cred.CredentialID, err)
+		}
+
+		// Get Redis client via type assertion
+		redisBackend, ok := backend.(*RedisEnforceBackend)
+		if !ok {
+			return nil, fmt.Errorf("credential %d: backend is not *RedisEnforceBackend", cred.CredentialID)
+		}
+
+		client := redisBackend.Client()
+		if client == nil {
+			return nil, fmt.Errorf("credential %d: redis client unavailable for rpm governor", cred.CredentialID)
+		}
+
+		rpmKey := fmt.Sprintf("llmgw:rpm:%d:%d", cred.ProviderID, cred.CredentialID)
+		rpmGov := newRedisSlidingWindowGovernor(client, rpmKey, cred.RPMLimit)
+
+		// Combine into composite governor
+		return newCompositeGovernor(concGov, rpmGov), nil
+	}
+
+	// Original logic for single-mode governors
 	if backend == nil || backend.Kind() != BackendRedisEnforce {
 		return newGovernor(cred), nil
 	}
@@ -696,6 +743,17 @@ func specToCredentialRef(spec GovernorSpec) CredentialRef {
 			cred.TPMLimit = spec.TPMLimit
 		}
 		cred.RPMLimit = spec.RPMLimit
+	case ModeRPMAndConcurrent:
+		// Composite: spec.Limit is the CONCURRENCY cap (see
+		// selectLimitForMode), spec.RPMLimit is the RPM cap. Both must be
+		// > 0 for the composite governor to enforce anything.
+		cred.ConcurrencyLimit = spec.Limit
+		cred.RPMLimit = spec.RPMLimit
+		if spec.Limit > cred.RPMLimit {
+			// Defensive: publisher mirror may carry the larger of the two.
+			cred.RPMLimit = spec.Limit
+		}
+		cred.TPMLimit = spec.TPMLimit
 	default:
 		// ModeConcurrency or ModeDisabled or empty (default concurrency).
 		cred.ConcurrencyLimit = spec.Limit

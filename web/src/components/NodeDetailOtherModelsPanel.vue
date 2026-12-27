@@ -3,10 +3,10 @@
  * 其它模型：当前凭据下非当前模型的可用性与探活/上下线（顶级 tab）。
  */
 import { computed, ref, watch } from 'vue'
+import InferenceTest from './InferenceTest.vue'
 import { surfaceError } from '../i18n/errorSurface'
 import {
   getCredentialMonitorSummary,
-  sessionPingCredential,
   testCredentialModel,
   toggleModelAvailability,
   type CredentialModelStatus,
@@ -88,26 +88,6 @@ async function withRowBusy(model: string, fn: () => Promise<void>) {
     delete next[model]
     rowBusy.value = next
   }
-}
-
-async function pingModel(model: string) {
-  if (!props.canEdit) return
-  await withRowBusy(model, async () => {
-    try {
-      const result = await sessionPingCredential(props.credentialId, model)
-      probeResults.value = {
-        ...probeResults.value,
-        [model]: result.status === 'healthy'
-          ? `Ping OK ${result.latency_ms}ms`
-          : (result.error || result.status),
-      }
-      emit('message', `${model}: ${probeResults.value[model]}`)
-    } catch (error) {
-      const msg = surfaceError(error, { key: 'common.feedback.modelPingFailed' })
-      probeResults.value = { ...probeResults.value, [model]: msg }
-      emit('error', `${model}: ${msg}`)
-    }
-  })
 }
 
 async function queueProbe(model: string) {
@@ -229,12 +209,9 @@ async function probeAll() {
             <td>{{ model.p95_latency_ms != null ? `${model.p95_latency_ms}ms` : '—' }}</td>
             <td>{{ fmtTime(model.probe_last_attempt_at) }}</td>
             <td class="om-row-actions">
-              <button
-                class="btn btn-sm"
-                type="button"
-                :disabled="!canEdit || rowBusy[model.raw_model_name]"
-                @click="pingModel(model.raw_model_name)"
-              >Ping</button>
+              <InferenceTest compact :credential-id="credentialId" :model="model.raw_model_name"
+                :can-edit="canEdit" :blocked="rowBusy[model.raw_model_name]"
+                @busy="rowBusy[model.raw_model_name] = $event" />
               <button
                 class="btn btn-sm"
                 type="button"

@@ -11,10 +11,11 @@ import (
 
 // Concurrency modes (mirror credentials.concurrency_mode CHECK, migration 479).
 const (
-	ModeConcurrency = "concurrency" // in-flight hard cap (DeepSeek/智谱/Kimi)
-	ModeRPM         = "rpm"         // requests-per-minute token bucket (OpenAI/Gemini/Groq)
-	ModeTPM         = "tpm"         // tokens-per-minute token bucket (OpenAI/Anthropic/Azure)
-	ModeDisabled    = "disabled"    // no limiting
+	ModeConcurrency      = "concurrency"        // in-flight hard cap (DeepSeek/智谱/Kimi)
+	ModeRPM              = "rpm"                // requests-per-minute token bucket (OpenAI/Gemini/Groq)
+	ModeTPM              = "tpm"                // tokens-per-minute token bucket (OpenAI/Anthropic/Azure)
+	ModeRPMAndConcurrent = "rpm_and_concurrent" // RPM + concurrent composite (NVIDIA, etc.)
+	ModeDisabled         = "disabled"           // no limiting
 )
 
 // CredentialRef is dispatch's minimal, decoupled view of a credential. The
