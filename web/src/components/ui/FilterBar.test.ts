@@ -1,6 +1,10 @@
 // FilterBar.test.ts — 声明式定义渲染、v-model、chips、搜索/清除事件与
-// 全断点折叠行为（mock useBreakpoint）+ 响应式源码断言。
+// 全断点折叠行为（mock useBreakpoint）+ 响应式样式段断言／运行时断点类名断言。
 // 2026-11-18 筛选收纳轮：折叠口径从「仅 <480」改为「全断点默认收拢」。
+// L516（§7-3 同族面方案 0）收口：原整份 .vue 源码断言拆分——
+//   · CSS 规则（1024 白名单档堆叠／搜索全宽／非白名单断点不存在）收窄为只读 `<style>` 段
+//     （extractStyleBlocks 剥 <script> 与 HTML 注释后抽 <style> 块、再剥 CSS 注释），配量具自证 describe；
+//   · isMobile／isSmall 2 条脚本标识符断言改为运行时类名断言（filter-bar--stacked）。
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +14,20 @@ import FilterBar from './FilterBar.vue'
 import KxDateRangePicker from './KxDateRangePicker.vue'
 import type { FilterDefinition } from './filter-types'
 
-const source = readFileSync(resolve(process.cwd(), 'src/components/ui/FilterBar.vue'), 'utf8')
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const vueSource = readFileSync(resolve(process.cwd(), 'src/components/ui/FilterBar.vue'), 'utf8')
+const styleSource = extractStyleBlocks(vueSource).replace(/\/\*[\s\S]*?\*\//g, '')
 
 const bpState = vi.hoisted(() => ({ isMobile: false, isSmall: false }))
 vi.mock('../../composables/useBreakpoint', async (importOriginal) => {
@@ -193,16 +210,52 @@ describe('FilterBar', () => {
     expect(w.find('.filter-bar__panel').exists()).toBe(false)
   })
 
-  it('响应式源码断言：1024 白名单档纵向堆叠+全宽搜索、全断点折叠逻辑', () => {
+  // L516（§7-3 同族面方案 0）收口：CSS 4 条断言收窄为只读 <style> 段；脚本标识符 2 条转运行时类名断言。
+  it('响应式样式段断言：1024 白名单档纵向堆叠+全宽搜索，非白名单断点规则不存在', () => {
     // 2026-09-13 审计修正：堆叠断点收敛到白名单值 1024；769 死规则已移除
-    expect(source).toMatch(/@media \(max-width: 1024px\)/)
-    const stackBlock = source.split('@media (max-width: 1024px)')[1] ?? ''
+    expect(styleSource).toMatch(/@media \(max-width: 1024px\)/)
+    const stackBlock = styleSource.split('@media (max-width: 1024px)')[1] ?? ''
     expect(stackBlock).toContain('flex-direction: column')
-    expect(stackBlock).toMatch(/\.filter-bar__search\s*{[^}]*width:\s*100%/s)
-    expect(source).not.toMatch(/max-width:\s*1023px/)
-    expect(source).not.toMatch(/min-width:\s*769px/)
+    expect(stackBlock).toMatch(/\.filter-bar__search\s*\{[^}]*width:\s*100%/s)
+    expect(styleSource).not.toMatch(/max-width:\s*1023px/)
+    expect(styleSource).not.toMatch(/min-width:\s*769px/)
+  })
+
+  it('运行时断点类名断言：isMobile 驱动 filter-bar--stacked，堆叠与折叠不依赖 isSmall', () => {
     // 2026-11-18：折叠不再依赖 isSmall（isMobile 仍用于 <1024 堆叠）
-    expect(source).toContain('isMobile')
-    expect(source).not.toContain('isSmall')
+    bpState.isMobile = true
+    bpState.isSmall = false
+    const mobile = mountBar()
+    expect(mobile.find('.filter-bar').classes()).toContain('filter-bar--stacked')
+
+    bpState.isMobile = false
+    bpState.isSmall = false
+    const desktop = mountBar()
+    expect(desktop.find('.filter-bar').classes()).not.toContain('filter-bar--stacked')
+
+    // isSmall 单独为 true（isMobile=false）不得进入堆叠态 ⇒ 行为不读 isSmall
+    bpState.isMobile = false
+    bpState.isSmall = true
+    const smallOnly = mountBar()
+    expect(smallOnly.find('.filter-bar').classes()).not.toContain('filter-bar--stacked')
+  })
+
+  describe('量具自证：<style> 段抽取与断言有牙', () => {
+    it('extractStyleBlocks 只收 <style> 块，模板/脚本/注释里的样式文本不进入判据', () => {
+      const sample = [
+        '<template><!-- <style>.comment-fake { width: 100%; }</style> --><div /></template>',
+        "<script setup lang=\"ts\">const decoy = '<style>.script-fake { width: 100%; }</style>'</script>",
+        '<style scoped>.filter-bar__search { width: 100%; }</style>',
+      ].join('\n')
+      expect(extractStyleBlocks(sample)).toBe('.filter-bar__search { width: 100%; }')
+      expect(extractStyleBlocks(sample)).not.toContain('comment-fake')
+      expect(extractStyleBlocks(sample)).not.toContain('script-fake')
+    })
+
+    it('负控：破坏 styleSource 的 1024px 媒体查询后，同一断言必不匹配', () => {
+      expect(styleSource).toMatch(/@media \(max-width: 1024px\)/)
+      const mutated = styleSource.replace(/@media \(max-width: 1024px\)/g, '@media (max-width: 1000px)')
+      expect(mutated).not.toMatch(/@media \(max-width: 1024px\)/)
+    })
   })
 })

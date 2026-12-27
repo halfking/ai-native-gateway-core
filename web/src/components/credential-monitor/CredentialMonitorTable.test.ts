@@ -1,13 +1,11 @@
 // CredentialMonitorTable.test.ts — 行渲染、勾选/打开详情事件透传，
-// 以及响应式源码断言（§4.7-4 拆分后的主列表子组件）。
+// 以及响应式运行时结构断言（§4.7-4 拆分后的主列表子组件）。
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import CredentialMonitorTable, { type CredentialRow } from './CredentialMonitorTable.vue'
-
-const source = readFileSync(resolve(process.cwd(), 'src/components/credential-monitor/CredentialMonitorTable.vue'), 'utf8')
 
 // 表头与提示文案走 credentialMonitor.table 命名空间；这里只装配用得到的键，
 // 与 CredentialDetailDrawer.test.ts 同一套做法（不引入真 locale 包，保持单测独立）。
@@ -92,11 +90,14 @@ describe('CredentialMonitorTable', () => {
     expect(w.emitted('open')!.length).toBe(emittedBefore)
   })
 
-  it('响应式源码断言：dense 表格、CredentialStatusBar、无 drawer-backdrop 遗留', () => {
-    expect(source).toContain('data-table dense')
-    expect(source).toContain('CredentialStatusBar')
-    expect(source).not.toContain('drawer-backdrop')
-    expect(source).not.toContain('drawer-panel')
+  // L516（§7-3 同族面方案 0）收口：dense 表格类名、CredentialStatusBar 子组件、
+  // 无 drawer-backdrop／drawer-panel 遗留 4 条整份源码断言转运行时 DOM/组件断言。
+  it('响应式运行时断言：dense 表格、CredentialStatusBar、无 drawer-backdrop 遗留', () => {
+    const w = mountTable([row(1)])
+    expect(w.find('table.data-table.dense').exists()).toBe(true)
+    expect(w.findComponent({ name: 'CredentialStatusBar' }).exists()).toBe(true)
+    expect(w.find('.drawer-backdrop').exists()).toBe(false)
+    expect(w.find('.drawer-panel').exists()).toBe(false)
   })
 })
 
