@@ -216,7 +216,7 @@ var credentialQueryParams = map[string]bool{
 // ★ Redaction runs BEFORE truncation (the caller truncates), so a truncated
 // query can never expose a partial secret.
 //
-// ★ The original parameter ORDER and the encoding of every non-credential
+// ★ The original parameter ORDER and the encoding of every non-sensitive
 // parameter are preserved — the redaction must not change what operators
 // read in the log for ordinary queries.
 func RedactQueryCredentials(raw string) string {
@@ -235,6 +235,13 @@ func RedactQueryCredentials(raw string) string {
 		decoded := name
 		if unescaped, err := url.QueryUnescape(name); err == nil {
 			decoded = unescaped
+		}
+		// MCP exact audit filters can carry personal identifiers. Access
+		// logs need neither the original nor a correlatable identifier.
+		if decoded == "agent_id" {
+			parts[i] = name + "=[REDACTED]"
+			changed = true
+			continue
 		}
 		if !credentialQueryParams[decoded] {
 			continue

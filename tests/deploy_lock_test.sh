@@ -54,7 +54,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB_LOCK="$REPO_ROOT/scripts/deploy-lib/lock.sh"
+source "$REPO_ROOT/scripts/deploy-lib-resolve.sh"
+LIB_LOCK="$AIAN_DEPLOY_LIB/lock.sh"
 
 TESTS_PASSED=0
 TESTS_FAILED=0
@@ -550,7 +551,7 @@ test_unlock_target_precedence() {
   printf 'target=245\npid=999999\nstarted_at=2020-01-01T00:00:00Z\n' >"$target_lock/metadata"
 
   local out rc=0
-  out=$(LOCK_LOCAL_DIR="$legacy" LOCK_TMP_ROOT="$tmp" bash "$REPO_ROOT/scripts/deploy-lib/unlock-local.sh" --target 245 2>&1) || rc=$?
+  out=$(LOCK_LOCAL_DIR="$legacy" LOCK_TMP_ROOT="$tmp" bash "$AIAN_DEPLOY_LIB/unlock-local.sh" --target 245 2>&1) || rc=$?
   [[ $rc -eq 1 ]] && log_pass "explicit target inspects target lock despite stale override" \
     || log_fail "unexpected unlock rc=$rc"
   [[ "$out" == *"target=245"* ]] && log_pass "target lock metadata was selected" \
@@ -564,7 +565,7 @@ test_unlock_target_precedence() {
 # --- AC-L11: force flag parser --------------------------------------
 test_force_flag_parser() {
   echo "── AC-L11: force flag parser ──"
-  local parser="$REPO_ROOT/scripts/deploy-lib/parse-wrapper-flags.sh"
+  local parser="$AIAN_DEPLOY_LIB/parse-wrapper-flags.sh"
   local -a args=()
   local force=0
   # shellcheck disable=SC1090

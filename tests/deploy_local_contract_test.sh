@@ -157,7 +157,7 @@ cp "$ROOT/scripts/deploy-local-lib.sh" "$version_project/scripts/deploy-local-li
 # P1.1: deploy-local.sh sources scripts/_shared-lib.sh, which resolves the
 # shared deploy-library SSOT from AIAN_DEPLOY_LIB (the sandbox redirects HOME,
 # so the $HOME-workspace default would not resolve there). Resolve the SSOT
-# through the repo's own scripts/deploy-lib symlink so the fixture points at
+# through the shared library resolver so the fixture points at
 # the same target deploy-local.sh consumes in production; the SSOT lives
 # sibling to the workspace checkout, not inside the parent of $ROOT, so the
 # path must never be derived from checkout depth.
@@ -166,7 +166,8 @@ cp "$ROOT/scripts/_shared-lib.sh" "$version_project/scripts/_shared-lib.sh"
 #   scripts/deploy-lib-candidates.sh ⇒ ★ 夹具必须**连它一起**复制 ⇒
 #   ★ 否则夹具里的入口会在 source 那一行就断掉（★ 而断点与本门要测的语义无关 ★）
 cp "$ROOT/scripts/deploy-lib-candidates.sh" "$version_project/scripts/deploy-lib-candidates.sh"
-AIAN_DEPLOY_LIB_FIXTURE="$(cd "$ROOT/scripts/deploy-lib" && pwd -P)"
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+AIAN_DEPLOY_LIB_FIXTURE="$AIAN_DEPLOY_LIB"
 cp "$ROOT/scripts/bump-version.sh" "$version_project/scripts/bump-version.sh"
 # ★ L434 轮：bump-version.sh 把取号委托给 scripts/deploy-seq-align.sh ⇒ 夹具必须一起复制，
 #   否则夹具里的 bump 会在委托那一行就断掉（★ 断点与本门要测的语义无关 ★）。
@@ -354,8 +355,9 @@ pass 'remote wrappers accept injected SSH keys for dry-run preflight'
 
 # The canonical remote path is key-only; legacy sshpass implementations must
 # not re-enter the audited deploy wrappers.
-for f in scripts/deploy-154.sh scripts/deploy-245.sh scripts/deploy-seamless.sh scripts/deploy-lib/ssh-retry.sh; do
-  ! grep -q 'sshpass' "$ROOT/$f" || fail "canonical remote path contains sshpass: $f"
+for f in "$ROOT"/scripts/{deploy-154,deploy-245,deploy-seamless}.sh "$AIAN_DEPLOY_LIB_FIXTURE/ssh-retry.sh"; do
+  [[ -r "$f" ]] || fail "missing deployment script: $f"
+  ! grep -q 'sshpass' "$f" || fail "canonical remote path contains sshpass: $f"
 done
 pass 'canonical remote deployment path contains no sshpass implementation'
 

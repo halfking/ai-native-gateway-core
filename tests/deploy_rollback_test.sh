@@ -37,9 +37,10 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB_LOCK="$REPO_ROOT/scripts/deploy-lib/lock.sh"
-LIB_HOST="$REPO_ROOT/scripts/deploy-lib/host.sh"
-LIB_TARGETS="$REPO_ROOT/scripts/deploy-lib/targets.sh"
+source "$REPO_ROOT/scripts/deploy-lib-resolve.sh"
+LIB_LOCK="$AIAN_DEPLOY_LIB/lock.sh"
+LIB_HOST="$AIAN_DEPLOY_LIB/host.sh"
+LIB_TARGETS="$AIAN_DEPLOY_LIB/targets.sh"
 
 TESTS_PASSED=0
 TESTS_FAILED=0
