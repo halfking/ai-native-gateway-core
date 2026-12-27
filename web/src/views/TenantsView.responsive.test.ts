@@ -24,6 +24,27 @@ const codeOnly = source
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
 
+// L512（§7-3 同族面方案 0）收口：
+//   · `:rows="tenants"` 模板源码断言转运行时结构断言（ResponsiveDataView props）；
+//   · ResponsiveDataView 的 min-width CSS 规则断言收窄为只读 <style> 块（剥 CSS 注释），
+//     并配量具自证 describe。jsdom 不注入 SFC <style scoped>、也不做布局
+//     （L510 实测 style 标签 0 / cssRules 0 / getComputedStyle 为空串）。
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const dataViewStyle = extractStyleBlocks(
+  readFileSync(resolve(process.cwd(), 'src/components/ui/ResponsiveDataView.vue'), 'utf8'),
+).replace(/\/\*[\s\S]*?\*\//g, '')
+
 const TENANTS = [
   { code: 'acme', name: 'Acme 集团', status: 'active', user_count: 1234, api_key_count: 56, total_requests: 987654, contact_email: 'ops@acme.example', created_at: '2026-01-02T03:04:05Z' },
   { code: 'beta', name: 'Beta 科技', status: 'suspended', user_count: 7, api_key_count: 0, total_requests: 42, contact_email: null, created_at: '' },
@@ -287,7 +308,13 @@ describe('CardList：格式化钩子与空值兜底（通用契约）', () => {
 
 describe('TenantsView：加载方式与静态约束', () => {
   it('两种形态读同一个数组，没有第二份数据源', async () => {
-    expect(source).toMatch(/:rows="tenants"/)
+    // L512 方案 0：`:rows="tenants"` 模板绑定改运行时结构断言 —— ResponsiveDataView 收到的 rows
+    // 就是 getTenantsAdmin 返回的同一份租户数组（表格/卡片两形态共用）。
+    const w = await factory()
+    const rv = w.findComponent({ name: 'ResponsiveDataView' })
+    expect(rv.exists()).toBe(true)
+    const rows = rv.props('rows') as Array<{ code: string }>
+    expect(rows.map((r) => r.code)).toEqual(['acme', 'beta'])
     // 不允许出现第二个 fetch 租户的调用点
     // 2 次 = 1 次 import + 1 次调用。再多就是出现了第二个取数点。
     expect(codeOnly.match(/getTenantsAdmin/g) ?? []).toHaveLength(2)
@@ -315,13 +342,34 @@ describe('TenantsView：加载方式与静态约束', () => {
     // 说明：jsdom 不做布局，所以「表格实际被撑到 760px」无法断言。
     // 只能断言规则**存在且消费了那个变量** —— 这是本仓既有的
     // 「窗口档 mock + 源码断言」模式（见 AppTopbar.responsive.test.ts）。
-    const css = readFileSync(resolve(process.cwd(), 'src/components/ui/ResponsiveDataView.vue'), 'utf8')
-    const rule = css.match(/\.responsive-data-view__table > :slotted\(table\)\s*\{[\s\S]*?\}/)
+    // L512 方案 0：判据收窄到 ResponsiveDataView 的 <style> 块（不含模板/脚本/注释）。
+    const rule = dataViewStyle.match(/\.responsive-data-view__table > :slotted\(table\)\s*\{[\s\S]*?\}/)
     expect(rule, 'ResponsiveDataView 缺少 slotted(table) 的 min-width 规则').not.toBeNull()
     expect(rule![0]).toContain('--rdv-table-min-width')
   })
 
   it('已不再直接依赖 DataTable（避免与容器形成双横向滚动条）', async () => {
     expect(codeOnly).not.toContain('<DataTable')
+  })
+
+  describe('量具自证：<style> 段抽取与断言有牙', () => {
+    it('extractStyleBlocks 只收 <style> 块，模板/脚本/注释里的样式文本不进入判据', () => {
+      const sample = [
+        '<template><!-- <style>.comment-fake { --rdv-table-min-width: 760px; }</style> --><div /></template>',
+        "<script setup lang=\"ts\">const decoy = '<style>.script-fake { --rdv-table-min-width: 760px; }</style>'</script>",
+        '<style scoped>.responsive-data-view__table > :slotted(table) { min-width: var(--rdv-table-min-width); }</style>',
+      ].join('\n')
+      expect(extractStyleBlocks(sample)).toBe(
+        '.responsive-data-view__table > :slotted(table) { min-width: var(--rdv-table-min-width); }',
+      )
+      expect(extractStyleBlocks(sample)).not.toContain('comment-fake')
+      expect(extractStyleBlocks(sample)).not.toContain('script-fake')
+    })
+
+    it('负控：破坏 ResponsiveDataView style 段后，min-width 规则断言必不匹配', () => {
+      expect(dataViewStyle).toContain('--rdv-table-min-width')
+      const mutated = dataViewStyle.replace(/--rdv-table-min-width/g, '--rdv-broken')
+      expect(mutated).not.toContain('--rdv-table-min-width')
+    })
   })
 })
