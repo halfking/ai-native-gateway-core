@@ -68,10 +68,11 @@ fi
 # =============================================================================
 set -euo pipefail
 
-# ★ 原始参数留档：参数解析循环会 shift 掉它们，远程执行（--via）需要原样
-#   传给目标机 ⇒ 必须在解析**之前**留档（否则远端收到的是空参数 ⇒
-#   --maestro-only / --skip-maestro 之类的模式标志会被静默丢失）。
-GATE_ORIG_ARGS=("$@")
+# ★ 远程转发参数（★ 2026-12-27 L522／第 390 轮修正：原 GATE_ORIG_ARGS=("$@") 把
+#   `--via HOST` 自身也转发了 ⇒ 远端再次进入 --via 分支、`< "$0"` 读到的是
+#   `bash` 而不是脚本 ⇒ 必然失败 ⇒ 改为解析时只收集「需要给远端的模式标志」）：
+#   --via 及其 HOST 只归本地；--maestro-only / --skip-maestro / `--` 之后的参数转发。
+GATE_REMOTE_ARGS=()
 
 usage() {
   cat <<'EOF'
@@ -108,13 +109,16 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --maestro-only)
       GATE_MODE="maestro-only"
+      GATE_REMOTE_ARGS+=("--maestro-only")
       shift
       ;;
     --skip-maestro)
       GATE_SKIP_MAESTRO=1
+      GATE_REMOTE_ARGS+=("--skip-maestro")
       shift
       ;;
     --via)
+      # ★ 只归本地：不把 --via HOST 转发给远端（否则远端再次进入 --via 分支）。
       GATE_VIA_HOST="$2"
       shift 2
       ;;
@@ -127,6 +131,7 @@ while [[ $# -gt 0 ]]; do
       #   （`bash -s -- arg1` ⇒ 远端脚本的 $1 是 arg1、**不是** `--`）⇒
       #   这里显式支持 `--`，避免落到 *) 分支报「未知参数 --」并 exit 2。
       shift
+      GATE_REMOTE_ARGS+=("$@")
       break
       ;;
     *)
@@ -496,8 +501,17 @@ if [[ -n "$GATE_VIA_HOST" ]]; then
   #      （实测 $#=0），但若远端脚本的参数循环没有 `--` 分支，落进 *) 分支
   #      就会报「未知参数 --」并 exit 2。
   #   现改为：`bash -s -- <参数>`（`--` 是 bash 的**选项终止符** ⇒ 远端 $1
-  #   就是第一个真参数），且参数取自**解析之前**留档的 GATE_ORIG_ARGS。
-  ssh "$GATE_VIA_HOST" "bash -s -- $(printf '%q ' ${GATE_ORIG_ARGS[@]+"${GATE_ORIG_ARGS[@]}"})" < "$0"
+  #   就是第一个真参数），且参数取自解析时收集的 GATE_REMOTE_ARGS。
+  #   ★ 2026-12-27 L522／第 390 轮再修：原先转发「解析前留档的全部原参数」⇒
+  #     `--via HOST` 自身也被转发 ⇒ 远端 bash 再进 --via 分支（`< "$0"` 在
+  #     `bash -s` 下是 `bash` 不是脚本 ⇒ 读不到脚本退出 1）⇒ 现只转发模式标志。
+  #   ★ 空数组不能直接交给 `printf '%q '`：它会产出单个 `''` 参数 ⇒ 远端
+  #     $1="" 落进 *) 分支报「未知参数」exit 2 ⇒ 先判长度再拼。
+  GATE_REMOTE_ARGSTR=""
+  if [ "${#GATE_REMOTE_ARGS[@]}" -gt 0 ]; then
+    GATE_REMOTE_ARGSTR="$(printf '%q ' "${GATE_REMOTE_ARGS[@]}")"
+  fi
+  ssh "$GATE_VIA_HOST" "bash -s -- ${GATE_REMOTE_ARGSTR}" < "$0"
   exit $?
 fi
 
