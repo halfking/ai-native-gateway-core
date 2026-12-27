@@ -103,8 +103,16 @@ const censusSQLSep = "--__M__CENSUS_SQL__M__--"
 const censusSQLRecorder = `#!/bin/sh
 # 记录工具实际下发的完整 SQL（$1 可能有多行 ⇒ 用分隔行隔开，别按行切）
 printf '%s\n%s\n' "$CENSUS_SQL_SEP" "$1" >> "$CENSUS_SQL_LOG"
-exec docker exec -i llm-gateway-pg psql -U postgres -d postgres -tAX -v ON_ERROR_STOP=1 -c "$1"
+exec docker exec -i "${CENSUS_PG_CONTAINER:-llm-gateway-pg}" psql -U postgres -d postgres -tAX -v ON_ERROR_STOP=1 -c "$1"
 `
+
+// The isolated runner pins its own container ID, leaving the developer sandbox alone.
+func censusContainer() string {
+	if id := os.Getenv("CENSUS_PG_CONTAINER"); id != "" {
+		return id
+	}
+	return "llm-gateway-pg"
+}
 
 // censusSandboxAvailable 报告本机 PG 沙箱是否可用（不可用时真库那一段跳过）。
 //
@@ -121,7 +129,7 @@ exec docker exec -i llm-gateway-pg psql -U postgres -d postgres -tAX -v ON_ERROR
 // ★ ★ 而它跳过的判据（★ 工具下发的 SQL 在真 PG 上能不能跑 ★）在环境正常时照跑。
 func censusSandboxAvailable() bool {
 	out, _, err := runCensusCmd(5*time.Second, "docker",
-		[]string{"exec", "-i", "llm-gateway-pg",
+		[]string{"exec", "-i", censusContainer(),
 			"psql", "-U", "postgres", "-d", "postgres", "-tAX", "-c", "select 1;"}, nil)
 	return err == nil && strings.Contains(string(out), "1")
 }
@@ -188,7 +196,7 @@ func runCensusRecording(t *testing.T, idx string) (string, []string) {
 // ★ 这是本门的承重断言：2026-10-19 那次「工具从来没跑起来过」就是它能抓的。
 func TestCensusSendsExecutableSQL(t *testing.T) {
 	if !censusSandboxAvailable() {
-		t.Skip("本机 PG 沙箱（llm-gateway-pg）不可用 ⇒ 跳过真库执行断言；" +
+		t.Skip("本机 PG 沙箱不可用 ⇒ 跳过真库执行断言；" +
 			"文本断言仍由 TestCensusSendsExpandedIndexName 覆盖")
 	}
 	_, sents := runCensusRecording(t, "session_turns")
@@ -204,7 +212,7 @@ func TestCensusSendsExecutableSQL(t *testing.T) {
 	// ★ 理由同上：★ 探针通过**之后** docker 仍可能僵死 ⇒ ★ 这一行也会永不返回
 	// ★ ⇒ ★ 加超时后它判红（★ 而不是挂死整包）。
 	out, timedOut, err := runCensusCmd(60*time.Second, "docker",
-		[]string{"exec", "-i", "llm-gateway-pg",
+		[]string{"exec", "-i", censusContainer(),
 			"psql", "-U", "postgres", "-d", "postgres", "-tAX", "-v", "ON_ERROR_STOP=1", "-c", first}, nil)
 	if timedOut {
 		t.Fatalf("★ 直连真库执行在 60s 内没返回（★ ctx 超时）⇒ ★ **多半是 Docker 侧僵死**\n"+
