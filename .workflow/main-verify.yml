@@ -3,7 +3,7 @@
 # 背景（2026-09-14 auto-matching 审计第 6 项，人工确认"两者都做"）：仓库远端
 # 仅 codeup，`.github/workflows/` 在 codeup 不执行，此前无生效 CI 载体。
 # 本文件是 codeup Flow 的流水线即代码配置：build + vet + 240 例 auto 匹配
-# 离线套件（纯离线、无网络、无 skip 守卫）。
+# 离线套件及独立的 PostgreSQL 17 隔离全量门。
 #
 # 完整门禁仍是本地 `./verify.sh`（含 go test ./... / 迁移 checksum / 隐私
 # 合规 / 前端构建等），口径记录于 README「CI 与门禁」一节。
@@ -386,3 +386,12 @@ stages:
               script: |
                 export PATH=$PATH:/usr/local/go/bin
                 make guards-compile-gate
+            - step: shell
+              name: ursmcheck-isolated
+              script: |
+                set -eu
+                if ! GOTOOLCHAIN=local go list -m >/dev/null 2>&1; then
+                  export PATH=/usr/local/go/bin:$PATH
+                fi
+                bash .workflow/prepare-ursm.sh
+                make guards-ursmcheck-isolated

@@ -621,6 +621,52 @@ force-pushes the sanitized tree.
 
 Multi-tenancy changes must pass the RLS gate (`make test-rls` — real PostgreSQL, requires `TEST_DATABASE_URL`) and the unit-test suite (`make test` — the same `go test ./...` CI runs via `verify.sh`).
 
+### ursmcheck 隔离全量检查
+
+在仓库根目录运行 `make guards-ursmcheck-isolated`。该目标先跑入口自测，再运行
+`scripts/run-ursm-isolated.py`。它独立于 `guards-fast`、`guards-compile-gate` 和
+`guards-ursmcheck`，无需提供数据库地址或凭据。
+
+**首次准备**
+
+- 使用完整 Git 克隆，有可解析的 `origin` 和 `origin/main`。浅克隆先执行
+  `git fetch --unshallow origin`，缺主干引用时执行
+  `git fetch origin +refs/heads/main:refs/remotes/origin/main`。
+- 安装 GNU Make、Bash、Python 3.9+、与 go.mod 匹配的 Go（含 gofmt）、本机 Docker
+  和 PostgreSQL 17 服务端、客户端及 `pg_stat_statements` 扩展。macOS 可用
+  `brew install postgresql@17`。配置了 PGDG 软件源的 Debian/Ubuntu 可安装
+  `postgresql-17 postgresql-client-17`。不需要启动常驻数据库。
+- 本机 Docker 使用 Unix 套接字。先检查 `docker context inspect` 和 `docker info`，
+  再执行 `docker pull postgres:17`。非标准安装路径可用
+  `PG17_BIN=/path/to/pgsql/bin make guards-ursmcheck-isolated`。
+- 检查 `git status --short`。实际测试对象为 HEAD 加暂存修改，忽略未跟踪文件。
+  未暂存的受跟踪修改会阻断运行。请先审查差异，仅暂存打算验证的修改。
+
+**执行与判定**
+
+脚本在临时 Git 副本内运行更新器，使用专用 Go 缓存、仅监听私有 Unix 套接字的
+PostgreSQL 17 和按 ID 绑定的禁网容器。它不继承外部数据库地址或 GOFLAGS。
+脚本按 `go test -list` 枚举清单，先单跑编译门，再运行剩余测试，保留编译门内置
+25 分钟预算。两组通过名单必须精确匹配，原 10 项必须存在。任一子测试跳过、
+失败、缺项、包未完成或受跟踪文件被改写都会返回非零。成功末行包含
+`0 skipped, 0 failed; cleanup complete`。正常退出、失败及可捕获的中断都会触发清理。
+强制杀进程或断电后，先核对日志中临时目录的 cid 和 postmaster.pid，确认归属再清理。
+
+**CI 与故障定位**
+
+Codeup 的 `.workflow/main-verify.yml` 和 GitHub 的 `audit-guards-ci.yml` Linux
+任务均先运行 `.workflow/prepare-ursm.sh` 再调用同一 Make 目标。准备脚本仅用于
+一次性 CI 节点，补齐 Git 历史、主干引用和缺失镜像。Linux 节点需预装 PG17，或
+已配置提供 PG17 的 apt 源并允许非交互安装。root 节点需有 postgres 系统用户及
+runuser。节点还需可访问本机 Docker，允许创建禁网容器，并留足临时磁盘和运行时间。
+
+| 失败提示 | 排查步骤 |
+| --- | --- |
+| PG17_BIN 或 pg_stat_statements | 核对 postgres、initdb、pg_ctl、psql 来自同一 17 版目录，检查扩展安装 |
+| Docker / postgres:17 | 检查本机套接字权限及 `docker image inspect postgres:17`，不要切到远程 Docker |
+| skip/fail、missing、package_pass=False | 看失败测试名和前面的 Go 输出，核对编译、超时及环境依赖 |
+| Tracked files changed | 在独立工作树复核列出的登记册，确认漂移原因后再更新 |
+
 ---
 
 ## 🤝 Contributing

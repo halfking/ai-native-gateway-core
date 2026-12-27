@@ -407,7 +407,7 @@ FAKESSH
   # ── V0：无模式标志 ＋ 只记录不执行 ⇒ 命令串是 `bash -s --`、不含 '' 空参数 ──
   V0_LOG="$TMP/via-v0.log"
   OUT_V0="$(run_via_gate "$TMP/via-v0-remote" "$V0_LOG" 1 --via fakehost)"; RC_V0=$?
-  V0_CMD="$(cut -f2- "$V0_LOG" 2>/dev/null | head -1)"
+  V0_CMD="$(head -n 1 "$V0_LOG" 2>/dev/null | cut -f2-)"
   if [ "${RC_V0}" -eq 0 ]; then
     ok "V0（--via 无模式标志）⇒ rc=0 转发成功"
   else
