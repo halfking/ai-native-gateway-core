@@ -19,7 +19,7 @@
 //
 // ## 判据钉住的是什么
 // ------------------
-//   ① 两个表单都带 `novalidate`（源码契约）
+//   ① 两个表单都带 `novalidate`（运行时 form 属性契约，L514 起）
 //   ② 创建对话框：非法 code ⇒ `tenants.create.invalidCode`
 //   ③ 创建对话框：非法邮箱 ⇒ `tenants.create.invalidEmail`
 //   ④ 编辑对话框：非法邮箱 ⇒ `tenants.edit.invalidEmail`
@@ -29,8 +29,6 @@
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import zhCN from '../locales/zh-CN'
 import enUS from '../locales/en-US'
 import TenantCreateDialog from './TenantCreateDialog.vue'
@@ -54,21 +52,6 @@ function makeI18n() {
   })
 }
 
-async function readSource(name: string): Promise<string> {
-  const candidates = [
-    resolve(process.cwd(), `web/src/views/${name}`),
-    resolve(process.cwd(), `src/views/${name}`),
-  ]
-  for (const path of candidates) {
-    try {
-      return await readFile(path, 'utf8')
-    } catch {
-      // 下一个候选路径（从仓根跑测试 vs 从 web/ 跑测试）
-    }
-  }
-  throw new Error(`${name} not found in candidate paths`)
-}
-
 const TENANT = {
   code: 'acme',
   name: 'Acme Corp',
@@ -78,15 +61,26 @@ const TENANT = {
   created_at: '2026-12-01T00:00:00Z',
 } as never
 
+// L514（§7-3 同族面方案 0）收口：两条 `<form novalidate>` 模板源码断言转运行时属性断言
+// （mount 后直接读 form 元素 DOM 属性，而不是对 .vue 源码做正则）。
 describe('租户创建/编辑对话框：表单带 novalidate（浏览器不再接管校验）', () => {
-  it('创建对话框的表单带 novalidate', async () => {
-    const source = await readSource('TenantCreateDialog.vue')
-    expect(source).toMatch(/<form[^>]*novalidate/)
+  it('创建对话框的表单带 novalidate', () => {
+    const wrapper = mount(TenantCreateDialog, { global: { plugins: [makeI18n()] } })
+    const form = wrapper.find('form')
+    expect(form.exists()).toBe(true)
+    expect(form.attributes('novalidate')).toBeDefined()
+    wrapper.unmount()
   })
 
-  it('编辑对话框的表单带 novalidate', async () => {
-    const source = await readSource('TenantEditDialog.vue')
-    expect(source).toMatch(/<form[^>]*novalidate/)
+  it('编辑对话框的表单带 novalidate', () => {
+    const wrapper = mount(TenantEditDialog, {
+      props: { tenant: TENANT },
+      global: { plugins: [makeI18n()] },
+    })
+    const form = wrapper.find('form')
+    expect(form.exists()).toBe(true)
+    expect(form.attributes('novalidate')).toBeDefined()
+    wrapper.unmount()
   })
 })
 

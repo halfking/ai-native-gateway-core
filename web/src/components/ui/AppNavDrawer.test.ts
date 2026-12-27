@@ -3,14 +3,10 @@ import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { nextTick } from 'vue'
 import AppNavDrawer from './AppNavDrawer.vue'
 import { navDrawerOpen, _resetUseAppNavForTests } from '../../composables/useAppNav'
 import { _resetScrollLockForTests } from '../../composables/useScrollLock'
-
-const source = readFileSync(resolve(process.cwd(), 'src/components/ui/AppNavDrawer.vue'), 'utf8')
 
 vi.mock('../../store', () => ({
   isSuperAdmin: () => true,
@@ -107,10 +103,16 @@ describe('AppNavDrawer', () => {
     expect(icons.every((n) => n.text().trim().length > 0)).toBe(true)
   })
 
-  it('宽度与方向源码断言：min(80vw, 320px)、direction=right（RTL 自动换边由 AppDrawer 逻辑属性承担）', () => {
-    expect(source).toContain('width="min(80vw, 320px)"')
-    expect(source).toContain('direction="right"')
-    // 复用 useAppNav 数据源（与 AppTopbar 同一份菜单）
-    expect(source).toContain('useAppNav')
+  // L514（§7-3 同族面方案 0）收口：宽度/方向/数据源 3 条源码断言转运行时结构断言
+  // （AppDrawer 收到 props、菜单项由 useAppNav 数据渲染出列表，而不是对 .vue 源码做正则）。
+  it('宽度与方向运行时断言：min(80vw, 320px)、direction=right，菜单由 useAppNav 数据渲染', async () => {
+    const w = await mountDrawer('/keys')
+    const drawer = w.findComponent({ name: 'AppDrawer' })
+    expect(drawer.exists()).toBe(true)
+    expect(drawer.props('width')).toBe('min(80vw, 320px)')
+    expect(drawer.props('direction')).toBe('right')
+    // 复用 useAppNav 数据源（与 AppTopbar 同一份菜单）⇒ 运行时渲染出菜单项
+    expect(w.findAll('.app-nav-drawer__item').length).toBeGreaterThan(0)
+    w.unmount()
   })
 })

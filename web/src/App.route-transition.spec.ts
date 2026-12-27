@@ -20,12 +20,32 @@ const codeOnly = source
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
 
+// L514（§7-3 同族面方案 0）收口：
+//   · page-fade 的动效/断点/reduced-motion/page-none 断言由整份 App.vue 收窄为只读 <style> 块
+//     （extractStyleBlocks 先剥 <script> 与 HTML 注释、再抽 <style> 块并剥 CSS 注释），并配量具自证 describe。
+//   · 模板层断言（RouterView / Transition / guest-main）仍走 codeOnly（那本来就不是 CSS 断言）。
+//   · 为什么 CSS 断言不能改成 computed-style：jsdom 不注入 SFC <style scoped>、也不做布局
+//     （L510 实测：style 标签 0 / cssRules 0 / getComputedStyle 为空串）；真实动效/手感由真机/浏览器验收。
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const styleSource = extractStyleBlocks(source).replace(/\/\*[\s\S]*?\*\//g, '')
+
 /** 抽出 .page-fade-* 规则块内的声明文本（从名字出现处到下一个右花括号）。 */
 function fadeRuleDeclarations(): string {
   const out: string[] = []
   const re = /\.page-fade-[a-z-]+\s*\{([^}]*)\}/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(source))) out.push(m[1])
+  while ((m = re.exec(styleSource))) out.push(m[1])
   return out.join('\n')
 }
 
@@ -58,21 +78,45 @@ describe('App.vue：compact 路由转场（12 §7）', () => {
     //   ★ 原注释里的「与 web-mobile 对齐」**不再成立**：移动端是 Material 设计体系
     //   （缓动族是 cubic-bezier(0.2, 0, 0, 1)）⇒ 两端各用自己的判据，不是同一条曲线。
     //     详见 `scripts/design-motion-decisions.json` 的 notDone。
-    expect(source).toMatch(/transition:\s*opacity 160ms var\(--kx-motion-ease-out\)/)
+    expect(styleSource).toMatch(/transition:\s*opacity 160ms var\(--kx-motion-ease-out\)/)
   })
 
   it('prefers-reduced-motion 下转场取消（12 §4 契约）', () => {
-    const reduced = source.match(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\}\s*\}/)
+    const reduced = styleSource.match(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\}\s*\}/)
     expect(reduced).toBeTruthy()
     expect(reduced![0]).toMatch(/transition:\s*none/)
   })
 
   it('page-none 刻意无任何规则 —— 被「补全」即桌面被改', () => {
-    expect(source).not.toMatch(/\.page-none/)
+    expect(styleSource).not.toMatch(/\.page-none/)
   })
 
   it('page-fade 不进 styles/hyper.css（死选择器门禁约束：运行时类名无法在 src/ 立实义引用）', () => {
     const hyperCss = readFileSync(resolve(process.cwd(), 'src/styles/hyper.css'), 'utf8')
     expect(hyperCss).not.toContain('page-fade')
+  })
+
+  describe('量具自证：<style> 段抽取与断言有牙', () => {
+    it('extractStyleBlocks 只收 <style> 块，模板/脚本/注释里的样式文本不进入判据', () => {
+      const sample = [
+        '<template><!-- <style>.comment-fake { transition: opacity 200ms ease; }</style> --><div /></template>',
+        "<script setup lang=\"ts\">const decoy = '<style>.script-fake { transition: opacity 200ms ease; }</style>'</script>",
+        '<style scoped>.page-fade-enter-active { transition: opacity 160ms var(--kx-motion-ease-out); }</style>',
+      ].join('\n')
+      expect(extractStyleBlocks(sample)).toBe(
+        '.page-fade-enter-active { transition: opacity 160ms var(--kx-motion-ease-out); }',
+      )
+      expect(extractStyleBlocks(sample)).not.toContain('comment-fake')
+      expect(extractStyleBlocks(sample)).not.toContain('script-fake')
+    })
+
+    it('负控：破坏 styleSource 的时长后，同一断言必不匹配', () => {
+      expect(styleSource).toMatch(/transition:\s*opacity 160ms var\(--kx-motion-ease-out\)/)
+      const mutated = styleSource.replace(
+        /transition:\s*opacity 160ms var\(--kx-motion-ease-out\)/g,
+        'transition: opacity 200ms var(--kx-motion-ease-out)',
+      )
+      expect(mutated).not.toMatch(/transition:\s*opacity 160ms var\(--kx-motion-ease-out\)/)
+    })
   })
 })
