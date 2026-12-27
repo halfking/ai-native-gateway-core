@@ -242,7 +242,7 @@ func (h *Handler) handleNoTopicSessionSummarizeTitle(w http.ResponseWriter, r *h
 	}
 
 	virtualTaskID := noTopicSessionKey(prefix, hourStart)
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), adminLLMHandlerCtxTimeout())
 	defer cancel()
 
 	logs, err := h.loadNoTopicTaskLogsForTitle(ctx, prefix, hours, hourStart, r)

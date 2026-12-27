@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultAdminLLMTask_SessionTitle(t *testing.T) {
@@ -66,5 +67,32 @@ func TestResolveAdminLLMFallbackModel_NoDBDefault(t *testing.T) {
 	got := h.resolveAdminLLMFallbackModel(t.Context(), adminLLMTaskSessionTitle)
 	if got != "minimax-m2.7" {
 		t.Fatalf("got %q, want minimax-m2.7", got)
+	}
+}
+
+func TestAdminLLMHTTPTimeout_DefaultAndEnvOverride(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_ADMIN_LLM_TIMEOUT", "")
+	if got := adminLLMHTTPTimeout(); got != adminLLMDefaultHTTPTimeout {
+		t.Fatalf("default timeout = %v, want %v", got, adminLLMDefaultHTTPTimeout)
+	}
+	if got := adminLLMHandlerCtxTimeout(); got != adminLLMDefaultHTTPTimeout+15*time.Second {
+		t.Fatalf("default handler ctx = %v, want %v", got, adminLLMDefaultHTTPTimeout+15*time.Second)
+	}
+
+	t.Setenv("LLM_GATEWAY_ADMIN_LLM_TIMEOUT", "2m")
+	if got := adminLLMHTTPTimeout(); got != 2*time.Minute {
+		t.Fatalf("duration override = %v, want 2m", got)
+	}
+
+	t.Setenv("LLM_GATEWAY_ADMIN_LLM_TIMEOUT", "45")
+	if got := adminLLMHTTPTimeout(); got != 45*time.Second {
+		t.Fatalf("seconds override = %v, want 45s", got)
+	}
+
+	for _, bad := range []string{"0", "-5", "abc", "-10s"} {
+		t.Setenv("LLM_GATEWAY_ADMIN_LLM_TIMEOUT", bad)
+		if got := adminLLMHTTPTimeout(); got != adminLLMDefaultHTTPTimeout {
+			t.Fatalf("invalid override %q = %v, want default %v", bad, got, adminLLMDefaultHTTPTimeout)
+		}
 	}
 }

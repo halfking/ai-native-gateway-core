@@ -56,7 +56,7 @@ func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Req
 	sc := parseSessionScope(r)
 	scopedKey := scopedSessionIDKey(sc.SessionID)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), adminLLMHandlerCtxTimeout())
 	defer cancel()
 
 	if !requireSessionTaskAccess(w, r, ctx, h.db, taskID) {

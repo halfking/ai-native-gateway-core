@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,6 +19,38 @@ const (
 	adminLLMTaskSessionSummary = "session_summary"
 	adminLLMModelAuto          = "auto"
 )
+
+// adminLLMDefaultHTTPTimeout 是内部 LLM 任务（标题/总结等）单次调用的默认超时。
+//
+// 2026-12-28：原值 20s 是云端便宜模型时代的假设。把 work_type_model_route
+// 的 primary 切到本地模型后，实测 qwen4:35b-a3b 在 1300 字真实语料上
+// 标题 23.6s / 总结 21.6s、6400 字总结 58.7s，20s 会把正常请求硬杀成 502。
+// 提高到 90s，并允许用 LLM_GATEWAY_ADMIN_LLM_TIMEOUT（Go duration 或秒数）
+// 覆盖；对应 handler 的 ctx 预算由 adminLLMHandlerCtxTimeout 统一给出。
+const adminLLMDefaultHTTPTimeout = 90 * time.Second
+
+// adminLLMHTTPTimeout 读取内部 LLM 任务超时配置（默认 90s）。
+func adminLLMHTTPTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("LLM_GATEWAY_ADMIN_LLM_TIMEOUT"))
+	if raw == "" {
+		return adminLLMDefaultHTTPTimeout
+	}
+	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+		return d
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	slog.Warn("admin llm task: invalid LLM_GATEWAY_ADMIN_LLM_TIMEOUT; using default",
+		"value", raw, "default", adminLLMDefaultHTTPTimeout.String())
+	return adminLLMDefaultHTTPTimeout
+}
+
+// adminLLMHandlerCtxTimeout 是包住一次内部 LLM 调用的 handler 上下文预算：
+// 比客户端超时多留 15s 余量，避免 ctx 先于客户端超时触发而吞掉错误信息。
+func adminLLMHandlerCtxTimeout() time.Duration {
+	return adminLLMHTTPTimeout() + 15*time.Second
+}
 
 // adminLLMTaskConfig drives internal gateway LLM calls (title/summary).
 // Loaded from work_type_config when available; defaults are code fallbacks.
@@ -261,7 +294,7 @@ func (h *Handler) postAdminLLMChat(
 		req.Header.Set("X-Device-Seed", task.DeviceSeed)
 	}
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: adminLLMHTTPTimeout()}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", err

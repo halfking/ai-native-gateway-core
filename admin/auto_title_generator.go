@@ -1161,9 +1161,9 @@ func (g *AutoTitleGenerator) doCallAutoTitleOnce(
 		req.Header.Set("X-Device-Seed", task.DeviceSeed)
 	}
 
-	// Bumped from 20s → 30s (2026-08-06): when the cheap-model pool is busy
-	// the upstream may queue a few seconds before answering; 20s was too tight.
-	client := &http.Client{Timeout: 30 * time.Second}
+	// 2026-12-28: 与 admin_llm_task 共用同一超时配置（默认 60s）。本地模型
+	// 在真实标题语料上实测约 23.6s，原 30s 对长会话仍然偏紧。
+	client := &http.Client{Timeout: adminLLMHTTPTimeout()}
 	resp, err := client.Do(req)
 	if err != nil {
 		return adminLLMChatResult{}, err, 0, ""

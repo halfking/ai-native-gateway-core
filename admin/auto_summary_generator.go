@@ -58,7 +58,6 @@ const (
 	autoSummaryOriginActor      = "auto-summary-generator"
 	autoSummarySessionIDPrefix  = "gs" // appended before "_" to form "gs_gw_xxx" (sanitizer contract: gw_/gt_/gs_)
 	autoSummaryChunkApproxTurns = 5    // each chunk target turn count
-	autoSummaryHTTPTimeout      = 30 * time.Second
 )
 
 // Hardcoded fallbacks for when settings.Global is nil (local dev / unit
@@ -713,7 +712,9 @@ func (g *AutoSummaryGenerator) doCallSummaryOnce(
 		req.Header.Set("X-Device-Seed", task.DeviceSeed)
 	}
 
-	client := &http.Client{Timeout: autoSummaryHTTPTimeout}
+	// 2026-12-28: 与 admin_llm_task 共用同一超时配置（默认 60s），本地模型
+	// 处理长会话总结需要更长时间。
+	client := &http.Client{Timeout: adminLLMHTTPTimeout()}
 	resp, err := client.Do(req)
 	if err != nil {
 		return adminLLMChatResult{}, err, 0, ""
