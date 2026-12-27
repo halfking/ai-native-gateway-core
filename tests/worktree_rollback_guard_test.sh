@@ -18,6 +18,8 @@
 #      · 形态 C【工作树 VERSION 回退（未暂存）】⇒ rc=1
 #      · 形态 D【version.json build_seq 回退（未暂存）】⇒ rc=1
 #      · 形态 E【普通暂存改动（不改版本、非祖先树）】⇒ rc=0（零误报）
+#      · 形态 E2【祖先→HEAD 只新增文件、索引再暂存一个新文件】⇒ rc=0
+#        （★ 专钉「部分回退」判据的误报边界：新增路径不构成回退 ★）
 #      · 形态 F【版本号前进（暂存 bump）】⇒ rc=0（零误报）
 #      · 形态 G【非 git 目录】⇒ rc=2（★ 不能假绿、★ 也不能假红 ★）
 #      · 形态 H【索引 VERSION 回退而工作树是新的】⇒ rc=1（★ 索引臂 ★）
@@ -185,6 +187,42 @@ if [ "$(printf '%s' "$OUT_E" | grep -c "PASS" || true)" -gt 0 ]; then
   ok "形态 E 的输出标了 PASS"
 else
   bad "形态 E 的输出没有 PASS 标记"
+fi
+
+# ── 形态 E2：祖先→HEAD 只新增文件、索引再暂存一个新文件 ⇒ rc=0 ─────
+# ★ 为什么必须钉这一臂：★ 「部分回退」判据要求「索引树相对祖先只有新增路径」
+# ⇒ ★ 而「祖先→HEAD 只加过文件 ＋ 现在又暂存一个新文件」恰好也满足该形态
+# ⇒ ★ 若判据只查前一半、★ 这一形态就会被**误判成回退** ★ ⇒ ★ 必须再要求
+# 「所有已暂存路径在该祖先中**已存在**」才成立 ★（本臂即该边界的零误报钉测）。
+E2="$TMP/e2"
+mkdir -p "$E2"
+git init -q "$E2/work"
+(
+  cd "$E2/work" || exit 1
+  git config user.email t@t
+  git config user.name t
+  git config commit.gpgsign false
+  printf '2.6.22-bbbb2222-20261221-200\n' > VERSION
+  printf '{\n  "version": "2.6.22-bbbb2222-20261221-200",\n  "build_seq": 200\n}\n' > version.json
+  echo base > f
+  git add VERSION version.json f
+  git commit -qm base
+  echo g > g
+  git add g
+  git commit -qm add-g
+  echo n > n
+  git add n
+) >/dev/null 2>&1
+OUT_E2="$(cd "$E2/work" && bash "$TARGET" 2>&1)"; RC_E2=$?
+if [ "${RC_E2}" -eq 0 ]; then
+  ok "形态 E2（祖先只增文件＋暂存新文件）⇒ rc=0 放行（零误报）"
+else
+  bad "形态 E2（祖先只增文件＋暂存新文件）⇒ rc=${RC_E2}（应为 0）"; echo "$OUT_E2" | sed 's/^/      /'
+fi
+if [ "$(printf '%s' "$OUT_E2" | grep -c "PASS" || true)" -gt 0 ]; then
+  ok "形态 E2 的输出标了 PASS"
+else
+  bad "形态 E2 的输出没有 PASS 标记"
 fi
 
 # ── 形态 F：版本号前进（暂存 bump）⇒ rc=0（零误报）──────────────────
