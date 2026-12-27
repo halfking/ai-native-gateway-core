@@ -38,12 +38,15 @@ const { calls, ctrl, mockApprovalApi } = vi.hoisted(() => {
     resolvers: [] as Array<() => void>,
     /** 满页 fixture：否则「短页即无更多」会让尾部控件直接 exhausted，点不到。 */
     fullPage1: false,
+    /** 第 2 页复用第 1 页前两行的 id（request_id 每代不同）：用于证明 rowKey 按 id 去重。 */
+    duplicateId: false,
     /** 空结果 fixture：量桌面空态的内边距要用。 */
     empty: false,
     reset() {
       ctrl.defer = false
       ctrl.resolvers = []
       ctrl.fullPage1 = false
+      ctrl.duplicateId = false
       ctrl.empty = false
       // ★ `gen` 是闭包变量，不在 ctrl 上 —— 漏清它，第 N 个测试就拿到 #g15。
       //   第一版就栽在这：断言写死 '#g1'，而实际是 '#g15'，两边一起错。
@@ -83,6 +86,10 @@ const { calls, ctrl, mockApprovalApi } = vi.hoisted(() => {
         const generation = ++gen
         const items = ctrl.empty
           ? []
+          : ctrl.duplicateId
+          ? page === 1
+            ? Array.from({ length: 20 }, (_, k) => mk(k + 1, generation))
+            : [mk(1, generation), mk(2, generation)]
           : ctrl.fullPage1
           ? page === 1
             ? Array.from({ length: 20 }, (_, k) => mk(k + 1, generation))
@@ -159,18 +166,45 @@ const i18n = createI18n({
   },
 })
 
+let mockViewportWidth = 1280
+const mockMediaListeners: Array<() => void> = []
+
 function mockWindowClass(cls: 'compact' | 'expanded'): void {
   _resetForTests()
-  const lo = cls === 'compact' ? 0 : 1280
+  mockViewportWidth = cls === 'compact' ? 0 : 1280
+  mockMediaListeners.length = 0
   Object.defineProperty(window, 'matchMedia', {
     writable: true, configurable: true,
     value: (q: string) => {
       const min = q.match(/min-width:\s*([\d.]+)px/)
       const max = q.match(/max-width:\s*([\d.]+)px/)
-      const matches = min ? lo >= parseFloat(min[1]) : max ? lo <= parseFloat(max[1]) : false
-      return { matches, media: q, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }
+      const mql = {
+        media: q,
+        onchange: null,
+        addEventListener: (event: string, fn: () => void) => {
+          if (event === 'change') mockMediaListeners.push(fn)
+        },
+        removeEventListener: (event: string, fn: () => void) => {
+          if (event !== 'change') return
+          const idx = mockMediaListeners.indexOf(fn)
+          if (idx >= 0) mockMediaListeners.splice(idx, 1)
+        },
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }
+      Object.defineProperty(mql, 'matches', {
+        get: () =>
+          min ? mockViewportWidth >= parseFloat(min[1]!) : max ? mockViewportWidth <= parseFloat(max[1]!) : false,
+      })
+      return mql
     },
   })
+}
+
+function switchWindowClass(cls: 'compact' | 'expanded'): void {
+  mockViewportWidth = cls === 'compact' ? 0 : 1280
+  for (const fn of [...mockMediaListeners]) fn()
 }
 
 async function factory() {
@@ -223,7 +257,7 @@ describe('ApprovalListView：桌面页码路径零回归', () => {
 
   /**
    * ★ 行为断言，不是源码断言。
-   *   第一版写的是 `expect(codeOnly).toContain('empty-padding="64px"')` ——
+   *   第一版写的是对源码串 `empty-padding="64px"` 的 `toContain` 断言 ——
    *   那是**恒真**：把 `ResponsiveDataView` 的默认值从 40px 改成别的，
    *   本页照样传着 64px，源码断言仍绿，但**别的页面**的空态已经变了。
    *   真正要守的是「迁入本组件后本页空态像素不变」，所以渲染出来量。
@@ -401,25 +435,80 @@ describe('ApprovalListView：跨层契约', () => {
     expect(body).not.toMatch(/page_size/)
   })
 
-  it('rowKey 用后端主键 id，不是数组下标', () => {
-    expect(codeOnly).toContain('rowKey: (item) => item.id')
-    // 兜底：即便有人改成下标，也必须带明确的注释说明后果
-    expect(codeOnly).not.toMatch(/rowKey:\s*\(.*\)\s*=>\s*i\b/)
+  it('rowKey 用后端主键 id，不是数组下标', async () => {
+    // 第 2 页复用第 1 页前两行的 id（request_id 每代不同）：按 id 去重应仍为 20 张，
+    // 按 request_id 去重会变 22 张，按下标/单键会只剩 1 张或直接撞键。
+    mockWindowClass('compact')
+    ctrl.duplicateId = true
+    const w = await factory()
+    expect(w.findAll('.card')).toHaveLength(20)
+    await w.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(w.findAll('.card')).toHaveLength(20)
   })
 
-  it('页码与连续加载各自独立，不共享同一个 ref', () => {
-    expect(codeOnly).toContain('const approvals = ref<ApprovalItem[]>([])')
-    expect(codeOnly).toContain('const continuous = createHyperPages<ApprovalItem>(')
-    expect(codeOnly).not.toMatch(/continuous\.(rows|hasMore|state)\.value\s*=/)
+  it('页码与连续加载各自独立，不共享同一个 ref', async () => {
+    // 桌面翻页只换表格、不出卡片，页码信息前进到第 2 页
+    const w = await factory()
+    await w.find('.pagination').findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(w.find('table tbody tr').text()).toMatch(/#g2(?!\d)/)
+    expect(w.find('[data-testid="card-list"]').exists()).toBe(false)
+    expect(w.find('.pagination-info').text()).toContain('2/6')
+
+    // compact 独立挂载：从自己的第 1 页开始（不继承桌面页码位置），只累积卡片
+    mockWindowClass('compact')
+    ctrl.fullPage1 = true
+    const wc = await factory()
+    expect(wc.findAll('.card')).toHaveLength(20)
+    expect(wc.find('.pagination').exists()).toBe(false)
+    await wc.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(wc.findAll('.card')).toHaveLength(22)
   })
 
-  it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', () => {
-    expect(codeOnly).toContain('!isCompact.value && totalPages.value > 1')
-    expect(codeOnly).toMatch(/<HyperLoadMore[\s\S]{0,60}v-if="isCompact"/)
+  it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', async () => {
+    const w = await factory()
+    expect(w.findAll('.pagination')).toHaveLength(1)
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
+
+    // 同一实例从桌面切到 compact：totalPages 仍为 6，页码条必须因 isCompact 消失
+    switchWindowClass('compact')
+    await flushPromises()
+    expect(w.findAll('.pagination')).toHaveLength(0)
+    expect(w.find('.hyper-load-more').exists()).toBe(true)
   })
 
-  it('reload() 统一分派两条路径，且 compact 下先作废再重取', () => {
-    expect(codeOnly).toMatch(/async function reload\(\)[\s\S]{0,320}continuous\.invalidate\(\)[\s\S]{0,80}continuous\.loadFirst\(\)/)
+  it('reload() 统一分派两条路径，且 compact 下先作废再重取', async () => {
+    // 桌面：翻到第 2 页后改筛选 ⇒ 回第 1 页重取并带上新筛选条件
+    const w = await factory()
+    await w.find('.pagination').findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(calls[1].page).toBe(2)
+    await w.findAll('select.form-select')[0].setValue('approved')
+    await flushPromises()
+    expect(calls[2].page).toBe(1)
+    expect(calls[2].status).toBe('approved')
+
+    // compact：第 1 页在途时改筛选 ⇒ 先 invalidate 再 loadFirst，旧结果不落地
+    mockWindowClass('compact')
+    ctrl.defer = true
+    calls.length = 0
+    ctrl.resolvers.length = 0
+    const wc = mount(ApprovalListView, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(calls).toHaveLength(1)
+    await wc.findAll('select.form-select')[0].setValue('approved')
+    await flushPromises()
+    expect(calls).toHaveLength(2)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    const list = wc.find('[data-testid="card-list"]').text()
+    expect(list, '旧请求（#g4）的结果不应落地').not.toMatch(/#g4(?!\d)/)
+    expect(list, '新请求（#g5）的结果应落地').toMatch(/#g5(?!\d)/)
   })
 
   it('客户端搜索两条路径共用 applySearch（改搜索不会漏改一条）', () => {
@@ -427,11 +516,27 @@ describe('ApprovalListView：跨层契约', () => {
     expect((codeOnly.match(/applySearch\(/g) ?? []).length).toBeGreaterThanOrEqual(3)
   })
 
-  it('没有新增请求端点（仍走 api/approval 的 getApprovalList）', () => {
+  it('没有新增请求端点（仍走 api/approval 的 getApprovalList）', async () => {
+    const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getApprovalList')
+    const { getApprovalList } = await import('../api/approval')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      vi.mocked(getApprovalList).mockClear()
+      const w = await factory()
+      await w.find('.pagination').findAll('button')[1].trigger('click')
+      await flushPromises()
+      expect(getApprovalList).toHaveBeenCalledTimes(2)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {
