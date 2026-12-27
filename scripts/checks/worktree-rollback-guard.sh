@@ -96,7 +96,7 @@ add_warn()  { printf '%s\n' "$1" >> "$WARNS"; }
 # ── ① 整树快照回退 ──────────────────────────────────────────────────────
 EXACT_HIT=""
 if [ "$WRITE_TREE" != "$HEAD_TREE" ]; then
-  EXACT_HIT="$(git log --format='%T %H' HEAD 2>/dev/null | awk -v t="$WRITE_TREE" '$1 == t { print $2; exit }')"
+  EXACT_HIT="$(git log --format='%T %H' HEAD 2>/dev/null | awk -v t="$WRITE_TREE" '!found && $1 == t { print $2; found = 1 }')"
   if [ -n "$EXACT_HIT" ]; then
     EXACT_SUBJ="$(git log -1 --format='%h %s' "$EXACT_HIT" 2>/dev/null || true)"
     add_block "整树快照回退：git write-tree（${WRITE_TREE:0:10}）逐字等于祖先提交 ${EXACT_SUBJ} 的树（★ git checkout/read-tree 或 stash 误用所致？）"
