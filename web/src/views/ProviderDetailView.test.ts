@@ -1,6 +1,53 @@
-import { describe, expect, it } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { describe, expect, it, vi } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import ProviderDetailView from './ProviderDetailView.vue'
+
+// L518（§7-3 同族面方案 0）收口：本文件原 3 条脚本正则断言（route.query.tab 默认回退、
+// credential_id 解析、errorCredentialId 回写）改为运行时：mock 路由/api/store 后 mount 视图，
+// 断言 tab 高亮、ErrorDetailTab 收到的 credentialId 与 setTab 回写 query。
+const routeState = vi.hoisted(() => ({ params: { id: '1' } as Record<string, string>, query: {} as Record<string, unknown> }))
+const routerMock = vi.hoisted(() => ({ replace: vi.fn(async (_arg: { query: Record<string, string> }) => undefined), push: vi.fn() }))
+vi.mock('vue-router', () => ({
+  useRoute: () => routeState,
+  useRouter: () => routerMock,
+}))
+vi.mock('../api', () => ({
+  getProviderDetail: vi.fn(async () => ({ id: 1, display_name: 'Provider A', enabled: true, manual_disabled: false })),
+  getProviderCredentials: vi.fn(async () => []),
+  getProviderRecentProbeFailures: vi.fn(async () => ({ models: [] })),
+  diagnoseProvider: vi.fn(),
+  toggleProvider: vi.fn(),
+  setProviderManualDisabled: vi.fn(),
+  deleteProvider: vi.fn(),
+}))
+vi.mock('../store', () => ({ isSuperAdmin: () => true }))
+vi.mock('../i18n/errorSurface', () => ({
+  surfaceError: (e: unknown, opts?: { key?: string }) => `${opts?.key ?? 'error'}: ${(e as Error)?.message ?? ''}`,
+}))
+vi.mock('../composables/useConfirmDialog', () => ({ confirmDialog: vi.fn(async () => true) }))
+
+const i18n = createI18n({ legacy: false, locale: 'zh-CN', missingWarn: false, fallbackWarn: false, messages: { 'zh-CN': {} } })
+
+const CHILD_STUBS = {
+  OverviewCards: true,
+  CredsTab: { name: 'CredsTab', template: '<div class="creds-tab-stub" />' },
+  ModelsTab: true,
+  QualityTab: true,
+  LogsTab: true,
+  ErrorDetailTab: { name: 'ErrorDetailTab', props: ['credentialId'], template: '<div class="error-detail-stub" />' },
+  DiagTab: true,
+  ProbeHistoryTab: true,
+  SettingsTab: true,
+}
+
+function mountView() {
+  return mount(ProviderDetailView, {
+    global: { plugins: [i18n], stubs: CHILD_STUBS },
+  })
+}
 
 // ProviderDetailView tab/menu parity guard (added 2026-08-31)
 //
@@ -172,18 +219,50 @@ describe('provider detail tab/menu parity', () => {
     }
   })
 
+  // L518（§7-3 同族面方案 0）收口：原 3 条脚本正则断言转运行时（路由查询驱动 tab/credential_id）。
   it('tab defaults: route.query.tab falls back to "creds" and "error-detail" requires credential_id', async () => {
     // Pins the route-driven defaults so a future refactor that drops
     // the fallback (or removes credential_id plumbing) doesn't silently
     // leave error-detail open with no row selected.
-    const source = await readProviderDetailViewSource()
-    // The source uses `route.query.tab === 'string' ? ... : 'creds'`
-    // (NOT typeof — the typeof check is a no-op since query.tab is
-    // either string | string[] | undefined; using === 'string'
-    // narrows correctly). Tolerate whitespace variations.
-    expect(source).toMatch(/route\.query\.tab\s*===\s*'string'\s*\?\s*route\.query\.tab\s*:\s*'creds'/)
-    expect(source).toMatch(/route\.query\.credential_id/)
-    expect(source).toMatch(/errorCredentialId\.value\s*=\s*id/)
+    routeState.query = {}
+    routerMock.replace.mockClear()
+    const w = mountView()
+    await flushPromises()
+    const tabs = w.findAll('.tab-btn')
+    expect(tabs.length).toBeGreaterThanOrEqual(5)
+    // query.tab 缺省 ⇒ 第一个 tab（creds）高亮，error-detail 不渲染
+    expect(tabs[0].classes()).toContain('active')
+    expect(w.findComponent({ name: 'ErrorDetailTab' }).exists()).toBe(false)
+    w.unmount()
+
+    // error-detail + 合法 credential_id ⇒ 第 5 个 tab 高亮且 ErrorDetailTab 收到 id
+    routeState.query = { tab: 'error-detail', credential_id: '5' }
+    const w2 = mountView()
+    await flushPromises()
+    const errTab = w2.findComponent({ name: 'ErrorDetailTab' })
+    expect(errTab.exists()).toBe(true)
+    expect(errTab.props('credentialId')).toBe(5)
+    expect(w2.findAll('.tab-btn')[4].classes()).toContain('active')
+    w2.unmount()
+
+    // credential_id 非法 ⇒ errorCredentialId 为 undefined
+    routeState.query = { tab: 'error-detail', credential_id: 'abc' }
+    const w3 = mountView()
+    await flushPromises()
+    expect(w3.findComponent({ name: 'ErrorDetailTab' }).props('credentialId')).toBeUndefined()
+    w3.unmount()
+
+    // errorCredentialId.value = id 回写路径：CredsTab 打开 error-detail(id=7) ⇒ query 带 credential_id=7
+    routeState.query = {}
+    const w4 = mountView()
+    await flushPromises()
+    w4.findComponent({ name: 'CredsTab' }).vm.$emit('open-error-detail', 7)
+    await flushPromises()
+    const lastCall = routerMock.replace.mock.calls.at(-1)![0]
+    expect(lastCall.query.tab).toBe('error-detail')
+    expect(lastCall.query.credential_id).toBe('7')
+    expect(w4.findComponent({ name: 'ErrorDetailTab' }).props('credentialId')).toBe(7)
+    w4.unmount()
   })
 
   it('zh-CN tab keys are stable (no rename allowed without updating CANONICAL_TABS)', async () => {
