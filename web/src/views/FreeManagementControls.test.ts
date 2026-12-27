@@ -15,6 +15,30 @@ function rule(view: 'Pool' | 'Discovery', selector: string) {
   }
 }
 
+function declarations(css: string, selector: string) {
+  const want = selector.split(',').map((s) => s.trim()).sort().join(', ')
+  const style = document.createElement('style')
+  style.textContent = css
+  document.head.append(style)
+  try {
+    const matched = Array.from(style.sheet!.cssRules).filter(
+      (entry): entry is CSSStyleRule =>
+        entry instanceof CSSStyleRule && entry.selectorText.split(',').map((s) => s.trim()).sort().join(', ') === want,
+    )
+    if (!matched.length) return null
+    const out: Record<string, string> = {}
+    for (const entry of matched) {
+      for (let i = 0; i < entry.style.length; i++) {
+        const prop = entry.style[i]!
+        out[prop] = entry.style.getPropertyValue(prop)
+      }
+    }
+    return out
+  } finally {
+    style.remove()
+  }
+}
+
 describe('Free management controls', () => {
   it('keeps pool selects within their grid cells and wraps actions', () => {
     const select = rule('Pool', '.form-item select')
@@ -35,7 +59,14 @@ describe('Free management controls', () => {
 
 it('uses intrinsic control widths by default without narrowing text fields', () => {
   const css = readFileSync('src/style.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  expect(css).not.toMatch(/input, select, textarea\s*\{[^}]*width:\s*100%/)
-  expect(css).toMatch(/select, \.btn\s*\{[^}]*width:\s*fit-content;[^}]*max-width:\s*100%/)
-  expect(css).toMatch(/input, textarea\s*\{[^}]*width:\s*100%/)
+  const combined = declarations(css, 'input, select, textarea')
+  expect(combined, 'style.css 缺少 input, select, textarea 基础规则').not.toBeNull()
+  expect(combined!.width, '基础规则不应把 select 压成 100%').not.toBe('100%')
+  const intrinsic = declarations(css, 'select, .btn')
+  expect(intrinsic, 'style.css 缺少 select, .btn 规则').not.toBeNull()
+  expect(intrinsic!.width).toBe('fit-content')
+  expect(intrinsic!['max-width']).toBe('100%')
+  const textFields = declarations(css, 'input, textarea')
+  expect(textFields, 'style.css 缺少 input, textarea 规则').not.toBeNull()
+  expect(textFields!.width).toBe('100%')
 })

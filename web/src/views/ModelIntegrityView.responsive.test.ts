@@ -826,11 +826,26 @@ describe('ModelIntegrityView：空态归属与跨层契约', () => {
     for (const m of block.matchAll(/'([a-z-]+)':\s*'([a-z]+)'/g)) parsed.set(m[1]!, m[2]!)
     expect(parsed.size, `映射表只解析出 ${parsed.size} 项`).toBe(Object.keys(TABLE).length)
 
+    const styleOnly = SOURCE.split('<style scoped>')[1]!.split('</style>')[0]!
+    const styleRules = (() => {
+      const styleEl = document.createElement('style')
+      styleEl.textContent = styleOnly
+      document.head.append(styleEl)
+      try {
+        return Array.from(styleEl.sheet!.cssRules).filter((entry): entry is CSSStyleRule => entry instanceof CSSStyleRule)
+      } finally {
+        styleEl.remove()
+      }
+    })()
+
     for (const [cls, want] of Object.entries(TABLE)) {
-      const css = new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`).exec(SOURCE)
-      expect(css, `<style> 里找不到 .${cls}`).toBeTruthy()
-      const token = /color:\s*var\((--[a-z-]+)\)/.exec(css![1]!)![1]!
-      expect(TOKEN_TONE[token], `${cls} 的 color 是 ${token}，映射表里没有这一档`).toBeTruthy()
+      const matched = styleRules.filter((entry) => entry.selectorText.split(',').map((s) => s.trim()).includes(`.${cls}`))
+      expect(matched.length, `<style> 里找不到 .${cls}`).toBeGreaterThan(0)
+      const token = matched
+        .map((entry) => /var\((--[a-z-]+)\)/.exec(entry.style.getPropertyValue('color'))?.[1])
+        .find((value): value is string => Boolean(value))
+      expect(token, `.${cls} 的 color 没有取变量`).toBeTruthy()
+      expect(TOKEN_TONE[token!], `${cls} 的 color 是 ${token}，映射表里没有这一档`).toBeTruthy()
       expect(parsed.get(cls), `${cls} 的 tone`).toBe(want)
     }
   })
