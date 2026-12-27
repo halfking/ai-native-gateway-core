@@ -140,4 +140,11 @@ var bankStartupGuardRegistry = []bankStartupGuardEntry{
 		Point:     "session audit 超时动作（HotReload 项）",
 		Semantics: "auto_approve ⇒ 人没响应系统替他批 ⇒ 绕过人工审批闸",
 	},
+	{
+		Number:    "⑪扩展",
+		Name:      "bankSensitiveWordEngineEmptyStartupError",
+		Kind:      bankGuardKindStartup,
+		Point:     "敏感词引擎词表（有效 JSON 但 LoadedWordCount==0）",
+		Semantics: "词表为空 ⇒ 引擎放行所有检查 ⇒ 管理面与 v2 governance_security 静默失效",
+	},
 }

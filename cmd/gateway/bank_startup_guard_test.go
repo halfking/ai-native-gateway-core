@@ -219,6 +219,9 @@ func TestBankQ4BUnifiedGuards_ProcessEnvDefaultOff(t *testing.T) {
 	if err := bankSecurityKernelStartupError(os.LookupEnv, errors.New("boom")); err != nil {
 		t.Fatalf("default profile must not block security kernel startup: %v", err)
 	}
+	if err := bankSensitiveWordEngineEmptyStartupError(os.LookupEnv, 0); err != nil {
+		t.Fatalf("default profile must not block empty sensitive word engine startup: %v", err)
+	}
 }
 
 // SmartSaniGuard 装配降级/失败（Q4-b 统一收口 ⑥）：Bank 画像下拒启，default 零变更。
@@ -670,5 +673,70 @@ func TestBankSecurityKernelGateWiredInMain(t *testing.T) {
 	if gateIdx < initIdx || gateIdx > afterIdx {
 		t.Fatalf("security kernel gate must sit between initSecurityKernelWithConfigError and wireSecurityKernelEgressGate (init=%d gate=%d after=%d)",
 			initIdx, gateIdx, afterIdx)
+	}
+}
+
+// 敏感词词表为空（Q4-b ⑪ 扩展）：Bank 画像下拒启，default 零变更。
+func TestBankSensitiveWordEngineEmptyStartupError(t *testing.T) {
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) {
+			v, ok := vals[k]
+			return v, ok
+		}
+	}
+	cases := []struct {
+		name        string
+		vals        map[string]string
+		wordCount   int
+		wantErr     bool
+		wantContain string
+	}{
+		{name: "default + 0 words → allowed (legacy INFO only)", vals: map[string]string{}, wordCount: 0},
+		{name: "default + words present → allowed", vals: map[string]string{}, wordCount: 3},
+		{name: "bank explicit false + 0 words → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "false"}, wordCount: 0},
+		{name: "bank global + words present → allowed", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, wordCount: 3},
+		{name: "bank global + 0 words → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "true"}, wordCount: 0, wantErr: true, wantContain: "loaded 0 sensitive words"},
+		{name: "bank per-tenant + 0 words → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_TENANTS": "bank-a"}, wordCount: 0, wantErr: true, wantContain: "refusing to start"},
+		{name: "malformed bank switch → refuse", vals: map[string]string{"LLM_GATEWAY_BANK_SECURITY_PROFILE": "not-a-bool"}, wordCount: 3, wantErr: true, wantContain: "invalid bank security profile env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bankSensitiveWordEngineEmptyStartupError(lookup(tc.vals), tc.wordCount)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected startup error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.wantContain) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected nil error, got %v", err)
+			}
+		})
+	}
+}
+
+// main.go 必须在敏感词引擎构建成功分支接 Bank 拒启闸（admin 接线之前）。
+func TestBankSensitiveWordEngineEmptyGateWiredInMain(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	text := string(src)
+	call := "bankSensitiveWordEngineEmptyStartupError(os.LookupEnv, swEngine.LoadedWordCount())"
+	if got := strings.Count(text, call); got != 1 {
+		t.Fatalf("main.go bankSensitiveWordEngineEmptyStartupError call sites = %d, want 1", got)
+	}
+	buildIdx := strings.Index(text, "swEngine.BuildFromFile(swCfgPath)")
+	gateIdx := strings.Index(text, call)
+	adminIdx := strings.Index(text, "adminHandler.SetSensitiveWordEngine(swEngine)")
+	if buildIdx < 0 || gateIdx < 0 || adminIdx < 0 {
+		t.Fatalf("anchors missing: build=%d gate=%d admin=%d", buildIdx, gateIdx, adminIdx)
+	}
+	if gateIdx < buildIdx || gateIdx > adminIdx {
+		t.Fatalf("empty sensitive word engine gate must sit after BuildFromFile and before admin wiring (build=%d gate=%d admin=%d)",
+			buildIdx, gateIdx, adminIdx)
 	}
 }

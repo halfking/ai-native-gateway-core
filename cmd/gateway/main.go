@@ -7239,6 +7239,12 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
+		// Q4-b ⑪ 扩展（L503／第 372 轮）：Bank 画像下有效 JSON 但词表为空 ⇒ 拒启
+		// （default 画像零变更：仍仅 INFO 日志＋空引擎）。
+		if bankErr := bankSensitiveWordEngineEmptyStartupError(os.LookupEnv, swEngine.LoadedWordCount()); bankErr != nil {
+			slog.Error("bank profile: sensitive word engine is empty; refusing to start (fail-closed)", "error", bankErr)
+			os.Exit(1)
+		}
 		slog.Info("sensitive word engine ready", "words", swEngine.LoadedWordCount())
 	}
 	// Wire into admin handler immediately so /api/admin/sensitive-words/*

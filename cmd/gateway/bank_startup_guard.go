@@ -76,13 +76,16 @@
 //	     画像 / 非 v2 路径恒 nil（default 仍仅记 WARN，零行为变更）。Bank env 解析
 //	     失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断闸同口径）。
 //
-//	Sensitive Word Engine（敏感词配置缺失/非法，2026-12-27 收口）：
-//	  ⑪ Bank 画像生效且 configs/sensitive_words.json 读取/解析失败 ⇒ **拒绝启动**。
-//	     现状：BuildFromFile 失败仅 slog.Warn 并保持空引擎（所有检查放行）⇒ admin
-//	     管理面与 v2 governance_security 敏感词插件都拦不了任何东西 ⇒ Bank 下必须
-//	     fail-closed。default 画像恒 nil（既有行为零变更：仅 WARN＋空引擎）。Bank
-//	     env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2
-//	     PI 闸同口径）。有效 JSON 但词表为空（LoadedWordCount==0）不在此闸（记边界）。
+//	Sensitive Word Engine（敏感词配置缺失/非法/空词表，2026-12-27 收口）：
+//	  ⑪ Bank 画像生效且 configs/sensitive_words.json 读取/解析失败，或文件有效
+//	     但加载出的词表为空（LoadedWordCount==0）⇒ **拒绝启动**。
+//	     现状：BuildFromFile 失败仅 slog.Warn 并保持空引擎（所有检查放行）；词表
+//	     为空时也只打一条 "sensitive word engine ready words=0" ⇒ admin 管理面与
+//	     v2 governance_security 敏感词插件都拦不了任何东西 ⇒ Bank 下必须
+//	     fail-closed。default 画像恒 nil（既有行为零变更：仍仅 WARN/INFO＋空引擎）。
+//	     Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/
+//	     硬阻断/v2 PI 闸同口径）。空词表由 bankSensitiveWordEngineEmptyStartupError
+//	     （Q4-b ⑪ 扩展；L503／第 372 轮）在 BuildFromFile 成功分支内判定。
 //
 //	Security Kernel（配置 env 非法，2026-12-27 收口）：
 //	  ⑫ Bank 画像生效且 LLM_GATEWAY_SECURITY_KERNEL_* 配置解析失败 ⇒ **拒绝启动**。
@@ -310,7 +313,7 @@ func bankV2PromptInjectionDetectorStartupError(lookup func(string) (string, bool
 // 口径：Bank 画像生效且 initErr != nil ⇒ 拒绝启动（BuildFromFile 失败后引擎保持空，
 // 所有检查放行 ⇒ admin 管理面与 v2 governance_security 敏感词插件都拦不了任何东西）。
 // default 画像 / 无错 ⇒ nil（既有行为零变更：仍仅 WARN＋空引擎）。有效 JSON 但词表为
-// 空（LoadedWordCount==0）不算错误，记边界。
+// 空（LoadedWordCount==0）由 bankSensitiveWordEngineEmptyStartupError（⑪ 扩展）判定。
 // Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2 PI 闸同口径）。
 func bankSensitiveWordEngineStartupError(lookup func(string) (string, bool), initErr error) error {
 	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
@@ -391,4 +394,28 @@ func bankPluginRegistryStartupError(lookup func(string) (string, bool), registry
 	}
 	return fmt.Errorf("bank security profile is active but the plugin registry failed to initialise: %w; "+
 		"refusing to start with auth/approval plugin faces silently falling back to legacy implementations", registryErr)
+}
+
+// bankSensitiveWordEngineEmptyStartupError 判敏感词词表为空在启动期是否必须拒绝启动
+// （Q4-b ⑪ 扩展；L503／第 372 轮）。
+//
+// wordCount：BuildFromFile 成功后的 swEngine.LoadedWordCount()。
+//
+// 口径：Bank 画像生效且 wordCount <= 0 ⇒ 拒绝启动。有效 JSON 但词表为空（含全空白词
+// 被跳过）时 BuildFromFile 返回 nil、引擎加载 0 词 ⇒ 所有检查放行，与读取/解析失败
+// 同属「能力缺席却不报错」形态 ⇒ 必须 fail-closed。
+// default 画像 / 非空词表 ⇒ nil（既有行为零变更：仍仅 INFO "sensitive word engine
+// ready" words=0）。
+// Bank env 解析失败 ⇒ error（与 T-04/T-06/T-07/SmartSaniGuard/输出合规/硬阻断/v2 PI/
+// 敏感词引擎/安全内核/raw-log/插件注册表闸同口径）。
+func bankSensitiveWordEngineEmptyStartupError(lookup func(string) (string, bool), wordCount int) error {
+	bankActive, err := seckernel.BankProfileActiveFromLookup(lookup)
+	if err != nil {
+		return fmt.Errorf("invalid bank security profile env: %w", err)
+	}
+	if !bankActive || wordCount > 0 {
+		return nil
+	}
+	return errors.New("bank security profile is active and configs/sensitive_words.json loaded 0 " +
+		"sensitive words; refusing to start with sensitive word filtering silently left empty (all checks pass)")
 }
