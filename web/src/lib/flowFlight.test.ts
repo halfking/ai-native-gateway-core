@@ -80,3 +80,18 @@ it('does not turn a no_route concurrency error into a provider trip', () => {
   const sent = gatewayTrace({}, [miss, { action: 'upstream_request', seq: 2 }, reply])
   expect(sent).toMatchObject({ dispatched: true, stopped: false, limitOrigin: 'upstream' })
 })
+
+it('bypasses content checks only for a confirmed local scope, preserving conflicting evidence', () => {
+  const local = { action: 'arrive', detail: { local_inference: 'true' } }
+  const send = [{ action: 'route_resolved' }, { action: 'node_enqueued' }, { action: 'upstream_request' }]
+  const trace = gatewayTrace({}, [local, ...send])
+  expect(throughGateway({ ...journey, trace }).edges).toEqual([
+    'in', 'rail:0', 'rail:local', 'rail:3', 'rail:4', 'model', 'provider',
+  ])
+  for (const events of [send, [local, { action: 'sanitize_applied' }, ...send],
+    [{ action: 'arrive', local_inference: 'false' }, ...send]]) {
+    expect(throughGateway({ ...journey, trace: gatewayTrace({}, events) }).edges).toContain('rail:1')
+  }
+  const blocked = gatewayTrace({ status: 'failure', error_kind: 'policy_violation' }, [local])
+  expect(throughGateway({ ...journey, trace: blocked }).edges).toEqual(['in', 'rail:0', 'rail:1'])
+})

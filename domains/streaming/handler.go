@@ -1691,10 +1691,7 @@ func (h *ChatHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request) {
 		// ── 2026-08-15 (V3.3-OBS OBS-B1): arrive 动作事件（S1，24 号 §2）──────
 		// 客户端请求到达网关。client_protocol 按路径推断；model(原始) 在 body
 		// 解析之后才可知，route_resolved 事件会带上解析结果，此处不重复。
-		h.emitAction(r.Context(), requestID, liveactions.ActionArrive, map[string]string{
-			"client_protocol": clientProtocolFromPath(r.URL.Path),
-			"method":          r.Method,
-		})
+		h.emitAction(r.Context(), requestID, liveactions.ActionArrive, arrivalDetail(r))
 		// ── 2026-11-16（/live 阶段树 Phase 1）：输入侧脱敏判定投递 ──
 		// 脱敏中间件在 serveHTTPInner **之前**就跑完了 ⇒ 到这里「脱敏跑没跑」
 		// 是确定的；命中几处 / 跑了多久从 ctx 的**计数载体**取（不含任何原文）。

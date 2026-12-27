@@ -23,6 +23,7 @@ export default {
     routing: 'Routing', queue: 'Queue', upstream: 'Upstream',
     accessInfo: 'Receive and parse the request, then authenticate the caller.',
     throttleInfo: 'Check the request rate and remaining quota. The gateway rejects requests over the limit here.',
+    localBypass: 'Local · skipped',
     securityInfo: 'Check approvals, injection risks and sensitive content. Apply the policy to allow or block the request.',
     routingInfo: 'Choose a model, provider and available credential. Switch routes if needed.',
     queueInfo: 'Wait for a slot when the model or node reaches its concurrency limit.',

@@ -29,3 +29,10 @@ it('labels a monthly budget stop at the quota gate', () => {
   const device = mount(FactoryStation, { props: { station: 'throttle', trace }, global: { plugins: [i18n] } })
   expect(device.get('.alarm').text()).toContain(en.flow.budgetBlocked)
 })
+
+it('labels the local bypass using flattened SSE evidence', () => {
+  const trace = gatewayTrace({}, [{ action: 'arrive', local_inference: 'true' }])
+  const device = mount(FactoryStation, { props: { station: 'security', trace }, global: { plugins: [i18n] } })
+  expect(device.get('.reading').text()).toMatch(/local/i)
+  expect(device.classes()).not.toContain('observed')
+})
