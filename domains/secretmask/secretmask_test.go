@@ -151,6 +151,11 @@ func TestMaskSecrets_WordInternalIdentifiersSurvive(t *testing.T) {
 		"api_key: sk-" + strings.Repeat("e", 40),
 		// MCP 工具名把工具名拼在凭据前面（`chosen__` + secret）⇒ 必须仍遮。
 		"chosen__sk-proj-" + strings.Repeat("f", 48),
+		// 词内 sk_ 与真实凭据粘在同一 token：跳过词内命中后必须续扫到
+		// `_` 后的真实凭据（修前整段被吞 ⇒ 漏遮）。
+		"task_type_sk-" + strings.Repeat("f", 40),
+		"task_type_sk-proj-" + strings.Repeat("f", 40),
+		"risk_sk_live_" + strings.Repeat("g", 24),
 	}
 	for _, in := range masked {
 		out := MaskSecrets(in)

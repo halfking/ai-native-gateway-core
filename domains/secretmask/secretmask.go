@@ -166,21 +166,32 @@ func MaskSecrets(text string) string {
 
 // replaceAtWordStart 等价于 ReplaceAllString(out, Placeholder)，但跳过
 // 「前一字节是 ASCII 字母或数字」的命中（词内标识符，如 `task_type_…`）。
+//
+// ★ 2026-12-27（L507 补记）★：词内命中被跳过时必须**继续向后扫**，不能
+// 直接 continue 到下一个不重叠匹配 —— 正则的贪心匹配会把词内 `sk_` 之后
+// 直到 token 末尾的字符全吃进去（字符类含 `-`/`_`/字母数字）⇒ 若同一 token
+// 后面还粘着真实凭据（实测 `task_type_sk-<40>`）⇒ 整段被算作「词内命中」
+// 跳过 ⇒ **真实凭据漏遮**。修法：跳过时从命中起点 +1 重新搜索，让后面
+// 位于词首（如 `_` 之后）的 `sk-…` 仍能被找到。
 func replaceAtWordStart(re *regexp.Regexp, text string) string {
-	locs := re.FindAllStringIndex(text, -1)
-	if len(locs) == 0 {
-		return text
-	}
 	var b strings.Builder
 	b.Grow(len(text))
-	last := 0
-	for _, loc := range locs {
-		if loc[0] > 0 && isASCIIAlnum(text[loc[0]-1]) {
+	last, pos := 0, 0
+	for pos < len(text) {
+		loc := re.FindStringIndex(text[pos:])
+		if loc == nil {
+			break
+		}
+		start, end := pos+loc[0], pos+loc[1]
+		if start > 0 && isASCIIAlnum(text[start-1]) {
+			// 词内命中：只跳过这个起点，继续向后找词首命中。
+			pos = start + 1
 			continue
 		}
-		b.WriteString(text[last:loc[0]])
+		b.WriteString(text[last:start])
 		b.WriteString(Placeholder)
-		last = loc[1]
+		last = end
+		pos = end
 	}
 	if last == 0 {
 		return text
