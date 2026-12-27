@@ -7,8 +7,12 @@
 #   ③ CDP 探针 assert-default-ia.mjs —— 布局/DOM/存储/1024-1023 断点/抽屉导航
 #
 # 预置会话（无口令路径）：
-#   · 在 245 本机用 /opt/llm-gateway-go/.env 的密钥现签短期 super_admin JWT
+#   · 在目标机本机现签短期 super_admin JWT
 #     （密钥与 token 不出机器；token 只经 ssh stdout 落到本机 0600 临时文件，跑完删除）；
+#     - 默认 SEED_MINT_MODE=envfile（245）：读 /opt/llm-gateway-go/.env 的密钥，
+#       用 maestro/tools/mint-jwt-envfile.py 经 ssh stdin 执行；
+#     - SEED_MINT_MODE=container（211）：读 211 活跃容器 env 的 LLM_GATEWAY_SECRET_KEY，
+#       用 maestro/tools/mint-jwt-token.py 经 ssh stdin 执行（211 环境文件无密钥键）；
 #   · 通过 maestro/tools/seed-session.mjs 注入 Maestro 自起 Chrome 与探针 Chrome。
 #
 # ★ 判定口径（L506／第 375 轮，12 小时修订审计 2026-12-27 §8.4 行 8 收口）：
@@ -20,12 +24,15 @@
 #
 # 用法：
 #   bash maestro/run-default-sidebar-245.sh
+#   bash maestro/run-default-sidebar-211.sh   # 211 薄包装（换目标机与现签模式）
 #   BASE_URL=https://llmgo.kxpms.cn bash maestro/run-default-sidebar-245.sh
 #
 # 环境变量：
 #   BASE_URL            默认 https://llmgo.kxpms.cn（245；★ 154 的 llm.kxpms.cn 不是 245）
 #   SEED_SSH_HOST       现签 JWT 的主机（默认 245；密钥不出该机）
-#   SEED_ENV_FILE       245 上的环境文件（默认 /opt/llm-gateway-go/.env）
+#   SEED_MINT_MODE      现签方式：envfile（默认，245）| container（211 容器 env 密钥）
+#   SEED_MINT_SCRIPT    覆盖现签工具路径（默认按模式选 mint-jwt-envfile.py / mint-jwt-token.py）
+#   SEED_ENV_FILE       245 上的环境文件（默认 /opt/llm-gateway-go/.env；仅 envfile 模式用）
 #   SEED_TTL            现签令牌 TTL 秒（默认 1800）
 #   ADMIN_USER          默认 admin（仅 UI 登录回退路径用）
 #   ADMIN_DISPLAY_NAME  默认 系统管理员
@@ -38,6 +45,8 @@ cd "$ROOT"
 
 BASE_URL="${BASE_URL:-https://llmgo.kxpms.cn}"
 SEED_SSH_HOST="${SEED_SSH_HOST:-245}"
+SEED_MINT_MODE="${SEED_MINT_MODE:-envfile}"
+SEED_MINT_SCRIPT="${SEED_MINT_SCRIPT:-}"
 SEED_ENV_FILE="${SEED_ENV_FILE:-/opt/llm-gateway-go/.env}"
 SEED_TTL="${SEED_TTL:-1800}"
 ADMIN_USER="${ADMIN_USER:-admin}"
@@ -109,16 +118,32 @@ mkdir -p "$OUT"
 SUMMARY="${OUT}/summary.txt"
 : >"${SUMMARY}"
 
-# ── 2. 在 245 本机现签短期 JWT（密钥与 token 不出远端）──────────────────────
+# ── 2. 在目标机本机现签短期 JWT（密钥与 token 不出远端）──────────────────────
 # ★ 脚本经 ssh stdin 送入远端 python3（远端不落临时脚本/令牌文件 ⇒ 无固定
 #   /tmp 路径与 TOCTOU）；token 只经 ssh stdout 落到本机 0600 临时文件。
-MINT_SCRIPT="${ROOT}/maestro/tools/mint-jwt-envfile.py"
+case "${SEED_MINT_MODE}" in
+  envfile)
+    # 245：环境文件带密钥键（默认分支，保持与既有 go 行为门逐字一致）。
+    MINT_SCRIPT="${SEED_MINT_SCRIPT:-${ROOT}/maestro/tools/mint-jwt-envfile.py}"
+    MINT_REMOTE_CMD="python3 - --env-file '${SEED_ENV_FILE}' --ttl ${SEED_TTL} --stdout"
+    ;;
+  container)
+    # 211：环境文件无 LLM_GATEWAY_JWT_SECRET / LLM_GATEWAY_SECRET_KEY 键 ⇒
+    # 从活跃容器 env 读 LLM_GATEWAY_SECRET_KEY（密钥仍在 211 本机，不出机器）。
+    MINT_SCRIPT="${SEED_MINT_SCRIPT:-${ROOT}/maestro/tools/mint-jwt-token.py}"
+    MINT_REMOTE_CMD="python3 - --ttl ${SEED_TTL}"
+    ;;
+  *)
+    echo "!! SEED_MINT_MODE 只支持 envfile|container（当前 ${SEED_MINT_MODE}）⇒ 量具失效" >&2
+    exit 2
+    ;;
+esac
 [ -f "${MINT_SCRIPT}" ] || { echo "!! 找不到 ${MINT_SCRIPT}" >&2; exit 2; }
 TOKEN_FILE="$(mktemp "${TMPDIR:-/tmp}/llmgw-jwt.XXXXXX")"
 chmod 600 "${TOKEN_FILE}"
-echo "== 预置会话：在 ${SEED_SSH_HOST} 本机现签 JWT（ttl=${SEED_TTL}s，密钥不出机器）"
+echo "== 预置会话：在 ${SEED_SSH_HOST} 本机现签 JWT（mode=${SEED_MINT_MODE}，ttl=${SEED_TTL}s，密钥不出机器）"
 ssh -o ConnectTimeout=10 "${SEED_SSH_HOST}" \
-  "python3 - --env-file '${SEED_ENV_FILE}' --ttl ${SEED_TTL} --stdout" \
+  "${MINT_REMOTE_CMD}" \
   <"${MINT_SCRIPT}" >"${TOKEN_FILE}" 2>"${OUT}/mint.err" \
   || { echo "!! 现签 JWT 失败 ⇒ 量具失效（见 ${OUT}/mint.err）" >&2; exit 2; }
 [ -s "${TOKEN_FILE}" ] || { echo "!! 现签 JWT 为空 ⇒ 量具失效" >&2; exit 2; }

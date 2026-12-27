@@ -27,11 +27,17 @@
 - `IaPreviewSwitch.vue` 挂入 `AppTopbar`（不遮挡版本号 / WorkMode / 语言主题等）
 - 八语种 `nav.ts`：新组名 + 开关文案
 
+## 验收脚本
+
+- `maestro/run-default-sidebar-245.sh`：245 真机（`https://llmgo.kxpms.cn`）三层验收——Maestro flow 28/28b + CDP 探针 `maestro/tools/assert-default-ia.mjs`；预置会话走 245 环境文件现签（`mint-jwt-envfile.py`）。
+- `maestro/run-default-sidebar-211.sh`：211 真机（`https://llm.itestu.cn`）薄包装，复用同一三层判定；211 环境文件无 JWT 密钥键，改走容器 env 现签（`mint-jwt-token.py`，密钥不出 211）。
+- 探针断言覆盖：默认入口（无 `?ia`）+ 12 个 next 分组 + 旧 IA 独有分组缺席 + 超管/运维核心管理链接 + 隐藏/租户专属路径过滤 + 图标非空（Pack C 空 icon 回退）+ 顶栏往返/显式回退/偏好保留 + 1024/1023 断点 + 1023 抽屉 next 导航与权限过滤。
+
 ## 相关文档
 
-- [00-orca-how-to.md](00-orca-how-to.md) — 如何在 Orca 里继续并行
+- [00-orca-how-to.md](00-orca-how-to.md) — 2026-12-06 历史并行操作记录（含当前口径说明）
 - [pack-A-locales.md](pack-A-locales.md) · [pack-B-tokens-next-only.md](pack-B-tokens-next-only.md) · [pack-C-emoji-next-only.md](pack-C-emoji-next-only.md)
-- 父仓规范（只读参考）：`/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/docs/product-ia/`（06/08/09）
+- 父仓规范（只读参考）：[product-ia/06](../../../docs/product-ia/06-target-ia-for-gateway.md)（06/08/09）
 - [10-local-docker-211.md](10-local-docker-211.md) — 本地 Docker 预览，库和 Redis 指向 211
 
 ## 2026-12-06 收口说明

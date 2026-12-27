@@ -5,12 +5,16 @@
 //   · Maestro flow 负责真实鼠标可达路径（可见文案断言）；
 //   · 本探针负责 DOM/布局级精确判据：
 //       ① 默认（无 ?ia 参数、无本地偏好）⇒ data-ia=next、侧栏挂载且有宽度、旧顶栏导航不存在；
-//       ② 侧栏菜单为 next 分组且旧 IA 独有分组/隐藏项不出现；
+//       ② 侧栏菜单为完整 next 分组投影（12 分组齐全）、旧 IA 独有分组不出现；
+//          超管/运维视图的核心管理链接在位；隐藏项/租户专属项/旧捐赠与自动更新入口不出现；
+//          链接图标全部非空（Pack C 空 icon 回退文案首字）；
 //       ③ 顶栏切换按钮往返（next ⇄ current）与 localStorage/URL 同步；
+//          旧版回退顶栏含旧分组且不含 next 独占分组；
 //       ④ 显式 ?ia=current 回退、且本地偏好 current 跨无参访问保留；?ia=next 显式可用；
 //       ⑤ 清除本地偏好后再次无参访问仍默认 next；
 //       ⑥ 恰好 1024px 视口：侧栏可见且无汉堡（回归 1px 断点真空）；
-//          1023px 视口：侧栏不挂载、汉堡可见、抽屉里是 next 导航（无导航真空）。
+//          1023px 视口：侧栏不挂载、汉堡可见、抽屉里是 next 完整分组与链接
+//          （权限过滤同侧栏、图标非空、无导航真空）。
 //
 // 用法：
 //   node maestro/tools/assert-default-ia.mjs --cdp http://127.0.0.1:9224 --url https://llmgo.kxpms.cn
@@ -93,8 +97,32 @@ async function waitDataIa(expected, timeout = 20000) {
   ).catch(() => false)
 }
 
-const NEXT_ONLY_LABELS = ['总览与观测', '接入', '身份与租户', '路由与可靠性', '安全与合规']
-const OLD_ONLY_LABELS = ['密钥与用户', '请求与会话']
+// next 真源（appNav.next.ts）的 12 个分组标签（zh-CN；opsplatform 远端/本地同文案）。
+const NEXT_GROUP_LABELS = [
+  '总览与观测', '接入', '模型与供应商', '用量与账单', '身份与租户', '路由与可靠性',
+  '安全与合规', '经营中心', '系统设置', '运维中心', '扩展', '帮助',
+]
+// 旧 IA（appNav.ts NAV_GROUPS）独有分组标签 —— next 投影下不应出现（也检查无文案碰撞）。
+const OLD_ONLY_LABELS = ['密钥与用户', '请求与会话', '运营管理', '我的服务', '供应商与模型', '接入指南']
+// 旧顶栏回退时：旧分组必须出现、next 独占分组不得出现。
+const OLD_NAV_REQUIRED_LABELS = ['密钥与用户', '请求与会话']
+const OLD_NAV_FORBIDDEN_LABELS = ['总览与观测', '身份与租户', '路由与可靠性']
+// 超管/运维（平台管理视角）的稳定核心链接：跨 245/211 均在位。
+const EXPECTED_ADMIN_LINKS = [
+  '/dashboard', '/live', '/request-logs', '/keys', '/chat', '/models', '/providers',
+  '/users', '/tenants', '/audit-logs', '/routing-v2', '/routing-v2/credentials',
+  '/admin/system-config', '/admin/sanitize-rules', '/admin/reconciliation', '/ops/vibecoding', '/help',
+]
+// 隐藏清单（navHidden.ts）与租户专属（tenantOnly）条目：平台管理视角一律不出现。
+const HIDDEN_OR_TENANT_ONLY_LINKS = [
+  '/maintain/donate', '/live2', '/tenant/models', '/tenant/pricing',
+  '/my/sessions', '/my/usage', '/maintain/ops/donations', '/maintain/ops/autoupdate',
+]
+// maintain 外链在 next 下会改写为 /maintain-host/... ⇒ 用子串兜底堵捐赠入口残留。
+// （注：远端 maintain 菜单仍可能下发 legacy `/maintain/ops/autoupdate`，会在
+//  `/maintain-host/ops/autoupdate` 路由内由 rewriteRetiredMaintainPath 归并到
+//  `/maintain/ops/releases?section=gray`；它不是隐藏项，故不在此断言。）
+const HIDDEN_LINK_SUBSTRINGS = ['donations']
 
 const snapshotExpr = `(() => {
   const sidebar = document.querySelector('[data-testid="ia-preview-sidebar"]')
@@ -118,6 +146,13 @@ const snapshotExpr = `(() => {
   const sidebarLinks = Array.from(document.querySelectorAll('.ia-sidebar__link'))
     .map((a) => a.getAttribute('href') || '')
     .filter(Boolean)
+  const sidebarLinkIcons = Array.from(document.querySelectorAll('.ia-sidebar__link-icon'))
+    .map((el) => (el.textContent || '').trim())
+  const drawerLinks = Array.from(document.querySelectorAll('.app-nav-drawer__item'))
+    .map((a) => a.getAttribute('href') || '')
+    .filter(Boolean)
+  const drawerLinkIcons = Array.from(document.querySelectorAll('.app-nav-drawer__icon'))
+    .map((el) => (el.textContent || '').trim())
   const sidebarText = aside ? (aside.textContent || '') : ''
   const oldNavText = oldNav ? (oldNav.textContent || '') : ''
   return {
@@ -136,6 +171,7 @@ const snapshotExpr = `(() => {
     switchText: switchBtn ? (switchBtn.textContent || '').trim() : '',
     switchVisible: visible(switchBtn),
     sidebarLinks,
+    sidebarIconEmpty: sidebarLinkIcons.filter((t) => !t).length,
     sidebarText,
     oldNavText,
     storage: (() => { try { return localStorage.getItem('llmgw_ia_preview') } catch { return 'ERR' } })(),
@@ -147,8 +183,18 @@ const snapshotExpr = `(() => {
       const r = d.getBoundingClientRect()
       return { visible: r.width > 0 && r.height > 0, text: (d.textContent || '') }
     })(),
+    drawerLinks,
+    drawerIconEmpty: drawerLinkIcons.filter((t) => !t).length,
   }
 })()`
+
+function leakedLinksOf(links) {
+  return links.filter(
+    (href) =>
+      HIDDEN_OR_TENANT_ONLY_LINKS.includes(href) ||
+      HIDDEN_LINK_SUBSTRINGS.some((sub) => href.includes(sub)),
+  )
+}
 
 // ── 0. 语言钉住 + 登录态 ──────────────────────────────────────────────────
 await setViewport(1440, 1400)
@@ -181,20 +227,37 @@ check('默认无参数进入：旧顶栏导航不渲染', !s.oldNav && !s.oldNav
 check('默认无参数进入：顶栏切换按钮为「返回旧版」', s.switchText === '返回旧版', `switch="${s.switchText}"`)
 check('默认无参数进入：侧栏折叠按钮可见', s.sidebarToggleVisible)
 check('默认无参数进入：无汉堡按钮（桌面档）', !s.hamburgerVisible)
-for (const label of NEXT_ONLY_LABELS) {
+for (const label of NEXT_GROUP_LABELS) {
   check(`默认侧栏含 next 分组「${label}」`, s.sidebarText.includes(label))
 }
 for (const label of OLD_ONLY_LABELS) {
   check(`默认侧栏不含旧 IA 分组「${label}」`, !s.sidebarText.includes(label))
 }
+const missingAdminLinks = EXPECTED_ADMIN_LINKS.filter((p) => !s.sidebarLinks.includes(p))
 check(
-  '默认侧栏链接不含隐藏项与租户专属/管理项',
-  Array.isArray(s.sidebarLinks) &&
-    !s.sidebarLinks.includes('/maintain/donate') &&
-    !s.sidebarLinks.includes('/live2') &&
-    !s.sidebarLinks.includes('/tenant/models') &&
-    s.sidebarLinks.includes('/dashboard'),
+  '默认侧栏（超管/运维视图）含核心管理链接',
+  missingAdminLinks.length === 0,
+  missingAdminLinks.length
+    ? `缺少 ${missingAdminLinks.join(', ')}`
+    : `links=${s.sidebarLinks.length}`,
+)
+check(
+  '默认侧栏链接达到 next 投影规模（≥40 条）',
+  s.sidebarLinks.length >= 40,
   `links=${s.sidebarLinks.length}`,
+)
+const leakedSidebarLinks = leakedLinksOf(s.sidebarLinks)
+check(
+  '默认侧栏链接不含隐藏项、租户专属项与旧捐赠入口',
+  leakedSidebarLinks.length === 0,
+  leakedSidebarLinks.length
+    ? `泄漏 ${leakedSidebarLinks.join(', ')}`
+    : `links=${s.sidebarLinks.length}`,
+)
+check(
+  '默认侧栏链接图标全部非空（Pack C 空 icon 回退文案首字）',
+  s.sidebarIconEmpty === 0,
+  `empty=${s.sidebarIconEmpty}/${s.sidebarLinks.length}`,
 )
 
 // ── 2. 顶栏切换往返（next → current → next）───────────────────────────────
@@ -205,7 +268,12 @@ await sleep(300)
 s = await js(snapshotExpr)
 check('切换回旧版：data-ia=current 且侧栏消失', s.ia === 'current' && !s.sidebar, `ia=${s.ia} sidebar=${s.sidebar}`)
 check('切换回旧版：旧顶栏导航渲染且可见', s.oldNav && s.oldNavVisible)
-check('切换回旧版：旧顶栏含旧分组（密钥与用户）', s.oldNavText.includes('密钥与用户'))
+for (const label of OLD_NAV_REQUIRED_LABELS) {
+  check(`切换回旧版：旧顶栏含旧分组「${label}」`, s.oldNavText.includes(label))
+}
+for (const label of OLD_NAV_FORBIDDEN_LABELS) {
+  check(`切换回旧版：旧顶栏不含 next 独占分组「${label}」`, !s.oldNavText.includes(label))
+}
 check('切换回旧版：localStorage=current 且 URL 带 ia=current', s.storage === 'current' && s.search.includes('ia=current'), `storage=${s.storage} search=${s.search}`)
 check('切换回旧版：顶栏切换按钮为「试用新控制台」', s.switchText === '试用新控制台', `switch="${s.switchText}"`)
 
@@ -274,10 +342,33 @@ await waitFor(cdp, sessionId, `!!document.querySelector('.app-nav-drawer')`, 800
 await sleep(500)
 s = await js(snapshotExpr)
 check('1023px 视口：汉堡打开抽屉', !!s.drawer && s.drawer.visible)
-for (const label of ['总览与观测', '接入', '身份与租户']) {
+for (const label of NEXT_GROUP_LABELS) {
   check(`1023px 抽屉含 next 分组「${label}」`, !!s.drawer && s.drawer.text.includes(label))
 }
-check('1023px 抽屉不含旧 IA 分组「密钥与用户」', !!s.drawer && !s.drawer.text.includes('密钥与用户'))
+for (const label of OLD_ONLY_LABELS) {
+  check(`1023px 抽屉不含旧 IA 分组「${label}」`, !!s.drawer && !s.drawer.text.includes(label))
+}
+const missingDrawerLinks = ['/dashboard', '/keys', '/users'].filter((p) => !s.drawerLinks.includes(p))
+check(
+  '1023px 抽屉含核心 next 链接（/dashboard、/keys、/users）',
+  missingDrawerLinks.length === 0,
+  missingDrawerLinks.length
+    ? `缺少 ${missingDrawerLinks.join(', ')}`
+    : `links=${s.drawerLinks.length}`,
+)
+const leakedDrawerLinks = leakedLinksOf(s.drawerLinks)
+check(
+  '1023px 抽屉链接不含隐藏项与租户专属项',
+  leakedDrawerLinks.length === 0,
+  leakedDrawerLinks.length
+    ? `泄漏 ${leakedDrawerLinks.join(', ')}`
+    : `links=${s.drawerLinks.length}`,
+)
+check(
+  '1023px 抽屉图标全部非空（空 icon 回退文案首字）',
+  s.drawerIconEmpty === 0,
+  `empty=${s.drawerIconEmpty}/${s.drawerLinks.length}`,
+)
 
 // 收回抽屉（保持浏览器 profile 干净）：AppDrawer 的遮罩是 .app-drawer 自身（@click.self）
 await js(`(() => {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # 侧栏折叠功能 - 部署验证报告
-# 执行时间: 2026-12-08
+# 执行时间: 2026-12-08（2026-12-27 审计同步：默认即新 IA、桌面档 >=1024px、211 域名 https://llm.itestu.cn）
 # 目标: 验证侧栏折叠功能在211测试环境部署是否成功
 
 set -e
@@ -97,7 +97,7 @@ echo "✓ 收缩行为:    侧栏宽度 248px → 56px"
 echo "✓ 状态持久化:  localStorage (llm-gateway-sidebar-collapsed)"
 echo "✓ 过渡动画:    0.2s ease-out"
 echo "✓ 国际化:      8种语言支持"
-echo "✓ 应用范围:    新IA模式 (?ia=next)，仅桌面档 (>1024px)"
+echo "✓ 应用范围:    默认新IA（无需 ?ia=next；旧版 ?ia=current），桌面档 (>=1024px)"
 echo ""
 
 echo "================================================================================"
@@ -127,7 +127,7 @@ echo ""
 echo "待部署后进行以下验证:"
 echo ""
 echo "1. 功能验证"
-echo "   [ ] 访问 http://211.test.env:8782/?ia=next"
+echo "   [ ] 访问 https://llm.itestu.cn/（默认即新 IA；旧版回退 https://llm.itestu.cn/?ia=current）"
 echo "   [ ] 查看顶部logo右侧是否显示折叠按钮"
 echo "   [ ] 点击按钮，侧栏宽度改变（248px ↔ 56px）"
 echo "   [ ] 过渡动画流畅"
@@ -138,15 +138,15 @@ echo "   [ ] 点击展开，刷新页面，状态保持"
 echo "   [ ] 检查 localStorage 中有 'llm-gateway-sidebar-collapsed' 键"
 echo ""
 echo "3. 响应式验证"
-echo "   [ ] 窗口 >1024px: 显示侧栏和折叠按钮"
-echo "   [ ] 窗口 ≤1024px: 隐藏侧栏和按钮"
+echo "   [ ] 窗口 >=1024px: 显示侧栏和折叠按钮"
+echo "   [ ] 窗口 <1024px: 隐藏侧栏和折叠按钮（汉堡 + 抽屉接管）"
 echo ""
 echo "4. 国际化验证"
 echo "   [ ] 切换语言后 tooltip 文本正确"
 echo "   [ ] 8种语言都显示对应翻译"
 echo ""
 echo "5. 兼容性验证"
-echo "   [ ] 旧IA模式 (?ia=legacy) 不受影响"
+echo "   [ ] 旧IA模式 (?ia=current) 不受影响"
 echo "   [ ] 移动端使用汉堡菜单不受影响"
 echo ""
 
@@ -156,7 +156,7 @@ echo "==========================================================================
 echo ""
 echo "1. 等待 deploy-211.sh 完成"
 echo "2. SSH 登录到 211 环境"
-echo "3. 访问应用 http://211.test.env:8782/?ia=next"
+echo "3. 访问应用 https://llm.itestu.cn/（默认即新 IA；旧版回退加 ?ia=current）"
 echo "4. 进行上述验证清单中的所有测试"
 echo "5. 如验证通过，功能可推送到其他环境"
 echo ""

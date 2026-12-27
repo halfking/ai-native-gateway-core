@@ -1,11 +1,12 @@
 # 本地 Docker 预览（库和 Redis 指向 211）
 
-阅读日期：Asia/Shanghai 2026-12-06。
-**尚未 git commit / push。** 不会在 211 上部署或替换线上容器。
+阅读日期：Asia/Shanghai 2026-12-06；2026-12-27 审计同步口径。
+本文是**本机预览环境**说明（不部署也不替换 211 线上容器；211 正式蓝绿部署走 `scripts/deploy-211.sh`）。
+当前代码已提交在 `main`（新 IA / 左侧边栏默认入口，无需 `?ia=next`；旧版回退 `?ia=current`）。
 
 ## 怎么用
 
-在工作树 `/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-orca`：
+在当前工作树根目录（`llm-gateway-go-cursor`）：
 
 ```bash
 bash scripts/ia-preview-up.sh
@@ -27,7 +28,7 @@ bash scripts/ia-preview-down.sh
 | 本机发布 | 仅 `127.0.0.1:28781` |
 | 211 数据库 | `acc-pg17`，经本机 SSH 隧道 `127.0.0.1:25432` → 211 的 `127.0.0.1:5432`（不改 pg_hba） |
 | 211 Redis | 线上网关实际使用的 `salesdecorate-redis`，`192.168.31.211:6379`，**DB 5** |
-| 镜像 | 本机构建 `llm-gateway-go:ia-preview-local`（arm64，含未提交的预览壳） |
+| 镜像 | 本机构建 `llm-gateway-go:ia-preview-local`（arm64，基于当前工作树构建） |
 | 环境文件 | `.env.ia-preview`（从容器 `llm-gateway-211-a` 拉取后改写主机名，`0600`，被 git 忽略） |
 
 ## 安全约束
