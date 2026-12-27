@@ -426,6 +426,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check("SELECT 'DROP TABLE t', $$DROP SCHEMA s$$; /* DROP COLUMN c */", False)
     check("SELECT '--'; DROP /* note */ TABLE t;", True)
     check("DO $$ BEGIN EXECUTE 'DROP ' || 'TABLE t'; END $$;", True)
+    check("CREATE OR REPLACE FUNCTION f() RETURNS void LANGUAGE plpgsql "
+          "AS $$ BEGIN DROP TABLE victim; END $$;", True)
+    check("CREATE FUNCTION f() RETURNS void AS $fn$ BEGIN ALTER TABLE t "
+          "RENAME TO u; END $fn$;", True)
+    check("CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql "
+          "AS 'BEGIN DROP TABLE victim; END;';", True)
+    check("CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql "
+          "AS E'BEGIN DROP TABLE victim; END;';", True)
+    check("CREATE FUNCTION f() RETURNS int LANGUAGE sql "
+          "AS E'SELECT \\'DROP TABLE t\\'';", False)
+    check("CREATE PROCEDURE p() LANGUAGE plpgsql "
+          "AS $$ BEGIN DROP TABLE victim; END $$;", True)
+    check("CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql "
+          "AS $$ BEGIN IF FALSE THEN DROP TABLE victim; END IF; END $$;", False)
+    check("CREATE FUNCTION f() RETURNS int LANGUAGE sql "
+          "AS $$ SELECT length('DROP TABLE t'); $$;", False)
+    check("CREATE TABLE t AS SELECT 'DROP TABLE x';", False)
+    check("CREATE FUNCTION f() RETURNS void AS $$ BEGIN EXECUTE "
+          "'DROP TABLE t'; END $$;", True)
+    check("CREATE FUNCTION f() RETURNS void LANGUAGE sql "
+          "BEGIN ATOMIC DROP TABLE victim; END;", True)
+    check("CREATE TRIGGER tr AFTER INSERT ON t EXECUTE FUNCTION f();", True)
 `)
 	cmd.Dir = filepath.Join(e2eRepoRoot(t), e2eScopeDir)
 	if out, err := cmd.CombinedOutput(); err != nil {

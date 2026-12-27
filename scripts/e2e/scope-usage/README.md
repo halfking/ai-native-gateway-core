@@ -29,7 +29,7 @@ printf '验收文件保存在 %s\n' "$work"
 
 Maestro 流程启动 Vite，代理指向本套真实网关。仅本机测试跳过站点激活引导，登录、角色、策略、请求转发、余额变更和报表仍走真实接口。原始日志、浏览器层级、临时密钥和截图只保留在本地，分享前检查内容。
 
-重放前检查会跳过注释、普通字符串和 DO 块中由字面量 TRUE / FALSE 确定不可达的 IF 分支。未知条件两侧都检查，遇到可达的 EXECUTE 保守拒绝。检查范围为 DROP TABLE、DROP SCHEMA、DROP COLUMN、RENAME TO，不推演被调用函数的副作用。可运行 `python3 tasks/nc_round_l4852.py --only NC-6` 验证不可达分支判定。
+重放前检查会跳过注释、普通字符串和 DO 块中由字面量 TRUE / FALSE 确定不可达的 IF 分支，并递归检查 CREATE FUNCTION / CREATE PROCEDURE 的字符串（含 E'' 转义串）或美元引号本体。未知条件两侧都检查，遇到可达的 EXECUTE 保守拒绝。检查范围为 DROP TABLE、DROP SCHEMA、DROP COLUMN、RENAME TO，不推演被调用函数的副作用。可运行 `python3 tasks/nc_round_l4852.py --only NC-6` 验证不可达分支判定，`--only NC-7` 验证函数体递归检查。
 
 每个网关最多使用 10 个数据库连接，启动连接重试预算为 100 秒。双节点套件由第一台执行启动迁移，第二台使用项目的副本模式校验数据库结构，避免重复建表锁住正在运行的服务。启动失败会中止该次测试。
 

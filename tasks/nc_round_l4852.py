@@ -229,6 +229,21 @@ def nc6_ignore_dead_branch():
     )
 
 
+def nc7_routine_body_unscanned():
+    """Stop recursing into CREATE FUNCTION/PROCEDURE bodies.
+
+    A routine body written as a string or dollar-quoted literal is a single
+    token to the outer scan, so a DROP/RENAME inside it is invisible unless
+    the body is parsed recursively.
+    """
+    return Mutation(
+        "NC-7", DERIVE,
+        "            if _unsafe_sql(following[0], procedural=True):",
+        "            if False and _unsafe_sql(following[0], procedural=True):",
+        "TestE2ESandboxDestructiveBranchReachability",
+    )
+
+
 CONTROLS = [
     ("NC-1", nc1_handwritten_list),
     ("NC-2", nc2_version_only_match),
@@ -236,6 +251,7 @@ CONTROLS = [
     ("NC-4", nc4_disable_destructive_guard),
     ("NC-5", nc5_drop_1019_from_replay),
     ("NC-6", nc6_ignore_dead_branch),
+    ("NC-7", nc7_routine_body_unscanned),
 ]
 
 

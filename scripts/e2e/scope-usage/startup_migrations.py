@@ -142,12 +142,69 @@ _SELF_REGISTRATION = re.compile(
 # them applied, so a destructive file in the replay set is a defect in the
 # derivation, not a legitimate replay. The guard below makes that a loud,
 # early failure instead of a mid-replay abort.
+#
+# A routine's body written as a string (including an E'…' escape string) or a
+# dollar-quoted literal is opaque to the outer token scan
+# (`CREATE FUNCTION … AS $$…$$`), so it is re-parsed recursively under the same
+# branch rules. `BEGIN ATOMIC` bodies and `CREATE TRIGGER … EXECUTE` tokens are
+# already on the outer stream.
 # Tokenize first so comments cannot start inside literals or identifiers.
 _TOKEN = re.compile(
     r"""\s+|--[^\r\n]*|/\*|\$(?:[^\W\d]\w*)?\$|"""
     r"""[eE]'(?:\\.|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|[\w$]+|.""",
     re.DOTALL,
 )
+
+
+def _decode_escape_string(value):
+    """Decode the body of an E'…' literal (value includes its quotes)."""
+    body = value[2:-1]
+    out = []
+    simple = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+    hexdigits = "0123456789abcdefABCDEF"
+    i = 0
+    while i < len(body):
+        char = body[i]
+        if char == "'" and body[i + 1:i + 2] == "'":
+            out.append("'")
+            i += 2
+            continue
+        if char != "\\":
+            out.append(char)
+            i += 1
+            continue
+        i += 1
+        if i >= len(body):
+            raise ValueError("unterminated escape string")
+        esc = body[i]
+        if esc in simple:
+            out.append(simple[esc])
+            i += 1
+        elif esc in "01234567":
+            end = i
+            while end < len(body) and end < i + 3 and body[end] in "01234567":
+                end += 1
+            out.append(chr(int(body[i:end], 8)))
+            i = end
+        elif esc == "x":
+            end = i + 1
+            while end < len(body) and end < i + 3 and body[end] in hexdigits:
+                end += 1
+            if end == i + 1:
+                raise ValueError("invalid hex escape in E'' string")
+            out.append(chr(int(body[i + 1:end], 16)))
+            i = end
+        elif esc in ("u", "U"):
+            width = 4 if esc == "u" else 8
+            digits = body[i + 1:i + 1 + width]
+            if len(digits) != width or any(d not in hexdigits for d in digits):
+                raise ValueError("invalid unicode escape in E'' string")
+            out.append(chr(int(digits, 16)))
+            i += 1 + width
+        else:
+            out.append(esc)
+            i += 1
+    return "".join(out)
 
 
 def _tokens(sql):
@@ -171,6 +228,8 @@ def _tokens(sql):
             end = sql.index(value, pos)
             yield (sql[pos:end],)
             pos = end + len(value)
+        elif value[:1] in ("e", "E") and value[1:2] == "'":
+            yield (_decode_escape_string(value),)
         elif value.startswith("'") and len(value) > 1:
             yield (value[1:-1].replace("''", "'"),)
         elif value in ("'", '"'):
@@ -184,12 +243,27 @@ def _unsafe_sql(sql, procedural=False):
     words = list(_tokens(sql))
     active = True
     branches = []
+    in_routine = False
     i = 0
     while i < len(words):
         word = words[i]
         prev = words[i - 1] if i else ";"
         following = words[i + 1] if i + 1 < len(words) else None
         i += 1
+        if word == ";":
+            in_routine = False
+        if word == "CREATE" and active:
+            j = i
+            if words[j:j + 2] == ["OR", "REPLACE"]:
+                j += 2
+            if j < len(words) and words[j] in ("FUNCTION", "PROCEDURE"):
+                in_routine = True
+        if (in_routine and word == "AS" and active
+                and isinstance(following, tuple)):
+            if _unsafe_sql(following[0], procedural=True):
+                return True
+            i += 1
+            continue
         if word == "DO" and following not in ("UPDATE", "NOTHING") and active:
             if following == "LANGUAGE":
                 i += 2
@@ -340,7 +414,9 @@ def replay_list(source_rows, manifest_path=MANIFEST_PATH, startup_dir=STARTUP_DI
 def destructive_entries(replay, startup_dir=STARTUP_DIR):
     """Return the replay entries that drop or rename a relation.
 
-    Unknown dynamic SQL and unparseable blocks also prevent replay.
+    Routine bodies written as string or dollar-quoted literals are parsed
+    recursively under the same reachability rules; unknown dynamic SQL and
+    unparseable blocks also prevent replay.
     """
     flagged = []
     for index, name in replay:
