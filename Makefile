@@ -373,7 +373,7 @@ GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./int
 GUARD_PACKAGES_SLOW := ./scripts/ursmcheck ./admin ./domains/nodestatecache
 
 .PHONY: guards
-guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-maestro-flow-asset guards-sa-front-end-contracts ## 运行全部审计守卫（快速、无外部依赖；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
+guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-maestro-flow-asset guards-sa-front-end-contracts guards-worktree-rollback ## 运行全部审计守卫（快速、无外部依赖；含 **工作树回滚探测门（★ L509 轮接进快门 ⇒ 守「索引/工作树整体回退到旧快照 + 版本回退」那个形态 ★）**；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # ★★ 2026-11-09 r1050 轮复核：**快门预算由 120s 提到 600s**（★ `guards` 与
@@ -990,7 +990,7 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard nodestatecache-fast ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）** + **nodestatecache 功能门（★ L455 轮接进快门 ⇒ 该包 1629 行测试此前在 CI 从不跑 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard guards-worktree-rollback nodestatecache-fast ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **工作树回滚探测门（★ L509 轮接进快门 ⇒ 守「索引/工作树整体回退到旧快照 + 版本回退」那个形态 ★）** + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）** + **nodestatecache 功能门（★ L455 轮接进快门 ⇒ 该包 1629 行测试此前在 CI 从不跑 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # nodestatecache-fast —— domains/nodestatecache 的**功能门**快门腿
@@ -1147,6 +1147,20 @@ guards-trusted-proxy-cidrs: ## trusted-proxy 白名单配置契约门（快门 �
 .PHONY: guards-push-ff-guard
 guards-push-ff-guard: ## 推送快进前置检查门（快门 · 纯 bash3.2 + git · 零外部依赖 · L384 轮接进 CI 快门族）
 	@bash $(CURDIR)/tests/push_ff_guard_test.sh
+
+# scripts/checks/worktree-rollback-guard.sh —— 「工作树/索引整体回滚 + 版本回退」探测门。
+#
+# ★ L509／第 377 轮（12h 修订审计 F6，P3 收口）接线：
+#   · 被验对象 scripts/checks/worktree-rollback-guard.sh（纯 bash3.2 + git、零外部依赖）：
+#     ① 整树快照回退（git write-tree 逐字等于祖先提交树）⇒ BLOCKED；
+#     ② 部分回退（checkout <old> -- . 形态、近窗祖先扫描）⇒ BLOCKED；
+#     ③ 版本单调性（VERSION/version.json 的 build_seq 在工作树与索引中都只许前进）⇒ BLOCKED。
+#   · 本门 tests/worktree_rollback_guard_test.sh：10 个行为形态 + 载体臂 + 恒绿护栏 + 负控自证。
+#   · 载体：本目标同时挂 guards 与 guards-fast（CI audit-guards 跑 make guards-fast）。
+#   · 部署前置检查接入：scripts/deploy-pre-gate.sh 的 G0（非 git 工作树 ⇒ 显式 SKIP）。
+.PHONY: guards-worktree-rollback
+guards-worktree-rollback: ## 工作树回滚探测门（快门 · 纯 bash3.2 + git · 零外部依赖 · L509 轮接进 CI 快门族）
+	@bash $(CURDIR)/tests/worktree_rollback_guard_test.sh
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。
 #

@@ -38,6 +38,9 @@ fi
 #   ⇒ **是否把 D3 设为默认必跑，属 owner 决策**（见审计文档 §4 待决清单）。
 #
 # 检查项（W1 设计）：
+#   G0. 工作树回滚探测（scripts/checks/worktree-rollback-guard.sh；★ L509 轮接入 ★）：
+#       索引整树/近窗部分回退到旧快照、或 VERSION/version.json 的 build_seq 回退
+#       ⇒ 阻止部署；★ 非 git 工作树（仅产物上树）⇒ 显式 SKIP（不伪装成通过）。
 #   G1. sqlguard 迁移校验（internal/sqlguard 的迁移通道/注册表连续性测试）
 #   G2. Maestro 核心 4 个 flow 快速回归（01/03/06/09）
 #   G3. 前端产物新鲜度检查（web/dist 存在且 mtime<10min；GATE_DIST_MAX_AGE_MIN=0 ⇒ 跳过）
@@ -269,6 +272,34 @@ run_with_timeout() {
   wait "$pid"
 }
 
+# ── G0: 工作树回滚探测（★ 2026-12-27 L509／第 377 轮 · 12h 审计 F6 ★）─────
+#
+# ★ 为什么这道检查要进【部署前置门】：本仓曾出现「索引树与工作树整体等于上游
+#   旧提交的树」（git status 呈现 54 个文件已暂存、VERSION 从 …-3564 回退到
+#   …-3556）⇒ 没有任何门会喊一声。本脚本 G0 调 worktree-rollback-guard.sh：
+#   ① 整树快照回退 ② 近窗部分回退（checkout <old> -- . 形态）③ 版本单调性
+#   （build_seq 只许前进）⇒ 任一命中即阻止部署。
+# ★ 非 git 工作树（例如部署机上只有产物 tar）⇒ **显式 SKIP**：不伪装成通过、
+#   也不把「源码树不在此处」当成回滚（★ 与 G1.5 路由登记口径门同口径）。
+run_worktree_rollback_guard() {
+  local gate="scripts/checks/worktree-rollback-guard.sh"
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    ok "跳过工作树回滚探测（★ 本机不是 git 工作树 ⇒ 源码树不在此处）"
+    return 0
+  fi
+  if [[ ! -f "$gate" ]]; then
+    err "找不到工作树回滚探测门：$gate"
+    return 1
+  fi
+  log "G0: 工作树回滚探测（★ 整树/部分回退 + 版本单调性）"
+  if bash "$gate" >&2; then
+    ok "G0: 工作树回滚探测通过"
+    return 0
+  fi
+  err "G0: 检测到工作树回滚或版本回退（★ 禁止据此部署；请复核 git write-tree 与 VERSION）"
+  return 1
+}
+
 # ── G1.5: Maestro 路由登记口径（★ 新增路由必须同时登记 README）────────────
 #
 # ★ 为什么这道检查要进【部署前置门】：
@@ -416,6 +447,10 @@ main() {
   
   local failed=0
   
+  # ★ G0 工作树回滚探测【每个模式都跑】：★ 纯 bash3.2 + git、★ 与部署产物无关。
+  #   ★ 非 git 工作树 ⇒ 函数内部显式 SKIP（不伪装成通过）。
+  run_worktree_rollback_guard || failed=1
+
   # ★ 这道【每个模式都跑】：★ 它只要 python3、★ 亚秒级、★ 且与部署产物无关。
   run_maestro_registry || failed=1
   
