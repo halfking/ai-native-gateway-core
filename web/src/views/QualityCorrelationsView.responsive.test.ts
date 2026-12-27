@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import QualityCorrelationsView from './QualityCorrelationsView.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 
@@ -29,16 +30,24 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+const styleOnly = codeOnly.slice(codeOnly.indexOf('<style'))
 
 const { ctrl, mockApi } = vi.hoisted(() => {
   const ctrl = {
     calls: [] as Array<Record<string, unknown>>,
     empty: false,
     fail: false,
+    pending: false,
+    breakdownOverride: null as null | Array<Record<string, unknown>>,
+    resolvers: [] as Array<() => void>,
     reset() {
       ctrl.calls = []
       ctrl.empty = false
       ctrl.fail = false
+      ctrl.pending = false
+      ctrl.breakdownOverride = null
+      ctrl.resolvers = []
     },
   }
   return { ctrl, mockApi: () => ({}) }
@@ -77,7 +86,12 @@ vi.mock('../api', () => ({
   getQualityCorrelations: vi.fn(async (params: Record<string, unknown> = {}) => {
     ctrl.calls.push(params)
     if (ctrl.fail) throw new Error('qc boom')
-    return { ...PAYLOAD, breakdown: ctrl.empty ? [] : PAYLOAD.breakdown }
+    const data = () => ({
+      ...PAYLOAD,
+      breakdown: ctrl.breakdownOverride ?? (ctrl.empty ? [] : PAYLOAD.breakdown),
+    })
+    if (ctrl.pending) return new Promise((resolve) => { ctrl.resolvers.push(() => resolve(data())) })
+    return data()
   }),
 }))
 
@@ -297,54 +311,214 @@ describe('QualityCorrelationsView：compact 卡片形态', () => {
 })
 
 describe('QualityCorrelationsView：跨层契约', () => {
-  it('容器的 :empty 带 isCompact 前置（桌面空态仍由本页出）', () => {
-    expect(codeOnly).toContain(':empty="isCompact && resp.breakdown.length === 0"')
-    expect(codeOnly).toContain('v-if="!isCompact && !resp.breakdown.length"')
-    // 两处各恰好一次
-    expect((codeOnly.match(/:empty="isCompact/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/!resp\.breakdown\.length/g) ?? []).length).toBe(1)
+  it('容器的 :empty 带 isCompact 前置（桌面空态仍由本页出）', async () => {
+    // 桌面空态：本页 .empty 出，容器 empty 必须是 false（否则桌面凭空多一个 EmptyState）
+    ctrl.empty = true
+    const desktopEmpty = await factory()
+    const rdvDesktopEmpty = desktopEmpty.findComponent(ResponsiveDataView) as unknown as {
+      exists: () => boolean
+      props: (k: string) => unknown
+    }
+    expect(rdvDesktopEmpty.exists()).toBe(true)
+    expect(rdvDesktopEmpty.props('empty')).toBe(false)
+    expect(desktopEmpty.find('.empty').exists()).toBe(true)
+    expect(desktopEmpty.find('.empty').text()).toBe('暂无分桶数据')
+    expect(desktopEmpty.find('.app-empty-state').exists()).toBe(false)
+    desktopEmpty.unmount()
+
+    // 桌面有数据：empty=false，表在
+    ctrl.reset()
+    const desktop = await factory()
+    const rdvDesktop = desktop.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdvDesktop.props('empty')).toBe(false)
+    expect(desktop.find('.qc-table').exists()).toBe(true)
+    desktop.unmount()
+
+    // compact 空态：容器 empty=true → EmptyState 接管，本页 .empty 被 !isCompact 挡住
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compactEmpty = await factory()
+    const rdvCompactEmpty = compactEmpty.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdvCompactEmpty.props('empty')).toBe(true)
+    expect(compactEmpty.find('.app-empty-state').exists()).toBe(true)
+    expect(compactEmpty.find('.empty').exists()).toBe(false)
+    compactEmpty.unmount()
+
+    // compact 有数据：empty=false，卡片在场
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    const rdvCompact = compact.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdvCompact.props('empty')).toBe(false)
+    expect(cardsOf(compact)).toHaveLength(5)
+    compact.unmount()
   })
 
-  it('#table 槽内的 v-if 留在 <table> 上', () => {
-    expect(codeOnly).toContain('<table v-if="resp.breakdown.length > 0" class="qc-table">')
+  it('#table 槽内的 v-if 留在 <table> 上', async () => {
+    // 桌面空态：槽内不渲染空表壳（DOM 里连 <table> 都没有）
+    ctrl.empty = true
+    const empty = await factory()
+    expect(empty.findAll('table')).toHaveLength(0)
+    expect(empty.find('.qc-table').exists()).toBe(false)
+    empty.unmount()
+
+    // 桌面有数据：表在（v-if 为真）
+    ctrl.reset()
+    const loaded = await factory()
+    expect(loaded.find('.qc-table').exists()).toBe(true)
+    expect(loaded.findAll('.qc-table tbody tr')).toHaveLength(5)
+    loaded.unmount()
+
+    // compact 有数据：slot 不渲染，改出 5 张卡
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.find('.qc-table').exists()).toBe(false)
+    expect(compact.findAll('table')).toHaveLength(0)
+    expect(cardsOf(compact)).toHaveLength(5)
+    compact.unmount()
   })
 
-  it('不给容器传 :loading（section 由 v-if="resp" 门控，传了是死代码）', () => {
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:loading=/)
+  it('不给容器传 :loading（section 由 v-if="resp" 门控，传了是死代码）', async () => {
+    // 首载在途：resp 仍为 null ⇒ 整段 section 都不挂，容器不存在、无 spinner / 空态
+    ctrl.pending = true
+    const initial = await factory()
+    expect(initial.findComponent(ResponsiveDataView).exists()).toBe(false)
+    expect(initial.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(initial.find('.app-empty-state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    initial.unmount()
+
+    // 刷新在途：resp 保留旧数据（section 在、容器在）—— 容器 loading 必须保持 false，旧表留屏
+    ctrl.reset()
+    const w = await factory()
+    const rdv0 = w.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdv0.props('loading')).toBe(false)
+    expect(w.find('.qc-table').exists()).toBe(true)
+    ctrl.pending = true
+    const refreshBtn = w.findAll('.filter-bar button').find((b) => b.text() === '刷新')
+    expect(refreshBtn).toBeTruthy()
+    await refreshBtn!.trigger('click')
+    await flushPromises()
+    const rdv1 = w.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdv1.props('loading')).toBe(false)
+    expect(w.find('.responsive-data-view__state').exists(), '刷新在途不得把旧表换成容器 spinner').toBe(false)
+    expect(w.find('.qc-table').exists()).toBe(true)
+    expect(w.findAll('.qc-table tbody tr')).toHaveLength(5)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(w.findAll('.qc-table tbody tr')).toHaveLength(5)
+    w.unmount()
   })
 
-  it('本页不引入连续加载（没有分页 API）', () => {
-    expect(codeOnly).not.toContain('HyperLoadMore')
-    expect(codeOnly).not.toContain('createHyperPages')
+  it('本页不引入连续加载（没有分页 API）', async () => {
+    const desktop = await factory()
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsOf(compact)).toHaveLength(5)
+    expect(compact.find('.hyper-load-more').exists()).toBe(false)
+    compact.unmount()
+    expect(scriptOnly).not.toContain('HyperLoadMore')
+    expect(scriptOnly).not.toContain('createHyperPages')
   })
 
-  it('table-min-width 显式传 0px（.qc-table 原本无表级 min-width）', () => {
-    expect((codeOnly.match(/table-min-width="0px"/g) ?? []).length).toBe(1)
-    const views = (codeOnly.match(/<ResponsiveDataView\b/g) ?? []).length
-    expect(views).toBe(1)
-    expect((codeOnly.match(/table-min-width=/g) ?? []).length).toBe(views)
+  it('table-min-width 显式传 0px（.qc-table 原本无表级 min-width）', async () => {
+    const w = await factory()
+    const rdvs = w.findAllComponents(ResponsiveDataView)
+    expect(rdvs).toHaveLength(1)
+    const rdv = rdvs[0] as unknown as { props: (k: string) => unknown }
+    expect(rdv.props('tableMinWidth')).toBe('0px')
+    expect(w.find('.responsive-data-view').attributes('style') ?? '').toContain('--rdv-table-min-width: 0px')
+    expect(styleOnly).not.toMatch(/\.qc-table\s*\{[^}]*min-width/)
+    w.unmount()
   })
 
-  it('表格与卡片共用同一套格式化函数（不写第二份）', () => {
-    // 表格那几格已改走 fmtCount / fmtUsd，模板里不该再有内联 toLocaleString / toFixed(4)
-    expect(codeOnly).toContain('<td>{{ fmtCount(r.samples) }}</td>')
-    expect(codeOnly).toContain('<td>{{ fmtUsd(r.avg_cost_usd) }}</td>')
-    expect(codeOnly).not.toMatch(/\{\{ r\.samples\.toLocaleString\(\) \}\}/)
-    expect((codeOnly.match(/function fmtCount\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function fmtUsd\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function fmtPct\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function fmtMs\(/g) ?? []).length).toBe(1)
+  it('表格与卡片共用同一套格式化函数（不写第二份）', async () => {
+    expect((scriptOnly.match(/function fmtCount\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function fmtUsd\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function fmtPct\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function fmtMs\(/g) ?? []).length).toBe(1)
+
+    // 同一份 fixture 分别渲染桌面表格与卡片：样本数/成功率/延迟/质量/成本逐行等值
+    const desktop = await factory()
+    const rows = desktop.findAll('.qc-table tbody tr')
+    expect(rows).toHaveLength(5)
+    const tableCell = (i: number, col: number) => rows[i]!.findAll('td')[col]!.text()
+    const tableValues = BREAKDOWN.map((_, i) => ({
+      samples: tableCell(i, 1),
+      success: tableCell(i, 2),
+      latency: tableCell(i, 3),
+      quality: tableCell(i, 4),
+      cost: tableCell(i, 5),
+    }))
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const cardValues = BREAKDOWN.map((_, i) => {
+      const card = cardsOf(compact)[i]!
+      return {
+        samples: fieldValue(card, '样本数').text(),
+        success: fieldValue(card, '成功率').text(),
+        latency: fieldValue(card, '延迟').text(),
+        quality: fieldValue(card, '质量').text(),
+        cost: fieldValue(card, '成本').text(),
+      }
+    })
+    expect(cardValues).toEqual(tableValues)
+    // 绝对值命中原格式化口径：千分位 / 一位小数百分比 / ms·s 两支 / 四位美元小数
+    expect(cardValues[0]).toEqual({
+      samples: '1,200', success: '92.0%', latency: '850ms', quality: '93.0%', cost: '$0.0123',
+    })
+    expect(cardValues[1]).toMatchObject({ latency: '1.50s' })
+    expect(cardValues[3]).toMatchObject({ cost: '$0.0000' })
+    expect(cardValues[4]).toMatchObject({ latency: '1.20s' })
+    compact.unmount()
   })
 
-  it('质量 tone 与桌面色阶同源同一组阈值（0.7 / 0.4）', () => {
-    expect(codeOnly).toContain('if (v >= 0.7) return \'good\'')
-    expect(codeOnly).toContain('if (v >= 0.4) return \'warn\'')
-    expect(codeOnly).toContain('return \'danger\'')
-    // 桌面五档色阶的阈值必须还在（卡片降成三档，但阈值同源）
-    expect(codeOnly).toContain('if (q >= 0.85)')
-    expect(codeOnly).toContain('if (q >= 0.7)')
-    expect(codeOnly).toContain('if (q >= 0.55)')
-    expect(codeOnly).toContain('if (q >= 0.4)')
+  it('质量 tone 与桌面色阶同源同一组阈值（0.7 / 0.4）', async () => {
+    // 卡片三档 tone：0.7 / 0.4 归上档，边界两侧逐值验证
+    const loaded = await factory()
+    const rdv = loaded.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    const fields = rdv.props('fields') as Array<{
+      key: string
+      tone?: (row: Record<string, unknown>) => string
+    }>
+    const successField = fields.find((f) => f.key === 'success_rate')!
+    expect(typeof successField.tone).toBe('function')
+    const toneOf = (v: number) => successField.tone!({ success_rate: v })
+    expect(toneOf(0.92)).toBe('good')
+    expect(toneOf(0.7)).toBe('good')
+    expect(toneOf(0.69)).toBe('warn')
+    expect(toneOf(0.55)).toBe('warn')
+    expect(toneOf(0.4)).toBe('warn')
+    expect(toneOf(0.39)).toBe('danger')
+    expect(toneOf(0.1)).toBe('danger')
+    loaded.unmount()
+
+    // 桌面五档色阶：四条阈值（0.85 / 0.70 / 0.55 / 0.40）两侧逐档验证
+    ctrl.reset()
+    const probes = [0.85, 0.84, 0.7, 0.69, 0.55, 0.54, 0.4, 0.39]
+    ctrl.breakdownOverride = probes.map((q, i) => ({
+      bucket: `p${i}`, samples: 1, success_rate: q, avg_latency_ms: 100, avg_quality: 0.5, avg_cost_usd: 0,
+    }))
+    const w = await factory()
+    const colorAt = (i: number) => w.findAll('.qc-table tbody tr')[i]!.findAll('td')[2]!.attributes('style') ?? ''
+    expect(colorAt(0)).toContain('color: rgb(34, 197, 94)')
+    expect(colorAt(1)).toContain('color: rgb(132, 204, 22)')
+    expect(colorAt(2)).toContain('color: rgb(132, 204, 22)')
+    expect(colorAt(3)).toContain('color: rgb(234, 179, 8)')
+    expect(colorAt(4)).toContain('color: rgb(234, 179, 8)')
+    expect(colorAt(5)).toContain('color: rgb(249, 115, 22)')
+    expect(colorAt(6)).toContain('color: rgb(249, 115, 22)')
+    expect(colorAt(7)).toContain('color: rgb(239, 68, 68)')
+    w.unmount()
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {
@@ -352,10 +526,27 @@ describe('QualityCorrelationsView：跨层契约', () => {
     expect(cjk, `出现了硬编码中文：${cjk?.join('')}`).toBeNull()
   })
 
-  it('没有新增请求端点（仍走 api 层的 getQualityCorrelations）', () => {
+  it('没有新增请求端点（仍走 api 层的 getQualityCorrelations）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getQualityCorrelations')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      const api = await import('../api')
+      const spy = vi.mocked(api.getQualityCorrelations)
+      spy.mockClear()
+      const w = await factory()
+      expect(spy, '首屏只应通过 api 层取质量相关性').toHaveBeenCalledTimes(1)
+      const params = spy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+      expect(params).toMatchObject({ by: 'prompt_length', days: 7 })
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

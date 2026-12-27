@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TenantDashboardView from './TenantDashboardView.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 
@@ -27,6 +28,7 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
 
 /**
  * ★ 满页 fixture 依赖组件里的 `DETAIL_PAGE_SIZE`，从源码取值而不是写死 50。
@@ -61,12 +63,23 @@ const { logCalls, ctrl, mockApi, routerPush } = vi.hoisted(() => {
     fullPage1: false,
     empty: false,
     fail: false,
+    /** 跨页同 request_id、不同 ts：复合 rowKey 应保留（只按 request_id 会误去重）。 */
+    dupRequestId: false,
+    /** 降级横幅 fixture：degraded=true 时 summary 携带 missing_view 与可选 hint。 */
+    degraded: false,
+    missingView: '',
+    hint: '',
     reset() {
       ctrl.defer = false
       ctrl.resolvers = []
       ctrl.fullPage1 = false
       ctrl.empty = false
       ctrl.fail = false
+      ctrl.dupRequestId = false
+      ctrl.degraded = false
+      ctrl.missingView = ''
+      ctrl.hint = ''
+
       // ★ `gen` 是闭包变量，不在 ctrl 上 —— 漏清它第 N 个用例就拿到 g15，
       //   而 'g1' 是 'g15' 的子串，断言会两边一起错却照样绿。
       gen = 0
@@ -142,7 +155,11 @@ const { logCalls, ctrl, mockApi, routerPush } = vi.hoisted(() => {
     ctrl,
     routerPush: vi.fn(),
     mockApi: () => ({
-      getMaasUsageSummary: vi.fn(async () => SUMMARY),
+      getMaasUsageSummary: vi.fn(async () =>
+        ctrl.degraded
+          ? { ...SUMMARY, degraded: true, missing_view: ctrl.missingView, hint: ctrl.hint }
+          : SUMMARY,
+      ),
       getMaasWallet: vi.fn(async () => WALLET),
       getMaasUsageRequests: vi.fn(async (params: Record<string, unknown> = {}) => {
         logCalls.push(params)
@@ -151,7 +168,12 @@ const { logCalls, ctrl, mockApi, routerPush } = vi.hoisted(() => {
         if (ctrl.fail) throw new Error('logs boom')
         let items: LogRow[]
         if (ctrl.empty) items = []
-        else if (ctrl.fullPage1) {
+        else if (ctrl.dupRequestId) {
+          items =
+            page === 1
+              ? Array.from({ length: 50 }, (_, k) => mk(k + 1, generation))
+              : [{ ...mk(1, generation - 1), ts: new Date(Date.UTC(2026, 9, 6, 15, 30)).toISOString() }]
+        } else if (ctrl.fullPage1) {
           // ★ 必须按**请求里的 page_size** 出行，不能按源码里的 PAGE_SIZE 常量。
           //   否则「连续加载的 pageSize 改成 25、桌面还是 50」这种分页错位在 fixture
           //   层面根本看不出来（后端是按 page_size 给行的，fixture 不认就是自己骗自己）。
@@ -252,29 +274,49 @@ const i18n = createI18n({
           onboarding: '暂无调用数据。前往', onboardingModels: '标准模型', onboardingModelsHint: ' 配置。',
           onboardingKeys: '密钥', onboardingKeysHint: ' 添加。',
           degradedFallback: '数据视图 {view} 尚未初始化，请先执行数据聚合迁移',
+          degradedViewLabel: '视图：{view}',
         },
       },
     },
   },
 })
 
+let mockWidth = 1280
+const mediaListeners = new Set<() => void>()
+
 function mockWindowClass(cls: 'compact' | 'expanded'): void {
   _resetForTests()
-  const lo = cls === 'compact' ? 0 : 1280
+  mockWidth = cls === 'compact' ? 0 : 1280
+  mediaListeners.clear()
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
     value: (q: string) => {
       const min = q.match(/min-width:\s*([\d.]+)px/)
       const max = q.match(/max-width:\s*([\d.]+)px/)
-      const matches = min ? lo >= parseFloat(min[1]) : max ? lo <= parseFloat(max[1]) : false
+      const matches = () => (min ? mockWidth >= parseFloat(min[1]) : max ? mockWidth <= parseFloat(max[1]) : false)
       return {
-        matches, media: q, onchange: null,
-        addEventListener: () => {}, removeEventListener: () => {},
+        get matches() {
+          return matches()
+        },
+        media: q,
+        onchange: null,
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === 'change' && typeof fn === 'function') mediaListeners.add(fn)
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          if (type === 'change') mediaListeners.delete(fn)
+        },
         addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
       }
     },
   })
+}
+
+/** 同一实例上动态切档并通知监听者（useWindowClass 的 sync 重算档位）。 */
+function switchWindowClass(cls: 'compact' | 'expanded'): void {
+  mockWidth = cls === 'compact' ? 0 : 1280
+  for (const fn of [...mediaListeners]) fn()
 }
 
 async function factory() {
@@ -424,11 +466,19 @@ describe('TenantDashboardView：桌面明细表零回归', () => {
     expect(w.find('.hyper-load-more').exists()).toBe(false)
   })
 
-  it('降级横幅文案走 i18n（不再是硬编码中文模板串）', async () => {
+  it('降级横幅：degraded 时渲染 i18n 兜底文案（含 view 插值），非降级不出横幅', async () => {
+    const plain = await factory()
+    expect(plain.find('[data-testid="tenant-dashboard-degraded-hint"]').exists()).toBe(false)
+    plain.unmount()
+
+    ctrl.degraded = true
+    ctrl.missingView = 'maas_usage_daily'
     const w = await factory()
-    // degraded=false ⇒ 横幅不出现；这里验的是源码里没有那段中文兜底
-    expect(w.find('[data-testid="tenant-dashboard-degraded-hint"]').exists()).toBe(false)
-    expect(codeOnly).toContain("t('tenants.dashboard.degradedFallback', { view })")
+    const banner = w.find('[data-testid="tenant-dashboard-degraded-hint"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('数据视图 maas_usage_daily 尚未初始化，请先执行数据聚合迁移')
+    expect(banner.text()).toContain('视图：maas_usage_daily')
+    w.unmount()
   })
 })
 
@@ -623,31 +673,101 @@ describe('TenantDashboardView：跨层契约', () => {
     expect(body).not.toMatch(/page_size/)
   })
 
-  it('rowKey 使用请求 ID 和发生时间', () => {
-    expect(codeOnly).toContain('rowKey: (r) => `${r.request_id}:${r.ts}`')
-    expect(codeOnly).not.toMatch(/rowKey:\s*\(.*\)\s*=>\s*i\b/)
+  it('rowKey 使用请求 ID 和发生时间', async () => {
+    mockWindowClass('compact')
+    ctrl.dupRequestId = true
+    const w = await factory()
+    await openDetail(w)
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE)
+    await w.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    // 第 2 页：同 request_id、不同 ts ⇒ 复合键保留（共 51 张）；只按 request_id 会误去重成 50
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE + 1)
   })
 
-  it('连续加载的 pageSize 与取数处的 page_size 同源（否则 hasMore 按错单位算）', () => {
-    // ★ `createHyperPages` 的短页判据是 `result.rows.length < opts.pageSize`
-    //   —— 它用的是**配置里那个数**，不是 fetchPage 发出去的那个数。两者一旦不一致：
-    //   配置写 100 而请求发 50 ⇒ 第 1 页回来 50 行就被判成「短页」⇒ hasMore=false
-    //   ⇒ 本切片要修的「超过 50 条看不到」在 compact 下又回来了，而且**静默**。
-    expect(codeOnly).toMatch(/createHyperPages<MaasUsageRequest>\(\{\s*pageSize: DETAIL_PAGE_SIZE,/)
-    expect((codeOnly.match(/pageSize: DETAIL_PAGE_SIZE/g) ?? []).length).toBe(1)
+  it('连续加载的 pageSize 与取数处的 page_size 同源（否则 hasMore 按错单位算）', async () => {
+    mockWindowClass('compact')
+    ctrl.fullPage1 = true
+    const w = await factory()
+    await openDetail(w)
+    expect(logCalls).toHaveLength(1)
+    expect(logCalls[0].page_size).toBe(PAGE_SIZE)
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE)
+    // page1 恰好满页 ⇒ hasMore 仍为真 ⇒ 尾部出可点手动按钮（配置与请求不同源会提前 exhausted）
+    const btn = w.find('.hyper-load-more__btn--manual')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(logCalls).toHaveLength(2)
+    expect(logCalls[1].page_size).toBe(PAGE_SIZE)
+    expect(cardsOf(w)).toHaveLength(PAGE_SIZE + 2)
   })
 
-  it('页码与连续加载各自独立，不共享同一个 ref', () => {
-    expect(codeOnly).toContain('const detailRows = ref<MaasUsageRequest[]>([])')
-    expect(codeOnly).toContain('const detailPages = createHyperPages<MaasUsageRequest>(')
-    // `(?!=)` 是必需的：`detailBusy` 里写的是 `===`，不带负向先行会永远红
-    expect(codeOnly).not.toMatch(/detailPages\.(rows|hasMore|state)\.value\s*=(?!=)/)
+  it('页码与连续加载各自独立：桌面取数不写连续加载，compact 取数不写桌面页码状态', async () => {
+    // 桌面：openDetail 后表格 3 行；切 compact 后卡片为空（连续加载未取数）
+    const desktop = await factory()
+    await openDetail(desktop)
+    expect(logCalls).toHaveLength(1)
+    expect(desktop.findAll('.detail-table tbody tr')).toHaveLength(3)
+    switchWindowClass('compact')
+    await flushPromises()
+    await flushPromises()
+    expect(desktop.find('.detail-table').exists()).toBe(false)
+    expect(cardsOf(desktop)).toHaveLength(0)
+    expect(desktop.find('.app-empty-state').exists()).toBe(true)
+    desktop.unmount()
+
+    // compact：openDetail 后 3 张卡；切回桌面显示空态而不是表格行
+    logCalls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    await openDetail(compact)
+    expect(logCalls).toHaveLength(1)
+    expect(cardsOf(compact)).toHaveLength(3)
+    switchWindowClass('expanded')
+    await flushPromises()
+    await flushPromises()
+    expect(compact.find('.detail-table').exists()).toBe(false)
+    expect(compact.find('[data-testid="card-list"]').exists()).toBe(false)
+    expect(compact.text()).toContain('该筛选条件下暂无请求记录')
+    compact.unmount()
   })
 
-  it('reloadDetail 统一分派两条路径，且 compact 下先作废再重取', () => {
-    expect(codeOnly).toMatch(
-      /async function reloadDetail\(\)[\s\S]{0,300}detailPages\.invalidate\(\)[\s\S]{0,80}detailPages\.loadFirst\(\)/,
-    )
+  it('reloadDetail 统一分派两条路径：桌面换柱重取 page1，compact 先作废在途再重取', async () => {
+    const desktop = await factory()
+    await openDetail(desktop)
+    expect(logCalls).toHaveLength(1)
+    await desktop.findAll('.bar-row')[1].trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(logCalls).toHaveLength(2)
+    expect(logCalls[1].model).toBe('alpha-model')
+    expect(logCalls[1].page).toBe(1)
+    expect(logCalls[1].page_size).toBe(PAGE_SIZE)
+    expect(desktop.find('.detail-table tbody tr').text()).toContain('g2-req-0')
+    desktop.unmount()
+
+    logCalls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compact = await factory()
+    await compact.findAll('.bar-row')[0].trigger('click')
+    await flushPromises()
+    expect(logCalls).toHaveLength(1)
+    await compact.findAll('.bar-row')[1].trigger('click')
+    await flushPromises()
+    expect(logCalls, '没有 invalidate 时第二次点柱会被单飞吞掉').toHaveLength(2)
+    expect(logCalls[1].model).toBe('alpha-model')
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    const list = compact.find('[data-testid="card-list"]').text()
+    expect(list).not.toMatch(/g1(?![\d])/)
+    expect(list).toMatch(/g2(?![\d])/)
   })
 
   it('连续加载的 fetchPage 不吞异常（否则尾部控件永远停在「加载中」）', () => {
@@ -658,16 +778,98 @@ describe('TenantDashboardView：跨层契约', () => {
     expect(body).toContain('getMaasUsageRequests')
   })
 
-  it('容器只裁 compact 的三态（桌面那两个 .empty div 仍在本页）', () => {
-    expect(codeOnly).toMatch(/:loading="isCompact\s*&&\s*detailBusy"/)
-    expect(codeOnly).toMatch(/:empty="isCompact\s*&&\s*!detailBusy\s*&&\s*detailRowsForView\.length\s*===\s*0"/)
-    expect(codeOnly).toMatch(/v-if="detailLoading\s*&&\s*!isCompact"/)
-    expect(codeOnly).toMatch(/v-else-if="!isCompact\s*&&\s*!detailRows\.length"/)
+  it('容器只裁 compact 的三态（桌面那两个 .empty div 仍在本页）', async () => {
+    // 桌面 + 在途：本页 .empty 加载文案，容器不接管
+    ctrl.defer = true
+    const desktopLoading = await factory()
+    await desktopLoading.findAll('.bar-row')[0].trigger('click')
+    await flushPromises()
+    expect(desktopLoading.find('.detail-card .empty').text()).toContain('加载明细')
+    expect(desktopLoading.find('.detail-table').exists()).toBe(false)
+    expect(desktopLoading.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(desktopLoading.find('.app-empty-state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(desktopLoading.findAll('.detail-table tbody tr')).toHaveLength(3)
+    desktopLoading.unmount()
+
+    // 桌面 + 空结果：本页 .empty 空文案，不出 EmptyState
+    ctrl.reset()
+    ctrl.empty = true
+    const desktopEmpty = await factory()
+    await openDetail(desktopEmpty)
+    expect(desktopEmpty.find('.detail-card .empty').text()).toContain('该筛选条件下暂无请求记录')
+    expect(desktopEmpty.find('.detail-table').exists()).toBe(false)
+    expect(desktopEmpty.find('.app-empty-state').exists()).toBe(false)
+    desktopEmpty.unmount()
+
+    // compact + 在途：容器 spinner，无本页 .empty / 空态
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.defer = true
+    const compactLoading = await factory()
+    await compactLoading.findAll('.bar-row')[0].trigger('click')
+    await flushPromises()
+    expect(compactLoading.find('.responsive-data-view__state').exists()).toBe(true)
+    expect(compactLoading.find('.detail-card .empty').exists()).toBe(false)
+    expect(compactLoading.find('.app-empty-state').exists()).toBe(false)
+    expect(compactLoading.find('.detail-table').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(cardsOf(compactLoading)).toHaveLength(3)
+    compactLoading.unmount()
+
+    // compact + 空结果：容器 EmptyState，无本页 .empty / 表内状态
+    ctrl.reset()
+    mockWindowClass('compact')
+    ctrl.empty = true
+    const compactEmpty = await factory()
+    await openDetail(compactEmpty)
+    expect(compactEmpty.find('.app-empty-state').exists()).toBe(true)
+    expect(compactEmpty.find('.app-empty-state').text()).toContain('该筛选条件下暂无请求记录')
+    expect(compactEmpty.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(compactEmpty.find('.detail-card .empty').exists()).toBe(false)
+    expect(compactEmpty.find('.detail-table').exists()).toBe(false)
+    compactEmpty.unmount()
+
+    // 桌面 + 在途 → 切 compact：桌面的加载中 .empty 不得跟着出现在 compact（!isCompact 闸门）
+    ctrl.reset()
+    ctrl.defer = true
+    mockWindowClass('expanded')
+    const mixedLoading = await factory()
+    await mixedLoading.findAll('.bar-row')[0].trigger('click')
+    await flushPromises()
+    expect(mixedLoading.find('.detail-card .empty').text()).toContain('加载明细')
+    switchWindowClass('compact')
+    await flushPromises()
+    expect(mixedLoading.find('.detail-card .empty').exists()).toBe(false)
+    expect(mixedLoading.find('.app-empty-state').exists()).toBe(true)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(mixedLoading.find('.detail-card .empty').exists()).toBe(false)
+    mixedLoading.unmount()
   })
 
-  it('HyperLoadMore 与页码条不同时出现；本页桌面无页码条', () => {
-    expect(codeOnly).toMatch(/<HyperLoadMore[\s\S]{0,60}v-if="isCompact"/)
-    expect(codeOnly).not.toMatch(/class="pagination"/)
+  it('HyperLoadMore 与页码条不同时出现；本页桌面无页码条', async () => {
+    const w = await factory()
+    await openDetail(w)
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
+    expect(w.find('.pagination').exists()).toBe(false)
+
+    switchWindowClass('compact')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('.hyper-load-more').exists()).toBe(true)
+    expect(w.find('.pagination').exists()).toBe(false)
+
+    switchWindowClass('expanded')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('.hyper-load-more').exists()).toBe(false)
+    expect(w.find('.pagination').exists()).toBe(false)
   })
 
   it('table-min-width 显式传 0px（本页原本没有表级 min-width）', () => {
@@ -680,36 +882,109 @@ describe('TenantDashboardView：跨层契约', () => {
     expect((codeOnly.match(/table-min-width=/g) ?? []).length).toBe(views)
   })
 
-  it('卡头走 titleFormat（否则完整长串 request_id 会把卡片撑爆）', () => {
-    expect(codeOnly).toContain(':title-format="detailCardTitle"')
-    expect(codeOnly).toContain('title-key="request_id"')
-    expect(codeOnly).toMatch(/function detailCardTitle\(row: Record<string, unknown>\): string/)
+  it('卡头走 titleFormat（否则完整长串 request_id 会把卡片撑爆）', async () => {
+    mockWindowClass('compact')
+    const w = await factory()
+    await openDetail(w)
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (key: string) => unknown }
+    expect(rdv.props('titleKey')).toBe('request_id')
+    const fmt = rdv.props('titleFormat') as (row: Record<string, unknown>) => string
+    expect(typeof fmt).toBe('function')
+    expect(fmt({ request_id: 'g1-req-0001-suffix' })).toBe('g1-req-0…')
+    expect(fmt({})).toBe('…')
+    const titles = w.findAll('.card__title').map((n) => n.text())
+    expect(titles).toHaveLength(3)
+    expect(titles.every((t) => t === 'g1-req-0…')).toBe(true)
   })
 
-  it('表格与卡片共用同一套字段政策（不写第二份）', () => {
-    // 模型列 / 状态文本 / 徽章配色三处，表格与卡片都读同一份函数
-    expect(codeOnly).toMatch(/<td><code>\{\{ modelCellText\(r\) \}\}<\/code><\/td>/)
-    expect(codeOnly).toMatch(/\{\{ statusText\(r\) \}\}/)
-    expect(codeOnly).toMatch(/:class="statusBadgeClass\(r\)"/)
+  it('表格与卡片共用同一套字段政策（不写第二份）', async () => {
+    // 桌面表格渲染值
+    const desktop = await factory()
+    await openDetail(desktop)
+    const tableModels = desktop.findAll('.detail-table tbody tr').map((tr) => tr.findAll('td')[1].text())
+    const tableBadges = desktop.findAll('.detail-table tbody .badge')
+    const tableStatus = tableBadges.map((b) => b.text())
+    const tableClasses = tableBadges.map((b) => b.classes().join(' '))
+    expect(tableModels).toEqual(['client-model-1', 'outbound-model-2', 'client-model-3'])
+    expect(tableStatus).toEqual(['限流', '成功', '失败'])
+    expect(tableClasses[0]).toContain('badge-amber')
+    expect(tableClasses[1]).toContain('badge-green')
+    expect(tableClasses[2]).toContain('badge-red')
+    desktop.unmount()
+
+    // compact 卡片渲染值与表格侧逐项同值（共用 modelCellText / statusText）
+    logCalls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    await openDetail(compact)
+    expect([0, 1, 2].map((i) => fieldValue(compact, i, '模型'))).toEqual(tableModels)
+    expect([0, 1, 2].map((i) => fieldValue(compact, i, '状态'))).toEqual(tableStatus)
+    compact.unmount()
+
     // 组合起来：这三处各只能有一份实现
     expect((codeOnly.match(/function modelCellText\(/g) ?? []).length).toBe(1)
     expect((codeOnly.match(/function statusText\(/g) ?? []).length).toBe(1)
     expect((codeOnly.match(/function statusBadgeClass\(/g) ?? []).length).toBe(1)
   })
 
-  it('收起下钻走 clearDetailRows（两条路径同步清）', () => {
+  it('收起下钻走 clearDetailRows（两条路径同步清）', async () => {
+    // 桌面：收起后表格行清空、明细卡消失
+    const desktop = await factory()
+    await openDetail(desktop)
+    expect(desktop.findAll('.detail-table tbody tr')).toHaveLength(3)
+    await desktop.findAll('.bar-row')[0].trigger('click')
+    await flushPromises()
+    expect(desktop.findAll('.detail-table tbody tr')).toHaveLength(0)
+    expect(desktop.find('.detail-card').exists()).toBe(false)
+    desktop.unmount()
+
+    // compact：收起后卡片清空、明细卡消失
+    logCalls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    await openDetail(compact)
+    expect(cardsOf(compact)).toHaveLength(3)
+    await compact.findAll('.bar-row')[0].trigger('click')
+    await flushPromises()
+    expect(cardsOf(compact)).toHaveLength(0)
+    expect(compact.find('.detail-card').exists()).toBe(false)
+    compact.unmount()
+
+    // 内部 `_reset` 只能从函数体观察（UI 上明细卡已随 detailTitle 清空），
+    // 用 <script> 段收窄守住「清两条路径」的实现约束。
     expect((codeOnly.match(/function clearDetailRows\(/g) ?? []).length).toBe(1)
-    expect(codeOnly).toMatch(/function clearDetailRows\(\)[\s\S]{0,220}detailPages\._reset\(\)/)
+    expect(scriptOnly).toMatch(/function clearDetailRows\(\)[\s\S]{0,220}detailPages\._reset\(\)/)
     // 两个入口 + load() 都走它，而不是各自写 detailRows.value = []
     expect((codeOnly.match(/clearDetailRows\(\)/g) ?? []).length).toBeGreaterThanOrEqual(4)
   })
 
-  it('没有新增请求端点（仍走 api 层的 getMaasUsageRequests / getMaasUsageSummary）', () => {
+  it('没有新增请求端点（仍走 api 层的 getMaasUsageRequests / getMaasUsageSummary）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getMaasUsageRequests')
-    expect(codeOnly).toContain('getMaasUsageSummary')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      const api = await import('../api')
+      const summarySpy = vi.mocked(api.getMaasUsageSummary)
+      const requestSpy = vi.mocked(api.getMaasUsageRequests)
+      summarySpy.mockClear()
+      requestSpy.mockClear()
+      const w = await factory()
+      expect(summarySpy, '首屏只应通过 api 层取汇总').toHaveBeenCalledTimes(1)
+      expect(requestSpy).not.toHaveBeenCalled()
+      await openDetail(w)
+      expect(requestSpy, '明细只应通过 api 层取请求明细').toHaveBeenCalledTimes(1)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {

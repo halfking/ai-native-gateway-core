@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import TenantModelsView from './TenantModelsView.vue'
+import ResponsiveDataView from '../../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../../composables/useDataViewMode'
 
@@ -32,15 +33,22 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+const styleOnly = codeOnly.slice(codeOnly.indexOf('<style'))
 
-const { ctrl, mockApi } = vi.hoisted(() => {
+const { ctrl, getMaasModels } = vi.hoisted(() => {
   const ctrl = {
     fail: false,
+    pending: false,
+    resolvers: [] as Array<() => void>,
     reset() {
       ctrl.fail = false
+      ctrl.pending = false
+      ctrl.resolvers = []
     },
   }
-  return { ctrl, mockApi: () => ({}) }
+  const getMaasModels = vi.fn()
+  return { ctrl, getMaasModels }
 })
 
 /**
@@ -101,12 +109,14 @@ const MODELS = [
     credits_per_1m_in: 100, credits_per_1m_out: 200, credits_per_1m_cache_in: 10, credits_per_1m_cache_out: 20 },
 ]
 
-vi.mock('../../api', () => ({
-  getMaasModels: vi.fn(async () => {
-    if (ctrl.fail) throw new Error('models boom')
-    return { items: MODELS }
-  }),
-}))
+vi.mock('../../api', () => ({ getMaasModels }))
+
+getMaasModels.mockImplementation(async () => {
+  if (ctrl.fail) throw new Error('models boom')
+  const payload = { items: MODELS }
+  if (ctrl.pending) return new Promise((resolve) => { ctrl.resolvers.push(() => resolve(payload)) })
+  return payload
+})
 
 vi.mock('../../composables/useMaasTenantContext', () => ({
   useMaasTenantContext: () => ({
@@ -403,57 +413,204 @@ describe('TenantModelsView：compact 卡片形态', () => {
 })
 
 describe('TenantModelsView：跨层契约', () => {
-  it('第三种三态归属：容器挂在 v-else 分支（无数据时不挂载）', () => {
-    // ★ 按块定位到该 div 的收尾，不用固定字符窗口：窗口不够长就把门建在函数外
-    //   （切片五踩过这个坑）。这里实测窗口需要 241 字符。
-    const branch = codeOnly.slice(
-      codeOnly.indexOf('<div v-else class="card model-card">'),
-      codeOnly.indexOf('\n    </div>', codeOnly.indexOf('<div v-else class="card model-card">')),
-    )
-    expect(branch, '没找到 v-else 分支 —— 下面的断言会变成查空串').toContain('<ResponsiveDataView')
-    expect(branch).toContain('class="table"')
-    // 桌面空态那条 .empty 仍在，且在 v-else **之前**
-    expect(codeOnly).toContain('v-else-if="!filtered.length" class="empty card"')
-    const emptyAt = codeOnly.indexOf('v-else-if="!filtered.length"')
-    const viewAt = codeOnly.indexOf('<ResponsiveDataView')
-    expect(emptyAt, '空态分支必须排在容器之前（v-else 链的顺序）').toBeGreaterThan(-1)
-    expect(emptyAt).toBeLessThan(viewAt)
+  it('第三种三态归属：容器挂在 v-else 分支（无数据时不挂载）', async () => {
+    const w = await factory()
+    const card = w.find('.card.model-card')
+    expect(card.exists()).toBe(true)
+    expect(card.findAllComponents(ResponsiveDataView)).toHaveLength(1)
+    expect(card.find('.empty').exists()).toBe(false)
+    expect(card.find('.app-empty-state').exists()).toBe(false)
+    expect(w.find('.empty.card').exists()).toBe(false)
+    expect(card.find('.table').exists()).toBe(true)
+    w.unmount()
+
+    // 首载在途：loading 且无数据 ⇒ 走加载空态分支，不挂容器
+    ctrl.pending = true
+    const initial = await factory()
+    expect(initial.find('.card.model-card').exists()).toBe(false)
+    expect(initial.findAllComponents(ResponsiveDataView)).toHaveLength(0)
+    expect(initial.find('.empty').text()).toBe('加载中…')
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(initial.find('.card.model-card').exists()).toBe(true)
+    initial.unmount()
+
+    // 筛空：整块 model-card 连标题一起撤掉，只剩本页 .empty.card（不是容器空态）
+    ctrl.reset()
+    const empty = await factory()
+    await empty.find('input[type="search"]').setValue('zzz-no-such-model')
+    await flushPromises()
+    expect(empty.find('.card.model-card').exists()).toBe(false)
+    expect(empty.findAllComponents(ResponsiveDataView)).toHaveLength(0)
+    expect(empty.find('.empty.card').text()).toBe('没有匹配的模型')
+    expect(empty.find('table').exists()).toBe(false)
+    expect(empty.find('.app-empty-state').exists()).toBe(false)
+    empty.unmount()
+
+    // compact 同样走本页 .empty
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.findAllComponents(ResponsiveDataView)).toHaveLength(1)
+    expect(cardsOf(compact)).toHaveLength(5)
+    await compact.find('input[type="search"]').setValue('zzz')
+    await flushPromises()
+    expect(compact.findAllComponents(ResponsiveDataView)).toHaveLength(0)
+    expect(compact.find('[data-testid="card-list"]').exists()).toBe(false)
+    expect(compact.find('.empty.card').text()).toBe('没有匹配的模型')
+    compact.unmount()
   })
 
-  it('不传 :empty 也不传 :loading（容器不挂载，传了是死代码）', () => {
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:empty=/)
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:loading=/)
+  it('不传 :empty 也不传 :loading（容器不挂载，传了是死代码）', async () => {
+    const w = await factory()
+    const rdv0 = w.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdv0.props('empty')).toBe(false)
+    expect(rdv0.props('loading')).toBe(false)
+    expect(w.find('.responsive-data-view__state').exists()).toBe(false)
+
+    // 刷新在途（保留旧数据）：容器仍挂载，loading 必须保持 false、旧表留屏
+    ctrl.pending = true
+    const refreshBtn = w.findAll('.page-header-actions button').find((b) => b.text() === '刷新')
+    expect(refreshBtn).toBeTruthy()
+    await refreshBtn!.trigger('click')
+    await flushPromises()
+    const rdv1 = w.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdv1.props('empty')).toBe(false)
+    expect(rdv1.props('loading')).toBe(false)
+    expect(w.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(w.find('.app-empty-state').exists()).toBe(false)
+    expect(w.findAll('.table tbody tr')).toHaveLength(5)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(w.findAll('.table tbody tr')).toHaveLength(5)
+    w.unmount()
+
+    // 筛空后容器不挂载 ⇒ 不可能出现容器空态
+    ctrl.reset()
+    const empty = await factory()
+    await empty.find('input[type="search"]').setValue('zzz')
+    await flushPromises()
+    expect(empty.findComponent(ResponsiveDataView).exists()).toBe(false)
+    expect(empty.find('.app-empty-state').exists()).toBe(false)
+    expect(empty.find('.empty.card').text()).toBe('没有匹配的模型')
+    empty.unmount()
   })
 
-  it('table-min-width 传 720px（.table 本页自带 min-width: 720px，传 0 会改小）', () => {
-    expect(codeOnly).toContain('table-min-width="720px"')
-    // 本页 .table 的 min-width 必须还在（不是 0 也不是被删）
-    expect(codeOnly).toMatch(/\.table\s*\{[^}]*min-width:\s*720px;/)
+  it('table-min-width 传 720px（.table 本页自带 min-width: 720px，传 0 会改小）', async () => {
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdv.props('tableMinWidth')).toBe('720px')
+    expect(w.find('.responsive-data-view').attributes('style') ?? '').toContain('--rdv-table-min-width: 720px')
+    expect(styleOnly).toMatch(/\.table\s*\{[^}]*min-width:\s*720px;/)
+    w.unmount()
   })
 
-  it('.table-wrap 已删（容器自带 overflow-x，嵌套会出双滚动条）', () => {
-    expect(codeOnly).not.toContain('class="table-wrap"')
+  it('.table-wrap 已删（容器自带 overflow-x，嵌套会出双滚动条）', async () => {
+    const w = await factory()
+    expect(w.find('.table-wrap').exists()).toBe(false)
+    const table = w.find('table.table')
+    expect(table.exists()).toBe(true)
+    expect(
+      table.element.parentElement?.classList.contains('responsive-data-view__table'),
+      '表格只应由容器一层横滚包裹',
+    ).toBe(true)
+    w.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.find('.table-wrap').exists()).toBe(false)
+    expect(compact.find('.responsive-data-view__table').exists()).toBe(false)
+    expect(cardsOf(compact)).toHaveLength(5)
+    compact.unmount()
   })
 
-  it('副标题键按「确有家族」条件挂载（否则整页一行破折号）', () => {
-    expect(codeOnly).toContain(':subtitle-keys="familyKeys"')
-    // ★ `computed<string[]>(() =>` 在 `>` 之后是 **`((`**：外层是 computed 的调用括号，
-    //   内层才是箭头函数的空参列表。第一版写成 `\(` `\)` 少了一个括号 ⇒ 永远不匹配。
-    expect(codeOnly).toMatch(/const familyKeys = computed<string\[\]>\(\(\) =>\s*filtered\.value\.some\(\(m\) => m\.family_display_name\)/)
+  it('副标题键按「确有家族」条件挂载（否则整页一行破折号）', async () => {
+    const w = await factory()
+    const rdv = w.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdv.props('subtitleKeys')).toEqual(['family_display_name'])
+    w.unmount()
+
+    // 只剩无家族的行 ⇒ subtitleKeys 收起为 []，卡片不得渲染 .card__subtitle
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.findAll('.card__subtitle')).toHaveLength(5)
+    await compact.find('input[type="search"]').setValue('claude-3-5-sonnet')
+    await flushPromises()
+    expect(cardsOf(compact)).toHaveLength(1)
+    const rdvFiltered = compact.findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(rdvFiltered.props('subtitleKeys')).toEqual([])
+    expect(compact.findAll('.card__subtitle')).toHaveLength(0)
+    compact.unmount()
   })
 
-  it('本页不引入连续加载（getMaasModels 一次取回整段）', () => {
-    expect(codeOnly).not.toContain('HyperLoadMore')
-    expect(codeOnly).not.toContain('createHyperPages')
+  it('本页不引入连续加载（getMaasModels 一次取回整段）', async () => {
+    const desktop = await factory()
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsOf(compact)).toHaveLength(5)
+    expect(compact.find('.hyper-load-more').exists()).toBe(false)
+    compact.unmount()
+    expect(scriptOnly).not.toContain('HyperLoadMore')
+    expect(scriptOnly).not.toContain('createHyperPages')
   })
 
-  it('表格与卡片共用同一套格式化函数（不写第二份）', () => {
-    expect(codeOnly).toContain('<td>{{ fmtContext(m.context_window) }}</td>')
-    expect(codeOnly).toContain('<td class="num">{{ fmtCredits(m.credits_per_1m_in) }}</td>')
-    expect((codeOnly.match(/function fmtContext\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function fmtCredits\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function supportsMultimodal\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function modalityLabel\(/g) ?? []).length).toBe(1)
+  it('表格与卡片共用同一套格式化函数（不写第二份）', async () => {
+    expect((scriptOnly.match(/function fmtContext\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function fmtCredits\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function supportsMultimodal\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function modalityLabel\(/g) ?? []).length).toBe(1)
+
+    const desktop = await factory()
+    const rows = desktop.findAll('.table tbody tr')
+    expect(rows).toHaveLength(5)
+    const tableValues = rows.map((tr) => {
+      const tds = tr.findAll('td')
+      const badge = tds[2]!.find('.badge').text()
+      const tag = tds[2]!.find('.modality-tag').text()
+      return {
+        code: tr.find('.model-code').text(),
+        context: tds[1]!.text(),
+        multimodal: badge === '支持' ? `${badge} · ${tag}` : badge,
+        billing: tds[3]!.text(),
+        inPrice: tds[4]!.text(),
+        outPrice: tds[5]!.text(),
+        cacheIn: tds[6]!.text(),
+        cacheOut: tds[7]!.text(),
+      }
+    })
+    expect(tableValues.map((v) => v.code)).toEqual(['claude-3-5-sonnet', 'gpt-4o', 'tiny-model', 'zeta-audio', 'zeta-vision'])
+    expect(tableValues.map((v) => v.context)).toEqual(['128K', '1M', '未设置', '1.5M', '2K'])
+    expect(tableValues.map((v) => v.multimodal)).toEqual(['不支持', '支持 · 多模态', '不支持', '支持 · 音频', '支持 · 视觉'])
+    expect(tableValues.map((v) => v.billing)).toEqual(['按请求', '按 token', '按 token', '按 token', '按 token'])
+    expect(tableValues[1]!.inPrice).toBe('12,345')
+    expect(tableValues[0]!.cacheIn).toBe('3,000')
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const cards = cardsOf(compact)
+    expect(cards).toHaveLength(5)
+    const cardValues = cards.map((card) => ({
+      code: fieldValue(card, '模型').text(),
+      context: fieldValue(card, '上下文').text(),
+      multimodal: fieldValue(card, '多模态').text(),
+      billing: fieldValue(card, '计费模式').text(),
+      inPrice: fieldValue(card, '输入价').text(),
+      outPrice: fieldValue(card, '输出价').text(),
+      cacheIn: fieldValue(card, '缓存入').text(),
+      cacheOut: fieldValue(card, '缓存出').text(),
+    }))
+    expect(cardValues).toEqual(tableValues)
+    // 绝对值再钉一次：千分位 / 三档上下文 / 缓存回落
+    expect(cardValues[3]!.context).toBe('1.5M')
+    expect(cardValues[1]!.outPrice).toBe('24,680')
+    expect(cardValues[1]!.cacheOut).toBe('1,234')
+    expect(cardValues[0]!.cacheIn).toBe('3,000')
+    expect(cardValues[0]!.outPrice).toBe('15,000')
+    compact.unmount()
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {
@@ -461,10 +618,29 @@ describe('TenantModelsView：跨层契约', () => {
     expect(cjk, `出现了硬编码中文：${cjk?.join('')}`).toBeNull()
   })
 
-  it('没有新增请求端点（仍走 api 层的 getMaasModels）', () => {
+  it('没有新增请求端点（仍走 api 层的 getMaasModels）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getMaasModels')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      getMaasModels.mockClear()
+      const w = await factory()
+      expect(getMaasModels, '首屏只应通过 api 层取模型目录').toHaveBeenCalledTimes(1)
+      const refreshBtn = w.findAll('.page-header-actions button').find((b) => b.text() === '刷新')
+      expect(refreshBtn).toBeTruthy()
+      await refreshBtn!.trigger('click')
+      await flushPromises()
+      await flushPromises()
+      expect(getMaasModels).toHaveBeenCalledTimes(2)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
