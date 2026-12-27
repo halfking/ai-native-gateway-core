@@ -527,6 +527,16 @@ func TestMaskToolResultMasksEveryRuleShape(t *testing.T) {
 		{"authorization_header", probeAuthHeader()},
 		{"x_api_key_header", "x-api-key: " + strings.Repeat("t", 30)},
 		{"bearer_lowercase", "bearer " + strings.Repeat("t", 30)},
+		// ★ 2026-12-27（审计 §7-2／L507 轮）★：下划线族／厂商前缀（预筛随规则表扩）。
+		{"groq", "key gsk_" + strings.Repeat("g", 52)},
+		{"digitalocean", "tok dop_v1_" + strings.Repeat("a", 64)},
+		{"huggingface", "tok hf_" + strings.Repeat("h", 34)},
+		{"stripe_live", "key sk_live_" + strings.Repeat("s", 24)},
+		{"stripe_restricted", "key rk_live_" + strings.Repeat("r", 24)},
+		{"github_classic", "tok ghp_" + strings.Repeat("p", 36)},
+		{"github_fine_grained", "tok github_pat_" + strings.Repeat("q", 60)},
+		{"slack", "tok xoxb-1234567890-" + strings.Repeat("x", 16)},
+		{"gitlab", "tok glpat-" + strings.Repeat("z", 20)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -564,6 +574,16 @@ func TestMaskToolResultFastPathIsRuleSuperset(t *testing.T) {
 		{"x_api_key_header", "x-api-key: " + strings.Repeat("t", 30)},
 		{"bearer", "bearer " + strings.Repeat("t", 30)},
 		{"openai", "key sk-" + strings.Repeat("a", 40)},
+		// ★ 2026-12-27（审计 §7-2／L507 轮）★：新规则形状必须都被预筛放行。
+		{"groq", "key gsk_" + strings.Repeat("g", 52)},
+		{"digitalocean", "tok dop_v1_" + strings.Repeat("a", 64)},
+		{"huggingface", "tok hf_" + strings.Repeat("h", 34)},
+		{"stripe_live", "key sk_live_" + strings.Repeat("s", 24)},
+		{"stripe_restricted", "key rk_live_" + strings.Repeat("r", 24)},
+		{"github_classic", "tok ghp_" + strings.Repeat("p", 36)},
+		{"github_fine_grained", "tok github_pat_" + strings.Repeat("q", 60)},
+		{"slack", "tok xoxb-1234567890-" + strings.Repeat("x", 16)},
+		{"gitlab", "tok glpat-" + strings.Repeat("z", 20)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -587,6 +607,9 @@ func TestMaskToolResultKeepsPlainTextIntact(t *testing.T) {
 		"token count is 42",
 		"a short id 12345",
 		"plain prose without any sensitive markers",
+		// ★ 2026-12-27（审计 §7-2／L507 轮）★：词内 `sk_` 标识符不得被误遮。
+		"TestProviderRefreshRunFromTask_RestoresSnapshotAndOverridesStatus",
+		"task_type_tier_config_min_confidence_check",
 	}
 	for _, in := range plain {
 		if out := r.MaskToolResult(in); out != in {

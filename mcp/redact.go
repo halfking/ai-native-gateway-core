@@ -12,7 +12,8 @@ import (
 // Redactor 负责出参脱敏（DLP）。
 //
 // 两层：
-//  1. 凭据层：复用 domains/secretmask（OpenAI/Anthropic/AWS/Google/Bearer/x-api-key）。
+//  1. 凭据层：复用 domains/secretmask（OpenAI/Anthropic/Groq/DigitalOcean/
+//     HuggingFace/Stripe/GitHub/Slack/GitLab/AWS/Google/Bearer/x-api-key）。
 //  2. PII 层：邮箱、手机号、身份证号、银行卡号 —— 默认仅对 high 敏感度工具
 //     生效，避免把正常业务返回搅乱（可通过配置放宽）。
 type Redactor struct {
@@ -79,7 +80,7 @@ func (r *Redactor) Mask(text string) string {
 //	② **凭据特征**：补齐 `AKIA` / `AIza` / `authorization` / `bearer`
 //	  （小写）/ `x-api-key` / `sk-` / `Bearer`（大小写不敏感）。
 //
-//	★ 仍然保留快速路径的理由：`Mask` 要跑 7 条凭据正则 + 4 条 PII 正则
+//	★ 仍然保留快速路径的理由：`Mask` 要跑 15 条凭据正则 + 4 条 PII 正则
 //	  （★ 实测 ~1.8ms/10KB 文本 ★），而绝大多数工具返回体**没有任何**敏感形状
 //	  ⇒ 廉价预筛能省掉绝大部分正则开销（★ 实测 ~32µs vs ~1.8ms ★）。
 func (r *Redactor) MaskToolResult(raw string) string {
@@ -448,18 +449,38 @@ func scanJSONNumberEnd(raw string, start int) int {
 // ② **凭据特征**：凭据层各规则的固定前缀/头名。全部**小写**比较
 //
 //	（`Bearer` 与 `bearer` 都算；`AKIA`/`AIza` 大小写敏感故另用原串比较）。
+//
+// ★ 2026-12-27（12 小时内修订审计 §7-2／L507 轮）★：**预筛必须随规则表扩**。
+//
+//	secretmask 新增下划线族／厂商前缀后，若本预筛不补前缀，`gsk_…` 这类
+//	**不含**旧特征（无 `@`/`+`/`sk-`/10 位数字游程）的凭据会被预筛短路 ⇒
+//	`MaskToolResult` / `MaskJSONResult` **原样放给调用方**。
+//	⇒ 下面两个表与 `secretmask` 规则表一一对应，新增形状必须同步
+//	（`TestMaskToolResultFastPathIsRuleSuperset` 兜底）。
+var credentialMarkers = []string{
+	"sk-", "sk_", "gsk_", "rk_live_", "rk_test_",
+	"dop_v1_", "hf_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_",
+	"github_pat_", "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "glpat-",
+	"bearer", "authorization", "x-api-key",
+}
+
+// credentialMarkersCaseSensitive 是大写敏感的两条（AWS / Google 前缀）。
+var credentialMarkersCaseSensitive = []string{"AKIA", "AIza"}
+
 func (r *Redactor) mayContainSensitive(raw string) bool {
 	// 判据②：邮箱与 `+` 形态（本地邮箱、URL 里的 `+`）。
 	if strings.ContainsAny(raw, "@+") {
 		return true
 	}
 	// 判据②：凭据层固定前缀（大小写敏感的两条单独查）。
-	if strings.Contains(raw, "sk-") || strings.Contains(raw, "AKIA") || strings.Contains(raw, "AIza") {
-		return true
+	for _, marker := range credentialMarkersCaseSensitive {
+		if strings.Contains(raw, marker) {
+			return true
+		}
 	}
-	// 判据②：头名／scheme（大小写不敏感）。
+	// 判据②：头名／scheme／下划线族厂商前缀（大小写不敏感）。
 	lower := strings.ToLower(raw)
-	for _, marker := range []string{"bearer", "authorization", "x-api-key"} {
+	for _, marker := range credentialMarkers {
 		if strings.Contains(lower, marker) {
 			return true
 		}

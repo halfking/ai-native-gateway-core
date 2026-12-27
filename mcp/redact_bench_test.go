@@ -25,7 +25,7 @@ func redactBenchPlainText() string {
 	return strings.Repeat("plain prose without any sensitive markers at all ", 200)
 }
 
-// BenchmarkRedactMaskFull 测**完整脱敏**的成本（7 条凭据正则 + 4 条 PII 正则）。
+// BenchmarkRedactMaskFull 测**完整脱敏**的成本（15 条凭据正则 + 4 条 PII 正则）。
 func BenchmarkRedactMaskFull(b *testing.B) {
 	r := NewRedactor(true)
 	raw := redactBenchPlainText()

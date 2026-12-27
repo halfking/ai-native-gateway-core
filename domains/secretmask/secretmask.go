@@ -19,36 +19,88 @@
 // bounded: the patterns are anchored to provider-specific prefixes/suffixes or
 // well-known header forms, so legitimate prose is unlikely to match.
 //
-// ★ 2026-12-27（12 小时内修订审计 F1）★：**登记残余漏网面**（不在本轮修复
-// 范围，但必须显式登记，避免"以为已经全覆盖"）。
+// ★ 2026-12-27（12 小时内修订审计 §7-2／L507 轮）★：**扩规则表 + 修词内误伤**。
 //
-//	本层只认**已知厂商前缀**。下列形态**仍然明文穿过**（实测）：
+//	F1 登记的下划线族残余本轮收口（逐条按原始报文/公开格式实测）：
 //
-//	· `gsk_…`（Groq）—— 前缀不是 `sk-`/`sk_`
-//	· `dop_v1_…`（DeepSeek）、`hf_…`（HuggingFace）等下划线族
-//	· 任何**厂商未知**的凭据形态
+//	· `gsk_…`（Groq）—— 旧通用规则无词首边界，`sk_` 子串被吞 ⇒ 输出
+//	  `g[REDACTED]`（首字母 `g` 残留）；现由独立规则整条遮成 `[REDACTED]`。
+//	· `dop_v1_…`（DigitalOcean）、`hf_…`（HuggingFace）、Stripe
+//	  `sk_live_`/`sk_test_`/`rk_live_`/`rk_test_`、GitHub `ghp_…` 等与
+//	  `github_pat_…`、Slack `xoxb-…` 等、GitLab `glpat-…`
+//	  —— 修前**整条明文穿过**；现各有一条独立规则（放在通用 `sk[-_]`
+//	  之前，先吃具体前缀）。
 //
-//	⇒ ⇒ 本层是**减漏**不是**止漏**；调用方（尤其是 MCP 审计环这个
+//	同时修**词内误伤**：通用规则 `sk[-_][a-zA-Z0-9\-_]{32,}` 没有词首守卫
+//	⇒ 仓库里 `[A-Za-z0-9]sk[-_]…` 的普通标识符被整段遮掉（实测 14 个
+//	  文件：`task_type_tier_config_min_confidence_check`、
+//	  `TestProviderRefreshRunFromTask_RestoresSnapshotAndOverridesStatus`
+//	  等）⇒ 加「前一字节非 ASCII 字母/数字」守卫后全仓同形扫描 0 命中，
+//	  而 `__`、引号、`=`、冒号、CJK 后的真实凭据仍全部遮住
+//	  （`\b` 不行：RE2 把 `_` 当词字符 ⇒ `chosen__sk-proj-…` 会漏）。
+//
+//	★ 仍然登记残余：**厂商未知**（无固定前缀）的凭据形态本层仍抓不到
+//	  ⇒ 本层是**减漏**不是**止漏**；调用方（尤其是 MCP 审计环这个
 //	  **长期留存面**）不得据此假设"凭据一定已遮"。
 package secretmask
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // Placeholder replaces any matched secret. Stable and grep-friendly.
 const Placeholder = "[REDACTED]"
 
-// secretPatterns matches canonical provider credential shapes. Order is not
-// significant; matches do not overlap across these patterns.
+// secretRule 是一条脱敏规则。
+type secretRule struct {
+	re *regexp.Regexp
+	// wordStart 为 true 时，命中必须落在「词首」：前一个字节不能是 ASCII
+	// 字母或数字（字符串开头、空白、标点、CJK、`_` 都算词首）。
+	//
+	// ★ 2026-12-27（审计 §7-2／L507 轮）★：为什么不用 `\b` —— RE2 的 `\b`
+	// 把 `_` 当词字符 ⇒ MCP 工具名 `chosen__sk-proj-…` 里凭据紧贴 `__`
+	// ⇒ `\b` 不成立 ⇒ **真实凭据漏遮**（既有审计环测试当场抓红）。
+	// 「前一字节非 ASCII 字母/数字」⇒ `__` 后、CJK 后、引号后照样遮，
+	// 而 `task_type_…` 里 `sk_` 前是字母 ⇒ 不遮。
+	wordStart bool
+}
+
+// secretPatterns matches canonical provider credential shapes. Order matters
+// only in that specific provider prefixes precede the generic sk[-_] rule;
+// matches do not overlap once an earlier rule has replaced its span.
 //
 // These mirror the detection patterns in safety/rules.go but are intentionally
 // a separate, dependency-free set scoped to the summarizer use case — coupling
 // summary masking to the (DB-backed, hot-reloaded) safety Rule system would
 // add operational surface for a one-way text transform.
-var secretPatterns = []*regexp.Regexp{
+var secretPatterns = []secretRule{
 	// OpenAI: sk-...T3BlbkFJ... (the base64-decoded middle is constant).
-	regexp.MustCompile(`sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20}`),
+	{re: regexp.MustCompile(`sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20}`)},
 	// Anthropic: sk-ant-...
-	regexp.MustCompile(`sk-ant-[a-zA-Z0-9\-]{20,}`),
+	{re: regexp.MustCompile(`sk-ant-[a-zA-Z0-9\-]{20,}`)},
+	// ★ 2026-12-27（12 小时内修订审计 §7-2／L507 轮）★：**下划线族／厂商前缀**。
+	//
+	//	先于通用 `sk[-_]` 匹配；下界按公开格式留余量；厂商未知形态不在
+	//	本层承诺范围（见包注释）。这些规则**不加** wordStart：固定前缀
+	//	本身够长 ⇒ 词内误伤极小，而凭据贴在 `__`/标识符后时仍要遮。
+	//
+	// Groq: gsk_<52 alnum>.
+	{re: regexp.MustCompile(`gsk_[a-zA-Z0-9]{32,}`)},
+	// DigitalOcean personal access token: dop_v1_<64 hex>.
+	{re: regexp.MustCompile(`dop_v1_[a-zA-Z0-9]{24,}`)},
+	// HuggingFace access token: hf_<34 alnum>.
+	{re: regexp.MustCompile(`hf_[a-zA-Z0-9]{30,}`)},
+	// Stripe secret / restricted keys: sk_live_/sk_test_/rk_live_/rk_test_.
+	// (24+ after prefix in production; 16 keeps fixture-sized keys covered.)
+	{re: regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}`)},
+	// GitHub classic tokens (ghp/gho/ghu/ghs/ghr) and fine-grained PATs.
+	{re: regexp.MustCompile(`gh[pousr]_[a-zA-Z0-9]{30,}`)},
+	{re: regexp.MustCompile(`github_pat_[a-zA-Z0-9_]{40,}`)},
+	// Slack tokens (xoxa/xoxb/xoxp/xoxr/xoxs).
+	{re: regexp.MustCompile(`xox[baprs]-[a-zA-Z0-9-]{10,}`)},
+	// GitLab personal access token.
+	{re: regexp.MustCompile(`glpat-[a-zA-Z0-9_-]{16,}`)},
 	// Generic OpenAI-style sk- prefix with enough trailing entropy to avoid
 	// clobbering common words; kept lenient to catch Project/Service keys too.
 	//
@@ -68,9 +120,15 @@ var secretPatterns = []*regexp.Regexp{
 	//
 	//	★ 误伤口径（fail-closed 方向）：本体阈值仍是 32 位 ⇒ ⇒ 短 slug
 	//	  不受影响；长 slug 被遮属**宁可多遮**（本层是一面无回程的遮蔽器）。
-	regexp.MustCompile(`sk[-_][a-zA-Z0-9\-_]{32,}`),
+	//
+	//	★ 2026-12-27（12 小时内修订审计 §7-2／L507 轮）★：**词首守卫**。
+	//	  修前无守卫 ⇒ 普通标识符里 `[A-Za-z0-9]sk[-_]…`（如
+	//	  `task_type_tier_config_min_confidence_check`）被整段遮掉（全仓
+	//	  14 个文件命中）；加「前一字节非 ASCII 字母/数字」守卫后全仓
+	//	  同形 0 命中，而 `__`／引号／`=`／冒号／CJK 后的真实凭据仍遮。
+	{re: regexp.MustCompile(`sk[-_][a-zA-Z0-9\-_]{32,}`), wordStart: true},
 	// AWS access key id.
-	regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
+	{re: regexp.MustCompile(`AKIA[0-9A-Z]{16}`)},
 	// Google API key.
 	//
 	// ★ 2026-12-27（12 小时内修订审计 F1）★：**下界改为 35 位或更长**。
@@ -80,12 +138,12 @@ var secretPatterns = []*regexp.Regexp{
 	//	  （实测：`AIza` + 41 位 ⇒ 输出 `[REDACTED]890ab` ⇒ 尾部 6 位外泄）。
 	//
 	//	修法：`{35,}`（35 位**或更长**）⇒ ⇒ 整条命中，不留尾巴。
-	regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35,}`),
+	{re: regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35,}`)},
 	// Bearer / Authorization header values (case-insensitive scheme), up to the
 	// next whitespace or quote — the token itself, not the surrounding header.
-	regexp.MustCompile(`(?i)(bearer|authorization:\s*bearer)\s+[a-zA-Z0-9\-_.=]{20,}`),
+	{re: regexp.MustCompile(`(?i)(bearer|authorization:\s*bearer)\s+[a-zA-Z0-9\-_.=]{20,}`)},
 	// x-api-key: <value> header form (Anthropic and others).
-	regexp.MustCompile(`(?i)x-api-key:\s*[a-zA-Z0-9\-_]{20,}`),
+	{re: regexp.MustCompile(`(?i)x-api-key:\s*[a-zA-Z0-9\-_]{20,}`)},
 }
 
 // MaskSecrets returns a copy of text with every recognized credential shape
@@ -96,8 +154,43 @@ func MaskSecrets(text string) string {
 		return text
 	}
 	out := text
-	for _, re := range secretPatterns {
-		out = re.ReplaceAllString(out, Placeholder)
+	for _, rule := range secretPatterns {
+		if rule.wordStart {
+			out = replaceAtWordStart(rule.re, out)
+			continue
+		}
+		out = rule.re.ReplaceAllString(out, Placeholder)
 	}
 	return out
+}
+
+// replaceAtWordStart 等价于 ReplaceAllString(out, Placeholder)，但跳过
+// 「前一字节是 ASCII 字母或数字」的命中（词内标识符，如 `task_type_…`）。
+func replaceAtWordStart(re *regexp.Regexp, text string) string {
+	locs := re.FindAllStringIndex(text, -1)
+	if len(locs) == 0 {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	last := 0
+	for _, loc := range locs {
+		if loc[0] > 0 && isASCIIAlnum(text[loc[0]-1]) {
+			continue
+		}
+		b.WriteString(text[last:loc[0]])
+		b.WriteString(Placeholder)
+		last = loc[1]
+	}
+	if last == 0 {
+		return text
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// isASCIIAlnum 报告字节是否是 ASCII 字母或数字（不含 `_`：`chosen__sk-…`
+// 这类凭据紧贴 `__` 的形态仍属词首）。
+func isASCIIAlnum(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }

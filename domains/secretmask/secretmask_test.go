@@ -85,6 +85,81 @@ func TestMaskSecrets_LongerGoogleKeyHasNoTail(t *testing.T) {
 	}
 }
 
+// TestMaskSecrets_UnderscoreAndVendorFamilies covers the vendor families that
+// F1 registered as residual leaks and L507 (audit §7-2) now masks.
+//
+// ★ 2026-12-27（12 小时内修订审计 §7-2／L507 轮）★：修前实测 ——
+//
+//	`gsk_`+52 ⇒ `g[REDACTED]`（首字母 `g` 残留）；`dop_v1_`/`hf_`/
+//	`xoxb-`/`glpat-` ⇒ 整条明文穿过；`sk_live_` 短体（24 位）落在通用
+//	规则 32 位下界之外 ⇒ 漏。
+func TestMaskSecrets_UnderscoreAndVendorFamilies(t *testing.T) {
+	cases := []struct {
+		name string
+		key  string
+	}{
+		{"groq", "gsk_" + strings.Repeat("g", 52)},
+		{"digitalocean", "dop_v1_" + strings.Repeat("a", 64)},
+		{"huggingface", "hf_" + strings.Repeat("h", 34)},
+		{"stripe_live_short", "sk_live_" + strings.Repeat("s", 24)},
+		{"stripe_test", "sk_test_" + strings.Repeat("t", 24)},
+		{"stripe_restricted_live", "rk_live_" + strings.Repeat("r", 24)},
+		{"github_ghp", "ghp_" + strings.Repeat("p", 36)},
+		{"github_gho", "gho_" + strings.Repeat("o", 36)},
+		{"github_fine_grained", "github_pat_" + strings.Repeat("q", 60)},
+		{"slack_xoxb", "xoxb-1234567890-abcdefghijklmnop"},
+		{"slack_xoxp", "xoxp-" + strings.Repeat("x", 20)},
+		{"gitlab_glpat", "glpat-" + strings.Repeat("z", 20)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out := MaskSecrets(c.key)
+			if out != Placeholder {
+				t.Fatalf("whole key must collapse to %q, got %q", Placeholder, out)
+			}
+			// Guard the old gsk_ residual: a leading alphabet char must not survive.
+			if strings.Contains(out, "g[REDACTED]") {
+				t.Fatalf("leading prefix char survived masking: %q", out)
+			}
+		})
+	}
+}
+
+// TestMaskSecrets_WordInternalIdentifiersSurvive guards the word-boundary fix
+// for the generic sk[-_] rule.
+//
+// ★ 2026-12-27（12 小时内修订审计 §7-2／L507 轮）★：无 `\b` 时全仓 14 个
+// 文件里的普通标识符（如 task_type_…）被整段遮掉；加 `\b` 后必须原样保留，
+// 同时真实凭据（前接空格/引号/`=`/CJK）仍要遮。
+func TestMaskSecrets_WordInternalIdentifiersSurvive(t *testing.T) {
+	unchanged := []string{
+		"TestProviderRefreshRunFromTask_RestoresSnapshotAndOverridesStatus",
+		"task_type_tier_config_min_confidence_check",
+		"task_default_routing_audit_action_check",
+		"constraint task_type_tier_config_preferred_tier_check",
+	}
+	for _, in := range unchanged {
+		if out := MaskSecrets(in); out != in {
+			t.Fatalf("legit identifier altered: %q -> %q", in, out)
+		}
+	}
+	masked := []string{
+		" key sk-" + strings.Repeat("a", 40),
+		"\"sk-" + strings.Repeat("b", 40) + "\"",
+		"token=sk-" + strings.Repeat("c", 40),
+		"密钥sk-" + strings.Repeat("d", 40),
+		"api_key: sk-" + strings.Repeat("e", 40),
+		// MCP 工具名把工具名拼在凭据前面（`chosen__` + secret）⇒ 必须仍遮。
+		"chosen__sk-proj-" + strings.Repeat("f", 48),
+	}
+	for _, in := range masked {
+		out := MaskSecrets(in)
+		if out == in || !strings.Contains(out, Placeholder) {
+			t.Fatalf("real key next to delimiter must still be masked: %q -> %q", in, out)
+		}
+	}
+}
+
 // TestMaskSecrets_MaskingIsIdempotent guards the audit sink contract.
 //
 // ★ 2026-12-27（12 小时内修订审计 F1）★：MCP 审计环在**填值处**与**写入口闸**
@@ -95,6 +170,11 @@ func TestMaskSecrets_MaskingIsIdempotent(t *testing.T) {
 		"AIza" + strings.Repeat("b", 41),
 		"sk-ant-" + strings.Repeat("c", 40),
 		"AKIA" + strings.Repeat("0", 16),
+		"gsk_" + strings.Repeat("g", 52),
+		"hf_" + strings.Repeat("h", 34),
+		"sk_live_" + strings.Repeat("s", 24),
+		"xoxb-1234567890-abcdefghijklmnop",
+		"glpat-" + strings.Repeat("z", 20),
 		"work 56551681@qq.com",
 	}
 	for _, in := range inputs {

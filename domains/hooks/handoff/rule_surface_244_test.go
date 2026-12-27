@@ -162,8 +162,15 @@ var req244RequiredCases = []string{
 //
 //   - aws_akia: all three HIT — the layers do agree where they overlap;
 //   - cn_phone: detector HIT, both others MISS — divergence exists;
-//   - openai_sk_proj: secretmask MISS but handoff HIT — pins each probe to its
-//     own rule set, and is the control that a degenerate probe actually trips.
+//   - jwt_eyj: secretmask MISS but handoff HIT — pins each probe to its own
+//     rule set, and is the control that a degenerate probe actually trips.
+//
+// 2026-12-27 — the discriminating sample was moved from openai_sk_proj to
+// jwt_eyj because the premise stopped being satisfiable rather than merely
+// stale: the F1 secretmask fix (and the L507 §7-2 vendor-family expansion)
+// now masks sk-proj-… and sk_…, so secretmask no longer MISSes that sample.
+// A JWT (`eyJ…eyJ…sig`) is covered only by the handoff resume patterns, so it
+// carries the same discriminating weight (secretmask MISS, handoff HIT).
 func Test244LayerProbeIsNotOneLayer(t *testing.T) {
 	for _, set := range req244RuleSets(t) {
 		layers := req244Layers(t, set.detector)
@@ -194,13 +201,13 @@ func Test244LayerProbeIsNotOneLayer(t *testing.T) {
 
 		// The discriminating pair: this sample is invisible to secretmask and
 		// visible to handoff, so swapping one probe for the other is observable.
-		const proj = "sk-proj-T3BlbkFJc2VjcmV0S2V5MTIzNDU2Nzg5MA"
-		if byName["secretmask"].hit(proj) {
-			t.Fatalf("%scontrol failed: secretmask is expected NOT to see openai_sk_proj", where)
+		const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+		if byName["secretmask"].hit(jwt) {
+			t.Fatalf("%scontrol failed: secretmask is expected NOT to see a bare JWT", where)
 		}
-		if !byName["handoff"].hit(proj) {
-			t.Fatalf("%scontrol failed: handoff must see openai_sk_proj — it is the only layer "+
-				"covering the sk- family with hyphens, and this is the control that catches a "+
+		if !byName["handoff"].hit(jwt) {
+			t.Fatalf("%scontrol failed: handoff must see a bare JWT — it is the only layer "+
+				"covering the eyJ JWT shape, and this is the control that catches a "+
 				"handoff probe that has silently collapsed onto the secretmask probe", where)
 		}
 	}

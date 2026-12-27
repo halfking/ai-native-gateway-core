@@ -28,16 +28,19 @@ func TestAuditSinkMasksCredentialShapes(t *testing.T) {
 
 	const projKey = "sk-proj-" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx"
 	const googleKey = "AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890ab"
+	// ★ 2026-12-27（审计 §7-2／L507 轮）★：下划线族／厂商前缀也必须不落盘。
+	groqKey := "gsk_" + strings.Repeat("g", 52)
+	slackKey := "xoxb-1234567890-abcdefghijklmnop"
 
 	g.audit.Record(AuditEvent{
 		Kind:   AuditKindCall,
 		Tool:   "chosen__" + projKey,
 		Method: "call/" + projKey,
-		Reason: "upstream said " + googleKey,
-		Work:   "job " + projKey,
+		Reason: "upstream said " + googleKey + " and " + groqKey + " and " + slackKey,
+		Work:   "job " + projKey + " " + groqKey,
 		Detail: map[string]any{
 			"requested_tool": "search__" + projKey,
-			"note":           "token " + googleKey,
+			"note":           "token " + googleKey + " " + groqKey + " " + slackKey,
 		},
 	})
 
@@ -58,7 +61,8 @@ func TestAuditSinkMasksCredentialShapes(t *testing.T) {
 		{"work", ev.Work},
 	}
 	for _, d := range leaks {
-		if strings.Contains(d.value, projKey) || strings.Contains(d.value, googleKey) {
+		if strings.Contains(d.value, projKey) || strings.Contains(d.value, googleKey) ||
+			strings.Contains(d.value, groqKey) || strings.Contains(d.value, slackKey) {
 			t.Errorf("%s leaked a credential verbatim: %q", d.name, d.value)
 		}
 	}
@@ -67,9 +71,14 @@ func TestAuditSinkMasksCredentialShapes(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if strings.Contains(text, projKey) || strings.Contains(text, googleKey) {
+		if strings.Contains(text, projKey) || strings.Contains(text, googleKey) ||
+			strings.Contains(text, groqKey) || strings.Contains(text, slackKey) {
 			t.Errorf("detail[%q] leaked a credential verbatim: %q", key, text)
 		}
+	}
+	// gsk_ 曾被通用规则的 sk_ 子串部分吞掉 ⇒ 首字母 g 残留。
+	if strings.Contains(ev.Reason, "g[REDACTED]") {
+		t.Errorf("groq key left its leading prefix char behind: %q", ev.Reason)
 	}
 	// Google key 的**尾部**是最容易漏的一截（规则长度下界写死时会剩尾巴）。
 	if strings.Contains(ev.Reason, "7890ab") {
@@ -86,7 +95,8 @@ func TestAuditSinkCredentialMaskIsIdempotent(t *testing.T) {
 	g, _ := newTestGateway(t, nil)
 
 	const projKey = "sk-proj-" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx"
-	g.audit.Record(AuditEvent{Kind: AuditKindCall, Work: "job " + projKey})
+	groqKey := "gsk_" + strings.Repeat("g", 52)
+	g.audit.Record(AuditEvent{Kind: AuditKindCall, Work: "job " + projKey + " " + groqKey})
 
 	events := g.audit.Query(AuditFilter{Kind: AuditKindCall})
 	if len(events) != 1 {
