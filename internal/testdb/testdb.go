@@ -374,7 +374,6 @@ func mustLandInScratch(t *testing.T, dsn, scratch string) {
 func dsnFor(cfg *pgconn.Config) string {
 	u := &url.URL{
 		Scheme: "postgres",
-		Host:   net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port))),
 		Path:   "/" + cfg.Database,
 	}
 	if cfg.User != "" {
@@ -385,6 +384,14 @@ func dsnFor(cfg *pgconn.Config) string {
 		}
 	}
 	q := url.Values{}
+	port := strconv.Itoa(int(cfg.Port))
+	// A Unix socket directory contains slashes, which URL authorities cannot encode.
+	if strings.HasPrefix(cfg.Host, "/") {
+		q.Set("host", cfg.Host)
+		q.Set("port", port)
+	} else {
+		u.Host = net.JoinHostPort(cfg.Host, port)
+	}
 	if cfg.TLSConfig == nil {
 		q.Set("sslmode", "disable")
 	}
