@@ -53,3 +53,21 @@ func TestUpstreamFinishReasonNilSafe(t *testing.T) {
 		t.Fatalf("nil capture: UpstreamFinishReason() = %q, want empty", got)
 	}
 }
+
+func TestStreamTerminalMetadataKeepsInterruption(t *testing.T) {
+	for _, finish := range []string{"stop", "length"} {
+		c := NewStreamCapture()
+		c.ObservePayload("{}", finish, false)
+		c.MarkInterruptedWithReason("openai_empty_response")
+		c.ObservePayload("[DONE]", finish, true)
+		m := c.SummaryAsMap()
+		if m["failure_detail_code"] != "openai_empty_response" || m["upstream_finish_reason"] != finish || m["stream_interrupted"] != true {
+			t.Errorf("lost interruption for %s: %v", finish, m)
+		}
+		c.Reset()
+		c.ObservePayload("[DONE]", "stop", true)
+		if got := c.SummaryAsMap()["failure_detail_code"]; got != nil {
+			t.Errorf("retry inherited %v", got)
+		}
+	}
+}

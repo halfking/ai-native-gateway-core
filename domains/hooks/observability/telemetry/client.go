@@ -969,6 +969,9 @@ func (c *Client) EmitRequestLog(entry *RequestLogEntry) {
 		entry.Op = RequestLogInsert
 	}
 
+	if gatewayFailures.observe(entry, time.Now()) {
+		slog.Warn("gateway request failure burst", "error_kind", *entry.ErrorKind, "window_seconds", 300, "min_requests", 5)
+	}
 	// Fire the onEmitted hook immediately from the caller's goroutine
 	// BEFORE queuing. This provides faster real-time updates from the
 	// in-memory pipeline rather than waiting for DB write completion.

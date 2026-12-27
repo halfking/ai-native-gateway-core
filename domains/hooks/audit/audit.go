@@ -187,8 +187,10 @@ type StreamCapture struct {
 	// retries. It remains separate because a later successful attempt may set
 	// finalFinish to a normal reason such as "stop".
 	supplierTimeoutReason string
-	preview               []byte
-	textContent           []byte
+	// Late usage or DONE frames can replace finalFinish with stop/length.
+	attemptInterruption string
+	preview             []byte
+	textContent         []byte
 	// answerContent 只收**最终答案正文**（content + tool 文本），**不含
 	// reasoning**。textContent 仍按原样保留 reasoning（审计面需要区分两个
 	// 段落），但它不能直接喂给「回复是否逐字相同」的判据。
@@ -556,6 +558,7 @@ func (sc *StreamCapture) Reset() {
 	sc.firstChunkMs = 0
 	sc.doneReceived = false
 	sc.interrupted = false
+	sc.attemptInterruption = ""
 	sc.finalized = false
 	sc.checksum = [32]byte{}
 	sc.upstreamFinish = ""
@@ -1008,6 +1011,9 @@ func (sc *StreamCapture) MarkInterruptedWithReason(finishReason string) {
 	sc.finalized = true
 	if finishReason != "" {
 		sc.finalFinish = finishReason
+		if isInterruptionCode(finishReason) {
+			sc.attemptInterruption = finishReason
+		}
 		if sc.supplierTimeoutReason == "" && isSupplierTimeoutCode(finishReason) {
 			sc.supplierTimeoutReason = finishReason
 		}
@@ -1165,6 +1171,8 @@ func (sc *StreamCapture) SummaryAsMap() map[string]any {
 		m["upstream_finish_reason"] = sc.finalFinish
 		if sc.supplierTimeoutReason != "" {
 			m["failure_detail_code"] = sc.supplierTimeoutReason
+		} else if sc.attemptInterruption != "" {
+			m["failure_detail_code"] = sc.attemptInterruption
 		} else if isInterruptionCode(sc.finalFinish) {
 			m["failure_detail_code"] = sc.finalFinish
 		}

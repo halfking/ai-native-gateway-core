@@ -502,23 +502,23 @@ func (c *CredentialProbeV2) cycleAll(ctx context.Context) {
 
 	probeStart := time.Now()
 
-		for rows.Next() {
-			var s v2Snapshot
-			var ciphertext []byte
-			if err := rows.Scan(&s.ID, &s.Status, &s.LifecycleStatus, &s.ManualDisabled,
-				&s.QuotaState, &s.ProviderEnabled, &s.ProviderManualDisabled,
-				&s.BaseURL, &ciphertext, &s.DefaultProbeModel, &s.ProviderProtocol, &s.CatalogCode,
-				&s.ProbeConsecutiveFailures, &s.ProviderID); err != nil {
-				if dbrows.SkipOrFail("bg.CredentialProbeV2.cycleAll", err) {
-					continue
-				}
+	for rows.Next() {
+		var s v2Snapshot
+		var ciphertext []byte
+		if err := rows.Scan(&s.ID, &s.Status, &s.LifecycleStatus, &s.ManualDisabled,
+			&s.QuotaState, &s.ProviderEnabled, &s.ProviderManualDisabled,
+			&s.BaseURL, &ciphertext, &s.DefaultProbeModel, &s.ProviderProtocol, &s.CatalogCode,
+			&s.ProbeConsecutiveFailures, &s.ProviderID); err != nil {
+			if dbrows.SkipOrFail("bg.CredentialProbeV2.cycleAll", err) {
+				continue
 			}
+		}
 
-			// 2026-11-28: 自适应协议消解（无模型上下文探针）。
-			// credential_probe_v2 不针对具体模型，只能用声明的基协议。
-			s.ProviderProtocol = resolveProbeProtocolWithoutModel(timeoutCtx, c.db, s.ProviderID, s.ProviderProtocol)
+		// 2026-11-28: 自适应协议消解（无模型上下文探针）。
+		// credential_probe_v2 不针对具体模型，只能用声明的基协议。
+		s.ProviderProtocol = resolveProbeProtocolWithoutModel(timeoutCtx, c.db, s.ProviderID, s.ProviderProtocol)
 
-			// 2026-09-13 closeout (audit R5 / P5): a credential with fresh
+		// 2026-09-13 closeout (audit R5 / P5): a credential with fresh
 		// successful REAL traffic and a currently-green health verdict does
 		// not need the hourly synthetic probe — the traffic IS the probe.
 		// Skipping it removes the largest healthy-fleet probe cost without
@@ -2135,7 +2135,7 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 		// #5 (R28, 2026-09-14): 0 rows 有两种成因，日志必须区分 —— 硬配额/
 		// 生命周期守卫命中（既有行为），或乐观并发闸拦下竞态丢写（探测期间
 		// 状态已被其它写者更新）。判别 SELECT 必须在下面的簿记 UPDATE 之前
-		// 执行：簿记会推进 state_updated_at，把每个守卫 miss 都伪装成竞态。
+		// 执行：簿记只推进探测节奏，不再改写裁决时间。
 		okWrite := quotaState != nil && *quotaState == "ok"
 		raceLost := false
 		if evidenceAt != nil && !okWrite {
@@ -2159,25 +2159,12 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 		if pr.HealthStatus != "healthy" {
 			if _, err := c.db.Exec(execCtx, `
 				UPDATE credentials
-				SET health_status = $1,
-				    health_error = $2,
-				    health_checked_at = NOW(),
-				    health_latency_ms = $3,
-				    health_probe_model = $4,
-				    health_source = $5,
-				    availability_state = $6,
-				    availability_recover_at = $7,
-				    -- 2026-12-20（211 取证轮）：本语句写健康/可用性面与探针自身记账，
-				    -- **不改原因两列**。修前它还改写 state_reason_code ⇒ 硬配额行的
-				    -- 配额事件归属被探针抢走（211 实证：凭据 21/26/27/63/72 的
-				    -- quota_permanent 被写成 auth_error，detail 仍是 [quota_permanent]
-				    -- 文本）。探针自己的失败文本已经在 health_error 里，原因两列留给
-				    -- 配额事件（判据见主语句的 CASE：行上配额事件仍活跃 ⇒ 探针不是作者）。
-				    state_updated_at = NOW(),
-				    last_probe_at = NOW(),
+				-- This unguarded fallback owns only the probe cadence.
+				-- The quota decision and any newer health evidence must survive.
+				SET last_probe_at = NOW(),
 				    probe_consecutive_failures = COALESCE(credentials.probe_consecutive_failures, 0) + 1,
 				    last_probe_success = FALSE
-				WHERE id = $8
+				WHERE id = $1
 				  AND (
 				      lifecycle_status = 'active'
 				      OR (lifecycle_status = 'disabled' AND auto_disabled_at IS NOT NULL)
@@ -2187,8 +2174,7 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 				  -- 记账都不碰（它的恢复只归 guard）。
 				  AND COALESCE(state_reason_code, '') <> 'balance_floor'
 				  AND quota_state IN ('permanently_exhausted', 'balance_exhausted')
-			`, pr.HealthStatus, pr.HealthError, pr.HealthLatencyMs, pr.HealthProbeModel,
-				pr.HealthSource, pr.AvailabilityState, recoverAt, credID); err != nil {
+			`, credID); err != nil {
 				slog.Warn("credential probe v2: hard-quota bookkeeping update failed",
 					"credential_id", credID, "health_status", pr.HealthStatus, "error", err)
 			}
@@ -2641,17 +2627,17 @@ func (c *CredentialProbeV2) ProbeNow(ctx context.Context, credID int) {
 		&s.QuotaState, &s.ProviderEnabled, &s.ProviderManualDisabled,
 		&s.BaseURL, &ciphertext, &s.DefaultProbeModel, &s.ProviderProtocol, &s.CatalogCode,
 		&s.ProbeConsecutiveFailures, &s.ProviderID,
-		)
-		if err != nil {
-			slog.Debug("credential probe v2: ProbeNow skipped (credential not active or missing)",
-				"credential_id", credID, "error", err)
-			return
-		}
+	)
+	if err != nil {
+		slog.Debug("credential probe v2: ProbeNow skipped (credential not active or missing)",
+			"credential_id", credID, "error", err)
+		return
+	}
 
-		// 2026-11-28: 自适应协议消解（无模型上下文探针）。
-		s.ProviderProtocol = resolveProbeProtocolWithoutModel(timeoutCtx, c.db, s.ProviderID, s.ProviderProtocol)
+	// 2026-11-28: 自适应协议消解（无模型上下文探针）。
+	s.ProviderProtocol = resolveProbeProtocolWithoutModel(timeoutCtx, c.db, s.ProviderID, s.ProviderProtocol)
 
-		apiKey, decErr := decryptCiphertext(ciphertext, c.keyring, c.encKey)
+	apiKey, decErr := decryptCiphertext(ciphertext, c.keyring, c.encKey)
 	if decErr != nil {
 		slog.Warn("credential probe v2: ProbeNow decrypt failed",
 			"credential_id", credID, "error", decErr)

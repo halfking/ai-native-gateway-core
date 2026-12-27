@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -150,5 +151,49 @@ func TestSyncAuditRetainsCompletedEvidenceAfterCallerCancellation(t *testing.T) 
 	w := &NodeProbeWorker{auditDB: probeAuditBudgetDB{inspect: func(ctx context.Context) error { return ctx.Err() }}}
 	if err := w.emitSyncAudit(ctx, 7, "test", nodeProbeRoundResult{ok: true}, nodeProbeRoundResult{}, time.Now(), "request"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWriteHealthHardQuotaPreservesNewerStatePG(t *testing.T) {
+	dsn := os.Getenv("TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx := t.Context()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid test DSN")
+	}
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["search_path"] = "pg_temp"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	_, err = pool.Exec(ctx, `CREATE TEMP TABLE credentials(
+ id int, health_status text, health_error text, health_checked_at timestamptz,
+ health_latency_ms int, health_probe_model text, health_source text,
+ availability_state text, availability_recover_at timestamptz, quota_state text,
+ quota_recover_at timestamptz, lifecycle_status text, auto_disabled_at timestamptz,
+ auto_enabled_at timestamptz, auto_enabled_reason text, auto_disabled_reason text,
+ state_reason_code text, state_reason_detail text, state_updated_at timestamptz,
+ last_probe_at timestamptz, probe_consecutive_failures int, last_probe_success boolean, manual_disabled boolean);
+ INSERT INTO credentials(id,lifecycle_status,quota_state,availability_state,health_status,state_updated_at,state_reason_code)
+ VALUES(7,'active','permanently_exhausted','suspended','warning',now(),'quota_permanent')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&CredentialProbeV2{db: pool}).writeHealth(ctx, 7, probeResult{HealthStatus: "unreachable", AvailabilityState: "auth_failed", EvidenceAt: time.Now().Add(-time.Minute)})
+	var state, health string
+	var booked bool
+	err = pool.QueryRow(ctx, `SELECT availability_state, health_status,
+ last_probe_at IS NOT NULL AND probe_consecutive_failures=1 AND last_probe_success IS FALSE
+ FROM credentials WHERE id=7`).Scan(&state, &health, &booked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state != "suspended" || health != "warning" || !booked {
+		t.Fatalf("state=%s health=%s booked=%v", state, health, booked)
 	}
 }
