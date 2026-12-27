@@ -11,6 +11,13 @@
 #     （密钥与 token 不出机器；token 只经 ssh stdout 落到本机 0600 临时文件，跑完删除）；
 #   · 通过 maestro/tools/seed-session.mjs 注入 Maestro 自起 Chrome 与探针 Chrome。
 #
+# ★ 判定口径（L506／第 375 轮，12 小时修订审计 2026-12-27 §8.4 行 8 收口）：
+#   「预置会话注入成功（seed=ok）」是 flow 层判 PASS（rc=0）的**前置条件**：
+#   · seed 未注入（seed=no）而 flow 返回 0 ⇒ 断言可能跑在访客态上（假绿）
+#     ⇒ 改判量具失效（rc=2），不计 PASS；
+#   · seed 注入成功且 flow 返回 1 ⇒ 仍判产品红（rc=1）；
+#   · seed 未注入且 flow 失败 ⇒ 仍判量具失效（rc=2，不冒充产品红）。
+#
 # 用法：
 #   bash maestro/run-default-sidebar-245.sh
 #   BASE_URL=https://llmgo.kxpms.cn bash maestro/run-default-sidebar-245.sh
@@ -217,7 +224,6 @@ run_maestro_flow() {
   wait "${mpid}"
   rc=$?
   tail -8 "${log}" | sed 's/^/  /'
-  printf '%s-flow rc=%s seed=%s\n' "${label}" "${rc}" "${seed_note}" >>"${SUMMARY}"
   # 登录段红 / YAML 解析失败 ⇒ 判量具失效（非产品红）
   if [ "${rc}" != "0" ]; then
     if grep -q "Run _shared/login.yaml.*FAILED" "${log}" 2>/dev/null; then
@@ -229,7 +235,15 @@ run_maestro_flow() {
       echo "  !! 预置会话未注入（seed=no）且 flow 失败 ⇒ 判量具失效" >&2
       rc=2
     fi
+  elif [ "${seed_note}" != "ok" ]; then
+    # ★ L506／第 375 轮：预置会话未注入（seed=no）而 flow 返回 0 ⇒ 断言可能跑在
+    #   访客态上（假绿）⇒ 不能计 PASS ⇒ 改判量具失效（rc=2）。
+    #   （旧实现只在 rc≠0 分支看 seed_note ⇒ flow 意外通过会被计成 PASS。）
+    echo "  !! 预置会话未注入（seed=no）而 flow 返回 0 ⇒ 判量具失效（可能访客态假绿）" >&2
+    rc=2
   fi
+  # ★ 汇总行记**判定后**的 rc（旧实现写在调整之前 ⇒ 汇总与最终结论不一致）。
+  printf '%s-flow rc=%s seed=%s\n' "${label}" "${rc}" "${seed_note}" >>"${SUMMARY}"
   return "${rc}"
 }
 
