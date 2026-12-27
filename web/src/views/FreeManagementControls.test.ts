@@ -15,25 +15,30 @@ function rule(view: 'Pool' | 'Discovery', selector: string) {
   }
 }
 
-function declarations(css: string, selector: string) {
+function styleRules(rules: CSSRuleList): CSSStyleRule[] {
+  return Array.from(rules).flatMap((entry) => {
+    if (entry instanceof CSSStyleRule) return [entry]
+    if ('cssRules' in entry) return styleRules((entry as CSSGroupingRule).cssRules)
+    return []
+  })
+}
+
+function declarations(css: string, selector: string): Array<Record<string, string>> {
   const want = selector.split(',').map((s) => s.trim()).sort().join(', ')
   const style = document.createElement('style')
   style.textContent = css
   document.head.append(style)
   try {
-    const matched = Array.from(style.sheet!.cssRules).filter(
-      (entry): entry is CSSStyleRule =>
-        entry instanceof CSSStyleRule && entry.selectorText.split(',').map((s) => s.trim()).sort().join(', ') === want,
-    )
-    if (!matched.length) return null
-    const out: Record<string, string> = {}
-    for (const entry of matched) {
-      for (let i = 0; i < entry.style.length; i++) {
-        const prop = entry.style[i]!
-        out[prop] = entry.style.getPropertyValue(prop)
-      }
-    }
-    return out
+    return styleRules(style.sheet!.cssRules)
+      .filter((entry) => entry.selectorText.split(',').map((s) => s.trim()).sort().join(', ') === want)
+      .map((entry) => {
+        const out: Record<string, string> = {}
+        for (let i = 0; i < entry.style.length; i++) {
+          const prop = entry.style[i]!
+          out[prop] = entry.style.getPropertyValue(prop)
+        }
+        return out
+      })
   } finally {
     style.remove()
   }
@@ -60,13 +65,13 @@ describe('Free management controls', () => {
 it('uses intrinsic control widths by default without narrowing text fields', () => {
   const css = readFileSync('src/style.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const combined = declarations(css, 'input, select, textarea')
-  expect(combined, 'style.css 缺少 input, select, textarea 基础规则').not.toBeNull()
-  expect(combined!.width, '基础规则不应把 select 压成 100%').not.toBe('100%')
+  expect(combined.length, 'style.css 缺少 input, select, textarea 基础规则').toBeGreaterThan(0)
+  for (const decl of combined) expect(decl.width, '基础规则不应把 select 压成 100%').not.toBe('100%')
   const intrinsic = declarations(css, 'select, .btn')
-  expect(intrinsic, 'style.css 缺少 select, .btn 规则').not.toBeNull()
-  expect(intrinsic!.width).toBe('fit-content')
-  expect(intrinsic!['max-width']).toBe('100%')
+  expect(
+    intrinsic.some((decl) => decl.width === 'fit-content' && decl['max-width'] === '100%'),
+    'select, .btn 需 width: fit-content 且 max-width: 100%',
+  ).toBe(true)
   const textFields = declarations(css, 'input, textarea')
-  expect(textFields, 'style.css 缺少 input, textarea 规则').not.toBeNull()
-  expect(textFields!.width).toBe('100%')
+  expect(textFields.some((decl) => decl.width === '100%'), 'input, textarea 需 width: 100%').toBe(true)
 })

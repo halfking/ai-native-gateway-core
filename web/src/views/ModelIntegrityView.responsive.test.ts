@@ -827,12 +827,18 @@ describe('ModelIntegrityView：空态归属与跨层契约', () => {
     expect(parsed.size, `映射表只解析出 ${parsed.size} 项`).toBe(Object.keys(TABLE).length)
 
     const styleOnly = SOURCE.split('<style scoped>')[1]!.split('</style>')[0]!
+    const collectRules = (rules: CSSRuleList): CSSStyleRule[] =>
+      Array.from(rules).flatMap((entry) => {
+        if (entry instanceof CSSStyleRule) return [entry]
+        if ('cssRules' in entry) return collectRules((entry as CSSGroupingRule).cssRules)
+        return []
+      })
     const styleRules = (() => {
       const styleEl = document.createElement('style')
       styleEl.textContent = styleOnly
       document.head.append(styleEl)
       try {
-        return Array.from(styleEl.sheet!.cssRules).filter((entry): entry is CSSStyleRule => entry instanceof CSSStyleRule)
+        return collectRules(styleEl.sheet!.cssRules)
       } finally {
         styleEl.remove()
       }
