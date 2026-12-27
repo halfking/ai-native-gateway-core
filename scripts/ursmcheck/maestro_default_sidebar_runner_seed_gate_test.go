@@ -86,8 +86,17 @@ if [ "${STUB_MAESTRO_MODE:-pass_noseed}" = "seed_ok" ]; then
   printf '9333\n' > "$profile/DevToolsActivePort"
   # 伪造 chromedriver → chrome 进程链：runner 的 maestro_chrome_profile 用
   # pgrep -P + ps args 找 --user-data-dir ⇒ 树必须在、且 maestro 存活到注入完成。
-  ( exec -a chromedriver bash -c "exec -a 'stubchrome --user-data-dir=${profile}' sleep 3 & wait" ) &
-  sleep 1
+  # Keep each flow alive until the runner actually calls the tab seed stub.
+  rm -f "$profile/seed-called"
+  ( exec -a chromedriver bash -c '
+    exec -a "stubchrome --user-data-dir=$STUB_PROFILE_DIR" sleep 90 &
+    chrome=$!
+    until [ -f "$STUB_PROFILE_DIR/seed-called" ] || [ "$SECONDS" -ge 60 ]; do sleep 0.1; done
+    kill "$chrome" 2>/dev/null
+    wait "$chrome" 2>/dev/null
+    test -f "$STUB_PROFILE_DIR/seed-called"
+  ' ) &
+  wait "$!" || exit 2
 fi
 exit "${STUB_MAESTRO_RC:-0}"
 `
@@ -125,7 +134,9 @@ fi
 case "$*" in
   *seed-session.mjs*)
     case "$*" in
-      *--reuse-tab*) exit "${STUB_SEED_TAB_RC:-0}" ;;
+      *--reuse-tab*)
+        : > "${STUB_PROFILE_DIR:?}/seed-called"
+        exit "${STUB_SEED_TAB_RC:-0}" ;;
       *) exit "${STUB_SEED_PROBE_RC:-0}" ;;
     esac
     ;;
