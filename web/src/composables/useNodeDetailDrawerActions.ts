@@ -4,7 +4,7 @@ import type { RoutingCandidate, StreamMode } from '../api/routing'
 import { patchCandidateBinding } from '../api/routing'
 import { updateCredentialLifecycle, type CredentialLifecycleStatus } from '../api/providers'
 import {
-  sessionPingCredential, setManualDisabled, toggleModelAvailability, type CredentialModelStatus,
+  setManualDisabled, toggleModelAvailability, type CredentialModelStatus,
 } from '../api/credential-monitor'
 import type { LiveNodeStatus } from '../composables/liveStreamStore'
 import { useSessionSummaryJump } from '../composables/useSessionSummaryJump'
@@ -21,19 +21,16 @@ const LIFECYCLE_LABEL_KEYS: Record<CredentialLifecycleStatus, string> = {
   retired: 'providers.lifecycleLabelRetired',
 }
 
-type PingResult = { status: string; latency_ms: number; tested_at: string; error?: string }
 
 export function useNodeDetailDrawerActions(opts: {
   emit: { (e: 'applied'): void }
   canEdit: ComputedRef<boolean>
   currentNode: ComputedRef<LiveNodeStatus | null>
   candidate: Ref<RoutingCandidate | null>
-  selectedModel: Ref<string>
   selectedModelStatus: ComputedRef<CredentialModelStatus | null>
   saving: Ref<boolean>
   actionMessage: Ref<string>
   actionError: Ref<string>
-  pingResult: Ref<PingResult | null>
   lifecycle: Ref<CredentialLifecycleStatus>
   manualPriority: Ref<number>
   priorityFlag: Ref<boolean>
@@ -45,8 +42,8 @@ export function useNodeDetailDrawerActions(opts: {
   refreshCurrentTab: () => Promise<void>
 }) {
   const {
-    emit, canEdit, currentNode, candidate, selectedModel, selectedModelStatus,
-    saving, actionMessage, actionError, pingResult, lifecycle, manualPriority,
+    emit, canEdit, currentNode, candidate, selectedModelStatus,
+    saving, actionMessage, actionError, lifecycle, manualPriority,
     priorityFlag, routingTier, weight, streamMode, modelActionReason, detailRequestId, refreshCurrentTab,
   } = opts
 
@@ -60,22 +57,6 @@ export function useNodeDetailDrawerActions(opts: {
     detailRequestId.value = null
   }
   function closeRequestDetail() { detailRequestId.value = null }
-
-  async function testNow() {
-    const node = currentNode.value
-    if (!node || !selectedModel.value || !canEdit.value || saving.value) return
-    saving.value = true; actionMessage.value = ''; actionError.value = ''; pingResult.value = null
-    try {
-      const result = await sessionPingCredential(node.credential_id, selectedModel.value)
-      pingResult.value = result
-      if (result.status === 'healthy') actionMessage.value = `会话 Ping 成功：${result.latency_ms}ms`
-      else actionError.value = result.error || i18n.global.t('ops.overview.pingFailedWithReason', { reason: result.status })
-    } catch (error) {
-      actionError.value = i18n.global.t('ops.overview.pingFailedWithReason', {
-        reason: (error instanceof Error ? error.message : '') || i18n.global.t('common.feedback.unknownReason'),
-      })
-    } finally { saving.value = false }
-  }
 
   async function saveSettings() {
     const node = currentNode.value
@@ -170,6 +151,6 @@ export function useNodeDetailDrawerActions(opts: {
 
   return {
     jumpToSessionSummary, openRequestDetail, closeRequestDetail,
-    testNow, saveSettings, changeLifecycle, onEmergencyApplied, setCredentialDisabled, toggleSelectedModel,
+    saveSettings, changeLifecycle, onEmergencyApplied, setCredentialDisabled, toggleSelectedModel,
   }
 }

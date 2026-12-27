@@ -129,10 +129,21 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 	concurrencyMode := "concurrency"
 	if req.ConcurrencyMode != nil && *req.ConcurrencyMode != "" {
 		if !isValidConcurrencyMode(*req.ConcurrencyMode) {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, disabled", nil)
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, rpm_and_concurrent, disabled", nil)
 			return
 		}
 		concurrencyMode = *req.ConcurrencyMode
+	}
+	// 2026-12-28: rpm_and_concurrent 需要同时设置 rpm_limit 与 concurrency_limit。
+	if concurrencyMode == "rpm_and_concurrent" {
+		if req.RPMLimit == nil || *req.RPMLimit <= 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "rpm_and_concurrent mode requires rpm_limit > 0", nil)
+			return
+		}
+		if req.ConcurrencyLimit == nil || *req.ConcurrencyLimit <= 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "rpm_and_concurrent mode requires concurrency_limit > 0", nil)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -529,7 +540,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		return
 	}
 	if req.ConcurrencyMode != nil && *req.ConcurrencyMode != "" && !isValidConcurrencyMode(*req.ConcurrencyMode) {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, disabled", nil)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, rpm_and_concurrent, disabled", nil)
 		return
 	}
 	if req.PlanType != nil && !isValidPlanType(*req.PlanType) {

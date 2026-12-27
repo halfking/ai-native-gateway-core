@@ -2,6 +2,17 @@ export default {
 
 
   overview: {
+    callOnce: 'Session Ping · Run inference',
+    callHint: 'Send one potentially billable inference request. Health checks measure availability. Recovery probes check whether rate limiting has ended. Neither confirms this inference.',
+    upstream: 'Upstream model ID',
+    callSuccess: 'Inference succeeded',
+    callFailed: 'Inference failed. Check the binding or upstream connection.',
+    rateLimited: 'Rate limited by upstream',
+    rejected: 'Upstream rejected authentication',
+    missingModel: 'Model or endpoint not found',
+    timedOut: 'Inference timed out',
+    noOutput: 'No valid inference output',
+    routeSession: 'Test routed session (automatic selection, may incur charges)',
     // from the licence-management catalogue cards).
     nodeDetailSuperAdminOnlyHint: 'Only super admins can maintain nodes; showing read-only.',
     nodeDetailDefaultTenantOnlyHint: 'Only the default tenant can maintain nodes; showing read-only.',

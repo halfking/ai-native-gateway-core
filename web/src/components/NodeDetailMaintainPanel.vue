@@ -5,14 +5,14 @@ import {
   CREDENTIAL_LIFECYCLE_STATUSES, type CredentialLifecycleStatus,
 } from '../api/providers'
 import type { CredentialModelStatus } from '../api/credential-monitor'
-import { fmtTime } from '../utils/nodeDetailFormat'
+import InferenceTest from './InferenceTest.vue'
 
 defineProps<{
   canEdit: boolean
   saving: boolean
   coreLoading: boolean
   selectedModel: string
-  pingResult: { status: string; latency_ms: number; tested_at: string; error?: string } | null
+  credentialId: number
   candidate: RoutingCandidate | null
   candidateLoading: boolean
   lifecycle: CredentialLifecycleStatus
@@ -40,7 +40,7 @@ const emit = defineEmits<{
   // 2026-09-05: lifecycle is now a direct-manipulation state chip group
   // (click saves immediately), replacing the old select + save button.
   lifecycleChange: [value: CredentialLifecycleStatus]
-  testNow: []
+  pingBusy: [value: boolean]
   saveSettings: []
   setCredentialDisabled: [disabled: boolean]
   toggleSelectedModel: []
@@ -76,10 +76,8 @@ const lifecycleOptions = [
   <section class="nd-section">
     <h3>连通性 <small v-if="coreLoading">核心状态加载中…</small></h3>
     <div class="nd-actions">
-      <button class="btn btn-primary btn-sm" :disabled="saving || !canEdit || !selectedModel" @click="emit('testNow')">
-        {{ saving ? '处理中…' : '会话 Ping' }}
-      </button>
-      <span v-if="pingResult" class="nd-muted">{{ pingResult.status }} · {{ pingResult.latency_ms }}ms · {{ fmtTime(pingResult.tested_at) }}</span>
+      <InferenceTest :credential-id="credentialId" :model="selectedModel" :can-edit="canEdit"
+        :blocked="saving" @busy="emit('pingBusy', $event)" />
     </div>
   </section>
 

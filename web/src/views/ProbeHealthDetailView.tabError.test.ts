@@ -62,6 +62,7 @@ vi.mock('../i18n', async (importOriginal) => {
 })
 vi.mock('../store', () => ({
   // 价格页签要求 super_admin，否则 v-if="!isAdmin" 先短路，断言会停在另一个分支上。
+  isSuperAdmin: () => true,
   store: { userInfo: { role: 'super_admin' } },
 }))
 vi.mock('vue-router', () => ({
@@ -133,3 +134,23 @@ describe('ProbeHealthDetailView 价格页签：加载失败要显示原因', { t
     expect(w.text()).toContain('暂无价格数据')
   })
 })
+
+it('keeps recovery and health checks separate from a pinned inference', async () => {
+  reqMock.mockImplementation((_method: string, url: string) =>
+    Promise.resolve(url.endsWith('/nodes') ? { nodes: [
+      { credential_id: 27, provider_id: 3, raw_model_name: 'vendor/raw', state: 'healthy' },
+    ] } : {}))
+  const View = (await import('./ProbeHealthDetailView.vue')).default
+  const w = mount(View, { global: { plugins: [i18n] } })
+  await flushPromises()
+  await w.findAll('button').find(b => b.text().includes('探活操作'))!.trigger('click')
+  await flushPromises()
+  expect(w.text()).toContain('429')
+  const inference = w.getComponent({ name: 'InferenceTest' })
+  expect(inference.props()).toMatchObject({ credentialId: 27, model: 'vendor/raw', canEdit: true })
+  await w.findAll('button').find(b => b.text() === '触发探活')!.trigger('click')
+  expect(reqMock.mock.calls.filter(([method]) => method === 'POST').map(([, url]) => url))
+    .toEqual(['/api/providers/3/probe-history/trigger'])
+  expect(w.find('output').exists()).toBe(false)
+  w.unmount()
+}, 20000)

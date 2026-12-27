@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -3842,11 +3841,15 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	rows, err := h.db.Query(ctx, `
+	var credID, provID int
+	var baseURL, protocol, rawModel, outModel, provName string
+	var ciphertext []byte
+	err := h.db.QueryRow(ctx, `
 		SELECT c.id, c.provider_id, p.base_url, COALESCE(p.protocol,'openai'),
 		       c.secret_ciphertext,
-		       COALESCE(mo.outbound_model_name, mo.raw_model_name),
-		       COALESCE(mo.outbound_model_name, mo.raw_model_name)
+		       mo.raw_model_name,
+		       COALESCE(NULLIF(TRIM(mo.outbound_model_name), ''), mo.raw_model_name),
+		       COALESCE(p.display_name, '')
 		FROM model_offers mo
 		JOIN credentials c ON c.id = mo.credential_id AND c.status = 'active'
 		JOIN providers p ON p.id = c.provider_id AND p.enabled = TRUE
@@ -3866,22 +3869,9 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		         END,
 		         p.id, c.id
 		LIMIT 1
-	`, req.Model)
+	`, req.Model).Scan(&credID, &provID, &baseURL, &protocol, &ciphertext, &rawModel, &outModel, &provName)
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model "+req.Model, nil)
-		return
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model "+req.Model, nil)
-		return
-	}
-
-	var credID, provID int
-	var baseURL, protocol, rawModel, outModel string
-	var ciphertext []byte
-	if err := rows.Scan(&credID, &provID, &baseURL, &protocol, &ciphertext, &rawModel, &outModel); err != nil {
-		writeInternalErr(w, "probe: scan failed", err)
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model", nil)
 		return
 	}
 
@@ -3897,10 +3887,18 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var provName string
-	//nolint:errcheck // scan error non-critical
-	h.db.QueryRow(ctx, `SELECT COALESCE(display_name,'') FROM providers WHERE id = $1`, provID).Scan(&provName)
+	result := runRoutingProbe(ctx, protocol, baseURL, apiKey, outModel, req.Messages, req.MaxTokens)
+	result["provider_id"] = provID
+	result["provider_name"] = provName
+	result["credential_id"] = credID
+	result["model"] = req.Model
+	result["raw_model"] = rawModel
+	result["outbound_model"] = outModel
+	result["client_profile"] = clientProfile
+	respPkg.WriteJSON(w, http.StatusOK, result)
+}
 
+func runRoutingProbe(ctx context.Context, protocol, baseURL, apiKey, outModel string, messages []map[string]any, maxTokens int) map[string]any {
 	// ── Actually probe the provider with a lightweight request ───────────
 	// Send a minimal completion request to verify the key works and the
 	// provider is reachable. Use a short-lived context so the probe doesn't
@@ -3928,71 +3926,57 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		} else {
 			probeReq.Header.Set("Authorization", "Bearer "+apiKey)
 		}
-		return http.DefaultClient.Do(probeReq)
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		return client.Do(probeReq)
 	}
 
+	started := time.Now()
+	endpoint := upstreamurl.EpChatCompletions
 	var probeResp *http.Response
 	var probeErr error
 	switch normalizedProbeProtocol {
 	case "anthropic-messages":
+		endpoint = upstreamurl.EpMessages
 		probeBody, _ := json.Marshal(map[string]any{
 			"model":      outModel,
-			"messages":   req.Messages,
-			"max_tokens": req.MaxTokens,
+			"messages":   messages,
+			"max_tokens": maxTokens,
 		})
 		probeResp, probeErr = sendProbe(upstreamurl.MessagesURL(baseURL), probeBody, "anthropic")
 	case "openai-responses":
+		endpoint = upstreamurl.EpResponses
 		inputText := "ping"
-		if len(req.Messages) > 0 {
-			if c, ok := req.Messages[len(req.Messages)-1]["content"].(string); ok && c != "" {
+		if len(messages) > 0 {
+			if c, ok := messages[len(messages)-1]["content"].(string); ok && c != "" {
 				inputText = c
 			}
 		}
 		probeBody, _ := json.Marshal(map[string]any{
 			"model":             outModel,
 			"input":             inputText,
-			"max_output_tokens": req.MaxTokens,
+			"max_output_tokens": max(16, maxTokens),
 		})
 		probeResp, probeErr = sendProbe(upstreamurl.ResponsesURL(baseURL), probeBody, "bearer")
 	default:
 		probeBody, _ := json.Marshal(map[string]any{
 			"model":      outModel,
-			"messages":   req.Messages,
-			"max_tokens": req.MaxTokens,
+			"messages":   messages,
+			"max_tokens": maxTokens,
 			"stream":     false,
 		})
 		probeResp, probeErr = sendProbe(upstreamurl.ChatCompletionsURL(baseURL), probeBody, "bearer")
 	}
-	var probeOK bool
-	var probeStatus int
-	var probeMsg string
-	if probeErr != nil {
-		probeMsg = fmt.Sprintf("probe request failed: %v", probeErr)
-	} else {
-		//nolint:errcheck // best-effort close
-		defer probeResp.Body.Close()
-		probeStatus = probeResp.StatusCode
-		probeOK = probeStatus >= 200 && probeStatus < 300
-		if !probeOK {
-			respBody, _ := io.ReadAll(io.LimitReader(probeResp.Body, 2048))
-			probeMsg = fmt.Sprintf("probe returned HTTP %d: %s", probeStatus, string(respBody))
-		} else {
-			probeMsg = "probe succeeded"
-		}
+	status, code, message, httpStatus := inferenceProbeResult(probeCtx, endpoint, probeResp, probeErr)
+	if status == "healthy" {
+		message = "probe succeeded"
 	}
-
-	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-		"success":        probeOK,
-		"provider_id":    provID,
-		"provider_name":  provName,
-		"credential_id":  credID,
-		"model":          req.Model,
-		"raw_model":      rawModel,
-		"outbound_model": outModel,
-		"client_profile": clientProfile,
-		"probe_status":   probeStatus,
-		"message":        probeMsg,
-	})
+	return map[string]any{
+		"success":      status == "healthy",
+		"probe_status": httpStatus,
+		"message":      message,
+		"error_code":   code,
+		"latency_ms":   time.Since(started).Milliseconds(),
+	}
 }
 
 func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Request) {

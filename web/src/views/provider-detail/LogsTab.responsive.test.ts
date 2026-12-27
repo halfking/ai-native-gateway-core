@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LogsTab from './LogsTab.vue'
+import ResponsiveDataView from '../../components/ui/ResponsiveDataView.vue'
+import HyperLoadMore from '../../components/ui/HyperLoadMore.vue'
 import { _resetForTests } from '../../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../../composables/useDataViewMode'
 
@@ -19,6 +21,7 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
 
 /**
  * ★ 这些必须在 `vi.hoisted` 里。
@@ -30,8 +33,7 @@ const codeOnly = source
  *   它们不能只靠源码断言：源码里写着 `continuous.invalidate()` 不代表
  *   摘掉它之后行为真的会变（第一版就栽在这：断言只看请求体，没看旧结果有没有落地）。
  */
-const { calls, ctrl, mockApi } = vi.hoisted(() => {
-  type Log = Record<string, unknown>
+const { calls, resps, ctrl, getProviderLogs, getProviderCredentials } = vi.hoisted(() => {
   const ctrl = {
     /** true 时 getProviderLogs 挂起，直到测试手动放行 —— 用来制造「在途请求」。 */
     defer: false,
@@ -40,6 +42,8 @@ const { calls, ctrl, mockApi } = vi.hoisted(() => {
     nullRequestId: false,
     /** 置 true 时第 1 页返回满页（50 行）—— 否则「短页即无更多」会让尾部控件直接 exhausted。 */
     fullPage1: false,
+    /** 回传 total（默认 120；可调小验页码条阈值）。 */
+    total: 120,
     /** 请求代数。每次请求自带一个代号，用来**在 DOM 上区分**是哪一次的结果落地了。 */
     gen: 0,
     reset() {
@@ -47,63 +51,71 @@ const { calls, ctrl, mockApi } = vi.hoisted(() => {
       ctrl.resolvers = []
       ctrl.nullRequestId = false
       ctrl.fullPage1 = false
+      ctrl.total = 120
       ctrl.gen = 0
     },
   }
-  // i 可以大于 23，所以走 Date.UTC 而不是模板拼串（拼串会造出 T051:00:00Z 这种非法时间）
-  const ts = (i: number): string => new Date(Date.UTC(2026, 9, 4, i % 24, 0, 0)).toISOString()
-  const mk = (i: number, gen: number): Log => ({
-    ts: ts(i),
-    request_id: ctrl.nullRequestId ? null : `req-${i}`,
-    credential_id: 7,
-    credential_label: 'key-a',
-    client_model: `model-${i}#g${gen}`,
-    outbound_model: `out-${i}`,
-    canonical_name: `canon-${i}`,
-    success: i % 2 === 0,
-    error_kind: i % 2 === 0 ? null : 'timeout',
-    prompt_tokens: 100 * i,
-    completion_tokens: 10 * i,
-    total_tokens: 110 * i,
-    cost_usd: 0.1234,
-    latency_ms: 500 + i,
-    stream: null,
-    // ★ 2026-11-30 成本可见性轮新增的三个行级字段。
-    //   缓存与积分必须有值：否则「失败行不含破折号」这条判据会被新列
-    //   里的 '—' 顶红，而**它顶红的理由与被测行为无关**（那是夹具没跟上，
-    //   不是页面坏了）⇒ 判据要跟着新列一起扩，而不是被新列挤掉。
-    cache_read_tokens: 7,
-    cache_write_tokens: 3,
-    credits_charged: 11,
-  })
   const calls: Array<Record<string, unknown>> = []
+  const resps: Array<Record<string, unknown>> = []
   return {
     calls,
+    resps,
     ctrl,
-    mockApi: (opts: { total?: number; failPage?: number } = {}) => ({
-      getProviderLogs: vi.fn(async (_id: number, body: Record<string, unknown> = {}) => {
-        calls.push(body)
-        const page = Number(body.page ?? 1)
-        if (opts.failPage && page === opts.failPage) throw new Error(`page ${page} boom`)
-        const gen = ++ctrl.gen
-        const items = ctrl.fullPage1
-          ? page === 1
-            ? Array.from({ length: 50 }, (_, k) => mk(k + 1, gen))
-            : [mk(51, gen), mk(52, gen), mk(53, gen)]
-          : page === 1
-            ? [mk(1, gen), mk(2, gen), mk(3, gen)]
-            : page === 2
-              ? [mk(4, gen), mk(5, gen)]
-              : []
-        if (ctrl.defer) await new Promise<void>((res) => ctrl.resolvers.push(res))
-        return { items, total: opts.total ?? 120, page, page_size: Number(body.page_size ?? 50) }
-      }),
-      getProviderCredentials: vi.fn(async () => [{ id: 7, label: 'key-a' }]),
-    }),
+    getProviderLogs: vi.fn(),
+    getProviderCredentials: vi.fn(),
   }
 })
 
-vi.mock('../../api', () => mockApi())
+type Log = Record<string, unknown>
+// i 可以大于 23，所以走 Date.UTC 而不是模板拼串（拼串会造出 T051:00:00Z 这种非法时间）
+const ts = (i: number): string => new Date(Date.UTC(2026, 9, 4, i % 24, 0, 0)).toISOString()
+const mk = (i: number, gen: number): Log => ({
+  ts: ts(i),
+  request_id: ctrl.nullRequestId ? null : `req-${i}`,
+  credential_id: 7,
+  credential_label: 'key-a',
+  client_model: `model-${i}#g${gen}`,
+  outbound_model: `out-${i}`,
+  canonical_name: `canon-${i}`,
+  success: i % 2 === 0,
+  error_kind: i % 2 === 0 ? null : 'timeout',
+  prompt_tokens: 100 * i,
+  completion_tokens: 10 * i,
+  total_tokens: 110 * i,
+  cost_usd: 0.1234,
+  latency_ms: 500 + i,
+  stream: null,
+  // ★ 2026-11-30 成本可见性轮新增的三个行级字段。
+  //   缓存与积分必须有值：否则「失败行不含破折号」这条判据会被新列
+  //   里的 '—' 顶红，而**它顶红的理由与被测行为无关**（那是夹具没跟上，
+  //   不是页面坏了）⇒ 判据要跟着新列一起扩，而不是被新列挤掉。
+  cache_read_tokens: 7,
+  cache_write_tokens: 3,
+  credits_charged: 11,
+})
+
+vi.mock('../../api', () => ({ getProviderLogs, getProviderCredentials }))
+
+getProviderLogs.mockImplementation(async (_id: number, body: Record<string, unknown> = {}) => {
+  calls.push(body)
+  const page = Number(body.page ?? 1)
+  const gen = ++ctrl.gen
+  const items = ctrl.fullPage1
+    ? page === 1
+      ? Array.from({ length: 50 }, (_, k) => mk(k + 1, gen))
+      : [mk(51, gen), mk(52, gen), mk(53, gen)]
+    : page === 1
+      ? [mk(1, gen), mk(2, gen), mk(3, gen)]
+      : page === 2
+        ? [mk(4, gen), mk(5, gen)]
+        : []
+  if (ctrl.defer) await new Promise<void>((res) => ctrl.resolvers.push(res))
+  const payload = { items, total: ctrl.total, page, page_size: Number(body.page_size ?? 50) }
+  resps.push(payload)
+  return payload
+})
+
+getProviderCredentials.mockImplementation(async () => [{ id: 7, label: 'key-a' }])
 
 vi.mock('../../components/ModelPicker.vue', () => ({ default: { template: '<div class="picker" />' } }))
 vi.mock('../../components/model/ModelIdentityChip.vue', () => ({ default: { template: '<span class="chip" />' } }))
@@ -162,8 +174,8 @@ async function factory() {
 beforeEach(() => {
   _resetDataViewModeForTests()
   calls.length = 0
+  resps.length = 0
   ctrl.reset()
-  mockApi()
   mockWindowClass('expanded')
 })
 
@@ -354,48 +366,195 @@ describe('LogsTab：compact 连续加载路径', () => {
   })
 })
 
+type RdvProps = { props: (k: string) => unknown }
+
 describe('LogsTab：跨层契约', () => {
   it('筛选条件只有一个真源（两条路径共用 filterBody）', async () => {
-    const defs = (codeOnly.match(/function filterBody\(/g) ?? []).length
-    expect(defs).toBe(1)
-    // 两条路径都必须经过它
-    const uses = (codeOnly.match(/filterBody\(\)/g) ?? []).length
-    expect(uses).toBeGreaterThanOrEqual(3) // 定义 + load + fetchPage
+    expect((scriptOnly.match(/function filterBody\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/filterBody\(\)/g) ?? []).length).toBeGreaterThanOrEqual(3)
+
+    // 桌面路径：改筛选后请求体带上新条件
+    const desktop = await factory()
+    await desktop.findAll('select.cf-status')[0]!.setValue('false')
+    await flushPromises()
+    const dBody = calls.at(-1)!
+    expect(dBody.success).toBe(false)
+
+    // compact 路径：共用同一组筛选字段（键集合一致）也带上新条件，且从第 1 页开始
+    desktop.unmount()
+    calls.length = 0
+    mockWindowClass('compact')
+    const compact = await factory()
+    await compact.findAll('select.cf-status')[0]!.setValue('false')
+    await flushPromises()
+    const cBody = calls.at(-1)!
+    expect(cBody.success).toBe(false)
+    expect(cBody.page).toBe(1)
+    expect(cBody.page_size).toBe(50)
+    expect(Object.keys(cBody).sort()).toEqual(Object.keys(dBody).sort())
+    expect(Object.keys(cBody)).toEqual(expect.arrayContaining([
+      'model', 'credential_id', 'success', 'error_kind', 'from_ts', 'to_ts', 'cost_top_pct', 'page', 'page_size',
+    ]))
+    compact.unmount()
   })
 
   it('rowKey 不用数组下标（下标在连续加载里会跨页误判同 id）', async () => {
-    expect(codeOnly).toContain('function logRowKey(')
-    const body = codeOnly.slice(codeOnly.indexOf('function logRowKey('), codeOnly.indexOf('function logRowKey(') + 400)
-    expect(body).not.toMatch(/rowKey:\s*\(.*\)\s*=>\s*i\b/)
-    // 组合键确实用到了多个稳定字段
-    expect(body).toContain('l.ts')
-    expect(body).toContain('l.client_model')
+    mockWindowClass('compact')
+    ctrl.nullRequestId = true
+    ctrl.fullPage1 = true
+    const w = await factory()
+    expect(w.findAll('.card')).toHaveLength(50)
+    const more = w.find('.hyper-load-more__btn--manual')
+    expect(more.exists(), '满页时应出「继续加载」按钮').toBe(true)
+    await more.trigger('click')
+    await flushPromises()
+    await flushPromises()
+    // 第 2 页 3 行全部保留（下标键会把第 2 页首行当成第 1 页首行吃掉 ⇒ 只出 50 张）
+    expect(w.findAll('.card')).toHaveLength(53)
+    const list = w.find('[data-testid="card-list"]').text()
+    expect(list).toContain('model-51')
+    expect(list).toContain('model-52')
+    expect(list).toContain('model-53')
+    expect(list).toContain('model-1#g1')
+    w.unmount()
   })
 
   it('页码与连续加载各自独立，没有共享同一个 ref', async () => {
-    // 桌面用 logs/page/total，compact 用 continuous.*，两者不交叉
-    expect(codeOnly).toContain('const logs = ref<ProviderLogEntry[]>([])')
-    expect(codeOnly).toContain('const continuous = createHyperPages<ProviderLogEntry>(')
-    expect(codeOnly).not.toMatch(/continuous\.(rows|hasMore|state)\.value\s*=/)
+    // 源码层只留收窄守卫：两套状态机各自声明、不互相写
+    expect((scriptOnly.match(/const logs = ref<ProviderLogEntry\[\]>\(\[\]\)/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/const continuous = createHyperPages<ProviderLogEntry>\(/g) ?? []).length).toBe(1)
+    expect(scriptOnly).not.toMatch(/continuous\.(rows|hasMore|state)\.value\s*=/)
+
+    // 桌面翻到第 2 页：页码态推进、表格换第 2 页两行；不出现连续加载
+    const desktop = await factory()
+    await desktop.findAll('.pager')[0]!.findAll('button')[1]!.trigger('click')
+    await flushPromises()
+    expect(calls.at(-1)!.page).toBe(2)
+    expect(desktop.findAll('table tbody tr')).toHaveLength(2)
+    expect(desktop.find('.pager').text()).toContain('2 / 3')
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+
+    // compact：从自己的第 1 页开始，连续加载推进到第 2 页，与桌面页码态互不串
+    calls.length = 0
+    mockWindowClass('compact')
+    ctrl.fullPage1 = true
+    const compact = await factory()
+    expect(calls[0]!.page).toBe(1)
+    expect(compact.findAll('.card')).toHaveLength(50)
+    expect(compact.find('.pager').exists()).toBe(false)
+    await compact.find('.hyper-load-more__btn--manual').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(calls.at(-1)!.page).toBe(2)
+    expect(compact.findAll('.card')).toHaveLength(53)
+    compact.unmount()
   })
 
   it('页码条与连续加载尾部不同时出现（屏幕上不能有两个「加载更多」语义）', async () => {
-    expect(codeOnly).toContain('!isCompact.value && total.value > PAGE_SIZE')
-    expect(codeOnly).toMatch(/<HyperLoadMore[\s\S]{0,80}v-if="isCompact"/)
+    // 桌面 total > 50：上下两条页码条，无连续加载尾部
+    const desktop = await factory()
+    expect(desktop.findAll('.pager')).toHaveLength(2)
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    expect(desktop.find('table').exists()).toBe(true)
+    desktop.unmount()
+
+    // 桌面 total <= 50：页码条整条收起（阈值是 > PAGE_SIZE）
+    calls.length = 0
+    ctrl.total = 50
+    const short = await factory()
+    expect(short.findAll('.pager')).toHaveLength(0)
+    expect(short.find('.hyper-load-more').exists()).toBe(false)
+    expect(short.find('table tbody tr').exists()).toBe(true)
+    short.unmount()
+
+    // compact：页码条 0、连续加载尾部 1（即使 total > 50 也只出尾部）
+    calls.length = 0
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.findAll('.pager')).toHaveLength(0)
+    expect(compact.findAll('.hyper-load-more')).toHaveLength(1)
+    expect(compact.find('table').exists()).toBe(false)
+    compact.unmount()
   })
 
   it('API 字段 items → rows 的映射在页面层，不改 api 层形状', async () => {
-    expect(codeOnly).toContain('return { rows: resp.items, total: resp.total }')
+    const desktop = await factory()
+    const rdvD = desktop.findComponent(ResponsiveDataView) as unknown as RdvProps
+    const dRows = rdvD.props('rows') as Array<Record<string, unknown>>
+    expect(dRows).toHaveLength(3)
+    expect(dRows.map((r) => String(r.client_model).split('#')[0])).toEqual(['model-1', 'model-2', 'model-3'])
+    // api 层返回形状保持 items（不因页面映射被改写）
+    expect(resps.at(-1)).toBeTruthy()
+    expect(Array.isArray(resps.at(-1)!.items)).toBe(true)
+    expect(resps.at(-1)).not.toHaveProperty('rows')
+    expect(desktop.findAll('table tbody tr')).toHaveLength(3)
+    expect(desktop.find('.cf-meta').text()).toContain('共 120 条')
+    desktop.unmount()
+
+    calls.length = 0
+    mockWindowClass('compact')
+    const compact = await factory()
+    const rdvC = compact.findComponent(ResponsiveDataView) as unknown as RdvProps
+    const cRows = rdvC.props('rows') as Array<Record<string, unknown>>
+    expect(cRows).toHaveLength(3)
+    expect(cRows.map((r) => String(r.client_model).split('#')[0])).toEqual(['model-1', 'model-2', 'model-3'])
+    expect(compact.findAll('.card')).toHaveLength(3)
+    const more = compact.findComponent(HyperLoadMore) as unknown as RdvProps
+    expect(more.props('loadedCount')).toBe(3)
+    expect(compact.find('.cf-meta').text()).toContain('共 120 条')
+    expect(resps.at(-1)).not.toHaveProperty('rows')
+    compact.unmount()
+
+    // 满页时 total 必须随映射一起回传（丢掉 total 会让 hasMore 误判成「已加载完」）
+    ctrl.reset()
+    ctrl.fullPage1 = true
+    calls.length = 0
+    const full = await factory()
+    const fullMore = full.findComponent(HyperLoadMore) as unknown as RdvProps
+    expect(fullMore.props('hasMore')).toBe(true)
+    expect(fullMore.props('loadedCount')).toBe(50)
+    full.unmount()
   })
 
-  it('没有硬编码中文文案（全部走 i18n）', async () => {
+  it('没有硬编码中文文案（全部走 i18n）', () => {
     const cjk = codeOnly.match(/[一-鿿]/g)
     expect(cjk, `模板里出现了硬编码中文：${cjk?.join('')}`).toBeNull()
   })
 
   it('新增代码没有引入新的请求端点', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `LogsTab 不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `LogsTab 不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+    }
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      getProviderLogs.mockClear()
+      getProviderCredentials.mockClear()
+      const desktop = await factory()
+      expect(getProviderLogs, '首屏只应通过 api 层取日志').toHaveBeenCalledTimes(1)
+      expect(getProviderCredentials, '凭据下拉走独立 api').toHaveBeenCalledTimes(1)
+      const searchBtn = desktop.findAll('.compact-filter-bar button').find((b) => b.text() === '查询')
+      expect(searchBtn).toBeTruthy()
+      await searchBtn!.trigger('click')
+      await flushPromises()
+      await flushPromises()
+      expect(getProviderLogs).toHaveBeenCalledTimes(2)
+      expect(getProviderCredentials).toHaveBeenCalledTimes(1)
+      desktop.unmount()
+
+      mockWindowClass('compact')
+      const compact = await factory()
+      expect(getProviderLogs).toHaveBeenCalledTimes(3)
+      expect(getProviderCredentials).toHaveBeenCalledTimes(2)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      compact.unmount()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 })

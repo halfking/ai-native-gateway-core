@@ -8,6 +8,7 @@ import {
 } from '../../api/providers'
 import ModelOfferDetailDrawer from '../../components/model/ModelOfferDetailDrawer.vue'
 import ModelIdentityChip from '../../components/model/ModelIdentityChip.vue'
+import InferenceTest from '../../components/InferenceTest.vue'
 import { confirmDialog } from '../../composables/useConfirmDialog'
 import { pricingSummary } from '../../utils/modelOfferPricing'
 
@@ -32,6 +33,15 @@ const sortedOffers = computed(() => {
 })
 
 const offers = ref<ModelOffer[]>([])
+const inferenceModel = ref('')
+const inferenceOptions = computed(() => sortedOffers.value.flatMap(o => {
+  const standard = o.canonical_name?.trim() || o.standardized_name?.trim()
+  if (!standard || !o.raw_model_name?.trim() || o.credential_id !== props.credentialId) return []
+  return [{ id: o.id, raw: o.raw_model_name, label: `${standard} (${o.raw_model_name})` }]
+}))
+watch(inferenceOptions, options => {
+  if (!options.some(o => o.raw === inferenceModel.value)) inferenceModel.value = ''
+})
 const loading = ref(false)
 const busy = ref(false)
 const msg = ref('')
@@ -59,16 +69,22 @@ function offerPricing(o: ModelOffer): string {
   })
 }
 
+let loadGeneration = 0
 async function load() {
+  const generation = ++loadGeneration
+  inferenceModel.value = ''
   loading.value = true
   msg.value = ''
   try {
-    offers.value = await getCredentialModels(props.providerId, props.credentialId)
+    const rows = await getCredentialModels(props.providerId, props.credentialId)
+    if (generation === loadGeneration) offers.value = rows
   } catch (e: any) {
+    if (generation !== loadGeneration) return
+    offers.value = []
     msg.value = e?.message || String(e)
     msgKind.value = 'err'
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) loading.value = false
   }
 }
 
@@ -181,6 +197,25 @@ function thinkingLabel(o: ModelOffer) {
       </label>
     </div>
     <div v-if="msg" class="banner" :class="msgKind">{{ msg }}</div>
+
+    <section v-if="!loading && !empty" class="inference">
+      <label>
+        {{ $t('common.terms.standardName') }}
+        <select
+          v-model="inferenceModel"
+          class="inference-model"
+          :disabled="!canManage || busy || !inferenceOptions.length"
+        >
+          <option value="">{{ $t(inferenceOptions.length ? 'providerDetail.logs.modelPlaceholder' : 'providerDetail.creds.defaultProbeModelPickNone') }}</option>
+          <option v-for="o in inferenceOptions" :key="o.id" :value="o.raw">{{ o.label }}</option>
+        </select>
+      </label>
+      <InferenceTest
+        :credential-id="credentialId"
+        :model="inferenceModel"
+        :can-edit="canManage"
+      />
+    </section>
 
     <div v-if="empty" class="empty">
       <p>该凭据下还没有模型。</p>
@@ -305,6 +340,8 @@ function thinkingLabel(o: ModelOffer) {
 </template>
 
 <style scoped>
+.inference { margin: 12px 0; }
+.inference-model { display: block; width: 100%; min-width: 0; margin: 4px 0 8px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .protect-opt { font-size: 12px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
 .banner { margin-bottom: 8px; font-size: 12px; padding: 4px 8px; border-radius: 6px; }

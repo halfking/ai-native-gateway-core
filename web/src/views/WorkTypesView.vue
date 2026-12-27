@@ -16,6 +16,8 @@ import {
   getAutoRouteAudit, getAutoRouteDecisions,
   type AutoRouteAudit, type AutoRouteDecision,
 } from '../api-autoroute'
+import InferenceResult from '../components/InferenceResult.vue'
+import { isSuperAdmin } from '../store'
 import { probeModel, type ProbeResult } from '../api'
 import { useL1TaskTypes } from '../composables/useL1TaskTypes'
 import ModelPicker from '../components/ModelPicker.vue'
@@ -529,13 +531,14 @@ async function saveRoutes() {
 
 async function testRoute(rt: ModelRoute) {
   const name = rt.canonical_name.trim()
-  if (!name) return
+  if (!name || !isSuperAdmin() || testingModel.value) return
+  delete testResults.value[name]
   testingModel.value = name
   delete testErrors.value[name]
   try {
     testResults.value[name] = await probeModel(name, [{ role: 'user', content: 'ping' }], 8)
-  } catch (e) {
-    testErrors.value[name] = surfaceError(e, { key: 'workTypes.testFailedShort' })
+  } catch {
+    testErrors.value[name] = t('ops.overview.callFailed')
     delete testResults.value[name]
   } finally {
     if (testingModel.value === name) testingModel.value = null
@@ -926,28 +929,24 @@ onMounted(() => {
                     </label>
                     <button
                       class="btn btn-ghost btn-sm"
-                      :disabled="!rt.canonical_name.trim() || testingModel === rt.canonical_name"
+                      :disabled="!isSuperAdmin() || testingAll || !rt.canonical_name.trim() || !!testingModel"
                       @click="testRoute(rt)"
                     >
-                      {{ testingModel === rt.canonical_name ? t('workTypes.testing') : t('workTypes.test') }}
+                      {{ testingModel === rt.canonical_name ? t('workTypes.testing') : t('ops.overview.routeSession') }}
                     </button>
                   </div>
-                  <div v-if="testErrors[rt.canonical_name]" class="test-result test-result--fail">
-                    {{ testErrors[rt.canonical_name] }}
+                  <div v-if="testErrors[rt.canonical_name.trim()]" class="test-result test-result--fail">
+                    {{ testErrors[rt.canonical_name.trim()] }}
                   </div>
-                  <div v-else-if="testResults[rt.canonical_name]" class="test-result" :class="testResults[rt.canonical_name].success ? 'test-result--ok' : 'test-result--fail'">
-                    <span>{{ testResults[rt.canonical_name].success ? t('workTypes.testOk') : t('workTypes.testFail') }}</span>
-                    <span v-if="testResults[rt.canonical_name].latency_ms != null">{{ testResults[rt.canonical_name].latency_ms }}ms</span>
-                    <span v-if="testResults[rt.canonical_name].model_name">{{ testResults[rt.canonical_name].provider_name }}</span>
-                    <span v-if="testResults[rt.canonical_name].error" class="test-err">{{ testResults[rt.canonical_name].error }}</span>
-                  </div>
+                  <InferenceResult v-else-if="testResults[rt.canonical_name.trim()]"
+                    :result="testResults[rt.canonical_name.trim()]" />
                 </li>
               </ol>
             </div>
           </div>
 
           <div v-if="totalRouteCount()" class="route-actions">
-            <button class="btn btn-ghost btn-sm" :disabled="testingAll" @click="testAllRoutes">
+            <button class="btn btn-ghost btn-sm" :disabled="!isSuperAdmin() || testingAll || !!testingModel" @click="testAllRoutes">
               {{ testingAll ? t('workTypes.testingAll') : t('workTypes.testAll') }}
             </button>
           </div>

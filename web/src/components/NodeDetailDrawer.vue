@@ -39,7 +39,7 @@ const {
   activeTab, otherModelsLoaded, otherModelsLoading, loading, detailLoaded, detailLoading, requestsLoaded, requestsLoading,
   settingsLoaded, settingsLoading, loadError, candidate, candidateLoading, monitor, selectedModel,
   windowEntries, windowStats, windowSource, history, decisions, saving, actionMessage, actionError,
-  pingResult, lifecycle, manualPriority, priorityFlag, routingTier, weight, streamMode, modelActionReason, coreLoaded, coreLoading,
+  lifecycle, manualPriority, priorityFlag, routingTier, weight, streamMode, modelActionReason, coreLoaded, coreLoading,
   detailRequestId, visible, canEdit, editGateHint, currentNode, allModels, models, selectedModelStatus,
   resolvedProviderId, headlineState, headlineStateLabel, errorKinds, failedWindowEntries, failedDecisions, otherModelsNeedRefresh,
   mergeMonitorModels, chooseModel, refreshCurrentTab,
@@ -47,10 +47,10 @@ const {
 
 const {
   openRequestDetail,
-  testNow, saveSettings, changeLifecycle, onEmergencyApplied, setCredentialDisabled, toggleSelectedModel,
+  saveSettings, changeLifecycle, onEmergencyApplied, setCredentialDisabled, toggleSelectedModel,
 } = useNodeDetailDrawerActions({
-  emit, canEdit, currentNode, candidate, selectedModel, selectedModelStatus,
-  saving, actionMessage, actionError, pingResult, lifecycle, manualPriority, priorityFlag, routingTier, weight, streamMode,
+  emit, canEdit, currentNode, candidate, selectedModelStatus,
+  saving, actionMessage, actionError, lifecycle, manualPriority, priorityFlag, routingTier, weight, streamMode,
   modelActionReason, detailRequestId, refreshCurrentTab,
 })
 
@@ -162,7 +162,7 @@ const manualStateDetail = computed(() => {
               :saving="saving"
               :core-loading="coreLoading"
               :selected-model="selectedModel"
-              :ping-result="pingResult"
+              :credential-id="currentNode?.credential_id ?? 0"
               :candidate="candidate"
               :candidate-loading="candidateLoading"
               :lifecycle="lifecycle"
@@ -175,7 +175,7 @@ const manualStateDetail = computed(() => {
               v-model:stream-mode="streamMode"
               v-model:model-action-reason="modelActionReason"
               :selected-model-status="selectedModelStatus"
-              @test-now="testNow"
+              @ping-busy="saving = $event"
               @save-settings="saveSettings"
               @lifecycle-change="changeLifecycle"
               @set-credential-disabled="setCredentialDisabled"

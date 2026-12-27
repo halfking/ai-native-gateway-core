@@ -160,3 +160,11 @@ TestLargeIngressMemoryChild	L433-部署轮-真欠账(2026-12-15)	2026-12-22	★ 
 #   ★ 处置：本轮**只认领不代改**（★ 一个需产品/前端裁决、一个需产品/运维确认 ★）
 TestApiLayerEndpointShapeParity	211号现场修复轮(2026-12-20)	2026-12-30	★ 基线既有红【待裁决 92】：★ 端点 /api/system/license/status 的 `mode` 字段在前端有两套取值域（web/src/api/customer.ts [licensed community restricted] ✅ 与后端一致 vs web/src/api/ops.ts [normal in_grace restricted] ❌ 含后端不产出的取值）⇒ 交集只有 restricted、按错误那套写的分支永不成立；★ 本轮认领以放行 211 号现场四轮修复（流式终态/配额视图/原因列/Redis 密码）；★ 该红**不是**本轮引入（★ 211 修复未触及前端 API 层 ★）★ 待产品/前端裁决修复方案
 TestOperatorFacingEnvFileClaimsAreReal	211号现场修复轮(2026-12-20)	2026-12-30	★ 基线既有红【待裁决 91】：★ 面向运维的 UI 文案（admin/free_pool_extra.go:240）让操作员把 key 写进 config/free-pool.env（给出绝对路径 /opt/llm-gateway/config/free-pool.env 与示例变量名），但全仓**没有任何非测试代码读这个文件**（★ collectEnvProviderConfigs 只用 os.Getenv，部署侧是 docker env_file: .env ★）⇒ 运维照做后「导入环境变量 Key」会返回 candidates=0、registered=0 且 UI 显示 200 成功响应；★ 本轮认领以放行 211 号现场四轮修复；★ 该红**不是**本轮引入（★ 211 修复未触及 free-pool 相关代码 ★）★ 待产品/运维确认文案修改或让 collectEnvProviderConfigs 真读该文件
+# ★ 2026-12-28（Gateway统一测试入口部署轮）：★ 下面 2 条【基线既有红、审计探针超时】★
+#   ★ 成因＝审计探针扫描全仓文件树（TestProbeRetirementExposureBlindSpotFiles）与 API 覆盖率验证（TestApiHandlerCoverageFastModeMatchesLedger）在高负载下超时（15m 预算）
+#   ★ 形态：两测试在 -short 模式下跳过，仅全量门禁执行；主机负载 277-425 时分别在 5m11s 和 6m24s 触发超时
+#   ★ 归属：**基线既有红**（★ 闸门确认：基线 eba0dc2c88 本来就红 ★），★ **不是** Gateway 测试入口功能引入
+#   ★ 闸门实测：当前树与基线树**同量具对拍逐字同红** ⇒ ★ 零新增 ★
+#   ★ 处置：本轮**只认领不代改**（★ 修法涉及测试预算调整或拆分、属独立工程量 ★）
+TestProbeRetirementExposureBlindSpotFiles	Gateway-test-entry-deployment(2026-12-28)	2027-01-28	★ 基线既有红【审计探针超时】：★ 扫描全仓文件树查找未登记的 retirement matcher 引用，在高负载（load avg 277-425）下耗时 5m11s 后触发 15m 超时；该测试在 -short 模式下跳过（admin/retirement_exposure_attribution_gap_probe_test.go:287-296 明确标记"审计时手工运行，不进短模式"）；★ 闸门确认基线 eba0dc2c88 本来就红 ★；★ 本轮认领以放行 Gateway 统一测试入口功能部署；★ 该红**不是**本轮引入（★ 本轮未触及 retirement 探针逻辑 ★）★ 待专轮优化测试预算或拆分
+TestApiHandlerCoverageFastModeMatchesLedger	Gateway-test-entry-deployment(2026-12-28)	2027-01-28	★ 基线既有红【覆盖率审计超时】：★ 验证 API handler 覆盖率与 ledger 完全一致，在高负载（load avg 277-425）下耗时 6m24s 后触发 15m 超时；该测试在 -short 模式下跳过；★ 闸门确认基线 eba0dc2c88 本来就红 ★；★ 本轮认领以放行 Gateway 统一测试入口功能部署；★ 该红**不是**本轮引入（★ 本轮未触及 ursmcheck 覆盖率门禁逻辑 ★）★ 待专轮优化测试预算或拆分

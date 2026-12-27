@@ -105,6 +105,9 @@ export interface RoutingOverviewResponse {
 }
 
 export interface ProbeResult {
+  outbound_model?: string
+  probe_status?: number
+  error_code?: string
   success: boolean
   provider_id: number | null
   provider_name: string
