@@ -13,7 +13,25 @@ import AppAccountSheet from './AppAccountSheet.vue'
 import { overlays, back } from '../../lib/shell/hyper'
 import { _resetScrollLockForTests } from '../../composables/useScrollLock'
 
-const source = readFileSync(resolve(process.cwd(), 'src/components/shell/AppAccountSheet.vue'), 'utf8')
+// L515（§7-3 同族面方案 0）收口：
+//   · 触控高度/圆角/safe-area/dvh 回退全部样式红线断言由整份 AppAccountSheet.vue 收窄为只读 <style> 块
+//     （extractStyleBlocks 先剥 <script> 与 HTML 注释、再抽 <style> 块并剥 CSS 注释），并配量具自证 describe。
+//   · 为什么 CSS 断言不能改成 computed-style：jsdom 不注入 SFC <style scoped>、也不做布局
+//     （L510 实测：style 标签 0 / cssRules 0 / getComputedStyle 为空串）；真实渲染由真机/浏览器验收。
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const vueSource = readFileSync(resolve(process.cwd(), 'src/components/shell/AppAccountSheet.vue'), 'utf8')
+const styleSource = extractStyleBlocks(vueSource).replace(/\/\*[\s\S]*?\*\//g, '')
 
 vi.mock('../../store', () => ({
   store: { userInfo: { display_name: '张三', username: 'zhangsan', role: 'super_admin' } },
@@ -167,33 +185,52 @@ describe('AppAccountSheet：纳入 Hyper 返回仲裁', () => {
   })
 })
 
-describe('AppAccountSheet：样式红线（源码断言）', () => {
+describe('AppAccountSheet：样式红线（样式段断言）', () => {
   it('每行 ≥48px（新增 Android 触控控件基线）', () => {
-    expect(source).toMatch(/\.account-sheet__row\s*\{[^}]*min-height:\s*48px/)
-    expect(source).toMatch(/\.account-sheet__action\s*\{[^}]*min-height:\s*48px/)
+    expect(styleSource).toMatch(/\.account-sheet__row\s*\{[^}]*min-height:\s*48px/)
+    expect(styleSource).toMatch(/\.account-sheet__action\s*\{[^}]*min-height:\s*48px/)
   })
 
   it('关闭钮 ≥48px（R1：新控件标准；此前此处把 44px 钉成了「红线」）', () => {
     // ⚠ 同 AppBottomNav：这条门曾把 44px 钉成红线，而同一个 Sheet 里的
     //    `__row` / `__action` 本来就是 48 —— 门保护的是一个自相矛盾的值。
-    expect(source).toMatch(/\.account-sheet__close\s*\{[^}]*min-height:\s*48px/)
+    expect(styleSource).toMatch(/\.account-sheet__close\s*\{[^}]*min-height:\s*48px/)
   })
 
   it('Sheet 圆角只在上沿（自底向上形态）', () => {
-    expect(source).toMatch(/border-radius:\s*12px 12px 0 0/)
+    expect(styleSource).toMatch(/border-radius:\s*12px 12px 0 0/)
   })
 
   it('safe-area-inset-bottom 只消费一次，且 top 不在 panel 上重复消费', () => {
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '')
+    const code = styleSource
     const n = (code.match(/env\(safe-area-inset-bottom/g) ?? []).length
     expect(n).toBe(1)
   })
 
   it('dvh 有 90vh 回退（iOS 15.0–15.3 没有动态视口单位）', () => {
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '')
+    const code = styleSource
     const vh = code.indexOf('max-height: 90vh')
     const dvh = code.indexOf('max-height: 90dvh')
     expect(vh).toBeGreaterThan(-1)
     expect(dvh).toBeGreaterThan(vh) // 回退在前，增强在后
+  })
+
+  describe('量具自证：<style> 段抽取与断言有牙', () => {
+    it('extractStyleBlocks 只收 <style> 块，模板/脚本/注释里的样式文本不进入判据', () => {
+      const sample = [
+        '<template><!-- <style>.comment-fake { border-radius: 12px 12px 0 0; }</style> --><div /></template>',
+        "<script setup lang=\"ts\">const decoy = '<style>.script-fake { border-radius: 12px 12px 0 0; }</style>'</script>",
+        '<style scoped>.account-sheet__panel { border-radius: 12px 12px 0 0; }</style>',
+      ].join('\n')
+      expect(extractStyleBlocks(sample)).toBe('.account-sheet__panel { border-radius: 12px 12px 0 0; }')
+      expect(extractStyleBlocks(sample)).not.toContain('comment-fake')
+      expect(extractStyleBlocks(sample)).not.toContain('script-fake')
+    })
+
+    it('负控：破坏 styleSource 的圆角声明后，同一断言必不匹配', () => {
+      expect(styleSource).toMatch(/border-radius:\s*12px 12px 0 0/)
+      const mutated = styleSource.replace(/border-radius:\s*12px 12px 0 0/g, 'border-radius: 12px 12px 12px 12px')
+      expect(mutated).not.toMatch(/border-radius:\s*12px 12px 0 0/)
+    })
   })
 })

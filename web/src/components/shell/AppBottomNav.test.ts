@@ -12,7 +12,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AppBottomNav from './AppBottomNav.vue'
 import { _resetForTests } from '../../composables/useWindowClass'
 
-const source = readFileSync(resolve(process.cwd(), 'src/components/shell/AppBottomNav.vue'), 'utf8')
+// L515（§7-3 同族面方案 0）收口：
+//   · 触控高度/z-index/safe-area/无固定 px 断点等样式红线断言由整份 AppBottomNav.vue 收窄为只读 <style> 块
+//     （extractStyleBlocks 先剥 <script> 与 HTML 注释、再抽 <style> 块并剥 CSS 注释），并配量具自证 describe。
+//   · 两条已被运行时用例覆盖的源码断言删除：v-if="isCompact"（上方 it.each 已断言桌面档 DOM 不存在）、
+//     MAX_PRIMARY = 3（上方运行时已断言渲染的 data-nav-path 只有 3 个）。
+//   · 为什么 CSS 断言不能改成 computed-style：jsdom 不注入 SFC <style scoped>、也不做布局
+//     （L510 实测：style 标签 0 / cssRules 0 / getComputedStyle 为空串）；真实渲染由真机/浏览器验收。
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const vueSource = readFileSync(resolve(process.cwd(), 'src/components/shell/AppBottomNav.vue'), 'utf8')
+const styleSource = extractStyleBlocks(vueSource).replace(/\/\*[\s\S]*?\*\//g, '')
 
 // useAppNav 依赖 store / 插件 API / edition；这里给最小替身，让底栏只测自己的职责。
 vi.mock('../../store', () => ({
@@ -113,14 +133,11 @@ describe('AppBottomNav：仅 compact 渲染', () => {
     expect(w.find('[data-testid="app-bottom-nav"]').exists()).toBe(true)
   })
 
+  // 注：桌面 DOM 里「根本不存在该节点」（而非 display:none）已由上面 it.each 的运行时断言保证；
+  // L515 删除了原先对 v-if="isCompact" 的源码字符串断言（运行时覆盖 ⇒ 冗余）。
   it.each(['medium', 'expanded', 'large'] as const)('%s 档不渲染（桌面零回归）', async (cls) => {
     const w = await mountAt('/dashboard', cls)
     expect(w.find('[data-testid="app-bottom-nav"]').exists()).toBe(false)
-  })
-
-  it('用 v-if 而不是 CSS 隐藏，保证桌面 DOM 里根本不存在该节点', () => {
-    // v-if 才能让「未渲染」可被 querySelector 直接断言；display:none 断言不到「不存在」
-    expect(source).toMatch(/v-if="isCompact"/)
   })
 })
 
@@ -136,8 +153,8 @@ describe('AppBottomNav：席位契约', () => {
     const w = await mountAt('/dashboard', 'compact')
     const nav = w.find('[data-testid="app-bottom-nav"]')
     // 源里有 5 个 primary，渲染的 data-nav-path 只有 3 个
+    // L515：MAX_PRIMARY = 3 的源码断言已删除（运行时截断断言已覆盖该契约）。
     expect(nav.findAll('[data-nav-path]')).toHaveLength(3)
-    expect(source).toMatch(/MAX_PRIMARY = 3/)
   })
 
   it('「更多」不是路由：它 emit more，由父级唤起抽屉，不建立 Tab 栈', async () => {
@@ -186,29 +203,47 @@ describe('AppBottomNav：激活态与无障碍', () => {
   })
 })
 
-describe('AppBottomNav：样式红线（源码断言）', () => {
+describe('AppBottomNav：样式红线（样式段断言）', () => {
   it('每席触控高度 ≥48px（R1：新控件标准；此前此处把 44px 钉成了「红线」）', () => {
     // ⚠ 这条门**曾经把 44px 当红线钉住**——门禁主动保护了一个已被 R1 取代的值。
     //    44px 是**存量控件**的下限，本组件是本专题新建的，所以适用 48px。
     //    总门 `gates.spec.ts` 的 R1 那条会独立复扫，这里是同值的局部断言。
-    expect(source).toMatch(/\.app-bottom-nav__seat\s*\{[^}]*min-height:\s*48px/)
+    expect(styleSource).toMatch(/\.app-bottom-nav__seat\s*\{[^}]*min-height:\s*48px/)
   })
 
   it('z-index 低于抽屉(40)，保证「更多」打开抽屉后仍能点到菜单', () => {
-    const z = Number(source.match(/z-index:\s*(\d+)/)?.[1])
+    const z = Number(styleSource.match(/z-index:\s*(\d+)/)?.[1])
     expect(z).toBe(30)
     expect(z).toBeLessThan(40)
   })
 
   it('消费一次 safe-area-inset-bottom', () => {
-    // 先剥注释再统计：注释里会**提到** env()（说明规则），
-    // 把它算进声明数会把「1 次消费」误判成「2 次」。
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '')
+    // 注释已在 styleSource 构造时剥掉：注释里**提到** env()（说明规则）不会算进声明数。
+    const code = styleSource
     const n = (code.match(/env\(safe-area-inset-bottom/g) ?? []).length
     expect(n).toBe(1)
   })
 
   it('不引入固定 px 断点（档位由 useWindowClass 决定）', () => {
-    expect(source).not.toMatch(/@media[^{]*\d{3,}px/)
+    expect(styleSource).not.toMatch(/@media[^{]*\d{3,}px/)
+  })
+
+  describe('量具自证：<style> 段抽取与断言有牙', () => {
+    it('extractStyleBlocks 只收 <style> 块，模板/脚本/注释里的样式文本不进入判据', () => {
+      const sample = [
+        '<template><!-- <style>.comment-fake { z-index: 30; }</style> --><div /></template>',
+        "<script setup lang=\"ts\">const decoy = '<style>.script-fake { z-index: 30; }</style>'</script>",
+        '<style scoped>.app-bottom-nav { z-index: 30; }</style>',
+      ].join('\n')
+      expect(extractStyleBlocks(sample)).toBe('.app-bottom-nav { z-index: 30; }')
+      expect(extractStyleBlocks(sample)).not.toContain('comment-fake')
+      expect(extractStyleBlocks(sample)).not.toContain('script-fake')
+    })
+
+    it('负控：破坏 styleSource 的 z-index 后，同一断言必不匹配', () => {
+      expect(styleSource).toMatch(/z-index:\s*30\b/)
+      const mutated = styleSource.replace(/z-index:\s*30\b/g, 'z-index: 50')
+      expect(mutated).not.toMatch(/z-index:\s*30\b/)
+    })
   })
 })
