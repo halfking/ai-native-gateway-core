@@ -3,8 +3,8 @@
 # Uses LOCK_REMOTE_SSH_CMD='bash <stub>' so it works across bash process
 # boundaries (export -f does not survive into the helper's subshell).
 set -uo pipefail
-cd /Users/xutaohuang/workspace/official-deploy/services/llm-gateway-go
-HELPER=./scripts/deploy-lib/unlock-remote.sh
+source "$(dirname "$0")/../../deploy-lib-resolve.sh"
+HELPER="$AIAN_DEPLOY_LIB/unlock-remote.sh"
 
 mkdir -p /tmp/unlock-remote-e2e/root/var/lib/llm-gateway-go
 cat > /tmp/unlock-remote-e2e/stub.sh <<'STUB'

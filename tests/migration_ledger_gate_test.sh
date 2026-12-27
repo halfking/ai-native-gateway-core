@@ -3,7 +3,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/scripts/deploy-lib/db-changelog.sh"
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+LIB="$AIAN_DEPLOY_LIB/db-changelog.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 

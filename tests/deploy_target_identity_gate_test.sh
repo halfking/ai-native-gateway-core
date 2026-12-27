@@ -23,8 +23,9 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB_TARGETS="$REPO_ROOT/scripts/deploy-lib/targets.sh"
-LIB_SSH_RETRY="$REPO_ROOT/scripts/deploy-lib/ssh-retry.sh"
+source "$REPO_ROOT/scripts/deploy-lib-resolve.sh"
+LIB_TARGETS="$AIAN_DEPLOY_LIB/targets.sh"
+LIB_SSH_RETRY="$AIAN_DEPLOY_LIB/ssh-retry.sh"
 SEAMLESS="$REPO_ROOT/scripts/deploy-seamless.sh"
 
 TESTS_PASSED=0

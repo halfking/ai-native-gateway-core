@@ -35,7 +35,8 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENGINE="$REPO_ROOT/scripts/deploy-seamless-docker.sh"
 SHELL_211="$REPO_ROOT/scripts/deploy-211.sh"
-LIB_LOCK="$REPO_ROOT/scripts/deploy-lib/lock.sh"
+source "$REPO_ROOT/scripts/deploy-lib-resolve.sh"
+LIB_LOCK="$AIAN_DEPLOY_LIB/lock.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 

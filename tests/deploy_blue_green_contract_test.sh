@@ -13,15 +13,8 @@ require(){ local d=$1 p=$2 f=$3; grep -Eq "$p" "$f" && pass "$d" || fail "$d"; }
 #   ⇒ ★ 若不排除 ⇒ **实现删了这条能力、门照样绿** ⇒ 门就白改了 ★★。
 require_any(){ local d=$1 p=$2 dir=$3; grep -rEq --include='*.go' --exclude='*_test.go' "$p" "$dir" && pass "$d" || fail "$d"; }
 
-# 2026-09-10 audit R8 P1: scripts/deploy-lib is a symlink into the shared
-# ai-native-tools deploy-lib SSOT. If it dangles, every grep below on that
-# path would false-PASS via `! grep` semantics — assert resolvability first.
-if [[ ! -f "$ROOT/scripts/deploy-lib/targets.sh" ]]; then
-  fail "deploy-lib symlink resolves (target: $(readlink "$ROOT/scripts/deploy-lib" 2>/dev/null || echo '?'))"
-  printf 'FAIL %s\n' "  fix: ln -sfn ../../../../ai-native-workspace/deploy-lib $ROOT/scripts/deploy-lib" >&2
-  exit 1
-fi
-pass 'deploy-lib symlink resolves'
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+[[ -r "$AIAN_DEPLOY_LIB/targets.sh" ]] || fail "missing deploy-lib targets.sh"
 
 require 'runtime role is declared' 'RuntimeRole.*LLM_GATEWAY_RUNTIME_ROLE' "$ROOT/config/config.go"
 # 2026-09-09: contract evolved from the original "traffic-only disables ALL
@@ -41,8 +34,8 @@ require 'data-plane mode gates background writer block' 'if !bgDataPlaneOnly' "$
 #   **不钉死承载文件** ⇒ 改成在 domains/streaming/ 下**任一文件**命中即过
 #   （★ 门在意的是**能力**，★ 不是**哪个文件 ★★）。
 require_any 'version exposes runtime role' '"runtime_role"' "$ROOT/domains/streaming"
-require '154 has candidate port' 'candidate_port "8782"' "$ROOT/scripts/deploy-lib/targets.sh"
-require '245 has candidate unit' 'llmgo-245-canary@.service' "$ROOT/scripts/deploy-lib/targets.sh"
+require '154 has candidate port' 'candidate_port "8782"' "$AIAN_DEPLOY_LIB/targets.sh"
+require '245 has candidate unit' 'llmgo-245-canary@.service' "$AIAN_DEPLOY_LIB/targets.sh"
 require 'nginx includes dynamic fragment' 'include /opt/llm-gateway-go/run/active-upstream.conf' "$ROOT/deploy/llmgo-245.nginx.conf"
 require 'seamless starts candidate before stop' 'systemctl start.*candidate_service' "$ROOT/scripts/deploy-seamless.sh"
 require 'seamless stops old service after gates' 'systemctl stop.*active_service' "$ROOT/scripts/deploy-seamless.sh"

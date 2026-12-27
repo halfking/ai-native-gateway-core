@@ -32,7 +32,8 @@ set -uo pipefail
 LIB="${LIB_OVERRIDE:-}"
 if [[ -z "$LIB" ]]; then
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  LIB="$ROOT/scripts/deploy-lib/db-changelog.sh"
+  source "$ROOT/scripts/deploy-lib-resolve.sh"
+  LIB="$AIAN_DEPLOY_LIB/db-changelog.sh"
 fi
 
 # Source the lib (functions only, no SSH). The deploy lib's
