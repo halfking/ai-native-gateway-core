@@ -246,6 +246,11 @@ func TestRedactQueryCredentials(t *testing.T) {
 		want string
 	}{
 		{
+			name: "audit agent identifiers including encoded and repeated names",
+			in:   "agent_id=one%40example.com&key_id=shared&agent%5Fid=two%40example.com",
+			want: "agent_id=[REDACTED]&key_id=shared&agent%5Fid=[REDACTED]",
+		},
+		{
 			name: "empty",
 			in:   "",
 			want: "",

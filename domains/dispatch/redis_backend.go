@@ -220,6 +220,12 @@ func (b *RedisEnforceBackend) Kind() GovernorBackendKind { return BackendRedisEn
 // Name is the free-form diagnostic identifier.
 func (b *RedisEnforceBackend) Name() string { return b.instanceID }
 
+// Client returns the underlying Redis client for custom governor construction.
+// Used by composite governor to build sliding window rate limiters.
+func (b *RedisEnforceBackend) Client() redis.UniversalClient {
+	return b.client
+}
+
 // Open is idempotent.
 func (b *RedisEnforceBackend) Open(_ context.Context) error {
 	b.mu.Lock()

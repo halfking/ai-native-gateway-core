@@ -322,12 +322,20 @@ func normalizeConcurrencyMode(mode string) string {
 }
 
 // selectLimitForMode maps the mode-specific value into GovernorSpec.Limit.
+//
+// For ModeRPMAndConcurrent the canonical Limit is the CONCURRENCY cap (the
+// in-flight limit), because that is what the redis_enforce lease enforces;
+// the RPM cap travels in the mirror field RPMLimit and is consumed by the
+// composite governor's sliding-window leg. See pipeline.go
+// governorForCredential.
 func selectLimitForMode(mode string, concurrencyLimit, rpmLimit, tpmLimit int) int {
 	switch mode {
 	case ModeRPM:
 		return rpmLimit
 	case ModeTPM:
 		return tpmLimit
+	case ModeRPMAndConcurrent:
+		return concurrencyLimit
 	case ModeDisabled:
 		return 0
 	default:

@@ -3037,7 +3037,8 @@ func maskAuditEventFreeText(ev AuditEvent) AuditEvent {
 		ev.OrgID = maskAuditFreeText(ev.OrgID)
 	}
 	if ev.AgentID != "" {
-		ev.AgentID = maskAuditFreeText(ev.AgentID)
+		// Agent identifiers can contain PII even when free-text masking is disabled.
+		ev.AgentID = auditRedactorFor(true).Mask(ev.AgentID)
 	}
 	if ev.Team != "" {
 		ev.Team = maskAuditFreeText(ev.Team)

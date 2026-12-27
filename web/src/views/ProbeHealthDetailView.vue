@@ -16,7 +16,8 @@ import {
 } from '../api/probe-lane'
 import { getSlidingWindow } from '../api/credential-monitor'
 import { useCredentialLabels } from '../composables/useCredentialLabels'
-import { store } from '../store'
+import { store, isSuperAdmin } from '../store'
+import InferenceTest from '../components/InferenceTest.vue'
 import { formatDateTime } from '../utils/datetime'
 
 const route = useRoute()
@@ -793,6 +794,7 @@ onMounted(() => {
       <div v-else-if="activeTab === 'probe'">
         <EmptyState v-if="nodes.length === 0" text="请先在「节点概览」标签页加载数据" />
         <div v-else>
+          <p class="muted-text">{{ t('ops.overview.callHint') }}</p>
           <div class="probe-toolbar">
             <p class="muted-text">点击「触发探活」手动对指定凭据发起探测：</p>
             <button @click="triggerAllProbes" class="btn btn-sm btn-warning" :disabled="probeTriggering.size > 0">
@@ -808,6 +810,8 @@ onMounted(() => {
                 <span :style="{ color: getStateColor(node.state) }">{{ node.state }}</span>
               </span>
             </div>
+            <InferenceTest compact :credential-id="node.credential_id" :model="node.raw_model_name || modelName"
+              :can-edit="isSuperAdmin()" />
             <button
               @click="triggerProbe(node)"
               class="btn btn-sm btn-primary"

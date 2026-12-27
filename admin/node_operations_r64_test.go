@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 )
@@ -10,7 +11,7 @@ import (
 // ping 流量从生产统计剥离。修复把响应构造抽为纯函数 newCredentialSessionPingResponse
 // （单点 Probe=true），本测试不连库锁定该契约。
 func TestCredentialSessionPingResponseProbeFlag(t *testing.T) {
-	resp := newCredentialSessionPingResponse(42, "gpt-test", "healthy", "", "", 123)
+	resp := newCredentialSessionPingResponse(42, "gpt-test", "endpoint-9", "healthy", "", "", 123, 200)
 	if !resp.Probe {
 		t.Fatal("Probe = false, want true (session-ping response must be marked as probe traffic)")
 	}
@@ -28,17 +29,29 @@ func TestCredentialSessionPingResponseProbeFlag(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	var wire struct {
-		Probe bool `json:"probe"`
+		Model         string `json:"model"`
+		OutboundModel string `json:"outbound_model"`
+		HTTPStatus    int    `json:"http_status"`
+		Probe         bool   `json:"probe"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		t.Fatalf("unmarshal: %v", err)
+	}
+	if wire.Model != "gpt-test" || wire.OutboundModel != "endpoint-9" {
+		t.Fatal("binding and outbound IDs must remain distinct")
+	}
+	if wire.HTTPStatus != 200 {
+		t.Fatalf("http_status=%d", wire.HTTPStatus)
 	}
 	if !wire.Probe {
 		t.Fatalf("wire probe = false, want true; body=%s", raw)
 	}
 
 	// 错误路径同样必须带 Probe=true（unreachable/auth_failed 等仍是探测流量）。
-	errResp := newCredentialSessionPingResponse(7, "m", "unreachable", "transport_error", "provider could not be reached", 5)
+	errResp := newCredentialSessionPingResponse(7, "m", "m", "unreachable", "transport_error", "provider could not be reached", 5, 0)
+	if data, err := json.Marshal(errResp); err != nil || bytes.Contains(data, []byte("http_status")) {
+		t.Fatal("unexpected status without HTTP response")
+	}
 	if !errResp.Probe || errResp.ErrorCode != "transport_error" {
 		t.Fatalf("error-path response wrong: probe=%v code=%q", errResp.Probe, errResp.ErrorCode)
 	}

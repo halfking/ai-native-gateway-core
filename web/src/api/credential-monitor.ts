@@ -142,6 +142,8 @@ export function getCredentialMonitorSummary(
 }
 
 export interface CredentialSessionPingResponse {
+  outbound_model?: string
+  http_status?: number
   credential_id: number
   model: string
   latency_ms: number

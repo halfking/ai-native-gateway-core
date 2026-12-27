@@ -360,7 +360,7 @@ describe('NodeDetailDrawer model×node scope', () => {
     //   是个真实缺陷（`defaultLocale()` 按 navigator.language 选语种）。
     //   现在断言「提示 = i18n 解析结果」，不钉字面量、随界面语言走。
     expect(wrapper.text()).toContain(appI18n.global.t('ops.overview.nodeDetailDefaultTenantOnlyHint'))
-    const ping = wrapper.findAll('button').find(b => b.text().includes('会话 Ping'))
+    const ping = wrapper.getComponent({ name: 'InferenceTest' }).get('button')
     expect(ping?.attributes('disabled')).toBeDefined()
   })
 

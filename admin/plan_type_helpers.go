@@ -14,8 +14,15 @@ func isValidPlanType(s string) bool { return validPlanTypes[s] }
 
 // validConcurrencyModes mirrors the credentials_concurrency_mode_check
 // constraint (migration 479). See docs/会话优化v2/57.
+//
+// 2026-12-28: added "rpm_and_concurrent" — composite mode that enforces
+// BOTH a strict sliding-window RPM limit AND an in-flight concurrency cap.
+// Requires the Redis enforce backend for cross-instance coordination
+// (see domains/dispatch/pipeline.go governorForCredential). Both
+// rpm_limit and concurrency_limit must be > 0.
 var validConcurrencyModes = map[string]bool{
 	"concurrency": true, "rpm": true, "tpm": true, "disabled": true,
+	"rpm_and_concurrent": true,
 }
 
 func isValidConcurrencyMode(s string) bool { return validConcurrencyModes[s] }

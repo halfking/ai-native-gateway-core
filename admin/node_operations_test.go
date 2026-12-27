@@ -28,13 +28,13 @@ func TestRunCredentialSessionPing(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Fatal(err)
 			}
-			_, _ = io.WriteString(w, `{"id":"ping","choices":[]}`)
+			_, _ = io.WriteString(w, `{"id":"ping","choices":[{"message":{"content":"pong"}}]}`)
 		}))
 		defer server.Close()
 
 		h := &Handler{}
-		status, code, message := h.runCredentialSessionPing(context.Background(), server.URL+"/v1", "", "", "test-key", "m-1")
-		if status != "healthy" || code != "" || message != "" {
+		status, code, message, httpStatus := h.runCredentialSessionPing(context.Background(), server.URL+"/v1", "", "", "test-key", "m-1")
+		if httpStatus != 200 || status != "healthy" || code != "" || message != "" {
 			t.Fatalf("result = (%q, %q, %q)", status, code, message)
 		}
 		if payload["model"] != "m-1" || payload["max_tokens"] != float64(1) || payload["stream"] != false {
@@ -52,7 +52,7 @@ func TestRunCredentialSessionPing(t *testing.T) {
 		}))
 		defer server.Close()
 
-		status, code, _ := (&Handler{}).runCredentialSessionPing(context.Background(), server.URL, "", "", "test-key", "m-1")
+		status, code, _, _ := (&Handler{}).runCredentialSessionPing(context.Background(), server.URL, "", "", "test-key", "m-1")
 		if status != "auth_failed" || code != "auth_failed" {
 			t.Fatalf("result = (%q, %q)", status, code)
 		}
@@ -79,7 +79,7 @@ func TestRunCredentialSessionPing(t *testing.T) {
 		defer server.Close()
 
 		h := &Handler{}
-		status, code, message := h.runCredentialSessionPing(
+		status, code, message, httpStatus := h.runCredentialSessionPing(
 			context.Background(),
 			server.URL,
 			"anthropic-messages",
@@ -87,7 +87,7 @@ func TestRunCredentialSessionPing(t *testing.T) {
 			"test-key",
 			"claude-sonnet-5",
 		)
-		if status != "healthy" || code != "" || message != "" {
+		if httpStatus != 200 || status != "healthy" || code != "" || message != "" {
 			t.Fatalf("result = (%q, %q, %q)", status, code, message)
 		}
 		if payload["model"] != "claude-sonnet-5" || payload["max_tokens"] != float64(1) {

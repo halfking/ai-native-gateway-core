@@ -2,6 +2,17 @@ export default {
 
 
   overview: {
+    callOnce: '会话 Ping · 真实推理',
+    callHint: '按所选凭据和模型发起一次真实推理，可能计费。探活检查可用性，429 恢复探测检查限流是否解除，均不能证明本次推理成功。',
+    upstream: '上游模型 ID',
+    callSuccess: '推理成功',
+    callFailed: '推理失败，请检查绑定或上游连接',
+    rateLimited: '上游限流，推理失败',
+    rejected: '上游拒绝鉴权',
+    missingModel: '上游未找到模型或接口',
+    timedOut: '推理超时',
+    noOutput: '未获得有效推理输出',
+    routeSession: '路由会话测试（自动选路，可能计费）',
     nodeDetailSuperAdminOnlyHint: '仅超级管理员可以维护节点；当前以只读方式展示。',
     nodeDetailDefaultTenantOnlyHint: '仅 default 租户可以维护节点；当前以只读方式展示。',
     pingFailedWithReason: '会话 Ping 失败：{reason}。请重试',

@@ -42,7 +42,6 @@ export function useNodeDetailDrawerLoad(
   const decisions = ref<CredentialRoutingDecision[]>([])
   const saving = ref(false)
   const actionMessage = ref(''); const actionError = ref('')
-  const pingResult = ref<{ status: string; latency_ms: number; tested_at: string; error?: string } | null>(null)
   const lifecycle = ref<CredentialLifecycleStatus>('active')
   const manualPriority = ref(99); const priorityFlag = ref(false); const routingTier = ref(2); const weight = ref(100)
   const streamMode = ref<StreamMode>('both')
@@ -160,7 +159,7 @@ export function useNodeDetailDrawerLoad(
     loadError.value = ''; candidate.value = null; candidateLoading.value = false
     monitor.value = null; selectedModel.value = ''
     windowEntries.value = []; windowStats.value = null; windowSource.value = ''
-    history.value = []; decisions.value = []; pingResult.value = null
+    history.value = []; decisions.value = []
     actionMessage.value = ''; actionError.value = ''; detailRequestId.value = null
     otherModelsLoaded.value = false; otherModelsLoading.value = false
   }
@@ -297,7 +296,7 @@ export function useNodeDetailDrawerLoad(
     activeTab, otherModelsLoaded, otherModelsLoading, loading, detailLoaded, detailLoading, requestsLoaded, requestsLoading,
     settingsLoaded, settingsLoading, loadError, candidate, candidateLoading, monitor, selectedModel,
     windowEntries, windowStats, windowSource, history, decisions, saving, actionMessage, actionError,
-    pingResult, lifecycle, manualPriority, priorityFlag, routingTier, weight, streamMode, modelActionReason, coreLoaded, coreLoading,
+    lifecycle, manualPriority, priorityFlag, routingTier, weight, streamMode, modelActionReason, coreLoaded, coreLoading,
     detailRequestId, visible, canEdit, editGateHint, currentNode, allModels, models, selectedModelStatus,
     resolvedProviderId, headlineState, headlineStateLabel, errorKinds, failedWindowEntries, failedDecisions, otherModelsNeedRefresh,
     mergeMonitorModels, chooseModel, refreshCurrentTab, ensureTabLoaded,

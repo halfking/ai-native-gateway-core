@@ -2,6 +2,9 @@ package mcp
 
 import (
 	"bufio"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -18,12 +21,29 @@ type AuditLog struct {
 	mu sync.RWMutex
 
 	recordCall func(AuditEvent)
-	ring       []AuditEvent
+	ring       []auditEntry
+	agentKey   [32]byte
 	maxSize    int
 
 	fileMu sync.Mutex
 	file   *os.File
 	writer *bufio.Writer
+}
+
+// Keep equality tags outside AuditEvent so callers, billing and JSONL only
+// receive the masked event. Eviction removes both parts of an entry together.
+type auditEntry struct {
+	event    AuditEvent
+	agentTag []byte
+}
+
+func (l *AuditLog) agentTag(id string) []byte {
+	if id == "" {
+		return nil
+	}
+	mac := hmac.New(sha256.New, l.agentKey[:])
+	mac.Write([]byte(id))
+	return mac.Sum(nil)
 }
 
 // NewAuditLog 构造审计日志。
@@ -34,6 +54,8 @@ func NewAuditLog(maxSize int, filePath string) (*AuditLog, error) {
 		maxSize = 200
 	}
 	l := &AuditLog{maxSize: maxSize}
+	// Tags only need to be comparable within this in-memory window.
+	rand.Read(l.agentKey[:])
 	if filePath != "" {
 		if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 			return nil, err
@@ -88,9 +110,10 @@ func (l *AuditLog) Record(ev AuditEvent) {
 	//	    （结构化治理元数据 ⇒ 遮了破坏统计口径）
 	//	  · 其余字段（`Adapter` / `Capability` / `Sensitivity` / `Reason` …）
 	//	    ⇒ **不动**（结构化治理元数据 / 原因码）
+	tag := l.agentTag(ev.AgentID)
 	ev = maskAuditEventFreeText(ev)
 	l.mu.Lock()
-	l.ring = append(l.ring, ev)
+	l.ring = append(l.ring, auditEntry{event: ev, agentTag: tag})
 	if len(l.ring) > l.maxSize {
 		l.ring = l.ring[len(l.ring)-l.maxSize:]
 	}
@@ -124,7 +147,7 @@ func (l *AuditLog) Recent(n int) []AuditEvent {
 	}
 	out := make([]AuditEvent, 0, n)
 	for i := len(l.ring) - 1; i >= len(l.ring)-n; i-- {
-		out = append(out, l.ring[i])
+		out = append(out, l.ring[i].event)
 	}
 	return out
 }
@@ -133,9 +156,16 @@ func (l *AuditLog) Recent(n int) []AuditEvent {
 func (l *AuditLog) Query(filter AuditFilter) []AuditEvent {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
+	tag := l.agentTag(filter.AgentID)
 	out := make([]AuditEvent, 0, len(l.ring))
 	for i := len(l.ring) - 1; i >= 0; i-- {
-		ev := l.ring[i]
+		entry := l.ring[i]
+		// A literal display value still selects its group. Never mask a raw
+		// query into that group: compare it with the pre-redaction tag instead.
+		if filter.AgentID != "" && entry.event.AgentID != filter.AgentID && !hmac.Equal(entry.agentTag, tag) {
+			continue
+		}
+		ev := entry.event
 		if !matchesAuditFilter(ev, filter) {
 			continue
 		}
@@ -173,7 +203,7 @@ func matchesAuditFilter(ev AuditEvent, filter AuditFilter) bool {
 	//
 	//	★ ★ 口径清单（与「事件侧被遮的位」**逐一对应** ★）：
 	//	  被遮的事件位：`UserID` / `OrgID`（＋ `Department` 别名）/
-	//	    `AgentID` / `Team` / `ApplicationCode` / `ClientProfile` /
+	//	    `Team` / `ApplicationCode` / `ClientProfile` /
 	//	    `WorkloadID` / `Tool`（R13-3）/ `Work`（R11-2 填值处）
 	//	  ⇒ ⇒ 这些位对应的**过滤值**一并遮。
 	//	  **不遮**的位：`TenantID` / `KeyID` / `Adapter` / `Kind` /
@@ -192,14 +222,8 @@ func matchesAuditFilter(ev AuditEvent, filter AuditFilter) bool {
 	//	  认不出 ⇒ 原样）⇒ ⇒ 分析面「按能力域分面」口径零变化。
 	//	  ⇒ ⇒ 结构化治理元数据 ⇒ 遮了破坏筛选口径。
 	//
-	//	★ 已知取舍（登记为 R-L494-2）：
-	//	  两个**不同**的原值可能脱敏成**同一个**占位符
-	//	  （`a@x.com` 与 `b@x.com` 都成 `[REDACTED_EMAIL]`）
-	//	  ⇒ ⇒ 按其中一个原值过滤 ⇒ **可能**多命中另一人的事件
-	//	  ⇒ ⇒ 这是「不泄漏」与「可按原值检索」**不可兼得**的固有代价
-	//	  ⇒ ⇒ 与 R-L491-1 / R-L491-2 同族。
-	if filter.AgentID != "" && ev.AgentID != maskAuditFreeText(filter.AgentID) ||
-		filter.TenantID != "" && ev.TenantID != filter.TenantID ||
+	// AgentID 在 Query 内用环内标签精确匹配，其他脱敏维度仍可能同组命中。
+	if filter.TenantID != "" && ev.TenantID != filter.TenantID ||
 		filter.UserID != "" && ev.UserID != maskAuditFreeText(filter.UserID) ||
 		filter.OrgID != "" && ev.OrgID != maskAuditFreeText(filter.OrgID) ||
 		filter.Department != "" && ev.OrgID != maskAuditFreeText(filter.Department) ||

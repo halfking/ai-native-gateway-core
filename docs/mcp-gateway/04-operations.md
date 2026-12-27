@@ -100,7 +100,9 @@ curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters \
 
 业务 key 的分析始终固定在该 key 的租户，`tenant` 查询参数不能跨租户。管理令牌可用 `X-Tenant-Id` 或 `tenant` 选择租户，省略时查看当前进程保留的全部租户事件。可选过滤参数包括 `agent_id`、`kind`、`user_id`、`org_id`、`department`、`key_id`、`adapter`、`tool`、`application_code`、`client_profile`、`workload_id`、`team`、`capability`、`work`、`sensitivity`、`outcome`、`since` 和 `until`。当前凭证模型把 `department` 归入 `org_id` 维度，时间参数使用 RFC3339。
 
-第 18 轮修正了两个审计行为。此前查询、分析和 NDJSON 导出都会忽略 `agent_id`，现在三个接口都按脱敏后的智能体标识匹配。可以传原值或完整占位符。不同原值可能被替换成相同占位符，精确对账请结合 `key_id`。直接调用 `AuditLog.Record` 时，`work` 也按现有配置脱敏后进入内存和文件。旧文件不会自动改写。
+第 20 轮起，`audit`、`audit/export` 和 `analysis` 对 `agent_id` 使用相同规则。传原值可精确筛选，即使两个邮箱显示为同一个 `[REDACTED_EMAIL]`，也只匹配指定邮箱。传完整脱敏显示值仍会选中整组，不能据此区分组内身份。租户范围和其他过滤条件同时生效。网关访问日志会遮蔽 agent_id，查询串仍可能进入外层代理访问日志，使用敏感原值前应确认日志已屏蔽查询串。
+
+审计环在脱敏前用独立随机密钥计算 HMAC-SHA256，仅在内存中比对。即使关闭通用 PII 脱敏，审计事件中的 agent_id 仍会遮蔽可识别的个人信息和凭据。普通标识仍按原样显示。响应和 JSONL 不输出比对标签。事件淘汰或进程重启后，无法用此机制对历史文件重新拆分。第 18 轮对直接调用 `AuditLog.Record` 的 `work` 脱敏仍生效。
 
 第 15 至 17 轮的负控脚本原有 10 组，历史记录误写为 11 组。本轮补充组织过滤负控，使用脚本所在工作树和独立编译缓存。运行时请使用隔离工作树，脚本会临时修改并恢复源码。
 
