@@ -18,7 +18,7 @@ const { t } = useI18n()
       <button v-for="(station, i) in GATEWAY_STATIONS" :key="station" type="button"
         :class="{ observed: trace?.steps.some(s => s.station === station) }" @click="emit('inspect', 'station:' + i)">
         <b>0{{ i + 1 }}</b> <strong>{{ t(`liveTopology.flow.${station}`) }}</strong>
-        <span>{{ t(`liveTopology.flow.${station}Info`) }}</span>
+        <span>{{ t(station === 'security' && trace?.localBypass ? 'liveTopology.flow.localBypass' : `liveTopology.flow.${station}Info`) }}</span>
       </button>
     </div>
   </section>

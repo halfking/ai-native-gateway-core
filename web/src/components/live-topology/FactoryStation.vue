@@ -19,6 +19,7 @@ const alarm = computed(() => {
 // Use the latest available measurement for the socket. Full ordered events
 // (including repeated attempts) are always available in the inspector.
 const reading = computed(() => {
+  if (props.station === 'security' && props.trace?.localBypass) return t('liveTopology.flow.localBypass')
   for (const step of steps.value.slice().reverse()) {
     if (step.ttfbMs != null) return 'TTFB ' + step.ttfbMs + ' ms'
     if (step.queueDepth != null) return t('liveTopology.stats.queue') + ' ' + step.queueDepth
