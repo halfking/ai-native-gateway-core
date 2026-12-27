@@ -23,6 +23,7 @@ export default {
     routing: 'Routenwahl', queue: 'Warteschlange', upstream: 'Upstream-Aufruf',
     accessInfo: 'Anfrage empfangen und analysieren, dann den Aufrufer authentifizieren.',
     throttleInfo: 'Anfragerate und Restkontingent prüfen. Bei Überschreitung des Limits lehnt das Gateway die Anfrage hier ab.',
+    localBypass: 'Lokal · übersprungen',
     securityInfo: 'Freigaben, Injektionsrisiken und sensible Inhalte prüfen. Die Anfrage gemäß den Richtlinien zulassen oder sperren.',
     routingInfo: 'Modell, Anbieter und verfügbare Zugangsdaten auswählen. Bei Bedarf die Route wechseln.',
     queueInfo: 'Bei Erreichen des Parallelitätslimits für Modell oder Knoten auf einen freien Platz warten.',

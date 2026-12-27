@@ -23,6 +23,7 @@ export default {
     routing: 'Enrutamiento', queue: 'Cola', upstream: 'Envío al proveedor',
     accessInfo: 'Recibir y analizar la solicitud y autenticar al cliente.',
     throttleInfo: 'Comprobar la frecuencia de las solicitudes y la cuota disponible. El gateway rechaza aquí las solicitudes que superan el límite.',
+    localBypass: 'Local · omitido',
     securityInfo: 'Comprobar las aprobaciones, los riesgos de inyección y el contenido sensible. Permitir o bloquear la solicitud según la política.',
     routingInfo: 'Elegir el modelo, el proveedor y una credencial disponible. Cambiar de ruta si hace falta.',
     queueInfo: 'Esperar un turno si el modelo o el nodo alcanza el límite de solicitudes simultáneas.',

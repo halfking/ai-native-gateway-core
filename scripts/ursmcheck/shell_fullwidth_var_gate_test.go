@@ -164,14 +164,27 @@ func newSyntheticShellRepo(t *testing.T, tracked, untracked map[string]string) s
 // runShellGate 在指定仓里跑 shell 门，返回退出码与 stdout。
 func runShellGate(t *testing.T, dir string) (int, string) {
 	t.Helper()
-	return runShellGateEnv(t, dir, nil)
+	rc, out := runShellGateEnv(t, dir, nil)
+	if rc != 3 {
+		return rc, out
+	}
+	// A runtime applicability result cannot stand in for a scanner verdict.
+	if !strings.Contains(out, shellGateNotApplicableMarker) {
+		t.Fatalf("exit 3 without applicability evidence: %s", out)
+	}
+	t.Logf("runtime probe: %s", out)
+	rc, out = runShellGateEnv(t, dir, nil, "--scan-fixture")
+	if !strings.Contains(out, "STATIC FIXTURE SCAN") || (rc != 0 && rc != 1) {
+		t.Fatalf("missing independent scan verdict (rc=%d): %s", rc, out)
+	}
+	return rc, out
 }
 
 // runShellGateEnv 是 runShellGate 的可注入环境变量版本（★ 供「不适用」分支的
 // 确定性造法用 ★：★ 覆盖口的 env 只有一个（★ 探针解释器列表 ★）★）。
-func runShellGateEnv(t *testing.T, dir string, env []string) (int, string) {
+func runShellGateEnv(t *testing.T, dir string, env []string, args ...string) (int, string) {
 	t.Helper()
-	cmd := exec.Command("bash", filepath.Join(dir, shellFullwidthGatePath))
+	cmd := exec.Command("bash", append([]string{filepath.Join(dir, shellFullwidthGatePath)}, args...)...)
 	cmd.Dir = dir
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
@@ -474,30 +487,6 @@ func sortedKeys(m map[int]bool) []int {
 // shellGateNotApplicableMarker 是门在「本机不适用」时打印的标记（★ 与门脚本同款 ★）。
 const shellGateNotApplicableMarker = "NOT APPLICABLE"
 
-// skipIfNotApplicable 处理 shell 门的退出码 3（★ 「本机不适用」 ★）。
-//
-// ★★★ 2026-12-01 L228 轮新增：★ shell 门现在有**三种**结论：
-//
-//	0 绿 ／ 1 红 ／ 2 门自己不可信（ABORT）／ **3 本机不适用**
-//
-// ★ 而「不适用」是**第四种语义**（★ 既不是「通过」、★ 也不是「失败」 ★）：
-//
-//	① 它**不许**被读成绿 ⇒ ⇒ 必须显式 skip、★ 不许悄悄变成 PASS
-//	   （★ 否则就退化成「恒绿门」的老形态 ★）；
-//	② 它必须**带理由** ⇒ 输出里没有标记就判「门坏了」（★ 而不是放过 ★）；
-//	③ skip 的理由要进测试输出 ⇒ 读数的人能看出「这条没跑」而不是「这条过了」。
-func skipIfNotApplicable(t *testing.T, rc int, out string) {
-	t.Helper()
-	if rc != 3 {
-		return
-	}
-	if !strings.Contains(out, shellGateNotApplicableMarker) {
-		t.Fatalf("★ shell 门以退出码 3（不适用）结束、★ 但输出里没有 %q 标记 ⇒ ★ 它的结论不可读 ⇒ 本门按「坏了」处理\n%s",
-			shellGateNotApplicableMarker, out)
-	}
-	t.Skipf("★ shell 门在本机**不适用**（★ 不是「通过」 ★）：%s", strings.TrimSpace(out))
-}
-
 // writeShellGateRegistry 在合成仓里写登记册（★ 与 Go 门同一份事实源的格式 ★）。
 func writeShellGateRegistry(t *testing.T, dir string, body string) {
 	t.Helper()
@@ -536,7 +525,6 @@ func TestShellFullwidthVarGateExemptsRegisteredSites(t *testing.T) {
 	}, nil)
 	writeShellGateRegistry(t, dir, "# 登记册\nscripts/ops/demo.sh\t1\t第 1 行等 1 处\n")
 	rc, out := runShellGate(t, dir)
-	skipIfNotApplicable(t, rc, out)
 	if rc != 0 {
 		t.Fatalf("★ 站点数与登记值相同（1＝1）⇒ 应当豁免、★ 门却红了（rc=%d）⇒ ★ 两门口径不同源\n%s", rc, out)
 	}
@@ -550,7 +538,6 @@ func TestShellFullwidthVarGateExemptsRegisteredSites(t *testing.T) {
 	}, nil)
 	writeShellGateRegistry(t, dir2, "# 登记册\nscripts/ops/demo.sh\t0\t第 1 行等 1 处\n")
 	rc2, out2 := runShellGate(t, dir2)
-	skipIfNotApplicable(t, rc2, out2)
 	if rc2 != 1 {
 		t.Fatalf("★ 站点数（1）超过登记值（0）⇒ 棘轮应当判红、★ 门却没红（rc=%d）⇒ ★ 棘轮没接线\n%s", rc2, out2)
 	}
@@ -561,27 +548,12 @@ func TestShellFullwidthVarGateExemptsRegisteredSites(t *testing.T) {
 	}, nil)
 	writeShellGateRegistry(t, dir3, "# 登记册\nscripts/ops/demo.sh\t3\t第 1 行等 3 处\n")
 	rc3, out3 := runShellGate(t, dir3)
-	skipIfNotApplicable(t, rc3, out3)
 	if rc3 != 0 {
 		t.Fatalf("★ 站点数（1）少于登记值（3）⇒ 说明有人修好了、★ 应当绿、★ 门却红了（rc=%d）\n%s", rc3, out3)
 	}
 }
 
-// TestShellFullwidthVarGateNotApplicableIsNotGreen 是 L228 轮新增判据：
-// ★ 「不适用」必须**可判定**、★ 且**绝不许被读成绿** ★。
-//
-// ★ 为什么要这条（本轮实测的起因）：★ 「哪种全角标点会被并入变量名」
-//
-//	**取决于 bash 版本 × locale**（★ L228 轮实测矩阵 ★）⇒ ★ 在只有 bash 5 的
-//	机器上、★ 这道门**没有适用对象** ⇒ ★ 那时的正确结论是「**不适用**」
-//	⇒ ⇒ ★ 而「不适用」如果被当成「绿」⇒ ★★ 那就是恒绿门 ⇒ ★★ 更糟的是
-//	**读者以为它跑过了** ★★ ⇒ ⇒ ★ 所以必须把它做成**独立退出码 ＋ 带理由的
-//	skip**、★ 并用本条断言「它绝不等价于 rc=0」 ★
-//
-// ★ 造法（★ 确定性 ★）：★ 用覆盖口把探针指向一个**不会复现**的解释器
-//
-//	（★ 一个只会 `exit 0` 的假 shell ★）⇒ ★ 「不适用」分支**当场可造** ★
-//	⇒ ★ 而不用「换台机器」⇒ ★ 不测就等于没有 ★。
+// Keep the default runtime probe strict even when no shell reproduces the bug.
 func TestShellFullwidthVarGateNotApplicableIsNotGreen(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "fake-bash")
@@ -604,5 +576,15 @@ func TestShellFullwidthVarGateNotApplicableIsNotGreen(t *testing.T) {
 	}
 	if !strings.Contains(out, "不适用") {
 		t.Fatalf("★ 「不适用」的输出里没有中文说明 ⇒ ★ 读者可能把它读成「通过」\n%s", out)
+	}
+
+	// Exercise the independent scan even when the host has an affected Bash.
+	t.Setenv("SHELL_FULLWIDTH_GATE_PROBE_INTERPRETERS", fake)
+	fixture := newSyntheticShellRepo(t, map[string]string{
+		"scripts/unsafe.sh": "#!/bin/bash\necho \"$v中\"\n",
+	}, nil)
+	rc, out = runShellGate(t, fixture)
+	if rc != 1 || !equalInts(shellGateHits(out)["scripts/unsafe.sh"], []int{2}) {
+		t.Fatalf("static scan missed the unsafe expansion (rc=%d): %s", rc, out)
 	}
 }

@@ -57,38 +57,71 @@ def verdict(lines, expected=REQUIRED):
 
 
 def pg_bin():
-    for path in (os.getenv("PG17_BIN"), "/opt/homebrew/opt/postgresql@17/bin",
+    explicit = os.getenv("PG17_BIN")
+    paths = [explicit] if explicit else ("/opt/homebrew/opt/postgresql@17/bin",
                  "/usr/local/opt/postgresql@17/bin", "/usr/lib/postgresql/17/bin",
-                 os.path.dirname(shutil.which("initdb") or "")):
-        if path and (Path(path) / "postgres").is_file():
+                 os.path.dirname(shutil.which("initdb") or ""))
+    for path in paths:
+        if path and all(os.access(Path(path) / tool, os.X_OK)
+                        for tool in ("postgres", "initdb", "pg_ctl", "psql")):
             return str(Path(path).resolve())
     raise RuntimeError("Set PG17_BIN to the PostgreSQL 17 bin directory")
 
 
+def local_docker(host):
+    if not host.startswith("unix:///"):
+        raise RuntimeError("Local Docker Unix socket required; check docker context inspect")
+    return host
+
+
 def run(tmp, cleanup):
+    if sys.version_info < (3, 9):
+        raise RuntimeError("Python 3.9+ required")
+    for tool in ("git", "go", "gofmt", "docker", "bash", "make"):
+        if not shutil.which(tool):
+            raise RuntimeError(f"Missing {tool} on PATH; see README.md (ursmcheck)")
+    stage = "checking prerequisites"
     work, data = tmp / "repo", tmp / "pg"
     env = {k: os.environ[k] for k in ("HOME", "PATH", "USER", "LANG", "TMPDIR") if k in os.environ}
-    env.update(PATH=pg_bin() + ":" + env["PATH"], GOENV="off", GOWORK="off",
+    pg = Path(pg_bin())
+    env.update(PATH=str(pg) + ":" + env["PATH"], GOENV="off", GOWORK="off", GOTOOLCHAIN="local",
                GOCACHE=str(tmp / ".build-local/.gocache-ursmcheck"))
 
     def cmd(*args, cwd=ROOT, **kwargs):
         # Let startup finish writing ownership files before handling cancellation.
-        result = subprocess.run(args, cwd=cwd, env=env, check=True, timeout=300,
-                                start_new_session=True, stdout=subprocess.PIPE, **kwargs)
+        try:
+            result = subprocess.run(args, cwd=cwd, env=env, check=True, timeout=300,
+                                    start_new_session=True, stdout=subprocess.PIPE, **kwargs)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            if "stderr" in kwargs:  # container readiness retries
+                raise
+            context = "cleanup" if cleaning else stage
+            rc = getattr(exc, "returncode", "timeout")
+            raise RuntimeError(f"{context} ({args[0]}, exit={rc})") from None
         if cancelled and not cleaning:
             raise SystemExit(128 + cancelled)
         return result.stdout.strip()
 
+    stage = "Go toolchain must satisfy go.mod; check go version and PATH"
+    cmd("go", "list", "-m")
+    stage = "checking PostgreSQL 17 and Docker context"
     if not cmd("postgres", "--version").startswith(b"postgres (PostgreSQL) 17."):
         raise RuntimeError("PostgreSQL 17 required")
     host = cmd("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode()
-    if not host.startswith("unix:///"):
-        raise RuntimeError("Local Docker Unix socket required")
-    env["DOCKER_HOST"] = host
+    env["DOCKER_HOST"] = local_docker(host)
+    stage = "Docker not reachable; check docker info and socket permissions"
+    cmd("docker", "info")
+    stage = "missing local image; run docker pull postgres:17"
+    cmd("docker", "image", "inspect", "postgres:17")
+    stage = "fetch full history and origin/main before running the gate"
+    if cmd("git", "rev-parse", "--is-shallow-repository") != b"false":
+        raise RuntimeError(stage)
+    upstream = cmd("git", "rev-parse", "--verify", "refs/remotes/origin/main")
+    stage = "unstaged tracked changes; review git diff and stage intended edits"
     cmd("git", "diff", "--exit-code", "--quiet")
     tree = cmd("git", "write-tree")
     head = cmd("git", "rev-parse", "HEAD")
-    upstream = cmd("git", "rev-parse", "refs/remotes/origin/main")
+    stage = "creating isolated Git snapshot"
     print(f"Testing index tree {tree.decode()} in {tmp}", flush=True)
     cmd("git", "clone", "--shared", "--no-checkout", "--quiet", str(ROOT), str(work))
     # CI carrier assertions inspect the real origin host, not a local clone path.
@@ -105,26 +138,58 @@ def run(tmp, cleanup):
     if cmd("git", "write-tree", cwd=work) != tree:
         raise RuntimeError("snapshot differs from index")
 
-    env.update(PGHOST=str(tmp), PGPORT="55934", PGUSER="postgres", PGDATABASE="postgres",
-               TEST_DATABASE_URL=f"postgresql://postgres@/postgres?host={tmp}&port=55934&sslmode=disable")
-    cmd("initdb", "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--locale=C")
+    # Some Linux CI images run as root. Only the PG server needs a different uid.
+    server = []
+    socket_dir = tmp
+    if os.geteuid() == 0:
+        import pwd
+        try:
+            account = pwd.getpwnam("postgres")
+        except KeyError:
+            raise RuntimeError("Root worker needs the postgres system user") from None
+        if not shutil.which("runuser"):
+            raise RuntimeError("Root worker needs runuser (util-linux)")
+        socket_dir = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir="/tmp", prefix="ursmpg-")))
+        os.chown(socket_dir, account.pw_uid, account.pw_gid)
+        data = socket_dir / "pg"
+        server = ["runuser", "-u", "postgres", "--"]
+
+    stage = "initializing private PostgreSQL 17"
+    env.update(PGHOST=str(socket_dir), PGPORT="55934", PGUSER="postgres", PGDATABASE="postgres",
+               TEST_DATABASE_URL=f"postgresql://postgres@/postgres?host={socket_dir}&port=55934&sslmode=disable")
+    cmd(*server, pg / "initdb", "-D", data, "-U", "postgres", "-A", "trust",
+        "-E", "UTF8", "--locale=C", cwd=socket_dir)
 
     def stop_pg():
         if (data / "postmaster.pid").exists():
-            cmd("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+            cmd(*server, pg / "pg_ctl", "-D", data, "-m", "fast", "-w", "stop", cwd=socket_dir)
 
     cleanup.callback(stop_pg)
-    options = (f"-k {tmp} -p 55934 -c listen_addresses='' -c log_min_duration_statement=500 "
+    options = (f"-k {socket_dir} -p 55934 -c listen_addresses='' -c log_min_duration_statement=500 "
                "-c shared_preload_libraries=pg_stat_statements")
-    cmd("pg_ctl", "-D", data, "-l", tmp / "postgres.log", "-o", options, "-w", "start")
+    stage = "starting PostgreSQL 17; check pg_stat_statements and PG17_BIN"
+    log = socket_dir / "postgres.log"
+    try:
+        cmd(*server, pg / "pg_ctl", "-D", data, "-l", log, "-o", options, "-w", "start",
+            cwd=socket_dir)
+    except RuntimeError:
+        if log.is_file():
+            print(log.read_text(errors="replace")[-2048:], file=sys.stderr)
+        raise
     psql = ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
+    stage = "creating pg_stat_statements; install PostgreSQL 17 contrib modules"
     cmd(*psql, "-c", "CREATE EXTENSION pg_stat_statements; CREATE TABLE schema_migrations "
         "(version text PRIMARY KEY, description text, applied_at timestamptz DEFAULT now())")
     for number in (536, 539, 545, 546, 548):
-        migration, = (p for p in (work / "sql/migrations/startup").glob(f"{number}_*.sql")
-                      if not p.name.endswith(".down.sql"))
+        candidates = [p for p in (work / "sql/migrations/startup").glob(f"{number}_*.sql")
+                      if not p.name.endswith(".down.sql")]
+        if len(candidates) != 1:
+            raise RuntimeError(f"Migration {number}: expected one forward file, found {len(candidates)}")
+        migration = candidates[0]
+        stage = f"applying {migration.name}"
         cmd(*psql, "-f", migration)
 
+    stage = "starting isolated postgres:17 container"
     cidfile = tmp / "cid"
 
     def remove_container():
@@ -165,7 +230,10 @@ def run(tmp, cleanup):
         print(f"Running {len(group)} of {len(all_tests)} tests", flush=True)
         count += execute(["go", "test", "-json", "-count=1", "-timeout=90m", "-run", pattern,
                           package, "-args", "-update"], work, env, group)
-    cmd("git", "diff", "--exit-code", "--quiet", tree, cwd=work)
+    changes = cmd("git", "diff", "--name-only", tree, cwd=work)
+    if changes:
+        raise RuntimeError("Tracked files changed in isolation (check registries): " +
+                           changes.decode(errors="replace"))
     return count
 
 
@@ -179,7 +247,7 @@ def execute(args, work, env, expected=None):
                 raise SystemExit(128 + cancelled)
             result = process.stdout.read() if expected is None else verdict(process.stdout, expected)
             if process.wait():
-                raise RuntimeError("go test failed")
+                raise RuntimeError(f"go test {args[2]} failed (exit={process.returncode})")
             return result
         finally:
             testing = False
@@ -207,6 +275,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="ursm-", dir="/tmp") as directory, ExitStack() as stack:
         try:
             total = run(Path(directory), stack)
+        except (OSError, RuntimeError) as exc:
+            sys.exit(f"ursmcheck: {exc}")
         finally:
             cleaning = True
     if cancelled:

@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import ConnectionRegistryView from './ConnectionRegistryView.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 import { fmtDateTime24h } from '../i18n/useFormat'
@@ -29,13 +30,15 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+const styleOnly = codeOnly.slice(codeOnly.indexOf('<style'))
 
 /** 冻在一个固定时刻：`elapsedOf` 的秒/分/小时档位才可断言。 */
 const NOW = new Date('2026-10-05T12:00:00.000Z').getTime()
 const iso = (offsetSec: number) => new Date(NOW - offsetSec * 1000).toISOString()
 
 const { ctrl, fetchConnectionRegistry, fetchConnectionByRequestId, pushMock } = vi.hoisted(() => {
-  const ctrl = { fail: false, hidden: false }
+  const ctrl = { fail: false, hidden: false, pending: false, resolvers: [] as Array<() => void> }
   const fetchConnectionRegistry = vi.fn()
   const fetchConnectionByRequestId = vi.fn()
   const pushMock = vi.fn()
@@ -90,7 +93,9 @@ const freshClosed = () => CLOSED.map((c) => ({ ...c }))
 
 fetchConnectionRegistry.mockImplementation(async () => {
   if (ctrl.fail) throw new Error('registry boom')
-  return { live: freshLive(), closed: freshClosed(), capacity: 200, live_count: LIVE.length }
+  const payload = { live: freshLive(), closed: freshClosed(), capacity: 200, live_count: LIVE.length }
+  if (ctrl.pending) return new Promise((resolve) => { ctrl.resolvers.push(() => resolve(payload)) })
+  return payload
 })
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
@@ -180,11 +185,15 @@ beforeEach(() => {
   _resetDataViewModeForTests()
   ctrl.fail = false
   ctrl.hidden = false
+  ctrl.pending = false
+  ctrl.resolvers = []
   pushMock.mockClear()
   fetchConnectionRegistry.mockClear()
   fetchConnectionRegistry.mockImplementation(async () => {
     if (ctrl.fail) throw new Error('registry boom')
-    return { live: freshLive(), closed: freshClosed(), capacity: 200, live_count: LIVE.length }
+    const payload = { live: freshLive(), closed: freshClosed(), capacity: 200, live_count: LIVE.length }
+    if (ctrl.pending) return new Promise((resolve) => { ctrl.resolvers.push(() => resolve(payload)) })
+    return payload
   })
   fetchConnectionByRequestId.mockReset()
   fetchConnectionByRequestId.mockImplementation(async (id: string) => ({ request_id: id, protocol: 'sse', closed: true }))
@@ -539,47 +548,185 @@ describe('ConnectionRegistryView：compact 卡片形态', () => {
 })
 
 describe('ConnectionRegistryView：跨层契约', () => {
-  it('容器挂在 v-if 上（空态时整块撤掉）⇒ 不传 :empty / :loading', () => {
-    expect((codeOnly.match(/<ResponsiveDataView/g) ?? []).length).toBe(2)
-    expect(codeOnly).toContain('v-if="filteredLive.length"')
-    expect(codeOnly).toContain('v-if="filteredClosed.length"')
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:empty=/)
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:loading=/)
+  it('容器挂在 v-if 上（空态时整块撤掉）⇒ 不传 :empty / :loading', async () => {
+    // 首载在途：页面自己的骨架屏阶段两节都不挂容器
+    ctrl.pending = true
+    const initial = mount(ConnectionRegistryView, { global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub } } })
+    await settle(2)
+    expect(initial.find('[data-testid="cr-skeleton"]').exists()).toBe(true)
+    expect(initial.findAllComponents(ResponsiveDataView)).toHaveLength(0)
+    expect(initial.find('.responsive-data-view__state').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await settle()
+    expect(initial.find('[data-testid="cr-skeleton"]').exists()).toBe(false)
+    const loaded = initial.findAllComponents(ResponsiveDataView)
+    expect(loaded).toHaveLength(2)
+    for (const rdv of loaded) {
+      const p = rdv as unknown as { props: (k: string) => unknown }
+      expect(p.props('empty')).toBe(false)
+      expect(p.props('loading')).toBe(false)
+    }
+
+    // 刷新在途：旧表留屏，容器 loading 仍为 false（不得换成容器 spinner）
+    ctrl.pending = true
+    await vi.advanceTimersByTimeAsync(15000)
+    await settle(2)
+    const refreshing = initial.findAllComponents(ResponsiveDataView)
+    expect(refreshing).toHaveLength(2)
+    for (const rdv of refreshing) {
+      const p = rdv as unknown as { props: (k: string) => unknown }
+      expect(p.props('loading')).toBe(false)
+    }
+    expect(initial.find('.responsive-data-view__state').exists()).toBe(false)
+    expect(initial.findAll('[data-testid="cr-live-row"]')).toHaveLength(4)
+    expect(initial.findAll('[data-testid="cr-closed-row"]')).toHaveLength(2)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await settle()
+    initial.unmount()
+
+    // 某节筛空：该节容器整块撤掉，只剩页面自己的 .cr-empty；另一节容器仍在
+    ctrl.pending = false
+    ctrl.resolvers = []
+    const w = await factory()
+    await w.find('[data-testid="cr-filter-input"]').setValue('closed')
+    await settle()
+    expect(w.find('[data-testid="cr-live"] .cr-empty').text()).toBe('当前没有在线连接。')
+    expect(w.find('[data-testid="cr-live"] .responsive-data-view').exists()).toBe(false)
+    expect(w.findAllComponents(ResponsiveDataView)).toHaveLength(1)
+    const kept = w.find('[data-testid="cr-closed"]').findComponent(ResponsiveDataView) as unknown as { props: (k: string) => unknown }
+    expect(kept.props('empty')).toBe(false)
+    expect(kept.props('loading')).toBe(false)
+
+    // 两节都筛空：两个容器都不挂载，各出自己的 .cr-empty
+    await w.find('[data-testid="cr-filter-input"]').setValue('zzz-no-such')
+    await settle()
+    expect(w.findAllComponents(ResponsiveDataView)).toHaveLength(0)
+    expect(w.find('[data-testid="cr-live"] .cr-empty').text()).toBe('当前没有在线连接。')
+    expect(w.find('[data-testid="cr-closed"] .cr-empty').text()).toBe('近期没有关闭的连接。')
+    w.unmount()
   })
 
-  it('.cr-table-wrap 已删（容器自带 overflow-x，嵌套会出双滚动条）', () => {
-    expect(codeOnly).not.toContain('cr-table-wrap')
+  it('.cr-table-wrap 已删（容器自带 overflow-x，嵌套会出双滚动条）', async () => {
+    const w = await factory()
+    expect(w.find('.cr-table-wrap').exists()).toBe(false)
+    const tables = w.findAll('.cr-table')
+    expect(tables).toHaveLength(2)
+    for (const table of tables) {
+      expect(
+        table.element.parentElement?.classList.contains('responsive-data-view__table'),
+        '表格只应由容器一层横滚包裹',
+      ).toBe(true)
+    }
+    w.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.find('.cr-table-wrap').exists()).toBe(false)
+    expect(compact.find('.responsive-data-view__table').exists()).toBe(false)
+    expect(cardsIn(compact, 'cr-live')).toHaveLength(4)
+    compact.unmount()
+    expect(styleOnly).not.toContain('cr-table-wrap')
   })
 
-  it('★ 卡片动作的触控下限 ≥48px（变异 M18 无牙后补的）', () => {
+  it('★ 卡片动作的触控下限 ≥48px（变异 M18 无牙后补的）', async () => {
     // 桌面 `.cr-link` 是行内小字；按钮化后不抬到 48px 就不满足 Android 控件基线。
-    expect(codeOnly).toMatch(/\.cr-action\s*\{[^}]*min-height:\s*48px;/)
+    const rule = styleOnly.match(/\.cr-action\s*\{([^}]*)\}/)
+    expect(rule, '缺少 .cr-action 样式规则').toBeTruthy()
+    const minHeight = rule![1]!.match(/min-height:\s*([\d.]+)px;/)
+    expect(minHeight, '.cr-action 缺少 min-height').toBeTruthy()
+    expect(parseFloat(minHeight![1]!)).toBeGreaterThanOrEqual(48)
+    expect(minHeight![1]).toBe('48')
+
+    mockWindowClass('compact')
+    const w = await factory()
+    const acts = [...cardsIn(w, 'cr-live'), ...cardsIn(w, 'cr-closed')].map((c) => c.find('.card__actions button'))
+    expect(acts).toHaveLength(6)
+    for (const b of acts) {
+      expect(b.exists()).toBe(true)
+      expect(b.classes()).toEqual(expect.arrayContaining(['cr-link', 'cr-action']))
+    }
+    w.unmount()
+    mockWindowClass('expanded')
+    const desktop = await factory()
+    expect(desktop.find('.cr-action').exists()).toBe(false)
+    desktop.unmount()
   })
 
-  it('table-min-width 传 0px（.cr-table 本页没有 min-width，传默认 720 会凭空出横滚）', () => {
-    expect((codeOnly.match(/table-min-width="0px"/g) ?? []).length).toBe(2)
-    expect(codeOnly).toMatch(/\.cr-table\s*\{[^}]*\}/)
-    expect(codeOnly).not.toMatch(/\.cr-table\s*\{[^}]*min-width/)
+  it('table-min-width 传 0px（.cr-table 本页没有 min-width，传默认 720 会凭空出横滚）', async () => {
+    const w = await factory()
+    const rdvs = w.findAllComponents(ResponsiveDataView)
+    expect(rdvs).toHaveLength(2)
+    for (const rdv of rdvs) {
+      const p = rdv as unknown as { props: (k: string) => unknown }
+      expect(p.props('tableMinWidth')).toBe('0px')
+    }
+    const roots = w.findAll('.responsive-data-view')
+    expect(roots).toHaveLength(2)
+    for (const root of roots) {
+      expect(root.attributes('style') ?? '').toContain('--rdv-table-min-width: 0px')
+    }
+    expect(styleOnly).toMatch(/\.cr-table\s*\{[^}]*\}/)
+    expect(styleOnly).not.toMatch(/\.cr-table\s*\{[^}]*min-width/)
+    w.unmount()
   })
 
-  it('title-key 是 request_id（且两张表都靠它保证 :key 唯一）', () => {
-    expect((codeOnly.match(/title-key="request_id"/g) ?? []).length).toBe(2)
-    // 不需要 titleFormat：键与脸同源
-    expect(codeOnly).not.toContain(':title-format=')
+  it('title-key 是 request_id（且两张表都靠它保证 :key 唯一）', async () => {
+    const w = await factory()
+    const rdvs = w.findAllComponents(ResponsiveDataView)
+    expect(rdvs).toHaveLength(2)
+    for (const rdv of rdvs) {
+      const p = rdv as unknown as { props: (k: string) => unknown }
+      expect(p.props('titleKey')).toBe('request_id')
+      // 不需要 titleFormat：键与脸同源
+      expect(p.props('titleFormat')).toBeUndefined()
+    }
+    const desktopIds = w
+      .findAll('[data-testid="cr-live-row"] .cr-link, [data-testid="cr-closed-row"] .cr-link')
+      .map((b) => b.text())
+    expect(desktopIds).toEqual(['live-a', 'live-b', 'live-c', 'live-d', 'closed-a', 'closed-b'])
+    w.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const cardIds = [
+      ...cardsIn(compact, 'cr-live').map((c) => c.find('.card__title').text()),
+      ...cardsIn(compact, 'cr-closed').map((c) => c.find('.card__title').text()),
+    ]
+    expect(cardIds).toEqual(desktopIds)
+    compact.unmount()
   })
 
-  it('本页不引入连续加载（接口一次返回 live + closed 两段）', () => {
-    expect(codeOnly).not.toContain('HyperLoadMore')
-    expect(codeOnly).not.toContain('createHyperPages')
+  it('本页不引入连续加载（接口一次返回 live + closed 两段）', async () => {
+    const desktop = await factory()
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsIn(compact, 'cr-live')).toHaveLength(4)
+    expect(compact.find('.hyper-load-more').exists()).toBe(false)
+    compact.unmount()
+    expect(scriptOnly).not.toContain('HyperLoadMore')
+    expect(scriptOnly).not.toContain('createHyperPages')
   })
 
-  it('相对时间与绝对时间各只有一份实现（表格与卡片共用）', () => {
-    expect((codeOnly.match(/function elapsedOf\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/elapsedOf\(/g) ?? []).length).toBe(3)      // 定义 + 表格 + 卡片字段
-    expect(codeOnly).toContain('format: (v) => elapsedOf(v == null ? undefined : String(v))')
-    expect(codeOnly).toContain('format: (v) => fmtDateTime24h(v == null ? undefined : String(v))')
-    // import 语句里没有 `fmtDateTime24h(`（那是具名导入），所以**调用点只有 2 处**
-    expect((codeOnly.match(/fmtDateTime24h\(/g) ?? []).length).toBe(2)
+  it('相对时间与绝对时间各只有一份实现（表格与卡片共用）', async () => {
+    expect((scriptOnly.match(/function elapsedOf\(/g) ?? []).length).toBe(1)
+    // scriptOnly 里两处调用：定义 + live 卡片 format（表格调用在模板，不在此段）
+    expect((scriptOnly.match(/elapsedOf\(/g) ?? []).length).toBe(2)
+    expect((scriptOnly.match(/fmtDateTime24h\(/g) ?? []).length).toBe(1)
+
+    const desktop = await factory()
+    const liveCells = desktop.findAll('[data-testid="cr-live-row"]').map((tr) => tr.findAll('td')[4]!.text())
+    const closedCells = desktop.findAll('[data-testid="cr-closed-row"]').map((tr) => tr.findAll('td')[4]!.text())
+    expect(liveCells).toEqual(['5s', '1m', '2h', '15m'])
+    expect(closedCells).toEqual([fmtDateTime24h(iso(7200)), fmtDateTime24h(iso(5))])
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsIn(compact, 'cr-live').map((c) => fieldValue(c, '最后一帧').text())).toEqual(liveCells)
+    expect(cardsIn(compact, 'cr-closed').map((c) => fieldValue(c, '注册于').text())).toEqual(closedCells)
+    compact.unmount()
   })
 
   it('轮询与 tick 都有 onUnmounted 清理（不卸载就是活实例泄漏）', () => {
@@ -594,11 +741,30 @@ describe('ConnectionRegistryView：跨层契约', () => {
     expect(cjk, `出现了硬编码中文：${cjk?.join('')}`).toBeNull()
   })
 
-  it('没有新增请求端点（仍走 api 层的两个 fetch）', () => {
+  it('没有新增请求端点（仍走 api 层的两个 fetch）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('fetchConnectionRegistry')
-    expect(codeOnly).toContain('fetchConnectionByRequestId')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      fetchConnectionRegistry.mockClear()
+      fetchConnectionByRequestId.mockClear()
+      const w = await factory()
+      expect(fetchConnectionRegistry, '首屏只应通过 api 层取连接注册表').toHaveBeenCalledTimes(1)
+      expect(fetchConnectionByRequestId).not.toHaveBeenCalled()
+      await w.find('[data-testid="cr-search-input"]').setValue('live-a')
+      await w.find('[data-testid="cr-search-btn"]').trigger('click')
+      await settle()
+      expect(fetchConnectionByRequestId).toHaveBeenCalledTimes(1)
+      expect(fetchConnectionByRequestId).toHaveBeenCalledWith('live-a')
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

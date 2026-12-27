@@ -92,6 +92,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -346,28 +347,18 @@ func TestCICarrierOriginHostIsResolvable(t *testing.T) {
 	t.Logf("origin 远端宿主 = %q", host)
 }
 
-// TestCICarrierIsNotGitHubWorkflowOnly 是 C1+C2：
-//
-// ★ 本门存在的**根因**就在这里：远端不是 GitHub ⇒ `.github/workflows/`
-// **不在执行路径上** ⇒ 任何只锚在那个目录的「CI 还在跑」判据都是恒绿的假判据。
-//
-// ⇒ 本门把这条事实**钉成可执行断言**：若将来本仓真的迁到 GitHub 远端，
-// 本断言会**红**，提醒人重新审视 CI 载体（而不是让旧的假判据悄悄继续绿）。
+// A checkout on either host must still enforce isolation on both platforms.
 func TestCICarrierIsNotGitHubWorkflowOnly(t *testing.T) {
 	root := ciCarrierRepoRoot(t)
-	host := ciCarrierOriginHost(t)
-	if strings.Contains(host, "github") {
-		t.Skipf("origin 已是 GitHub 远端（%q）⇒ 断言前提变化，需重审 CI 载体", host)
-	}
-
-	// 本仓远端是 codeup ⇒ `.github/workflows/` 不是执行载体。
-	// ⇒ 若有人把「唯一的 CI 载体」判定建立在那个目录上，这道门会指出该误判。
-	t.Logf("远端宿主 = %q ⇒ `.github/workflows/` 不在本仓的执行路径上；"+
-		"「CI 还在跑」必须锚在 `.workflow/`（codeup Flow）上", host)
-
-	// 反向自检：确认 `.workflow/` 真的存在（否则本门下面的 C3 无从谈起）。
-	if _, err := os.Stat(filepath.Join(root, ".workflow")); err != nil {
-		t.Fatalf("`.workflow/` 不存在 ⇒ 本门假定在跑的 codeup Flow 载体不存在 ⇒ 判据失效")
+	t.Logf("origin host = %q", ciCarrierOriginHost(t))
+	for _, rel := range []string{".workflow/main-verify.yml", ".github/workflows/audit-guards-ci.yml"} {
+		content, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(ciCarrierMakeTargets(content), "guards-ursmcheck-isolated") {
+			t.Errorf("%s must run make guards-ursmcheck-isolated", rel)
+		}
 	}
 }
 

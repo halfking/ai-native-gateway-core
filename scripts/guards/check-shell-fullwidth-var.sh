@@ -179,11 +179,12 @@ if [ "$probe_ok" -ne 1 ]; then
   echo "  ⇒ ⇒ 本门在本机**不适用**（★ 不是「通过」、★ 也不是「红」 ★）" >&2
   echo "  ⇒ ⇒ ★ 仓内脚本的真实解释器由 shebang 决定（★ #!/bin/bash ⇒ macOS 上是 3.2 ★）" >&2
   echo "  ⇒ ⇒ ★ 若本机装了 bash 3.2（★ macOS 自带 ★），本门**适用**且应当报出站点 ★" >&2
-  exit 3
+  # Synthetic repositories exercise the scanner even on unaffected shells.
+  if [ "${1:-}" != "--scan-fixture" ]; then exit 3; fi
+  echo "STATIC FIXTURE SCAN" >&2
+else
+  echo "（探针自证：★ ${probe_which} ⇒ 该形态在本机成立 ★）"
 fi
-
-# ★ 自证结论打印出来（★ 读数要能指到「哪个解释器证的门是活的」 ★）
-echo "（探针自证：★ ${probe_which} ⇒ 该形态在本机成立 ★）"
 
 hits=0
 # ★ 命中清单暂存（★ 登记册对账要**按文件**计数 ⇒ 不能边扫边打印 ★）
