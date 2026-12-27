@@ -54,3 +54,161 @@ def verdict(lines, expected=REQUIRED):
     if bad or passed != expected or not complete:
         raise RuntimeError(f"skip/fail={sorted(bad)} missing={sorted(missing)[:15]} extra={sorted(passed - expected)[:15]} package_pass={complete}")
     return len(passed)
+
+
+def pg_bin():
+    for path in (os.getenv("PG17_BIN"), "/opt/homebrew/opt/postgresql@17/bin",
+                 "/usr/local/opt/postgresql@17/bin", "/usr/lib/postgresql/17/bin",
+                 os.path.dirname(shutil.which("initdb") or "")):
+        if path and (Path(path) / "postgres").is_file():
+            return str(Path(path).resolve())
+    raise RuntimeError("Set PG17_BIN to the PostgreSQL 17 bin directory")
+
+
+def run(tmp, cleanup):
+    work, data = tmp / "repo", tmp / "pg"
+    env = {k: os.environ[k] for k in ("HOME", "PATH", "USER", "LANG", "TMPDIR") if k in os.environ}
+    env.update(PATH=pg_bin() + ":" + env["PATH"], GOENV="off", GOWORK="off",
+               GOCACHE=str(tmp / ".build-local/.gocache-ursmcheck"))
+
+    def cmd(*args, cwd=ROOT, **kwargs):
+        # Let startup finish writing ownership files before handling cancellation.
+        result = subprocess.run(args, cwd=cwd, env=env, check=True, timeout=300,
+                                start_new_session=True, stdout=subprocess.PIPE, **kwargs)
+        if cancelled and not cleaning:
+            raise SystemExit(128 + cancelled)
+        return result.stdout.strip()
+
+    if not cmd("postgres", "--version").startswith(b"postgres (PostgreSQL) 17."):
+        raise RuntimeError("PostgreSQL 17 required")
+    host = cmd("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode()
+    if not host.startswith("unix:///"):
+        raise RuntimeError("Local Docker Unix socket required")
+    env["DOCKER_HOST"] = host
+    cmd("git", "diff", "--exit-code", "--quiet")
+    tree = cmd("git", "write-tree")
+    head = cmd("git", "rev-parse", "HEAD")
+    upstream = cmd("git", "rev-parse", "refs/remotes/origin/main")
+    print(f"Testing index tree {tree.decode()} in {tmp}", flush=True)
+    cmd("git", "clone", "--shared", "--no-checkout", "--quiet", str(ROOT), str(work))
+    # CI carrier assertions inspect the real origin host, not a local clone path.
+    origin = cmd("git", "remote", "get-url", "origin")
+    if b"://" in origin:
+        from urllib.parse import urlsplit
+        remote = urlsplit(origin.decode())
+        origin = f"{remote.scheme}://{remote.hostname}{remote.path}".encode()
+    cmd("git", "remote", "set-url", "origin", origin, cwd=work)
+    cmd("git", "update-ref", "refs/remotes/origin/main", upstream, cwd=work)
+    cmd("git", "checkout", "--quiet", "--detach", head, cwd=work)
+    # The shared clone can read the staged tree without copying caller files.
+    cmd("git", "read-tree", "--reset", "-u", tree, cwd=work)
+    if cmd("git", "write-tree", cwd=work) != tree:
+        raise RuntimeError("snapshot differs from index")
+
+    env.update(PGHOST=str(tmp), PGPORT="55934", PGUSER="postgres", PGDATABASE="postgres",
+               TEST_DATABASE_URL=f"postgresql://postgres@/postgres?host={tmp}&port=55934&sslmode=disable")
+    cmd("initdb", "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--locale=C")
+
+    def stop_pg():
+        if (data / "postmaster.pid").exists():
+            cmd("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+
+    cleanup.callback(stop_pg)
+    options = (f"-k {tmp} -p 55934 -c listen_addresses='' -c log_min_duration_statement=500 "
+               "-c shared_preload_libraries=pg_stat_statements")
+    cmd("pg_ctl", "-D", data, "-l", tmp / "postgres.log", "-o", options, "-w", "start")
+    psql = ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
+    cmd(*psql, "-c", "CREATE EXTENSION pg_stat_statements; CREATE TABLE schema_migrations "
+        "(version text PRIMARY KEY, description text, applied_at timestamptz DEFAULT now())")
+    for number in (536, 539, 545, 546, 548):
+        migration, = (p for p in (work / "sql/migrations/startup").glob(f"{number}_*.sql")
+                      if not p.name.endswith(".down.sql"))
+        cmd(*psql, "-f", migration)
+
+    cidfile = tmp / "cid"
+
+    def remove_container():
+        if cidfile.exists() and cidfile.read_text().strip():
+            cmd("docker", "rm", "-fv", cidfile.read_text().strip())
+
+    cleanup.callback(remove_container)
+    cid = cmd("docker", "run", "-d", "--pull=never", "--network=none", "--cidfile", cidfile,
+              "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17", "-c", "listen_addresses=").decode()
+    if len(cid) != 64 or cid != cidfile.read_text().strip() or not all(c in "0123456789abcdef" for c in cid):
+        raise RuntimeError("invalid Docker container ID")
+    env["CENSUS_PG_CONTAINER"] = cid
+    for _ in range(60):
+        if cmd("docker", "inspect", "-f", "{{.State.Running}}", cid) != b"true":
+            raise RuntimeError("PostgreSQL container exited")
+        try:
+            cmd("docker", "exec", cid, "grep", "-qx", "postgres", "/proc/1/comm",
+                stderr=subprocess.DEVNULL)
+            cmd("docker", "exec", cid, "psql", "-U", "postgres", "-c", "SELECT 1", stderr=subprocess.DEVNULL)
+            break
+        except subprocess.CalledProcessError:
+            time.sleep(1)
+    else:
+        raise RuntimeError("PostgreSQL container not ready")
+
+    print("Private PostgreSQL and container ready; starting ursmcheck", flush=True)
+    # The compile gate starts its own 25-minute clock at process startup.
+    # Give it a separate process and verify the exact union against go test -list.
+    package = "./scripts/ursmcheck"
+    names = execute(["go", "test", "-list", "^(Test|Example|Fuzz)", package], work, env)
+    all_tests = {n for n in names.splitlines() if n.startswith(("Test", "Example", "Fuzz"))}
+    compile_tests = {n for n in all_tests if n.startswith("TestCompileGate")}
+    if not compile_tests or not REQUIRED <= all_tests:
+        raise RuntimeError(f"incomplete test inventory: {sorted(REQUIRED - all_tests)}")
+    count = 0
+    for group in (compile_tests, all_tests - compile_tests):
+        pattern = "^(" + "|".join(sorted(group)) + ")$"
+        print(f"Running {len(group)} of {len(all_tests)} tests", flush=True)
+        count += execute(["go", "test", "-json", "-count=1", "-timeout=90m", "-run", pattern,
+                          package, "-args", "-update"], work, env, group)
+    cmd("git", "diff", "--exit-code", "--quiet", tree, cwd=work)
+    return count
+
+
+def execute(args, work, env, expected=None):
+    with subprocess.Popen(args, cwd=work, env=env,
+                          start_new_session=True, stdout=subprocess.PIPE, text=True) as process:
+        try:
+            global testing
+            testing = True
+            if cancelled:
+                raise SystemExit(128 + cancelled)
+            result = process.stdout.read() if expected is None else verdict(process.stdout, expected)
+            if process.wait():
+                raise RuntimeError("go test failed")
+            return result
+        finally:
+            testing = False
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+
+cancelled = 0
+testing = cleaning = False
+
+
+def interrupt(signum, frame):
+    global cancelled
+    cancelled = signum
+    if testing:
+        raise SystemExit(128 + signum)
+
+
+if __name__ == "__main__":
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, interrupt)
+    with tempfile.TemporaryDirectory(prefix="ursm-", dir="/tmp") as directory, ExitStack() as stack:
+        try:
+            total = run(Path(directory), stack)
+        finally:
+            cleaning = True
+    if cancelled:
+        raise SystemExit(128 + cancelled)
+    print(f"ursmcheck: {total} passed, 0 skipped, 0 failed; cleanup complete")
