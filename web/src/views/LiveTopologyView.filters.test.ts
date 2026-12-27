@@ -22,6 +22,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import LiveTopologyView from './LiveTopologyView.vue'
+import LiveTopologyFilterBar from '../components/live-topology/LiveTopologyFilterBar.vue'
 import zhCN from '../locales/zh-CN/liveTopology'
 
 type Frame = Record<string, unknown>
@@ -139,6 +140,10 @@ const testApi = (store as unknown as {
     setRedis: (healthy: boolean, err?: string) => void
   }
 }).__test
+
+// 探测频道订阅读侧的 mock 函数：runtime 断言「showProbe 驱动 setLiveStreamWantProbe」。
+const wantProbeSpy = (store as unknown as { setLiveStreamWantProbe: ReturnType<typeof vi.fn> })
+  .setLiveStreamWantProbe
 
 // jsdom 没装 canvas 包，getContext 会抛 "Not implemented"。
 // 组件本身已做 try/catch 降级（隐私模式浏览器同理），这里再兜一层，
@@ -653,11 +658,34 @@ describe('LiveTopologyView 数据开关（owner 2026-10-18：默认去除，开�
     expect((wrapper.get('[data-testid="toggle-invalid"]').get('input').element as HTMLInputElement).checked).toBe(false)
   })
 
-  it('★ showProbe drives setLiveStreamWantProbe (network-layer probe lane)', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/views/LiveTopologyView.vue'), 'utf8')
-    expect(source).toContain('setLiveStreamWantProbe')
-    expect(source).toMatch(/watch\(\s*\(\)\s*=>\s*topo\.filters\.value\.showProbe/)
-    expect(source).toContain('onUnmounted(() => setLiveStreamWantProbe(false))')
+  it('★ showProbe drives setLiveStreamWantProbe (network-layer probe lane)', async () => {
+    // 干净 URL：watcher immediate 立即同步一次 false（探测频道默认退订）
+    wantProbeSpy.mockClear()
+    const clean = await mountView()
+    expect(wantProbeSpy).toHaveBeenCalledWith(false)
+    expect(wantProbeSpy).not.toHaveBeenCalledWith(true)
+    // 卸载钩子：离开本页必须强制退订，避免泳道页残留订阅污染
+    clean.wrapper.unmount()
+    expect(wantProbeSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(wantProbeSpy).toHaveBeenLastCalledWith(false)
+
+    // ?probe=1：showProbe 置 true 后订阅侧必须收到 true；带着探测态卸载仍回 false
+    wantProbeSpy.mockClear()
+    const probeOn = await mountView('/live?probe=1')
+    expect(wantProbeSpy).toHaveBeenLastCalledWith(true)
+    probeOn.wrapper.unmount()
+    expect(wantProbeSpy).toHaveBeenLastCalledWith(false)
+
+    // 页内切换开关同样驱动订阅侧：勾选 ⇒ true，取消 ⇒ false
+    wantProbeSpy.mockClear()
+    const toggled = await mountView()
+    await toggled.wrapper.get('[data-testid="toggle-probe"]').get('input').setValue(true)
+    await flushPromises()
+    expect(wantProbeSpy).toHaveBeenLastCalledWith(true)
+    await toggled.wrapper.get('[data-testid="toggle-probe"]').get('input').setValue(false)
+    await flushPromises()
+    expect(wantProbeSpy).toHaveBeenLastCalledWith(false)
+    toggled.wrapper.unmount()
   })
 })
 
@@ -736,19 +764,21 @@ describe('LiveTopologyView 版面契约（owner 2026-10-18：筛选一行 + 字�
   //   `components/live-topology/LiveTopologyFilterBar.vue`（/live 与 /live2
   //   共用同一份 ⇒ 两页的过滤口径与版面不会漂移）⇒ 样式契约钉的是**那份组件**
   //   的源码，而不是视图里的拷贝 —— 钉视图会随抽取而假红。
-  //   同时钉一条「视图确实在用这份组件」，免得契约与页面脱钩。
-  const source = readFileSync(resolve(process.cwd(), 'src/views/LiveTopologyView.vue'), 'utf8')
+  //   同时钉一条「视图确实在挂这份组件」（mount 后按组件定义查存在），免得契约与页面脱钩。
   const filterBarSource = readFileSync(
     resolve(process.cwd(), 'src/components/live-topology/LiveTopologyFilterBar.vue'),
     'utf8',
   )
 
-  it('★ filter bar never wraps (one row, horizontal scroll as narrow fallback)', () => {
+  it('★ filter bar never wraps (one row, horizontal scroll as narrow fallback)', async () => {
     const filtersBlock = filterBarSource.split('.live-topology__filters {')[1]?.split('\n}')[0] ?? ''
     expect(filtersBlock, '过滤栏样式块必须存在').toContain('flex-wrap: nowrap')
     expect(filtersBlock).toContain('overflow-x: auto')
-    // 视图必须真的在用这份共享组件（否则契约与页面脱钩 = 假绿）。
-    expect(source, '/live 必须使用共享过滤栏组件').toContain('LiveTopologyFilterBar')
+    // 视图必须真的在挂这份共享组件（否则契约与页面脱钩 = 假绿）。
+    const { wrapper } = await mountView()
+    const bar = wrapper.findComponent(LiveTopologyFilterBar)
+    expect(bar.exists(), '/live 必须挂载共享过滤栏组件 LiveTopologyFilterBar').toBe(true)
+    expect(bar.props('filters')).toMatchObject({ showProbe: false, showInvalidNodes: false })
   })
 
   it('★ every filter control is 11px and 24px tall (uniform size)', () => {
