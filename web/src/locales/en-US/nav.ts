@@ -165,8 +165,8 @@ export default {
   iaPreview: {
     tryNext: 'Try new console',
     backCurrent: 'Back to classic',
-    badge: 'New IA preview',
-    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
+    badge: 'New navigation',
+    hintNext: 'Using the new left sidebar navigation; routes unchanged. Switch back anytime.',
     hintCurrent: 'Switch to the new left sidebar navigation (routes unchanged; switch back anytime).',
   },
 }

@@ -168,8 +168,8 @@ export default {
   iaPreview: {
     tryNext: 'Neue Konsole testen',
     backCurrent: 'Zurück zur klassischen Ansicht',
-    badge: 'Neue IA-Vorschau',
-    hintNext: 'Vorschau der aufgabenbasierten Navigation; Routen bleiben unverändert. Jederzeit zurückwechselbar.',
+    badge: 'Neue Navigation',
+    hintNext: 'Neue linke Seitenleisten-Navigation aktiv; Routen bleiben unverändert. Jederzeit zurückwechselbar.',
     hintCurrent: 'Zur neuen linken Seitenleiste wechseln (Routen unverändert, jederzeit zurückwechselbar).',
   },
 }

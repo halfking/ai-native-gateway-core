@@ -166,8 +166,8 @@ export default {
   iaPreview: {
     tryNext: '试用新控制台',
     backCurrent: '返回旧版',
-    badge: '新 IA 预览',
-    hintNext: '正在预览任务面菜单；路径未变，可随时返回旧版',
+    badge: '新导航',
+    hintNext: '当前为新左侧边栏导航；路径未变，可随时返回旧版',
     hintCurrent: '切换到新左侧边栏导航（路径不变，可随时返回旧版）',
   },
 }

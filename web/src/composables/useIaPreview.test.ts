@@ -8,6 +8,8 @@ import {
   detectIaPreview,
   setIaPreview,
   syncIaPreviewFromLocation,
+  toggleIaPreview,
+  useIaPreview,
 } from './useIaPreview'
 
 describe('useIaPreview', () => {
@@ -91,5 +93,16 @@ describe('useIaPreview', () => {
     window.history.replaceState({}, '', '/models?ia=current')
     expect(syncIaPreviewFromLocation()).toBe('current')
     expect(localStorage.getItem(IA_PREVIEW_STORAGE_KEY)).toBe('current')
+  })
+
+  it('exported setIaPreview / toggleIaPreview keep composable consumers reactive', () => {
+    const { isNextIa } = useIaPreview()
+    expect(isNextIa.value).toBe(true)
+    setIaPreview('current')
+    expect(isNextIa.value).toBe(false)
+    expect(document.documentElement.getAttribute('data-ia')).toBe('current')
+    expect(toggleIaPreview()).toBe('next')
+    expect(isNextIa.value).toBe(true)
+    expect(document.documentElement.getAttribute('data-ia')).toBe('next')
   })
 })

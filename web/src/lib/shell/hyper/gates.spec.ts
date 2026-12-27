@@ -196,10 +196,18 @@ describe('单列收拢断点：900 / 960 已并入 768（2026-10-04）', () => {
   }
 
   const hitsOf = (rel: string) => extractWidthHits(stripComments(readFileSync(resolve(SRC, rel), 'utf8')))
-  const hitsByFile = ALL_SOURCES.map(({ file, source }) => ({
-    file,
-    hits: extractWidthHits(stripComments(source)),
-  }))
+  // ★ 2026-12-27 审计修正（默认侧栏审计轮）：与生产脚本 `responsive-audit.mjs`
+  // 对齐，排除 `*.test.ts` / `*.spec.ts` —— 生产脚本只扫 `.vue`/`.css`（本门额外
+  // 纳入生产 `.ts` 内联样式），而测试文件里的变异自证夹具（如
+  // `'@media (max-width: 720px)'` 字符串）会被同一提取器误计为真实断点
+  // （L513/L519 两轮新增夹具后本门在干净 main 上恒红：PaginationBar/StatCard/
+  // CredentialMonitorView 三个 .test.ts）。测试夹具不是生产样式，不参与断点判据。
+  const hitsByFile = ALL_SOURCES.filter(({ file }) => !/\.(test|spec)\.ts$/.test(file)).map(
+    ({ file, source }) => ({
+      file,
+      hits: extractWidthHits(stripComments(source)),
+    }),
+  )
 
   it('量具自证：三个被钉文件都真的解析出了宽度断点（防空集恒真）', () => {
     for (const { file } of COLLAPSE_TO_768) {
@@ -436,6 +444,12 @@ describe('手势仲裁单点（规范 12 §1 / §6）', () => {
       '面板 resize 分隔线的 pointer 拖拽（onDividerDown/Move/Up，挂在 window 上）。' +
       '它不是 §1 仲裁表里的任何一格：不是弹层关闭、不是内容滚动、不是下拉刷新、' +
       '也不是边缘侧滑返回。属桌面面板布局，与 compact 表面无关。',
+    'components/shell/IaPreviewSidebar.vue':
+      '新 IA 左侧栏宽度调节分隔线的 pointer 拖拽（onResizePointerDown/Move/Up，' +
+      'window 上监听 move/up/cancel 并 setPointerCapture）。它不是 §1 仲裁表里的' +
+      '任何一格：不是弹层关闭、不是内容滚动、不是下拉刷新、也不是边缘侧滑返回；' +
+      '属桌面侧栏布局调整（>=1024 才挂载），与 SessionTurnsSyncPane 面板 resize ' +
+      '分隔线同型，不与 compact 表面手势争用。',
   }
 
   /** 允许**直接**绑定指针事件的唯一仲裁点。 */

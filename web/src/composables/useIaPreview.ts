@@ -97,6 +97,9 @@ export function currentIaPreview(): IaPreviewMode {
   return DEFAULT_IA_PREVIEW
 }
 
+const _boot = detectIaPreview()
+const iaModeRef: Ref<IaPreviewMode> = ref(_boot)
+
 export function setIaPreview(mode: IaPreviewMode): void {
   try {
     localStorage.setItem(IA_PREVIEW_STORAGE_KEY, mode)
@@ -104,6 +107,11 @@ export function setIaPreview(mode: IaPreviewMode): void {
     /* ignore */
   }
   applyIaPreview(mode)
+  // ★ 2026-12-27 审计修正：同步模块级 ref，否则直接调用导出的 setIaPreview /
+  // toggleIaPreview 时（以及 useIaPreview() 直接返回的 setIaPreview）只写
+  // localStorage/data-ia/history，不触发 isNextIa 等 computed 重新求值
+  // （computed 的缓存只在响应式依赖变化时失效）。
+  iaModeRef.value = mode
   if (typeof window !== 'undefined') {
     try {
       const url = new URL(window.location.href)
@@ -120,9 +128,6 @@ export function toggleIaPreview(): IaPreviewMode {
   setIaPreview(next)
   return next
 }
-
-const _boot = detectIaPreview()
-const iaModeRef: Ref<IaPreviewMode> = ref(_boot)
 
 /**
  * 路由变化时调用：若 URL 带 ?ia= 则覆盖并持久化；否则保持 data-ia / storage。

@@ -168,8 +168,8 @@ export default {
   iaPreview: {
     tryNext: 'Essayer la nouvelle console',
     backCurrent: 'Revenir à la console classique',
-    badge: 'Nouvel aperçu IA',
-    hintNext: 'Aperçu de la navigation par tâches ; les routes restent inchangées. Revenez à tout moment.',
+    badge: 'Nouvelle navigation',
+    hintNext: 'Navigation par barre latérale gauche active ; les routes restent inchangées. Revenez à tout moment.',
     hintCurrent: 'Passer à la nouvelle barre latérale gauche (les routes restent inchangées ; retour possible à tout moment).',
   },
 }

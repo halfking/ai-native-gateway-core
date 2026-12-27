@@ -168,8 +168,8 @@ export default {
   iaPreview: {
     tryNext: '試用新控制台',
     backCurrent: '返回舊版',
-    badge: '新 IA 預覽',
-    hintNext: '正在預覽任務面選單；路徑未變，可隨時返回舊版',
+    badge: '新導覽',
+    hintNext: '目前為新左側邊欄導覽；路徑未變，可隨時返回舊版',
     hintCurrent: '切換到新左側邊欄導覽（路徑不變，可隨時返回舊版）',
   },
 }

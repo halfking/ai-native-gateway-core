@@ -168,8 +168,8 @@ export default {
   iaPreview: {
     tryNext: 'Probar la nueva consola',
     backCurrent: 'Volver a la consola clásica',
-    badge: 'Nueva vista previa de IA',
-    hintNext: 'Vista previa de la navegación por tareas; las rutas no cambian. Puedes volver en cualquier momento.',
+    badge: 'Nueva navegación',
+    hintNext: 'Usando la nueva navegación de barra lateral izquierda; las rutas no cambian. Puedes volver en cualquier momento.',
     hintCurrent: 'Cambiar a la nueva barra lateral izquierda (las rutas no cambian; puedes volver en cualquier momento).',
   },
 }
