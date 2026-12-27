@@ -69,18 +69,36 @@ describe('ModelIdentityChip：模板无硬编码中文', () => {
     expect(hits, `模板里出现了硬编码中文：${hits?.join('')}`).toBeNull()
   })
 
-  it('三个身份标签走 models.modelIdentity 词条，不是内联字面量', () => {
-    expect(codeOnly).toContain('models.modelIdentity.')
-    for (const k of ['client', 'canonical', 'outbound']) {
-      expect(codeOnly, `标签 ${k} 应来自词条`).toContain(`mi('${k}')`)
-    }
-  })
+  // 运行时收口（L528／第 396 轮，§7-3 派生面小件）：原先 3 条对 codeOnly 的
+  // 源码串断言改成「8 个语言逐一切 locale 真挂载」——标签与 title 的 DOM 文本必须
+  // 逐字等于该语言 models.modelIdentity 词条，写死字面量／漏 key／串 key 当场红。
+  const RUNTIME_PROPS = {
+    clientModel: 'gpt-4o-mini',
+    canonicalName: 'gpt-4o-mini',
+    outboundModel: 'azure/gpt-4o-mini',
+    rawModel: 'gpt-4o-mini-2024',
+  }
 
-  it('四个 title 也走词条（titleRaw 必须带 {model} 插值，不能退回字符串拼接）', () => {
-    for (const k of ['titleClient', 'titleCanonical', 'titleOutbound', 'titleRaw']) {
-      expect(codeOnly, `title ${k} 应来自词条`).toContain(`mi('${k}')`)
-    }
-  })
+  for (const lang of Object.keys(ALL_LOCALES) as (keyof typeof ALL_LOCALES)[]) {
+    it(`${lang}：三段标签与四个 title 都渲染自 i18n 词条（不是内联字面量）`, () => {
+      const messages = ALL_LOCALES[lang] as Record<string, unknown>
+      const mi = miOf(messages)
+      const w = mount(ModelIdentityChip, {
+        props: RUNTIME_PROPS,
+        global: { plugins: [i18nFor(messages, lang)] },
+      })
+      expect(
+        w.findAll('.mic-label').map((n) => n.text()),
+        `${lang} 三个身份标签应来自 models.modelIdentity 词条`,
+      ).toEqual([mi.client, mi.canonical, mi.outbound])
+      expect(
+        w.findAll('.mic-part').map((n) => n.attributes('title')),
+        `${lang} 三个 title 应来自词条`,
+      ).toEqual([mi.titleClient, mi.titleCanonical, mi.titleOutbound])
+      // titleRaw 词条带 `{model}` 插值；组件 `mi('titleRaw')` 未传参 ⇒ 运行时渲染值＝词条去掉占位符
+      expect(w.find('.mic-raw').attributes('title'), `${lang} titleRaw 应来自词条`).toBe(mi.titleRaw.replace('{model}', ''))
+    })
+  }
 
   /**
    * ★ 这一条是双向的，两个方向都要拦住：

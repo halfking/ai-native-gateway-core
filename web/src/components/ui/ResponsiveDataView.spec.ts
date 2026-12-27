@@ -2,8 +2,9 @@
 //
 // 三条不可省规则的验证：
 // 1. compact 强制卡片且**不渲染**切换钮（v-if，不是 CSS 隐藏 —— 否则断言不到「不存在」）
-// 2. 切换形态**不重新打接口**（源码级断言：本组件不得出现任何请求调用）
+// 2. 切换形态**不重新打接口**（L528 收口：脚本段收窄＋运行时 spy，本组件不发任何请求）
 // 3. loading / empty 在两种形态之外统一裁定，不出现「表格有骨架、卡片空白」
+import { h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { readFileSync } from 'node:fs'
@@ -15,14 +16,22 @@ import { _resetDataViewModeForTests } from '../../composables/useDataViewMode'
 
 const source = readFileSync(resolve(process.cwd(), 'src/components/ui/ResponsiveDataView.vue'), 'utf8')
 /**
- * 剥掉**全部**注释后再做源码断言。
+ * 剥掉**全部**注释后再做收窄段断言（L528 起只作用于 script／style 段，不再扫整份源码）。
  * 只剥块/模板注释是不够的：解释性 `//` 行注释里可能出现被禁的词，
  * 会被误判成违规（本仓既有教训）。行注释正则要避开 `://`。
  */
-const codeOnly = source
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/<!--[\s\S]*?-->/g, '')
-  .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+function stripComments(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+}
+
+/** 取 SFC 的 script／style 段并剥注释——收窄判据面。 */
+function sectionOf(tag: 'script' | 'style'): string {
+  const re = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi')
+  return (source.match(re) ?? []).map(stripComments).join('\n')
+}
 
 function mockWindowClass(cls: 'compact' | 'medium' | 'expanded' | 'large'): void {
   _resetForTests()
@@ -170,26 +179,71 @@ describe('ResponsiveDataView：三态统一', () => {
   })
 })
 
-describe('ResponsiveDataView：静态约束', () => {
-  it('组件内不得出现任何请求调用（切换形态不重新打接口）', () => {
+describe('ResponsiveDataView：脚本／样式段收窄＋运行时约束', () => {
+  it('组件内不得出现任何请求调用（切换形态不重新打接口）', async () => {
+    const scriptOnly = sectionOf('script')
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest', 'useQuery', 'useFetch', 'api.']) {
-      expect(codeOnly, `ResponsiveDataView 不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `ResponsiveDataView 脚本段不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
+    const calls: string[] = []
+    const origFetch = globalThis.fetch
+    const origXHR = globalThis.XMLHttpRequest
+    globalThis.fetch = ((...args: unknown[]) => {
+      calls.push(`fetch:${String(args[0])}`)
+      return Promise.reject(new Error('ResponsiveDataView 不应发起请求'))
+    }) as typeof globalThis.fetch
+    class SpyXHR {
+      open(method: string, url: string) { calls.push(`xhr:${method} ${url}`) }
+      send() { calls.push('xhr:send') }
+      setRequestHeader() {}
+      abort() {}
+    }
+    globalThis.XMLHttpRequest = SpyXHR as unknown as typeof XMLHttpRequest
+    try {
+      const w = factory()
+      const [, cardsBtn] = w.findAll('.responsive-data-view__switch-btn')
+      await cardsBtn.trigger('click')
+      expect(w.find('[data-testid="card-list"]').exists()).toBe(true)
+      await w.findAll('.responsive-data-view__switch-btn')[0].trigger('click')
+      expect(w.find('.fake-table').exists()).toBe(true)
+      w.unmount()
+    } finally {
+      globalThis.fetch = origFetch
+      globalThis.XMLHttpRequest = origXHR
+    }
+    expect(calls).toEqual([])
   })
 
-  it('切换钮由 canSwitch 门控，而不是 CSS 隐藏', () => {
-    expect(codeOnly).toContain('switchVisible')
-    expect(codeOnly).toContain('canSwitch')
-    // 隐藏写法会让「compact 下不存在切换入口」这条不可断言
-    expect(codeOnly).not.toMatch(/display:\s*none[^}]*switch/i)
+  it('切换钮由 canSwitch 门控（v-if 渲染，不是 CSS 隐藏）', () => {
+    expect(factory().findAll('.responsive-data-view__switch-btn')).toHaveLength(2)
+    expect(factory({ allowSwitch: false }).find('.responsive-data-view__switch').exists()).toBe(false)
+
+    _resetDataViewModeForTests()
+    mockWindowClass('compact')
+    expect(factory().find('.responsive-data-view__switch').exists()).toBe(false)
+
+    // 切钮节点由 v-if 门控：样式段不得用 display:none 藏它（否则「compact 下不存在」不可断言）
+    const styleOnly = sectionOf('style')
+    const switchRuleDecls = [...styleOnly.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter(([, sel]) => /(?:^|,)\s*\.responsive-data-view__switch\s*$/.test(sel.trim()))
+      .map(([, , decls]) => decls)
+      .join(' ')
+    expect(switchRuleDecls, '样式段应存在 .responsive-data-view__switch 规则').toMatch(/display:\s*flex/)
+    expect(switchRuleDecls, '不得用 display:none 隐藏切换钮').not.toMatch(/display:\s*none/)
   })
 
-  it('rows 是唯一数据来源：两个模板共用同一个 rows prop', () => {
-    const tableSlot = codeOnly.match(/<slot name="table"[^>]*>/)
-    const cardList = codeOnly.match(/<CardList[\s\S]*?>/)
-    expect(tableSlot).not.toBeNull()
-    expect(cardList).not.toBeNull()
-    expect(tableSlot![0]).toContain(':rows="rows"')
-    expect(cardList![0]).toContain(':rows="rows"')
+  it('rows 是唯一数据来源：两个模板共用同一个 rows prop', async () => {
+    const w = mount(ResponsiveDataView, {
+      props: { rows: ROWS, titleKey: 'name' },
+      global: { plugins: [i18n] },
+      slots: {
+        table: (slotProps: { rows: Record<string, unknown>[] }) =>
+          h('div', { class: 'table-rows-probe' }, String(slotProps.rows.length)),
+      },
+    })
+    expect(w.find('.table-rows-probe').text()).toBe(String(ROWS.length))
+    const [, cardsBtn] = w.findAll('.responsive-data-view__switch-btn')
+    await cardsBtn.trigger('click')
+    expect(w.findAll('.card__title').map((n) => n.text())).toEqual(ROWS.map((r) => r.name))
   })
 })

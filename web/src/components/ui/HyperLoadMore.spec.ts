@@ -371,10 +371,46 @@ describe('HyperLoadMore：生命周期与静态约束', () => {
     expect(io.disconnected).toBe(true)
   })
 
-  it('本组件不发任何请求（加载语义只在 createHyperPages 一处）', () => {
+  // 运行时收口（L528／第 396 轮，§7-3 派生面小件）：原先 1 条对 codeOnly 的
+  // 全文件源码断言改成「脚本段收窄＋运行时 spy」——脚本段不得出现请求 API，
+  // 且真挂载后交叉触发／失败重试只 emit 事件，fetch／XHR 一次都不打。
+  it('本组件不发任何请求：脚本段禁用请求 API，运行时只 emit load-more／retry', async () => {
+    const scriptOnly = (source.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) ?? [])
+      .map((block) => stripComments(block))
+      .join('\n')
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest', 'useQuery', 'useFetch']) {
-      expect(codeOnly, `HyperLoadMore 不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `HyperLoadMore 脚本段不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
+    const calls: string[] = []
+    const origFetch = globalThis.fetch
+    const origXHR = globalThis.XMLHttpRequest
+    globalThis.fetch = ((...args: unknown[]) => {
+      calls.push(`fetch:${String(args[0])}`)
+      return Promise.reject(new Error('HyperLoadMore 不应发起请求'))
+    }) as typeof globalThis.fetch
+    class SpyXHR {
+      open(method: string, url: string) { calls.push(`xhr:${method} ${url}`) }
+      send() { calls.push('xhr:send') }
+      setRequestHeader() {}
+      abort() {}
+    }
+    globalThis.XMLHttpRequest = SpyXHR as unknown as typeof XMLHttpRequest
+    try {
+      const w = factory()
+      expect(w.find('.hyper-load-more__sentinel').exists()).toBe(true)
+      MockIO.instances[0].trigger(true)
+      expect(w.emitted('load-more')).toHaveLength(1)
+      w.unmount()
+
+      const failed = factory({ state: 'failed' })
+      await failed.find('.hyper-load-more__btn').trigger('click')
+      expect(failed.emitted('retry')).toHaveLength(1)
+      failed.unmount()
+    } finally {
+      globalThis.fetch = origFetch
+      globalThis.XMLHttpRequest = origXHR
+    }
+    expect(calls).toEqual([])
   })
 
   it('sentinel 是纯几何触发点：不可聚焦、不抢焦点', () => {
