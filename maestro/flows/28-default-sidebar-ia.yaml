@@ -114,10 +114,16 @@ url: ${BASE_URL}
 - assertNotVisible: "密钥与用户"
 
 # ── ⑦ /users 页：默认入口仍挂侧栏，身份与租户组自动展开 ────────────────────
+# 页面就绪锚点用 `user-stats-bar`（UsersView 模板无条件渲染，与数据/权限无关）。
+# 不用 `user-change-role-btn`：它位于表格最右「操作」列，211 数据（235 用户、
+# 用户名/邮箱超长）会把表格 min-content 撑到 1351px > 内容区 1144px，表格容器
+# 可横向滚动（app-data-table__scroller--scroll），该列落在 1440 视口右侧之外
+# ⇒ Maestro 视口层级看不到（2026-12-27 211 验收实测）。本步判据是侧栏分组与
+# 自动展开，不是操作列按钮。
 - openLink: ${BASE_URL}/users
 - extendedWaitUntil:
     visible:
-      id: "user-change-role-btn"
+      id: "user-stats-bar"
     timeout: 30000
 - assertVisible:
     text: "总览与观测"
