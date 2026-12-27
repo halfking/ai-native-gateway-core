@@ -23,6 +23,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import MaaSAccountView from './MaaSAccountView.vue'
+import ResponsiveDataView from '../../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../../composables/useDataViewMode'
 
@@ -31,23 +32,30 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+const styleOnly = codeOnly.slice(codeOnly.indexOf('<style'))
 
-const { ctrl, mockApi, routerPush } = vi.hoisted(() => {
+const { ctrl, routerPush, getMaasAccount, getAdminMaasAccount } = vi.hoisted(() => {
   const ctrl = {
-    orders: [] as unknown[],
-    ledger: [] as unknown[],
     emptyOrders: false,
     emptyLedger: false,
     fail: false,
+    pending: false,
+    resolvers: [] as Array<() => void>,
     reset() {
-      ctrl.orders = []
-      ctrl.ledger = []
       ctrl.emptyOrders = false
       ctrl.emptyLedger = false
       ctrl.fail = false
+      ctrl.pending = false
+      ctrl.resolvers = []
     },
   }
-  return { ctrl, routerPush: vi.fn(), mockApi: () => ({}) }
+  return {
+    ctrl,
+    routerPush: vi.fn(),
+    getMaasAccount: vi.fn(),
+    getAdminMaasAccount: vi.fn(),
+  }
 })
 
 // 三种订单状态可同页共存 —— 用来验「状态色是逐行的」，不是整列表一个色。
@@ -117,8 +125,8 @@ const LEDGER = [
   },
 ]
 
-vi.mock('../../api', () => {
-  const payload = () => ({
+function payload() {
+  return {
     wallet: {
       total_available: 10000,
       quota_remaining: 4000,
@@ -128,16 +136,22 @@ vi.mock('../../api', () => {
     },
     recent_ledger: ctrl.emptyLedger ? [] : LEDGER,
     recent_orders: ctrl.emptyOrders ? [] : ORDERS,
-  })
-  return {
-    getMaasAccount: vi.fn(async () => {
-      if (ctrl.fail) throw new Error('account boom')
-      ctrl.orders.push(1)
-      return payload()
-    }),
-    getAdminMaasAccount: vi.fn(async () => payload()),
   }
+}
+
+vi.mock('../../api', () => ({ getMaasAccount, getAdminMaasAccount }))
+
+getMaasAccount.mockImplementation(async () => {
+  if (ctrl.fail) throw new Error('account boom')
+  if (ctrl.pending) {
+    return new Promise((resolve) => {
+      ctrl.resolvers.push(() => resolve(payload()))
+    })
+  }
+  return payload()
 })
+
+getAdminMaasAccount.mockImplementation(async () => payload())
 
 vi.mock('../../composables/useMaasTenantContext', () => ({
   useMaasTenantContext: () => ({
@@ -456,51 +470,283 @@ describe('MaaSAccountView：compact 卡片形态', () => {
   })
 })
 
+type RdvProps = { props: (k: string) => unknown }
+
+/** 两个 ResponsiveDataView 的 props 读取器（运行时探针，不读源码）。 */
+function rdvsProps(w: Awaited<ReturnType<typeof factory>>) {
+  return w.findAllComponents(ResponsiveDataView).map((c) => c as unknown as RdvProps)
+}
+
 describe('MaaSAccountView：跨层契约', () => {
-  it('两个容器的 :empty 都带 isCompact 前置（桌面空态仍由本页出）', () => {
-    const n = (codeOnly.match(/:empty="isCompact && account\.recent_\w+\.length === 0"/g) ?? []).length
-    expect(n, `应恰好 2 处（订单 / 流水），实际 ${n}`).toBe(2)
-    // 本页那两个 .empty div 必须带 !isCompact，否则 compact 下与 EmptyState 重复出现
-    expect((codeOnly.match(/v-if="!isCompact && !account\.recent_\w+\.length"/g) ?? []).length).toBe(2)
+  it('两个容器的 :empty 都带 isCompact 前置（桌面空态仍由本页出）', async () => {
+    // 桌面有数据：容器两个都在、empty=false、不出 EmptyState、本页 .empty 不出现
+    const desktop = await factory()
+    const d = rdvsProps(desktop)
+    expect(d).toHaveLength(2)
+    expect(d.map((r) => r.props('empty'))).toEqual([false, false])
+    expect(desktop.findAll('.app-empty-state')).toHaveLength(0)
+    expect(desktop.findAll('.section.card .empty')).toHaveLength(0)
+    desktop.unmount()
+
+    // 桌面两表都空：容器 empty 仍为 false（isCompact 前置），本页 .empty 各出一份文案
+    ctrl.reset()
+    ctrl.emptyOrders = true
+    ctrl.emptyLedger = true
+    const empty = await factory()
+    const de = rdvsProps(empty)
+    expect(de).toHaveLength(2)
+    expect(de.map((r) => r.props('empty'))).toEqual([false, false])
+    expect(empty.findAll('.section.card .empty').map((n) => n.text())).toEqual(['暂无订单', '暂无流水'])
+    expect(empty.findAll('.app-empty-state')).toHaveLength(0)
+    expect(empty.findAll('table')).toHaveLength(0)
+    empty.unmount()
+
+    // 只空一张：两个容器 empty 仍为 false，另一张表照常渲染（字段没接错）
+    ctrl.reset()
+    ctrl.emptyOrders = true
+    const half = await factory()
+    expect(rdvsProps(half).map((r) => r.props('empty'))).toEqual([false, false])
+    expect(half.findAll('.section.card .empty').map((n) => n.text())).toEqual(['暂无订单'])
+    expect(half.findAll('table')).toHaveLength(1)
+    half.unmount()
+
+    // compact 有数据：不出本页 .empty、不出 EmptyState
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(rdvsProps(compact).map((r) => r.props('empty'))).toEqual([false, false])
+    expect(compact.findAll('.section.card .empty')).toHaveLength(0)
+    expect(compact.findAll('.app-empty-state')).toHaveLength(0)
+    expect(cardsIn(compact, 0)).toHaveLength(3)
+    compact.unmount()
+
+    // compact 两表都空：容器 empty=true 由 EmptyState 出文案，本页 .empty 不得重复出现
+    ctrl.reset()
+    ctrl.emptyOrders = true
+    ctrl.emptyLedger = true
+    const cEmpty = await factory()
+    const dce = rdvsProps(cEmpty)
+    expect(dce.map((r) => r.props('empty'))).toEqual([true, true])
+    expect(cEmpty.findAll('.section.card .empty')).toHaveLength(0)
+    const states = cEmpty.findAll('.app-empty-state')
+    expect(states).toHaveLength(2)
+    expect(states.map((s) => s.text())).toEqual(['暂无订单', '暂无流水'])
+    expect(cEmpty.findAll('table')).toHaveLength(0)
+    expect(cEmpty.find('[data-testid="card-list"]').exists()).toBe(false)
+    cEmpty.unmount()
   })
 
-  it('#table 槽内的 v-if 必须留在 <table> 上（不能提到容器外）', () => {
-    // 出现 2 次：两张表各一次
-    expect((codeOnly.match(/<table v-if="account\.recent_\w+\.length" class="table">/g) ?? []).length).toBe(2)
+  it('#table 槽内的 v-if 必须留在 <table> 上（不能提到容器外）', async () => {
+    // 桌面有数据：两张表都在，各挂在一层 .responsive-data-view__table 里
+    const desktop = await factory()
+    const tables = desktop.findAll('.responsive-data-view table')
+    expect(tables).toHaveLength(2)
+    expect(tables.map((t) => t.classes())).toEqual([['table'], ['table']])
+    for (const t of tables) {
+      expect(t.element.parentElement?.classList.contains('responsive-data-view__table')).toBe(true)
+    }
+    desktop.unmount()
+
+    // 桌面空：容器与槽容器仍在，但 <table> 不渲染（v-if 没被提到容器外）
+    ctrl.reset()
+    ctrl.emptyOrders = true
+    ctrl.emptyLedger = true
+    const empty = await factory()
+    expect(empty.findAll('.responsive-data-view')).toHaveLength(2)
+    expect(empty.findAll('.responsive-data-view__table')).toHaveLength(2)
+    expect(empty.findAll('table')).toHaveLength(0)
+    expect(empty.findAll('.responsive-data-view__table table')).toHaveLength(0)
+    empty.unmount()
+
+    // compact：不出现 .responsive-data-view__table，也没有 table
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(compact.findAll('.responsive-data-view__table')).toHaveLength(0)
+    expect(compact.findAll('table')).toHaveLength(0)
+    compact.unmount()
   })
 
-  it('不给容器传 :loading（两张表没有独立加载态，传了刷新时 compact 会闪转圈）', () => {
-    expect(codeOnly).not.toMatch(/<ResponsiveDataView[\s\S]{0,400}?\s:loading=/)
+  it('不给容器传 :loading（两张表没有独立加载态，传了刷新时 compact 会闪转圈）', async () => {
+    // 首载在途：整页走本页 .empty「加载中…」，容器还没挂载、也没有转圈
+    ctrl.pending = true
+    const initial = await factory()
+    expect(initial.findAllComponents(ResponsiveDataView)).toHaveLength(0)
+    expect(initial.find('.empty').text()).toBe('加载中…')
+    expect(initial.find('.app-spinner').exists()).toBe(false)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(initial.findAllComponents(ResponsiveDataView)).toHaveLength(2)
+
+    // 桌面刷新在途：容器仍挂载、loading 必须保持 false、旧表留屏、不出转圈
+    ctrl.pending = true
+    const refreshDesktop = initial.findAll('.page-header-actions button').find((b) => b.text() === '刷新')
+    expect(refreshDesktop).toBeTruthy()
+    await refreshDesktop!.trigger('click')
+    await flushPromises()
+    expect(rdvsProps(initial).map((r) => r.props('loading'))).toEqual([false, false])
+    expect(initial.findAll('.responsive-data-view__state')).toHaveLength(0)
+    expect(initial.find('.app-spinner').exists()).toBe(false)
+    expect(initial.findAll('.app-empty-state')).toHaveLength(0)
+    expect(initial.findAll('.responsive-data-view__table tbody tr')).toHaveLength(6)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(initial.findAll('.responsive-data-view__table tbody tr')).toHaveLength(6)
+    initial.unmount()
+
+    // compact 刷新在途：卡片保持 3+3、loading=false、不闪转圈/空态
+    ctrl.reset()
+    mockWindowClass('compact')
+    const compact = await factory()
+    ctrl.pending = true
+    const refreshCompact = compact.findAll('.page-header-actions button').find((b) => b.text() === '刷新')
+    expect(refreshCompact).toBeTruthy()
+    await refreshCompact!.trigger('click')
+    await flushPromises()
+    expect(rdvsProps(compact).map((r) => r.props('loading'))).toEqual([false, false])
+    expect(compact.findAll('.responsive-data-view__state')).toHaveLength(0)
+    expect(compact.find('.app-spinner').exists()).toBe(false)
+    expect(compact.findAll('.app-empty-state')).toHaveLength(0)
+    expect(cardsIn(compact, 0)).toHaveLength(3)
+    expect(cardsIn(compact, 1)).toHaveLength(3)
+    for (const r of ctrl.resolvers.splice(0)) r()
+    await flushPromises()
+    await flushPromises()
+    expect(cardsIn(compact, 0)).toHaveLength(3)
+    compact.unmount()
   })
 
-  it('本页不引入连续加载（没有分页 API，加了也翻不到第 2 页）', () => {
-    expect(codeOnly).not.toContain('HyperLoadMore')
-    expect(codeOnly).not.toContain('createHyperPages')
+  it('本页不引入连续加载（没有分页 API，加了也翻不到第 2 页）', async () => {
+    const desktop = await factory()
+    expect(desktop.find('.hyper-load-more').exists()).toBe(false)
+    desktop.unmount()
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(cardsIn(compact, 0)).toHaveLength(3)
+    expect(compact.find('.hyper-load-more').exists()).toBe(false)
+    compact.unmount()
+    expect(scriptOnly).not.toContain('HyperLoadMore')
+    expect(scriptOnly).not.toContain('createHyperPages')
   })
 
-  it('table-min-width 显式传 0px（本页 .table 是全局类，无表级 min-width）', () => {
-    // 恰好两处，与 ResponsiveDataView 的个数相等（新增第三张表却忘了传，门会红）
-    expect((codeOnly.match(/table-min-width="0px"/g) ?? []).length).toBe(2)
-    const views = (codeOnly.match(/<ResponsiveDataView\b/g) ?? []).length
-    expect(views).toBe(2)
-    expect((codeOnly.match(/table-min-width=/g) ?? []).length).toBe(views)
+  it('table-min-width 显式传 0px（本页 .table 是全局类，无表级 min-width）', async () => {
+    const desktop = await factory()
+    const d = rdvsProps(desktop)
+    expect(d).toHaveLength(2)
+    expect(d.map((r) => r.props('tableMinWidth'))).toEqual(['0px', '0px'])
+    for (const root of desktop.findAll('.responsive-data-view')) {
+      expect(root.attributes('style') ?? '').toContain('--rdv-table-min-width: 0px')
+    }
+    // 本页 scoped 样式不定义 .table 的 min-width（.table 是全局类，传 0 才不把列挤扁）
+    expect(styleOnly).not.toMatch(/\.table\s*\{[^}]*min-width:/)
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    expect(rdvsProps(compact).map((r) => r.props('tableMinWidth'))).toEqual(['0px', '0px'])
+    compact.unmount()
   })
 
-  it('表格与卡片共用同一套格式化函数（不写第二份）', () => {
-    // 表格那一格仍是 `¥{{ fmtPrice(...) }}` / `{{ e.amount > 0 ? '+' : '' }}{{ fmtCredits(...) }}`
-    expect(codeOnly).toContain('<td>¥{{ fmtPrice(o.amount_cents) }}</td>')
-    expect(codeOnly).toContain("{{ e.amount > 0 ? '+' : '' }}{{ fmtCredits(e.amount) }}")
-    // 卡片刻意走 orderAmountText / ledgerAmountText（模板里算不出一份真源）
-    expect((codeOnly.match(/function orderAmountText\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function ledgerAmountText\(/g) ?? []).length).toBe(1)
+  it('表格与卡片共用同一套格式化函数（不写第二份）', async () => {
+    expect((scriptOnly.match(/function fmtCredits\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function fmtTime\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function fmtPrice\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function orderAmountText\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function ledgerAmountText\(/g) ?? []).length).toBe(1)
     // 状态四支 class 与四支 tone 必须同源
-    expect((codeOnly.match(/function orderStatusClass\(/g) ?? []).length).toBe(1)
-    expect((codeOnly.match(/function orderStatusTone\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function orderStatusClass\(/g) ?? []).length).toBe(1)
+    expect((scriptOnly.match(/function orderStatusTone\(/g) ?? []).length).toBe(1)
+
+    const desktop = await factory()
+    const orderTable = listsOf(desktop)[0]!.findAll('tbody tr').map((tr) => {
+      const td = tr.findAll('td')
+      return {
+        title: td[0]!.text(),
+        type: td[1]!.text(),
+        amount: td[2]!.text(),
+        credits: td[3]!.text(),
+        status: td[4]!.text(),
+        time: td[5]!.text(),
+      }
+    })
+    const ledgerTable = listsOf(desktop)[1]!.findAll('tbody tr').map((tr) => {
+      const td = tr.findAll('td')
+      return {
+        time: td[0]!.text(),
+        type: td[1]!.text(),
+        pool: td[2]!.text(),
+        delta: td[3]!.text(),
+        balance: td[4]!.text(),
+        note: td[5]!.text(),
+      }
+    })
+    expect(orderTable).toHaveLength(3)
+    expect(ledgerTable).toHaveLength(3)
+    // 表格侧绝对值：¥ 两位小数 / 积分千分位 / 正负号 / 破折号
+    expect(orderTable.map((r) => r.type)).toEqual(['订阅', '充值', '充值'])
+    expect(orderTable.map((r) => r.amount)).toEqual(['¥99.00', '¥50.00', '¥1.00'])
+    expect(orderTable[0]!.credits).toMatch(/\d{1,3}(,\d{3})/)
+    expect(orderTable[0]!.status).toBe('待支付')
+    expect(ledgerTable.map((r) => r.delta)).toEqual(['-1,500', '+10,000', '+5,000'])
+    expect(ledgerTable.map((r) => r.pool)).toEqual(['信用积分', '—', '订阅额度'])
+    expect(ledgerTable.map((r) => r.note)).toEqual(['请求结算', '—', '订阅额度入账'])
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const orderCards = cardsIn(compact, 0)
+    const ledgerCards = cardsIn(compact, 1)
+    expect(orderCards).toHaveLength(3)
+    expect(ledgerCards).toHaveLength(3)
+    const orderCardValues = orderCards.map((card) => ({
+      title: card.find('.card__title').text(),
+      type: fieldValue(card, '类型').text(),
+      amount: fieldValue(card, '金额').text(),
+      credits: fieldValue(card, '积分').text(),
+      status: fieldValue(card, '状态').text(),
+      time: fieldValue(card, '时间').text(),
+    }))
+    const ledgerCardValues = ledgerCards.map((card) => ({
+      title: card.find('.card__title').text(),
+      time: fieldValue(card, '时间').text(),
+      pool: fieldValue(card, '账户').text(),
+      delta: fieldValue(card, '变动').text(),
+      balance: fieldValue(card, '余额').text(),
+      note: fieldValue(card, '备注').text(),
+    }))
+    // 卡片与表格逐行、逐字段等值（同一份函数，不写第二份）
+    expect(orderCardValues).toEqual(orderTable)
+    expect(ledgerCardValues.map(({ title: _title, ...rest }) => rest)).toEqual(
+      ledgerTable.map(({ type: _type, ...rest }) => rest),
+    )
+    // 台账卡头是类型（不是表格里那一列字段）
+    expect(ledgerCardValues.map((c) => c.title)).toEqual(ledgerTable.map((r) => r.type))
+    compact.unmount()
   })
 
-  it('台账卡头走 titleFormat（entry_type 是机器码，不能直接当标题）', () => {
-    expect(codeOnly).toContain(':title-format="ledgerCardTitle"')
-    expect(codeOnly).toContain('title-key="entry_type"')
+  it('台账卡头走 titleFormat（entry_type 是机器码，不能直接当标题）', async () => {
+    const desktop = await factory()
+    const d = rdvsProps(desktop)
+    expect(d).toHaveLength(2)
+    expect(d[0]!.props('titleKey')).toBe('order_no')
+    expect(d[0]!.props('titleFormat')).toBeUndefined()
+    expect(d[1]!.props('titleKey')).toBe('entry_type')
+    const tf = d[1]!.props('titleFormat')
+    expect(typeof tf).toBe('function')
+    expect(
+      [LEDGER[0], LEDGER[1], LEDGER[2]].map((r) => (tf as (row: Record<string, unknown>) => string)(r)),
+      'titleFormat 必须把机器码翻成本地化类型名',
+    ).toEqual(['消耗', '充值', '订阅'])
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const titles = cardsIn(compact, 1).map((c) => c.find('.card__title').text())
+    expect(titles).toEqual(['消耗', '充值', '订阅'])
+    expect(titles).not.toEqual(['consume', 'topup', 'subscribe'])
+    compact.unmount()
   })
 
   it('页面没有硬编码中文文案（全部走 i18n）', () => {
@@ -508,10 +754,33 @@ describe('MaaSAccountView：跨层契约', () => {
     expect(cjk, `模板/脚本里出现了硬编码中文：${cjk?.join('')}`).toBeNull()
   })
 
-  it('没有新增请求端点（仍走 api 层的 getMaasAccount）', () => {
+  it('没有新增请求端点（仍走 api 层的 getMaasAccount）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
     }
-    expect(codeOnly).toContain('getMaasAccount')
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      getMaasAccount.mockClear()
+      getAdminMaasAccount.mockClear()
+      const w = await factory()
+      expect(getMaasAccount, '首屏只应通过 api 层取账户').toHaveBeenCalledTimes(1)
+      expect(getAdminMaasAccount).not.toHaveBeenCalled()
+      const refreshBtn = w.findAll('.page-header-actions button').find((b) => b.text() === '刷新')
+      expect(refreshBtn).toBeTruthy()
+      await refreshBtn!.trigger('click')
+      await flushPromises()
+      await flushPromises()
+      expect(getMaasAccount).toHaveBeenCalledTimes(2)
+      expect(getAdminMaasAccount).not.toHaveBeenCalled()
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      expect(listsOf(w)[0]!.findAll('tbody tr')).toHaveLength(3)
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
