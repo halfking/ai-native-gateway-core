@@ -1,6 +1,9 @@
 // CredentialDetailDrawer.test.ts — 抽屉开合（v-model 单向流）、AppDrawer 关闭
-// 委托回写 null、详情数据加载委托 refresh-list，以及响应式源码断言
+// 委托回写 null、详情数据加载委托 refresh-list，以及运行时结构断言＋<style> 段断言
 // （AppDrawer/AppModal 承载、640px 白名单断点、无 drawer-backdrop 遗留）。
+// L517（§7-3 同族面方案 0）收口：原整份 .vue 源码断言拆分——承载组件（AppDrawer／6×AppModal sm）、
+// 外壳宽度 prop、无手写 drawer 类名遗留转运行时组件/DOM 断言；640px 白名单断点收窄为只读 `<style>` 段
+// （extractStyleBlocks 剥 <script> 与 HTML 注释后抽 <style> 块、再剥 CSS 注释），并配量具自证 describe。
 import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -61,7 +64,20 @@ vi.mock('../../store', () => ({
   getCurrentTenantId: () => 'default',
 }))
 
-const source = readFileSync(resolve(process.cwd(), 'src/components/credential-monitor/CredentialDetailDrawer.vue'), 'utf8')
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const vueSource = readFileSync(resolve(process.cwd(), 'src/components/credential-monitor/CredentialDetailDrawer.vue'), 'utf8')
+const styleSource = extractStyleBlocks(vueSource).replace(/\/\*[\s\S]*?\*\//g, '')
 
 const i18n = createI18n({
   legacy: false,
@@ -146,19 +162,46 @@ describe('CredentialDetailDrawer', () => {
     w.unmount()
   })
 
-  it('源码断言：AppDrawer/AppModal 承载、宽度与断点白名单、无手写弹层遗留', () => {
-    expect(source).toContain("import AppDrawer from '../ui/AppDrawer.vue'")
-    expect(source).toContain("import AppModal from '../ui/AppModal.vue'")
-    // 6 个确认弹窗全部 AppModal（sm 档）
-    expect(source.match(/<AppModal/g)).toHaveLength(6)
-    expect(source.match(/size="sm"/g)).toHaveLength(6)
+  // L517（§7-3 同族面方案 0）收口：承载组件/宽度 prop/无手写弹层遗留转运行时；断点白名单收窄 <style> 段。
+  it('运行时结构断言：AppDrawer/AppModal sm 承载、外壳宽度与无手写弹层遗留', async () => {
+    const w = mountDrawer(makeSummary())
+    await flushPromises()
+    const drawer = w.findComponent({ name: 'AppDrawer' })
+    expect(drawer.exists()).toBe(true)
     // 外壳宽度保持原 drawer-panel-wide 视觉
-    expect(source).toContain('min(1000px, 95vw)')
+    expect(drawer.props('width')).toBe('min(1000px, 95vw)')
+    // 6 个确认弹窗全部 AppModal（sm 档）
+    const modals = w.findAllComponents({ name: 'AppModal' })
+    expect(modals).toHaveLength(6)
+    expect(modals.every((m) => m.props('size') === 'sm')).toBe(true)
     // 无手写 drawer-backdrop / drawer-panel 遗留
-    expect(source).not.toContain('drawer-backdrop')
-    expect(source).not.toContain('class="drawer-panel')
+    expect(w.find('.drawer-backdrop').exists()).toBe(false)
+    expect(w.find('.drawer-panel').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('响应式样式段断言：640px 白名单断点，无 700–960 碎片断点', () => {
     // 断点只允许白名单值（640 为存量过渡值）
-    expect(source).toMatch(/@media \(max-width: 640px\)/)
-    expect(source).not.toMatch(/max-width: (700|720|760|800|900|960)px/)
+    expect(styleSource).toMatch(/@media \(max-width: 640px\)/)
+    expect(styleSource).not.toMatch(/max-width: (700|720|760|800|900|960)px/)
+  })
+
+  describe('量具自证：<style> 段抽取与断言有牙', () => {
+    it('extractStyleBlocks 只收 <style> 块，模板/脚本/注释里的样式文本不进入判据', () => {
+      const sample = [
+        '<template><!-- <style>.comment-fake { max-width: 640px; }</style> --><div /></template>',
+        "<script setup lang=\"ts\">const decoy = '<style>.script-fake { max-width: 640px; }</style>'</script>",
+        '<style scoped>@media (max-width: 640px) { .x { display: none; } }</style>',
+      ].join('\n')
+      expect(extractStyleBlocks(sample)).toBe('@media (max-width: 640px) { .x { display: none; } }')
+      expect(extractStyleBlocks(sample)).not.toContain('comment-fake')
+      expect(extractStyleBlocks(sample)).not.toContain('script-fake')
+    })
+
+    it('负控：破坏 styleSource 的 640px 媒体查询后，同一断言必不匹配', () => {
+      expect(styleSource).toMatch(/@media \(max-width: 640px\)/)
+      const mutated = styleSource.replace(/@media \(max-width: 640px\)/g, '@media (max-width: 600px)')
+      expect(mutated).not.toMatch(/@media \(max-width: 640px\)/)
+    })
   })
 })
