@@ -15,6 +15,28 @@ const source = readFileSync(
   'utf8',
 )
 
+// L510 复审（§7-3 测试有效性缺口）+ L511 方案 0 收口：
+//   · B 类 4 条「行为已被同文件 mount 用例覆盖」的源码断言已删除
+//     （@dragstart / data-nav-key / role="separator" / requestOpenFlyout）；
+//   · C 类 2 条（TransitionGroup / ia-flyout-enter-active）改运行时结构断言；
+//   · A 类 12 条 CSS 表现层断言只读 <style> 块（不含模板/脚本/注释），并配量具自证。
+//   · 为什么 CSS 断言不能改成 computed-style：jsdom 不注入 SFC <style scoped>、也不做布局
+//     （L510 实测：style 标签 0 / cssRules 0 / getComputedStyle 为空串）；源码层只钉「样式表写了什么」，
+//     真实渲染与动画手感由真机/浏览器验收兜底（同 ProvidersView.listLayout.test.ts 口径）。
+function extractStyleBlocks(sfc: string): string {
+  const withoutScripts = sfc.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const withoutHtmlComments = withoutScripts.replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: string[] = []
+  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(withoutHtmlComments)) !== null) {
+    blocks.push(m[1])
+  }
+  return blocks.join('\n')
+}
+
+const styleSource = extractStyleBlocks(source).replace(/\/\*[\s\S]*?\*\//g, '')
+
 const navData = vi.hoisted(() => ({
   primary: [
     { item: { path: '/dashboard', label: 'Dashboard', exact: true }, resolved: { path: '/dashboard' } },
@@ -209,9 +231,9 @@ describe('IaPreviewSidebar：折叠态文字退场与悬浮二级菜单', () => 
     expect(w.find('.ia-sidebar').classes()).toContain('ia-sidebar--collapsed')
     // 文字节点仍在 DOM 中（不是 display:none 硬切），由 opacity/max-width 过渡退场
     expect(w.find('.ia-sidebar__link-text').exists()).toBe(true)
-    expect(source).toMatch(/\.ia-sidebar--collapsed \.ia-sidebar__link-text\s*\{[^}]*max-width:\s*0/s)
-    expect(source).toMatch(/\.ia-sidebar--collapsed \.ia-sidebar__link-text\s*\{[^}]*transform:\s*translateX\(-6px\)/s)
-    expect(source).toMatch(/transition:\s*width 0\.24s var\(--kx-motion-ease-out\)/)
+    expect(styleSource).toMatch(/\.ia-sidebar--collapsed \.ia-sidebar__link-text\s*\{[^}]*max-width:\s*0/s)
+    expect(styleSource).toMatch(/\.ia-sidebar--collapsed \.ia-sidebar__link-text\s*\{[^}]*transform:\s*translateX\(-6px\)/s)
+    expect(styleSource).toMatch(/transition:\s*width 0\.24s var\(--kx-motion-ease-out\)/)
   })
 
   it('折叠态点击图标直接唤出二级菜单，再次点击关闭', async () => {
@@ -280,10 +302,10 @@ describe('IaPreviewSidebar：手风琴二级菜单', () => {
   })
 
   it('CSS 使用 grid-template-rows 展开 + 子项交错延迟，而不是突然撑开', () => {
-    expect(source).toMatch(/\.ia-sidebar__collapse\s*\{[^}]*grid-template-rows:\s*0fr/s)
-    expect(source).toMatch(/\.ia-sidebar__collapse\.is-open\s*\{[^}]*grid-template-rows:\s*1fr/s)
-    expect(source).toContain('transition-delay: calc(24ms + var(--i, 0) * 22ms)')
-    expect(source).toMatch(/\.ia-sidebar__caret\.is-open\s*\{[^}]*rotate\(90deg\)/s)
+    expect(styleSource).toMatch(/\.ia-sidebar__collapse\s*\{[^}]*grid-template-rows:\s*0fr/s)
+    expect(styleSource).toMatch(/\.ia-sidebar__collapse\.is-open\s*\{[^}]*grid-template-rows:\s*1fr/s)
+    expect(styleSource).toContain('transition-delay: calc(24ms + var(--i, 0) * 22ms)')
+    expect(styleSource).toMatch(/\.ia-sidebar__caret\.is-open\s*\{[^}]*rotate\(90deg\)/s)
   })
 })
 
@@ -402,22 +424,42 @@ describe('IaPreviewSidebar：拖拽排序', () => {
     expect(await childOrder(w)).toEqual(['/keys', '/examples', '/chat'])
   })
 
-  it('拖拽把手结构、FLIP 过渡与排序键持久化', () => {
-    expect(source).toContain('TransitionGroup')
-    expect(source).toContain('ia-sort-move')
-    expect(source).toContain('@dragstart="onItemDragStart')
-    expect(source).toMatch(/\.ia-sort-move\s*\{\s*transition:\s*transform 220ms var\(--kx-motion-ease-out\)/)
-    expect(source).toContain('data-nav-key')
+  it('拖拽列表由 TransitionGroup(name=ia-sort) 承载 FLIP 让位过渡', async () => {
+    const { w } = await mountSidebar('/keys')
+    const groups = w.findAllComponents({ name: 'TransitionGroup' })
+    expect(groups.length).toBeGreaterThan(0)
+    expect(groups.every((c) => c.props('name') === 'ia-sort')).toBe(true)
+    expect(styleSource).toContain('ia-sort-move')
+    expect(styleSource).toMatch(/\.ia-sort-move\s*\{\s*transition:\s*transform 220ms var\(--kx-motion-ease-out\)/)
   })
 })
 
 describe('IaPreviewSidebar：六项交互的关键实现守门', () => {
-  it('所有动效使用统一指数减速曲线并带 reduced-motion 路径', () => {
-    expect(source).toContain('var(--kx-motion-ease-out)')
-    expect(source).toContain('@media (prefers-reduced-motion: reduce)')
-    expect(source).not.toMatch(/transition:\s*all/)
-    expect(source).toContain('role="separator"')
-    expect(source).toContain('requestOpenFlyout')
-    expect(source).toContain('ia-flyout-enter-active')
+  it('所有动效使用统一指数减速曲线并带 reduced-motion 路径', async () => {
+    expect(styleSource).toContain('var(--kx-motion-ease-out)')
+    expect(styleSource).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(styleSource).not.toMatch(/transition:\s*all/)
+    const { w } = await mountSidebar('/keys')
+    const transitions = w.findAllComponents({ name: 'Transition' })
+    expect(transitions.some((c) => c.props('name') === 'ia-flyout')).toBe(true)
+  })
+})
+
+describe('量具自证：<style> 段抽取与断言有牙', () => {
+  it('只抽 <style> 块（不含模板/脚本/注释），破坏样式声明后断言必红', () => {
+    const sample =
+      '<template><div class="probe-template-only" /></template>' +
+      '<style>.probe-style { color: red; }</style>' +
+      '<script>const s = "<style>.probe-in-script { color: blue; }</style>"</script>'
+    const got = extractStyleBlocks(sample)
+    expect(got).toContain('.probe-style { color: red; }')
+    expect(got).not.toContain('probe-template-only')
+    expect(got).not.toContain('probe-in-script')
+
+    // 负控：把被钉的 grid-template-rows 声明改坏后，同一条正则必须不再匹配（证明不是恒真）
+    expect(styleSource).toMatch(/\.ia-sidebar__collapse\s*\{[^}]*grid-template-rows:\s*0fr/s)
+    const broken = styleSource.replace('grid-template-rows: 0fr', 'grid-template-rows: 1fr')
+    expect(broken).not.toBe(styleSource)
+    expect(broken).not.toMatch(/\.ia-sidebar__collapse\s*\{[^}]*grid-template-rows:\s*0fr/s)
   })
 })
