@@ -682,6 +682,12 @@ guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增�
 	else \
 		echo "⚠️ 跳过 sync_admin_password_from_env_test.sh：本机无 python3（★ 不因缺解释器让整门红）"; \
 	fi
+	# ★ 2026-12-27 L526 审计轮补接线（★ 此前无调用方且未登记豁免 ⇒ 门脚本接线门报红）：
+	#   · tests/deploy_security_kernel_env_test.sh —— 守「security kernel／bank profile 开关
+	#     在 Docker --env-file 与原生 dl_load_env_file 两种部署形态下都原样透出」。
+	#   ★ 该脚本零外部依赖（纯 bash＋mktemp）、单独跑 PASS（20 项断言、≤1s）
+	#   ⇒ 按 2026-11-25 第 28 轮惯例接进本快门、不登记进豁免表（豁免表已到上限 15 条）。
+	@bash tests/deploy_security_kernel_env_test.sh
 	@bash tests/gate_scripts_caller_registry_test.sh
 	@bash tests/anthropic_reasoning_trace_contract_test.sh
 	@bash tests/rate_limit_body_attribution_contract_test.sh
