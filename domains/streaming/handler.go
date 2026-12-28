@@ -6130,7 +6130,13 @@ goalRetryLoopDone:
 								"from", clientModel,
 								"to", nextModel,
 							)
-							fallbackResult, fallbackErr := h.executor.Execute(&executors.ExecParams{
+							// ★ 2026-12-29：走统一入口 h.executeForRequest（与 2026-11-13
+							// 「三个协议面共用这个入口」同一入口）。生产等价 ——
+							// executorOverrideForTest 只由 setExecutorOverrideForTest 写入，
+							// 而它没有任何非测试调用方 ⇒ 生产恒 nil ⇒ 同一路径。
+							// 目的：把这次 fallback 纳入可注入的入口，使 handler 层这条
+							// 独立实现（2026-12-17/18 两次修过的易回归分支）可被钉测。
+							fallbackResult, fallbackErr := h.executeForRequest(&executors.ExecParams{
 								PlatformOrigin:              platformOriginForKey(r.Context(), keyInfo),
 								AttemptBusinessKey:          reconciliationBusinessKey(keyInfo),
 								W:                           w,
