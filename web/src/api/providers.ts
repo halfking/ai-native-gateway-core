@@ -279,6 +279,14 @@ export interface ProviderCredential {
   fp_slot_limit?: number | null
   fp_slots_used?: number | null
   fp_slots_free?: number | null
+  // 2026-12-28: pacing mode and its companion limits. The backend list
+  // endpoint returns concurrency_mode (COALESCEd to 'concurrency') plus
+  // rpm_limit / tpm_limit / max_queue_depth / max_queue_wait_ms.
+  concurrency_mode?: string | null
+  rpm_limit?: number | null
+  tpm_limit?: number | null
+  max_queue_depth?: number | null
+  max_queue_wait_ms?: number | null
   effective_at: string | null
   expires_at: string | null
   tags: string[]
@@ -380,6 +388,24 @@ export function updateCredential(providerId: number, credId: number, data: Parti
   balance_floor_usd: number | null
   quota_floor_tokens: number | null
   quota_floor_percent: number | null
+  // 2026-12-28: pacing mode. concurrency | rpm | tpm | rpm_and_concurrent | disabled.
+  // 'rpm_and_concurrent' requires BOTH rpm_limit > 0 and concurrency_limit > 0
+  // (rejected server-side otherwise) and the Redis enforce backend for
+  // cross-instance coordination.
+  concurrency_mode: string | null
+  // Requests per minute. Semantics depend on concurrency_mode:
+  //   'rpm'                -> token bucket, average rate == rpm_limit
+  //   'rpm_and_concurrent' -> strict sliding window: any 60 consecutive
+  //                            seconds contains at most rpm_limit admitted
+  //                            requests, cluster-wide.
+  rpm_limit: number | null
+  // Tokens per minute (token-bucket pacing).
+  tpm_limit: number | null
+  // Per-credential queue capacity. 0 = use the global dispatch default.
+  max_queue_depth: number | null
+  // Per-credential queue wait budget in ms. 0 = use the global default
+  // (0 there means "wait until a slot frees or the client cancels").
+  max_queue_wait_ms: number | null
 }>) {
   return req<{ message: string }>('PATCH', `/api/providers/${providerId}/credentials/${credId}`, data)
 }
