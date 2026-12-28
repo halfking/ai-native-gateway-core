@@ -98,6 +98,84 @@ func TestObservationOutboxClaimAndDeliverLeavesLeaseSafeAck(t *testing.T) {
 	}
 }
 
+func TestObservationOutboxClaimQueriesLeaseOnlyWhenDueBatchIsShort(t *testing.T) {
+	event := testJourneyEvent("tenant-a", "request-lease", 1)
+	payload, err := marshalJourneyEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1700000000, 0).UTC()
+
+	t.Run("due fills batch skips lease query", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mock.Close()
+		outbox := NewObservationOutbox(mock, NewPostgresRepository(mock), nil, "worker-a")
+		outbox.clock = func() time.Time { return now }
+		outbox.batch = 2
+
+		mock.ExpectBegin()
+		mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").
+			WithArgs(now).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).
+				AddRow(7, payload, "hash", 0, 0).AddRow(8, payload, "hash", 0, 0))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(7), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(8), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
+		mock.ExpectCommit()
+
+		claims, err := outbox.claim(context.Background(), "", "", 0, false)
+		if err != nil || len(claims) != 2 {
+			t.Fatalf("claims=%d err=%v, want 2", len(claims), err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("full due batch must not run the lease query: %v", err)
+		}
+	})
+
+	t.Run("short due batch tops up from expired lease query", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mock.Close()
+		outbox := NewObservationOutbox(mock, NewPostgresRepository(mock), nil, "worker-a")
+		outbox.clock = func() time.Time { return now }
+		outbox.batch = 2
+
+		mock.ExpectBegin()
+		mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").
+			WithArgs(now).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).
+				AddRow(7, payload, "hash", 0, 0))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").
+			WithArgs(now).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).
+				AddRow(9, payload, "hash", 1, 4))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(7), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(9), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(4)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(5, 2))
+		mock.ExpectCommit()
+
+		claims, err := outbox.claim(context.Background(), "", "", 0, false)
+		if err != nil || len(claims) != 2 {
+			t.Fatalf("claims=%d err=%v, want 2", len(claims), err)
+		}
+		if claims[1].ID != 9 || claims[1].ClaimFencingToken != 5 || claims[1].Attempts != 2 {
+			t.Fatalf("lease claim not refreshed: %+v", claims[1])
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestObservationOutboxCloseBeforeStartIsTerminalAndIdempotent(t *testing.T) {
 	mock, err := pgxmock.NewPool()
 	if err != nil {
@@ -155,36 +233,56 @@ func marshalJourneyEvent(event JourneyEvent) ([]byte, error) {
 func TestBuildObservationOutboxClaimQueryUsesIndexableShape(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 
-	// Regular drain path: two index-ordered CTE branches, no force OR-parameter.
-	query, args := buildObservationOutboxClaimQuery(now, "", "", 0, false, 32)
+	// Regular drain path: due and lease are two single-branch indexable
+	// queries (no UNION under FOR UPDATE, no force OR-parameter).
+	due, dueArgs := buildObservationOutboxDueClaimQuery(now, "", "", 0, 32)
 	for _, want := range []string{
 		"status IN ('pending', 'failed') AND next_retry_at <= $1",
 		"ORDER BY next_retry_at, created_at",
-		"status = 'processing' AND (claim_until IS NULL OR claim_until < $1)",
-		"ORDER BY claim_until, created_at",
-		"WHERE id IN (SELECT id FROM due)",
-		"ORDER BY created_at",
-		"FOR UPDATE SKIP LOCKED",
 		"LIMIT 32",
+		"FOR UPDATE SKIP LOCKED",
 	} {
-		if !strings.Contains(query, want) {
-			t.Fatalf("claim query missing %q:\n%s", want, query)
+		if !strings.Contains(due, want) {
+			t.Fatalf("due claim query missing %q:\n%s", want, due)
 		}
 	}
-	if strings.Contains(query, "$2") {
-		t.Fatalf("non-force claim query must not bind force as $2:\n%s", query)
+	if strings.Contains(due, "UNION") || strings.Contains(due, "processing") || strings.Contains(due, "$2") {
+		t.Fatalf("due claim query must be single-branch without force/lease parameters:\n%s", due)
 	}
-	if len(args) != 1 || args[0] != now {
-		t.Fatalf("claim args = %#v, want [%v]", args, now)
+	if len(dueArgs) != 1 || dueArgs[0] != now {
+		t.Fatalf("due claim args = %#v, want [%v]", dueArgs, now)
 	}
 
-	// Tenant-scoped claim keeps the identity filter in both branches.
-	scoped, scopedArgs := buildObservationOutboxClaimQuery(now, "tenant-a", "req-1", 3, false, 8)
-	if strings.Count(scoped, "AND tenant_id=$2 AND request_id=$3 AND seq=$4") != 2 {
-		t.Fatalf("tenant filter must appear in both branches:\n%s", scoped)
+	lease, leaseArgs := buildObservationOutboxLeaseClaimQuery(now, "", "", 0, 8)
+	for _, want := range []string{
+		"status = 'processing' AND (claim_until IS NULL OR claim_until < $1)",
+		"ORDER BY claim_until, created_at",
+		"LIMIT 8",
+		"FOR UPDATE SKIP LOCKED",
+	} {
+		if !strings.Contains(lease, want) {
+			t.Fatalf("lease claim query missing %q:\n%s", want, lease)
+		}
 	}
-	if len(scopedArgs) != 4 || scopedArgs[1] != "tenant-a" || scopedArgs[2] != "req-1" || scopedArgs[3] != int64(3) {
-		t.Fatalf("scoped claim args = %#v", scopedArgs)
+	if strings.Contains(lease, "UNION") || strings.Contains(lease, "pending") || strings.Contains(lease, "$2") {
+		t.Fatalf("lease claim query must be single-branch without force/due parameters:\n%s", lease)
+	}
+	if len(leaseArgs) != 1 || leaseArgs[0] != now {
+		t.Fatalf("lease claim args = %#v, want [%v]", leaseArgs, now)
+	}
+
+	// Tenant-scoped claims keep the identity filter in both branches.
+	scopedDue, scopedDueArgs := buildObservationOutboxDueClaimQuery(now, "tenant-a", "req-1", 3, 8)
+	scopedLease, scopedLeaseArgs := buildObservationOutboxLeaseClaimQuery(now, "tenant-a", "req-1", 3, 8)
+	for name, query := range map[string]string{"due": scopedDue, "lease": scopedLease} {
+		if !strings.Contains(query, "AND tenant_id=$2 AND request_id=$3 AND seq=$4") {
+			t.Fatalf("scoped %s claim query lost identity filter:\n%s", name, query)
+		}
+	}
+	for name, args := range map[string][]any{"due": scopedDueArgs, "lease": scopedLeaseArgs} {
+		if len(args) != 4 || args[1] != "tenant-a" || args[2] != "req-1" || args[3] != int64(3) {
+			t.Fatalf("scoped %s claim args = %#v", name, args)
+		}
 	}
 
 	// Force replay keeps the original created_at ordering contract.

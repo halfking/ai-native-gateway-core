@@ -326,35 +326,35 @@ func (o *ObservationOutbox) claimLimit(ctx context.Context, tenantID, requestID 
 		return nil, fmt.Errorf("set request journey observation RLS bypass: %w", err)
 	}
 
-	query, args := buildObservationOutboxClaimQuery(now, tenantID, requestID, seq, force, limit)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("select request journey observation outbox: %w", err)
-	}
-
 	var claims []claimedObservation
-	for rows.Next() {
-		var claim claimedObservation
-		var payload []byte
-		if err := rows.Scan(&claim.ID, &payload, &claim.PayloadHash, &claim.Attempts, &claim.ClaimFencingToken); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("scan request journey observation outbox: %w", err)
+	if force {
+		query, args := buildObservationOutboxClaimQuery(now, tenantID, requestID, seq, force, limit)
+		claims, err = o.scanClaimRows(ctx, tx, query, args)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(payload, &claim.Event); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("decode request journey observation outbox: %w", err)
+	} else {
+		// 2026-12-28（第二次修订 · 211 实测纠偏）：上一版把 due/lease 两支
+		// 放在同一个 CTE + UNION ALL 里，211 现表索引膨胀（死元组未回收）时
+		// planner 两支行都会执行完 —— lease 分支在几乎空集合上空扫 16s，
+		// 单次 claim 25s（旧 seq 形状 3s）。改为按需两段查询：先取 due 分支
+		// （命中 due 部分索引）；只有不足一批时才用 lease 分支补足（回收过期
+		// processing 租约）。两条查询都是单表部分索引 + FOR UPDATE SKIP LOCKED。
+		dueQuery, dueArgs := buildObservationOutboxDueClaimQuery(now, tenantID, requestID, seq, limit)
+		dueClaims, err := o.scanClaimRows(ctx, tx, dueQuery, dueArgs)
+		if err != nil {
+			return nil, err
 		}
-		if err := claim.Event.Validate(); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("validate request journey observation outbox: %w", err)
+		claims = append(claims, dueClaims...)
+		if remaining := limit - len(claims); remaining > 0 {
+			leaseQuery, leaseArgs := buildObservationOutboxLeaseClaimQuery(now, tenantID, requestID, seq, remaining)
+			leaseClaims, err := o.scanClaimRows(ctx, tx, leaseQuery, leaseArgs)
+			if err != nil {
+				return nil, err
+			}
+			claims = append(claims, leaseClaims...)
 		}
-		claims = append(claims, claim)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, fmt.Errorf("iterate request journey observation outbox: %w", err)
-	}
-	rows.Close()
 
 	for i := range claims {
 		claim := &claims[i]
@@ -384,17 +384,51 @@ func (o *ObservationOutbox) claimLimit(ctx context.Context, tenantID, requestID 
 	return claims, nil
 }
 
-// buildObservationOutboxClaimQuery renders the durable outbox claim SQL and
-// its args.
+// scanClaimRows runs one claim SELECT inside the caller's transaction and
+// decodes its rows into claimedObservation values.
+func (o *ObservationOutbox) scanClaimRows(ctx context.Context, tx pgx.Tx, query string, args []any) ([]claimedObservation, error) {
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("select request journey observation outbox: %w", err)
+	}
+	var claims []claimedObservation
+	for rows.Next() {
+		var claim claimedObservation
+		var payload []byte
+		if err := rows.Scan(&claim.ID, &payload, &claim.PayloadHash, &claim.Attempts, &claim.ClaimFencingToken); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("scan request journey observation outbox: %w", err)
+		}
+		if err := json.Unmarshal(payload, &claim.Event); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("decode request journey observation outbox: %w", err)
+		}
+		if err := claim.Event.Validate(); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("validate request journey observation outbox: %w", err)
+		}
+		claims = append(claims, claim)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("iterate request journey observation outbox: %w", err)
+	}
+	rows.Close()
+	return claims, nil
+}
+
+// buildObservationOutboxClaimQuery renders the force (Replay) claim SQL used
+// to replay one identified observation regardless of due time or lease state.
+// Non-force claims go through buildObservationOutboxDueClaimQuery and, only
+// when that batch is short, buildObservationOutboxLeaseClaimQuery.
 //
 // 2026-12-28（Phase 12 ① · full L7 积压收口）：原查询把 pending/failed 与
 // processing 两族放在一个 OR 里再 ORDER BY created_at，与 552 迁移建的两个
 // 部分索引（due(next_retry_at, created_at) WHERE status IN ('pending','failed')、
 // lease(claim_until, created_at) WHERE status='processing'）都不匹配 ⇒
-// Seq Scan 138 万行 + 860MB 外排、单次 claim 事务 6.69s。现改为 CTE 两支
-// 各自走自己的部分索引、按索引序取前 N 个 id，外层单表按 id 取回并
-// FOR UPDATE SKIP LOCKED（PostgreSQL 不接受在 UNION 结果上直接挂
-// FOR UPDATE；211 只读 EXPLAIN 已核：两支均为 Index Scan、无 Seq Scan）。
+// Seq Scan 138 万行 + 860MB 外排、单次 claim 事务 6.69s。现改为单分支
+// 部分索引形状 + FOR UPDATE SKIP LOCKED（PostgreSQL 不接受在 UNION 结果上
+// 直接挂 FOR UPDATE）。
 //
 // force（Replay 精确重放）保留原「按 created_at 全量重取」语义：不要求行
 // 已到期或租约已过期，且单条身份过滤下最多 1 行。
@@ -403,23 +437,30 @@ func buildObservationOutboxClaimQuery(now time.Time, tenantID, requestID string,
 		limit = defaultObservationOutboxBatch
 	}
 	limitLiteral := strconv.Itoa(limit)
-	if force {
-		query := `
+	// Non-force callers must use the split due/lease builders; keep the force
+	// predicate here so Replay remains a single round-trip.
+	query := `
 		SELECT id, payload, payload_hash, attempts, claim_fencing_token
 		FROM request_journey_observation_outbox
 		WHERE (
 			(status IN ('pending', 'failed') AND (next_retry_at <= $1 OR $2))
 			OR (status = 'processing' AND ($2 OR claim_until IS NULL OR claim_until < $1))
 		)`
-		args := []any{now, force}
-		if tenantID != "" {
-			query += " AND tenant_id=$3 AND request_id=$4 AND seq=$5"
-			args = append(args, tenantID, requestID, seq)
-		}
-		query += " ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT " + limitLiteral
-		return query, args
+	args := []any{now, force}
+	if tenantID != "" {
+		query += " AND tenant_id=$3 AND request_id=$4 AND seq=$5"
+		args = append(args, tenantID, requestID, seq)
 	}
+	query += " ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT " + limitLiteral
+	return query, args
+}
 
+// buildObservationOutboxDueClaimQuery claims due pending/failed rows through
+// idx_request_journey_observation_outbox_due(next_retry_at, created_at).
+func buildObservationOutboxDueClaimQuery(now time.Time, tenantID, requestID string, seq int64, limit int) (string, []any) {
+	if limit <= 0 {
+		limit = defaultObservationOutboxBatch
+	}
 	tenantFilter := ""
 	args := []any{now}
 	if tenantID != "" {
@@ -427,24 +468,33 @@ func buildObservationOutboxClaimQuery(now time.Time, tenantID, requestID string,
 		args = append(args, tenantID, requestID, seq)
 	}
 	query := `
-		WITH due AS (
-			(SELECT id, created_at
-			 FROM request_journey_observation_outbox
-			 WHERE status IN ('pending', 'failed') AND next_retry_at <= $1` + tenantFilter + `
-			 ORDER BY next_retry_at, created_at
-			 LIMIT ` + limitLiteral + `)
-			UNION ALL
-			(SELECT id, created_at
-			 FROM request_journey_observation_outbox
-			 WHERE status = 'processing' AND (claim_until IS NULL OR claim_until < $1)` + tenantFilter + `
-			 ORDER BY claim_until, created_at
-			 LIMIT ` + limitLiteral + `)
-		)
 		SELECT id, payload, payload_hash, attempts, claim_fencing_token
 		FROM request_journey_observation_outbox
-		WHERE id IN (SELECT id FROM due)
-		ORDER BY created_at
-		LIMIT ` + limitLiteral + `
+		WHERE status IN ('pending', 'failed') AND next_retry_at <= $1` + tenantFilter + `
+		ORDER BY next_retry_at, created_at
+		LIMIT ` + strconv.Itoa(limit) + `
+		FOR UPDATE SKIP LOCKED`
+	return query, args
+}
+
+// buildObservationOutboxLeaseClaimQuery reclaims expired processing leases
+// through idx_request_journey_observation_outbox_lease(claim_until, created_at).
+func buildObservationOutboxLeaseClaimQuery(now time.Time, tenantID, requestID string, seq int64, limit int) (string, []any) {
+	if limit <= 0 {
+		limit = defaultObservationOutboxBatch
+	}
+	tenantFilter := ""
+	args := []any{now}
+	if tenantID != "" {
+		tenantFilter = " AND tenant_id=$2 AND request_id=$3 AND seq=$4"
+		args = append(args, tenantID, requestID, seq)
+	}
+	query := `
+		SELECT id, payload, payload_hash, attempts, claim_fencing_token
+		FROM request_journey_observation_outbox
+		WHERE status = 'processing' AND (claim_until IS NULL OR claim_until < $1)` + tenantFilter + `
+		ORDER BY claim_until, created_at
+		LIMIT ` + strconv.Itoa(limit) + `
 		FOR UPDATE SKIP LOCKED`
 	return query, args
 }
