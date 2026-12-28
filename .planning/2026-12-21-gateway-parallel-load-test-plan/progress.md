@@ -274,3 +274,55 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   ③ 补 claim 失败可观测；④ 1.38M 行/5.5GB 独立清积压窗口；⑤ 补 `request_log` 超时写入补偿；
   ⑥ 211 存量 `credential_probe_queue` 僵尸行批量对齐（修复只解 `dedup_key` 占用，存量行未清）；
   ⑦ full 未 PASS 不复跑拼通过；R-05/R-08 阈值未调大。
+
+### Phase 13: 2026-12-28 收口 Phase 12 遗留（R-08 ＋ outbox ①②③ ＋ request_log ⑤；部署 3574/3575）
+
+- **代码修复（均已合入 main 并推送）**：
+  - `cc20218c5c` R-08 根因修复：`domains/credential/breaker.go` 新增 `authOpened` 标记与
+    `Manager.ResetAuthOpenedByCredential(credID)`；`cmd/gateway/main.go` 4 处探针成功
+    `onQuotaRecovered` 钩子追加释放 auth 平面开路（`balanceFloorGuard` 不调）；测试
+    `breaker_probe_recovery_test.go` ＋ `auth_recovery_circuit_reset_guard_test.go`。
+  - `3aed62cad7` outbox ①②③：claim 改为部分索引形状（`idx_..._due`/`idx_..._lease`）；
+    `RunOnce` 返回认领数、Start 满批立即续跑且批量 32→256 自适应；claim 失败限频 30s WARN
+    ＋ 指标 `request_journey_observation_outbox_claim_failure_total`。
+  - `5e3e1f7524`（rebase 后 `d15dcdfd61`）outbox claim 纠偏：211 实测 CTE+UNION 两支都执行，
+    膨胀索引下 lease 分支空扫 16s、单次 claim 25s ⇒ 改为先 due 单分支、不足一批再 lease 单分支
+    （两条单表 `FOR UPDATE SKIP LOCKED`）。
+  - `d85a396a5b`（rebase 后 `e66f580a19`）⑤ `request_log` 超时写入补偿：
+    `domains/hooks/observability/telemetry/request_log_retry.go` 内存退避重试（2s→4s→…→2min，
+    最多 10 次≈10 分钟，队列上限 1024、同 `request_id:op` 替换、耗尽/淘汰有限频 WARN 与
+    `telemetry_request_log_retry_total{outcome}`；保留 fallback 文件兜底；23505 视为已落库；
+    重试成功走 `persistRequestLog` 正常成功路径触发 onPersisted 钩子）。
+- **211 部署**：标准脚本 `deploy-211.sh`（PATH 需 `/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin`）。
+  build **3574**（`3aed62ca`，槽 b@8783）成功；随后的 3575 首次部署因候选槽 `/dashboard` 入口 JS
+  10s 超时（1.2MB/2.1MB，网络抖动）自动蓝绿回滚、旧槽无影响；重跑成功 build **3575**
+  （`e66f580a`，槽 a@8781）。`/version` 已核对；`telemetry_request_log_retry_total{outcome=success|dropped|exhausted|replaced}`
+  在 `/metrics` 已注册（初值 0）。
+- **实测验证**：
+  - 单测：`go test ./domains/credential/ ./domains/requestjourney/ ./domains/hooks/observability/telemetry/ -count=1` 全 ok；
+    race 新测试 ok；`cmd/gateway` 目标用例 ok、整包复跑 `rc=0`（首次与并发负载同跑时 FAIL，复跑通过）；
+    `go build ./cmd/gateway/` OK；`gofmt -l` 无输出。
+  - 3574 部署期间 outbox 生效：claim/ack 96→480（旧算法约 2 行/s，其中 25s/轮 claim）。
+  - 3575 拆分 claim 后：30s 采样 801,820→800,988 行（净降 832 行 ≈ 28 行/s），
+    claim/ack 1504→2528（+1024/30s ≈ 34 行/s），`claim_failure_total=0`。
+  - **R-08/R-LIVE 现场重跑被 211 共享 PG 维护状态阻塞（未进入场景）**：runner seed 在恢复已存在 key 时
+    `GET /api/keys?tenant=gwload-tenant-01&owner=gwload-u-01-a-1` 连续 5 次 503（网关 5s 查询超时）。
+    只读取证：`api_keys` 表仅 442 行但占 **359MB**；`PREPARE … EXECUTE` 同形查询实测 **7.6s**
+    （Buffers shared hit=185,118 read=63,555）；根因是库级 vacuum 被阻塞——`pg_stat_activity` 显示
+    PID 1017879（salesdecorate）`idle in transaction` 自 **2026-12-22 01:06** 起持有 `backend_xmin=224435222`，
+    另有 autovacuum PID 4076814 `VACUUM public.fx_rate` 自 **2026-12-24 18:28** 起卡在 `BufferPin`；
+    `request_journey_observation_outbox` 死元组 5,415,626、表 4.86GB、last_autovacuum 12-24 18:28。
+    结束前已按标准脚本 `campaign_ctl.py env-down` 清理 mock（`still_up_ports=[]`）并还原被中止 run 改写的
+    `env-up.json`/`env-down.json`。
+- **遗留（需 owner 决策/维护窗口）**：
+  1. 共享 PG 维护（阻塞 R-LIVE/full 复跑）：结束 salesdecorate 那个 6 天 idle-in-transaction 会话、
+     处理卡死的 autovacuum worker、VACUUM `llm_gateway`（至少 `request_journey_observation_outbox` 与
+     `api_keys`）；之后 R-08 现场场景（预期 ≤1080s 判定窗；注意并行车道 `1dd887c319` 已把 runner
+     的 `max_wait_seconds` 改到 1500，本轮未改）与 full 复跑才能进行。
+  2. ④ 811k 行 outbox 存量积压清理仍属独立维护窗口（当前膨胀下 drainer 约 28–34 行/s 且每次 claim
+     扫描膨胀索引带来较重 IO）。
+  3. ⑤ 已上线的重试为内存退避（部署后仅验证指标注册与单测；未在现场诱发 5s 写超时做端到端实测）；
+     现有 fallback 文件里历史 16 条 `request_log`（含 full 4 条 ghost bill）仍未自动回放（只读发现的
+     历史存量属 211 DB 写入边界）。
+  4. R-05 未改（`KindConcurrent` 同节点重试为既有契约、阈值未放宽）；⑥ 211 存量
+     `credential_probe_queue` 僵尸行未批量对齐。
