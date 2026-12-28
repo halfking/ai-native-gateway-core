@@ -91,7 +91,7 @@ watch(() => props.id, focusPanel, { flush: 'post' })
     <template v-if="stations.length">
       <section v-for="key of stations" :key="key">
         <strong v-if="stations.length > 1">{{ t(`liveTopology.flow.${key}`) }}</strong>
-        <p>{{ t(`liveTopology.flow.${key}Info`) }}</p>
+        <p>{{ t(key === 'security' && stage.trace?.localBypass ? 'liveTopology.flow.localBypass' : `liveTopology.flow.${key}Info`) }}</p>
         <FlowTrace v-if="stage.trace" :trace="stage.trace" :station="key" />
         <p v-if="key === 'queue' && stage.queueDepth != null">{{ t('liveTopology.lane.queue', { n: stage.queueDepth }) }}</p>
       </section>

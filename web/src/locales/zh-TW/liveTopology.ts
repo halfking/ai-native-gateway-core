@@ -23,6 +23,7 @@ export default {
     routing: '路由選擇', queue: '排隊等候', upstream: '上游呼叫',
     accessInfo: '接收並解析請求，驗證呼叫端身分。',
     throttleInfo: '檢查請求頻率與剩餘配額。網關啟動限流時，會在此拒絕請求並回覆。',
+    localBypass: '本機直連 · 已略過',
     securityInfo: '檢查核准狀態、注入風險與敏感內容，依政策放行或攔截。',
     routingInfo: '選擇模型、供應商與可用憑證，必要時切換路徑。',
     queueInfo: '模型或節點達到並行上限時，排隊等候空位。',

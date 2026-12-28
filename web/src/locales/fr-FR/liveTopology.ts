@@ -23,6 +23,7 @@ export default {
     routing: 'Routage', queue: 'File d’attente', upstream: 'Appel en amont',
     accessInfo: 'Recevoir et analyser la requête, puis authentifier le client.',
     throttleInfo: 'Vérifier la fréquence des requêtes et le quota restant. La passerelle rejette ici les requêtes qui dépassent la limite.',
+    localBypass: 'Local · ignoré',
     securityInfo: 'Vérifier les autorisations, les risques d’injection et les contenus sensibles. Autoriser ou bloquer la requête selon les règles.',
     routingInfo: 'Choisir un modèle, un fournisseur et un identifiant disponible. Changer de route si nécessaire.',
     queueInfo: 'Attendre qu’une place se libère si le modèle ou le nœud atteint sa limite de requêtes simultanées.',

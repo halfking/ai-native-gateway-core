@@ -128,10 +128,16 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
       parent.add(arrow)
       return material
     }
-    space.rails.forEach((curve, i) => {
+    function registerRail(curve: CubicBezierCurve3, i: number | string) {
       curves.set('rail:' + i, curve)
       curves.set('back:' + i, new CubicBezierCurve3(curve.v3, curve.v2, curve.v1, curve.v0))
-    })
+    }
+    space.rails.forEach(registerRail)
+    // Keep the station vectors as endpoints so picking and playback cues agree.
+    const security = GATEWAY_STATIONS.indexOf('security')
+    const from = space.stations[security - 1], to = space.stations[security + 1]
+    const lift = new Vector3(0, 100, 0)
+    registerRail(new CubicBezierCurve3(from, from.clone().add(lift), to.clone().add(lift), to), 'local')
     for (const link of links) {
       const curve = space.paths.get(link.id)!
       tubes.set(link.id, pipe(curve, link.from.startsWith('client:') ? .45 : .55))
@@ -208,7 +214,7 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
       if (view.focus && !inside && station < 0) continue
       const tint = signalColor(journey, sample.returning || sample.stopped, retry)
       color.setHex(tint)
-      if (inside) board.signals[Number(sample.id.split(':')[1])].show(sample.returning || sample.id.startsWith('back:'), tint)
+      if (inside && !sample.id.endsWith(':local')) board.signals[Number(sample.id.split(':')[1])].show(sample.returning || sample.id.startsWith('back:'), tint)
       if (sample.stopped) held = station
       if (station >= 0) {
         drives[station] = Math.max(drives[station], Math.abs(sample.t * 2 - 1))

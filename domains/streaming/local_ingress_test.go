@@ -70,3 +70,15 @@ func TestLocalIngressPinsBeforePipelineAndHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestArrivalReportsOnlyPinnedInference(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	r.Header.Set("X-Local-Inference", "true")
+	if arrivalDetail(r)["local_inference"] != "" {
+		t.Fatal("client headers cannot attest local inference")
+	}
+	ctx := inferencepath.Pin(r.Context(), []inferencepath.Target{{ProviderID: 1}})
+	if arrivalDetail(r.WithContext(ctx))["local_inference"] != "true" {
+		t.Fatal("missing local scope in arrival event")
+	}
+}

@@ -30,6 +30,7 @@ export interface GatewayTrace {
     source?: 'gateway' | 'upstream'
     kind?: string
   }
+  localBypass?: boolean
   steps: GatewayStep[]
   status?: string
   latencyMs?: number
@@ -116,6 +117,7 @@ export function gatewayTrace(
   let kind = request.error_kind ?? ''
   let blockedAt: GatewayStation | undefined
   let dispatched = false
+  let pinnedLocal = false
   const ordered = [...events].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
   for (const [index, event] of ordered.entries()) {
     // SSE replay replaces an existing sequence; unnumbered events stay distinct.
@@ -127,6 +129,7 @@ export function gatewayTrace(
     // A reply can also follow a rejection. It closes the last observed station.
     const station = terminal ? steps.at(-1)?.station ?? 'access' : stations[action]
     const d = actionDetail(event)
+    if (action === 'arrive' && d.local_inference === 'true') pinnedLocal = true
     if (action === 'approval_decided') {
       services.audit = d.decision === 'block' ? 'blocked' : d.decision === 'pass' ? 'pass'
         : d.decision === 'need_approval' ? 'pending' : undefined
@@ -186,6 +189,8 @@ export function gatewayTrace(
   const last = steps.at(-1)
   if (last && (last.action === 'reply' || last.action === 'terminal')) last.station = stopStation ?? (dispatched ? 'upstream' : last.station)
   return {
+    // A local provider alone cannot prove a local-only pool at admission.
+    localBypass: pinnedLocal && stopStation !== 'security' && !steps.some(s => s.station === 'security'),
     steps, services, stopped, stopStation, stopReason, limitOrigin,
     dispatched: dispatched && !stopped, status, latencyMs: measured(request.latency_ms),
   }
