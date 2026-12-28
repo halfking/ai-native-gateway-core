@@ -74,9 +74,11 @@
 实现：`web/src/views/UsersView.vue`（`.col-user` / `.cell-clip` / `.col-actions`，无媒体查询、不新增断点）。
 
 **判据**：新增 `web/src/views/UsersView.responsive.test.ts`（2 用例：运行时 DOM 结构 + CSSOM 声明 +
-断点白名单）；8 处变异负控全捕获。相关读数：`UsersView.test.ts` + 新文件 19 passed、
+断点白名单）；9 处变异负控全捕获。相关读数：`UsersView.test.ts` + 新文件 19 passed、
 `vue-tsc --noEmit` rc=0、`responsive-audit.mjs --strict` PASS、`ui-audit.mjs --strict` rc=0、
 `html-table-semantics-audit.mjs --strict` rc=0、`hardcoded_cjk.baseline.test.ts` 3 passed。
 
 **诚实边界**：以上宽度/行高读数来自**复现真实组件 CSS + `style.css` 的最坏夹具**（headless Chrome），
 未在 211 真机复测（真机验收需另行部署/授权）；操作列冻结在紧凑屏（<1024）也生效（未加新断点）。
+
+**总结（HTML）**：`docs/audit/2026-12/2026-12-28-默认左侧边栏审计与users宽表治理-总结.html`
