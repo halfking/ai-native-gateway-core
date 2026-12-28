@@ -155,6 +155,7 @@
     "@types/node": "^26.1.1",
     "@types/three": "0.187.0",
     "@vitejs/plugin-vue": "^5.2.4",
+    "@vitest/coverage-v8": "5.0.2",
     "@vue/test-utils": "^2.4.11",
     "esbuild": "0.25.12",
     "jsdom": "^24.1.3",

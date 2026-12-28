@@ -247,7 +247,11 @@ def execute(args, work, env, expected=None):
                 raise SystemExit(128 + cancelled)
             result = process.stdout.read() if expected is None else verdict(process.stdout, expected)
             if process.wait():
-                raise RuntimeError(f"go test {args[2]} failed (exit={process.returncode})")
+                # args 可能带 -json 等前置 flag：取第一个非 '-' 参数（包名）做报错标识，
+                # 避免 args[2] 恒为 flag 时把包名/测试名全丢掉。
+                pkgs = [a for a in args[1:] if not a.startswith("-")]
+                label = " ".join(pkgs[:2]) if pkgs else " ".join(args)
+                raise RuntimeError(f"go test {label} failed (exit={process.returncode})")
             return result
         finally:
             testing = False

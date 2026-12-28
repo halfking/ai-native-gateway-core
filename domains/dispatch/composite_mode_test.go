@@ -83,6 +83,24 @@ func TestSpecToCredentialRefComposite(t *testing.T) {
 	}
 }
 
+// TestSpecToCredentialRefCompositeKeepsSmallerRPM 钉住 2026-12-28 第二轮审计修复：
+// 并发上限大于 RPM 上限时不得把 RPM 抬到并发值（超配额）。
+func TestSpecToCredentialRefCompositeKeepsSmallerRPM(t *testing.T) {
+	cred := specToCredentialRef(GovernorSpec{
+		CredentialID: 42,
+		ProviderID:   7,
+		Mode:         ModeRPMAndConcurrent,
+		Limit:        50, // concurrency cap
+		RPMLimit:     40, // rpm cap (smaller than concurrency)
+	})
+	if cred.ConcurrencyLimit != 50 {
+		t.Errorf("ConcurrencyLimit = %d, want 50", cred.ConcurrencyLimit)
+	}
+	if cred.RPMLimit != 40 {
+		t.Errorf("RPMLimit = %d, want 40 (must not be raised to concurrency cap)", cred.RPMLimit)
+	}
+}
+
 // TestGovernorForCredentialCompositeRequiresRedis proves the composite
 // mode is fail-closed when the Redis enforce backend is absent. Without
 // cross-instance coordination, N instances would each enforce the limits

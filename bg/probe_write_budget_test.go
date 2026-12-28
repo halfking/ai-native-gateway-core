@@ -197,3 +197,65 @@ func TestWriteHealthHardQuotaPreservesNewerStatePG(t *testing.T) {
 		t.Fatalf("state=%s health=%s booked=%v", state, health, booked)
 	}
 }
+
+// TestWriteHealthHardQuotaFreshEvidenceUpdatesHealthPG 钉住回退更新的另一半语义：
+// 证据不旧于库内裁决时，硬配额失败探测仍必须把健康/可用性面写进去
+// （否则 health_error/health_checked_at 永久陈旧），同时原因两列仍归配额事件。
+func TestWriteHealthHardQuotaFreshEvidenceUpdatesHealthPG(t *testing.T) {
+	dsn := os.Getenv("TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx := t.Context()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid test DSN")
+	}
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["search_path"] = "pg_temp"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	_, err = pool.Exec(ctx, `CREATE TEMP TABLE credentials(
+ id int, health_status text, health_error text, health_checked_at timestamptz,
+ health_latency_ms int, health_probe_model text, health_source text,
+ availability_state text, availability_recover_at timestamptz, quota_state text,
+ quota_recover_at timestamptz, lifecycle_status text, auto_disabled_at timestamptz,
+ auto_enabled_at timestamptz, auto_enabled_reason text, auto_disabled_reason text,
+ state_reason_code text, state_reason_detail text, state_updated_at timestamptz,
+ last_probe_at timestamptz, probe_consecutive_failures int, last_probe_success boolean, manual_disabled boolean);
+ INSERT INTO credentials(id,lifecycle_status,quota_state,availability_state,health_status,state_updated_at,state_reason_code)
+ VALUES(7,'active','permanently_exhausted','suspended','warning',now() - interval '5 minutes','quota_permanent')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&CredentialProbeV2{db: pool}).writeHealth(ctx, 7, probeResult{
+		HealthStatus:      "unreachable",
+		HealthError:       "probe failed: upstream 401",
+		HealthLatencyMs:   42,
+		HealthProbeModel:  "gpt-4o-mini",
+		HealthSource:      "probe",
+		AvailabilityState: "auth_failed",
+		EvidenceAt:        time.Now(),
+	})
+	var state, health, healthErr, source, reason, model string
+	var latency int
+	var checked, updated bool
+	err = pool.QueryRow(ctx, `SELECT availability_state, health_status, COALESCE(health_error,''),
+ COALESCE(health_source,''), COALESCE(state_reason_code,''), COALESCE(health_probe_model,''), health_latency_ms,
+ health_checked_at IS NOT NULL, state_updated_at > now() - interval '1 minute'
+ FROM credentials WHERE id=7`).Scan(&state, &health, &healthErr, &source, &reason, &model, &latency, &checked, &updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state != "auth_failed" || health != "unreachable" || healthErr != "probe failed: upstream 401" ||
+		source != "probe" || model != "gpt-4o-mini" || latency != 42 || !checked || !updated {
+		t.Fatalf("state=%q health=%q err=%q source=%q model=%q latency=%d checked=%v updated=%v",
+			state, health, healthErr, source, model, latency, checked, updated)
+	}
+	if reason != "quota_permanent" {
+		t.Fatalf("state_reason_code=%q, want quota_permanent (quota event owns reason columns)", reason)
+	}
+}

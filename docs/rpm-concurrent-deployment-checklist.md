@@ -1,5 +1,11 @@
 # RPM+Concurrency 复合闸部署前检查清单
 
+> **第二轮审计注（2026-12-28）**：§3.1 要求按 Sentinel/Cluster 验证 Redis HA，但当前网关实现使用
+> 单节点 `*redis.Client`（`cmd/gateway/main_dispatch_backend.go`），Redis Cluster 下 Lua 动态 key
+> `key..":seq"` 还会触发 CROSSSLOT；本轮未实现 Sentinel/Cluster 支持。该检查项应视为未满足的
+> 部署前提，而非现有能力说明。另见 `docs/audit/2026-12-28-代码对齐第二轮与批判式审计.md`。
+
+
 **版本**: 1.0  
 **日期**: 2026-12-28  
 **关联提交**: 83c45d2ec1 → f1a9269447

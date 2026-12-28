@@ -117,7 +117,9 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # vitest@5.0.2 engines 要求 node ^22.12 || ^24 || >=26（见 web/pnpm-lock.yaml），
+          # 其余 workflow 亦用 '22'。
+          node-version: '22'
           cache: 'pnpm'
           cache-dependency-path: web/pnpm-lock.yaml
 

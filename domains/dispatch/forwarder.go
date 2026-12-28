@@ -372,7 +372,11 @@ func (cf *credForwarder) acquireGiveUp(qr *QueuedRequest, gov Governor) time.Tim
 	if budget > 0 {
 		return time.Now().Add(budget)
 	}
-	if gov.Mode() == ModeConcurrency {
+	// 2026-12-28 第二轮审计修复：复合模式的第一步也是并发等待（等槽），
+	// 默认 budget=0 时必须与纯并发模式一样零 giveUp（等到 ctx 取消），
+	// 否则返回 time.Now() 会让 redis 并发闸在抢槽前就判过期 ⇒ 默认配置 100% 拒流。
+	// 复合模式第二步的 RPM 检查在 compositeGovernor 里对零 giveUp 用 5s 短超时。
+	if gov.Mode() == ModeConcurrency || gov.Mode() == ModeRPMAndConcurrent {
 		return time.Time{}
 	}
 	return time.Now()

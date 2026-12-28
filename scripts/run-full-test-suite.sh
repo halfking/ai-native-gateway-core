@@ -68,24 +68,32 @@ FAILED_TESTS=0
 # ==================================================
 log_info "=== Phase 1: Go Tests with Coverage ==="
 
+# 2026-12-28 第二轮审计修正：原版在 set -euo pipefail 下有两个必炸点：
+#  1) `cmd | tee log` 失败时 pipefail 直接中止脚本，下面的 `if [ $? -eq 0 ]` 永远到不了；
+#  2) `((PASSED_TESTS++))` 在变量为 0 时返回 1，set -e 直接退出。
+# 统一改成「pipeline 放进 if 条件 + 显式加法」，让失败也被记录并出报告。
 if [ "$SKIP_DB" = true ]; then
     log_warn "Skipping database-dependent tests"
-    go test ./... -short -coverprofile="${OUTPUT_DIR}/coverage-go.out" -covermode=atomic \
-        2>&1 | tee "${OUTPUT_DIR}/go-test.log"
+    if go test ./... -short -coverprofile="${OUTPUT_DIR}/coverage-go.out" -covermode=atomic \
+        2>&1 | tee "${OUTPUT_DIR}/go-test.log"; then
+        log_info "✓ Go tests passed"
+        PASSED_TESTS=$((PASSED_TESTS + 1))
+    else
+        log_error "✗ Go tests failed"
+        FAILED_TESTS=$((FAILED_TESTS + 1))
+    fi
 else
     log_info "Running all Go tests (including database tests)"
-    go test ./... -coverprofile="${OUTPUT_DIR}/coverage-go.out" -covermode=atomic \
-        2>&1 | tee "${OUTPUT_DIR}/go-test.log"
+    if go test ./... -coverprofile="${OUTPUT_DIR}/coverage-go.out" -covermode=atomic \
+        2>&1 | tee "${OUTPUT_DIR}/go-test.log"; then
+        log_info "✓ Go tests passed"
+        PASSED_TESTS=$((PASSED_TESTS + 1))
+    else
+        log_error "✗ Go tests failed"
+        FAILED_TESTS=$((FAILED_TESTS + 1))
+    fi
 fi
-
-if [ $? -eq 0 ]; then
-    log_info "✓ Go tests passed"
-    ((PASSED_TESTS++))
-else
-    log_error "✗ Go tests failed"
-    ((FAILED_TESTS++))
-fi
-((TOTAL_TESTS++))
+TOTAL_TESTS=$((TOTAL_TESTS + 1))
 
 # Generate Go coverage report
 if [ -f "${OUTPUT_DIR}/coverage-go.out" ]; then
@@ -100,16 +108,14 @@ fi
 log_info "=== Phase 2: Security Desensitization Tests ==="
 
 cd "${PROJECT_ROOT}"
-bash tests/security_desensitization_integration_test.sh 2>&1 | tee "${OUTPUT_DIR}/security-test.log"
-
-if [ $? -eq 0 ]; then
+if bash tests/security_desensitization_integration_test.sh 2>&1 | tee "${OUTPUT_DIR}/security-test.log"; then
     log_info "✓ Security tests passed"
-    ((PASSED_TESTS++))
+    PASSED_TESTS=$((PASSED_TESTS + 1))
 else
     log_error "✗ Security tests failed"
-    ((FAILED_TESTS++))
+    FAILED_TESTS=$((FAILED_TESTS + 1))
 fi
-((TOTAL_TESTS++))
+TOTAL_TESTS=$((TOTAL_TESTS + 1))
 
 # ==================================================
 # 3. Frontend Tests with Coverage
@@ -124,16 +130,14 @@ if [ "$SKIP_FRONTEND" = false ]; then
         npm install
     fi
     
-    npm test -- --coverage --reporter=verbose 2>&1 | tee "${OUTPUT_DIR}/frontend-test.log"
-    
-    if [ $? -eq 0 ]; then
+    if npm test -- --coverage --reporter=verbose 2>&1 | tee "${OUTPUT_DIR}/frontend-test.log"; then
         log_info "✓ Frontend tests passed"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ Frontend tests failed"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # Copy frontend coverage
     if [ -d "coverage" ]; then
@@ -150,17 +154,15 @@ fi
 log_info "=== Phase 4: Compile Verification ==="
 
 cd "${PROJECT_ROOT}"
-go build -o "${OUTPUT_DIR}/gateway-test" ./cmd/gateway 2>&1 | tee "${OUTPUT_DIR}/compile.log"
-
-if [ $? -eq 0 ] && [ -f "${OUTPUT_DIR}/gateway-test" ]; then
+if go build -o "${OUTPUT_DIR}/gateway-test" ./cmd/gateway 2>&1 | tee "${OUTPUT_DIR}/compile.log" && [ -f "${OUTPUT_DIR}/gateway-test" ]; then
     log_info "✓ Compilation passed"
     ls -lh "${OUTPUT_DIR}/gateway-test"
-    ((PASSED_TESTS++))
+    PASSED_TESTS=$((PASSED_TESTS + 1))
 else
     log_error "✗ Compilation failed"
-    ((FAILED_TESTS++))
+    FAILED_TESTS=$((FAILED_TESTS + 1))
 fi
-((TOTAL_TESTS++))
+TOTAL_TESTS=$((TOTAL_TESTS + 1))
 
 # ==================================================
 # Generate Combined Report

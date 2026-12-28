@@ -748,11 +748,11 @@ func specToCredentialRef(spec GovernorSpec) CredentialRef {
 		// selectLimitForMode), spec.RPMLimit is the RPM cap. Both must be
 		// > 0 for the composite governor to enforce anything.
 		cred.ConcurrencyLimit = spec.Limit
+		// 2026-12-28 第二轮审计修复：不得用并发的 spec.Limit 抬高 RPM 上限
+		// （并发 50 + RPM 40 时原逻辑把有效 RPM 变成 50 ⇒ 超配额 25%）。
+		// RPM 上限只认 spec.RPMLimit；缺失（<=0）留给 governorForCredential
+		// 的 fail-closed 校验拒绝。
 		cred.RPMLimit = spec.RPMLimit
-		if spec.Limit > cred.RPMLimit {
-			// Defensive: publisher mirror may carry the larger of the two.
-			cred.RPMLimit = spec.Limit
-		}
 		cred.TPMLimit = spec.TPMLimit
 	default:
 		// ModeConcurrency or ModeDisabled or empty (default concurrency).

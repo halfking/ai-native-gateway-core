@@ -290,24 +290,31 @@ func TestVendor_Roundtrip_AnthropicToOpenAI(t *testing.T) {
 	})
 }
 
-// TestNegativeControl_ShouldFail 负控测试：故意使用错误断言
+// TestNegativeControl_ShouldFail 负控测试：非法输入必须被拒绝（返回 error）。
+//
+// 2026-12-28 第二轮审计修正：旧版无条件 t.Skip 后接一个"故意错误"的断言，
+// 永远不会执行，等于没有负控；commit 641ba6fdcc 却称其"验证失败检测能力"。
+// 现改为会真实执行的负控：畸形/字段类型错误的请求体必须让解析器报错，
+// 防止解析器对非法输入静默成功（吞错）。
 func TestNegativeControl_ShouldFail(t *testing.T) {
-	t.Skip("This is a negative control test - normally skipped")
-
-	body := `{
-		"model": "gpt-4",
-		"messages": [
-			{"role": "system", "content": "You are helpful"},
-			{"role": "user", "content": "hi"}
-		]
-	}`
-	req, err := ParseOpenAI([]byte(body))
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "malformed json",
+			body: `{"model":"gpt-4","messages":[{"role":"user","content":"hi"}`,
+		},
+		{
+			name: "messages wrong type",
+			body: `{"model":"gpt-4","messages":"not-an-array"}`,
+		},
 	}
-
-	// 故意错误的断言 - 这个测试应该失败
-	if req.System != nil && req.System.Content == "You are helpful" {
-		t.Error("NEGATIVE CONTROL: This assertion is intentionally wrong")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ParseOpenAI([]byte(tc.body)); err == nil {
+				t.Errorf("ParseOpenAI(%s) succeeded, want error", tc.name)
+			}
+		})
 	}
 }

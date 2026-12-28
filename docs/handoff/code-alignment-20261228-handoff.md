@@ -1,5 +1,16 @@
 # 代码对齐项目交接文档
 
+> **第二轮订正（2026-12-28）：本文是 20:05 的历史快照，已被
+> `docs/handoff/code-alignment-20261228-round2-handoff.md` 取代。**
+> - 全文「831 个测试函数」失实：同一 HEAD `af7f0d6e16` 实测 `^func Test` 为 26,774 个（5,086 文件）。
+> - §4.1「未提交改动: 0 / 未跟踪文件: 0」失实：本文成文时工作树已有未跟踪文件
+>   （如 `tests/AUDIT_REPORT_FINAL.md` 15:55、`tests/HANDOVER.md` 18:23）；第二轮实测
+>   `git status --porcelain -uall | grep -c '^??'` = 1346（其中 1343 个为
+>   `docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/**`
+>   代理报告产物，另有并行会话 WIP 与规划笔记）。
+> - 「无 SQL 注入 / 无凭据泄漏 / 无数据竞争」等结论未经 `-race` 与全量测试支撑，仅为静态观感；
+>   第二轮已对凭据探测回退 UPDATE 等实际缺陷做修复并留测试证据。
+
 **交接时间**: 2026-12-28 20:05  
 **执行人**: Codex AI Agent  
 **任务类型**: 代码对齐、分支清理、全面审计

@@ -2189,6 +2189,38 @@ func (c *CredentialProbeV2) writeHealth(ctx context.Context, credID int, pr prob
 			slog.Info("credential probe v2: writeHealth skipped stale result",
 				"credential_id", credID, "health_status", pr.HealthStatus)
 		}
+		// 2026-12-28 第二轮审计修复：3431503472 把健康面从回退里删掉后，
+		// 硬配额行的失败探测再也不更新 health_*（health_error/checked_at 永久陈旧）。
+		// 这里补一条独立、受 #5 乐观闸门保护的失败健康面更新：簿记语句保持
+		// 无条件（R27 契约），健康面只在证据不旧于库内裁决时落库，避免覆盖更新鲜状态；
+		// 原因两列 state_reason_* 仍不归探针写（留给配额事件）。
+		if pr.HealthStatus != "healthy" {
+			if _, err := c.db.Exec(execCtx, `
+				UPDATE credentials
+				SET health_status = $1,
+				    health_error = $2,
+				    health_checked_at = NOW(),
+				    health_latency_ms = $3,
+				    health_probe_model = $4,
+				    health_source = $5,
+				    availability_state = $6,
+				    availability_recover_at = $7,
+				    state_updated_at = NOW()
+				WHERE id = $8
+				  AND (
+				      lifecycle_status = 'active'
+				      OR (lifecycle_status = 'disabled' AND auto_disabled_at IS NOT NULL)
+				  )
+				  AND COALESCE(manual_disabled, FALSE) = FALSE
+				  AND COALESCE(state_reason_code, '') <> 'balance_floor'
+				  AND quota_state IN ('permanently_exhausted', 'balance_exhausted')
+				  AND ($9::timestamptz IS NULL OR COALESCE(state_updated_at, to_timestamp(0)) < $9::timestamptz)
+			`, pr.HealthStatus, pr.HealthError, pr.HealthLatencyMs, pr.HealthProbeModel,
+				pr.HealthSource, pr.AvailabilityState, recoverAt, credID, evidenceAt); err != nil {
+				slog.Warn("credential probe v2: hard-quota fresh health update failed",
+					"credential_id", credID, "health_status", pr.HealthStatus, "error", err)
+			}
+		}
 		return
 	}
 	if pr.BindingOnly {

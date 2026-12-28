@@ -1,5 +1,13 @@
 # RPM+Concurrency 最终补充验证报告
 
+> **第二轮审计订正（2026-12-28）**：本文内部存在自相矛盾（§1.1 将「PATCH 回归测试」记为 ✓，
+> 后文又列「修复代码未测试 高」）；实测 `admin/provider_credential_composite_patch_test.go` 的
+> `TestUpdateCredentialCompositeModeValidation` 在无 TEST_DATABASE_URL/V373 环境为 **SKIP**（非 PASS），
+> 即该回归测试在默认环境从未执行。另：本轮实测发现并修复复合闸默认 `max_queue_wait_ms=0` 时
+> 100% 拒流（`acquireGiveUp` 对 rpm_and_concurrent 返回 time.Now()）与 RPM 上限被并发值抬高两处缺陷，
+> 详见 `docs/audit/2026-12-28-代码对齐第二轮与批判式审计.md`。
+
+
 **执行时间**: 2026-12-28 09:50 - 11:00  
 **验证范围**: 83c45d2ec1 → f1a9269447 + 本地修复  
 **状态**: 部分完成（环境阻塞）

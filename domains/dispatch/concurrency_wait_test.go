@@ -117,6 +117,25 @@ func TestAcquireGiveUpZeroBudgetRPM(t *testing.T) {
 	}
 }
 
+// TestAcquireGiveUpZeroBudgetComposite 钉住 rpm_and_concurrent 默认 budget=0
+// 时必须是零 giveUp（等槽语义）：原实现落到 time.Now()，复合闸第一步在抢槽前
+// 就判过期，默认配置下每条请求必 pace_timeout。
+func TestAcquireGiveUpZeroBudgetComposite(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxQueueWaitMS = 0
+	hot := &atomic.Value{}
+	hot.Store(&cfg)
+	p := NewPipeline(Deps{HotCfg: hot})
+	ref := cred(1, ModeRPMAndConcurrent, 10)
+	ref.RPMLimit = 40
+	cf := &credForwarder{cred: ref, gov: &compositeGovernor{mode: ModeRPMAndConcurrent}, pipe: p}
+	qr := NewQueuedRequest("g", "t", "m", context.Background(), nil)
+	qr.SelectedCred = ref
+	if got := cf.acquireGiveUp(qr, cf.govLocked()); !got.IsZero() {
+		t.Fatalf("composite zero-budget giveUp = %v, want zero time.Time", got)
+	}
+}
+
 func TestWaitWithinBudgetZeroGiveUpAllowsSleep(t *testing.T) {
 	wait, ok := waitWithinBudget(time.Now(), 50*time.Millisecond, time.Time{})
 	if !ok || wait != 50*time.Millisecond {

@@ -156,5 +156,18 @@ jobs:
       - name: Full ursmcheck with disposable PostgreSQL
         run: |
           set -eu
+          # ubuntu-24.04 默认 apt 源没有 postgresql-17（只有 16）；prepare-ursm.sh
+          # 会直接 apt-get install postgresql-17，缺 PGDG 源时必定失败。
+          # 仅在缺失 PG17 时补 PGDG 源（幂等；Codeup 已预装 PG17 的 runner 不走这里）。
+          if [ ! -x /usr/lib/postgresql/17/bin/postgres ]; then
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+              -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            . /etc/os-release
+            sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null <<EOF
+          deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main
+          EOF
+            sudo apt-get update
+          fi
           bash .workflow/prepare-ursm.sh
           make guards-ursmcheck-isolated
