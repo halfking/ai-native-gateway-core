@@ -584,6 +584,27 @@ func TestMaskToolResultFastPathIsRuleSuperset(t *testing.T) {
 		{"github_fine_grained", "tok github_pat_" + strings.Repeat("q", 60)},
 		{"slack", "tok xoxb-1234567890-" + strings.Repeat("x", 16)},
 		{"gitlab", "tok glpat-" + strings.Repeat("z", 20)},
+		// ★ 2026-12-29（供应商凭据统一测试验收缺口轮）★：**catalog 供应商前缀**。
+		//
+		//	这 5 条与 `domains/secretmask` 同批新增的规则一一对应
+		//	（cohere `co-`／perplexity `pplx-`／xai `xai-`／
+		//	 nvidia `nvapi-`／fireworks `fw_`）。
+		//
+		//	★ 为什么必须进这个门 ★：**预筛短路**是本层最隐蔽的失败模式
+		//	—— `MaskToolResult` 先跑 `mayContainSensitive`（廉价预筛），
+		//	**不命中就原样返回**，压根不跑 secretmask 规则
+		//	⇒ ⇒ 「规则表加了前缀」但「预筛表没加」⇒ **明文原样放行**，
+		//	而且**没有任何其他测试会红**。
+		//
+		//	★ 变异实证（2026-12-29）★：从 `credentialMarkers` 删掉这 5 个
+		//	前缀 ⇒ secretmask 侧的测试**全绿**（它直接调 `MaskSecrets`，
+		//	绕过了预筛）⇒ **只有本门**能抓到 ⇒ 这是本轮唯一能钉住
+		//	「MCP 预筛短路」这条风险的断言。
+		{"cohere", "tok co-" + strings.Repeat("c", 40)},
+		{"perplexity", "tok pplx-" + strings.Repeat("p", 40)},
+		{"xai", "tok xai-" + strings.Repeat("x", 80)},
+		{"nvidia", "tok nvapi-" + strings.Repeat("n", 40)},
+		{"fireworks", "tok fw_" + strings.Repeat("f", 32)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

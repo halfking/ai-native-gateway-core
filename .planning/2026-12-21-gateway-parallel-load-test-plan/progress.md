@@ -405,3 +405,40 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
 - **遗留（未在本轮授权范围）**：outbox 存量仍约 66 万行（drainer ~75–82 行/s 正常排空，不删数据行）；
   共享 PG autovacuum 仍在追赶其他大表；request_log 写超时端到端诱发未做；211
   `credential_probe_queue` 历史僵尸行未对齐；R-05 契约未改。
+
+### Phase 16: 2026-12-29 路由记忆/异常转移/自动切回 真机复跑（R-LIVE 单 run 9/2/1 + full L1–L7 启动）
+
+- **前置**：211 活跃槽 8781 = `2.6.22-e66f580a-20261228-3575`（含 `1dd887c319` 及之后修复，
+  未重部署；注意其后 main 又合入 `6ae19daa9c`/`40414a9ead`/`8636ef8a8d`/`e546677e0b` 未部署）；
+  30 mock 池经 `env-up` 重启加载新版 `server-v3.py`，`/admin/profile` 实测接受并回读
+  `slow_latency_min_ms=5000`、`slow_latency_max_ms=30000`、`server_error_rate=1.0`（1.5 被 400 拒）。
+- **隔离修复**（`0f35f5b18a`）：`set_profile` 为部分更新，`HEALTHY_PROFILE` 未重置新字段会让
+  R-10 的 `server_error_rate=1.0` 泄漏到 R-11/R-12；已在 `routing_reliability.py`/`campaign_ctl.py`/
+  `mock_pool.py` 显式重置默认值并加单测（27 条 OK）。
+- **单 run 全 12 场景**（`routing_reliability.py --scenario all`，run `20261229T004338-13655`，
+  00:43:38–01:47:24 CST，未拆分拼数）：**9 PASS / 2 FAIL / 1 UNKNOWN**
+  - PASS：R-01/02/04/05/06/07/08/09/11（R-08 切回 592.2s/1500s；R-11 两 cycle 均 PASS；
+    目标凭据轮转 `[99566,99574,99571,99570,99564,99563,99569,99568,99573]`）。
+  - **R-03 FAIL**：`failover_observed=0`。受影响 4 会话 14/14 请求全打 slow 端口 19091 且 200
+    （最高 31482.7ms）；slow 5–30s < `UpstreamTimeout=150s`（`config/config.go:602`）⇒ 按成功处理、
+    不会 failover；历史 PASS 依赖恒真 `sibling_nodes_serving`。未放宽断言，登记遗留（方案待拍板）。
+  - **R-10 FAIL**：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全允许）；recovery ok=1378/1386=0.9942、
+    切回 12/12 185.4s；唯一 FAIL 为 recovery `unexplained_errors`（recovery-1 8 个 `upstream_blocked`，
+    `allowed=[]`）。已补 R-10 recovery `allow_error_classes=["gateway_5xx","upstream_blocked"]`
+    （与 fault 同集合、`min_ok_rate=0.9` 不变）+ 单测；本次读数不改，下次运行生效。
+  - **R-12 UNKNOWN**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN）；事后只读复查同 208 个
+    `server_request_id` 在 `routing_decision_log_hot` **208/208 全部存在**（缺失 82 行仅查询时点未可见，
+    非丢数）；其余全 PASS（fault 4269/4269、failover 514、4 端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。
+- **Go 定向补充测试**（2026-12-29）：`autoroute` `TestDeciderModelRoutable` ok 0.662s；
+  `credential` `TestRecoverFromQuotaProbe|TestResetQuarantinedByCredential` ok 0.585s；
+  `streaming` `TestAutoModelFailback|TestAutoModelRoutable|TestApplyModelFailback|TestDetectAndHandleModelSwitch`
+  ok 0.795s（含 NonChatProtocols messages/responses、CrossRequestDegradeRecorded 全 PASS）。
+- **报告/HTML 同步**：`20261228-routing-reliability-critical-audit-report.md`（§3.1 真机读数、§5 命令结果、
+  §6 遗留）＋ HTML 总结（新增「〇 真机复跑」节）＋ `INDEX.md`；提交 `6ad6ea5252` 已 FF 推送并 ls-remote 对拍一致。
+- **full L1–L7 默认时长重跑（进行中）**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1
+  GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 campaign_ctl.py ci --mode full`，
+  run `20261228T175246-879342000`，2026-12-28T17:52:46Z（01:52 CST）启动；env-up PASS
+  （12 mock 端口 healthy）、seed ok（12 providers/12 credentials/72 offers/60 keys）；当前 00-L1-healthy。
+  启动前共享 PG 背景：`request_journey_observation_outbox` ≈745,887→742,760 行（净排空 ~44/s，
+  `attempts=0` 745,127 行、6,703 MB、最早 2026-12-25 21:44）——历史 full L7 `missing_request_log=4`
+  与该积压相关；结果待完成后回填。

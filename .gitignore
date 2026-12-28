@@ -584,3 +584,5 @@ tests/.test-output/
 test-results-*/
 coverage*.out
 coverage*.html
+ci-reports/
+ci-artifacts-*/

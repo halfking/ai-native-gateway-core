@@ -1648,7 +1648,23 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	credID, err := strconv.Atoi(credIDStr)
-	if err != nil {
+	if err != nil || credID <= 0 {
+		// ★ 2026-12-29（供应商凭据统一测试验收缺口轮）★：**补 `<= 0` 守卫**。
+		//
+		//	根因：`strconv.Atoi` 对 "-1" / "0" **不返回 error** ⇒ 旧判据
+		//	（只查 err）放行了**零与负数**凭据 ID ⇒ 它们一路走到
+		//	`credentials` 表的 WHERE 子句。
+		//
+		//	危害面：
+		//	① `DELETE /api/providers/{id}/credentials/-1` ⇒ UPDATE 影响
+		//	   **0 行**（不是错误行）⇒ 但语句本身被执行；
+		//	② 更要紧的是**两条路径口径不一致** ——
+		//	   `admin/credential_secret_routes.go:34` 的同一类解析**有**
+		//	   `|| credID <= 0` 守卫 ⇒ 同一个「非法凭据 ID」在
+		//	   `/api/credentials/{id}/…` 是 400，在
+		//	   `/api/providers/{id}/credentials/{cid}` 却能进到落库。
+		//
+		//	修法：与 secrets 路径对齐，补 `credID <= 0` ⇒ 统一 400。
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
 		return
 	}
