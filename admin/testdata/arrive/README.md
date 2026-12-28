@@ -1,6 +1,6 @@
 # 本地推理范围与并发到达事件
 
-两项测试独立运行。前者显式固定候选范围，经真实执行器和调度器访问回环 HTTP。
+前两项测试独立运行。前者显式固定候选范围，经真实执行器和调度器访问回环 HTTP。
 首次使用 A 收到 503 后，获准的本地 B 必须按顺序接手并返回流内容。
 同地址未授权的 B、另一地址的外部 B 均不得收到请求，执行器须报错。
 这里不测试 429 换模型、RPM 或并发额度配置。
@@ -42,6 +42,36 @@ go test -mod=vendor -p=1 -parallel=1 -count=1 -timeout=90s -v \
 另在临时 audit.js 中将渲染用的 `events.get(id)` 固定为 `events.get('local')`
 并重建页面，预期两个组件都显示跳过且测试失败。
 
-浏览器用例注入管理员、候选和探针，未挂执行器，两次响应均应为 503
+独立组件浏览器用例注入管理员、候选和探针，未挂执行器，两次响应均应为 503
 `executor_unavailable`。不验证真实脱敏内容、完整 /live 页面或真实上游。
-两项测试未串成同一请求，未覆盖生产路由刷新、排队公平性或 SSE 重连。
+前两项测试未串成同一请求，未覆盖生产路由刷新、排队公平性或 SSE 重连。
+
+## 完整 /live 页面与切换回放
+
+在上面的 Bash 环境中，从根目录执行以下命令。若复用其他工作树的依赖，
+请先 export WEB_MODULES。需要支持 WebGL2 和 SwiftShader 的 Chromium。
+构建目录必须是新目录。应用使用真实入口、路由、liveStreamStore 和 WebGL 拓扑，
+测试构建在临时副本中读取 store，并观测 Three.js 播放参数和绘制路径。
+
+```bash
+bash admin/testdata/arrive/build-live.sh "$work/full"
+export LIVE_DIST="$work/full/dist"
+go test -mod=vendor -p=1 -parallel=1 -count=1 -timeout=120s -v \
+  -run '^TestLivePageReplay$' ./admin/testdata/arrive
+bash admin/testdata/arrive/negative-live.sh
+```
+
+browser-use 打开 /live，在页面内通过 DOM 点击请求行和回放按钮。两次请求共享
+解析器屏障。服务端通过 Hub.Publish 补充不含本地标记的请求卡片，真实
+ChatHandler 和 emitter 提供 arrive。先按列表首行核对最新请求，再依次选择
+req-a（本地）、req-b（外部）、req-a。每次自动播放后点击回放，前两次在
+播放中切换。检查唯一高亮、监视器、跳过文字、store 事件、播放参数与绘制 ID。
+六次播放的 localBypass 应依次为 true、true、false、false、true、true。
+
+负控脚本逐次复制未压缩构建，分别污染外部 arrive、固定选中轨迹、替换回放轨迹、
+放行旧请求绘制。每项必须命中特定断言。若打包器输出改变，请核对变异位置。
+测试保留临时日志，缺少预期变异点或浏览器启动失败不会算通过。
+
+启动状态、管理员身份、请求卡片及辅助 API 使用本地测试数据。两次请求在
+执行器前结束，只覆盖入口站的真实回放，不覆盖完整上游飞行、真实遥测落库、
+生产认证、排队或提供商故障切换。切换指页面选中请求的变化。

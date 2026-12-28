@@ -58,9 +58,18 @@ func (pool *auditResolver) GetCandidatesByModality(ctx context.Context, model, p
 }
 
 func TestConcurrentArrivalRendering(t *testing.T) {
-	dist := os.Getenv("ARRIVE_DIST")
+	runArrival(t, "ARRIVE_DIST", "")
+}
+
+func TestLivePageReplay(t *testing.T) {
+	runArrival(t, "LIVE_DIST", "/live")
+}
+
+func runArrival(t *testing.T, key, path string) {
+	t.Helper()
+	dist := os.Getenv(key)
 	if !filepath.IsAbs(dist) {
-		t.Fatal("build the test page first and set ARRIVE_DIST")
+		t.Fatal("build the test page first and set " + key)
 	}
 	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
 		t.Fatal(err)
@@ -86,12 +95,38 @@ func TestConcurrentArrivalRendering(t *testing.T) {
 	mux.HandleFunc("/api/admin/live-stream", func(writer http.ResponseWriter, req *http.Request) {
 		hub.HandleLiveStream(writer, admin.SetAuthContext(req, &admin.AuthContext{Role: "super_admin"}))
 	})
-	mux.Handle("/v1/chat/completions", chat)
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		chat.ServeHTTP(w, r)
+		if path == "" {
+			return
+		}
+		// Supply the telemetry card only. The handler emits the real arrival independently.
+		id := r.Header.Get("X-Request-Id")
+		model := map[string]string{"req-a": "local", "req-b": "external"}[id]
+		hub.Publish(admin.LiveRequest{Type: "request", RequestID: id, Model: model, CanonicalName: model,
+			Ts: time.Now().UTC().Format(time.RFC3339Nano), TenantID: "default", ClientProfile: "browser",
+			ProviderCode: "loopback", Status: "failure"})
+	})
+	mux.HandleFunc("/live", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join(dist, "index.html"))
+	})
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/system/bootstrap/status" {
+			fmt.Fprint(w, `{"activated":true}`)
+			return
+		}
+		if r.URL.Path == "/api/auth/me" {
+			fmt.Fprint(w, `{"user":{"id":1,"username":"fixture","role":"super_admin"}}`)
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	})
 	mux.Handle("/", http.FileServer(http.Dir(dist)))
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	defer server.CloseClientConnections()
-	cmd := exec.Command("bash", "browser.sh", server.URL, t.TempDir())
+	cmd := exec.Command("bash", "browser.sh", server.URL+path, t.TempDir())
 	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
