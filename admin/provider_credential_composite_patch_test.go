@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -85,7 +86,7 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !contains(respBody, "rpm_limit > 0") {
+		if !containsSubstring(respBody, "rpm_limit > 0") {
 			t.Errorf("response missing 'rpm_limit > 0': %s", respBody)
 		}
 	})
@@ -119,7 +120,7 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !contains(respBody, "concurrency_limit > 0") {
+		if !containsSubstring(respBody, "concurrency_limit > 0") {
 			t.Errorf("response missing 'concurrency_limit > 0': %s", respBody)
 		}
 	})
@@ -200,7 +201,7 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !contains(respBody, "rpm_limit > 0") {
+		if !containsSubstring(respBody, "rpm_limit > 0") {
 			t.Errorf("response missing 'rpm_limit > 0': %s", respBody)
 		}
 	})
@@ -234,7 +235,7 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !contains(respBody, "concurrency_limit > 0") {
+		if !containsSubstring(respBody, "concurrency_limit > 0") {
 			t.Errorf("response missing 'concurrency_limit > 0': %s", respBody)
 		}
 	})
@@ -305,28 +306,9 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 func getTestDatabaseURL() string {
 	// Default test database (adjust as needed)
 	// In CI/local testing, set LLM_GATEWAY_TEST_DATABASE_URL
-	url := "postgres://postgres:postgres@localhost:5432/llm_gateway_test?sslmode=disable"
-	if envURL := lookupEnv("LLM_GATEWAY_TEST_DATABASE_URL"); envURL != "" {
+	url := "postgres://test@localhost:5432/llm_gateway_test?sslmode=disable"
+	if envURL := os.Getenv("LLM_GATEWAY_TEST_DATABASE_URL"); envURL != "" {
 		url = envURL
 	}
 	return url
-}
-
-func lookupEnv(key string) string {
-	// Simple env lookup without os dependency
-	// (Handler tests already import necessary packages)
-	return ""
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(s) > len(substr) && findSubstring(s, substr))
-}
-
-func findSubstring(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }
