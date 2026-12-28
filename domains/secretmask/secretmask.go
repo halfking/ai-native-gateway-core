@@ -101,6 +101,39 @@ var secretPatterns = []secretRule{
 	{re: regexp.MustCompile(`xox[baprs]-[a-zA-Z0-9-]{10,}`)},
 	// GitLab personal access token.
 	{re: regexp.MustCompile(`glpat-[a-zA-Z0-9_-]{16,}`)},
+	// ★ 2026-12-29（供应商凭据统一测试验收缺口轮）★：**catalog 供应商前缀**。
+	//
+	//	根因：审计 §4.2 的「secretmask 规则全覆盖」逐条核实 ⇒ 本层**没有**
+	//	任何一条规则覆盖以下 5 个**已在 catalog 内启用**的供应商形态
+	//	⇒ 它们的 key 在摘要输入 / 审计环（长期留存面）里**整条明文穿过**。
+	//
+	//	实测（2026-12-29，admin/supplier_credential_mask_test.go 暴露）：
+	//
+	//	· Cohere      `co-…`      ⇒ 整条明文穿过
+	//	· Perplexity  `pplx-…`    ⇒ 整条明文穿过
+	//	· xAI (Grok)  `xai-…`      ⇒ 整条明文穿过
+	//	· NVIDIA NIM  `nvapi-…`    ⇒ 整条明文穿过
+	//	· Fireworks   `fw_…`       ⇒ 整条明文穿过
+	//
+	//	这 5 条**不加** wordStart（与既有厂商前缀规则同口径：固定前缀本身
+	//	够长 ⇒ 词内误伤极小，而凭据贴在 `__`/标识符后时仍要遮）。
+	//
+	//	下界按各厂商公开格式留余量；`co-` / `xai-` 这类短前缀要求本体
+	//	≥ 20 位，避免把普通英文单词（如 `co-` 后接长词）误当凭据。
+	//
+	//	★ 仍然登记残余：厂商未知（无固定前缀）形态本层仍抓不到
+	//	  ⇒ 本层是**减漏**不是**止漏**（见包注释）。
+	//
+	// Cohere API key: co-<40 alnum>.
+	{re: regexp.MustCompile(`co-[a-zA-Z0-9]{20,}`)},
+	// Perplexity API key: pplx-<40+ alnum>.
+	{re: regexp.MustCompile(`pplx-[a-zA-Z0-9]{20,}`)},
+	// xAI (Grok) API key: xai-<80 alnum>.
+	{re: regexp.MustCompile(`xai-[a-zA-Z0-9]{20,}`)},
+	// NVIDIA NIM API key: nvapi-<40 alnum>.
+	{re: regexp.MustCompile(`nvapi-[a-zA-Z0-9]{20,}`)},
+	// Fireworks AI API key: fw_<32+ alnum>.
+	{re: regexp.MustCompile(`fw_[a-zA-Z0-9]{20,}`)},
 	// Generic OpenAI-style sk- prefix with enough trailing entropy to avoid
 	// clobbering common words; kept lenient to catch Project/Service keys too.
 	//
