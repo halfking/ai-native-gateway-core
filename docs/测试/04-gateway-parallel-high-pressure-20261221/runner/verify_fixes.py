@@ -195,6 +195,7 @@ def evaluate_pg_preflight(snapshot: dict[str, Any]) -> list[tuple[str, str, str]
         sample_note = " [samples: " + ", ".join(f"{s:.0f}ms" for s in api_latency_samples) + "]"
     api_bytes = int(snapshot.get("api_keys_bytes") or 0)
     api_live = int(snapshot.get("api_keys_live") or 0)
+    api_dead = int(snapshot.get("api_keys_dead") or 0)
     outbox_dead = int(snapshot.get("outbox_dead") or 0)
     outbox_bytes = int(snapshot.get("outbox_bytes") or 0)
     outbox_live = int(snapshot.get("outbox_live") or 0)
@@ -247,12 +248,16 @@ def evaluate_pg_preflight(snapshot: dict[str, Any]) -> list[tuple[str, str, str]
         )
 
     if api_bytes > 0 and api_live > 0 and api_bytes / api_live > 64 * 1024 and api_bytes > 50 * 1024 * 1024:
+        if api_dead > 10_000:
+            cause = f"dead_tup={api_dead} awaiting vacuum"
+        else:
+            cause = f"dead_tup={api_dead} (space reusable; VACUUM does not shrink the file)"
         findings.append(
             (
                 "WARN",
                 "api_keys_bloat",
                 f"api_keys size={api_bytes / (1024 * 1024):.0f}MiB for {api_live} live rows "
-                f"({api_bytes / api_live / 1024:.0f}KiB/row, dead tuples from blocked vacuum)",
+                f"({api_bytes / api_live / 1024:.0f}KiB/row, {cause})",
             )
         )
     elif api_bytes > 0 and api_live > 0:
@@ -479,6 +484,7 @@ def _collect_pg_snapshot() -> dict[str, Any]:
         "stuck_autovacuum": [],
         "api_keys_bytes": 0,
         "api_keys_live": 0,
+        "api_keys_dead": 0,
         "api_keys_latency_ms": None,
         "api_keys_latency_samples": [],
         "outbox_bytes": 0,
@@ -523,6 +529,8 @@ def _collect_pg_snapshot() -> dict[str, Any]:
             try:
                 snapshot["api_keys_bytes"] = int(rows[0][0])
                 snapshot["api_keys_live"] = int(rows[0][1])
+                if len(rows[0]) >= 3:
+                    snapshot["api_keys_dead"] = int(rows[0][2])
             except ValueError:
                 pass
     else:
