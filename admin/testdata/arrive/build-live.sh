@@ -30,11 +30,11 @@ function observe(anchor, observer) {
 }
 observe('journeys.forEach((source, i) => queueFlight', `
     if (replay) for (const j of journeys) {
-      window.dispatchEvent(new CustomEvent('live-play', {detail:[j.id, j.trace?.localBypass]}))
+      window.dispatchEvent(new CustomEvent('live-play', {detail:[j.id, j.trace?.localBypass, j.trace?.steps.map(s => s.action)]}))
     }`)
 observe('if (tracked) cue =', `
       if (pinned) {
-        window.dispatchEvent(new CustomEvent('live-draw', {detail:[journey.id, journey.trace?.localBypass]}))
+        window.dispatchEvent(new CustomEvent('live-draw', {detail:[journey.id, journey.trace?.localBypass, sample.id, sample.returning, journey.edges]}))
       }`)
 writeFileSync(file, code)
 JS

@@ -27,9 +27,11 @@ done
 port=$(head -1 "$profile/DevToolsActivePort")
 audit_browser() { browser-use --session "$session" --cdp-url "http://127.0.0.1:$port" "$@"; }
 audit_browser open "$url"
-if [[ "$url" == */live ]]; then
-  audit_browser eval "$(cat live.js)"
-  for attempt in {1..65}; do
+if [[ "$url" == */live* ]]; then
+  dispatch=false
+  [[ "$url" == *'?dispatch=1' ]] && dispatch=true
+  audit_browser eval "window.testDispatch=$dispatch;$(cat live.js)"
+  for attempt in {1..110}; do
     audit_browser eval 'window.liveResult || "waiting"' >"$work/result.txt"
     grep -Eq '^result: (PASS|FAIL) ' "$work/result.txt" && break
     sleep .5
