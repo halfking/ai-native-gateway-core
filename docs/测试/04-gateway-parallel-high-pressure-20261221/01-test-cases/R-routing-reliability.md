@@ -310,8 +310,11 @@ python3 -B .../runner/routing_reliability.py --plan
   - PASS：R-01/02/04/05/06/07/08/09/11（R-08 切回 592.2s/1500s；R-11 两 cycle 均 PASS；目标凭据轮转
     `[99566,99574,99571,99570,99564,99563,99569,99568,99573]`）。
   - **R-03 FAIL**：`failover_observed=0`。受影响 4 会话 14/14 请求全打 slow 端口 19091 并 200（最高 31482.7ms）；
-    slow 5–30s < `UpstreamTimeout=150s`（`config/config.go:602`）⇒ 按成功处理、不触发 failover；历史 PASS 靠
-    恒真 `sibling_nodes_serving`。未放宽断言，登记遗留（slow >150s + 改写超时语义 / mock 显式超时模式 / 调测试槽 timeout）。
+    slow 5–30s（客户端 timeout 60s）< `UpstreamTimeout=150s`（`config/config.go:602`）⇒ 按成功处理、不触发 failover；
+    且 build 3575 `FailoverDeadlineMS=120s` < 150s（L573/`40414a9ead` 改 180s 未部署）⇒ slow >150s 也会先按整轮
+    deadline 终态而不切节点；历史 PASS 靠恒真 `sibling_nodes_serving`。未放宽断言，登记遗留（需先部署 ≥40414a9ead
+    或批准热配置 `llmgw_dispatch_failover_deadline_ms`，再 slow >150s + 客户端 timeout >150s + fault 窗 ≥200s
+    改写超时语义；或 mock 显式超时模式；调测试槽配置本轮禁改）。
   - **R-10 FAIL**：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全 `gateway_5xx`/`upstream_blocked`）；
     recovery ok=1378/1386=0.9942、切回 12/12 185.4s；唯一 FAIL 为 recovery `unexplained_errors`
     （recovery-1 有 8 个 `upstream_blocked`，`allowed=[]`）。已补 R-10 recovery
