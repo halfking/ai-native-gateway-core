@@ -684,23 +684,23 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
    <th class="col-num">{{ t('common.quota', '配额余额') }}</th>
    <th>{{ t('users.table.lastLogin', ) }}</th>
           <th>{{ t('users.usage.lastActive', ) }}</th>
-          <th>{{ t('users.table.actions', $t('common.actions')) }}</th>
+          <th class="col-actions">{{ t('users.table.actions', $t('common.actions')) }}</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="u in filteredUsers" :key="u.id" class="row-click" @click="openDetail(u)">
-          <td>
+          <td class="col-user">
             <BarCell :pct="maxRequests > 0 ? ((usageOf(u)?.requests ?? 0) / maxRequests) * 100 : 0">
               <template #name>
-                <strong>{{ u.username }}</strong>
-                <span class="cell-sub">{{ u.display_name || '-' }}</span>
+                <strong :title="u.username">{{ u.username }}</strong>
+                <span class="cell-sub" :title="u.display_name || undefined">{{ u.display_name || '-' }}</span>
                 <span v-if="u.must_change_password" class="badge badge-yellow">{{ t('users.mustChangePassword.pending', ) }}</span>
               </template>
             </BarCell>
           </td>
-          <td>{{ u.email || '-' }}</td>
+          <td class="cell-clip" :title="u.email || undefined">{{ u.email || '-' }}</td>
           <td><code>{{ u.tenant_id }}</code></td>
-          <td>
+          <td class="cell-clip" :title="u.org?.name || undefined">
             <RouterLink v-if="u.org" :to="`/orgs/${u.org.id}?tab=members`" @click.stop>{{ u.org.name }}</RouterLink>
             <span v-else>—</span>
           </td>
@@ -721,7 +721,7 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
           <td :class="usageOf(u) && usageOf(u)!.last_active_at ? 'txt-ok' : 'txt-muted'">
             {{ fmtLastActive(usageOf(u)?.last_active_at) }}
           </td>
-          <td @click.stop>
+          <td class="col-actions" @click.stop>
             <button v-if="canViewLedger" class="btn btn-ghost btn-sm" :data-testid="'user-view-ledger-' + u.id" @click="goLedger(u)">{{ t('ledger.viewLedger') }}</button>
             <button class="btn btn-ghost btn-sm" @click="openDetail(u)">{{ t('users.action.detail', $t('common.button.detail')) }}</button>
             <!-- 用户全量信息（2026-12-02 用户综合信息轮）：跳多级看板用户级视图。 -->
@@ -1001,5 +1001,44 @@ select {
 
 .is-error {
   color: var(--danger);
+}
+
+/* 2026-12-28 /users 宽表治理：1440 视口 + 左侧栏时内容区 1144px，而 235 用户
+ * 数据下表格 min-content 曾达 1351px（用户名/邮箱超长 + 操作列按钮被挤成多行）。
+ * ① 长文本列设宽上限并省略（title 保留全文）；② 操作列冻结在滚动容器右侧，
+ * 横向滚动时「变更角色」等操作仍可见可达；③ 操作列定宽 170px 允许按钮换行，
+ * 不再把整张表撑宽。无媒体查询，不新增断点。 */
+.col-user strong {
+  display: inline-block;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.col-user .cell-sub {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-clip {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.col-actions {
+  position: sticky;
+  inset-inline-end: 0;
+  min-width: 170px;
+  max-width: 170px;
+  white-space: normal;
+  vertical-align: top;
+  background: var(--bg);
+  border-inline-start: 1px solid var(--border);
+}
+tbody tr:hover .col-actions {
+  background: var(--row-hover);
 }
 </style>

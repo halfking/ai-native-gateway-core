@@ -52,3 +52,31 @@
 - 中心门控：`showOpsPlatform()` / `isCoreNode()` = same-origin `/maintain-api/healthz` 可达（或 `VITE_SHOW_OPS_PLATFORM`）。边缘节点不展示。
 - Gateway 通过 `mergeRemoteOps` 替换本地 `opsplatform`；保留本地 `/ops/vibecoding`；隐藏 `/maintain/ops/donations`（既有 navHidden）。
 - 新 IA：左侧「运维中心」分组；旧 IA：顶栏同组。需部署含 maintain 的中心机（如 211）才可见完整远端超集。
+
+## 2026-12-28 /users 宽表横向溢出治理（211 验收遗留收口）
+
+**现象（211 验收实测）**：1440 视口 + 默认左侧栏（内容区 1144px），235 用户数据下 `/users`
+表格 min-content 达 1351px（用户名/邮箱超长 + 操作列 7 个按钮被挤成多行、行高膨胀）⇒
+「变更角色」落在横向滚动区外。flow 28 就绪锚点已改用无条件渲染的 `user-stats-bar`
+（`maestro/flows/28-default-sidebar-ia.yaml`），本治理修的是可用性本身。
+
+**方案评估与取舍**
+
+| 方案 | 结论 | 依据（Chromium 实测夹具，1144px 容器 / 13 列 / 7 按钮 / 211 形态超长行） |
+|---|---|---|
+| 列宽上限 + 省略号 | 采用：用户名/显示名 120px、邮箱/组织 110px，`text-overflow: ellipsis`；`title` 保留全文 | 长文本列 323px/341px → 164px/110px |
+| 冻结操作列 | 采用：`.col-actions` `position: sticky; inset-inline-end: 0`（LTR 右 / RTL 左）；实色背景 `var(--bg)`，悬停跟随 `var(--row-hover)` | 横向滚动时操作列右缘贴容器右缘（gap 0）；`dir=rtl` 容器 900 时贴左缘 |
+| 操作列定宽 | 采用：170px 允许按钮两列换行 | 不再把整表无限撑宽；按钮最大右缘 145 ≤ 170，3 行按钮 |
+| 低频动作收进 `ActionOverflowMenu` | 未实施（可作后续压缩项） | 会动 `user-full-profile-btn` 等既有门锚与测试；本轮不动 |
+| 隐藏列 / 减列 | 不采用 | 丢信息，且需产品裁决 |
+
+**结果**：夹具 `scrollWidth` 1344 → **1144（零横向溢出）**；行高 370 → 116。
+实现：`web/src/views/UsersView.vue`（`.col-user` / `.cell-clip` / `.col-actions`，无媒体查询、不新增断点）。
+
+**判据**：新增 `web/src/views/UsersView.responsive.test.ts`（2 用例：运行时 DOM 结构 + CSSOM 声明 +
+断点白名单）；8 处变异负控全捕获。相关读数：`UsersView.test.ts` + 新文件 19 passed、
+`vue-tsc --noEmit` rc=0、`responsive-audit.mjs --strict` PASS、`ui-audit.mjs --strict` rc=0、
+`html-table-semantics-audit.mjs --strict` rc=0、`hardcoded_cjk.baseline.test.ts` 3 passed。
+
+**诚实边界**：以上宽度/行高读数来自**复现真实组件 CSS + `style.css` 的最坏夹具**（headless Chrome），
+未在 211 真机复测（真机验收需另行部署/授权）；操作列冻结在紧凑屏（<1024）也生效（未加新断点）。

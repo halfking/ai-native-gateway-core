@@ -118,8 +118,9 @@ url: ${BASE_URL}
 # 不用 `user-change-role-btn`：它位于表格最右「操作」列，211 数据（235 用户、
 # 用户名/邮箱超长）会把表格 min-content 撑到 1351px > 内容区 1144px，表格容器
 # 可横向滚动（app-data-table__scroller--scroll），该列落在 1440 视口右侧之外
-# ⇒ Maestro 视口层级看不到（2026-12-27 211 验收实测）。本步判据是侧栏分组与
-# 自动展开，不是操作列按钮。
+# ⇒ Maestro 视口层级看不到（2026-12-27 211 验收实测）。2026-12-28 宽表治理已把
+# 该列冻结（UsersView.vue `.col-actions` sticky + 列宽上限/省略号），本步仍保留
+# `user-stats-bar` 锚点：它无条件渲染、与权限/数据无关，判据是侧栏分组与自动展开。
 - openLink: ${BASE_URL}/users
 - extendedWaitUntil:
     visible:
