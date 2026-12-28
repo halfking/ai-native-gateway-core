@@ -83,7 +83,7 @@ bash scripts/generate-test-summary.sh test-reports/parallel-20261111-143022
 `verify-fixes` 子命令（可重复执行的固化验证脚本，退出码 `0=PASS / 1=FAIL / 2=BLOCKED`）。
 
 ```bash
-# 离线单测（不联网、不 SSH）：70 条 test_verify_fixes.py
+# 离线单测（不联网、不 SSH）：71 条 test_verify_fixes.py
 python3 -B -m unittest test_verify_fixes   # 在 runner 目录下执行
 
 # 修复验证固化入口（仓库根执行）

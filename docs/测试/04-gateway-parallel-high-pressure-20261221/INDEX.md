@@ -89,7 +89,7 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 - 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|pipeline|env-up|seed|run|reconcile|report|env-down`
 - 离线模式：`preflight`（默认隔离模式 8 项本地检查；`GWLOAD_TARGET=existing211` 时为 6 项本地检查 PASS）、
   `preflight --live`（只读追加检查；existing211 下探测活跃端口、20 个 schema 对象、30/32 python3、32 curl）、
-  `plan --mode smoke|full`、191 条 `unittest`（`test_campaign.py` 95 + `test_routing_reliability.py` 26 + `test_verify_fixes.py` 70）
+  `plan --mode smoke|full`、193 条 `unittest`（`test_campaign.py` 95 + `test_routing_reliability.py` 27 + `test_verify_fixes.py` 71）
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
 - 自动化流水线：`pipeline` 先跑 smoke 门禁再跑 full，仅对基础设施失败（mock/SSH 异常、并行部署换槽）
@@ -127,7 +127,7 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
   - `all`：`unit -> preflight -> live`，任一 FAIL/BLOCKED 即停
   - `deploy`：干净工作树守卫（可用 `--allow-dirty`）＋ 标准 `DD_SSH_TARGET=211 scripts/deploy-211.sh`
     ＋ PATH 前置 `/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin`（规避非交互 shell 找不到 docker/node）
-- 离线单测：`test_verify_fixes.py` 70 条（纯函数判定＋模拟外部命令，不联网/不 SSH/不碰 DB）
+- 离线单测：`test_verify_fixes.py` 71 条（纯函数判定＋模拟外部命令，不联网/不 SSH/不碰 DB）
 - 使用说明：`scripts/README-testing.md`「4. gateway-parallel-verify.sh」；本轮实测记录与 211 现状见
   `.planning/2026-12-21-gateway-parallel-load-test-plan/progress.md` Phase 13/14
 

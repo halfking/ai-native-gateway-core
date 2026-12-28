@@ -316,6 +316,19 @@ class PgPreflightTests(unittest.TestCase):
         status, detail = grouped["api_keys_bloat"][0]
         self.assertEqual(status, "WARN")
         self.assertIn("359MiB", detail)
+        self.assertIn("space reusable", detail)
+
+    def test_api_keys_bloat_distinguishes_pending_vacuum_from_reusable_space(self):
+        grouped = self._by_name(
+            self._snapshot(
+                api_keys_bytes=359 * 1024 * 1024,
+                api_keys_live=442,
+                api_keys_dead=781_855,
+            )
+        )
+        detail = grouped["api_keys_bloat"][0][1]
+        self.assertIn("dead_tup=781855 awaiting vacuum", detail)
+        self.assertNotIn("space reusable", detail)
 
     def test_api_keys_below_bloat_threshold_is_info(self):
         grouped = self._by_name(

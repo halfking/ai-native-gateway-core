@@ -364,3 +364,44 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   listKeys 冷缓存 max > 5s ⇒ seed `GET /api/keys` 503）。待 owner 授权清理长事务/卡死 autovacuum 并
   VACUUM `api_keys`/`request_journey_observation_outbox` 后，执行
   `bash scripts/gateway-parallel-verify.sh verify-fixes live` 复验。
+
+### Phase 15: 2026-12-28 授权清理共享 PG 阻塞 + verify-fixes live 复测（R-08 PASS）
+
+- **授权**：用户「授权清理并复测」＝授权终止阻塞会话、处理卡死 autovacuum、VACUUM 关键表并复跑；
+  不手动改 schema/凭据、不删 outbox 数据行（只 VACUUM，让 drainer 正常排空）、不调用真实 provider。
+- **只读取证（清理前）**：PID 1017879（`salesdecorate` 库 `salesdecorate` 用户，
+  `idle in transaction` ≈600318s，持 `backend_xmin=224435222`）；PID 4076814
+  （autovacuum `VACUUM public.fx_rate (to prevent wraparound)` 在 `salesdecorate` 库卡
+  `BufferPin` ≈364979s）；无 prepared xact、无复制槽。
+- **清理动作**：`SELECT pg_terminate_backend(1017879)` ⇒ `terminate=true`；3 秒后 PID 4076814
+  从 `pg_stat_activity` 消失（自动完成）；`VACUUM (ANALYZE, VERBOSE) api_keys`（5.2s，清 761,477
+  dead tuples，索引清 248,130，0 pages removed）；`VACUUM (ANALYZE, VERBOSE)
+  request_journey_observation_outbox`（115.7s，清 1,945,391 dead tuples，索引清 5,338,894）。
+- **清理后复核**：`age(datfrozenxid)` llm_gateway=238,688,579、salesdecorate=183,937,660；
+  autovacuum 恢复工作（3 workers 轮扫其他表）；`api_keys` listKeys 3 采样 8/0/0ms；preflight
+  转 **PASS**（仅 `api_keys_bloat` WARN：359MiB/442 行，dead_tup≈20–78 space reusable）。
+- **脚本增量**：`verify_fixes.py` 的 `api_keys_bloat` WARN 区分 `dead_tup≈ awaiting vacuum`
+  与 `space reusable`（VACUUM 不缩文件）；`test_verify_fixes.py` 70→71 条 OK；
+  `test_routing_reliability.py` 27 条 OK（上游新增 1 条）；INDEX 同步 193 条。
+- **live 第 1 次**（run `20261228T235621-27959`，15:56:21Z 启动）：**FAIL**
+  （warmup `ok=34/42 rate=0.8095 min=0.99`、`unexplained_errors={'timeout': 8}`、
+  p95 30787.7ms / max 30961.9ms，warmup 失败后 fault/recovery 未执行）。证据：42 次请求中
+  6×502 + 2×503（~29–30s 撞 client 30s 超时），网关内部 `http_request_start→candidates_resolved`
+  耗 5–28s，异步/同步 DB 写入大量 `context deadline exceeded`；属 autovacuum 追赶 + 冷缓存 +
+  共享 PG 其他租户负载叠加（非确定性断言放宽问题，未放宽）。
+- **live 第 2 次**（run `20261229T000455-54129`，16:04:55Z 启动）：**PASS**（`LIVE_RESULT=PASS`, rc=0）
+  - warmup：330/330 ok_rate=1.0，p95 3930.0ms，sticky_stable 20/20。
+  - fault：710/710 ok_rate=1.0，p95 2263.3ms，max_ms 3411.5；fault 端口 19086 upstream errors=3，
+    failover_observed 108 条由非故障凭据承接。
+  - recovery：8658/8658 ok_rate=1.0；switchback 3/3 rate=1.0（min 0.8）；
+    `switchback_detected=True elapsed_seconds=891.2 max_wait=1500 chunks=25`（≤ 1080s 窗口）。
+  - 目标凭据 99569（fault 端口 19086）：fault 窗口 16:05:32–16:06:32Z 后 DB
+    `availability_state=auth_failed, availability_recover_at=16:20:35Z`；16:20:39Z
+    credential_recovery 翻 ready 并提交探针 ⇒ 16:20:41.725Z `ProbeNow ok`（1839ms）⇒
+    16:20:41.739Z `circuit closed reason=auth_probe_recovered` +
+    `auth recovered: cleared auth-opened circuit breaker(s) count=1 source=probe_now` ⇒
+    后续 chunk 切回，99569 重新承接 48/48 成功。
+  - env-down PASS（mock 池停止 / keys 清理）；修复的 `ResetAuthOpenedByCredential` 路径端到端实证。
+- **遗留（未在本轮授权范围）**：outbox 存量仍约 66 万行（drainer ~75–82 行/s 正常排空，不删数据行）；
+  共享 PG autovacuum 仍在追赶其他大表；request_log 写超时端到端诱发未做；211
+  `credential_probe_queue` 历史僵尸行未对齐；R-05 契约未改。
