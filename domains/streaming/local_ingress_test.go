@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/largebody"
 	"github.com/kaixuan/llm-gateway-go/provider"
@@ -21,12 +22,6 @@ func TestLocalIngressPinsBeforePipelineAndHistory(t *testing.T) {
 	}
 	defer store.Close()
 	local := provider.Candidate{ProviderID: 1, DirectLocal: true, BaseURL: "http://localhost", RawModel: "m"}
-	h := NewChatHandler(nil, nil, nil, nil, nil, nil)
-	h.provider = writePolicyResolver{candidates: []provider.Candidate{local}}
-	guarded := false
-	h.SetHistoryGuardFactory(func(context.Context) func(context.Context, func() io.Reader) (bool, error) {
-		return func(context.Context, func() io.Reader) (bool, error) { guarded = true; return true, nil }
-	})
 	for _, tc := range []struct {
 		name, model string
 		big, want   bool
@@ -35,9 +30,21 @@ func TestLocalIngressPinsBeforePipelineAndHistory(t *testing.T) {
 		{"late model", "m", true, true}, {"unknown", "", false, false},
 		{"auto", "auto", false, false}, {"combo", "auto/free", false, false},
 		{"bank", "m", false, false}, {"durable", "m", false, false}, {"protected history", "auto", true, false},
+		{"bank history", "m", true, false}, {"unresolved history", "m", true, false},
+		{"capability only", "m", false, true}, {"no durable identity", "m", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			guarded = false
+			h := NewChatHandler(nil, nil, nil, nil, nil, nil)
+			h.provider = writePolicyResolver{candidates: []provider.Candidate{local}}
+			if tc.name == "unresolved history" {
+				h.provider = nil
+			}
+			h.SetDurableExecution(&fakeForegroundStore{}, func(string) bool { return true }, DurableExecutionOptions{})
+			guarded, built := false, 0
+			h.SetHistoryGuardFactory(func(context.Context) func(context.Context, func() io.Reader) (bool, error) {
+				built++
+				return func(context.Context, func() io.Reader) (bool, error) { guarded = true; return true, nil }
+			})
 			path := "/v1/chat/completions"
 			messages := `{"role":"user","content":"hi"}`
 			if tc.big {
@@ -49,11 +56,20 @@ func TestLocalIngressPinsBeforePipelineAndHistory(t *testing.T) {
 				body = `{"contents":[{"parts":[{"text":"hi"}]}]}`
 			}
 			r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-			if tc.name == "bank" {
+			if tc.name == "bank" || tc.name == "bank history" {
 				r = r.WithContext(seckernel.WithRequestSnapshot(r.Context(), &seckernel.RequestSnapshot{Profile: seckernel.ProfileBank}))
 			}
-			if tc.name == "durable" {
+			if tc.name == "durable" || tc.name == "capability only" || tc.name == "no durable identity" {
 				r.Header.Set(GatewayCapabilitiesHeader, string(CapabilityDurableRecovery))
+				r.Header.Set("Authorization", "Bearer fixture")
+				if tc.name == "no durable identity" {
+					h.SetStaticDataPlaneKey("fixture")
+				} else {
+					h.setRequestKeyVerifierForTest(durableEndpointVerifier{key: &authentication.KeyInfo{ID: 42, TenantID: "default"}})
+				}
+			}
+			if tc.name == "durable" || tc.name == "no durable identity" {
+				r.Header.Set("Prefer", "respond-async")
 			}
 			w := httptest.NewRecorder()
 			called := false
@@ -64,8 +80,12 @@ func TestLocalIngressPinsBeforePipelineAndHistory(t *testing.T) {
 				}
 			})
 			NewLargeIngress(h, store, LargeIngressConfig{ContextBytes: 16384}).Wrap(next).ServeHTTP(w, r)
-			if !called || guarded != (tc.big && !tc.want) {
-				t.Fatalf("called=%v guarded=%v status=%d body=%s", called, guarded, w.Code, w.Body.String())
+			wantBuilds := 0
+			if tc.big && !tc.want {
+				wantBuilds = 1
+			}
+			if !called || built != wantBuilds || guarded != (wantBuilds == 1) {
+				t.Fatalf("called=%v guard builds=%d scanned=%v status=%d", called, built, guarded, w.Code)
 			}
 		})
 	}

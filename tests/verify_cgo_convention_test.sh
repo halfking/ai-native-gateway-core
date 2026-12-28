@@ -31,7 +31,7 @@ fi
 #
 # ## 这道门同时守住两件容易被顺手做坏的事
 #
-# 1. **不能偷偷缩小验证面**。本机 cgo=0 下 SQLite 真实驱动不编入，那 6 个包的用例
+# 1. **不能偷偷缩小验证面**。本机 cgo=0 下 SQLite 真实驱动不编入，依赖真驱动的用例
 #    在本宿主必然红。 tempting 的做法是在 verify.sh 里把它们剔除/加白名单——但
 #    AGENTS.md 的既有策略明写「主门长期为红是维护者决定，不要改 CI 或加白名单」。
 #    剔除 = 替维护者决定哪些失败可以不看。所以门钉死：目标集就是 `./...`。
@@ -51,20 +51,20 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERIFY="$ROOT/verify.sh"
 
-# cgo 专属包名单（登记值）。动态探测若与之不等 → 依赖图变了，更新本名单与 AGENTS.md
-# 的「CGO 边界」一节，并重新评估本机口径。
-#
-# ★ 2026-11-25 第 28 轮：domains/reconciliation 与 domains/streaming/executors 进名单——**只有测试**
-#   依赖 cgo（日志型 outbox 的测试用真 SQLite 日志，打开函数来自 storage/sqlite）；两包的生产代码
-#   都不导入任何 SQLite 驱动。同 bg 的先例。此前 reconciliation 在生产代码里无条件空导入
-#   go-sqlite3（cdd155fff）⇒ 名单漂到 39 个包；修法是把「打开日志」收进 storage/sqlite、
-#   由 cmd/gateway 注入（reconciliation.AttemptJournalOpener）⇒ 回到「6 个生产 + 2 个仅测试」。
+# CGO 边界按包含测试的依赖闭包登记，包名按 LC_ALL=C 排序。
+# 生产依赖来自 cmd/gateway、cmd/gw-lite-catalog、storage/factory、storage/sqlite。
+# pkg/authplugin/sqliteauth 和 storage/litecatalog 与 bg、domains/reconciliation、
+# domains/streaming/executors 等一样，仅测试使用真实 SQLite 驱动。
+# 依赖变化时同步更新 AGENTS.md 的「CGO 边界」，保留完整测试范围。
 EXPECTED_CGO_BOUND='bg
 cmd/gateway
+cmd/gw-lite-catalog
 domains/reconciliation
 domains/streaming/executors
+pkg/authplugin/sqliteauth
 storage
 storage/factory
+storage/litecatalog
 storage/sqlite
 tests/integration'
 
@@ -80,7 +80,7 @@ command -v go >/dev/null 2>&1 || fail "PATH 上没有 go —— verify.sh 的 Go
 grep -qE '^[[:space:]]*export CGO_ENABLED="\$\{VERIFY_CGO_ENABLED:-0\}"[[:space:]]*$' "$VERIFY" \
   || fail 'verify.sh 未钉 export CGO_ENABLED="${VERIFY_CGO_ENABLED:-0}"（macOS 上必须默认 cgo=0，且可用 VERIFY_CGO_ENABLED 覆盖）'
 grep -qE '^if \[\[ "\$\(uname -s\)" == "Darwin" \]\]; then$' "$VERIFY" \
-  || fail 'verify.sh 的 cgo 口径没有按宿主划界 —— 全局钉 0 会让 Linux/CI 上 6 个 lite/sqlite 包的用例整片红（driver_nocgo.go 按设计 panic）'
+  || fail 'verify.sh 的 cgo 口径没有按宿主划界 —— 全局钉 0 会让 Linux/CI 上 需要 SQLite 真驱动的用例失败（driver_nocgo.go 按设计 panic）'
 
 # 行为断言：把 verify.sh 里那段守卫原样抽出来跑，验两种宿主 + 覆盖口。
 GUARD_BLOCK="$(awk '

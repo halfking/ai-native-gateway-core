@@ -52,7 +52,7 @@ func TestLargeIngressArchivesStreamingClientResponse(t *testing.T) {
 func TestArchiveResponsePreservesFlushError(t *testing.T) {
 	base := &initialFlushErrorWriter{header: make(http.Header), flushErr: io.ErrClosedPipe}
 	wrapped := &archiveResponseWriter{ResponseWriter: base, archive: io.Discard}
-	if safeFlush(wrapped) {
+	if safeFlush(context.Background(), wrapped) {
 		t.Fatal("archive wrapper hid client disconnect")
 	}
 }

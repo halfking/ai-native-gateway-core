@@ -463,7 +463,7 @@ func (w *interceptingStreamWriter) writeTrustedTerminal(frame []byte) {
 	}
 	w.terminalRendered = true
 	if w.flusher != nil {
-		_ = safeFlush(w.flusher)
+		_ = safeFlush(w.ctx, w.flusher)
 	}
 }
 
@@ -603,14 +603,14 @@ func (p *preStreamKeepalive) stop() {
 	}
 }
 
-func writePrewarmedStreamError(w http.ResponseWriter, message, errType, code string) {
-	writePrewarmedStreamErrorWithKind(w, message, errType, code, "")
+func writePrewarmedStreamError(ctx context.Context, w http.ResponseWriter, message, errType, code string) {
+	writePrewarmedStreamErrorWithKind(ctx, w, message, errType, code, "")
 }
 
 // writePrewarmedStreamErrorWithProtocol writes a prewarmed error with protocol-aware termination.
 // P3-13 修复（2026-11-15）：协议规范化入口，供调用方传入 protocolOfRequest(r) 结果。
-func writePrewarmedStreamErrorWithProtocol(w http.ResponseWriter, message, errType, code, protocol string) {
-	writePrewarmedStreamErrorFullWithProtocol(w, message, errType, code, "", nil, protocol)
+func writePrewarmedStreamErrorWithProtocol(ctx context.Context, w http.ResponseWriter, message, errType, code, protocol string) {
+	writePrewarmedStreamErrorFullWithProtocol(ctx, w, message, errType, code, "", nil, protocol)
 }
 
 // writePrewarmedStreamErrorWithKind is the variant that carries the real
@@ -626,8 +626,8 @@ func writePrewarmedStreamErrorWithProtocol(w http.ResponseWriter, message, errTy
 // upstream, and the SDK benefits from knowing that. The other six models
 // that did not have a code-vs-kind mismatch before the fix continue to
 // write kind="", so nobody sees a new field they did not expect.
-func writePrewarmedStreamErrorWithKind(w http.ResponseWriter, message, errType, code, kind string) {
-	writePrewarmedStreamErrorFull(w, message, errType, code, kind, nil)
+func writePrewarmedStreamErrorWithKind(ctx context.Context, w http.ResponseWriter, message, errType, code, kind string) {
+	writePrewarmedStreamErrorFull(ctx, w, message, errType, code, kind, nil)
 }
 
 // writePrewarmedStreamErrorFull is the 2026-09-23 strategy extension of the
@@ -639,12 +639,12 @@ func writePrewarmedStreamErrorWithKind(w http.ResponseWriter, message, errType, 
 // candidate in-connection, and a client-side retry after a backoff is the
 // designed recovery. Non-transient kinds keep the historical field set —
 // pass retryable=nil to omit the field entirely (byte-identical envelope).
-func writePrewarmedStreamErrorFull(w http.ResponseWriter, message, errType, code, kind string, extras map[string]any) {
-	writePrewarmedStreamErrorFullWithProtocol(w, message, errType, code, kind, extras, "openai")
+func writePrewarmedStreamErrorFull(ctx context.Context, w http.ResponseWriter, message, errType, code, kind string, extras map[string]any) {
+	writePrewarmedStreamErrorFullWithProtocol(ctx, w, message, errType, code, kind, extras, "openai")
 }
 
 // writePrewarmedStreamErrorFullWithProtocol is the P3-13 protocol-aware variant.
-func writePrewarmedStreamErrorFullWithProtocol(w http.ResponseWriter, message, errType, code, kind string, extras map[string]any, protocol string) {
+func writePrewarmedStreamErrorFullWithProtocol(ctx context.Context, w http.ResponseWriter, message, errType, code, kind string, extras map[string]any, protocol string) {
 	if errType == "" {
 		errType = "server_error"
 	}
@@ -668,12 +668,12 @@ func writePrewarmedStreamErrorFullWithProtocol(w http.ResponseWriter, message, e
 		// back to the historical three-field shape rather than dropping the
 		// error frame entirely.
 		body := fmt.Sprintf("data: {\"error\":{\"message\":%q,\"type\":%q,\"code\":%q}}\n\n", message, errType, code)
-		safeWriteSSE(w, body)
-		terminatePrewarmedStream(w, protocol)
+		safeWriteSSE(ctx, w, body)
+		terminatePrewarmedStream(ctx, w, protocol)
 		return
 	}
-	safeWriteSSE(w, "data: "+string(payload)+"\n\n")
-	terminatePrewarmedStream(w, protocol)
+	safeWriteSSE(ctx, w, "data: "+string(payload)+"\n\n")
+	terminatePrewarmedStream(ctx, w, protocol)
 }
 
 // terminatePrewarmedStream 在 prewarmed 错误帧之后补协议终止符并 flush
@@ -689,16 +689,16 @@ func writePrewarmedStreamErrorFullWithProtocol(w http.ResponseWriter, message, e
 // OpenAI [DONE] 属跨协议混入；修正为按协议发送对应终止符：
 //   - Anthropic: `event: message_stop\ndata: {"type":"message_stop"}\n\n`
 //   - OpenAI:    `data: [DONE]\n\n`
-func terminatePrewarmedStream(w http.ResponseWriter, protocol string) {
+func terminatePrewarmedStream(ctx context.Context, w http.ResponseWriter, protocol string) {
 	if protocol == "anthropic" {
 		// Anthropic SSE 协议：event-typed，客户端按 event: 类型解析
-		safeWriteSSE(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+		safeWriteSSE(ctx, w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	} else {
 		// OpenAI SSE 协议：纯 data 行，[DONE] 是约定终止标记
-		safeWriteSSE(w, "data: [DONE]\n\n")
+		safeWriteSSE(ctx, w, "data: [DONE]\n\n")
 	}
 	if flusher, ok := w.(http.Flusher); ok {
-		safeFlush(flusher)
+		safeFlush(ctx, flusher)
 	}
 }
 

@@ -34,8 +34,8 @@ import (
 //
 // 2026-11-11 审计第二轮（Slice 1 尾巴收口）：占位符回声剥离 + 零参回落是
 // anthropic wire 参数流语义的**终态投影**，语义单点化到 tooldialect
-//（Dialect.TerminalArguments）—— 本函数曾是该语义的第 4 份内联拷贝
-//（ir 解析器 / chat 桥 / 方言本身之外）。行为逐字保持。
+// （Dialect.TerminalArguments）—— 本函数曾是该语义的第 4 份内联拷贝
+// （ir 解析器 / chat 桥 / 方言本身之外）。行为逐字保持。
 func toolArgumentsJSON(arguments string) string {
 	return tooldialect.ForProtocol(tooldialect.ProtocolAnthropicMessages).TerminalArguments(arguments)
 }
@@ -127,6 +127,7 @@ func (h *responsesToolHold) adjust(tc *ir.StreamToolCallDelta) bool {
 }
 
 type responsesScaffold struct {
+	ctx         context.Context
 	w           http.ResponseWriter
 	flusher     http.Flusher
 	requestID   string
@@ -169,7 +170,7 @@ type responsesScaffold struct {
 // request ID, mirroring the convention previously in StreamResponsesSSE.
 // Keeping IDs stable means client-side dedup / replay tokens continue to
 // work across the IR bridge rollout.
-func newResponsesScaffold(w http.ResponseWriter, flusher http.Flusher, requestID, clientModel string) *responsesScaffold {
+func newResponsesScaffold(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, requestID, clientModel string) *responsesScaffold {
 	respID := "resp_"
 	msgID := "msg_"
 	if len(requestID) > 24 {
@@ -183,6 +184,7 @@ func newResponsesScaffold(w http.ResponseWriter, flusher http.Flusher, requestID
 		msgID += "no_request_id"
 	}
 	return &responsesScaffold{
+		ctx:             ctx,
 		w:               w,
 		flusher:         flusher,
 		requestID:       requestID,
@@ -274,7 +276,7 @@ func (s *responsesScaffold) writeSSEEvent(event string, payload any) bool {
 	if s.clientWriter != nil {
 		ok = s.clientWriter.write(line)
 	} else {
-		ok = safeWriteSSE(s.w, line)
+		ok = safeWriteSSE(s.ctx, s.w, line)
 	}
 	if s.pc != nil {
 		s.pc.append(line)
@@ -562,12 +564,14 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 	// Declare the gate before panic recovery so a panic after client-visible
 	// semantic output can never be classified as transparently resumable.
 	var gate *AttemptCommitGate
+	// Timeout, cancellation and normal return share one close and stop the watcher.
+	upstreamBody := newCtxCancellableBody(ctx, resp.Body)
 	//nolint:errcheck // best-effort close
-	defer resp.Body.Close()
+	defer upstreamBody.Close()
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("anthropic-to-responses stream panic recovered",
-				"panic", r, "stack", string(debug.Stack()), "request_id", requestID)
+				"panic", streamLogValue(ctx, r), "stack", string(debug.Stack()), "request_id", requestID)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
@@ -610,7 +614,7 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -626,11 +630,11 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 		clientModel = outboundModel
 	}
 
-	clientWriter := newClientStreamWriter(w, flusher)
+	clientWriter := newClientStreamWriter(ctx, w, flusher)
 	defer func() {
 		applyClientDisconnectOutcome(&outcome, clientWriter, !outcome.Interrupted)
 	}()
-	scaffold := newResponsesScaffold(w, flusher, requestID, clientModel)
+	scaffold := newResponsesScaffold(ctx, w, flusher, requestID, clientModel)
 	scaffold.attachCapturer(pc, clientWriter)
 	scaffold.writeInitialEvents()
 	if clientWriter.clientDisconnected {
@@ -647,7 +651,7 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 
 	runtimeCfg := currentStreamRuntimeConfig()
 	// 审计闭环6：ctx 取消时强制 Close 底层 body，解除阻塞中的 Read。
-	reader := bufio.NewReaderSize(newCtxCancellableBody(ctx, resp.Body), anthropicSSEBufSize)
+	reader := bufio.NewReaderSize(upstreamBody, anthropicSSEBufSize)
 
 	var (
 		inputTokens  int
@@ -824,7 +828,7 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 
 	for {
 		eventType, data, rawFrame, err := readAnthropicSSEEventWithTimeoutRaw(
-			ctx, reader, resp.Body, runtimeCfg.streamChunkTimeout,
+			ctx, reader, upstreamBody, runtimeCfg.streamChunkTimeout,
 		)
 		if errors.Is(err, context.DeadlineExceeded) {
 			slog.Warn("anthropic_to_responses: chunk timeout",
@@ -890,7 +894,7 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 						// window here so the commit lands BEFORE the terminal
 						// rendering decision.
 						if err := gate.FlushHoldback(); err != nil {
-							slog.Warn("responses bridge: flush holdback before completed failed", "request_id", requestID, "error", err.Error())
+							slog.Warn("responses bridge: flush holdback before completed failed", "request_id", requestID, "error", streamLogValue(ctx, err))
 						}
 						scaffold.finishAttempt(gate, fullText.String(), finishReason, inputTokens, outputTokens, inputTokens+outputTokens)
 						return StreamOutcome{ChunkCount: chunkCount}
@@ -934,7 +938,7 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 				// stuck at metadata) skips response.completed entirely.
 				if err := gate.FlushHoldback(); err != nil {
 					slog.Warn("responses bridge: flush holdback before completed failed",
-						"request_id", requestID, "error", err.Error())
+						"request_id", requestID, "error", streamLogValue(ctx, err))
 				}
 				scaffold.finishAttempt(gate, fullText.String(), finishReason, inputTokens, outputTokens, inputTokens+outputTokens)
 				return StreamOutcome{ChunkCount: chunkCount}
@@ -962,8 +966,8 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 		// mislabel). Same guard as StreamAnthropicSSEToOpenAI.
 		if isOpenAIFormatData(data) {
 			slog.Warn("anthropic_to_responses: detected OpenAI-format data, dropping",
-				"event_type", eventType,
-				"data_preview", truncateForLog(string(data), 100),
+				"event_type", streamLogValue(ctx, eventType),
+				"data_preview", streamLogValue(ctx, truncateForLog(string(data), 100)),
 				"request_id", requestID)
 			continue
 		}
@@ -971,8 +975,8 @@ func StreamAnthropicSSEToResponsesWithDiagnostics(
 		chunk, perr := ir.ParseAnthropicStreamEvent(eventType, data)
 		if perr != nil {
 			slog.Warn("anthropic_to_responses: parse failed",
-				"event_type", eventType,
-				"error", perr,
+				"event_type", streamLogValue(ctx, eventType),
+				"error", streamLogValue(ctx, perr),
 				"request_id", requestID)
 
 			reportConversionAnomaly(
@@ -1097,7 +1101,7 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("openai-to-responses stream panic recovered",
-				"panic", r, "stack", string(debug.Stack()), "request_id", requestID)
+				"panic", streamLogValue(ctx, r), "stack", string(debug.Stack()), "request_id", requestID)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
@@ -1140,7 +1144,7 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -1156,11 +1160,11 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 		clientModel = outboundModel
 	}
 
-	clientWriter := newClientStreamWriter(w, flusher)
+	clientWriter := newClientStreamWriter(ctx, w, flusher)
 	defer func() {
 		applyClientDisconnectOutcome(&outcome, clientWriter, !outcome.Interrupted)
 	}()
-	scaffold := newResponsesScaffold(w, flusher, requestID, clientModel)
+	scaffold := newResponsesScaffold(ctx, w, flusher, requestID, clientModel)
 	scaffold.attachCapturer(pc, clientWriter)
 	scaffold.writeInitialEvents()
 	if clientWriter.clientDisconnected {
@@ -1383,10 +1387,10 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 					if finishReason != "" && responsesHasSemanticOutput() {
 						slog.Info("openai_to_responses: upstream EOF without [DONE] after finish_reason — benign non-compliant close (§11.6 parity)",
 							"request_id", requestID,
-							"finish_reason", finishReason,
+							"finish_reason", streamLogValue(ctx, finishReason),
 						)
 						if err := gate.FlushHoldback(); err != nil {
-							slog.Warn("responses bridge: flush holdback before benign-EOF completed failed", "request_id", requestID, "error", err.Error())
+							slog.Warn("responses bridge: flush holdback before benign-EOF completed failed", "request_id", requestID, "error", streamLogValue(ctx, err))
 						}
 						scaffold.finishAttempt(gate, fullText.String(), finishReason, inputTokens, outputTokens, inputTokens+outputTokens)
 						return StreamOutcome{ChunkCount: chunkCount}
@@ -1418,12 +1422,12 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 				// otherwise a stream that ends inside the window (commit_state
 				// stuck at metadata) skips response.completed entirely.
 				if err := gate.FlushHoldback(); err != nil {
-					slog.Warn("responses bridge: flush holdback before completed failed", "request_id", requestID, "error", err.Error())
+					slog.Warn("responses bridge: flush holdback before completed failed", "request_id", requestID, "error", streamLogValue(ctx, err))
 				}
 				scaffold.finishAttempt(gate, fullText.String(), finishReason, inputTokens, outputTokens, inputTokens+outputTokens)
 				return StreamOutcome{ChunkCount: chunkCount}
 			case streamReadTimeout:
-				slog.Warn("openai_to_responses: stream read timeout", "error", readResult.err)
+				slog.Warn("openai_to_responses: stream read timeout", "error", streamLogValue(ctx, readResult.err))
 				if capture != nil {
 					capture.MarkInterruptedWithReason("stream_timeout")
 				}
@@ -1441,7 +1445,7 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 			default:
 				failure := streamReadFailureOutcome(readResult.err, chunkCount)
 				failure.Resumable = !attemptHasClientSemanticOutput(gate, chunkCount)
-				slog.Warn("openai_to_responses: stream read error", "error", readResult.err, "kind", failure.Kind, "reason", failure.Reason)
+				slog.Warn("openai_to_responses: stream read error", "error", streamLogValue(ctx, readResult.err), "kind", failure.Kind, "reason", failure.Reason)
 				if capture != nil {
 					capture.MarkInterruptedWithReason(failure.Reason)
 				}
@@ -1481,7 +1485,7 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 			// otherwise a stream that ends inside the window (commit_state
 			// stuck at metadata) skips response.completed entirely.
 			if err := gate.FlushHoldback(); err != nil {
-				slog.Warn("responses bridge: flush holdback before completed failed", "request_id", requestID, "error", err.Error())
+				slog.Warn("responses bridge: flush holdback before completed failed", "request_id", requestID, "error", streamLogValue(ctx, err))
 			}
 			scaffold.finishAttempt(gate, fullText.String(), finishReason, inputTokens, outputTokens, inputTokens+outputTokens)
 			return StreamOutcome{ChunkCount: chunkCount}
@@ -1501,8 +1505,8 @@ func StreamOpenAIToResponsesSSEWithDiagnostics(
 		chunk, perr := ir.ParseOpenAIStreamChunk(trimmed)
 		if perr != nil {
 			slog.Warn("openai_to_responses: parse failed",
-				"data_preview", truncateForLog(payload, 100),
-				"error", perr,
+				"data_preview", streamLogValue(ctx, truncateForLog(payload, 100)),
+				"error", streamLogValue(ctx, perr),
 				"request_id", requestID)
 
 			reportConversionAnomaly(

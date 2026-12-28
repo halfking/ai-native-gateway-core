@@ -149,7 +149,7 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 		// Panic recovery: catch any panic from the inner pipeline and
 		// emit a safety-net _request_logs row before bubbling up.
 		if rec := recover(); rec != nil {
-			slog.Error("messages handler panic", "panic", rec, "request_id", requestID)
+			slog.Error("messages handler panic", "panic", streamLogValue(r.Context(), rec), "request_id", requestID)
 			attemptErrCode = "internal_panic"
 			attemptErrMsg = "internal server error"
 			if len(attemptRequestBody) == 0 {
@@ -390,7 +390,7 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 	if prov := buildOutboundProvenance(r, nil); len(prov) > 0 {
 		logCtx.OutboundProvenance = prov
 	}
-	if h.chatHandler.attachmentExtractor != nil {
+	if !logCtx.localInference() && h.chatHandler.attachmentExtractor != nil {
 		// P0 安全修复 (2026-11-26): 传递 tenantID 用于配额检查
 		var tenantID string
 		if keyInfo != nil {
@@ -1462,7 +1462,7 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if isStream {
-		writeRoutedStreamModel(w, model)
+		writeRoutedStreamModel(r.Context(), w, model)
 		h.chatHandler.recordPendingRoutedModel(r.Context(), tenantID, gwSessionID, requestID, model)
 	}
 

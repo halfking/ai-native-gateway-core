@@ -41,7 +41,7 @@ func TestPreStreamExhaustion_ClientReceivesErrorFrame(t *testing.T) {
 	psk.stop()
 
 	// The exhaustion branch the failing production requests take.
-	writePrewarmedStreamError(rec,
+	writePrewarmedStreamError(context.Background(), rec,
 		"No available provider for model 'gpt-5.6-luna'. All 1 candidates failed.",
 		"server_error", "model_not_found")
 
@@ -88,7 +88,7 @@ func TestPreStreamExhaustion_RetryAfterHeaderIsUnreachable(t *testing.T) {
 	// Attempted after the 200 is already committed — exactly the ordering in
 	// serveWithExecutor's exhaustion branch.
 	rec.Header().Set("Retry-After", "5")
-	writePrewarmedStreamError(rec, "exhausted", "server_error", "model_not_found")
+	writePrewarmedStreamError(context.Background(), rec, "exhausted", "server_error", "model_not_found")
 
 	// httptest.ResponseRecorder snapshots headers at WriteHeader into
 	// Result().Header, which is what a real client would have parsed.
@@ -154,7 +154,7 @@ func TestPreStreamExhaustion_FrameCarriesRealKind(t *testing.T) {
 	// for the prewarmed stream. After the fix, writePrewarmedStreamError
 	// takes the real ErrorKind so the frame can carry it. We pin the exact
 	// shape of that frame here.
-	writePrewarmedStreamErrorWithKind(rec,
+	writePrewarmedStreamErrorWithKind(context.Background(), rec,
 		"No available provider for model 'gpt-5.6-luna'. All 1 candidates failed.",
 		"server_error",
 		"model_not_found",
@@ -178,7 +178,7 @@ func TestPreStreamExhaustion_FrameCarriesRealKind(t *testing.T) {
 func TestWritePrewarmedStreamError_BackCompat(t *testing.T) {
 	rec := httptest.NewRecorder()
 	// Old call shape with kind="" — must still produce the historical envelope.
-	writePrewarmedStreamErrorWithKind(rec, "msg", "server_error", "model_not_found", "")
+	writePrewarmedStreamErrorWithKind(context.Background(), rec, "msg", "server_error", "model_not_found", "")
 	body := rec.Body.String()
 	if strings.Contains(body, `"kind"`) {
 		t.Errorf("body = %q; an empty kind must be omitted (historical wire format)", body)
@@ -198,7 +198,7 @@ func TestWritePrewarmedStreamError_BackCompat(t *testing.T) {
 // delivers 200+SSE, so this pins the frame content.
 func TestRateLimitExhaustion_WireFormat(t *testing.T) {
 	rec := httptest.NewRecorder()
-	writePrewarmedStreamErrorWithKind(rec,
+	writePrewarmedStreamErrorWithKind(context.Background(), rec,
 		"Rate limited by all providers for model 'gpt-4'. All 3 candidates failed.",
 		"rate_limit_error",
 		"rate_limit",

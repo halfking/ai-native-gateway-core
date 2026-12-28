@@ -731,7 +731,7 @@ func (e *Executor) legacyAnthropicBody(params *ExecParams, cand provider.Candida
 	}
 
 	outboundModel := resolveOutboundModel(params, cand)
-	if outboundModel != params.ClientModel {
+	if !params.localInference() && outboundModel != params.ClientModel {
 		bodyBytes = replaceModelInRequestBody(bodyBytes, outboundModel)
 	}
 
@@ -1162,7 +1162,7 @@ func (e *Executor) executeAnthropicOnce(
 	fpLease *credentialfpslot.Lease,
 ) (*ExecuteResult, error) {
 	var budgetErr error
-	bodyBytes, budgetErr = e.fitCandidateContextBudget(params, cand, "anthropic-messages", bodyBytes)
+	bodyBytes, budgetErr = e.prepareAttemptBody(params, cand, "anthropic-messages", bodyBytes)
 	if budgetErr != nil {
 		return nil, budgetErr
 	}
@@ -1462,13 +1462,17 @@ func (e *Executor) executeAnthropicOnce(
 		}
 
 		// 2026-11-09: streaming 路径 400+ 错误专用日志，与 non-streaming 对齐
+		preview := ""
+		if !params.localInference() {
+			preview = truncateForLogMasked(body, 200)
+		}
 		slog.Warn("anthropic streaming upstream error",
 			"request_id", params.RequestID,
 			"credential_id", cand.CredentialID,
 			"provider_id", cand.ProviderID,
 			"status", resp.StatusCode,
 			"kind", errKind,
-			"body_preview", truncateForLogMasked(body, 200))
+			"body_preview", preview)
 
 		if bodyKind := errorsx.ClassifyResponseBody(resp.StatusCode, body); bodyKind == errorsx.KindModelNotFound || bodyKind == errorsx.KindModelDeprecated {
 			// Step 4 (2026-06-18): removed the 10-second slow-upstream

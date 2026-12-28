@@ -21,6 +21,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
@@ -144,6 +145,7 @@ func (h *VideosGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 		writeErrorJSON(w, http.StatusBadGateway, requestID, "candidate resolve failed", "server_error", "upstream_error")
 		return
 	}
+	candidates = provider.RestrictInference(ctx, candidates)
 	if len(candidates) == 0 {
 		writeErrorJSON(w, http.StatusNotImplemented, requestID,
 			fmt.Sprintf("no video-capable provider for model %q; bind a modality=video model on a media_only|all credential", parsed.Model),
@@ -167,7 +169,7 @@ func (h *VideosGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 		}
 		if status >= 200 && status < 300 {
 			// 响应侧占位符还原：与 images 同款 fail-closed 契约。
-			if h.restoreHook != nil {
+			if h.restoreHook != nil && !inferencepath.Local(ctx) {
 				restored, changed, rerr := h.restoreHook.RestoreMediaBody(r.Context(), respBody)
 				if rerr != nil {
 					writeErrorJSON(w, http.StatusBadGateway, requestID, "response restore blocked", "server_error", "sanitize_restore_blocked")
@@ -212,12 +214,11 @@ func (h *VideosGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 
 func (h *VideosGenerationsHandler) proxyGenerations(ctx context.Context, cand provider.Candidate, body []byte, tenantID, requestID string) (int, []byte, string, error) {
 	endpoint := strings.TrimRight(cand.BaseURL, "/") + "/videos/generations"
-	var payload map[string]any
+	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return 0, nil, "", err
 	}
-	payload["model"] = cand.RawModel
-	out, err := json.Marshal(payload)
+	out, err := inferencepath.MarshalWithModel(payload, cand.RawModel)
 	if err != nil {
 		return 0, nil, "", err
 	}

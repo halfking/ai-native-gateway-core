@@ -1349,6 +1349,7 @@ func (c *Client) persistRequestLog(entry *RequestLogEntry) error {
 func (entry *RequestLogEntry) OmitInferenceContent() {
 	entry.ResponseBodyOmitted = entry.ResponseBodyOmitted || hasMeaningfulResponseBody(entry.ResponseBody)
 	entry.RequestPreview, entry.ResponsePreview, entry.ToolCalls = nil, nil, nil
+	entry.Attachments = nil // OriginalURL may contain an inline data URI.
 	entry.releaseBodies()
 }
 

@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,9 +102,26 @@ func TestHTTPChecker_SSLError(t *testing.T) {
 func TestHTTPChecker_InvalidURL(t *testing.T) {
 	checker := NewHTTPChecker(2 * time.Second)
 
+	// A resolver can return a search page for an unknown domain. Simulate
+	// NXDOMAIN at the direct dial boundary and check that Check preserves it.
+	transport, ok := checker.client.Transport.(*http.Transport)
+	if !ok || transport.Proxy != nil {
+		t.Fatal("health checks must dial directly")
+	}
+	transport = transport.Clone()
+	checker.client.Transport = transport
+	const unreachable = "http://upstream.invalid"
+	dnsErr := &net.DNSError{Err: "no such host", Name: "upstream.invalid", IsNotFound: true}
+	transport.DialContext = func(_ context.Context, _, address string) (net.Conn, error) {
+		if address != dnsErr.Name+":80" {
+			t.Errorf("unexpected dial to %q", address)
+		}
+		return nil, dnsErr
+	}
+
 	testCases := []string{
 		"not-a-url",
-		"http://invalid-host-does-not-exist-12345.com",
+		unreachable,
 		"://missing-scheme",
 	}
 
@@ -111,6 +129,9 @@ func TestHTTPChecker_InvalidURL(t *testing.T) {
 		result := checker.Check(context.Background(), url)
 		assert.False(t, result.Success, "Invalid URL should fail: %s", url)
 		assert.Error(t, result.Error, "Should have error for: %s", url)
+		if url == unreachable {
+			assert.ErrorIs(t, result.Error, dnsErr)
+		}
 		t.Logf("✓ 无效URL检测正常: %s -> %v", url, result.Error)
 	}
 }

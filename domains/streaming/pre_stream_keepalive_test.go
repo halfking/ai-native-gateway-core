@@ -51,7 +51,7 @@ func TestStartPreStreamKeepalive_OmitsEmptyRequestID(t *testing.T) {
 
 func TestWritePrewarmedStreamError_WritesSSEError(t *testing.T) {
 	rec := httptest.NewRecorder()
-	writePrewarmedStreamError(rec, "upstream request failed", "server_error", "provider_error")
+	writePrewarmedStreamError(context.Background(), rec, "upstream request failed", "server_error", "provider_error")
 	got := rec.Body.String()
 	if !strings.Contains(got, `data: {"error":{`) {
 		t.Fatalf("body = %q, want SSE error envelope", got)
@@ -156,7 +156,7 @@ func TestPreStreamKeepalive_PrewarmThenSSEError(t *testing.T) {
 		t.Fatal("expected flusher-backed recorder")
 	}
 
-	writePrewarmedStreamError(rec, "upstream request failed", "server_error", "provider_error")
+	writePrewarmedStreamError(context.Background(), rec, "upstream request failed", "server_error", "provider_error")
 	psk.stop()
 
 	got := rec.Body.String()

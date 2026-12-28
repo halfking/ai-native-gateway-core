@@ -1763,7 +1763,7 @@ func (h *ChatHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request) {
 			n := runtime.Stack(buf, false)
 			stackTrace := string(buf[:n])
 			slog.Error("chat handler panic",
-				"panic", rec,
+				"panic", streamLogValue(r.Context(), rec),
 				"request_id", requestID,
 				"stack_trace", stackTrace)
 			logCtx.SetError("internal_panic", "internal server error")
@@ -2356,7 +2356,8 @@ func (h *ChatHandler) serveWithExecutor(
 		// ── Attachment extraction (2026-07-01) ──────────────────────────
 		// 收到请求后立即提取并保存附件到文件系统。这样即使后续转发/记录失败，
 		// 附件依然可追溯。提取失败不阻塞请求转发（best-effort）。
-		if h.attachmentExtractor != nil {
+		// Extraction may upload to object storage. Keep local images inline.
+		if !logCtx.localInference() && h.attachmentExtractor != nil {
 			// P0 安全修复 (2026-11-26): 传递 tenantID 用于配额检查
 			var tenantID string
 			if keyInfo != nil {
@@ -5153,7 +5154,7 @@ func (h *ChatHandler) serveWithExecutor(
 				"max_retries", maxRetries,
 				"prev_error", func() string {
 					if execErr != nil {
-						return execErr.Error()
+						return inferencepath.DiagnosticText(r.Context(), execErr.Error())
 					}
 					return ""
 				}())
@@ -5216,7 +5217,7 @@ func (h *ChatHandler) serveWithExecutor(
 			slog.Warn("goal_retry_suppressed_after_stream_commit",
 				"request_id", requestID,
 				"attempt", attempt,
-				"error", execErr)
+				"error", inferencepath.DiagnosticText(r.Context(), execErr.Error()))
 			break
 		}
 
@@ -5226,7 +5227,7 @@ func (h *ChatHandler) serveWithExecutor(
 			slog.Warn("goal_retry_exhausted",
 				"request_id", requestID,
 				"attempts", attempt+1,
-				"last_error", execErr.Error())
+				"last_error", inferencepath.DiagnosticText(r.Context(), execErr.Error()))
 			break
 		}
 
@@ -5663,7 +5664,7 @@ goalRetryLoopDone:
 				RequestID:            requestID,
 				Stage:                telemetry.StageExecuteFail,
 				Status:               telemetry.StatusFailure,
-				Error:                execErr.Error(),
+				Error:                inferencepath.DiagnosticText(r.Context(), execErr.Error()),
 				UpstreamProviderID:   pid,
 				UpstreamCredentialID: cid,
 			}
@@ -5674,7 +5675,7 @@ goalRetryLoopDone:
 
 		slog.Error("executor failed",
 			"request_id", requestID,
-			"error", execErr,
+			"error", inferencepath.DiagnosticText(r.Context(), execErr.Error()),
 			"model", clientModel,
 		)
 		var tried int
@@ -5740,7 +5741,7 @@ goalRetryLoopDone:
 			logCtx.failAndMark("context_budget_exceeded", message, providerID, credentialID, clientStatusForPrewarmed(preStreamPrepared, http.StatusUnprocessableEntity))
 			markLogged()
 			if preStreamPrepared {
-				writePrewarmedStreamError(w, message, "invalid_request_error", "context_budget_exceeded")
+				writePrewarmedStreamError(r.Context(), w, message, "invalid_request_error", "context_budget_exceeded")
 				return
 			}
 			writeErrorJSONWithKindProto(protocolOfRequest(r), w, http.StatusUnprocessableEntity, requestID, message, "invalid_request_error", "context_budget_exceeded", "context_budget_exceeded", map[string]any{"stage": "execution", "retryable": false})
@@ -5769,7 +5770,7 @@ goalRetryLoopDone:
 				markLogged()
 				w.Header().Set("X-Gateway-Last-Kind", "content_filter")
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, msg, "content_filter", "content_filter")
+					writePrewarmedStreamError(r.Context(), w, msg, "content_filter", "content_filter")
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, http.StatusBadRequest, requestID,
@@ -5839,7 +5840,7 @@ goalRetryLoopDone:
 					debugInfo["quota_held"] = true
 				}
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, i18n.T(r.Context(), credI18nKey), credErrType, credCode)
+					writePrewarmedStreamError(r.Context(), w, i18n.T(r.Context(), credI18nKey), credErrType, credCode)
 					return
 				}
 				writeErrorJSONWithDebugProto(proto, w, credHTTPStatus, requestID,
@@ -5858,7 +5859,7 @@ goalRetryLoopDone:
 				}
 				w.Header().Set("X-Gateway-Last-Kind", string(execErrTyped.LastKind))
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, reason, "invalid_request_error", string(execErrTyped.LastKind))
+					writePrewarmedStreamError(r.Context(), w, reason, "invalid_request_error", string(execErrTyped.LastKind))
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, status, requestID, reason, "invalid_request_error", "context_length_exceeded", string(execErrTyped.LastKind), map[string]any{
@@ -5907,7 +5908,7 @@ goalRetryLoopDone:
 					"hint":      detail.Hint,
 				}
 				if inBand {
-					writePrewarmedStreamErrorFullWithProtocol(w, detail.Message, "invalid_request_error",
+					writePrewarmedStreamErrorFullWithProtocol(r.Context(), w, detail.Message, "invalid_request_error",
 						"empty_response", string(execErrTyped.LastKind), extras, proto)
 					return
 				}
@@ -5937,7 +5938,7 @@ goalRetryLoopDone:
 					"reason":    reason,
 				}
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, msg, "invalid_request_error", "unsupported_feature")
+					writePrewarmedStreamError(r.Context(), w, msg, "invalid_request_error", "unsupported_feature")
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, http.StatusBadRequest, requestID, msg, "invalid_request_error", "unsupported_feature", string(execErrTyped.LastKind), debugInfo)
@@ -5973,7 +5974,7 @@ goalRetryLoopDone:
 					"reason":    reason,
 				}
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, msg, "invalid_request_error", "client_bug")
+					writePrewarmedStreamError(r.Context(), w, msg, "invalid_request_error", "client_bug")
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, http.StatusBadRequest, requestID, msg, "invalid_request_error", "client_bug", string(execErrTyped.LastKind), debugInfo)
@@ -6014,7 +6015,7 @@ goalRetryLoopDone:
 					"reason":    reason,
 				}
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, msg, "invalid_request_error", "request_rejected")
+					writePrewarmedStreamError(r.Context(), w, msg, "invalid_request_error", "request_rejected")
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, http.StatusBadRequest, requestID, msg, "invalid_request_error", "request_rejected", string(execErrTyped.LastKind), debugInfo)
@@ -6052,7 +6053,7 @@ goalRetryLoopDone:
 					"reason":    reason,
 				}
 				if preStreamPrepared {
-					writePrewarmedStreamError(w, msg, "invalid_request_error", "model_deprecated")
+					writePrewarmedStreamError(r.Context(), w, msg, "invalid_request_error", "model_deprecated")
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, http.StatusGone, requestID, msg, "invalid_request_error", "model_deprecated", string(execErrTyped.LastKind), debugInfo)
@@ -6240,7 +6241,7 @@ goalRetryLoopDone:
 						)
 						// 2026-09-23: carry retryable + retry_after on the wire,
 						// matching the non-prewarmed JSON branch.
-						writePrewarmedStreamErrorFull(w, msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind),
+						writePrewarmedStreamErrorFull(r.Context(), w, msg, "rate_limit_error", "rate_limit", string(execErrTyped.LastKind),
 							map[string]any{"retryable": true, "retry_after": retryAfter})
 						return
 					}
@@ -6273,7 +6274,7 @@ goalRetryLoopDone:
 				// 只塞进 gateway_debug 等于没给（211 实证：ZCode 读到
 				// retryable=false / reason=unknown，直接放弃退避重试）。
 				if preStreamPrepared {
-					writePrewarmedStreamErrorFull(w, surf.Message, "server_error", surf.Code, string(errorsx.KindCircuitOpen),
+					writePrewarmedStreamErrorFull(r.Context(), w, surf.Message, "server_error", surf.Code, string(errorsx.KindCircuitOpen),
 						surf.extras())
 					return
 				}
@@ -6379,7 +6380,7 @@ goalRetryLoopDone:
 				if execErrTyped.LastKind == "" && execErrTyped.Tried == 0 {
 					exhaustedRetryable = true
 				}
-				writePrewarmedStreamErrorFull(w,
+				writePrewarmedStreamErrorFull(r.Context(), w,
 					fmt.Sprintf("No available provider for model '%s'. All %d candidates failed.", clientModel, execErrTyped.Tried),
 					"server_error", "model_not_found", string(execErrTyped.LastKind),
 					map[string]any{"retryable": exhaustedRetryable})
@@ -6401,13 +6402,13 @@ goalRetryLoopDone:
 		// errors have a diagnostic message in _request_logs.response_preview.
 		// Without this, "error_kind=transient" rows are diagnostically
 		// useless — operators can't see why upstream failed.
-		enrichedErrMsg := execErr.Error()
+		enrichedErrMsg := inferencepath.DiagnosticText(r.Context(), execErr.Error())
 		if ue, ok := extractUpstreamError(execErr); ok {
 			// 2026-06-30: 记录上游状态码到 _request_logs (migration 320)
 			if ue.StatusCode > 0 {
 				logCtx.SetUpstreamStatus(ue.StatusCode)
 			}
-			if len(ue.Body) > 0 {
+			if len(ue.Body) > 0 && !logCtx.localInference() {
 				logCtx.SetResponseBody(ue.Body)
 				preview := string(ue.Body)
 				if len(preview) > 320 {
@@ -6464,7 +6465,7 @@ goalRetryLoopDone:
 			debugInfo["attempts"] = execErrTyped.Attempts
 		}
 		if preStreamPrepared {
-			writePrewarmedStreamErrorFull(w, "upstream request failed", "server_error", "provider_error", fallbackKind,
+			writePrewarmedStreamErrorFull(r.Context(), w, "upstream request failed", "server_error", "provider_error", fallbackKind,
 				map[string]any{"retryable": fallbackRetryable})
 			return
 		}
@@ -6600,9 +6601,9 @@ goalRetryLoopDone:
 					endResult.ClientSignalPayload = nil
 				}
 				if frame := renderClientSignalFrame(endResult.ClientSignalKind, endResult.ClientSignalPayload); frame != "" {
-					if safeWriteSSE(w, frame) {
+					if safeWriteSSE(r.Context(), w, frame) {
 						if flusher, ok := w.(http.Flusher); ok {
-							safeFlush(flusher)
+							safeFlush(r.Context(), flusher)
 						}
 					} else {
 						slog.Warn("client_signal_stream_write_failed", "session_id", gwSessionID, "kind", endResult.ClientSignalKind)
@@ -6735,7 +6736,7 @@ goalRetryLoopDone:
 		deferredWriter.commit(w, result.ResponseBody)
 	}
 	if isStream {
-		writeRoutedStreamModel(w, model)
+		writeRoutedStreamModel(r.Context(), w, model)
 		h.recordPendingRoutedModel(r.Context(), tenantID, gwSessionID, requestID, model)
 	}
 
@@ -7614,8 +7615,13 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 			// Sample before recording (avoid flooding table)
 			if ShouldRecordAnomaly(anomalyType, providerCode) {
 				contentSize := len(result.ResponseBody)
-				structure := AnalyzeResponseStructure(result.ResponseBody)
-				sample := TruncateForSample(string(result.ResponseBody), 1000)
+				// Field names and error samples can both echo a private prompt.
+				var sample *string
+				structure := map[string]any{"content_omitted": true}
+				if !logCtx.localInference() {
+					structure = AnalyzeResponseStructure(result.ResponseBody)
+					sample = strPtr(TruncateForSample(string(result.ResponseBody), 1000))
+				}
 				usageSource := UsageSourceEstimated
 				var providerCodePtr *string
 				if providerCode != "" {
@@ -7644,7 +7650,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 						ActualTokens:   nil,
 						ContentSize:    &contentSize,
 						Structure:      structure,
-						ResponseSample: &sample,
+						ResponseSample: sample,
 						TenantID:       tenantCodePtr,
 					})
 				}()
@@ -7939,7 +7945,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	// then fall back to logCtx.RoutingTracker (set by no_candidate path etc.).
 	tracker := trackerFromResultOrLogCtx(result, logCtx)
 	if tracker != nil {
-		if jsonBytes, err := tracker.ToJSONBytes(); err == nil && jsonBytes != nil {
+		if jsonBytes, err := tracker.ToJSONBytesForLog(logCtx.localInference()); err == nil && jsonBytes != nil {
 			reqLog.RoutingAttempts = jsonBytes
 		}
 		if summary := tracker.Summary(); summary != "" {
