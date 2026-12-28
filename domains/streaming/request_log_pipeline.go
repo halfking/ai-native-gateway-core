@@ -1250,7 +1250,7 @@ func (c *RequestLogContext) buildEntry(errCode, errMessage string, providerID, c
 
 	// 2026-07-20: serialize routing attempts into _request_logs
 	if c.RoutingTracker != nil {
-		jsonBytes, err := c.RoutingTracker.ToJSONBytes()
+		jsonBytes, err := c.RoutingTracker.ToJSONBytesForLog(c.localInference())
 		switch {
 		case err != nil:
 			// The failover chain is exactly the data needed to debug the

@@ -22,6 +22,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	seckernel "github.com/kaixuan/llm-gateway-go/security/kernel"
@@ -160,6 +161,7 @@ func (h *ImagesGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 		writeErrorJSON(w, http.StatusBadGateway, requestID, "candidate resolve failed", "server_error", "upstream_error")
 		return
 	}
+	candidates = provider.RestrictInference(ctx, candidates)
 	if len(candidates) == 0 {
 		writeErrorJSON(w, http.StatusServiceUnavailable, requestID,
 			fmt.Sprintf("no image-capable provider for model %q (check modality + routing_scope=media_only|all)", parsed.Model),
@@ -184,7 +186,7 @@ func (h *ImagesGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 			// 响应侧占位符还原（输入侧脱敏的对称出口）。fail-closed：
 			// 还原通道报错（含残余保留标记）时 502 拒单，绝不把内部
 			// 标记或半还原原文漏给客户端；未启用时零开销直通。
-			if h.restoreHook != nil {
+			if h.restoreHook != nil && !inferencepath.Local(ctx) {
 				restored, changed, rerr := h.restoreHook.RestoreMediaBody(r.Context(), respBody)
 				if rerr != nil {
 					writeErrorJSON(w, http.StatusBadGateway, requestID, "response restore blocked", "server_error", "sanitize_restore_blocked")
@@ -224,12 +226,11 @@ func (h *ImagesGenerationsHandler) serveMediaInner(w http.ResponseWriter, r *htt
 func (h *ImagesGenerationsHandler) proxyGenerations(ctx context.Context, cand provider.Candidate, body []byte, tenantID, requestID string) (int, []byte, string, error) {
 	endpoint := strings.TrimRight(cand.BaseURL, "/") + "/images/generations"
 	// Rewrite model to upstream-facing name while preserving other fields.
-	var payload map[string]any
+	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return 0, nil, "", err
 	}
-	payload["model"] = cand.RawModel
-	out, err := json.Marshal(payload)
+	out, err := inferencepath.MarshalWithModel(payload, cand.RawModel)
 	if err != nil {
 		return 0, nil, "", err
 	}

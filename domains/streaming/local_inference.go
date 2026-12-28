@@ -22,7 +22,7 @@ func (c *RequestLogContext) localInference() bool {
 // destinations, since routing, availability and endpoint selection can change.
 func (h *ChatHandler) inferenceContext(r *http.Request, body []byte, archivedModel string) context.Context {
 	ctx := r.Context()
-	if h.provider == nil || !h.provider.Enabled() || inferencepath.Local(ctx) || DurableRequested(r, true) {
+	if h.provider == nil || !h.provider.Enabled() || inferencepath.Local(ctx) {
 		return ctx
 	}
 	key := VerifiedKeyInfoFromContext(ctx)
@@ -31,14 +31,28 @@ func (h *ChatHandler) inferenceContext(r *http.Request, body []byte, archivedMod
 		return ctx
 	}
 	model := archivedModel
-	if m, _, ok := extractGeminiPath(r.URL.Path); ok {
-		model = normalizeIngressModel(m)
-	} else if body != nil {
-		var envelope struct{ Model string }
+	// A capability header alone does not schedule a replay. Until a large
+	// archive has been reduced, its streaming intent is still unknown.
+	stream := body == nil
+	if body != nil {
+		var envelope struct {
+			Model  string
+			Stream bool
+		}
 		if json.Unmarshal(body, &envelope) != nil {
 			return ctx
 		}
 		model = normalizeIngressModel(envelope.Model)
+		stream = envelope.Stream
+	}
+	if m, action, ok := extractGeminiPath(r.URL.Path); ok {
+		model = normalizeIngressModel(m)
+		stream = stream || action == "streamGenerateContent"
+	}
+	// Static-key requests cannot create a durable task. Session ownership is
+	// resolved later, so remain conservative for authenticated database keys.
+	if apiKeyIDValue(key) > 0 && tid != "" && h.durableEligible(r, stream, tid) {
+		return ctx
 	}
 	if model == "" || model == autoRequestMagic || strings.HasPrefix(model, "auto/") {
 		return ctx
@@ -59,16 +73,18 @@ func (h *ChatHandler) inferenceContext(r *http.Request, body []byte, archivedMod
 	}
 	// Hard pins cannot fall back to other credentials. Only a verified system
 	// probe or an admin-authorized preference may narrow a mixed pool early.
-	if pin := h.dispatchPin(r, body); pin != nil && (internalKeyRequest(key) || parsePinCredentialHeader(r) == nil) {
-		var pinned []provider.Candidate
-		for _, candidate := range pool {
-			if candidate.CredentialID == *pin {
-				pinned = append(pinned, candidate)
-			}
+	pin := h.dispatchPin(r, body)
+	trustedPin := pin != nil && (internalKeyRequest(key) || parsePinCredentialHeader(r) == nil)
+	// Match the executor's stream constraint. Unlike a mode mismatch,
+	// transient unavailability can clear on retry, so retain those routes.
+	eligible := make([]provider.Candidate, 0, len(pool))
+	for _, c := range pool {
+		if trustedPin && c.CredentialID != *pin || body != nil && !c.StreamMode.Allows(stream) {
+			continue
 		}
-		pool = pinned
+		eligible = append(eligible, c)
 	}
-	return provider.PinLocalInference(ctx, pool)
+	return provider.PinLocalInference(ctx, eligible)
 }
 
 // Direct protocol handlers can also be mounted without LargeIngress.

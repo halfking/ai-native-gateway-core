@@ -136,6 +136,58 @@ func TestPipeline_AnswerlessTerminalSwitchesToSibling(t *testing.T) {
 	}
 }
 
+func TestNodeSwitchNoticeFinishesBeforeSiblingResponse(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	started := make(chan struct{}, 1)
+	f := &fakeDeps{refsByModel: map[string][]CredentialRef{"m": {
+		cred(1, ModeConcurrency, 5), cred(2, ModeConcurrency, 5),
+	}}, forwardCalls: map[int]int{}}
+	f.forwardFn = func(_ context.Context, _ *QueuedRequest, c CredentialRef) ForwardOutcome {
+		if c.CredentialID == 1 {
+			return answerlessOutcome()
+		}
+		started <- struct{}{}
+		return ForwardOutcome{}
+	}
+	p := f.pipeline()
+	p.Start()
+	defer p.Stop()
+	qr := NewQueuedRequest("notice-before-response", "t", "m", context.Background(), nil)
+	qr.AllowProviderChange = true
+	qr.OnNodeSwitchSummary = func(string) { panic("diagnostic callback failed") }
+	qr.OnDispatchNotice = func(n DispatchNotice) {
+		if n.Kind == NoticeKindNodeSwitch {
+			close(entered)
+			<-release
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Submit(context.Background(), qr)
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("node switch notice missing")
+	}
+	select {
+	case <-started:
+		t.Error("sibling started while notice was writing response headers")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("sibling did not resume")
+	}
+}
+
 // TestPipeline_AnswerlessTerminalRetriesThenEndsWhenNoSibling 管道层：没有兄弟
 // 候选时，先在原节点重试到预算耗尽，全部耗尽后才以 ErrAnswerlessTerminal
 // 专属终态结束；尝试摘要全为 empty_response，journal tail 为 failed(empty_response)。

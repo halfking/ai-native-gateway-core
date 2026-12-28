@@ -185,8 +185,9 @@ type candidateInvalidationBridge struct {
 // candidateInvalidationActive 是**当前进程**的桥（未启动时为 nil）。
 //
 // ★ 用 atomic.Pointer 而不是 mutex ⇒ ★★ 因为 publishCandidateCacheInvalidation
-//   走在**请求热路径**上（凭据失败 → executor 调失效）⇒ ⇒ 每次都取一次全局锁
-//   ⇒ ⇒ 高并发 + 批量失败时会成一个串行点 ⇒ ⇒ 原子读没有这个成本。
+//
+//	走在**请求热路径**上（凭据失败 → executor 调失效）⇒ ⇒ 每次都取一次全局锁
+//	⇒ ⇒ 高并发 + 批量失败时会成一个串行点 ⇒ ⇒ 原子读没有这个成本。
 var candidateInvalidationActive atomic.Pointer[candidateInvalidationBridge]
 
 // StartCandidateCacheInvalidationBridge 启动跨实例失效桥：
@@ -195,7 +196,8 @@ var candidateInvalidationActive atomic.Pointer[candidateInvalidationBridge]
 //	② 发布者：把本实例产生的失效事件广播出去
 //
 // ★ 没有 Redis 时**整条桥不启动**（调用方传 nil）⇒ 行为退回到今天的
-//   「进程内失效 + 30s TTL 上界」，**不构成新失效模式**。
+//
+//	「进程内失效 + 30s TTL 上界」，**不构成新失效模式**。
 //
 // ★ ctx 取消 ⇒ 两个 goroutine 都退出（订阅者关连接、发布者停止广播）。
 func StartCandidateCacheInvalidationBridge(ctx context.Context, c *Client, rdb *redis.Client) {
@@ -246,7 +248,8 @@ func StopCandidateCacheInvalidationBridge() {
 // ★ 桥未启动（无 Redis / 未装配）⇒ 直接返回 ⇒ 本地失效照旧生效。
 //
 // ★ 不带 client 参数：广播的内容是**全局事实**（「凭据 X 的判定变了」），
-//   与「谁发布的」无关 ⇒ ⇒ 任何实例都可以发布同一条事件。
+//
+//	与「谁发布的」无关 ⇒ ⇒ 任何实例都可以发布同一条事件。
 func publishCandidateCacheInvalidation(credentialID int) {
 	publishCandidateCacheInvalidationMode(credentialID, false)
 }
@@ -285,31 +288,30 @@ func (b *candidateInvalidationBridge) runPublisher(ctx context.Context) {
 func (b *candidateInvalidationBridge) publishOne(ctx context.Context, event candidateInvalidationEvent) {
 	pubCtx, cancel := context.WithTimeout(ctx, candidateCacheInvalidationPublishTimeout)
 	defer cancel()
-	// ★ 降级事件**发两条**（★ 2026-12-06 L385 轮 ★）：
-	// ★ ① 旧形态（★ "42" ★）⇒ ★ **旧版本实例**（★ 不认识模式位 ★）仍会
-	// ★   解析并失效（★ 滚动升级期间不丢跨实例失效 ★）；
-	// ★ ② 新形态（★ "42:demote" ★）⇒ ★ 新版本实例据此把该凭据**列入**兜底
-	// ★   保留区的排除集 ★。
-	// ★ 新实例收到 ① 时按「中性」处理（★ 不动排除集 ★）⇒ ★ 两条**顺序无关**
-	// ★ ⇒ ★ 幂等 ★。
-	payloads := []string{encodeCandidateCacheInvalidation(event.credentialID, false)}
+	payload := encodeCandidateCacheInvalidation(event.credentialID, event.demoting)
+	var err error
 	if event.demoting {
-		payloads = append(payloads, encodeCandidateCacheInvalidation(event.credentialID, true))
+		// 先发降级标记。若先发普通失效，新实例可能在两条消息之间从保留区选回该凭据。
+		// 兼容旧实例的消息紧随其后，同一批发送，不必等第一条往返后再发。
+		pipe := b.rdb.Pipeline()
+		pipe.Publish(pubCtx, candidateCacheInvalidationChannel, payload)
+		pipe.Publish(pubCtx, candidateCacheInvalidationChannel, encodeCandidateCacheInvalidation(event.credentialID, false))
+		_, err = pipe.Exec(pubCtx)
+	} else {
+		err = b.rdb.Publish(pubCtx, candidateCacheInvalidationChannel, payload).Err()
 	}
-	for _, payload := range payloads {
-		if err := b.rdb.Publish(pubCtx, candidateCacheInvalidationChannel, payload).Err(); err != nil {
-			// ★ 发布失败**不阻断**本地失效：本地已经清了，远端最多多活 30s。
-			slog.Warn("candidate cache invalidation broadcast failed",
-				"credential_id", event.credentialID, "payload", payload, "error", err)
-		}
+	if err != nil {
+		slog.Warn("candidate cache invalidation broadcast failed",
+			"credential_id", event.credentialID, "demoting", event.demoting, "error", err)
 	}
 }
 
 // runSubscriber 订阅失效通道，把别处广播来的事件落到本地缓存上。
 //
 // ★ 断线 ⇒ 指数退避重连（照抄 URSM 订阅者 domains/ursm/v2/manager.go
-//   startInvalidationSubscriber 的形状）：永久退出会让跨实例失效静默失效
-//   直到进程重启 ⇒ 那比"没有这条通道"更坏（看起来有、实际没有）。
+//
+//	startInvalidationSubscriber 的形状）：永久退出会让跨实例失效静默失效
+//	直到进程重启 ⇒ 那比"没有这条通道"更坏（看起来有、实际没有）。
 func (b *candidateInvalidationBridge) runSubscriber(ctx context.Context) {
 	defer b.wg.Done()
 	backoff := candidateCacheInvalidationReconnectBase

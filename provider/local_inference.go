@@ -17,7 +17,7 @@ const directLocalSQL = `COALESCE(p.kind = 'local' AND p.category = 'self_host'
 // IsLocalInference requires a direct deployment and a private destination.
 // Residency alone is model-wide and can be unknown even for a local runtime.
 func (c Candidate) IsLocalInference() bool {
-	if !c.DirectLocal || !privateInferenceURL(c.BaseURL) {
+	if !c.DirectLocal || strings.TrimSpace(c.RawModel) == "" || !privateInferenceURL(c.BaseURL) {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Residency)) {

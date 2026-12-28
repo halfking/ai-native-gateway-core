@@ -197,7 +197,10 @@ func (p *Pipeline) tryRateLimitQueue(qr *QueuedRequest, out ForwardOutcome) bool
 	// ★ LastFailover 是 recordDecision 在 journalMu 下写的投影字段 ⇒ 无锁读它
 	//   与另一个 failover worker 的写构成竞争 ⇒ 加锁取快照、★ 且在发布前取。
 	prevErrorKind := qr.lastFailoverErrorKind()
-	if !p.retryScheduler.Schedule(qr, plan.RetryAt) {
+	qr.retryNotice.begin()
+	defer qr.retryNotice.finish()
+	if !p.reserveRetry(qr) || !p.retryScheduler.Schedule(qr, plan.RetryAt) {
+		qr.retryNotice.releaseSlot()
 		qr.RateLimitQueuePending = false
 		qr.RateLimitQueueCount = prevRounds
 		metricFailover.WithLabelValues("rate_limit_queue_exhausted").Inc()

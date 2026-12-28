@@ -55,7 +55,7 @@ func TestInterceptingStreamWriterPropagatesFlushError(t *testing.T) {
 	serialized := NewSerializedResponseWriter(underlying)
 	writer := newInterceptingStreamWriter(serialized, nil, context.Background(), response.StreamMeta{})
 
-	if safeFlush(writer) {
+	if safeFlush(context.Background(), writer) {
 		t.Fatal("intercepting writer must propagate the underlying flush error")
 	}
 	if !serialized.SerializedWriter().Detached() {

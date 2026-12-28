@@ -173,7 +173,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		// gw_session_id, even for pre-body-parse failures. Idempotent.
 		applyProvisionalGatewaySessionHeader(r, provisionalSessionID)
 		if rec := recover(); rec != nil {
-			slog.Error("responses handler panic", "panic", rec, "request_id", requestID)
+			slog.Error("responses handler panic", "panic", streamLogValue(r.Context(), rec), "request_id", requestID)
 			attemptErrCode = "internal_panic"
 			attemptErrMsg = "internal server error"
 			if len(attemptRequestBody) == 0 {
@@ -421,7 +421,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 	// N21-3（2026-09-30）：/v1/responses 入口此前零附件提取——含媒体轮次的
 	// attachments 列恒空。与 messages lane 同构：body 读取后即刻提取，
 	// strict 模式（显式 opt-in）下存储失败 503，默认 lenient 仅记录。
-	if h.chatHandler.attachmentExtractor != nil {
+	if !logCtx.localInference() && h.chatHandler.attachmentExtractor != nil {
 		extractResult := h.chatHandler.attachmentExtractor.ExtractFromResponsesBody(requestID, bodyBytes)
 		if applyAttachmentResult(logCtx, extractResult) && attachmentStrictMode() {
 			attemptErrCode = "attachment_store_failed"
@@ -1449,7 +1449,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if isStream {
-		writeRoutedStreamModel(w, model)
+		writeRoutedStreamModel(r.Context(), w, model)
 		h.chatHandler.recordPendingRoutedModel(r.Context(), tenantID, gwSessionID, requestID, model)
 	}
 

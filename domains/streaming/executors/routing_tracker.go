@@ -3,6 +3,7 @@ package executors
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -149,6 +150,12 @@ func (t *RoutingAttemptsTracker) FailedAttempts() []RoutingAttempt {
 // 在成功后剔除，否则 _request_logs.routing_attempts 的长度会污染
 // auto_route_settle_worker 的 retry_count 推导（长度-1 = 重试数）。
 func (t *RoutingAttemptsTracker) ToJSONBytes() ([]byte, error) {
+	return t.ToJSONBytesForLog(false)
+}
+
+// ToJSONBytesForLog excludes upstream echoes without changing the in-memory
+// errors used by retry classification. compactForStorage can alias t.attempts.
+func (t *RoutingAttemptsTracker) ToJSONBytesForLog(omitContent bool) ([]byte, error) {
 	if t == nil {
 		return nil, nil
 	}
@@ -170,6 +177,12 @@ func (t *RoutingAttemptsTracker) ToJSONBytes() ([]byte, error) {
 		return nil, nil
 	}
 
+	if omitContent {
+		attempts = slices.Clone(attempts)
+		for i := range attempts {
+			attempts[i].ErrorMessage = ""
+		}
+	}
 	data := map[string]interface{}{
 		"attempts": attempts,
 	}

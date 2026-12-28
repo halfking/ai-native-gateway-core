@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
 	"github.com/kaixuan/llm-gateway-go/internal/textsplit"
 )
@@ -94,7 +95,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 	defer bodyCloser.Close()
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("anthropic stream panic recovered", "panic", r, "stack", string(debug.Stack()), "request_id", requestID)
+			slog.Error("anthropic stream panic recovered", "panic", streamLogValue(ctx, r), "stack", string(debug.Stack()), "request_id", requestID)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
@@ -141,7 +142,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -154,7 +155,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 		return StreamOutcome{Interrupted: true, Reason: "client_write_failed", Kind: errorsx.KindCanceled, Resumable: false}
 	}
 
-	clientWriter := newClientStreamWriter(w, flusher)
+	clientWriter := newClientStreamWriter(ctx, w, flusher)
 	chunkCount := 0
 
 	msgID := "msg_"
@@ -211,7 +212,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			return
 		}
 		textBlockOpen = false
-		writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+		writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 		if flusher != nil {
 			flusher.Flush()
 		}
@@ -228,7 +229,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			return
 		}
 		reasoningBlockOpen = false
-		writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": reasoningBlockIdx})
+		writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": reasoningBlockIdx})
 		if flusher != nil {
 			flusher.Flush()
 		}
@@ -272,7 +273,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			capture.MarkInterruptedWithReason("first_byte_timeout")
 		}
 		slog.Warn("anthropic stream first-byte timeout",
-			"error", err,
+			"error", streamLogValue(ctx, err),
 			"first_byte_timeout_seconds", int(runtimeCfg.firstByteTimeout.Seconds()),
 			"hint", "if frequent, increase LLM_GATEWAY_FIRST_BYTE_TIMEOUT or admin config (default 120s)",
 		)
@@ -284,7 +285,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			}
 			captureSSE("error", errPayload)
 			flusher.Flush()
-			writeAnthropicTail(w, flusher, pc, msgID, clientModel, finalFinishReason, outputTokens, inputTokens, capture)
+			writeAnthropicTail(ctx, w, flusher, pc, msgID, clientModel, finalFinishReason, outputTokens, inputTokens, capture)
 		}
 		outcome.Interrupted = true
 		outcome.Reason = "first_byte_timeout"
@@ -308,8 +309,8 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 	if firstLine != "" {
 		if isErr, errKind, errMsg := isJSONErrorBody([]byte(firstLine)); isErr {
 			slog.Warn("anthropic stream: upstream returned JSON error instead of SSE",
-				"kind", errKind,
-				"message", errMsg,
+				"kind", inferencepath.DiagnosticText(ctx, errKind),
+				"message", inferencepath.DiagnosticText(ctx, errMsg),
 				"client_model", clientModel,
 			)
 			if capture != nil {
@@ -360,7 +361,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 		if !attemptHasClientSemanticOutput(gate, chunkCount) {
 			return
 		}
-		writeSSEWithCapturer(w, pc, "error", map[string]any{
+		writeSSEWithCapturer(ctx, w, pc, "error", map[string]any{
 			"type":  "error",
 			"error": map[string]any{"type": code, "message": message},
 		})
@@ -468,9 +469,9 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				slog.Warn("anthropic stream: upstream mid-stream JSON error",
 					"request_id", requestID,
 					"client_model", clientModel,
-					"error_code", code,
+					"error_code", streamLogValue(ctx, code),
 					"kind", string(kind),
-					"error_headline", truncateForLog(firstLineOfLogSafe(msg), 120),
+					"error_headline", streamLogValue(ctx, truncateForLog(firstLineOfLogSafe(msg), 120)),
 					"client_visible_chunks", chunkCount,
 				)
 				emitCode := code
@@ -553,7 +554,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				closeTextBlock()
 				reasoningBlockIdx = nextToolBlockIdx
 				nextToolBlockIdx++
-				writeSSEWithCapturer(w, pc, "content_block_start", map[string]any{
+				writeSSEWithCapturer(ctx, w, pc, "content_block_start", map[string]any{
 					"type":          "content_block_start",
 					"index":         reasoningBlockIdx,
 					"content_block": map[string]any{"type": "thinking", "thinking": ""},
@@ -568,7 +569,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				}
 				textAccMode = textAccBuffering
 			}
-			writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+			writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 				"type":  "content_block_delta",
 				"index": reasoningBlockIdx,
 				"delta": map[string]any{"type": "thinking_delta", "thinking": reasoningDelta},
@@ -611,7 +612,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				} else {
 					// Probe decided: not a <think> prefix. Flush probe verbatim
 					// then enter passthrough for the rest of the stream.
-					writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+					writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 						"type":  "content_block_delta",
 						"index": 0,
 						"delta": map[string]any{"type": "text_delta", "text": probeStr},
@@ -624,7 +625,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			case textAccBuffering:
 				bufferedText.WriteString(textDelta)
 			case textAccPassthrough:
-				writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+				writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 					"type":  "content_block_delta",
 					"index": 0,
 					"delta": map[string]any{"type": "text_delta", "text": textDelta},
@@ -747,7 +748,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 									"pending_args_bytes", len(state.pendingArgs),
 									"limit_bytes", maxAnthropicStreamPendingArgsBytes,
 								)
-								writeAnthropicInterruptedTail(w, flusher, pc, gate, chunkCount, msgID, clientModel, outputTokens, inputTokens, capture)
+								writeAnthropicInterruptedTail(ctx, w, flusher, pc, gate, chunkCount, msgID, clientModel, outputTokens, inputTokens, capture)
 								return true
 							}
 						}
@@ -798,7 +799,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 							"input": map[string]any{},
 						},
 					}
-					writeSSEWithCapturer(w, pc, "content_block_start", startEvent)
+					writeSSEWithCapturer(ctx, w, pc, "content_block_start", startEvent)
 					state.started = true
 				}
 
@@ -815,7 +816,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 							"index": state.anthropicIdx,
 							"delta": map[string]any{"type": "input_json_delta", "partial_json": partial},
 						}
-						writeSSEWithCapturer(w, pc, "content_block_delta", argEvent)
+						writeSSEWithCapturer(ctx, w, pc, "content_block_delta", argEvent)
 					}
 				}
 				lastSend = time.Now()
@@ -838,7 +839,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			outcome = integrityBreachOutcome(capture, 0)
 			// audit #3: committed clients get message_delta/message_stop
 			// (stop_reason=max_tokens); uncommitted stay silent for failover.
-			writeAnthropicInterruptedTail(w, flusher, pc, gate, chunkCount, msgID, clientModel, outputTokens, inputTokens, capture)
+			writeAnthropicInterruptedTail(ctx, w, flusher, pc, gate, chunkCount, msgID, clientModel, outputTokens, inputTokens, capture)
 			return outcome
 		}
 	}
@@ -879,7 +880,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 					outcome.ChunkCount = chunkCount
 				}
 			case streamReadTimeout:
-				slog.Warn("anthropic stream read timeout", "error", readResult.err)
+				slog.Warn("anthropic stream read timeout", "error", streamLogValue(ctx, readResult.err))
 				if capture != nil {
 					capture.MarkInterruptedWithReason("stream_timeout")
 				}
@@ -892,7 +893,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 						"type":  "error",
 						"error": map[string]any{"type": "timeout", "message": "upstream read timeout", "retryable": true},
 					}
-					writeSSEWithCapturer(w, pc, "error", errPayload)
+					writeSSEWithCapturer(ctx, w, pc, "error", errPayload)
 					flusher.Flush()
 					outcome.TerminalRendered = true
 				}
@@ -903,7 +904,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				outcome.ChunkCount = chunkCount
 			default:
 				failure := streamReadFailureOutcome(readResult.err, chunkCount)
-				slog.Warn("anthropic stream read error", "error", readResult.err, "kind", failure.Kind, "reason", failure.Reason)
+				slog.Warn("anthropic stream read error", "error", streamLogValue(ctx, readResult.err), "kind", failure.Kind, "reason", failure.Reason)
 				if capture != nil {
 					capture.MarkInterruptedWithReason(failure.Reason)
 				}
@@ -914,7 +915,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 						"type":  "error",
 						"error": map[string]any{"type": "upstream_error", "message": fmt.Sprintf("stream read error: %v", readResult.err), "retryable": true},
 					}
-					writeSSEWithCapturer(w, pc, "error", errPayload)
+					writeSSEWithCapturer(ctx, w, pc, "error", errPayload)
 					flusher.Flush()
 					outcome.TerminalRendered = true
 				}
@@ -941,7 +942,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			outcome = integrityBreachOutcome(capture, 0)
 			// audit #3: committed clients get message_delta/message_stop
 			// (stop_reason=max_tokens); uncommitted stay silent for failover.
-			writeAnthropicInterruptedTail(w, flusher, pc, gate, chunkCount, msgID, clientModel, outputTokens, inputTokens, capture)
+			writeAnthropicInterruptedTail(ctx, w, flusher, pc, gate, chunkCount, msgID, clientModel, outputTokens, inputTokens, capture)
 			return outcome
 		}
 	}
@@ -957,7 +958,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 	// coordinator discards held frames on transparent failover.
 	if !outcome.Interrupted {
 		if err := gate.FlushHoldback(); err != nil {
-			slog.Warn("openai_to_anthropic: flush holdback before tail failed", "request_id", requestID, "error", err.Error())
+			slog.Warn("openai_to_anthropic: flush holdback before tail failed", "request_id", requestID, "error", streamLogValue(ctx, err))
 		}
 	}
 
@@ -1007,7 +1008,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 		switch textAccMode {
 		case textAccProbing:
 			if probeBuf.Len() > 0 {
-				writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+				writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 					"type":  "content_block_delta",
 					"index": 0,
 					"delta": map[string]any{"type": "text_delta", "text": probeBuf.String()},
@@ -1025,7 +1026,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			// the buffered tail lands in a fresh block and avoids the
 			// already-closed block 0.
 			if textBlockOpen {
-				flushBufferedText(w, flusher, pc, bufferedText.String(), capture)
+				flushBufferedText(ctx, w, flusher, pc, bufferedText.String(), capture)
 				textBlockOpen = false
 			} else if bufferedText.Len() > 0 {
 				// Replay the buffered tail through a new text block
@@ -1040,17 +1041,17 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				nextToolBlockIdx++
 				if ok {
 					if think != "" {
-						writeSSEWithCapturer(w, pc, "content_block_start", map[string]any{
+						writeSSEWithCapturer(ctx, w, pc, "content_block_start", map[string]any{
 							"type":          "content_block_start",
 							"index":         newIdx,
 							"content_block": map[string]any{"type": "thinking", "thinking": ""},
 						})
-						writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+						writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 							"type":  "content_block_delta",
 							"index": newIdx,
 							"delta": map[string]any{"type": "thinking_delta", "thinking": think},
 						})
-						writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": newIdx})
+						writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": newIdx})
 						if capture != nil {
 							capture.MarkThinkingBlock()
 						}
@@ -1058,30 +1059,30 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 						nextToolBlockIdx++
 					}
 					if rest != "" {
-						writeSSEWithCapturer(w, pc, "content_block_start", map[string]any{
+						writeSSEWithCapturer(ctx, w, pc, "content_block_start", map[string]any{
 							"type":          "content_block_start",
 							"index":         newIdx,
 							"content_block": map[string]any{"type": "text", "text": ""},
 						})
-						writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+						writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 							"type":  "content_block_delta",
 							"index": newIdx,
 							"delta": map[string]any{"type": "text_delta", "text": rest},
 						})
-						writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": newIdx})
+						writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": newIdx})
 					}
 				} else {
-					writeSSEWithCapturer(w, pc, "content_block_start", map[string]any{
+					writeSSEWithCapturer(ctx, w, pc, "content_block_start", map[string]any{
 						"type":          "content_block_start",
 						"index":         newIdx,
 						"content_block": map[string]any{"type": "text", "text": ""},
 					})
-					writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+					writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 						"type":  "content_block_delta",
 						"index": newIdx,
 						"delta": map[string]any{"type": "text_delta", "text": bufferedText.String()},
 					})
-					writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": newIdx})
+					writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": newIdx})
 				}
 				if flusher != nil {
 					flusher.Flush()
@@ -1092,7 +1093,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 			// text block (index 0) before opening the first tool_use block,
 			// don't emit a duplicate stop here.
 			if textBlockOpen {
-				writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+				writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 				textBlockOpen = false
 				if flusher != nil {
 					flusher.Flush()
@@ -1124,7 +1125,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 				continue
 			}
 			if !st.stopped {
-				writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{
+				writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{
 					"type":  "content_block_stop",
 					"index": st.anthropicIdx,
 				})
@@ -1148,7 +1149,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 		// Content delivery above may have committed the gate. A detached client
 		// still needs the clean terminal sequence in the pending capturer.
 		if gate.MayWriteTerminal() || pc != nil {
-			writeAnthropicTail(w, flusher, pc, msgID, clientModel, finalFinishReason, outputTokens, inputTokens, capture)
+			writeAnthropicTail(ctx, w, flusher, pc, msgID, clientModel, finalFinishReason, outputTokens, inputTokens, capture)
 		}
 	}
 
@@ -1168,7 +1169,7 @@ func StreamOpenAIToAnthropicSSEWithDiagnostics(
 	return outcome
 }
 
-func writeAnthropicTail(w http.ResponseWriter, flusher http.Flusher, pc *pendingCapturer, msgID, clientModel, finishReason string, outputTokens int, inputTokens int, capture *audit.StreamCapture) bool {
+func writeAnthropicTail(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, pc *pendingCapturer, msgID, clientModel, finishReason string, outputTokens int, inputTokens int, capture *audit.StreamCapture) bool {
 	stopReason := mapAnthropicStopReason(finishReason)
 
 	// Record usage in capture for audit trail (IR-based)
@@ -1197,9 +1198,9 @@ func writeAnthropicTail(w http.ResponseWriter, flusher http.Flusher, pc *pending
 		},
 		"usage": map[string]any{"output_tokens": outputTokens},
 	}
-	deltaWritten := writeSSEWithCapturer(w, pc, "message_delta", deltaPayload)
-	stopWritten := writeSSEWithCapturer(w, pc, "message_stop", map[string]any{"type": "message_stop"})
-	return deltaWritten && stopWritten && safeFlush(flusher)
+	deltaWritten := writeSSEWithCapturer(ctx, w, pc, "message_delta", deltaPayload)
+	stopWritten := writeSSEWithCapturer(ctx, w, pc, "message_stop", map[string]any{"type": "message_stop"})
+	return deltaWritten && stopWritten && safeFlush(ctx, flusher)
 }
 
 // writeAnthropicInterruptedTail renders the Anthropic protocol terminal
@@ -1213,11 +1214,11 @@ func writeAnthropicTail(w http.ResponseWriter, flusher http.Flusher, pc *pending
 // renders only for attempts the client already owns (MayWriteTerminal or
 // client-visible semantic output); uncommitted attempts stay byte-silent so
 // the survival coordinator can discard and fail over transparently.
-func writeAnthropicInterruptedTail(w http.ResponseWriter, flusher http.Flusher, pc *pendingCapturer, gate *AttemptCommitGate, chunkCount int, msgID, clientModel string, outputTokens, inputTokens int, capture *audit.StreamCapture) {
+func writeAnthropicInterruptedTail(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, pc *pendingCapturer, gate *AttemptCommitGate, chunkCount int, msgID, clientModel string, outputTokens, inputTokens int, capture *audit.StreamCapture) {
 	if !(gate.MayWriteTerminal() || attemptHasClientSemanticOutput(gate, chunkCount)) {
 		return
 	}
-	if writeAnthropicTail(w, flusher, pc, msgID, clientModel, "length", outputTokens, inputTokens, capture) {
+	if writeAnthropicTail(ctx, w, flusher, pc, msgID, clientModel, "length", outputTokens, inputTokens, capture) {
 		gate.MarkTerminalRendered()
 	}
 }
@@ -1227,13 +1228,13 @@ func writeAnthropicInterruptedTail(w http.ResponseWriter, flusher http.Flusher, 
 // capturer buffer so the gateway can replay them via the pending-response
 // endpoint on client reconnect (Track C C5, 2026-06-21). nil pc is fine —
 // it just writes to w.
-func writeSSEWithCapturer(w http.ResponseWriter, pc *pendingCapturer, event string, payload any) bool {
+func writeSSEWithCapturer(ctx context.Context, w http.ResponseWriter, pc *pendingCapturer, event string, payload any) bool {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return false
 	}
 	line := fmt.Sprintf("event: %s\ndata: %s\n\n", event, data)
-	written := safeWriteSSE(w, line)
+	written := safeWriteSSE(ctx, w, line)
 	if pc != nil {
 		pc.append(line)
 	}
@@ -1258,10 +1259,10 @@ func writeSSE(w http.ResponseWriter, event string, payload any) {
 //
 // pc is the optional pending-store capturer (Track C, 2026-06-21);
 // every emitted event is also appended to its buffer for replay.
-func flushBufferedText(w http.ResponseWriter, flusher http.Flusher, pc *pendingCapturer, fullText string, capture *audit.StreamCapture) {
+func flushBufferedText(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, pc *pendingCapturer, fullText string, capture *audit.StreamCapture) {
 	if fullText == "" {
 		// No text emitted. Close the pre-declared empty text block at index 0.
-		writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+		writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 		flusher.Flush()
 		return
 	}
@@ -1270,12 +1271,12 @@ func flushBufferedText(w http.ResponseWriter, flusher http.Flusher, pc *pendingC
 	if !ok {
 		// No <think> prefix: emit the whole content as a single text_delta
 		// on the pre-declared block, then close it.
-		writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+		writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 			"type":  "content_block_delta",
 			"index": 0,
 			"delta": map[string]any{"type": "text_delta", "text": fullText},
 		})
-		writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+		writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 		flusher.Flush()
 		return
 	}
@@ -1285,34 +1286,34 @@ func flushBufferedText(w http.ResponseWriter, flusher http.Flusher, pc *pendingC
 	// 2. Open a thinking block at index 0 (reuse the slot).
 	// 3. Emit the thinking delta + stop.
 	// 4. If rest is non-empty, open a NEW text block at index 1 + delta + stop.
-	writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
-	writeSSEWithCapturer(w, pc, "content_block_start", map[string]any{
+	writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+	writeSSEWithCapturer(ctx, w, pc, "content_block_start", map[string]any{
 		"type":          "content_block_start",
 		"index":         0,
 		"content_block": map[string]any{"type": "thinking", "thinking": ""},
 	})
-	writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+	writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 		"type":  "content_block_delta",
 		"index": 0,
 		"delta": map[string]any{"type": "thinking_delta", "thinking": think},
 	})
-	writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+	writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 	if capture != nil {
 		// 2026-07-27 并发修复：走带锁 setter（audit.StreamCapture.MarkThinkingBlock）。
 		capture.MarkThinkingBlock()
 	}
 	if rest != "" {
-		writeSSEWithCapturer(w, pc, "content_block_start", map[string]any{
+		writeSSEWithCapturer(ctx, w, pc, "content_block_start", map[string]any{
 			"type":          "content_block_start",
 			"index":         1,
 			"content_block": map[string]any{"type": "text", "text": ""},
 		})
-		writeSSEWithCapturer(w, pc, "content_block_delta", map[string]any{
+		writeSSEWithCapturer(ctx, w, pc, "content_block_delta", map[string]any{
 			"type":  "content_block_delta",
 			"index": 1,
 			"delta": map[string]any{"type": "text_delta", "text": rest},
 		})
-		writeSSEWithCapturer(w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 1})
+		writeSSEWithCapturer(ctx, w, pc, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 1})
 	}
 	flusher.Flush()
 }

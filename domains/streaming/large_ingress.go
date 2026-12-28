@@ -142,7 +142,9 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		defer original.Close()
-		r = g.handler.prepareHistoryGuard(r)
+		// Pin the policy version before reading. Compiling the history rules
+		// is only necessary if a protected archive must actually be reduced.
+		r = g.handler.pinRules(r)
 		prepCtx, cancel := context.WithTimeout(r.Context(), largeIngressPrepBudget)
 		defer cancel()
 		controller := http.NewResponseController(w)
@@ -191,12 +193,16 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), largeArchiveKey{}, largeArchive{ref, report}))
 		w.Header().Set("X-Gw-Archive-Id", ref.RequestID)
 		if ref.Size > largeMemoryThreshold {
-			if ref.Size > int64(g.config.ContextBytes) && g.handler.provider != nil {
-				model := g.archivedRequestModel(prepCtx, ref)
-				prepCtx = g.handler.inferenceContext(r.WithContext(prepCtx), nil, model)
+			if ref.Size > int64(g.config.ContextBytes) {
+				if g.handler.provider != nil {
+					model := g.archivedRequestModel(prepCtx, ref)
+					prepCtx = g.handler.inferenceContext(r.WithContext(prepCtx), nil, model)
+				}
 				if inferencepath.Local(prepCtx) {
 					prepCtx = sessioncontext.WithHistoryGuard(prepCtx, nil)
 					prepCtx = sessioncontext.WithDigest(prepCtx, sessioncontext.DigestConfig{})
+				} else {
+					prepCtx = g.handler.prepareHistoryGuard(prepCtx)
 				}
 			}
 			reduceStarted := time.Now()

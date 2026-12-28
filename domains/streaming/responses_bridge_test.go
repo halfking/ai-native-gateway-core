@@ -31,7 +31,7 @@ func TestResponsesScaffoldFinishInterruptedEmitsOnlyIncompleteTerminal(t *testin
 			rec := httptest.NewRecorder()
 			gate := NewAttemptCommitGate(context.Background(), ProtocolOpenAIResponses,
 				NewSerializedStreamWriter(rec), GateOptions{Mode: tc.mode})
-			scaffold := newResponsesScaffold(rec, rec, "req-integrity-terminal", "test-model")
+			scaffold := newResponsesScaffold(context.Background(), rec, rec, "req-integrity-terminal", "test-model")
 
 			scaffold.finishInterrupted(gate, "partial output", "integrity_repeated_content", 3, 2)
 
@@ -719,7 +719,7 @@ func TestStreamOpenAIToResponsesSSE_LengthMapsToIncomplete(t *testing.T) {
 // continue to work across the IR bridge rollout.
 func TestResponsesScaffold_IDDerivation(t *testing.T) {
 	rec := httptest.NewRecorder()
-	s := newResponsesScaffold(rec, rec, "f3b1c4686b19651a6d5e6846ab54b2e7", "claude-opus-4-8")
+	s := newResponsesScaffold(context.Background(), rec, rec, "f3b1c4686b19651a6d5e6846ab54b2e7", "claude-opus-4-8")
 	assert.Equal(t, "resp_f3b1c4686b19651a6d5e6846", s.respID,
 		"respID = resp_ + requestID[:24]")
 	// requestID[8:24] is 16 chars: "6b19651a6d5e6846"
@@ -727,12 +727,12 @@ func TestResponsesScaffold_IDDerivation(t *testing.T) {
 		"msgID = msg_ + requestID[8:24] (16 chars)")
 
 	// Short requestID: full passthrough.
-	s2 := newResponsesScaffold(rec, rec, "short-id", "gpt-4o")
+	s2 := newResponsesScaffold(context.Background(), rec, rec, "short-id", "gpt-4o")
 	assert.Equal(t, "resp_short-id", s2.respID)
 	assert.Equal(t, "msg_short-id", s2.msgID)
 
 	// Empty requestID: deterministic placeholder.
-	s3 := newResponsesScaffold(rec, rec, "", "gpt-4o")
+	s3 := newResponsesScaffold(context.Background(), rec, rec, "", "gpt-4o")
 	assert.Equal(t, "resp_no_request_id", s3.respID)
 	assert.Equal(t, "msg_no_request_id", s3.msgID)
 }
@@ -776,7 +776,7 @@ func TestMapAnthropicFinishReasonIRMapping(t *testing.T) {
 // produced by the scaffold are valid JSON and contain the expected fields.
 func TestResponsesScaffold_RoundTrip(t *testing.T) {
 	rec := httptest.NewRecorder()
-	s := newResponsesScaffold(rec, httptest.NewRecorder(), "f3b1c4686b19651a6d5e6846ab54b2e7", "claude-opus-4-8")
+	s := newResponsesScaffold(context.Background(), rec, httptest.NewRecorder(), "f3b1c4686b19651a6d5e6846ab54b2e7", "claude-opus-4-8")
 	s.writeInitialEvents()
 	rec2 := httptest.NewRecorder()
 	// Overwrite w to a fresh recorder so we capture only the final events.
@@ -1026,7 +1026,7 @@ func TestResponsesScaffoldWriteFinalEvents_AllNamelessDegradesToIncomplete(t *te
 	rec := httptest.NewRecorder()
 	gate := NewAttemptCommitGate(context.Background(), ProtocolOpenAIResponses,
 		NewSerializedStreamWriter(rec), GateOptions{Mode: GateModeImmediate})
-	scaffold := newResponsesScaffold(rec, rec, "req-all-nameless", "test-model")
+	scaffold := newResponsesScaffold(context.Background(), rec, rec, "req-all-nameless", "test-model")
 	args := strings.Builder{}
 	args.WriteString(`{"x":1}`)
 	scaffold.toolStates[0] = &responsesToolTerminalState{ID: "call_x", Arguments: args}

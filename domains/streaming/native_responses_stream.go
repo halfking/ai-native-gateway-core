@@ -207,7 +207,7 @@ func StreamNativeResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		return StreamOutcome{Interrupted: true, Reason: "client_write_failed", Kind: errorsx.KindCanceled, Resumable: false}
 	}
 
@@ -274,7 +274,7 @@ func StreamNativeResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *
 			}
 			return StreamOutcome{Interrupted: true, Reason: "client_write_failed", Kind: errorsx.KindCanceled, Resumable: false, ChunkCount: chunkCount}
 		}
-		if !safeFlush(flusher) {
+		if !safeFlush(ctx, flusher) {
 			if capture != nil {
 				capture.MarkInterruptedWithReason("client_write_failed")
 			}

@@ -962,7 +962,7 @@ func (e *Executor) executeGemini(
 	}
 
 	var budgetErr error
-	bodyBytes, budgetErr = e.fitCandidateContextBudget(params, cand, "gemini-native", bodyBytes)
+	bodyBytes, budgetErr = e.prepareAttemptBody(params, cand, "gemini-native", bodyBytes)
 	if budgetErr != nil {
 		return nil, budgetErr
 	}

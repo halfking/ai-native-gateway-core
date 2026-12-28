@@ -520,7 +520,9 @@ func (p *Pipeline) scheduleCapacityRetry(qr *QueuedRequest) {
 		p.registry.MarkRetryScheduled(qr.ID, retryAt)
 		p.queueMirror.MirrorRetryAt(qr.ID, retryAt)
 
-		if p.retryScheduler.Schedule(qr, retryAt) {
+		qr.retryNotice.begin()
+		if p.reserveRetry(qr) && p.retryScheduler.Schedule(qr, retryAt) {
+			defer qr.retryNotice.finish()
 			// v6 G-Ⅲ/G-Ⅴ: 供应商并发/限流到达时的等待通知（think 通道，
 			// 不影响会话）+ 回队打标。凭据不标记 tried（队列满是暂态）。
 			now := time.Now()
@@ -541,6 +543,9 @@ func (p *Pipeline) scheduleCapacityRetry(qr *QueuedRequest) {
 			})
 			return
 		}
+		qr.retryNotice.releaseSlot()
+		// Escalation can itself park a rate-limited request.
+		qr.retryNotice.finish()
 	}
 
 	// Scheduling failed → escalate to model-change (avoid infinite loop)

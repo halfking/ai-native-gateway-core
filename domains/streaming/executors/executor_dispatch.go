@@ -1243,7 +1243,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 	if len(dispatchContexts) > 0 && dispatchContexts[0] != nil {
 		paramsCopy.R = paramsCopy.R.WithContext(inferencepath.Inherit(dispatchContexts[0], paramsCopy.R.Context()))
 	}
-	if paramsCopy.R != nil && !cand.AllowedForInference(paramsCopy.R.Context()) {
+	if !paramsCopy.allowsInferenceAttempt(cand) {
 		return localDestinationChanged()
 	}
 	paramsCopy.DispatchAttempt = true
@@ -1268,6 +1268,13 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			out = dispatch.ForwardOutcome{Err: fmt.Errorf("dispatch forward panic: %v", recovered)}
+			if params.localInference() {
+				// Recover the retry category before removing upstream text from
+				// both the error shared with later attempts and the diagnostic.
+				out.ErrorKind = string(classifyExecError(out.Err))
+				recovered = "[omitted]"
+				out.Err = errors.New("dispatch forward panic: [omitted]")
+			}
 			// ★ 栈随错误一起带走：executor 这层 recover 不记栈 ⇒ 现场只剩
 			// 一句「invalid memory address or nil pointer dereference」。
 			// 2026-11-17：曾被 squash 提交无声删掉，24h 审计还原。
@@ -1338,7 +1345,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 				extra["failure_stage"], extra["preflight_reason"] = dispatchFailureStage(out.Err)
 				extra["supplier"] = cand.CatalogCode
 				dctx.annotateFpTail(extra, cand.CredentialID)
-				e.FailureLogger.LogFailureWithKind(
+				e.FailureLogger.ForInference(params.R.Context()).LogFailureWithKind(
 					params.R.Header.Get("X-Request-Id"), tenantFromCtx(params.R), params.SessionID,
 					cand.CredentialID, cand.ProviderID, cand.RawModel, params.AttemptNo,
 					out.Err, kind, nil, nil, extra,
@@ -1552,7 +1559,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		// SQL-loaded primary values (legacy routing behavior, zero overhead).
 		p4flags := settings.GetP4Flags()
 		cand = selectDispatchEndpoint(cand, params.ClientProtocol, p4flags)
-		if !cand.AllowedForInference(params.R.Context()) {
+		if !params.allowsInferenceAttempt(cand) {
 			out = localDestinationChanged()
 			return
 		}
@@ -1574,7 +1581,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		// their only consumer, so the feature had been inert in production
 		// since dispatch_v2 became the default path.
 		execParams := params
-		if e.AttachmentURLRewriter != nil && len(params.AttachmentMetadata) > 0 {
+		if !params.localInference() && e.AttachmentURLRewriter != nil && len(params.AttachmentMetadata) > 0 {
 			var newBody []byte
 			var n int
 			if params.ClientProtocol == providercatalog.ProtocolAnthropicMessages {
@@ -1602,7 +1609,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		// MM-2 (doc 19): URL 拉取回退——目标 provider 矩阵判定不支持 url
 		// source 而出站 body 以网关 URL 引用附件时，取回内容重新内联
 		// base64。flag-off（nil）零开销直通。
-		if e.AttachmentURLFetchFallback != nil && !nativeBody {
+		if !params.localInference() && e.AttachmentURLFetchFallback != nil && !nativeBody {
 			if newBody, n := e.AttachmentURLFetchFallback.InlineOpenAIBody(
 				execParams.BodyBytes, params.AttachmentMetadata, cand.CatalogCode); n > 0 {
 				cp := *execParams
@@ -1737,7 +1744,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 			extra["stream_resumable"] = sie.resumable
 			extra["upstream_status_code"] = sie.statusCode
 			extra["upstream_raw_error"] = sie.rawError
-			e.FailureLogger.LogFailureWithKind(
+			e.FailureLogger.ForInference(params.R.Context()).LogFailureWithKind(
 				params.R.Header.Get("X-Request-Id"),
 				tenantFromCtx(params.R),
 				params.SessionID,
@@ -1754,7 +1761,7 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 			failureLogged = true
 		} else {
 
-			e.FailureLogger.LogFailure(
+			e.FailureLogger.ForInference(params.R.Context()).LogFailure(
 				params.R.Header.Get("X-Request-Id"),
 				tenantFromCtx(params.R),
 				params.SessionID,
@@ -2061,7 +2068,7 @@ func logDispatchPreflightRejection(
 		return
 	}
 	perAttemptMs := int(time.Since(startedAt).Milliseconds())
-	writer.LogFailureWithKind(
+	writer.ForInference(params.R.Context()).LogFailureWithKind(
 		params.R.Header.Get("X-Request-Id"),
 		tenantFromCtx(params.R),
 		params.SessionID,

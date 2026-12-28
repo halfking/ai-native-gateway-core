@@ -19,12 +19,12 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/modelattr"
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/provider"
-	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/resolve"
 	"github.com/kaixuan/llm-gateway-go/upstream"
@@ -234,6 +234,7 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	candidates, _, err := h.provider.GetCandidatesByModality(r.Context(), model, profile, tenantID, "embedding")
+	candidates = auxiliaryCandidates(provider.RestrictInference(r.Context(), candidates), false)
 	if err != nil || len(candidates) == 0 {
 		writeErrorJSON(w, http.StatusServiceUnavailable, requestID, "No embedding provider available", "server_error", "no_provider")
 		return
@@ -256,14 +257,6 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var lastErr string
 	attempt := 0
 	for _, candidate := range candidates {
-		// (2026-12-20 G4 半开兜底修复) 半开候选即使不可用也必须尝试，
-		// 否则会被 IsAvailable() 过滤掉，导致半开兜底失效。
-		if !candidate.HalfOpen && !candidate.IsAvailable() {
-			continue
-		}
-		if candidate.APIKey == "" || candidate.Protocol == providercatalog.ProtocolAnthropicMessages {
-			continue
-		}
 		attemptStart := time.Now()
 		attempt++
 		upstreamBody, marshalErr := rewriteEmbeddingModel(payload, candidate.RawModel)
@@ -291,7 +284,7 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// 5xx / network path: Do already classified (status+body) and
 			// captured the body; harvest Kind + per-family Retry-After for
 			// exhaustion, then fail over to the next candidate.
-			h.logCandidateFailure(requestID, keyInfo, candidate, attempt, upstreamErr.Kind, upstreamErr, attemptStart)
+			h.logCandidateFailure(ctx, requestID, keyInfo, candidate, attempt, upstreamErr.Kind, upstreamErr, attemptStart)
 			lastKind = upstreamErr.Kind
 			if upstreamErr.RetryAfter > retryAfterByKind[upstreamErr.Kind] {
 				retryAfterByKind[upstreamErr.Kind] = upstreamErr.RetryAfter
@@ -313,7 +306,7 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				lastErr = fmt.Sprintf("upstream HTTP %d", resp.StatusCode)
 				continue
 			}
-			h.logCandidateFailure(requestID, keyInfo, candidate, attempt, typedErr.Kind, typedErr, attemptStart)
+			h.logCandidateFailure(ctx, requestID, keyInfo, candidate, attempt, typedErr.Kind, typedErr, attemptStart)
 			if isEmbeddingTerminalClientKind(typedErr.Kind) {
 				// Client-determined terminal family: every sibling credential
 				// would answer identically, so no failover — surface the
@@ -362,7 +355,8 @@ func (h *EmbeddingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slog.Warn("embedding candidates exhausted", "request_id", requestID, "correlation_id", correlationID, "model", model, "error", lastErr)
+	slog.Warn("embedding candidates exhausted", "request_id", requestID, "correlation_id", correlationID,
+		"model", model, "kind", lastKind, "error", inferencepath.DiagnosticText(ctx, lastErr))
 	// Contract: exhaustion status follows the semantic family of the last
 	// error Kind (429 throttled / 503 overloaded / 504 timeout / 502 dead).
 	// Retry-After is read from the terminating family's own bucket only
@@ -494,7 +488,7 @@ func (h *EmbeddingsHandler) writeTerminalEmbeddingError(w http.ResponseWriter, r
 // candidate-failure ledger (LogFailureWithKind usage mirrors the chat
 // executor's dispatch path). Best-effort and nil-safe: without wiring, the
 // ledger write is skipped.
-func (h *EmbeddingsHandler) logCandidateFailure(requestID string, keyInfo *authentication.KeyInfo, candidate provider.Candidate, attempt int, kind errorsx.ErrorKind, execErr error, startedAt time.Time) {
+func (h *EmbeddingsHandler) logCandidateFailure(ctx context.Context, requestID string, keyInfo *authentication.KeyInfo, candidate provider.Candidate, attempt int, kind errorsx.ErrorKind, execErr error, startedAt time.Time) {
 	if h.failureLogger == nil || execErr == nil {
 		return
 	}
@@ -503,7 +497,7 @@ func (h *EmbeddingsHandler) logCandidateFailure(requestID string, keyInfo *authe
 		tenantID = keyInfo.TenantID
 	}
 	perAttemptMs := int(time.Since(startedAt).Milliseconds())
-	h.failureLogger.LogFailureWithKind(
+	h.failureLogger.ForInference(ctx).LogFailureWithKind(
 		requestID, tenantID, "",
 		candidate.CredentialID, candidate.ProviderID,
 		candidate.RawModel, attempt,
@@ -598,16 +592,15 @@ func validEmbeddingInput(raw json.RawMessage) bool {
 }
 
 func rewriteEmbeddingModel(payload map[string]json.RawMessage, model string) ([]byte, error) {
-	modelJSON, err := json.Marshal(model)
-	if err != nil {
-		return nil, err
-	}
 	copyPayload := make(map[string]json.RawMessage, len(payload))
 	for key, value := range payload {
+		// Only the exact input field was validated and protected above.
+		if key != "input" && strings.EqualFold(key, "input") {
+			continue
+		}
 		copyPayload[key] = value
 	}
-	copyPayload["model"] = modelJSON
-	return json.Marshal(copyPayload)
+	return inferencepath.MarshalWithModel(copyPayload, model)
 }
 
 func readLimitedResponse(body io.Reader, limit int64) ([]byte, error) {
