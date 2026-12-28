@@ -119,7 +119,7 @@ type Config struct {
 	// (from request arrival, across same-node retries, credential switches,
 	// capacity waits and model changes). When the budget is exhausted the
 	// request terminates with the REAL upstream error kind preserved.
-	// Default 120000 (120s). 0 disables the budget (legacy unbounded ladder).
+	// Default 180000 (180s). 0 disables the budget (legacy unbounded ladder).
 	// Hotconfig: llmgw_dispatch_failover_deadline_ms.
 	FailoverDeadlineMS int
 
@@ -176,9 +176,9 @@ type Config struct {
 }
 
 // DefaultFailoverDeadlineMS is the default wall-clock budget of one failover
-// round: 120 seconds (2026-12-22 R-1 owner ruling; measured worst case before
-// the gate was ~190s).
-const DefaultFailoverDeadlineMS = 120000
+// round: 180 seconds (2026-12-29 owner ruling; raised from 120s to cover the
+// 3-minute binding rate-limit cooldown; pre-gate worst case ~190s).
+const DefaultFailoverDeadlineMS = 180000
 
 // adaptiveWorkerBounds clamp AdaptiveWorkerCount.
 const (

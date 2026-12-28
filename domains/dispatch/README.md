@@ -99,18 +99,20 @@ Tier-3: Metrics & Snapshot (可观测层)
 | 直接切兄弟（不重试） | 凭据级致命错误（auth / auth_revoked / quota*）、半开候选、`no_available_channel`、网关准入拒绝（熔断 / 指纹槽饱和） | `planner.go` / `errorsx` |
 | 外层 handler | dispatch 已走完一轮 ⇒ 外层**不得**再开第二轮（`DispatchRetryHandled`） | `domains/streaming/handler.go` |
 | 一轮口径 | **全局一轮**：换模型（模型级兜底）**不清空**已试节点与节点尝试预算，整个请求只走一轮候选 | `dispatcher.go`（`tryModelChangeOutcome`） |
-| 整轮总时长预算 | `llmgw_dispatch_failover_deadline_ms`（默认 **120000 = 120s**，`0` = 关闭，热配置即时生效）；从请求到达起算，覆盖重试等待/切凭据/容量等待/换模型；超预算即终态并**保留真实错误 kind** | `config.go` / `failover_deadline.go` |
+| 整轮总时长预算 | `llmgw_dispatch_failover_deadline_ms`（默认 **180000 = 180s**，`0` = 关闭，热配置即时生效）；从请求到达起算，覆盖重试等待/切凭据/容量等待/换模型；超预算即终态并**保留真实错误 kind** | `config.go` / `failover_deadline.go` |
 
 ### 全局一轮与整轮总时长预算（2026-12-22 裁决）
 
 - **全局一轮**：模型级兜底换模型时**不**清空 `TriedCredentials` / `TriedCandidates` /
   `CredAttempts`。旧模型已试过或预算用满的节点在新模型下仍然退出路由面；若新模型的
   候选全部已试过，终态保留最近一次真实上游 kind/cause（不塌成 `ErrNoRoute` 哨兵）。
-- **整轮总时长预算**：`llmgw_dispatch_failover_deadline_ms` 默认 120000（120 秒），
+- **整轮总时长预算**：`llmgw_dispatch_failover_deadline_ms` 默认 180000（180 秒），
   `0` 关闭。预算从请求到达（`ReqStageArrived`）起算，覆盖同节点重试等待、凭据切换、
   容量等待与模型级兜底；预算耗尽（或下一次唤醒时刻将越过预算）即终态，**保留真实
   上游错误 kind**（不合成 deadline kind），并在 `dispatch_failover_total{kind="failover_deadline"}`
-  计数与 Warn 日志留痕。
+  计数与 Warn 日志留痕。**2026-12-29 裁决**：默认值由 120s 放宽到 180s，以覆盖绑定级
+  429 冷却基准 3min（B-1）；仍可通过热配置 `llmgw_dispatch_failover_deadline_ms` 调回或
+  设为 `0` 关闭。
 
 ### 节点级预算为什么不是候选级
 
@@ -281,7 +283,7 @@ llmgw_dispatch_max_queue_wait_ms=0            -- 默认最长等待（0=不限�
 llmgw_dispatch_dispatcher_workers=<自适应>     -- Model Dispatcher 工作池（缺省=AdaptiveWorkerCount()）
 llmgw_dispatch_failover_workers=<自适应>      -- Failover Mover 工作池（缺省=AdaptiveWorkerCount()）
 llmgw_dispatch_retry_per_credential=1        -- 同凭据重试次数
-llmgw_dispatch_failover_deadline_ms=120000   -- 整轮 failover 总时长预算（毫秒，0=关闭）
+llmgw_dispatch_failover_deadline_ms=180000   -- 整轮 failover 总时长预算（毫秒，0=关闭）
 
 -- 供应商限流节流窗（准入闸）
 llmgw_dispatch_rate_limit_throttle_enabled=true       -- 节流窗总开关

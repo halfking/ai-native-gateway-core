@@ -3,7 +3,7 @@ package dispatch
 // failover_deadline_test.go — 2026-12-22（L460／第 329 轮 · R-1 回归面）。
 //
 // ★ 口径（owner 裁决，自动超时选中，仍可更改）：
-//   「整轮 failover 新增可热配置总时长预算，默认 120s（0=关闭）；超预算即
+//   「整轮 failover 新增可热配置总时长预算，默认 180s（0=关闭）；超预算即
 //     终态并保留真实错误 kind」。
 //
 // 覆盖三条不变量：
@@ -238,12 +238,12 @@ func TestFailoverDeadlineZeroDisablesGate(t *testing.T) {
 	}
 }
 
-func TestFailoverDeadlineDefaultIs120s(t *testing.T) {
+func TestFailoverDeadlineDefaultIs180s(t *testing.T) {
 	if DefaultConfig().FailoverDeadlineMS != DefaultFailoverDeadlineMS {
 		t.Fatalf("DefaultConfig().FailoverDeadlineMS = %d, want %d",
 			DefaultConfig().FailoverDeadlineMS, DefaultFailoverDeadlineMS)
 	}
-	if DefaultFailoverDeadlineMS != 120000 {
-		t.Fatalf("DefaultFailoverDeadlineMS = %d, want 120000 (120s ruling)", DefaultFailoverDeadlineMS)
+	if DefaultFailoverDeadlineMS != 180000 {
+		t.Fatalf("DefaultFailoverDeadlineMS = %d, want 180000 (180s ruling)", DefaultFailoverDeadlineMS)
 	}
 }

@@ -19,7 +19,7 @@ import (
 //	    → 到期 onRetryDue：只重置本轮已试集合，重新 dispatch 走完整路由
 //
 // ★ 有界性（★ 三重上界 ★）★：
-//	· 整轮 wall-clock：failoverDeadlineFor（默认 120s）；
+//	· 整轮 wall-clock：failoverDeadlineFor（默认 180s）；
 //	· 尝试上限：maxAttempts（100，AttemptCount）；
 //	· 轮次上限：Config.RateLimitQueueMaxRounds（默认 24）。
 //
@@ -31,7 +31,7 @@ import (
 
 const (
 	// DefaultRateLimitQueuePollMS is the default minimum wait between two
-	// rate-limit queue rounds (ms). Bounded inside the 120s failover budget
+	// rate-limit queue rounds (ms). Bounded inside the 180s failover budget
 	// with round cap 24 (24×5s = 120s).
 	DefaultRateLimitQueuePollMS = 5000
 	// DefaultRateLimitQueueMaxRounds is the default per-request cap on

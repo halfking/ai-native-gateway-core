@@ -7,7 +7,7 @@ import (
 )
 
 // failover_deadline.go — 2026-12-22（L460／第 329 轮 · R-1 裁决：新增整轮
-// failover 总时长预算，默认 120s，热配置 llmgw_dispatch_failover_deadline_ms）。
+// failover 总时长预算，默认 180s，热配置 llmgw_dispatch_failover_deadline_ms）。
 //
 // 口径：一次请求的 failover「一轮」是**整请求**口径，不是按节点/按模型各算。
 // 总预算从请求到达（ReqStageArrived，回退 EnqueuedAt）起算，覆盖同节点重试
