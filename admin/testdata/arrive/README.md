@@ -1,0 +1,47 @@
+# 本地推理范围与并发到达事件
+
+两项测试独立运行。前者显式固定候选范围，经真实执行器和调度器访问回环 HTTP。
+首次使用 A 收到 503 后，获准的本地 B 必须按顺序接手并返回流内容。
+同地址未授权的 B、另一地址的外部 B 均不得收到请求，执行器须报错。
+这里不测试 429 换模型、RPM 或并发额度配置。
+
+后者位于 testdata，需显式运行。browser-use 点击测试页，经同一 ChatHandler
+发出两个带伪造本地标头的请求。解析器等待两种模型同时到达。通过 miniredis、
+实时 SSE 和浏览器 EventSource 按 request_id 核对 arrive。仅本地请求带字符串
+`local_inference=true`，并且仅外部请求进入脱敏探针。gatewayTrace 和
+FactoryStation 应仅为本地请求显示可见的“本地直连 · 已跳过”。
+
+## 从仓库根目录运行
+
+使用 Bash、仓内 vendor、已有 Node 22 和 web/node_modules、browser-use 与本机
+Chromium headless shell。先将 CHROMIUM_BIN 设为该可执行文件的绝对路径。
+隔离工作树可将 WEB_MODULES 设为已有依赖目录的绝对路径。无需安装。
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
+export GOCACHE="$work/cache" TMPDIR="$work" GOMAXPROCS=1 GOWORK=off GOFLAGS=''
+export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
+go test -mod=vendor -p=1 -parallel=1 -count=1 -timeout=90s -v \
+  -run '^TestPinnedCredentialFailoverAfter503$' ./domains/streaming/executors
+
+: "${CHROMIUM_BIN:?需要现有的 Chromium headless shell}"
+export CHROMIUM_BIN
+mkdir "$work/page"
+cp admin/testdata/arrive/{index.html,audit.js,build.mjs} "$work/page/"
+ln -s "${WEB_MODULES:-$PWD/web/node_modules}" "$work/page/node_modules"
+node "$work/page/build.mjs"
+export ARRIVE_DIST="$work/page/dist"
+go test -mod=vendor -p=1 -parallel=1 -count=1 -timeout=90s -v \
+  -run '^TestConcurrentArrivalRendering$' ./admin/testdata/arrive
+```
+
+可用 ARRIVE_SCREENSHOT 指定截图绝对路径。仅使用自己刚构建的页面。
+负控可在临时副本中让同地址 B 也进入批准列表，保留拒绝断言，预期出现两次调用。
+另在临时 audit.js 中将渲染用的 `events.get(id)` 固定为 `events.get('local')`
+并重建页面，预期两个组件都显示跳过且测试失败。
+
+浏览器用例注入管理员、候选和探针，未挂执行器，两次响应均应为 503
+`executor_unavailable`。不验证真实脱敏内容、完整 /live 页面或真实上游。
+两项测试未串成同一请求，未覆盖生产路由刷新、排队公平性或 SSE 重连。
