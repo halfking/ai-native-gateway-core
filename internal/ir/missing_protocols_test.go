@@ -1,6 +1,6 @@
 // Package ir provides tests for missing protocols (Responses API, Ollama).
 //
-// 本文件测试 Responses API 和 Ollama 协议的转换（2026-12-28 新增）。
+// 本文件测试 Responses API 和 Ollama 协议的转换（2026-12-28 新增，已修正）。
 package ir
 
 import (
@@ -11,9 +11,10 @@ import (
 // TestProtocol_ResponsesAPI_Parsing 测试 Responses API 解析
 func TestProtocol_ResponsesAPI_Parsing(t *testing.T) {
 	t.Run("basic responses request", func(t *testing.T) {
+		// Responses API 使用 "input" 字段，而非 "messages"
 		body := `{
 			"model": "gpt-4",
-			"messages": [
+			"input": [
 				{"role": "user", "content": "Hello"}
 			],
 			"response_format": {
@@ -30,15 +31,16 @@ func TestProtocol_ResponsesAPI_Parsing(t *testing.T) {
 			t.Error("Model should be parsed")
 		}
 		
+		// Responses API 的 input 字段会被解析到 Messages
 		if len(req.Messages) == 0 {
-			t.Error("Messages should be parsed")
+			t.Error("Messages should be parsed from input field")
 		}
 	})
 
 	t.Run("responses with previous_response_id", func(t *testing.T) {
 		body := `{
 			"model": "gpt-4",
-			"messages": [
+			"input": [
 				{"role": "user", "content": "Continue"}
 			],
 			"previous_response_id": "resp_123"
@@ -49,9 +51,12 @@ func TestProtocol_ResponsesAPI_Parsing(t *testing.T) {
 			t.Fatalf("ParseResponses failed: %v", err)
 		}
 		
-		// Responses API 特有字段应该被保留
 		if req.Model == "" {
 			t.Error("Model should be parsed")
+		}
+		
+		if req.PreviousResponseID == "" {
+			t.Error("PreviousResponseID should be parsed")
 		}
 	})
 }
@@ -87,8 +92,9 @@ func TestProtocol_ResponsesAPI_Serialization(t *testing.T) {
 			t.Error("Responses request should have model field")
 		}
 		
-		if _, ok := out["messages"]; !ok {
-			t.Error("Responses request should have messages field")
+		// Responses API 使用 "input" 字段，而非 "messages"
+		if _, ok := out["input"]; !ok {
+			t.Error("Responses request should have input field (not messages)")
 		}
 	})
 }
@@ -96,7 +102,6 @@ func TestProtocol_ResponsesAPI_Serialization(t *testing.T) {
 // TestProtocol_Ollama_Parsing 测试 Ollama 协议解析
 func TestProtocol_Ollama_Parsing(t *testing.T) {
 	t.Run("ollama response parsing", func(t *testing.T) {
-		// Ollama 响应格式（NDJSON，最后一个 chunk 有 done: true）
 		body := `{
 			"model": "llama2",
 			"created_at": "2023-08-04T19:22:45.499127Z",
@@ -119,7 +124,7 @@ func TestProtocol_Ollama_Parsing(t *testing.T) {
 			t.Fatal("Response should not be nil")
 		}
 		
-		// 验证基本字段
+		// 验证内容被解析
 		if len(resp.Content) == 0 {
 			t.Error("Response content should not be empty")
 		}
@@ -181,6 +186,16 @@ func TestProtocol_CrossConversion(t *testing.T) {
 		responsesWire, err := SerializeResponsesRequest(ir1)
 		if err != nil {
 			t.Fatalf("SerializeResponsesRequest failed: %v", err)
+		}
+		
+		// 验证 Responses 格式使用 "input" 字段
+		var responsesReq map[string]interface{}
+		if err := json.Unmarshal(responsesWire, &responsesReq); err != nil {
+			t.Fatal(err)
+		}
+		
+		if _, ok := responsesReq["input"]; !ok {
+			t.Error("Responses format should use 'input' field")
 		}
 		
 		// Responses -> IR
