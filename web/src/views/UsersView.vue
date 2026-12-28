@@ -1028,6 +1028,19 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 2026-12-29 真机复测残余溢出：211 真机（235 用户，1440 视口 + 侧栏 248px
+ * ⇒ 内容区 1144px）实测表格 min-content 仍 1202px（+58px）。实测列宽：
+ * 用户名 164（BarCell min-width:140 + td padding 24）、配额 117、最后登录 96
+ * 等由内容/表头 min-content 撑开，13 列 × 横向 padding 24px 累计 312px。
+ * 收紧本表非定宽列的横向内边距 12→8px（按真机 1202 列宽推导 10 个非定宽
+ * 列各 -8px ⇒ 预计 1202→1122px ≤ 1144px，待真机复测；夹具实测 1269→1189
+ * 逐列 -8px 仅验证收缩量，该夹具内容更宽故仍 >1144）；
+ * .cell-clip（max-width:110）与 .col-actions（定宽 170 + padding 6）本身是
+ * border-box 定宽，保持原样不受影响。无媒体查询，不新增断点。 */
+.table th:not(.col-actions),
+.table td:not(.col-actions) {
+  padding-inline: 8px;
+}
 .col-actions {
   position: sticky;
   inset-inline-end: 0;
