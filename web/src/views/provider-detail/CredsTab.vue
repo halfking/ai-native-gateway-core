@@ -21,6 +21,7 @@ import {
 } from '../../api'
 import { isSuperAdmin, isProviderConsoleView } from '../../store'
 import { sortByName } from '../../utils/sortByName'
+import { rpmLimitForPatch } from './credLimitInput'
 import FpSlotVisualizer from '../../components/FpSlotVisualizer.vue'
 import CredentialStatusBar from '../../components/CredentialStatusBar.vue'
 import CredentialKeyField from '../../components/CredentialKeyField.vue'
@@ -547,7 +548,8 @@ async function saveSelected() {
       routing_scope: c.routing_scope || 'all',
       // 2026-12-28: pacing mode + its companion limits.
       concurrency_mode: c.concurrency_mode || 'concurrency',
-      rpm_limit: c.rpm_limit || null,
+      // 2026-12-29: 0 是合法值（无 RPM 限速），口径见 credLimitInput.ts。
+      rpm_limit: rpmLimitForPatch(c.rpm_limit),
       tpm_limit: c.tpm_limit || null,
       max_queue_depth: c.max_queue_depth || null,
       max_queue_wait_ms: c.max_queue_wait_ms || null,

@@ -113,3 +113,31 @@ func TestProviderCredentialRouteRejectsRotatePrimaryKeyWrongMethod(t *testing.T)
 		t.Fatalf("expected 405, got %d: %s", rr.Code, rr.Body.String())
 	}
 }
+
+// TestUpdateCredentialHandler_RejectsEmptyConcurrencyModeBeforeDB covers the
+// 2026-12-29 low-risk closeout: PATCH with concurrency_mode="" used to skip
+// validation (the guard was `!= ""`), reach the UPDATE and trip the
+// credentials_concurrency_mode CHECK as a 500. Empty is now rejected with 400
+// before any DB access, same as any other unknown mode token.
+func TestUpdateCredentialHandler_RejectsEmptyConcurrencyModeBeforeDB(t *testing.T) {
+	h := &Handler{}
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "empty string", body: `{"concurrency_mode":""}`},
+		{name: "unknown value", body: `{"concurrency_mode":"bogus"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPatch, "/x", bytes.NewBufferString(tc.body))
+			rr := httptest.NewRecorder()
+			h.updateCredential(rr, req, 1, 1)
+			if rr.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for %s, got %d body=%s", tc.name, rr.Code, rr.Body.String())
+			}
+			if !strings.Contains(rr.Body.String(), "invalid concurrency_mode") {
+				t.Fatalf("expected invalid concurrency_mode detail, got %s", rr.Body.String())
+			}
+		})
+	}
+}

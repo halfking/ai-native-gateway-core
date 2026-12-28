@@ -539,7 +539,9 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid status; allowed: active, cooling, degraded, quarantine, quota_expired, disabled, deleted", nil)
 		return
 	}
-	if req.ConcurrencyMode != nil && *req.ConcurrencyMode != "" && !isValidConcurrencyMode(*req.ConcurrencyMode) {
+	// 2026-12-29: 空串也拒绝——旧条件跳过校验后把 "" 写进 UPDATE，
+	// 撞 credentials_concurrency_mode CHECK 变成 500。缺省只认 nil（不改动）。
+	if req.ConcurrencyMode != nil && !isValidConcurrencyMode(*req.ConcurrencyMode) {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, rpm_and_concurrent, disabled", nil)
 		return
 	}

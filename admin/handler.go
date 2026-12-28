@@ -609,6 +609,11 @@ type Handler struct {
 	// tenantStatsDB（2026-12-18 性能优化验证轮）：租户统计 V2 的窄注入面；
 	// nil ⇒ h.db。让缓存命中/键归一化/错误不缓存可被 pgxmock 直接钉住。
 	tenantStatsDB tenantStatsQuerier
+
+	// routingProbeDB（2026-12-29 低危收口）：handleRoutingProbe 的供应商/凭据
+	// 查表读面；nil ⇒ h.db。让「无可用供应商 ⇒ 503」与「DB 错误 ⇒ 500」的
+	// 分流能被 pgxmock 直接钉住。
+	routingProbeDB queryRower
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model

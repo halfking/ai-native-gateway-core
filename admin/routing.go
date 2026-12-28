@@ -3841,10 +3841,21 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
+	var probeDB queryRower
+	if h.routingProbeDB != nil {
+		probeDB = h.routingProbeDB
+	} else if h.db != nil {
+		probeDB = h.db
+	}
+	if probeDB == nil {
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
+		return
+	}
+
 	var credID, provID int
 	var baseURL, protocol, rawModel, outModel, provName string
 	var ciphertext []byte
-	err := h.db.QueryRow(ctx, `
+	err := probeDB.QueryRow(ctx, `
 		SELECT c.id, c.provider_id, p.base_url, COALESCE(p.protocol,'openai'),
 		       c.secret_ciphertext,
 		       mo.raw_model_name,
@@ -3871,7 +3882,14 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		LIMIT 1
 	`, req.Model).Scan(&credID, &provID, &baseURL, &protocol, &ciphertext, &rawModel, &outModel, &provName)
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model", nil)
+		// 2026-12-29: 只有明确「无可用供应商」（ErrNoRows）才回 503；其余 DB 错误
+		// 走 writeInternalErr（500，超时/取消按 httperr 分类），避免把故障伪装成
+		// "no available provider for model"。
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model", nil)
+			return
+		}
+		writeInternalErr(w, "route probe provider lookup failed", err)
 		return
 	}
 
