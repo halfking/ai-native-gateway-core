@@ -461,6 +461,19 @@ var credentialMarkers = []string{
 	"sk-", "sk_", "gsk_", "rk_live_", "rk_test_",
 	"dop_v1_", "hf_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_",
 	"github_pat_", "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "glpat-",
+	// ★ 2026-12-29（供应商凭据统一测试验收缺口轮）★：**catalog 供应商前缀**。
+	//
+	//	与 `domains/secretmask` 同批新增的 5 条厂商规则一一对应
+	//	（cohere `co-`／perplexity `pplx-`／xai `xai-`／
+	//	 nvidia `nvapi-`／fireworks `fw_`）。
+	//
+	//	★ 为什么必须同步 ★：本表是**预筛**——若不命中，`MaskToolResult` /
+	//	`MaskJSONResult` 会**短路**，压根不跑 secretmask 规则
+	//	⇒ ⇒ 规则加了也等于没加（审计 §4.2「MCP 预筛短路」风险项）。
+	//
+	//	`fw_` 必须与 `gsk_`/`sk_` 同批比对 ⇒ 注意 `sk-`/`sk_` 是
+	//	**子串**，`fw_` 不是 ⇒ 无前缀互吃问题。
+	"co-", "pplx-", "xai-", "nvapi-", "fw_",
 	"bearer", "authorization", "x-api-key",
 }
 
