@@ -52,16 +52,44 @@ import (
 func TestDocsSnapshotOutOfRepoSymlinkDetection(t *testing.T) {
 	root := docsSnapLineRoot(t)
 
-	// ★ ① 仓外符号链接（★ 本仓唯一的那个 ★）⇒ ★ 必须被识别为「不可判」 ★
-	const outOfRepo = "scripts/deploy-lib/host.sh"
-	if !docsSnapLineOutOfRepoSymlink(root, outOfRepo) {
-		t.Errorf("★ %s 是仓外符号链接、★ 应当被判为不可判 ★", outOfRepo)
+	// ★ ① 仓外符号链接 ⇒ ★ 必须被识别为「不可判」★★
+	//   ★ 2026-12-29：★ 原夹具是本仓旧软链 `scripts/deploy-lib/host.sh`；★ 该软链已在
+	//   `8706d380a5`（2026-12-28）被删除（改走 `scripts/deploy-lib-resolve.sh` 共享源解析 SSOT）⇒
+	//   ★ 本仓现已**没有**仓外软链 ⇒ ★ 夹具改为**自建临时仓**（★ 不依赖本仓现状、★ 判据不因此变松 ★）★
+	{
+		base := t.TempDir()
+		repo := filepath.Join(base, "repo")
+		outside := filepath.Join(base, "outside")
+		if err := os.MkdirAll(filepath.Join(repo, "scripts"), 0o755); err != nil {
+			t.Fatalf("建临时仓失败：%v", err)
+		}
+		if err := os.MkdirAll(outside, 0o755); err != nil {
+			t.Fatalf("建仓外目录失败：%v", err)
+		}
+		if err := os.WriteFile(filepath.Join(outside, "host.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatalf("写仓外文件失败：%v", err)
+		}
+		if err := os.Symlink(outside, filepath.Join(repo, "scripts", "deploy-lib")); err != nil {
+			t.Skipf("★ 本机建不了符号链接（%v）⇒ 跳过仓外软链夹具 ★", err)
+		}
+		if !docsSnapLineOutOfRepoSymlink(repo, "scripts/deploy-lib/host.sh") {
+			t.Errorf("★ 临时仓里指向仓外的 scripts/deploy-lib 应被判为「不可判」 ★")
+		}
+		// ★ 对照：★ 同一个临时仓里指向**仓内**的软链 ⇒ ★ 不得被排除 ★
+		if err := os.WriteFile(filepath.Join(repo, "inside.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatalf("写仓内文件失败：%v", err)
+		}
+		if err := os.Symlink(filepath.Join(repo, "inside.sh"), filepath.Join(repo, "scripts", "inside-link.sh")); err != nil {
+			t.Skipf("★ 本机建不了符号链接（%v）⇒ 跳过仓内软链对照 ★", err)
+		}
+		if docsSnapLineOutOfRepoSymlink(repo, "scripts/inside-link.sh") {
+			t.Errorf("★ 临时仓里的仓内软链被误判为仓外 ⇒ 排除判据过宽（会漏判真错）★")
+		}
 	}
-	// ★ ② 仓内符号链接（★ 实测存在 2 个 ★）⇒ ★ **不得**被排除 ★
+	// ★ ② 仓内符号链接（★ 实测存在 1 个：★ 2026-12-28 后 `blue-green-deploy-recovery.md` 已由软链改为普通文件 ★）⇒ ★ **不得**被排除 ★
 	//   ⇒ ★ 否则它们身上的真错会被**放过**（★ 那是漏判、★ 比假红更坏 ★）
 	inRepo := []string{
 		"docs/02-resources/research/pricing/scripts/vendor_pricing_table.py",
-		"docs/archive/process/incidents-collection/2026-08-31-154-blue-green-deploy-recovery.md",
 	}
 	for _, p := range inRepo {
 		full := filepath.Join(root, p)

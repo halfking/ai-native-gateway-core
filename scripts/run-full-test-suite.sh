@@ -6,6 +6,18 @@
 
 set -euo pipefail
 
+# ★★ GOCACHE 专用目录隔离（★ 2026-12-29 L571 轮补）：★ 本脚本在【宿主】上调用编译型 go 命令
+# ★★ ⇒ 子进程会往 Go 的**用户全局**构建缓存写产物 ⇒ 必须指向【专用缓存】
+# ★★ （★ 目录约定与 6 GB 上限见 `scripts/lib/gocache.sh`；★ 失败安全：找不到共享入口 ⇒ 不设 GOCACHE）★
+__gocache_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || __gocache_dir=""
+while [ -n "$__gocache_dir" ] && [ ! -f "$__gocache_dir/scripts/lib/gocache.sh" ] && [ "$__gocache_dir" != "/" ]; do
+  __gocache_dir="$(dirname "$__gocache_dir")"
+done
+if [ -n "$__gocache_dir" ] && [ -f "$__gocache_dir/scripts/lib/gocache.sh" ]; then
+  . "$__gocache_dir/scripts/lib/gocache.sh"
+  gocache_use script
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
