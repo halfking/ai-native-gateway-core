@@ -22,12 +22,12 @@ func TestVendor_OpenAI_MandatoryFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		
+
 		wire, err := SerializeOpenAI(req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		
+
 		var out map[string]interface{}
 		if err := json.Unmarshal(wire, &out); err != nil {
 			t.Fatal(err)
@@ -67,12 +67,12 @@ func TestVendor_OpenAI_ToolCallIntegrity(t *testing.T) {
 		if len(req.Messages) == 0 {
 			t.Fatal("messages should not be empty")
 		}
-		
+
 		msg := req.Messages[0]
 		if len(msg.ToolCalls) == 0 {
 			t.Fatal("tool_calls should be parsed")
 		}
-		
+
 		tc := msg.ToolCalls[0]
 		if tc.ID == "" {
 			t.Error("tool call ID must not be empty")
@@ -97,12 +97,12 @@ func TestVendor_Anthropic_MandatoryFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		
+
 		wire, err := SerializeAnthropic(req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		
+
 		var out map[string]interface{}
 		if err := json.Unmarshal(wire, &out); err != nil {
 			t.Fatal(err)
@@ -134,7 +134,7 @@ func TestVendor_DataIntegrity_SystemMessage(t *testing.T) {
 			t.Errorf("got system %q, want 'You are helpful'", req.System.Content)
 		}
 	})
-	
+
 	t.Run("anthropic system field", func(t *testing.T) {
 		body := `{
 			"model": "claude-3",
@@ -222,29 +222,29 @@ func TestVendor_Roundtrip_OpenAIToAnthropic(t *testing.T) {
 				{"role": "user", "content": "Hello"}
 			]
 		}`
-		
+
 		// 步骤 1：解析 OpenAI 格式
 		ir, err := ParseOpenAI([]byte(openaiBody))
 		if err != nil {
 			t.Fatalf("ParseOpenAI failed: %v", err)
 		}
-		
+
 		// 步骤 2：转换为 Anthropic 格式
 		anthropicWire, err := SerializeAnthropic(ir)
 		if err != nil {
 			t.Fatalf("SerializeAnthropic failed: %v", err)
 		}
-		
+
 		// 步骤 3：验证 Anthropic 格式包含必要字段
 		var anthropicOut map[string]interface{}
 		if err := json.Unmarshal(anthropicWire, &anthropicOut); err != nil {
 			t.Fatal(err)
 		}
-		
+
 		if _, ok := anthropicOut["messages"]; !ok {
 			t.Error("Anthropic output should have messages field")
 		}
-		
+
 		if _, ok := anthropicOut["max_tokens"]; !ok {
 			t.Error("Anthropic output should have max_tokens field")
 		}
@@ -261,29 +261,29 @@ func TestVendor_Roundtrip_AnthropicToOpenAI(t *testing.T) {
 				{"role": "user", "content": "Hello"}
 			]
 		}`
-		
+
 		// 步骤 1：解析 Anthropic 格式
 		ir, err := ParseAnthropic([]byte(anthropicBody))
 		if err != nil {
 			t.Fatalf("ParseAnthropic failed: %v", err)
 		}
-		
+
 		// 步骤 2：转换为 OpenAI 格式
 		openaiWire, err := SerializeOpenAI(ir)
 		if err != nil {
 			t.Fatalf("SerializeOpenAI failed: %v", err)
 		}
-		
+
 		// 步骤 3：验证 OpenAI 格式包含必要字段
 		var openaiOut map[string]interface{}
 		if err := json.Unmarshal(openaiWire, &openaiOut); err != nil {
 			t.Fatal(err)
 		}
-		
+
 		if _, ok := openaiOut["messages"]; !ok {
 			t.Error("OpenAI output should have messages field")
 		}
-		
+
 		if _, ok := openaiOut["model"]; !ok {
 			t.Error("OpenAI output should have model field")
 		}
@@ -293,7 +293,7 @@ func TestVendor_Roundtrip_AnthropicToOpenAI(t *testing.T) {
 // TestNegativeControl_ShouldFail 负控测试：故意使用错误断言
 func TestNegativeControl_ShouldFail(t *testing.T) {
 	t.Skip("This is a negative control test - normally skipped")
-	
+
 	body := `{
 		"model": "gpt-4",
 		"messages": [
@@ -305,7 +305,7 @@ func TestNegativeControl_ShouldFail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	// 故意错误的断言 - 这个测试应该失败
 	if req.System != nil && req.System.Content == "You are helpful" {
 		t.Error("NEGATIVE CONTROL: This assertion is intentionally wrong")
