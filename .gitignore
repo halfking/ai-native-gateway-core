@@ -572,3 +572,9 @@ installer-gui/llm-gateway-installer-tui
 
 # 本车道临时计划草稿（★ L476 收口轮用；★ 计划正文已折进 AGENTS.md 台账块 ★）
 .qv-plan.md
+
+# Test output directories
+tests/.test-output/
+test-results-*/
+coverage*.out
+coverage*.html
