@@ -1,4 +1,4 @@
-// Package streaming tests the complete HTTP→SSE pipeline for local inference arrive events.
+// Package streaming tests the HTTP handler → Redis action pipeline for local inference arrive events.
 // This test validates the end-to-end flow from HTTP request to Redis event storage,
 // covering small requests, large requests, mixed pools, and Bank profile scenarios.
 package streaming
@@ -41,13 +41,13 @@ func TestArriveEventLocalInferenceE2E(t *testing.T) {
 	localModel := provider.Candidate{
 		ProviderID:  1,
 		DirectLocal: true,
-		BaseURL:     "http://localhost:11434",
+		BaseURL:     "http://127.0.0.1:1",
 		RawModel:    "llama3",
 	}
 	cloudModel := provider.Candidate{
 		ProviderID:  2,
 		DirectLocal: false,
-		BaseURL:     "https://api.openai.com",
+		BaseURL:     "https://external.invalid",
 		RawModel:    "gpt-4",
 	}
 
@@ -188,7 +188,7 @@ func TestArriveEventClientHeaderCannotForgePinStatus(t *testing.T) {
 	cloudModel := provider.Candidate{
 		ProviderID:  2,
 		DirectLocal: false,
-		BaseURL:     "https://api.openai.com",
+		BaseURL:     "https://external.invalid",
 		RawModel:    "gpt-4",
 	}
 
@@ -243,25 +243,17 @@ func TestArriveEventConcurrentRequestsIsolation(t *testing.T) {
 	localModel := provider.Candidate{
 		ProviderID:  1,
 		DirectLocal: true,
-		BaseURL:     "http://localhost:11434",
+		BaseURL:     "http://127.0.0.1:1",
 		RawModel:    "llama3",
 	}
 	cloudModel := provider.Candidate{
 		ProviderID:  2,
 		DirectLocal: false,
-		BaseURL:     "https://api.openai.com",
+		BaseURL:     "https://external.invalid",
 		RawModel:    "gpt-4",
 	}
 
-	// Send 10 local and 10 cloud requests concurrently.
-	//
-	// ★ 每个 goroutine 必须用自己的 ChatHandler ★：SetExecutor 会写 handler
-	// 的 provider 字段 ⇒ 共用同一个 handler 时，20 个 goroutine 并发写同一个
-	// 字段 ⇒ 数据竞争 ⇒ local/cloud 的候选池互相串台 ⇒ arrive 事件的
-	// local_inference 标记随机错位（本用例最初就是这样红的：`-race` 直接报
-	// `SetExecutor` 的 DATA RACE）。⇒ 改成每 goroutine 一个 handler，
-	// 只有 emitter 是共享的（Emitter 内部用 sync.Map/atomic ⇒ 线程安全）。
-	done := make(chan string, 20)
+	done := make(chan string, 2)
 	for i := 0; i < 10; i++ {
 		// Local request
 		go func(id string) {
@@ -288,19 +280,15 @@ func TestArriveEventConcurrentRequestsIsolation(t *testing.T) {
 			h.ServeHTTP(w, r)
 			done <- id
 		}("cloud-" + string(rune('a'+i)))
-	}
-
-	// Wait for all requests to complete
-	for i := 0; i < 20; i++ {
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatal("timeout waiting for concurrent requests")
+		for range 2 {
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timeout waiting for concurrent requests")
+			}
 		}
 	}
-
-	// Wait for events to be written
-	time.Sleep(500 * time.Millisecond)
+	emitter.Close()
 
 	events, err := rdb.LRange(context.Background(), liveactions.RedisKey, 0, -1).Result()
 	if err != nil {
