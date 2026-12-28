@@ -15,6 +15,62 @@ import (
 	"github.com/kaixuan/llm-gateway-go/upstream"
 )
 
+func TestMediaMasksMixedRetryAndPinsLocalModel(t *testing.T) {
+	s, _ := sanitize.NewSanitizer(sanitize.NewPatternDetector())
+	mw, err := sanitize.NewSanitizeInputMiddleware(s, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"images", "videos"} {
+		for _, local := range []bool{true, false} {
+			t.Run(path+map[bool]string{true: " local", false: " mixed"}[local], func(t *testing.T) {
+				attempts := make(chan string, 3)
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					body, _ := io.ReadAll(req.Body)
+					attempts <- string(body)
+					if req.Header.Get("Authorization") == "Bearer first" {
+						http.Error(w, "retry", http.StatusServiceUnavailable)
+						return
+					}
+					_, _ = io.WriteString(w, `{"data":[]}`)
+				}))
+				defer srv.Close()
+				resolver := &fakeImageResolver{candidates: []provider.Candidate{
+					{ProviderID: 1, CredentialID: 1, DirectLocal: true, RawModel: "a", BaseURL: srv.URL, APIKey: "first"},
+					{ProviderID: 2, CredentialID: 2, DirectLocal: local, RawModel: "b", BaseURL: srv.URL, APIKey: "second"},
+				}}
+				client := upstream.NewWithRetries(0)
+				defer client.Stop()
+				image := NewImagesGenerationsHandler(resolver, client)
+				video := NewVideosGenerationsHandler(resolver, client)
+				image.SetSanitizeGuard(mw.Wrap, nil)
+				video.SetSanitizeGuard(mw.Wrap, nil)
+				serve := image.serveMediaInner
+				if path == "videos" {
+					serve = video.serveMediaInner
+				}
+				r := httptest.NewRequest("POST", "/v1/"+path+"/generations", strings.NewReader(
+					`{"Model":"alias:cloud","model":"m","prompt":"show 13800138000","negative_prompt":"avoid 13900139000"}`))
+				w := httptest.NewRecorder()
+				serve(w, r, nil)
+				if w.Code != 200 || len(attempts) != 2 {
+					t.Fatalf("expected retry, got %d / %d", w.Code, len(attempts))
+				}
+				for _, model := range []string{"a", "b"} {
+					body := <-attempts
+					if !strings.Contains(body, `"model":"`+model+`"`) || strings.Contains(body, "alias:cloud") {
+						t.Errorf("model not pinned on %s", model)
+					}
+					if strings.Contains(body, "13800138000") != local || strings.Contains(body, "13900139000") != local ||
+						!strings.Contains(body, "avoid") || !strings.Contains(body, "show") {
+						t.Errorf("prompt protection mismatch on %s", model)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestMediaMasksOnlyCloudBoundPrompts(t *testing.T) {
 	defer ratelimit.SetRateLimitEnabled(ratelimit.IsRateLimitEnabled())
 	ratelimit.EnableRateLimit()

@@ -4,6 +4,8 @@ package inferencepath
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -35,6 +37,31 @@ func targets(ctx context.Context) []Target {
 }
 
 func Local(ctx context.Context) bool { return len(targets(ctx)) > 0 }
+
+// MarshalWithModel takes ownership of the top-level fields. Some runtimes
+// match keys case-insensitively, so forward exactly one model selector.
+// RawMessage preserves nested metadata and the precision of numeric options.
+func MarshalWithModel(fields map[string]json.RawMessage, name string) ([]byte, error) {
+	if fields == nil {
+		return nil, errors.New("model request must be a JSON object")
+	}
+	for k := range fields {
+		if strings.EqualFold(k, "model") {
+			delete(fields, k)
+		}
+	}
+	fields["model"], _ = json.Marshal(name)
+	return json.Marshal(fields)
+}
+
+// DiagnosticText omits free text that can echo local prompts. Callers keep
+// structured status and retry metadata, and classify the original error.
+func DiagnosticText(ctx context.Context, text string) string {
+	if Local(ctx) {
+		return ""
+	}
+	return text
+}
 
 // Inherit keeps the dispatcher's cancellation and deadline, while preserving
 // the ingress restriction across detached attempts and retries.

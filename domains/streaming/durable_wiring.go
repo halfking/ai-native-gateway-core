@@ -13,6 +13,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/durable"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 // durable_wiring.go — SR-12 handler 侧 durable 装配（doc 18 §9.4/§11.2/§11.3）。
@@ -115,6 +116,13 @@ func (h *ChatHandler) SetDurableExecution(store DurableForegroundStore, tenantAl
 	h.durableExecOptions = opts.withDefaults()
 }
 
+// A worker can resolve a different pool. Even if eligibility changes between
+// ingress and handoff, never persist an unmasked, local-only turn for replay.
+func (h *ChatHandler) durableEligible(r *http.Request, isStream bool, tenantID string) bool {
+	return h.durableStore != nil && DurableRequested(r, isStream) && !inferencepath.Local(r.Context()) &&
+		(h.durableTenantAllowed == nil || h.durableTenantAllowed(tenantID))
+}
+
 // maybeStartDurable evaluates the durable handoff at the snapshot cut point.
 // Non-stream requests that completed the handshake (capability header +
 // Prefer: respond-async) create + claim the task, hand it to the recovery
@@ -125,12 +133,7 @@ func (h *ChatHandler) SetDurableExecution(store DurableForegroundStore, tenantAl
 // SurvivalCoordinator holds the lease in-connection (§11.3 前台模式);
 // endpoints without a survival branch stay fail-closed (501).
 func (h *ChatHandler) maybeStartDurable(w http.ResponseWriter, r *http.Request, in DurableSnapshotInput, isStream, foreground bool) (durableDecision, *DurableStreamBinding) {
-	if h.durableStore == nil || !DurableRequested(r, isStream) {
-		return durableProceed, nil
-	}
-	if h.durableTenantAllowed != nil && !h.durableTenantAllowed(in.TenantID) {
-		// Tenant not authorized for durable: capability unmet, sync
-		// terminal semantics (§6 — never auto-durable without handshake).
+	if !h.durableEligible(r, isStream, in.TenantID) {
 		return durableProceed, nil
 	}
 	if isStream && !foreground {

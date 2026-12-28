@@ -189,6 +189,91 @@ func (s *captureScheduler) Schedule(qr *QueuedRequest, retryAt time.Time) bool {
 func (s *captureScheduler) Len() int { return 0 }
 func (s *captureScheduler) Close()   {}
 
+func TestRetryDueWaitsForResponseNotice(t *testing.T) {
+	for _, kind := range []string{"same", "rate", "capacity"} {
+		t.Run(kind, func(t *testing.T) {
+			ref := cred(1, ModeConcurrency, 4)
+			f := &fakeDeps{refsByModel: map[string][]CredentialRef{"m": {ref}}, forwardCalls: map[int]int{}}
+			started := make(chan struct{}, 1)
+			f.forwardFn = func(context.Context, *QueuedRequest, CredentialRef) ForwardOutcome {
+				started <- struct{}{}
+				return ForwardOutcome{}
+			}
+			p := f.pipeline()
+			sched := &captureScheduler{ch: make(chan retryCapture, 1)}
+			p.SetRetryScheduler(sched)
+			p.Start()
+			defer p.Stop()
+			qr := NewQueuedRequest("park-"+kind, "t", "m", context.Background(), nil)
+			qr.setResolvedModel("m")
+			qr.setSelectedCredential(ref)
+			entered, release := make(chan struct{}), make(chan struct{})
+			qr.OnDispatchNotice = func(n DispatchNotice) {
+				if !n.RetryAt.IsZero() {
+					close(entered)
+					<-release
+				}
+			}
+			parked := make(chan struct{})
+			go func() {
+				defer close(parked)
+				switch kind {
+				case "same":
+					qr.CredRetryCount++
+					out := answerlessOutcome()
+					p.scheduleSameCredRetry(qr, out, out.Err)
+				case "rate":
+					p.tryRateLimitQueue(qr, rateLimitOutcome())
+				case "capacity":
+					p.scheduleCapacityRetry(qr)
+				}
+			}()
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				close(release)
+				t.Fatal("missing waiting notice")
+			}
+			var ticket retryCapture
+			select {
+			case ticket = <-sched.ch:
+			default:
+				close(release)
+				t.Fatal("published notice without admitting the retry")
+			}
+			resumed := make(chan struct{})
+			go func() {
+				p.onRetryDue(ticket.qr, ticket.retryAt)
+				close(resumed)
+			}()
+			select {
+			case <-resumed:
+			case <-time.After(time.Second):
+				t.Error("a blocked notice stalled the shared retry picker")
+			}
+			select {
+			case <-started:
+				t.Error("attempt started while the previous notice still owned response headers")
+			case <-time.After(50 * time.Millisecond):
+			}
+			close(release)
+			select {
+			case <-parked:
+			case <-time.After(2 * time.Second):
+				t.Fatal("publisher did not finish")
+			}
+			select {
+			case result := <-qr.ResultCh:
+				if result.Err != nil || f.forwardCalls[1] != 1 {
+					t.Fatalf("expected one successful retry, got %v (calls=%v)", result.Err, f.forwardCalls)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("request did not complete after notice")
+			}
+		})
+	}
+}
+
 // TestSameNodeRetryScheduledAtLeastFiveSeconds 重试调度必须至少 5 秒后，
 // 即使 ±20% 抖动取到下限（r=0 ⇒ 4s）也必须被钳回 5s。
 func TestSameNodeRetryScheduledAtLeastFiveSeconds(t *testing.T) {

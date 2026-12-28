@@ -31,11 +31,11 @@ type ctxCancellableBody struct {
 	stop      chan struct{}
 }
 
-// newCtxCancellableBody 把 body 与 ctx 绑定。ctx 为 nil 时原样返回包装
-// （无 watcher，行为等同原始 body）。
+// newCtxCancellableBody 把 body 与 ctx 绑定。背景请求和 WithoutCancel
+// 没有取消信号，调用方只关闭原始 body 时也不应留下等待协程。
 func newCtxCancellableBody(ctx context.Context, body io.ReadCloser) io.ReadCloser {
 	c := &ctxCancellableBody{ReadCloser: body, stop: make(chan struct{})}
-	if ctx == nil {
+	if ctx == nil || ctx.Done() == nil {
 		return c
 	}
 	go func() {

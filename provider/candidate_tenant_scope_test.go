@@ -184,7 +184,7 @@ func TestEmptyCandidateBreakdownTenantGate_RealDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close) // drop the test schema before closing its pool
 
 	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS gw_tenant_scope_test CASCADE`); err != nil {
 		t.Fatalf("drop stale schema: %v", err)
@@ -216,12 +216,21 @@ func TestEmptyCandidateBreakdownTenantGate_RealDB(t *testing.T) {
 			base_url text, protocol text);
 		CREATE TABLE credentials (
 			id int PRIMARY KEY, provider_id int, status text, lifecycle_status text,
-			quota_state text, manual_disabled boolean);
+			quota_state text, manual_disabled boolean, health_status text,
+			availability_state text, availability_recover_at timestamptz);
+		CREATE TABLE credential_model_bindings (
+			id int PRIMARY KEY, provider_model_id int, available boolean,
+			unavailable_reason text, unavailable_recover_at timestamptz);
+		CREATE TABLE provider_models (id int PRIMARY KEY, available boolean);
+		CREATE TABLE node_probe_state (
+			credential_id int, raw_model_name text, last_direct_ok boolean,
+			next_retry_at timestamptz, last_err_code text);
 		CREATE TABLE models_canonical (id int PRIMARY KEY, canonical_name text);
 		CREATE TABLE model_aliases (raw_name text, canonical_id int, status text);
 		CREATE TABLE model_offers (
 			id int PRIMARY KEY, credential_id int, canonical_id int,
-			canonical_raw_name text, standardized_name text, unavailable_reason text);
+			canonical_raw_name text, standardized_name text, unavailable_reason text,
+			raw_model_name text);
 
 		-- 供应商 A：共享的 'default' 租户（候选 SQL 视其对任何请求都可用）
 		INSERT INTO providers VALUES (1, 'default', true, false, 'http://a', 'openai-completions');

@@ -396,3 +396,49 @@ func TestCandidatePlainInvalidationBroadcastKeepsLegacyPayload(t *testing.T) {
 		t.Fatalf("served credential ids = %v, want [42]", ids)
 	}
 }
+
+// TestCandidateDemotionExcludesCredentialFromFirstBroadcast applies the two
+// publications one at a time, so a fallback between them is deterministic.
+func TestCandidateDemotionExcludesCredentialFromFirstBroadcast(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	ctx := context.Background()
+	sub := rdb.Subscribe(ctx, candidateCacheInvalidationChannel)
+	defer sub.Close()
+	if _, err := sub.ReceiveTimeout(ctx, 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+
+	remote := &Client{
+		candCache: map[string]cacheEntry[*resolveResponse]{
+			"model": {value: planWithCredentialIDs(42, 43), expires: time.Now().Add(time.Minute)},
+		},
+	}
+	bridge := &candidateInvalidationBridge{rdb: rdb}
+	bridge.publishOne(ctx, candidateInvalidationEvent{credentialID: 42, demoting: true})
+	seen := make(map[string]bool)
+	for n := 1; n <= 2; n++ {
+		reply, err := sub.ReceiveTimeout(ctx, 3*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, ok := reply.(*redis.Message)
+		if !ok {
+			t.Fatalf("unexpected subscription reply %T", reply)
+		}
+		seen[msg.Payload] = true
+		id, demoting, valid := decodeCandidateCacheInvalidation(msg.Payload)
+		if !valid || id != 42 {
+			t.Fatalf("unexpected invalidation %q", msg.Payload)
+		}
+		remote.invalidateCandidateCacheLocalMode(id, demoting)
+		cands, _, served := remote.serveStaleOnGenerationExhausted(ctx, "model", errCandidateCacheInvalidated)
+		if ids := candidateCredentialIDs(cands); !served || len(ids) != 1 || ids[0] != 43 {
+			t.Errorf("after publication %d (%q), fallback served %v, want [43]", n, msg.Payload, ids)
+		}
+	}
+	if !seen["42"] || !seen["42:demote"] {
+		t.Fatalf("need both legacy and demotion payloads, got %v", seen)
+	}
+}

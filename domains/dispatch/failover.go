@@ -200,9 +200,7 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 			HTTPStatus:   out.HTTPStatus,
 			Attempt:      qr.AttemptCount,
 		})
-		if qr.OnNodeSwitchSummary != nil {
-			qr.OnNodeSwitchSummary(failoverSummary(out.ErrorKind, out.HTTPStatus, "retry"))
-		}
+		qr.notifySwitchSummary(failoverSummary(out.ErrorKind, out.HTTPStatus, "retry"))
 		// V3.3-OBS OBS-B1 (2026-08-15): node_switch 动作事件，retry=true、
 		// retry_seq 递增时前端打特别标（24 号 §1）。
 		p.emitNodeSwitch(qr, cred.CredentialID, cred.CredentialID, "cred_retry", true, qr.CredRetryCount)
@@ -355,18 +353,13 @@ func (p *Pipeline) move(qr *QueuedRequest, out ForwardOutcome) {
 			Attempt:          qr.lastAttemptRef(),
 			SwitchReason:     "cred_switch",
 		})
+		// Publishing the request also publishes the notice. A fast sibling
+		// could otherwise commit headers while this worker was updating them.
+		qr.pendingSwitch = &switchNotice
 		if p.tryEnqueueCred(ref, qr) {
-			if qr.OnNodeSwitchSummary != nil {
-				qr.OnNodeSwitchSummary(failoverSummary(out.ErrorKind, out.HTTPStatus, "switch"))
-			}
-			// v6 G-Ⅲ: route-switch notice rides the thinking channel so the
-			// client sees the failover without it entering the conversation.
-			// The notice was prepared (seq-stamped) BEFORE the Tier-2 handoff
-			// so this goroutine no longer reads mutable qr state after the
-			// forwarder took ownership.
-			qr.deliverNotice(switchNotice)
 			return
 		}
+		qr.pendingSwitch = nil // admission failed; this worker still owns qr
 		// 2026-12-22（节点重试/循环轮）：入队被拒（队列满）不得把该候选标成
 		// 已试 —— 否则这个可用节点一次都没试就被跳过，违背「所有可用节点都
 		// 要试过」。改为原地等待容量（5s 一轮，预算耗尽才升级换模型/终态），
@@ -551,12 +544,15 @@ func (p *Pipeline) scheduleSameCredRetry(qr *QueuedRequest, out ForwardOutcome, 
 		reqID := qr.ID
 		attempts := qr.attemptCountSnapshot()
 		notice := qr.prepareNotice(p.retryNotice(qr, out, err, retryAt, errorKind))
-		if p.retryScheduler.Schedule(qr, retryAt) {
+		qr.retryNotice.begin()
+		defer qr.retryNotice.finish()
+		if p.reserveRetry(qr) && p.retryScheduler.Schedule(qr, retryAt) {
 			// v6 G-Ⅲ/G-Ⅴ: waiting notice + pending projection.
 			p.dimensionIndex.UpdateWaitSnapshot(reqID, attempts, retryAt, NextActionRetrySameCred, time.Now())
 			qr.deliverNotice(notice)
 			return true
 		}
+		qr.retryNotice.releaseSlot()
 		// 2026-12-22：调度器拒绝（已关闭 / 堆满）时**不得**退化为立即重试
 		// （旧实现直接 tryEnqueueCred ⇒ 0s 间隔）。返回 false 让调用方进入
 		// 兄弟切换/终态梯子，保证任何重试都不小于 5s。
@@ -638,8 +634,46 @@ func (p *Pipeline) retryNotice(qr *QueuedRequest, out ForwardOutcome, err error,
 
 // onRetryDue is the RetryScheduler pickup: the parked request re-enters
 // in-flight (UT-DQ-04) and is re-enqueued on its scheduled credential.
-func (p *Pipeline) onRetryDue(qr *QueuedRequest, retryAt time.Time) {
-	if qr == nil || qr.completed.Load() || qr.abandoned.Load() {
+func (p *Pipeline) onRetryDue(qr *QueuedRequest, _ time.Time) {
+	if qr != nil {
+		qr.retryNotice.after(func() { p.startRetry(qr) })
+	}
+}
+
+// Keep the notice and the following dispatch in one continuation: the
+// writer must be released before the next attempt can touch its headers.
+// Even a capacity retry may emit a notice while selecting a new route.
+func (p *Pipeline) startRetry(qr *QueuedRequest) {
+	slot := qr.retryNotice.takeSlot()
+	if slot == nil {
+		p.resumeRetry(qr)
+		return
+	}
+	// Stop takes modelMu after setting shutdown and before waiting for wg.
+	// As with model drainers, no new worker can join beyond that barrier.
+	p.modelMu.Lock()
+	if p.shutdown.Load() {
+		p.modelMu.Unlock()
+		<-slot
+		p.complete(qr, ForwardOutcome{Err: ErrShutdown})
+		return
+	}
+	p.wg.Add(1)
+	p.modelMu.Unlock()
+	go func() {
+		defer p.wg.Done()
+		defer func() {
+			<-slot
+			if recovered := recover(); recovered != nil {
+				p.complete(qr, ForwardOutcome{Err: fmt.Errorf("retry panic: %v", recovered), ErrorKind: "dispatch_panic"})
+			}
+		}()
+		p.resumeRetry(qr)
+	}()
+}
+
+func (p *Pipeline) resumeRetry(qr *QueuedRequest) {
+	if qr.completed.Load() || qr.abandoned.Load() {
 		return // already terminal or caller left (client cancel raced the timer)
 	}
 	if p.shutdown.Load() {
@@ -682,6 +716,14 @@ func (p *Pipeline) onRetryDue(qr *QueuedRequest, retryAt time.Time) {
 			Vendor:           cred.Vendor,
 			Attempt:          qr.AttemptCount,
 		})
+		if p.shutdown.Load() {
+			p.complete(qr, ForwardOutcome{Err: ErrShutdown})
+			return
+		}
+		if err := ctxOf(qr).Err(); err != nil {
+			p.complete(qr, ForwardOutcome{Err: err})
+			return
+		}
 		p.dispatch(qr)
 		return
 	}

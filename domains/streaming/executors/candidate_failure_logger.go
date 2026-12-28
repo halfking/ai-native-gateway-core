@@ -32,6 +32,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	upstreampkg "github.com/kaixuan/llm-gateway-go/upstream"
 )
 
@@ -78,7 +79,17 @@ const candidateFailureInsertSQL = `
 	`
 
 type CandidateFailureWriter struct {
-	pool candidateFailureDB
+	pool        candidateFailureDB
+	omitContent bool
+}
+
+// ForInference keeps the shared writer immutable. A local provider may echo
+// unmasked input in its message, response body or stream error.
+func (w *CandidateFailureWriter) ForInference(ctx context.Context) *CandidateFailureWriter {
+	if w == nil || !inferencepath.Local(ctx) {
+		return w
+	}
+	return &CandidateFailureWriter{pool: w.pool, omitContent: true}
 }
 
 // NewCandidateFailureWriter wires the writer to the gateway's main DB pool.
@@ -205,22 +216,18 @@ func (w *CandidateFailureWriter) buildRow(
 		// wire-supplied and outside the error-body sanitize choke point; a
 		// broken/hostile client value with invalid UTF-8 would 22021 the whole
 		// INSERT. Repair to U+FFFD so one junk field cannot drop the row.
-		RequestID:    utf8Safe(requestID),
-		TenantID:     utf8Safe(tenantID),
-		SessionID:    utf8Safe(sessionID),
-		CredentialID: credentialID,
-		ProviderID:   providerID,
-		RawModelName: utf8Safe(rawModelName),
-		AttemptIndex: attemptIndex,
-		// 2026-07-20: defensive nil-check on execErr.Error(). Callers
-		// pass typed-nil *upstream.Error via the error interface in
-		// some stream-interrupt paths. (*upstream.Error).Error() is
-		// also nil-receiver safe now, but this guard means the row
-		// renders cleanly even if a future refactor introduces a
-		// different Error type without that protection.
-		ErrorMessage:        string(errorsx.SanitizeErrorText([]byte(safeErrorMessage(execErr)), 320)),
+		RequestID:           utf8Safe(requestID),
+		TenantID:            utf8Safe(tenantID),
+		SessionID:           utf8Safe(sessionID),
+		CredentialID:        credentialID,
+		ProviderID:          providerID,
+		RawModelName:        utf8Safe(rawModelName),
+		AttemptIndex:        attemptIndex,
 		LatencyMs:           latencyMs,
 		PerAttemptLatencyMs: perAttemptLatencyMs,
+	}
+	if !w.omitContent {
+		row.ErrorMessage = string(errorsx.SanitizeErrorText([]byte(safeErrorMessage(execErr)), 320))
 	}
 
 	// Walk the chain to find the typed upstream error and the
@@ -243,7 +250,7 @@ func (w *CandidateFailureWriter) buildRow(
 			row.UpstreamStatusCode = &sc
 			observedStatus = !ue.SyntheticStatus
 		}
-		if len(ue.Body) > 0 {
+		if !w.omitContent && len(ue.Body) > 0 {
 			// Sanitize the raw upstream body BEFORE truncation so that any
 			// credentials echoed by the vendor (Bearer tokens, sk-* API keys,
 			// api_key= query parameters) are redacted before they land in
@@ -270,7 +277,7 @@ func (w *CandidateFailureWriter) buildRow(
 			row.UpstreamStatusCode = &sc
 			observedStatus = true
 		}
-		if raw := sb.Body(); raw != "" {
+		if raw := sb.Body(); !w.omitContent && raw != "" {
 			body := string(errorsx.SanitizeErrorText([]byte(raw), 1024))
 			row.UpstreamResponseBody = body
 
@@ -295,6 +302,17 @@ func (w *CandidateFailureWriter) buildRow(
 	if explicitKind != "" {
 		kind = explicitKind
 		row.ErrorKind = string(kind)
+	}
+	if w.omitContent {
+		row.ErrorMessage = row.ErrorKind
+		// Project only gateway-controlled dimensions to BOTH failure tables.
+		dimensions := map[string]any{}
+		for _, key := range []string{"supplier", "request_plane", "transport", "failure_stage", "preflight_reason", "rejection_type", "is_stream", "candidate_count", "attempt_index", "stream_resumable", "upstream_status_code"} {
+			if v, ok := extraContext[key]; ok {
+				dimensions[key] = v
+			}
+		}
+		extraContext = dimensions
 	}
 	projection := errorsx.ProjectRecovery(kind)
 	retryable := errorsx.EffectiveRetryable(kind)

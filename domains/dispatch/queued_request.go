@@ -188,6 +188,13 @@ type QueuedRequest struct {
 	// non-blocking; dispatch wraps them with recover.
 	OnDispatchNotice func(notice DispatchNotice)
 
+	// The credential queue transfers ownership of this notice with the
+	// request. Only the receiving forwarder may touch the response writer.
+	pendingSwitch *DispatchNotice
+
+	noticeWriterMu sync.Mutex
+	retryNotice    retryNoticeHandoff
+
 	// OnExtraUpstreamCall meters an extra upstream HTTP call issued inside
 	// the current admission without a fresh Governor Acquire: reqprobe
 	// param-strip / mode-fallback retries and context-length recovery

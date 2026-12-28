@@ -33,7 +33,7 @@ func StreamResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *http.R
 	var gate *AttemptCommitGate
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("responses stream panic recovered", "panic", r, "stack", string(debug.Stack()), "request_id", requestID)
+			slog.Error("responses stream panic recovered", "panic", streamLogValue(ctx, r), "stack", string(debug.Stack()), "request_id", requestID)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
@@ -64,7 +64,7 @@ func StreamResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *http.R
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -148,7 +148,7 @@ func StreamResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *http.R
 			capture.MarkInterruptedWithReason("first_byte_timeout")
 		}
 		slog.Warn("responses stream first-byte timeout",
-			"error", err,
+			"error", streamLogValue(ctx, err),
 			"first_byte_timeout_seconds", int(runtimeCfg.firstByteTimeout.Seconds()),
 			"hint", "if frequent, increase LLM_GATEWAY_FIRST_BYTE_TIMEOUT or admin config (default 120s)",
 		)
@@ -280,7 +280,7 @@ func StreamResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *http.R
 				}
 				stop = true
 			case streamReadTimeout:
-				slog.Warn("responses stream read timeout", "error", readResult.err)
+				slog.Warn("responses stream read timeout", "error", streamLogValue(ctx, readResult.err))
 				if capture != nil {
 					capture.MarkInterruptedWithReason("stream_timeout")
 				}
@@ -295,7 +295,7 @@ func StreamResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *http.R
 				return outcome
 			default:
 				failure := streamReadFailureOutcome(readResult.err, chunkCount)
-				slog.Warn("responses stream read error", "error", readResult.err, "kind", failure.Kind, "reason", failure.Reason)
+				slog.Warn("responses stream read error", "error", streamLogValue(ctx, readResult.err), "kind", failure.Kind, "reason", failure.Reason)
 				if capture != nil {
 					capture.MarkInterruptedWithReason(failure.Reason)
 				}

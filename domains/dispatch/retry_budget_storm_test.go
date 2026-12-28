@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -62,6 +63,7 @@ func TestP0CSamePhaseRetryStormBudgetOnOff(t *testing.T) {
 		defer p.Stop()
 
 		var wg sync.WaitGroup
+		var completed atomic.Int32
 		start := make(chan struct{})
 		for i := 0; i < storm; i++ {
 			wg.Add(1)
@@ -71,28 +73,26 @@ func TestP0CSamePhaseRetryStormBudgetOnOff(t *testing.T) {
 				qr.GatewayInstanceID = "gw-test"
 				<-start // 同相位：全部请求同一时刻放行
 				_, _ = p.Submit(context.Background(), qr)
+				completed.Add(1)
 			}(i)
 		}
 		close(start)
 		done := make(chan struct{})
 		go func() { wg.Wait(); close(done) }()
 
-		// Phase 1：冻结时间，等 wave1 全量 park（活跃转发归零 + parked 稳定）。
+		// Phase 1：冻结重试时间。活跃转发可能在两批入队之间短暂归零。
+		// 等每个请求都已停在堆上或已返回，才能放行第一拍。
 		deadline := time.Now().Add(10 * time.Second)
-		for time.Now().Before(deadline) {
-			if n := s.Len(); n > parkedPeak {
-				parkedPeak = n
+		for {
+			parked, finished := s.Len(), int(completed.Load())
+			if parked+finished == storm {
+				parkedPeak = parked
+				break
 			}
-			if p.inFlight.Load() == 0 && s.Len() > 0 {
-				time.Sleep(20 * time.Millisecond) // failover goroutine 异步落 park
-				if p.inFlight.Load() == 0 {
-					break
-				}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: first wave did not settle: parked=%d finished=%d want=%d", name, parked, finished, storm)
 			}
 			time.Sleep(2 * time.Millisecond)
-		}
-		if n := s.Len(); n > parkedPeak {
-			parkedPeak = n
 		}
 
 		// Phase 2：脉冲放行时间，直到风暴排空。

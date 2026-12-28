@@ -175,6 +175,33 @@ func (r *historyTextReader) nextRune() (rune, error) {
 	return ch, err
 }
 
+// Both history views emit unescaped ASCII verbatim. Copy only bytes already
+// buffered, leaving escapes, delimiters, controls, UTF-8 validation and the
+// next cancellation check to the rune decoder.
+func (r *historyTextReader) copyPlain(dst []byte) int {
+	if !r.inString || r.ended || r.nested.pos < r.nested.size || r.reads&255 == 0 {
+		return 0
+	}
+	limit := min(min(len(dst), r.raw.Buffered()), 256-int(r.reads&255))
+	if limit == 0 {
+		return 0
+	}
+	buf, _ := r.raw.Peek(limit)
+	n := 0
+	for _, c := range buf {
+		if c < 0x20 || c >= utf8.RuneSelf || c == '"' || c == '\\' {
+			break
+		}
+		n++
+	}
+	if n > 0 {
+		copy(dst, buf[:n])
+		_, _ = r.raw.Discard(n)
+		r.reads += uint64(n)
+	}
+	return n
+}
+
 func (r *historyTextReader) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -196,6 +223,9 @@ func (r *historyTextReader) Read(p []byte) (int, error) {
 		if ch < utf8.RuneSelf {
 			p[n] = byte(ch)
 			n++
+			if len(p)-n >= 8 {
+				n += r.copyPlain(p[n:])
+			}
 			continue
 		}
 		encoded := utf8.AppendRune(r.pending[:0], ch)

@@ -266,13 +266,22 @@ func (m *SanitizeInputMiddleware) Wrap(next http.Handler) http.Handler {
 
 		// 有脱敏内容 → 用脱敏后的 body 覆盖，并把映射表放入请求 Context。
 		// 无脱敏内容时 r.Body 已由 readBody 恢复为原始 body，无需处理。
+		effectiveBody := body
 		if sanitizedBody != nil {
+			effectiveBody = sanitizedBody
 			r.Body = io.NopCloser(bytes.NewReader(sanitizedBody))
 			// 脱敏改写后长度变化，同步 ContentLength（仅此一项；
 			// Content-Length header 是 server 端 Go 解析时填入的，下游
 			// 全部走 r.ContentLength 字段，不再回写 header）。
 			// 与 armor middleware.withReplayedBody 保持一致。
 			r.ContentLength = int64(len(sanitizedBody))
+		}
+		// LargeIngress can supply a replay reader over its original bytes.
+		// Retries must see the same protected payload as the first read.
+		if r.GetBody != nil {
+			r.GetBody = func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(effectiveBody)), nil
+			}
 		}
 		// 脱敏命中计数与耗时（**只放计数与耗时**）：阶段树要显示「脱敏命中几处」，
 		// 但映射表里是原始敏感值 ⇒ 不能带出安全包。这里另走一个只含
@@ -291,10 +300,6 @@ func (m *SanitizeInputMiddleware) Wrap(next http.Handler) http.Handler {
 				info.Stats = compression.SanitizeStats{}
 			}
 			info.RawSnapshot = compression.SnapshotForBody(body)
-			effectiveBody := sanitizedBody
-			if effectiveBody == nil {
-				effectiveBody = body
-			}
 			info.SanitizedSnapshot = compression.SnapshotForBody(effectiveBody)
 			info.MessageRefs = messageRefs
 			info.MapGeneration = generation

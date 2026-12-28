@@ -14,13 +14,20 @@ import (
 // JSON unicode escapes and nested tool JSON strings, so allocation order cannot
 // make a client-supplied marker alias a newly allocated credential.
 func reserveInputPlaceholders(body []byte, offsets map[SensitiveType]int) error {
-	return reserveInputPlaceholdersDepth(body, offsets, 0)
+	return scanInputDocument(body, offsets, 0)
 }
 
-func reserveInputPlaceholdersDepth(body []byte, offsets map[SensitiveType]int, depth int) error {
+// scanInputDocument checks the current JSON document for duplicate keys.
+// A nil offset map requests validation only: embedded tool arguments have
+// already contributed their placeholders during the outer request scan.
+func scanInputDocument(body []byte, offsets map[SensitiveType]int, depth int) error {
 	if depth > maxNativeToolInputDepth {
 		return fmt.Errorf("%w: embedded JSON depth", errInvalidSanitizeInput)
 	}
+	// Unmarshaling to a map silently drops earlier copies. Reject duplicate
+	// wire keys during the existing scan, before a clean last value can
+	// leave the original request unchanged. Do not apply this rule inside a string.
+	var objects []map[string]struct{}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	for {
@@ -31,10 +38,31 @@ func reserveInputPlaceholdersDepth(body []byte, offsets map[SensitiveType]int, d
 		if err != nil {
 			return fmt.Errorf("%w: placeholder scan", errInvalidSanitizeInput)
 		}
+		if delim, ok := token.(json.Delim); ok && depth == 0 {
+			switch delim {
+			case '{':
+				objects = append(objects, make(map[string]struct{}))
+			case '}':
+				objects = objects[:len(objects)-1]
+			}
+		}
 		if text, ok := token.(string); ok {
+			if len(objects) > 0 {
+				rest := bytes.TrimLeft(body[decoder.InputOffset():], " \r\n\t")
+				if len(rest) > 0 && rest[0] == ':' {
+					keys := objects[len(objects)-1]
+					if _, exists := keys[text]; exists {
+						return fmt.Errorf("%w: duplicate JSON field", errInvalidSanitizeInput)
+					}
+					keys[text] = struct{}{}
+				}
+			}
+			if offsets == nil {
+				continue
+			}
 			document := bytes.TrimSpace([]byte(text))
 			if len(document) > 0 && (document[0] == '{' || document[0] == '[') && json.Valid(document) {
-				if err := reserveInputPlaceholdersDepth(document, offsets, depth+1); err != nil {
+				if err := scanInputDocument(document, offsets, depth+1); err != nil {
 					return err
 				}
 			}
@@ -291,6 +319,9 @@ func (s *requestInputSanitizer) sanitizeToolCallsDepth(raw json.RawMessage, dept
 		return nil, false, fmt.Errorf("%w: tool call", errInvalidSanitizeInput)
 	}
 
+	if err := normalizeInputFields(call, "name", "function", "arguments"); err != nil {
+		return nil, false, err
+	}
 	priorCtx := s.ctx
 	var tool string
 	_ = json.Unmarshal(call["name"], &tool)
@@ -395,6 +426,10 @@ func (s *requestInputSanitizer) sanitizeToolValueWithLabel(raw json.RawMessage, 
 		// containers; legacy unversioned parsing retains its recursive behavior.
 		structuredRoot := !managed || depth == 0 && (label == "arguments" || label == "input")
 		if structuredRoot && len(doc) > 0 && (doc[0] == '{' || doc[0] == '[') && json.Valid(doc) {
+			// This string is a structured argument, not a quoted example.
+			if err := scanInputDocument(doc, nil, 0); err != nil {
+				return nil, false, err
+			}
 			// Decoded arrays retain the containing field for their string
 			// elements; object members acquire their own actual JSON keys.
 			if doc[0] == '{' {

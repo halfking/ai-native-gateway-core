@@ -1776,6 +1776,9 @@ func (e *Executor) legacyWritersEnabled() bool {
 // whether context length is related to transient errors.
 // 2026-07-19: Added to analyze claude-fable-5/sonnet-5 5xx errors.
 func buildEnhancedErrorContext(params *ExecParams, kind errorsx.ErrorKind, execErr error, candidateCount int, attemptIndex int) map[string]any {
+	if params.localInference() {
+		return map[string]any{"is_stream": params.IsStream, "candidate_count": candidateCount, "attempt_index": attemptIndex}
+	}
 	ctx := map[string]any{
 		"client_model":    params.ClientModel,
 		"attempt_kind":    string(kind),
@@ -3074,7 +3077,7 @@ func (e *Executor) recordModelNotFound(ctx context.Context, credentialID int, ra
 	if e.DB == nil || !e.DB.Enabled() {
 		return
 	}
-	preview := body
+	preview := inferencepath.DiagnosticText(ctx, body)
 	if len(preview) > 500 {
 		preview = preview[:500]
 	}

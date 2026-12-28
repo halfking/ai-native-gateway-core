@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -82,10 +83,102 @@ type FailoverMarker struct {
 	StampedAt    time.Time      `json:"stamped_at"`
 }
 
-// notifyDispatch delivers a notice to the request's transport bridge. It is
-// deliberately defensive: a panicking or slow callback must never take down
-// the scheduling goroutine. Notices are pre-firstbyte by construction (the
-// failover ladder only runs before the first byte, ADR-Disp-003).
+// Each admitted retry is either picked or drained once. If that happens
+// during publication, let the publisher continue it once the waiting notice
+// is written. The shared scheduler never waits on a client's response writer.
+type retryNoticeHandoff struct {
+	mu         sync.Mutex
+	publishing bool
+	pending    func()
+
+	// Owned by the publisher until finish, then by the one pickup or
+	// shutdown callback. A new retry can only start after takeSlot.
+	slot chan struct{}
+}
+
+// Reserve before publishing. A slow transport must not stall the shared
+// picker or recursively wait for a slot still held by its own previous retry.
+// At capacity, use the same fallback as a full retry heap.
+func (p *Pipeline) reserveRetry(qr *QueuedRequest) bool {
+	if qr.OnDispatchNotice == nil && qr.OnNodeSwitchSummary == nil {
+		return true
+	}
+	select {
+	case p.retrySlots <- struct{}{}:
+		qr.retryNotice.slot = p.retrySlots
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *retryNoticeHandoff) takeSlot() chan struct{} {
+	slot := h.slot
+	h.slot = nil
+	return slot
+}
+
+func (h *retryNoticeHandoff) releaseSlot() {
+	if slot := h.takeSlot(); slot != nil {
+		<-slot
+	}
+}
+
+func (h *retryNoticeHandoff) begin() {
+	h.mu.Lock()
+	h.publishing = true
+	h.mu.Unlock()
+}
+
+func (h *retryNoticeHandoff) finish() {
+	h.mu.Lock()
+	resume := h.pending
+	h.publishing, h.pending = false, nil
+	h.mu.Unlock()
+	if resume != nil {
+		resume()
+	}
+}
+
+func (h *retryNoticeHandoff) after(fn func()) {
+	h.mu.Lock()
+	if h.publishing {
+		h.pending = fn
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
+	fn()
+}
+
+// A transport callback must not abort a retry or leak a queue reservation.
+func (qr *QueuedRequest) writeNotice(kind DispatchNoticeKind, write func()) {
+	qr.noticeWriterMu.Lock()
+	defer qr.noticeWriterMu.Unlock()
+	if qr.completed.Load() || qr.abandoned.Load() {
+		return
+	}
+	defer func() {
+		if recover() != nil {
+			slog.Warn("dispatch: dispatch notice callback panicked", "request_id", qr.ID, "kind", kind)
+		}
+	}()
+	write()
+}
+
+func (qr *QueuedRequest) notifySwitchSummary(message string) {
+	if qr.OnNodeSwitchSummary != nil {
+		qr.writeNotice(NoticeKindNodeSwitch, func() { qr.OnNodeSwitchSummary(message) })
+	}
+}
+
+// Submit must not return the transport to the caller mid-notice. Terminal
+// flags have already been set, so later dequeues cannot start a new write.
+func (qr *QueuedRequest) drainNoticeWriter() {
+	qr.noticeWriterMu.Lock()
+	qr.noticeWriterMu.Unlock()
+}
+
 // prepareNotice stamps the per-request sequence number. Call while the
 // scheduling goroutine still owns qr (single-owner invariant).
 func (qr *QueuedRequest) prepareNotice(notice DispatchNotice) DispatchNotice {
@@ -96,10 +189,8 @@ func (qr *QueuedRequest) prepareNotice(notice DispatchNotice) DispatchNotice {
 	return notice
 }
 
-// deliverNotice hands an already-stamped notice to the transport bridge. The
-// only qr field it touches is the immutable OnDispatchNotice callback, so it
-// is safe to call AFTER the single-owner handoff (e.g. after a successful
-// Tier-2 enqueue handed qr to the forwarder goroutine).
+// deliverNotice hands an already-stamped notice to the transport bridge.
+// The callback may write headers, so it must finish before the next attempt.
 func (qr *QueuedRequest) deliverNotice(notice DispatchNotice) {
 	if qr == nil {
 		return
@@ -108,13 +199,7 @@ func (qr *QueuedRequest) deliverNotice(notice DispatchNotice) {
 	if qr.OnDispatchNotice == nil {
 		return
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Warn("dispatch: dispatch notice callback panicked",
-				"request_id", qr.ID, "kind", notice.Kind, "panic", r)
-		}
-	}()
-	qr.OnDispatchNotice(notice)
+	qr.writeNotice(notice.Kind, func() { qr.OnDispatchNotice(notice) })
 }
 
 // notifyDispatch prepares and delivers a notice in one step. Requires the

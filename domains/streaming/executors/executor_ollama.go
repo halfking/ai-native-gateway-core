@@ -1022,7 +1022,7 @@ func (e *Executor) executeOllama(
 		IR:             e.IR,
 	}
 
-	bodyBytes, err = e.fitCandidateContextBudget(params, cand, "ollama-native", bodyBytes)
+	bodyBytes, err = e.prepareAttemptBody(params, cand, "ollama-native", bodyBytes)
 	if err != nil {
 		return nil, err
 	}

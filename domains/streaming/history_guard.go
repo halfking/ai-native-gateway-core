@@ -64,7 +64,7 @@ func ReduceWorkersConfigured(getenv func(string) string) int {
 // HistoryGuardContextForTest 返回 prepareHistoryGuard 之后的 ctx——归约器读的
 // 就是它。给装配测试确认「并行度真的进了请求 ctx」；生产代码不调用。
 func HistoryGuardContextForTest(h *ChatHandler, r *http.Request) context.Context {
-	return h.prepareHistoryGuard(r).Context()
+	return h.prepareHistoryGuard(h.pinRules(r).Context())
 }
 
 // SetDigestConfig 声明归约时是否生成分段抽取式摘要及其参数。
@@ -84,16 +84,15 @@ func (h *ChatHandler) DigestConfigured() sessioncontext.DigestConfig {
 	return h.digest
 }
 
-func (h *ChatHandler) prepareHistoryGuard(r *http.Request) *http.Request {
-	r = h.pinRules(r)
-	if sessioncontext.HasHistoryGuard(r.Context()) {
-		return r
+func (h *ChatHandler) prepareHistoryGuard(ctx context.Context) context.Context {
+	if sessioncontext.HasHistoryGuard(ctx) {
+		return ctx
 	}
 	factory := h.historyGuardFactory
 	if factory == nil {
 		factory = defaultHistoryDetector.HistoryGuard
 	}
-	ctx := sessioncontext.WithHistoryGuard(r.Context(), factory(r.Context()))
+	ctx = sessioncontext.WithHistoryGuard(ctx, factory(ctx))
 	if h.historyGuardConcurrencySafe {
 		ctx = sessioncontext.WithReduceWorkers(ctx, reduceWorkerCount())
 	}
@@ -101,5 +100,5 @@ func (h *ChatHandler) prepareHistoryGuard(r *http.Request) *http.Request {
 		// 分段摘要（2026-11-23 第三步）。归约器只在 ctx 里有声明时才做。
 		ctx = sessioncontext.WithDigest(ctx, h.digest)
 	}
-	return r.WithContext(ctx)
+	return ctx
 }
