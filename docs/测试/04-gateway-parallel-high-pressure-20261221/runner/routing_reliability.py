@@ -862,6 +862,14 @@ def scenario_specs(
                 "max_wait_seconds": 720,
                 "chunk_seconds": 30,
                 "min_ok_rate": 0.9,
+                # Restoring all 12 ports cannot be instantaneous: credentials
+                # opened by the 100% server_error fault can still answer
+                # gateway_5xx / upstream_blocked during the first recovery
+                # chunk until probes release them (run 20261229T004338-13655
+                # recovery-1: 8 upstream_blocked of 290, ok_rate 0.9724).
+                # Same allowed classes as the fault window; min_ok_rate
+                # stays 0.9 (a broken recovery still fails the rate check).
+                "allow_error_classes": ["gateway_5xx", "upstream_blocked"],
             },
         },
         {
