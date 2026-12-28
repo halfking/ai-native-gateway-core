@@ -96,11 +96,12 @@ describe('AppNavDrawer', () => {
     expect(navDrawerOpen.value).toBe(false)
   })
 
-  it('新 IA 导航剥离 emoji 后，抽屉图标回退文案首字（不留白）', async () => {
+  it('新 IA 导航剥离 emoji 后，抽屉图标显示线性图标而不是文案首字（不留白）', async () => {
     const w = await mountDrawer('/keys')
     const icons = w.findAll('.app-nav-drawer__icon')
     expect(icons.length).toBeGreaterThan(0)
-    expect(icons.every((n) => n.text().trim().length > 0)).toBe(true)
+    expect(icons.every((n) => n.find('svg[data-nav-glyph]').exists())).toBe(true)
+    expect(icons.every((n) => n.text().trim().length === 0)).toBe(true)
   })
 
   // L514（§7-3 同族面方案 0）收口：宽度/方向/数据源 3 条源码断言转运行时结构断言

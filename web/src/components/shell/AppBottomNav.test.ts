@@ -164,9 +164,16 @@ describe('AppBottomNav：席位契约', () => {
     expect(w.find('[data-testid="app-bottom-nav-more"]').attributes('data-nav-path')).toBeUndefined()
   })
 
-  it('icon 为空时回退文案首字（新 IA 剥离 emoji 后底栏不留白）', async () => {
+  it('icon 为空时显示线性图标而不是文案首字（新 IA 剥离 emoji 后底栏不留白）', async () => {
     const w = await mountAt('/chat', 'compact')
-    expect(w.find('[data-nav-path="/chat"] .app-bottom-nav__icon').text()).toBe('对')
+    const icon = w.find('[data-nav-path="/chat"] .app-bottom-nav__icon')
+    expect(icon.find('svg[data-nav-glyph="item"]').exists()).toBe(true)
+    expect(icon.text()).toBe('')
+  })
+
+  it('icon 为 emoji 时（旧 IA）仍原样显示 emoji', async () => {
+    const w = await mountAt('/dashboard', 'compact')
+    expect(w.find('[data-nav-path="/dashboard"] .app-bottom-nav__icon').text()).toBe('📊')
   })
 
   it('点击席位 emit navigate 并带上 NavItem', async () => {

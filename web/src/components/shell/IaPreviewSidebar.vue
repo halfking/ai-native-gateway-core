@@ -18,6 +18,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppNav } from '../../composables/useAppNav'
 import { useRequestAnomalyBadge } from '../../composables/useRequestAnomalyBadge'
 import { useSidebarCollapse } from '../../composables/useSidebarCollapse'
+import NavGlyph from './NavGlyph.vue'
 import { isNavItemActive } from '../../config/appNav'
 import { navActivePath } from '../../config/maintainHost'
 import {
@@ -83,10 +84,6 @@ function groupActive(items: ResolvedItem[]): boolean {
 
 function groupLabel(section: Pick<NavSection, 'label' | 'labelKey'>): string {
   return navLabel(section.labelKey, section.label ?? '')
-}
-
-function groupIcon(section: Pick<NavSection, 'label' | 'labelKey'>): string {
-  return (groupLabel(section) || '•').charAt(0)
 }
 
 /** 手风琴：只保留当前激活组展开；路由进入组内时自动展开该组。 */
@@ -620,13 +617,6 @@ function linkActive(entry: ResolvedItem): boolean {
   )
 }
 
-/** 获取菜单项图标（新预览导航无 emoji 图标时使用首字母 fallback） */
-function itemIcon(entry: ResolvedItem): string {
-  if (entry.item.icon) return entry.item.icon
-  const label = itemLabel(entry)
-  return label.charAt(0).toUpperCase()
-}
-
 /* ── 生命周期与响应 ─────────────────────────────────────────────── */
 
 watch(
@@ -776,7 +766,7 @@ onBeforeUnmount(() => {
                   :data-nav-active="linkActive(entry) ? 'true' : undefined"
                   :title="sidebarCollapsed ? itemLabel(entry) : undefined"
                 >
-                  <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+                  <span class="ia-sidebar__link-icon" aria-hidden="true"><NavGlyph :path="entry.item.path" :icon="entry.item.icon" /></span>
                   <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                 </a>
                 <router-link
@@ -787,7 +777,7 @@ onBeforeUnmount(() => {
                   :data-nav-active="linkActive(entry) ? 'true' : undefined"
                   :title="sidebarCollapsed ? itemLabel(entry) : undefined"
                 >
-                  <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+                  <span class="ia-sidebar__link-icon" aria-hidden="true"><NavGlyph :path="entry.item.path" :icon="entry.item.icon" /></span>
                   <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                 </router-link>
                 <span
@@ -824,7 +814,7 @@ onBeforeUnmount(() => {
               @mouseenter="onGroupMouseEnter(section, $event)"
               @mouseleave="onGroupMouseLeave()"
             >
-              <span class="ia-sidebar__group-icon" aria-hidden="true">{{ groupIcon(section) }}</span>
+              <span class="ia-sidebar__group-icon" aria-hidden="true"><NavGlyph :group-id="section.id" /></span>
               <span class="ia-sidebar__group-text">{{ groupLabel(section) }}</span>
               <span
                 class="ia-sidebar__caret"
@@ -868,7 +858,7 @@ onBeforeUnmount(() => {
                       :data-nav-active="linkActive(entry) ? 'true' : undefined"
                       :title="sidebarCollapsed ? itemLabel(entry) : undefined"
                     >
-                      <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+                      <span class="ia-sidebar__link-icon" aria-hidden="true"><NavGlyph :path="entry.item.path" :icon="entry.item.icon" /></span>
                       <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                       <span v-if="showAnomalyBadge(entry.item.path)" class="ia-sidebar__badge">{{ anomalyBadgeText() }}</span>
                     </a>
@@ -880,7 +870,7 @@ onBeforeUnmount(() => {
                       :data-nav-active="linkActive(entry) ? 'true' : undefined"
                       :title="sidebarCollapsed ? itemLabel(entry) : undefined"
                     >
-                      <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+                      <span class="ia-sidebar__link-icon" aria-hidden="true"><NavGlyph :path="entry.item.path" :icon="entry.item.icon" /></span>
                       <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                       <span v-if="showAnomalyBadge(entry.item.path)" class="ia-sidebar__badge">{{ anomalyBadgeText() }}</span>
                     </router-link>
@@ -958,7 +948,7 @@ onBeforeUnmount(() => {
               role="menuitem"
               @click="closeFlyout()"
             >
-              <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+              <span class="ia-sidebar__link-icon" aria-hidden="true"><NavGlyph :path="entry.item.path" :icon="entry.item.icon" /></span>
               <span class="ia-sidebar__flyout-text">{{ itemLabel(entry) }}</span>
               <span v-if="showAnomalyBadge(entry.item.path)" class="ia-sidebar__badge">{{ anomalyBadgeText() }}</span>
             </a>
@@ -970,7 +960,7 @@ onBeforeUnmount(() => {
               role="menuitem"
               @click="closeFlyout()"
             >
-              <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
+              <span class="ia-sidebar__link-icon" aria-hidden="true"><NavGlyph :path="entry.item.path" :icon="entry.item.icon" /></span>
               <span class="ia-sidebar__flyout-text">{{ itemLabel(entry) }}</span>
               <span v-if="showAnomalyBadge(entry.item.path)" class="ia-sidebar__badge">{{ anomalyBadgeText() }}</span>
             </router-link>

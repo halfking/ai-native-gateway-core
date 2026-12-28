@@ -17,6 +17,7 @@ import { navDrawerOpen, useAppNav } from '../../composables/useAppNav'
 import { useRequestAnomalyBadge } from '../../composables/useRequestAnomalyBadge'
 import { isNavItemActive } from '../../config/appNav'
 import { CaretBottom } from '@element-plus/icons-vue'
+import NavGlyph from '../shell/NavGlyph.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -111,12 +112,6 @@ function itemLabel(item: ResolvedItem): string {
   )
 }
 
-// 新 IA（默认入口）的 next 导航真源会剥离 emoji 主图标（Pack C）⇒ 空 icon
-// 时回退到文案首字，与 IaPreviewSidebar.itemIcon 同口径（否则抽屉里图标留白）。
-function itemIcon(item: ResolvedItem): string {
-  if (item.item.icon) return item.item.icon
-  return itemLabel(item).charAt(0).toUpperCase()
-}
 </script>
 
 <template>
@@ -158,7 +153,7 @@ function itemIcon(item: ResolvedItem): string {
               :rel="resolved.path.startsWith('http') ? 'noopener' : undefined"
               @click="navDrawerOpen = false"
             >
-              <span class="app-nav-drawer__icon" aria-hidden="true">{{ itemIcon({ item, resolved }) }}</span>
+              <span class="app-nav-drawer__icon" aria-hidden="true"><NavGlyph :path="item.path" :icon="item.icon" /></span>
               <span>{{ itemLabel({ item, resolved }) }}</span>
               <span
                 v-if="item.path === '/format-anomalies' && requestAnomalyCount > 0"
@@ -175,7 +170,7 @@ function itemIcon(item: ResolvedItem): string {
               }"
               @click="navDrawerOpen = false"
             >
-              <span class="app-nav-drawer__icon" aria-hidden="true">{{ itemIcon({ item, resolved }) }}</span>
+              <span class="app-nav-drawer__icon" aria-hidden="true"><NavGlyph :path="item.path" :icon="item.icon" /></span>
               <span>{{ itemLabel({ item, resolved }) }}</span>
               <span
                 v-if="item.path === '/format-anomalies' && requestAnomalyCount > 0"
@@ -291,6 +286,9 @@ function itemIcon(item: ResolvedItem): string {
   text-align: center;
   font-size: 14px;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 2026-10-27 第 26 增量：空间移动的 reduced-motion 路径（impeccable animate.md:77）。
