@@ -21,16 +21,16 @@ func TestProtocol_ResponsesAPI_Parsing(t *testing.T) {
 				"type": "json_object"
 			}
 		}`
-		
+
 		req, err := ParseResponses([]byte(body))
 		if err != nil {
 			t.Fatalf("ParseResponses failed: %v", err)
 		}
-		
+
 		if req.Model == "" {
 			t.Error("Model should be parsed")
 		}
-		
+
 		// Responses API 的 input 字段会被解析到 Messages
 		if len(req.Messages) == 0 {
 			t.Error("Messages should be parsed from input field")
@@ -45,16 +45,16 @@ func TestProtocol_ResponsesAPI_Parsing(t *testing.T) {
 			],
 			"previous_response_id": "resp_123"
 		}`
-		
+
 		req, err := ParseResponses([]byte(body))
 		if err != nil {
 			t.Fatalf("ParseResponses failed: %v", err)
 		}
-		
+
 		if req.Model == "" {
 			t.Error("Model should be parsed")
 		}
-		
+
 		if req.PreviousResponseID == "" {
 			t.Error("PreviousResponseID should be parsed")
 		}
@@ -71,27 +71,27 @@ func TestProtocol_ResponsesAPI_Serialization(t *testing.T) {
 				{"role": "user", "content": "Hello"}
 			]
 		}`
-		
+
 		req, err := ParseOpenAI([]byte(body))
 		if err != nil {
 			t.Fatalf("ParseOpenAI failed: %v", err)
 		}
-		
+
 		// 序列化为 Responses 格式
 		wire, err := SerializeResponsesRequest(req)
 		if err != nil {
 			t.Fatalf("SerializeResponsesRequest failed: %v", err)
 		}
-		
+
 		var out map[string]interface{}
 		if err := json.Unmarshal(wire, &out); err != nil {
 			t.Fatal(err)
 		}
-		
+
 		if _, ok := out["model"]; !ok {
 			t.Error("Responses request should have model field")
 		}
-		
+
 		// Responses API 使用 "input" 字段，而非 "messages"
 		if _, ok := out["input"]; !ok {
 			t.Error("Responses request should have input field (not messages)")
@@ -114,16 +114,16 @@ func TestProtocol_Ollama_Parsing(t *testing.T) {
 			"prompt_eval_count": 26,
 			"eval_count": 298
 		}`
-		
+
 		resp, err := ParseOllamaResponse([]byte(body))
 		if err != nil {
 			t.Fatalf("ParseOllamaResponse failed: %v", err)
 		}
-		
+
 		if resp == nil {
 			t.Fatal("Response should not be nil")
 		}
-		
+
 		// 验证内容被解析
 		if len(resp.Content) == 0 {
 			t.Error("Response content should not be empty")
@@ -140,26 +140,26 @@ func TestProtocol_Ollama_Serialization(t *testing.T) {
 				{"role": "user", "content": "Hello"}
 			]
 		}`
-		
+
 		req, err := ParseOpenAI([]byte(body))
 		if err != nil {
 			t.Fatalf("ParseOpenAI failed: %v", err)
 		}
-		
+
 		wire, err := SerializeOllama(req)
 		if err != nil {
 			t.Fatalf("SerializeOllama failed: %v", err)
 		}
-		
+
 		var out map[string]interface{}
 		if err := json.Unmarshal(wire, &out); err != nil {
 			t.Fatal(err)
 		}
-		
+
 		if _, ok := out["model"]; !ok {
 			t.Error("Ollama request should have model field")
 		}
-		
+
 		if _, ok := out["messages"]; !ok {
 			t.Error("Ollama request should have messages field")
 		}
@@ -175,51 +175,51 @@ func TestProtocol_CrossConversion(t *testing.T) {
 				{"role": "user", "content": "Test"}
 			]
 		}`
-		
+
 		// OpenAI -> IR
 		ir1, err := ParseOpenAI([]byte(original))
 		if err != nil {
 			t.Fatalf("ParseOpenAI failed: %v", err)
 		}
-		
+
 		// IR -> Responses
 		responsesWire, err := SerializeResponsesRequest(ir1)
 		if err != nil {
 			t.Fatalf("SerializeResponsesRequest failed: %v", err)
 		}
-		
+
 		// 验证 Responses 格式使用 "input" 字段
 		var responsesReq map[string]interface{}
 		if err := json.Unmarshal(responsesWire, &responsesReq); err != nil {
 			t.Fatal(err)
 		}
-		
+
 		if _, ok := responsesReq["input"]; !ok {
 			t.Error("Responses format should use 'input' field")
 		}
-		
+
 		// Responses -> IR
 		ir2, err := ParseResponses(responsesWire)
 		if err != nil {
 			t.Fatalf("ParseResponses failed: %v", err)
 		}
-		
+
 		// IR -> OpenAI
 		openaiWire, err := SerializeOpenAI(ir2)
 		if err != nil {
 			t.Fatalf("SerializeOpenAI failed: %v", err)
 		}
-		
+
 		// 验证往返后数据完整性
 		var finalReq map[string]interface{}
 		if err := json.Unmarshal(openaiWire, &finalReq); err != nil {
 			t.Fatal(err)
 		}
-		
+
 		if _, ok := finalReq["model"]; !ok {
 			t.Error("Model should be preserved after roundtrip")
 		}
-		
+
 		if _, ok := finalReq["messages"]; !ok {
 			t.Error("Messages should be preserved after roundtrip")
 		}
