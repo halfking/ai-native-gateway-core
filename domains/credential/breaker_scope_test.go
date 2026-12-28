@@ -244,6 +244,12 @@ func TestBreakerScopeManagerExposesNoModelLessAPI(t *testing.T) {
 		// QUARANTINED（永久隔离）熔断器 —— 不是准入/记账键空间入口，
 		// 不会写失败或成功证据；用于配额探针确认恢复后让原节点回到候选池。
 		"ResetQuarantinedByCredential": true,
+		// 2026-12-28（路由可靠性轮 · R-08）：按凭据扫描并只解除由认证平面
+		// （KindAuth）开路的 OPEN 熔断器 —— 同样不是准入/记账键空间入口，
+		// 不写失败或成功证据；用于凭据级探针实测成功后释放 auth 冷却阶梯
+		// （5m→10m→20m）开路的原节点，避免 R-08 switchback 被 20 分钟冷却
+		// 挡在 1080s 恢复窗之外。只挂在探针成功钩子上（配额平面事件不调用）。
+		"ResetAuthOpenedByCredential": true,
 	}
 
 	for i := 0; i < mt.NumMethod(); i++ {

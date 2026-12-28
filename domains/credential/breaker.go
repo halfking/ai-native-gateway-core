@@ -268,6 +268,17 @@ type Breaker struct {
 	// m.mu.RLock 时做可释放性判定，不得再嵌套 b.mu（recordFailure 持 b.mu
 	// 期间会回调 observer，锁序嵌套有死锁风险）；写入方仍在 b.mu 区间内。
 	quotaOpened atomic.Bool
+	// authOpened 标记当前 OPEN 是否由**认证平面**失败（KindAuth：401/403 key
+	// 失效/吊销类）开路。凭据级探针在 availability_recover 到期后实测成功，
+	// 说明这把 key 已重新可用（writeHealth 把 DB 的 auth_failed 翻回 ready），
+	// 但 KindAuth 的指数冷却阶梯（5m→10m→20m）在并发 401 反复重入时可达
+	// 20 分钟，超出路由可靠性场景的恢复窗（2026-12-25 R-08 实测：探针
+	// 13:17:05Z 已翻 ready，绑定级 auth 熔断到 13:21:41Z 才半开，比
+	// max_wait 晚约 55s ⇒ switchback 0/4）。探针确认恢复时只释放这一类
+	// 由认证失败开路的 OPEN；瞬时/上游故障或配额开路的 OPEN 仍走各自路径
+	// （后者由 quotaOpened 管）。atomic 而非 mu 保护：与 quotaOpened 同因
+	// ——Manager 持 m.mu.RLock 扫描时不得嵌套 b.mu；写入方仍在 b.mu 内。
+	authOpened atomic.Bool
 }
 
 // NewPerModel creates a new circuit breaker for the given provider+model.
@@ -572,6 +583,7 @@ func (b *Breaker) openAlignedToQuotaReset(kind ErrorKind, resetAt, now time.Time
 	b.consecutive.Add(1)
 	b.failCount.Add(1)
 	b.quotaOpened.Store(true) // 配额平面（对齐上游声明重置时刻）⇒ 探针确认恢复时可被解除
+	b.authOpened.Store(false)
 	b.state.Store(int32(StateOpen))
 	b.halfOpenProbes.Store(0)
 	b.openSince = now
@@ -810,6 +822,7 @@ func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 		// ③ 日志**不**写「aligned to upstream reset」——上游没声明过任何
 		//    重置时刻，那个措辞会让运维以为上游给过窗口。
 		b.quotaOpened.Store(true) // 配额平面开路 ⇒ 探针确认恢复时可被解除
+		b.authOpened.Store(false)
 		b.state.Store(int32(StateOpen))
 		b.halfOpenProbes.Store(0)
 		b.openSince = now
@@ -828,6 +841,7 @@ func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 		)
 	case policy.RecoveryType == RecoveryPermanent:
 		b.quotaOpened.Store(false)
+		b.authOpened.Store(false)
 		b.state.Store(int32(StateQuarantined))
 		b.coolingCycle = 0
 		b.recoveredAtUnix.Store(0) // P0-A: 翻红即作废旧恢复证据（同 OPEN 分支）
@@ -842,6 +856,9 @@ func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 	default:
 		// RecoveryAuto / RecoveryExponential：走策略自己的冷却档。
 		b.quotaOpened.Store(false)
+		// 只有 KindAuth 开路的 OPEN 能被凭据探针确认恢复后释放；同一次重入
+		// 若最新失败换成了别的族，标记随最新开路平面走（负控见测试）。
+		b.authOpened.Store(kind == KindAuth)
 		b.state.Store(int32(StateOpen))
 		b.halfOpenProbes.Store(0)
 		b.openSince = now
@@ -984,6 +1001,7 @@ func (b *Breaker) RecordSuccess() {
 	b.halfOpenProbes.Store(0)
 	b.lastFailureAt = time.Time{}
 	b.quotaOpened.Store(false)
+	b.authOpened.Store(false)
 
 	if prev != StateClosed {
 		// P0-A: 这次成功把 breaker 从 OPEN/HALF_OPEN/QUARANTINED 拉回
@@ -1033,6 +1051,7 @@ func (b *Breaker) Reset() {
 	// ——「手动恢复」操作把熔断器恢复成比复位前更敏感的形态。
 	b.coolingExpires = time.Time{}
 	b.quotaOpened.Store(false)
+	b.authOpened.Store(false)
 	lastErrorKind := b.lastErrorKind
 	b.lastErrorKind = ""
 	slog.Info("circuit reset",
@@ -1378,6 +1397,94 @@ func (b *Breaker) recoverFromQuotaProbe() bool {
 			"error_kind", b.lastErrorKind,
 			"cooling_duration_ms", int64(0),
 			"reason", "quota_probe_recovered",
+		)
+		b.notify(prev, StateClosed, b.lastErrorKind, time.Time{})
+	}
+	return true
+}
+
+// ResetAuthOpenedByCredential 把某凭据下由**认证平面**失败开路的 OPEN 熔断器
+// 按「凭据级探针已验证恢复」拉回 CLOSED，返回实际复位个数。
+//
+// 2026-12-28（路由可靠性轮 · R-08 实测缺陷）：
+//
+//	KindAuth（401/403 key 失效）走 RecoveryExponential（5m→10m→20m），并发
+//	401 在原 OPEN 上反复重入会逐档翻倍冷却（20 分钟）。writer 把 DB 记为
+//	availability_state='auth_failed' + availability_recover_at=+15min，到期后
+//	credential_recovery 翻 ready 并立即提交凭据级探针，探针实测成功后触发
+//	onQuotaRecovered → ResetQuarantinedByCredential。但旧实现只释放配额平面
+//	⇒ 探针已证明 key 可用（DB ready）时，绑定级 auth 熔断仍 open 到 20 分钟，
+//	R-08 的 switchback 在 max_wait=1080s 窗口内 0/4（比半开早约 55s 超时）。
+//	⇒ 探针成功是认证恢复的权威证据，对称于 R-07 的配额平面修法，一并释放。
+//
+// 只动 StateOpen && authOpened：配额开路、瞬时/上游故障开路的 OPEN 与
+// HALF_OPEN 保持各自冷却/半开阶梯；非探针钩子（如 balance floor 恢复）不调用
+// 本方法，不给未经探针验证的 key 提前放行。
+func (m *Manager) ResetAuthOpenedByCredential(credentialID int) int {
+	if credentialID <= 0 {
+		return 0
+	}
+	m.mu.RLock()
+	targets := make([]*Breaker, 0, 4)
+	for _, b := range m.breakers {
+		if b.credentialID == credentialID && b.releasableByAuthProbeRecovery() {
+			targets = append(targets, b)
+		}
+	}
+	m.mu.RUnlock()
+	recovered := 0
+	for _, b := range targets {
+		if b.recoverFromAuthProbe() {
+			recovered++
+		}
+	}
+	return recovered
+}
+
+// releasableByAuthProbeRecovery reports whether probe-confirmed credential
+// recovery supersedes an auth-plane OPEN breaker. Quota-opened, transient
+// OPEN, QUARANTINED and HALF_OPEN keep their own ladders.
+// Lock-free: callers scan under Manager.mu.RLock and must not nest b.mu.
+func (b *Breaker) releasableByAuthProbeRecovery() bool {
+	return b.State() == StateOpen && b.authOpened.Load()
+}
+
+// recoverFromAuthProbe closes an auth-plane breaker on probe-verified
+// credential recovery. Same contract as RecordSuccess (CLOSED + recoveredAt
+// + observer notify, so the DB mirror returns to circuit_state='closed'),
+// plus clearing the leftover auth cooling deadline/openSince and the plane
+// markers so no stale cool-until or same-incident window lingers.
+//
+// Returns true only when the breaker was still releasable under b.mu
+// (TOCTOU guard mirroring recoverFromQuotaProbe: the Manager snapshots
+// candidates under its own RLock, then calls this after releasing it).
+func (b *Breaker) recoverFromAuthProbe() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if !b.releasableByAuthProbeRecovery() {
+		return false
+	}
+	prev := b.State()
+	b.state.Store(int32(StateClosed))
+	b.consecutive.Store(0)
+	b.coolingCycle = 0
+	b.halfOpenProbes.Store(0)
+	b.lastFailureAt = time.Time{}
+	b.coolingExpires = time.Time{}
+	b.openSince = time.Time{}
+	b.quotaOpened.Store(false)
+	b.authOpened.Store(false)
+
+	if prev != StateClosed {
+		b.recoveredAtUnix.Store(time.Now().Unix())
+		slog.Info("circuit closed",
+			"key", b.key,
+			"previous_state", prev.String(),
+			"new_state", StateClosed.String(),
+			"error_kind", b.lastErrorKind,
+			"cooling_duration_ms", int64(0),
+			"reason", "auth_probe_recovered",
 		)
 		b.notify(prev, StateClosed, b.lastErrorKind, time.Time{})
 	}

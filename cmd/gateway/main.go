@@ -4632,6 +4632,14 @@ func main() {
 						slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
 							"credential_id", credID, "count", n, "source", source)
 					}
+					// 2026-12-28（路由可靠性轮 · R-08）：探针实测成功后 DB 已翻
+					// ready（auth_failed 已解除）⇒ 一并释放 KindAuth 开路的
+					// OPEN 熔断（5m→10m→20m 冷却曾超出 R-08 max_wait=1080s 窗）。
+					// 只挂探针成功钩子；balance floor 等配额事件不调用。
+					if n := cm.ResetAuthOpenedByCredential(credID); n > 0 {
+						slog.Info("auth recovered: cleared auth-opened circuit breaker(s)",
+							"credential_id", credID, "count", n, "source", source)
+					}
 				}
 				// 2026-11-07: quota recovered ⇒ wake this credential's failed
 				// probe rows (incl. the quota-recover_at pins) so the pump
@@ -5057,6 +5065,11 @@ func main() {
 								slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
 									"credential_id", credID, "count", n, "source", source)
 							}
+							// 2026-12-28（R-08）：探针成功 ⇒ 一并释放 auth 平面 OPEN。
+							if n := cm.ResetAuthOpenedByCredential(credID); n > 0 {
+								slog.Info("auth recovered: cleared auth-opened circuit breaker(s)",
+									"credential_id", credID, "count", n, "source", source)
+							}
 						}
 						// 2026-11-07: quota recovered ⇒ wake the credential's
 						// failed probe rows so the pump re-verifies the pairs
@@ -5228,6 +5241,11 @@ func main() {
 						if cm != nil {
 							if n := cm.ResetQuarantinedByCredential(credID); n > 0 {
 								slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
+									"credential_id", credID, "count", n, "source", source)
+							}
+							// 2026-12-28（R-08）：探针成功 ⇒ 一并释放 auth 平面 OPEN。
+							if n := cm.ResetAuthOpenedByCredential(credID); n > 0 {
+								slog.Info("auth recovered: cleared auth-opened circuit breaker(s)",
 									"credential_id", credID, "count", n, "source", source)
 							}
 						}
@@ -5639,6 +5657,11 @@ func main() {
 					if cm != nil {
 						if n := cm.ResetQuarantinedByCredential(credID); n > 0 {
 							slog.Info("quota recovered: cleared quarantined circuit breaker(s)",
+								"credential_id", credID, "count", n, "source", source)
+						}
+						// 2026-12-28（R-08）：探针成功 ⇒ 一并释放 auth 平面 OPEN。
+						if n := cm.ResetAuthOpenedByCredential(credID); n > 0 {
+							slog.Info("auth recovered: cleared auth-opened circuit breaker(s)",
 								"credential_id", credID, "count", n, "source", source)
 						}
 					}
