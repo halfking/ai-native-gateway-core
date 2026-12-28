@@ -65,8 +65,12 @@ func (d *Decider) RecommendModelAlternatives(ctx context.Context, req ModelAlter
 		return nil, ErrNoCandidates
 	}
 	_, initialIQ, initialFound := StandardIQMatch(req.InitialModel, 0)
+	// Fail-open: if initial model isn't in the reference table (e.g., glm-5.3-flash),
+	// treat it as IQ=0 and allow all alternatives. The reference table is a snapshot
+	// (104 models); refusing alternatives for newer models causes session termination.
+	// Aligns with standard_iq_gate.go fail-open philosophy (L14-16).
 	if !initialFound {
-		return nil, ErrNoCandidates
+		initialIQ = 0
 	}
 
 	excluded := make(map[string]struct{}, len(req.TriedModels))
