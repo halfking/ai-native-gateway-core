@@ -245,15 +245,15 @@ ssh root@211 'grep "rate_limit: model-level fallback triggered" /var/log/llm-gat
 
 ### 风险3: IQ Gate分歧
 
-**现状**: 表外模型（如glm-5.3-flash）被IQ gate拒绝
+**现状（2026-12-29 订正）**: 表外模型（如glm-5.3-flash）已按 **fail-open** 处理 —— 视为 IQ=0 并允许全部表内模型作为备选（`autoroute/model_alternatives.go:67-73`，commit `24de6d2506`）；本节原写「被 IQ gate 拒绝」系该提交之前的状态。
 
-**影响**: 部分模型无法切换
+**影响（已收口）**: 原「部分模型无法切换」已由 fail-open 修复。
 
 **待明确**:
 - IQ gate和live filter的逻辑差异是什么？
 - 分歧是设计预期还是bug？
 
-**建议**: 单独立项调查IQ gate行为
+**建议**: IQ gate 与 live filter 的逻辑差异仍待评估（本次仅修 fail-open 分支）；建议单独立项调查IQ gate行为
 
 ---
 

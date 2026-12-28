@@ -130,10 +130,10 @@
     <div class="brow"><span>R-12 mixed-heavy</span><div class="track"><div class="fill warn" style="width:100%"></div></div><span class="small" style="color:var(--warn)">UNKNOWN · db_cov 0.606</span></div>
   </div>
   <div class="grid two" style="margin-top:12px">
-    <div class="callout warn"><b>R-03 FAIL（用例参数与断言不匹配）</b>：受影响 4 会话 14/14 请求全部打 slow 端口 19091 并 200（最高 31.48s）。slow 5–30s &lt; <code>UpstreamTimeout=150s</code>，网关按成功处理、物理上不触发 failover；历史 PASS 靠恒真 <code>sibling_nodes_serving</code>。未放宽断言，登记遗留。</div>
+    <div class="callout warn"><b>R-03 FAIL（用例参数与断言不匹配）</b>：受影响 4 会话 14/14 请求全部打 slow 端口 19091 并 200（最高 31.48s）。slow 5–30s（客户端 timeout 60s）&lt; <code>UpstreamTimeout=150s</code>，网关按成功处理、物理上不触发 failover；且 build 3575 的 <code>FailoverDeadlineMS=120s</code> &lt; 150s（L573 改 180s 未部署），slow &gt;150s 也会先按 deadline 终态。历史 PASS 靠恒真 <code>sibling_nodes_serving</code>。未放宽断言，登记遗留（需先部署 ≥40414a9ead 或批准热配置后再做超时类用例）。</div>
     <div class="callout warn"><b>R-10 FAIL（规格漏写允许类）</b>：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全允许）；recovery ok 1378/1386=0.9942、切回 12/12 185.4s；唯一 FAIL 是 recovery-1 的 8 个 <code>upstream_blocked</code> 不在允许集合。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测；下次运行生效。</div>
   </div>
-  <div class="callout"><b>R-12 UNKNOWN（观测时序）</b>：warmup <code>db_coverage=126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；其余全 PASS——fault ok=4269/4269、failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery ok=2619/2619、切回 8/8 180.2s。UNKNOWN≠FAIL，如实保留不重跑拼数。</div>
+  <div class="callout"><b>R-12 UNKNOWN（观测时序，已实证）</b>：warmup <code>db_coverage=126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；事后复查同 208 个 <code>server_request_id</code> 在 <code>routing_decision_log_hot</code> <b>208/208 全部存在</b>（缺失 82 行仅查询时点未可见，非丢数）。其余全 PASS——fault ok=4269/4269、failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery ok=2619/2619、切回 8/8 180.2s。UNKNOWN≠FAIL，如实保留不重跑拼数。</div>
 </section>
 
 <section class="card">
@@ -252,7 +252,7 @@
     <tbody>
       <tr><td><span class="sev p0" style="background:rgba(52,211,153,.16);color:var(--ok)">✓ 完成</span></td><td>211 构建核对 + mock 池重启</td><td>211 活跃槽 <code>2.6.22-e66f580a-20261228-3575</code> 含 <code>1dd887c319</code> 及之后修复；30 mock 池已重启并实测新字段生效（<code>server_error_rate=1.0</code> 回读、1.5 被 400 拒绝）。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>单 run 12/12 未达成（9/2/1）</td><td>2026-12-29 单 run <code>20261229T004338-13655</code>：9 PASS / 2 FAIL / 1 UNKNOWN（未拼数）。R-05 与 R-08 上轮问题未复现。</td></tr>
-      <tr><td><span class="sev p1">P1</span></td><td>R-03 FAIL：slow 不触发 failover</td><td>slow 5–30s &lt; <code>UpstreamTimeout=150s</code>，网关按成功处理；受影响 4 会话 14/14 请求全打 19091 并 200（最高 31.48s）。未放宽断言；方案需拍板（slow &gt;150s + 改写超时语义 / mock 显式超时模式 / 调测试槽 timeout，本轮禁改 211 配置）。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>R-03 FAIL：slow 不触发 failover</td><td>slow 5–30s（客户端 timeout 60s）&lt; <code>UpstreamTimeout=150s</code>，网关按成功处理；受影响 4 会话 14/14 请求全打 19091 并 200（最高 31.48s）。且 build 3575 <code>FailoverDeadlineMS=120s</code> &lt; 150s（L573 改 180s 未部署）——未放宽断言；方案需拍板：先部署 ≥40414a9ead 或批准热配置 <code>llmgw_dispatch_failover_deadline_ms</code>，再 slow &gt;150s + 客户端 timeout &gt;150s + fault 窗 ≥200s 改写超时语义（或 mock 显式超时模式 / 调测试槽配置，本轮禁改 211 配置）。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>R-10 FAIL：recovery 允许类缺失</td><td>fault 全 PASS（ok=0/65、12 端口注入、错误类全允许）；recovery ok 0.9942、切回 12/12 185.4s；仅 recovery-1 的 8 个 <code>upstream_blocked</code> 未在 allowed=[]。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测 27 OK；下次运行验证。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>R-12 UNKNOWN：warmup db_coverage</td><td><code>126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；其余全 PASS（fault 4269/4269、failover 514、4 端口错误 38/2/14/15；recovery 2619/2619；切回 8/8）。观测/时序问题，未改。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>211 构建口径 e66f580a</td><td>其后 main 合入 <code>6ae19daa9c</code>（dispatch 第二轮 P1）、<code>40414a9ead</code>（failover deadline 120→180s）、<code>8636ef8a8d</code>（admin/web）、<code>e546677e0b</code>（1023 迁移）未部署；下次验证需标准脚本部署最新构建。</td></tr>

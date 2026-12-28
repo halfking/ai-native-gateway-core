@@ -28,6 +28,8 @@
 //     --url https://llm.itestu.cn \
 //     --token-file /tmp/llmgw-jwt.txt \
 //     [--mode simple|expert] [--reuse-tab]
+//     [--role tenant_admin|org_admin|user --user-id N --username NAME --tenant-id ID]
+//     （低权限回归身份；缺省 super_admin/41/admin/default，与既有调用逐字一致）
 //
 // ★ `--reuse-tab`：**不新建页**，而是接管**已有的第一个 page target**
 //   （注入完**不关它**）⇒ 用来给「不是我们起的浏览器」注入会话。
@@ -46,7 +48,18 @@ import { readFileSync } from 'node:fs'
 import { connect, evaluate, openPage } from './cdp-client.mjs'
 
 function parseArgs(argv) {
-  const out = { cdp: 'http://127.0.0.1:9222', url: '', tokenFile: '', mode: 'simple', reuseTab: false }
+  const out = {
+    cdp: 'http://127.0.0.1:9222',
+    url: '',
+    tokenFile: '',
+    mode: 'simple',
+    reuseTab: false,
+    // 低权限回归：默认值与历史逐字一致（admin / super_admin / default / id=41）。
+    role: 'super_admin',
+    userId: 41,
+    username: 'admin',
+    tenantId: 'default',
+  }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     if (a === '--cdp') out.cdp = argv[++i]
@@ -54,18 +67,24 @@ function parseArgs(argv) {
     else if (a === '--token-file') out.tokenFile = argv[++i]
     else if (a === '--mode') out.mode = argv[++i]
     else if (a === '--reuse-tab') out.reuseTab = true
+    else if (a === '--role') out.role = argv[++i]
+    else if (a === '--user-id') out.userId = Number(argv[++i])
+    else if (a === '--username') out.username = argv[++i]
+    else if (a === '--tenant-id') out.tenantId = argv[++i]
   }
   return out
 }
 
-const USER_INFO = {
-  id: 41,
-  tenant_id: 'default',
-  username: 'admin',
-  display_name: 'admin',
-  email: '',
-  role: 'super_admin',
-  enabled: true,
+function buildUserInfo(args) {
+  return {
+    id: Number.isFinite(args.userId) && args.userId > 0 ? args.userId : 41,
+    tenant_id: args.tenantId || 'default',
+    username: args.username || 'admin',
+    display_name: args.username || 'admin',
+    email: '',
+    role: args.role || 'super_admin',
+    enabled: true,
+  }
 }
 
 /** 接管**已有的第一个 page target**（`--reuse-tab` 用）。 */
@@ -139,7 +158,7 @@ async function main() {
     sessionId,
     `(() => {
       localStorage.setItem('llmgw_work_mode', ${JSON.stringify(args.mode)});
-      localStorage.setItem('llmgw_user_info', ${JSON.stringify(JSON.stringify(USER_INFO))});
+      localStorage.setItem('llmgw_user_info', ${JSON.stringify(JSON.stringify(buildUserInfo(args)))});
       return { mode: localStorage.getItem('llmgw_work_mode'), user: localStorage.getItem('llmgw_user_info') };
     })()`,
   )

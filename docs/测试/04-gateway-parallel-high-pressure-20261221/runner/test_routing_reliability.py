@@ -418,6 +418,60 @@ class PureHelperTests(unittest.TestCase):
             min_switchback_rate=0.8,
         )
         self.assertEqual({c["name"]: c for c in checks2}["switchback"]["status"], "UNKNOWN")
+        # R-10 recovery transition (run 20261229T004338-13655): 1378 ok + 8
+        # upstream_blocked in recovery-1 (ok_rate 0.9942). The allowed-class
+        # fix lets it pass; without the allowed classes the same stats fail
+        # unexplained_errors (the recorded R-10 FAIL), and a recovery whose
+        # ok_rate is genuinely below 0.9 still fails ok_rate.
+        transition = rr.summarize_records(
+            [_record("s1", i) for i in range(1, 1379)]
+            + [
+                _record("s1", 2000 + i, ok=False, err="upstream_blocked")
+                for i in range(8)
+            ]
+        )
+        ratio = {"matched": 12, "total": 12, "rate": 1.0, "detail": {}}
+        allowed = {
+            c["name"]: c
+            for c in rr.judge_recovery(
+                transition,
+                ratio,
+                min_ok_rate=0.9,
+                allow_error_classes=["gateway_5xx", "upstream_blocked"],
+                min_switchback_rate=0.8,
+            )
+        }
+        self.assertEqual(allowed["ok_rate"]["status"], "PASS")
+        self.assertEqual(allowed["unexplained_errors"]["status"], "PASS")
+        strict = {
+            c["name"]: c
+            for c in rr.judge_recovery(
+                transition,
+                ratio,
+                min_ok_rate=0.9,
+                allow_error_classes=[],
+                min_switchback_rate=0.8,
+            )
+        }
+        self.assertEqual(strict["unexplained_errors"]["status"], "FAIL")
+        broken = rr.summarize_records(
+            [_record("s1", i) for i in range(1, 90)]
+            + [
+                _record("s1", 2000 + i, ok=False, err="upstream_blocked")
+                for i in range(11)
+            ]
+        )
+        broken_checks = {
+            c["name"]: c
+            for c in rr.judge_recovery(
+                broken,
+                ratio,
+                min_ok_rate=0.9,
+                allow_error_classes=["gateway_5xx", "upstream_blocked"],
+                min_switchback_rate=0.8,
+            )
+        }
+        self.assertEqual(broken_checks["ok_rate"]["status"], "FAIL")
 
 
 class ScenarioSpecTests(unittest.TestCase):

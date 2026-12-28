@@ -210,6 +210,13 @@ describe('UsersView 宽表治理（/users @1440＋侧栏）', { timeout: 20_000 
       expect(rule['white-space'], selector).toBe('nowrap')
     }
 
+    // 2026-12-29 真机复测残余 58px 溢出：非定宽列横向 padding 12→8px
+    // （211 实测 1202px ⇒ 10 个非定宽列各 -8px = −80px ⇒ 1122px ≤ 1144）；
+    // 定宽 .col-actions 仍 6px。
+    const tightPad = find('.table th:not(.col-actions), .table td:not(.col-actions)')
+    expect(tightPad['padding-inline']).toBe('8px')
+    expect(actions['padding-inline']).toBe('6px')
+
     // 断点白名单门（responsive-audit）：scoped 样式里的宽度断点只能落在白名单内；
     // 本轮治理规则不在任何 @media 内（宽表上限/冻结与断点无关，不新增断点）。
     const media = [...SCOPED_CSS.matchAll(/@media[^{]+/g)].map((m) => m[0].trim())

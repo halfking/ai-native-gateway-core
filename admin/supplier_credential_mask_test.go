@@ -3,7 +3,7 @@
 //
 // ★ 背景（2026-12-28 供应商凭据统一测试验收缺口审计）★：
 //
-//　报告把「Mask」当成**一套**机制，实际项目里有**两套独立**的：
+// 　报告把「Mask」当成**一套**机制，实际项目里有**两套独立**的：
 //
 //	① 管理面掩码 `admin.maskAPIKey`（admin/crypto.go）——
 //	  凭据列表回显用，形态是「前 4 字符 + "..." + 后 4 字符」。
@@ -13,12 +13,12 @@
 //	  摘要输入 / 审计环自由文本用，形态是「整条换成 [REDACTED]」。
 //	  ⇒ 它**按厂商前缀**分规则，命中即整条遮。
 //
-//　两者的**安全属性完全不同**：
+// 　两者的**安全属性完全不同**：
 //
 //	① 是「部分可逆」（前 4 + 后 4 可见），
 //	② 是「整条不可逆」（只剩占位符）。
 //
-//　⇒ 本文件把它们分开验收，并额外对拍「同一把 key 在两个面上的遮蔽结果」。
+// 　⇒ 本文件把它们分开验收，并额外对拍「同一把 key 在两个面上的遮蔽结果」。
 //
 // ★ 为什么必须新增这些断言 ★：
 //
@@ -27,6 +27,8 @@
 package admin
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,8 +38,8 @@ import (
 // supplierCredentialShape 描述一个供应商凭据的**公开形态**样本。
 //
 // ★ 这些是**厂商公开文档的格式**，不是真实凭据 ★
-//　（不访问真实供应商、不含任何真实密钥；长度按公开格式的下界取，
-//　以便 secretmask 的下界阈值能够命中）。
+// 　（不访问真实供应商、不含任何真实密钥；长度按公开格式的下界取，
+// 　以便 secretmask 的下界阈值能够命中）。
 type supplierCredentialShape struct {
 	// code 是 provider_catalog.code。
 	code string
@@ -69,6 +71,7 @@ type supplierCredentialShape struct {
 //	**直接透传上游的 OpenAI 格式 key**。
 //
 // ★ 重要边界 ★：本表**不是**「哪些 key 必须被遮」的承诺清单 ——
+//
 //	secretmask 是**减漏**不是**止漏**（见该包注释）。本表只用于
 //	**度量当前遮蔽面**，差集本身是**已登记的残余风险**。
 var supplierCredentialShapes = []supplierCredentialShape{
@@ -108,14 +111,14 @@ var supplierCredentialShapes = []supplierCredentialShape{
 	{code: "volcengine-coding", label: "火山方舟 Coding", tier: "tier1", prefix: "sk-", key: "sk-" + strings.Repeat("5", 32)},
 
 	// ── local 自托管（凭据是占位符，见 addCredential 的 local 分支）──
-	{code: "ollama", label: "Ollama", tier: "local", placeholderOnly: true, key: "ollama-local-placeholder-key"},
-	{code: "llamacpp", label: "llama.cpp Server", tier: "local", placeholderOnly: true, key: "llamacpp-local-placeholder-key"},
-	{code: "lmstudio", label: "LM Studio", tier: "local", placeholderOnly: true, key: "lmstudio-local-placeholder-key"},
-	{code: "mlx", label: "Apple MLX Server", tier: "local", placeholderOnly: true, key: "mlx-local-placeholder-key"},
-	{code: "vllm", label: "vLLM Server", tier: "local", placeholderOnly: true, key: "vllm-local-placeholder-key"},
-	{code: "whisper-cpp", label: "whisper.cpp (fast)", tier: "local", placeholderOnly: true, key: "whisper-local-placeholder-key"},
-	{code: "whisper-cpp-large", label: "whisper.cpp (large)", tier: "local", placeholderOnly: true, key: "whisper-large-placeholder-key"},
-	{code: "macos-say", label: "macOS say TTS", tier: "local", placeholderOnly: true, key: "macos-say-local-placeholder-key"},
+	{code: "ollama", label: "Ollama", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "llamacpp", label: "llama.cpp Server", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "lmstudio", label: "LM Studio", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "mlx", label: "Apple MLX Server", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "vllm", label: "vLLM Server", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "whisper-cpp", label: "whisper.cpp (fast)", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "whisper-cpp-large", label: "whisper.cpp (large)", tier: "local", placeholderOnly: true, key: "local-no-key"},
+	{code: "macos-say", label: "macOS say TTS", tier: "local", placeholderOnly: true, key: "local-no-key"},
 
 	// ── restricted ──
 	{code: "github-copilot", label: "GitHub Copilot", tier: "restricted", prefix: "ghp_", key: "ghp_" + strings.Repeat("6", 36)},
@@ -194,8 +197,8 @@ func TestMaskAPIKeyRevealsAtMostEightCharacters(t *testing.T) {
 //	   写入占位密钥）⇒ **不要求**被遮蔽。
 //
 // ★ secretmask 是「减漏」不是「止漏」★（该包注释原文）——
-//　本测试**不**试图把 ① 变成对所有厂商形态的止漏承诺，
-//　它只保证**已登记在案的固定前缀**不回归。
+// 　本测试**不**试图把 ① 变成对所有厂商形态的止漏承诺，
+// 　它只保证**已登记在案的固定前缀**不回归。
 func TestMaskSecretsCoversCatalogSupplierShapes(t *testing.T) {
 	// supplierCredentialShapes 里 prefix 非空 ⇒ 属第 ① 档（必须遮）。
 	for _, shape := range supplierCredentialShapes {
@@ -263,4 +266,78 @@ func TestManagementMaskAndAuditMaskDifferIsDocumented(t *testing.T) {
 	if len(residual) >= 4 {
 		t.Fatalf("audit mask leaked %d original characters: %q", len(residual), audit)
 	}
+}
+
+// TestSupplierCredentialShapesCoverEveryCatalogCode 是**清单完整性**对拍：
+// 本文件的供应商形态表必须覆盖 `sql/schema/02-seed.sql` 里
+// `provider_catalog` 的**每一个** code。
+//
+// ★ 为什么必须有这条 ★：审计报告 §2.1 的验收矩阵只列了 7 个供应商，
+//
+//	而 catalog 实际有 **40** 个（实测）。若形态表跟着报告写，
+//	那 33 个没被列出来的供应商就**永远不会**进入遮蔽验收面
+//	⇒ ⇒ 「secretmask 规则全覆盖」这句话就失去意义。
+//	⇒ 本门把「清单」钉在**真源**（seed SQL）上，而不是钉在报告上。
+//
+// ★ 口径 ★：这是**清单**门（漏一个就红），不是**遮蔽**门
+//
+//	（某个供应商的 key 形态当前没被遮住，由上面那条负责红）。
+func TestSupplierCredentialShapesCoverEveryCatalogCode(t *testing.T) {
+	seedPath := filepath.Join("..", "sql", "schema", "02-seed.sql")
+	raw, err := os.ReadFile(seedPath)
+	if err != nil {
+		t.Fatalf("read catalog seed: %v", err)
+	}
+
+	// 解析 provider_catalog 的 INSERT 行，取每行第一个字段（code）。
+	// 口径与 provider/catalog/contract_test.go 的 parsePositionalInserts
+	// 一致（那里解析列序；这里只要 code，故取首个单引号字段）。
+	catalogCodes := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "INSERT INTO public.provider_catalog VALUES") {
+			continue
+		}
+		// 形如：VALUES ('code', 'tier', 'Name', ...) ⇒ 取 VALUES 之后的
+		// 第一个单引号包裹的字段。
+		afterValues := trimmed[strings.Index(trimmed, "VALUES")+len("VALUES "):]
+		open := strings.Index(afterValues, "'")
+		if open < 0 {
+			continue
+		}
+		afterOpen := afterValues[open+1:]
+		closeIdx := strings.Index(afterOpen, "'")
+		if closeIdx < 0 {
+			continue
+		}
+		catalogCodes[afterOpen[:closeIdx]] = true
+	}
+
+	if len(catalogCodes) == 0 {
+		t.Fatalf("parsed 0 provider_catalog codes from %s — the parse is broken, not the catalog", seedPath)
+	}
+
+	covered := map[string]bool{}
+	for _, shape := range supplierCredentialShapes {
+		if covered[shape.code] {
+			t.Fatalf("duplicate supplier code in shape table: %s", shape.code)
+		}
+		covered[shape.code] = true
+	}
+
+	for code := range catalogCodes {
+		if !covered[code] {
+			t.Errorf("catalog supplier %q has no entry in supplierCredentialShapes — "+
+				"it would be absent from the credential-masking acceptance surface", code)
+		}
+	}
+
+	// 形态表里不得有 catalog 里**不存在**的 code（否则是在验收幽灵供应商）。
+	for _, shape := range supplierCredentialShapes {
+		if !catalogCodes[shape.code] {
+			t.Errorf("shape table references %q which is not in provider_catalog", shape.code)
+		}
+	}
+
+	t.Logf("catalog suppliers=%d covered=%d", len(catalogCodes), len(covered))
 }

@@ -97,9 +97,9 @@
 **R-03 FAIL 根因（事实 + 代码路径）**
 
 - 受影响 4 会话（pinned cred 99574 → 端口 19091）在 60s fault 窗内发出 14 个请求，**14/14 全部打到 19091 并最终 200**（总耗时最高 31482.7ms），0 个请求被非故障凭据服务。
-- 网关默认 `UpstreamTimeout=150s`（`config/config.go:602`，211 无 config 覆盖）与 `FailoverDeadlineMS=180s`（`domains/dispatch/config.go:181`，构建 3575 时的默认；`e66f580a` 后 L573 才改为 180s，旧默认 120s 亦大于 30s）均大于 slow profile 的 5–30s 延迟 ⇒ 上游返回 200（只是慢），网关按成功处理，物理上不会触发 failover。
+- 网关默认 `UpstreamTimeout=150s`（`config/config.go:602`，211 无 config 覆盖）与整轮 failover 预算 `FailoverDeadlineMS=120s`（`e66f580a:domains/dispatch/config.go:181`，build 3575 生效值；L573/`40414a9ead` 才改为 180s，未部署）均大于 slow profile 的 5–30s 延迟（客户端 timeout 亦为 60s > 30s）⇒ 上游返回 200（只是慢），网关按成功处理，物理上不会触发 failover。
 - 历史 R-03 能 PASS 依赖的是近乎恒真的 `sibling_nodes_serving>0`（其他正常端口的流量），并不能证明受影响会话切走；本轮新增 `failover_observed` 后才暴露「slow 用例未真正制造失败」这一事实。
-- 处置：**不放宽、不删除断言**；R-03 记为 FAIL 并登记遗留（§6-2）。可选方案（需评估，未擅自改）：① slow 延迟设到超过 `UpstreamTimeout` 150s 并接受请求被 `failover_deadline`/超时中断的语义（fault 窗需 >150s 且断言随之改写）；② 给 mock 增加显式「挂起/超时」模式；③ 调整 211 测试槽配置缩短 upstream timeout（本轮禁止改 211 配置）。
+- 处置：**不放宽、不删除断言**；R-03 记为 FAIL 并登记遗留（§6-2）。用例设计真值表本身写的是「上游超时 = `mode=timeout`（长睡）或 `mode=slow` 配合客户端超时」，当前规格（slow 5–30s、客户端 timeout 60s、fault 60s）与网关默认（`UpstreamTimeout=150s`）都落在成功区间，未真正制造超时。另有约束：build 3575 的整轮 failover 预算默认 `120s`（`e66f580a:domains/dispatch/config.go:181`）**小于** `UpstreamTimeout=150s`（L573/`40414a9ead` 才改为 180s，未部署到 211）⇒ 即使 slow >150s，3575 也会按整轮 deadline 终态（保留真实错误类）而不会切节点。可选方案（均需评估/owner 拍板，未擅自改）：① 211 部署 ≥ `40414a9ead` 构建（deadline 180s）或经批准设置热配置 `llmgw_dispatch_failover_deadline_ms` 覆盖，再把 slow 延迟设到 >150s、客户端 timeout >150s、fault 窗 ≥ ~200s 并改写超时语义断言；② 给 mock 增加显式「挂起/超时」模式（同样受 deadline 约束）；③ 调整测试槽 upstream timeout / deadline 配置（本轮禁止改 211 配置）。
 
 **R-10 FAIL 根因与规格修正**
 
@@ -110,6 +110,7 @@
 **R-12 UNKNOWN 根因**
 
 - `judge_warmup` 要求 `routing_decision_log_hot` 对本阶段 ok 请求的匹配覆盖率 ≥0.8，否则记 `db_coverage` UNKNOWN（不是 FAIL）。R-12 warmup 为 40 clients×30s 共 208 个 ok 请求，阶段结束后 1.5s 起最多 4 次查询（间隔 2s）仅匹配 126 条（0.6058），查询时点判定为热表写库/查询延迟。
+- 事后只读复查（2026-12-29 01:59 CST，run 结束后）：用同 208 个 `server_request_id` 分批查 `routing_decision_log_hot` → **208/208 全部存在**（60+60+60+28），证明缺失的 82 行只是查询时点尚未可见，非丢数、非产品缺陷。
 - 其余全部 PASS（含 fault 4269/4269、recovery 2619/2619、切回 8/8）；该 UNKNOWN 属观测/时序问题，不属产品失败，如实记录不重跑拼 PASS。
 
 ---
@@ -159,9 +160,9 @@
 ## 6. 未验证项与遗留风险
 
 1. **真机复跑已完成（2026-12-29）**：211 活跃槽 `2.6.22-e66f580a-20261228-3575` 含 `1dd887c319` 及其后修复；30 mock 池已重启并验证新字段；单 run 全 12 场景 `20261229T004338-13655` = **9 PASS / 2 FAIL / 1 UNKNOWN**（R-03/R-10 FAIL、R-12 UNKNOWN，详见 §3.1）。
-2. **R-03 FAIL（遗留，待设计修正）**：`failover_observed=0`——slow profile 5–30s 未超过 `UpstreamTimeout=150s`（`config/config.go:602`），网关按成功处理不触发 failover；受影响 4 会话 14/14 请求全部 19091 200（最高 31482.7ms）。未放宽断言；可选修正（需评估）：slow 延迟 >150s + 延长 fault 窗并改写超时语义断言、mock 增加显式超时模式、或调整测试槽 timeout 配置（本轮禁改 211 配置）。
+2. **R-03 FAIL（遗留，待设计修正）**：`failover_observed=0`——slow profile 5–30s 未超过 `UpstreamTimeout=150s`（`config/config.go:602`，客户端 timeout 60s），网关按成功处理不触发 failover；受影响 4 会话 14/14 请求全部 19091 200（最高 31482.7ms）。用例设计真值表要求 `mode=timeout`（长睡）或 `mode=slow` 配合客户端/网关超时；且 build 3575 的 `FailoverDeadlineMS=120s` < `UpstreamTimeout=150s`（L573/`40414a9ead` 改 180s 未部署），slow >150s 会先按整轮 deadline 终态而不切节点。未放宽断言；可选方案见 §3.1 处置（需部署 ≥40414a9ead 或批准热配置 `llmgw_dispatch_failover_deadline_ms` 后才可做超时类用例；mock 显式超时模式；调整测试槽配置——本轮禁改 211 配置）。
 3. **R-10 FAIL（规格已修，未证实）**：fault 断言全 PASS（ok=0/65、错误类全允许、12 端口注入生效）；recovery ok_rate 1378/1386=0.9942 PASS、切回 12/12 185.4s PASS；仅 recovery `unexplained_errors` FAIL（recovery-1 有 8 个 `upstream_blocked`，allowed=[]）。已给 R-10 recovery 补 `allow_error_classes`（与 fault 同集合，`min_ok_rate=0.9` 不变）+单测（27 OK）；修正后需下一次真机单 run 验证。
-4. **R-12 UNKNOWN（观测时序）**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN），其余全 PASS（fault 4269/4269、failover 514、逐端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。未重跑拼 PASS；下一轮可考虑延长 warmup 决策日志查询重试窗口（未改）。
+4. **R-12 UNKNOWN（观测时序，已实证）**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN），其余全 PASS（fault 4269/4269、failover 514、逐端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。事后复查同 208 个 `server_request_id` 在 `routing_decision_log_hot` **208/208 全部存在**（缺失 82 行仅查询时点未可见），非丢数。未重跑拼 PASS；下一轮可考虑延长 warmup 决策日志查询重试窗口（未改）。
 5. **211 构建口径**：本轮真机读数针对 `e66f580a`（build 3575）。其后 main 又合入 `6ae19daa9c`（dispatch 第二轮 P1）、`40414a9ead`（failover deadline 120→180s）、`8636ef8a8d`（admin/web）、`e546677e0b`（1023 迁移）等产品变更未部署；下次真机验证应先用标准脚本部署最新构建并重跑。
 6. **full L1–L7 重跑（进行中）**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 campaign_ctl.py ci --mode full` 已于 2026-12-29 01:52 CST 启动（env-up 成功：12 mock 端口 healthy）；结果与 L7 对账待完成后回填。启动前实测共享 PG `request_journey_observation_outbox` 约 745,887→742,760（净排空 ~44/s，`attempts=0` 745,127 行、6,703 MB、最早 2026-12-25 21:44），历史 full L7 `missing_request_log=4` 与该积压相关，解读结果时需并列该背景；历史 full 结论 4 PASS/12 FAIL（L7 9 PASS/2 FAIL）在重跑完成前仍为最新完整读数。
 7. **`session_route_degraded` / `session_pref` 键只按 sessionID**：未包含 tenant/key 作用域，理论跨租户串扰（gt_/gs_ 等无 claim 场景），登记 P2 遗留，本轮未改存储键格式以免迁移风险。
