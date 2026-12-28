@@ -19,7 +19,9 @@ package telemetry
 // 「DB 未判降级但单次写超时/报错」的瞬态失败。
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -160,6 +162,35 @@ func isDuplicateKeyError(err error) bool {
 	return pgErr.Code == "23505"
 }
 
+// requestLogAlreadyPersisted 判定「该 request_id 的账本行是不是已经在库里」。
+//
+// ★ 2026-12-29（12h 修订审计轮）★：重放 INSERT 前的幂等判据。
+//
+//	口径与仓内既有口径一致（★ 见 client.go 里 standalone-usage 的 EXISTS 判定 ★）：
+//	**冷热两张表都查**（★ usage_ledger_hot 与 usage_ledger ★）——分区维护会把
+//	行从热表搬走 ⇒ 只查热表会漏判 ⇒ 漏判就会插出重复计费行。
+//	★ 无 DB 时（★ db==nil ★）⇒ 返回 (false, nil) ⇒ 走原路径（★ 不改变行为 ★）。
+func (c *Client) requestLogAlreadyPersisted(requestID string) (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	db := c.requestLogDatabase()
+	if db == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(c.writeContext(), 5*time.Second)
+	defer cancel()
+	var recorded bool
+	err := db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM usage_ledger_hot WHERE request_id = $1)
+		    OR EXISTS (SELECT 1 FROM usage_ledger WHERE request_id = $1)
+	`, requestID).Scan(&recorded)
+	if err != nil {
+		return false, err
+	}
+	return recorded, nil
+}
+
 // attemptRequestLogRetry performs one retry; it returns the item to requeue
 // when another attempt is scheduled, or nil when the item is resolved.
 func (c *Client) attemptRequestLogRetry(item *requestLogRetryItem) *requestLogRetryItem {
@@ -172,7 +203,59 @@ func (c *Client) attemptRequestLogRetry(item *requestLogRetryItem) *requestLogRe
 		item.nextAt = time.Now().Add(requestLogRetryDegradedWait)
 		return item
 	}
+	// ★ 2026-12-29（12h 修订审计轮）★：**重放 INSERT 之前先判「这行是不是已经
+	//	在库里了」**（★ 否则重放会制造重复计费行 ★）。
+	//
+	//	背景：下面那条「23505 判重」分支在 INSERT 路径上**不可达**——目标表
+	//	`usage_ledger_hot` 的唯一索引是 (request_id, ts)
+	//	（sql/migrations/startup/344_usage_ledger_hot_independence.sql:32）
+	//	而 ts 取 now() ⇒ 每次插入的 ts 都不同 ⇒ **不冲突** ⇒ 重放会插出
+	//	**同 request_id 的重复行**；且同事务里的 api_keys 计数
+	//	（client.go 的 api_keys UPDATE 段）会**再加一次**
+	//	⇒ total_requests / tokens / cost 双加 ⇒ 重复计费。
+	//
+	//	★ 口径 ★：查**冷热两张表**（★ usage_ledger_hot 与 usage_ledger ★）——
+	//	分区维护会把行搬走，只查热表会漏判；判据与同文件既有的
+	//	standalone-usage 幂等分支（client.go 的 EXISTS 判定）同款。
+	//	★ 成本口径 ★：只放在**重试路径**上（★ 不进正常写入路径 ★）⇒
+	//	正常请求的写账本往返次数不变。
+	if item.entry.Op == RequestLogInsert {
+		recorded, checkErr := c.requestLogAlreadyPersisted(item.entry.RequestID)
+		if checkErr == nil && recorded {
+			requestLogRetryTotal.WithLabelValues("success").Inc()
+			slog.Info("telemetry request log retry found existing row; treated as persisted",
+				"request_id", item.entry.RequestID, "attempts", item.attempts+1)
+			return nil
+		}
+		if checkErr != nil {
+			slog.Warn("telemetry request log retry existence check failed; falling through to replay",
+				"request_id", item.entry.RequestID, "error", checkErr)
+		}
+	}
 	err := c.persistRequestLog(item.entry)
+	if err == nil {
+		// ★ 2026-12-29（12h 修订审计轮）★：**UPDATE 重放要复核「行真的在」**。
+		//	背景：updateRequestLog 对「UPDATE 命中 0 行」**刻意**不判错
+		//	（★ 契约由 TestUpdateRequestLog_MissingRowDoesNotFallBackToInsert
+		//	钉住 ★）⇒ 而 INSERT 与 UPDATE 是**两个独立队列条目**
+		//	（key=reqID:op）⇒ 若 INSERT 仍在退避、UPDATE 先到期 ⇒ UPDATE
+		//	命中 0 行却返回 nil ⇒ 旧判据把它当「成功」⇒ ① 终态
+		//	tokens/cost/latency **永久丢失**（条目被丢弃）；②
+		//	persistRequestLog 随后 fire persisted hooks ⇒ 下游收到一个
+		//	**从未落库**的「成功」信号。
+		//	★ 口径 ★：0 行 ⇒ **不算成功** ⇒ 继续退避重试（★ INSERT 落地后
+		//	UPDATE 就能命中 ★）；INSERT 也没了 ⇒ 两边各自耗尽 ⇒ 落回
+		//	**fallback 文件**这条既有保底（★ 不静默丢 ★）。
+		if item.entry.Op == RequestLogUpdate {
+			recorded, checkErr := c.requestLogAlreadyPersisted(item.entry.RequestID)
+			if checkErr != nil {
+				slog.Warn("telemetry request log retry persistence check failed; treating as not persisted",
+					"request_id", item.entry.RequestID, "op", item.entry.Op, "error", checkErr)
+			} else if !recorded {
+				err = fmt.Errorf("request log update matched no row (request_id=%s)", item.entry.RequestID)
+			}
+		}
+	}
 	if err == nil {
 		requestLogRetryTotal.WithLabelValues("success").Inc()
 		slog.Info("telemetry request log retry succeeded",

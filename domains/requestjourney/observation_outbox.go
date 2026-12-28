@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,12 @@ const (
 	maxObservationOutboxBatch = 256
 	// claim 失败日志限频：DB 不可用时不至于每个 tick 刷一行。
 	observationOutboxClaimErrorLogInterval = 30 * time.Second
+	// 2026-12-29（12h 修订审计轮）：租约回收的独立节拍（每 N 轮 claim 跑一次）。
+	// ★ 存在理由：租约查询**不能**只挂在 due 批量的余量上（★ due 满批时租约
+	// 查询不执行 ⇒ 过期租约的 processing 行永久滞留 ★）；但也**不能**每次都跑
+	// （★ 211 索引膨胀时 lease 分支空扫 16s、单次 claim 25s ★）⇒ 折中为
+	// 固定节拍 + 独立配额（★ 默认 pollInterval 1s ⇒ 约每 10s 回收一次 ★）。
+	observationOutboxLeaseSweepRounds = 10
 )
 
 // observationOutboxDB is deliberately the small transactional surface needed
@@ -73,6 +80,11 @@ type ObservationOutbox struct {
 	// claimErrMu guards lastClaimErrLog for the rate-limited claim-failure warn.
 	claimErrMu      sync.Mutex
 	lastClaimErrLog time.Time
+
+	// leaseSweepRounds counts claim rounds for the independent lease-reclaim
+	// cadence (2026-12-29 12h audit round). It is atomic because RunOnce may
+	// be driven by the worker goroutine and by direct callers alike.
+	leaseSweepRounds atomic.Int64
 }
 
 // NewObservationOutbox constructs the durable write-ahead queue used by a
@@ -348,6 +360,35 @@ func (o *ObservationOutbox) claimLimit(ctx context.Context, tenantID, requestID 
 		claims = append(claims, dueClaims...)
 		if remaining := limit - len(claims); remaining > 0 {
 			leaseQuery, leaseArgs := buildObservationOutboxLeaseClaimQuery(now, tenantID, requestID, seq, remaining)
+			leaseClaims, err := o.scanClaimRows(ctx, tx, leaseQuery, leaseArgs)
+			if err != nil {
+				return nil, err
+			}
+			claims = append(claims, leaseClaims...)
+		}
+		// ★ 2026-12-29（12h 修订审计轮）★：**租约回收有独立节拍**（★ 不再挂在
+		//	due 批量的余量上 ★）。
+		//
+		//	旧形状的问题：lease 查询只在 `limit - len(dueClaims) > 0` 时才跑
+		//	⇒ **due 满批时租约查询根本不执行** ⇒ 租约已过期的 processing 行
+		//	永远捞不回来（★ ack 与 release 都要求 claim_until > now() ★ ⇒
+		//	两条路都是 0 行 ★）⇒ 行永久滞留 status='processing' ⇒ 而 Enqueue 对
+		//	同 (tenant,request,seq) 是 ON CONFLICT DO NOTHING ⇒ 同一事件的再入队
+		//	被静默吞掉 ⇒ **投影永久缺失且无告警**。
+		//
+		//	★ 为什么不是「每次都跑」★：211 实测（211 索引膨胀、死元组未回收）
+		//	lease 分支空扫 16s、单次 claim 25s ⇒ 全量跑会把 claim 拖回去
+		//	（★ 这正是 d15dcdfd61 拆查询要避开的 ★）⇒ ⇒ 固定节拍（每 N 轮）
+		//	＋ **独立配额**（★ 不与 due 抢额度 ★）⇒ 兼顾回收与延迟。
+		if o.leaseSweepRounds.Add(1)%observationOutboxLeaseSweepRounds == 0 {
+			leaseQuota := limit / 4
+			if leaseQuota < 8 {
+				leaseQuota = 8
+			}
+			if leaseQuota > limit {
+				leaseQuota = limit
+			}
+			leaseQuery, leaseArgs := buildObservationOutboxLeaseClaimQuery(now, tenantID, requestID, seq, leaseQuota)
 			leaseClaims, err := o.scanClaimRows(ctx, tx, leaseQuery, leaseArgs)
 			if err != nil {
 				return nil, err
