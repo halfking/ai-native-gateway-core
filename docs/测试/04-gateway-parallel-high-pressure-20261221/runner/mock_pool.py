@@ -42,6 +42,9 @@ ROLE_PROFILES: dict[str, dict[str, Any]] = {
         "concurrency_limit": 0,
         "rpm_limit": 0,
         "token_quota_total": 0,
+        "server_error_rate": 0.5,
+        "slow_latency_min_ms": 5000,
+        "slow_latency_max_ms": 30000,
     },
     "slow": {
         "mode": "healthy",

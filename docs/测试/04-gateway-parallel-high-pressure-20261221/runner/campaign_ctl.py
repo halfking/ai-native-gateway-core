@@ -94,6 +94,11 @@ HEALTHY_PROFILE = {
     "rpm_limit": 0,
     "token_quota_total": 0,
     "token_quota_window_seconds": 0,
+    # Explicit defaults: set_profile only updates provided keys, so a prior
+    # scenario's server_error_rate / slow_latency_* would otherwise persist.
+    "server_error_rate": 0.5,
+    "slow_latency_min_ms": 5000,
+    "slow_latency_max_ms": 30000,
 }
 
 REQUIRED_ENV_KEYS = [

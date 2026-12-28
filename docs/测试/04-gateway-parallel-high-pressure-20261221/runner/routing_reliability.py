@@ -57,6 +57,12 @@ HEALTHY_PROFILE: dict[str, Any] = {
     "token_quota_window_seconds": 0,
     "token_quota_exhausted_mode": "periodic",
     "concurrency_overflow": "reject",
+    # set_profile is a partial update, so healthy reset must explicitly
+    # restore the 2026-12-28 mock fields; otherwise R-10's
+    # server_error_rate=1.0 leaks into R-11/R-12 server_error faults.
+    "server_error_rate": 0.5,
+    "slow_latency_min_ms": 5000,
+    "slow_latency_max_ms": 30000,
 }
 
 EXPECTED_CRED_BY_PORT = {

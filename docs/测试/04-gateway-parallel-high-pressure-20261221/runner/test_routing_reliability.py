@@ -508,6 +508,26 @@ class ScenarioSpecTests(unittest.TestCase):
         prefixes = {rr.session_prefix_for_scenario(sid) for sid in specs}
         self.assertEqual(len(prefixes), len(specs))
 
+    def test_healthy_profile_resets_new_mock_fields(self):
+        # set_profile is a partial update: healthy resets must explicitly write
+        # the 2026-12-28 mock fields, or R-10's server_error_rate=1.0 leaks
+        # into R-11/R-12 server_error faults (turning them from 50% to 100%).
+        for profile in (rr.HEALTHY_PROFILE, ctl.HEALTHY_PROFILE):
+            self.assertEqual(profile["server_error_rate"], 0.5)
+            self.assertEqual(profile["slow_latency_min_ms"], 5000)
+            self.assertEqual(profile["slow_latency_max_ms"], 30000)
+        self.assertEqual(rr.HEALTHY_PROFILE["mode"], "healthy")
+        specs = rr.scenario_specs()
+        self.assertEqual(
+            specs["R-10-all-down"]["fault"]["profile"]["server_error_rate"], 1.0
+        )
+        # R-11/R-12 omit server_error_rate and depend on the reset default.
+        self.assertNotIn(
+            "server_error_rate", specs["R-11-oscillation"]["fault"]["profile"]
+        )
+        for port_profile in specs["R-12-mixed-heavy"]["fault"]["port_profiles"].values():
+            self.assertNotIn("server_error_rate", port_profile)
+
     def test_run_agent_phase_uses_scenario_scoped_session_prefix(self):
         import tempfile
         from unittest import mock
