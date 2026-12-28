@@ -304,15 +304,14 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 200; body: %s", w.Code, w.Body.String())
 		}
 	})
-}
 
 	t.Run("update_negative_rpm_limit", func(t *testing.T) {
 		// Create credential with valid composite mode
 		var credID int
 		err := db.QueryRow(ctx, `
 			INSERT INTO credentials (provider_id, label, secret_ciphertext, 
-			                         concurrency_mode, rpm_limit, concurrency_limit)
-			VALUES ($1, 'test-negative', 'dummy', 'rpm_and_concurrent', 40, 10)
+			                         concurrency_mode, rpm_limit, concurrency_limit, fp_slot_limit)
+			VALUES ($1, 'test-negative', 'dummy', 'rpm_and_concurrent', 40, 10, 0)
 			RETURNING id
 		`, providerID).Scan(&credID)
 		if err != nil {
