@@ -194,6 +194,7 @@ describe('UsersView 宽表治理（/users @1440＋侧栏）', { timeout: 20_000 
     expect(actions['inset-inline-end']).toMatch(/^0(px)?$/)
     expect(actions['min-width']).toBe('170px')
     expect(actions['max-width']).toBe('170px')
+    expect(actions['padding-inline']).toBe('6px') // 170−12=158px 内容宽 ⇒ 两个 74px 按钮同行
     expect(actions['white-space']).toBe('normal')
     expect(actions.background).toBe('var(--bg)')
     expect(actions['border-inline-start']).toContain('var(--border)')

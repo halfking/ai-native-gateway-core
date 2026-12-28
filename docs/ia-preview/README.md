@@ -60,17 +60,17 @@
 「变更角色」落在横向滚动区外。flow 28 就绪锚点已改用无条件渲染的 `user-stats-bar`
 （`maestro/flows/28-default-sidebar-ia.yaml`），本治理修的是可用性本身。
 
-**方案评估与取舍**
+**方案评估与取舍**（夹具＝真实 `style.css` + 真实组件 scoped 样式，headless Chrome，1144px 容器 / 13 列 / 7 按钮 / 211 形态超长行）
 
-| 方案 | 结论 | 依据（Chromium 实测夹具，1144px 容器 / 13 列 / 7 按钮 / 211 形态超长行） |
+| 方案 | 结论 | 依据 |
 |---|---|---|
-| 列宽上限 + 省略号 | 采用：用户名/显示名 120px、邮箱/组织 110px，`text-overflow: ellipsis`；`title` 保留全文 | 长文本列 323px/341px → 164px/110px |
-| 冻结操作列 | 采用：`.col-actions` `position: sticky; inset-inline-end: 0`（LTR 右 / RTL 左）；实色背景 `var(--bg)`，悬停跟随 `var(--row-hover)` | 横向滚动时操作列右缘贴容器右缘（gap 0）；`dir=rtl` 容器 900 时贴左缘 |
-| 操作列定宽 | 采用：170px 允许按钮两列换行 | 不再把整表无限撑宽；按钮最大右缘 145 ≤ 170，3 行按钮 |
+| 列宽上限 + 省略号 | 采用：用户名/显示名 120px、邮箱/组织 110px，`text-overflow: ellipsis`；`title` 保留全文 | 用户名 323→165px、邮箱 341→110px；组织列从被挤成 37px 竖排变为 110px 单行省略 |
+| 冻结操作列 | 采用：`.col-actions` `position: sticky; inset-inline-end: 0`（LTR 右 / RTL 左）；实色背景 `var(--bg)`（与 `.main-content` 同源，无接缝），悬停跟随全局 `tbody tr:hover` `var(--row-hover)` | 横向滚动时操作列右缘贴容器右缘（gap 0）；`dir=rtl` 容器 900 时贴左缘（gap 0） |
+| 操作列定宽 | 采用：170px + `padding-inline: 6px`（内容 158px，容得下两枚 74px `.btn-sm`） | 基线操作列 62px，按钮被挤成 38px 宽竖排；现 170px 两列换行（7 按钮 4 行 / 6 按钮 3 行） |
 | 低频动作收进 `ActionOverflowMenu` | 未实施（可作后续压缩项） | 会动 `user-full-profile-btn` 等既有门锚与测试；本轮不动 |
 | 隐藏列 / 减列 | 不采用 | 丢信息，且需产品裁决 |
 
-**结果**：夹具 `scrollWidth` 1344 → **1144（零横向溢出）**；行高 370 → 116。
+**结果**：夹具 `scrollWidth` 1352（211 真机实测 1351）→ **1144（零横向溢出）**；行高 379 → 129（7 按钮）/ 108（6 按钮）。
 实现：`web/src/views/UsersView.vue`（`.col-user` / `.cell-clip` / `.col-actions`，无媒体查询、不新增断点）。
 
 **判据**：新增 `web/src/views/UsersView.responsive.test.ts`（2 用例：运行时 DOM 结构 + CSSOM 声明 +

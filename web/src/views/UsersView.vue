@@ -1006,8 +1006,8 @@ select {
 /* 2026-12-28 /users 宽表治理：1440 视口 + 左侧栏时内容区 1144px，而 235 用户
  * 数据下表格 min-content 曾达 1351px（用户名/邮箱超长 + 操作列按钮被挤成多行）。
  * ① 长文本列设宽上限并省略（title 保留全文）；② 操作列冻结在滚动容器右侧，
- * 横向滚动时「变更角色」等操作仍可见可达；③ 操作列定宽 170px 允许按钮换行，
- * 不再把整张表撑宽。无媒体查询，不新增断点。 */
+ * 横向滚动时「变更角色」等操作仍可见可达；③ 操作列定宽 170px（padding-inline
+ * 6px）允许按钮两列换行，不再把整张表撑宽。无媒体查询，不新增断点。 */
 .col-user strong {
   display: inline-block;
   max-width: 120px;
@@ -1033,6 +1033,7 @@ select {
   inset-inline-end: 0;
   min-width: 170px;
   max-width: 170px;
+  padding-inline: 6px;
   white-space: normal;
   vertical-align: top;
   background: var(--bg);
