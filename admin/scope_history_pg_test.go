@@ -55,7 +55,7 @@ func TestScopeHistoryPostgres(t *testing.T) {
  CREATE TEMP TABLE tenants(code text,name text); INSERT INTO tenants VALUES('t','Test');
  CREATE TEMP TABLE users(id bigint,tenant_id text,org_id bigint,username text,display_name text,enabled bool,role text,created_at timestamptz DEFAULT '-infinity');
  CREATE TEMP TABLE api_keys(id bigint,tenant_id text,owner_user text);
- CREATE TEMP TABLE organizations(id bigint,name text,tenant_id text,code text,enabled bool);
+ CREATE TEMP TABLE organizations(id bigint,tenant_id text,code text,name text,description text,is_default bool,enabled bool,created_at timestamptz,updated_at timestamptz);
  CREATE TEMP TABLE request_metrics AS SELECT * FROM public.request_metrics WITH NO DATA;
  CREATE TEMP TABLE credit_ledger_with_current_month AS SELECT * FROM public.credit_ledger_with_current_month WITH NO DATA;
  CREATE TEMP TABLE org_credit_wallets(org_id bigint,tenant_id text,balance_credits bigint,credit_limit_credits bigint,credit_policy text);
