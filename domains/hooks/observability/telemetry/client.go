@@ -194,6 +194,13 @@ type Client struct {
 	failRetried   uint64
 	failFallback  uint64
 
+	// 2026-12-28（Phase 12 ⑤）：request_log 写入失败后的内存退避重试队列
+	// （见 request_log_retry.go）。retryMu 保护 retryPending；retryNotify
+	// 唤醒空闲的重试 worker。
+	retryMu      sync.Mutex
+	retryPending []*requestLogRetryItem
+	retryNotify  chan struct{}
+
 	// ★ 2026-10-20（迁移 890，v1 族退役）：原 v1 月度分区名缓存
 	// （heapPartitionsMu / heapPartitions / heapPartitionsCachedAt）随
 	// claimSessionFinalSuccess 整条删除——它只服务于 v1 的认领半连接。
@@ -640,11 +647,13 @@ func newClientWithBufSize(bufSize int) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
 		writeCtx: ctx, cancelWrites: cancel,
-		queue: make(chan any, bufSize),
-		done:  make(chan struct{}),
+		queue:       make(chan any, bufSize),
+		done:        make(chan struct{}),
+		retryNotify: make(chan struct{}, 1),
 	}
-	c.wg.Add(1)
+	c.wg.Add(2)
 	go c.worker()
+	go c.requestLogRetryWorker()
 	return c
 }
 
@@ -1005,6 +1014,7 @@ func (c *Client) EmitRequestLog(entry *RequestLogEntry) {
 			} else {
 				slog.Warn("telemetry request sync persist failed", "request_id", entry.RequestID, "op", entry.Op, "error", err)
 			}
+			c.enqueueRequestLogRetry(entry)
 		}
 	}
 }
@@ -1177,6 +1187,7 @@ func (c *Client) flush(batch []any) {
 				} else {
 					slog.Warn("telemetry request db persist failed", "request_id", v.RequestID, "op", v.Op, "error", err)
 				}
+				c.enqueueRequestLogRetry(v)
 			}
 		case *ContextAttrsEntry:
 			// 2026-07-15: 侧表 request_context_attrs。失败仅日志，不阻塞主请求日志。
