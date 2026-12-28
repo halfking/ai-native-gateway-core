@@ -89,7 +89,7 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
 - 入口：`bash scripts/gateway-parallel-verify.sh preflight|plan|verify|pipeline|env-up|seed|run|reconcile|report|env-down`
 - 离线模式：`preflight`（默认隔离模式 8 项本地检查；`GWLOAD_TARGET=existing211` 时为 6 项本地检查 PASS）、
   `preflight --live`（只读追加检查；existing211 下探测活跃端口、20 个 schema 对象、30/32 python3、32 curl）、
-  `plan --mode smoke|full`、114 条 `unittest`（`test_campaign.py` 95 + `test_routing_reliability.py` 19）
+  `plan --mode smoke|full`、191 条 `unittest`（`test_campaign.py` 95 + `test_routing_reliability.py` 26 + `test_verify_fixes.py` 70）
 - CI 式模式：`verify`（smoke：healthy 60s → 500 故障 30s → 恢复 30s）；`full` 覆盖 L1–L7 默认时长：
   L5 注入 7 个故障场景、L6 每 1800s 轮换 profile、L7 等待 60s 后执行只读对账（11 条断言，PASS/FAIL/UNKNOWN）
 - 自动化流水线：`pipeline` 先跑 smoke 门禁再跑 full，仅对基础设施失败（mock/SSH 异常、并行部署换槽）
@@ -108,3 +108,26 @@ L0 is PASS after a privileged, campaign-owned PF anchor on 192.168.31.32 blocks 
   `runner/test_campaign.py`
 - 用例与 CI 说明：`01-test-cases/L1-L7-campaign.md`、`01-test-cases/CI-verification.md`
 - 离线证据：`05-reports/preflight.json`、`05-reports/plan-smoke.json`
+
+## 固化验证入口（Phase 12/13 遗留修复：R-08 / outbox / request_log 重试）
+
+- 入口：`bash scripts/gateway-parallel-verify.sh verify-fixes unit|preflight|live|all|deploy`
+  （实现在 `runner/verify_fixes.py`；退出码 `0=PASS / 1=FAIL / 2=BLOCKED`）
+  - `unit`：离线 Go 单测（credential / requestjourney / telemetry）＋ `cmd/gateway` 探针恢复守卫用例
+    ＋ 两条 `-race` 用例 ＋ `go build ./cmd/gateway/` ＋ 11 个自有文件 `gofmt -l`
+  - `preflight`：只读检查 211 活跃槽版本（`--expect-sha` / `VERIFY_EXPECT_SHA`）、
+    `telemetry_request_log_retry_total{outcome=success|dropped|exhausted|replaced}` 与
+    `request_journey_observation_outbox_{claim_total,ack_total,claim_failure_total}` 指标已注册、
+    outbox 两次采样（默认 15s）排空进度、共享 PG 维护状态（长 idle-in-transaction、卡死 autovacuum）
+    与表膨胀（只记 `WARN` 并打印证据，不阻断 live）、`api_keys` 列表查询（与 `admin/keys.go` listKeys
+    同形）`EXPLAIN ANALYZE` 连续 3 次取最大值（>5000ms 网关超时 ⇒ `BLOCKED`，不启动 live）
+  - `live`：先跑 preflight（非 PASS 即中止），再以 `GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`
+    运行 `routing_reliability.py --scenario R-08-auth-401`，`finally` 必跑 `campaign_ctl.py env-down`；
+    判定＝runner rc=0 ＋ `status=PASS` ＋ 恢复耗时 ≤ `--expect-window-seconds`（默认 1080s）＋ 无 FAIL 检查项
+  - `all`：`unit -> preflight -> live`，任一 FAIL/BLOCKED 即停
+  - `deploy`：干净工作树守卫（可用 `--allow-dirty`）＋ 标准 `DD_SSH_TARGET=211 scripts/deploy-211.sh`
+    ＋ PATH 前置 `/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin`（规避非交互 shell 找不到 docker/node）
+- 离线单测：`test_verify_fixes.py` 70 条（纯函数判定＋模拟外部命令，不联网/不 SSH/不碰 DB）
+- 使用说明：`scripts/README-testing.md`「4. gateway-parallel-verify.sh」；本轮实测记录与 211 现状见
+  `.planning/2026-12-21-gateway-parallel-load-test-plan/progress.md` Phase 13/14
+

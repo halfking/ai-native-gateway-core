@@ -326,3 +326,41 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
      历史存量属 211 DB 写入边界）。
   4. R-05 未改（`KindConcurrent` 同节点重试为既有契约、阈值未放宽）；⑥ 211 存量
      `credential_probe_queue` 僵尸行未批量对齐。
+
+### Phase 14: 2026-12-28 测试脚本固化（verify-fixes 可重复入口）
+
+- **新增固化入口**：`docs/测试/04-gateway-parallel-high-pressure-20261221/runner/verify_fixes.py`
+  （子命令 `unit|preflight|live|all|deploy`；退出码 `0=PASS / 1=FAIL / 2=BLOCKED`），仓库统一入口
+  `scripts/gateway-parallel-verify.sh verify-fixes <子命令>`（原 `campaign.sh` 分发不变）；
+  `scripts/README-testing.md` 新增「4. gateway-parallel-verify.sh」；
+  `docs/测试/04-gateway-parallel-high-pressure-20261221/INDEX.md` 新增「固化验证入口」段落。
+  - `unit`：离线 `go test` credential/requestjourney/telemetry ＋ `cmd/gateway` 探针恢复守卫用例
+    ＋ 2 条 `-race` ＋ `go build ./cmd/gateway/` ＋ 11 个自有文件 `gofmt -l`。
+  - `preflight`：只读检查 211 活跃槽版本（`--expect-sha` / `VERIFY_EXPECT_SHA`）、
+    `telemetry_request_log_retry_total{outcome=success|dropped|exhausted|replaced}` 与
+    outbox claim/ack/claim_failure 指标、outbox 两次采样（默认 15s）排空进度、共享 PG 诊断与表膨胀
+    （只记 WARN 并打印证据）、`api_keys` 列表查询（与 `admin/keys.go` listKeys 同形）`EXPLAIN ANALYZE`
+    连续 3 次取最大值（>5000ms 网关超时 ⇒ BLOCKED，不启动 live；实测同查询 3 样本 6722/318/267ms，
+    冷热缓存方差极大，故取最大值）。
+  - `live`：先 preflight（非 PASS 即中止），再以 `GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`
+    运行 `routing_reliability.py --scenario R-08-auth-401`，`finally` 必跑 `campaign_ctl.py env-down`；
+    判定＝runner rc=0 ＋ `status=PASS` ＋ 无 FAIL 检查 ＋ 恢复耗时 ≤ `--expect-window-seconds`
+    （默认 1080s）；未产生新 run 目录（seed/env 失败）记 FAIL。
+  - `all`：unit → preflight → live；`deploy`：干净工作树守卫（`--allow-dirty` 可关）＋
+    `DD_SSH_TARGET=211 scripts/deploy-211.sh` ＋ PATH 前置 `/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin`。
+- **离线单测**：新增 `test_verify_fixes.py` 70 条 OK（纯函数判定 ＋ 模拟外部命令，不联网/不 SSH/不碰 DB）；
+  既有 `test_routing_reliability.py` 26 条 OK、`test_campaign.py` 95 条 OK。
+- **本轮实跑读数**：
+  - `verify-fixes unit` ⇒ PASS（credential+requestjourney+telemetry 17.8s、cmd/gateway 守卫 5.1s、
+    race outbox 3.0s、race request_log retry 3.7s、build 9.7s、gofmt 11 文件 clean）。
+  - `verify-fixes preflight --sample-seconds 6` ⇒ BLOCKED（fail=0, blocked=1）：
+    gateway 3575 `e66f580a`；4 个 retry 指标系列已注册；outbox 776710→776454
+    （net -256/6s，ack ~42.7/s，claim_failure=0）；`api_keys` listKeys 3 采样 6722/318/267ms
+    （max 6722ms > 5000ms ⇒ BLOCKED）；WARN：pid 1017879 idle-in-transaction 596732s、
+    pid 4076814 autovacuum BufferPin 361393s、api_keys 359MiB/442 行、outbox 4888MiB/dead_est≈5.46M。
+  - `make guards-shell` 全 PASS（首跑与 Go 测试并发时 make 报 Error 139，串行复跑 RC=0；
+    直接运行 `scripts/guards/check-shell-fullwidth-var.sh` PASS）。
+- **结论**：固化入口可用；R-08 现场 `live` 仍被同一 shared-PG 维护阻塞（preflight 现可一键复现并阻断：
+  listKeys 冷缓存 max > 5s ⇒ seed `GET /api/keys` 503）。待 owner 授权清理长事务/卡死 autovacuum 并
+  VACUUM `api_keys`/`request_journey_observation_outbox` 后，执行
+  `bash scripts/gateway-parallel-verify.sh verify-fixes live` 复验。

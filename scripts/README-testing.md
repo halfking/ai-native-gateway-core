@@ -77,6 +77,34 @@ bash scripts/generate-test-summary.sh test-reports/parallel-20261111-143022
 **输出**：
 - `TEST_SUMMARY.md` - 综合测试报告
 
+### 4. gateway-parallel-verify.sh（211 网关并行压测 / 修复验证）
+
+**统一入口**：转发到压测 campaign harness（原 `campaign.sh`），并为 Phase 12/13 修复新增
+`verify-fixes` 子命令（可重复执行的固化验证脚本，退出码 `0=PASS / 1=FAIL / 2=BLOCKED`）。
+
+```bash
+# 离线单测（不联网、不 SSH）：70 条 test_verify_fixes.py
+python3 -B -m unittest test_verify_fixes   # 在 runner 目录下执行
+
+# 修复验证固化入口（仓库根执行）
+bash scripts/gateway-parallel-verify.sh verify-fixes unit       # Go 单测 + -race + build + gofmt
+bash scripts/gateway-parallel-verify.sh verify-fixes preflight  # 只读检查 211：版本/指标/outbox 进度/PG 维护阻塞
+bash scripts/gateway-parallel-verify.sh verify-fixes live       # 先 preflight，再跑 R-LIVE R-08，结束必跑 env-down
+bash scripts/gateway-parallel-verify.sh verify-fixes all        # unit -> preflight -> live
+bash scripts/gateway-parallel-verify.sh verify-fixes deploy     # 干净工作树守卫 + 标准 deploy-211.sh
+
+# 其他 campaign 子命令（preflight/plan/verify/pipeline/env-up/seed/run/reconcile/report/env-down）
+bash scripts/gateway-parallel-verify.sh preflight
+```
+
+- `preflight` 支持 `--expect-sha <sha前缀>`（或 `VERIFY_EXPECT_SHA`）与 `--sample-seconds N`（默认 15s 两次采样）；
+  `listKeys` 实测延迟超过 5s 网关超时 ⇒ 返回 `BLOCKED`（不启动 `live`）；共享 PG 的维护状态
+  （长 idle-in-transaction、卡死 autovacuum）与表膨胀只记 `WARN` 并打印证据，不阻断 `live`。
+- `live` 支持 `--expect-window-seconds`（默认 1080s，R-08 恢复判定窗）、`--skip-preflight`、`--keep-env`；
+  未产生新 run 目录（seed/env 失败）记 FAIL，不掩盖。
+- 详细口径与证据见 `docs/测试/04-gateway-parallel-high-pressure-20261221/INDEX.md` 与
+  `.planning/2026-12-21-gateway-parallel-load-test-plan/progress.md`。
+
 ## 测试套件组成
 
 ### Maestro UI测试
