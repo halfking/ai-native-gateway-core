@@ -572,3 +572,11 @@ installer-gui/llm-gateway-installer-tui
 
 # 本车道临时计划草稿（★ L476 收口轮用；★ 计划正文已折进 AGENTS.md 台账块 ★）
 .qv-plan.md
+
+# ★ 2026-12-28 代码对齐第二轮：并发车道的代理 scratch 产物（不入库）
+#   98b13c0f72 曾因误用 git add -A 把 1370 个 scratch 入库后撤出；这些路径继续保留在工作树、不入库。
+.codex-notes/
+.planning/.active_plan
+.codex-selfcheck-progress.md
+# 脱敏集成测试脚本每次生成到 tests/.test-output/（可再生的运行产物，不入库）
+tests/.test-output/
