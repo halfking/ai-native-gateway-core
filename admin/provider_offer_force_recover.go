@@ -663,7 +663,10 @@ func (h *Handler) handleForceRecover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	credID, err := strconv.Atoi(parts[0])
+	// ★ 2026-12-29（12h 修订审计轮）★：改用仓内 parsePositiveID ⇒ 补 `<= 0` 守卫。
+	//	strconv.Atoi 对 "0" / "-1" 不返回 error ⇒ 旧判据会把非法凭据 ID 放行到
+	//	「强制恢复」这条 super_admin 可用性变更路径（WHERE id = $1 命中 0 行）。
+	credID, err := parsePositiveID(parts[0])
 	if err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
 		return
