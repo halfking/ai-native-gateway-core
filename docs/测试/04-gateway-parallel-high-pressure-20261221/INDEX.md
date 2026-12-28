@@ -35,6 +35,11 @@
   （HTML 可视化：`05-reports/20261224-full-gap-test-report.html`）
 - 2026-12-25 批判式审计/修复与 v9 定向复测 + R-LIVE 复跑报告：`05-reports/20261225-audit-fix-targeted-retest-report.md`
   （HTML 图表总结：`05-reports/20261225-audit-fix-targeted-retest-report.html`）
+- 2026-12-28 路由记忆/异常转移/自动切回 批判式审计与修复报告：
+  `05-reports/20261228-routing-reliability-critical-audit-report.md`
+  （HTML 图表总结：`../../audit/2026-12/2026-12-28-路由记忆与回切-批判式审计总结.html`；
+  产品修复：模型级实时回切/跨请求降级/三协议接线/熔断持锁复核；runner/mock 修复：R-10 确定性全断、注入与 failover 观测断言、
+  场景 session 隔离、目标凭据轮转、R-03 slow 字段、恢复窗口；离线 Go 与 Python 26 条全绿；**未真机复跑，待部署 211 + 重启 mock 池**）
 - 2026-12-25 晚 探测队列远期行修复 + 211 部署 + R-LIVE 单 run 复跑 + full L1–L7 重跑报告：
   `05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md`
   （HTML 图表总结：`05-reports/20261225-l476-probe-queue-fix-rlive-full-report.html`；

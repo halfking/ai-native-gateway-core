@@ -47,6 +47,13 @@ class MockState:
         self.ttl_seconds = 0
         self.latency_min_ms = 200
         self.latency_max_ms = 500
+        # slow mode delay range (separate from nullable/window latency so the
+        # fault profile is explicit instead of silently ignoring latency_min/max)
+        self.slow_latency_min_ms = 5000
+        self.slow_latency_max_ms = 30000
+        # server_error failure probability (default 0.5 for legacy campaigns;
+        # set 1.0 to make an all-down fault injection deterministic)
+        self.server_error_rate = 0.5
 
         # ── Concurrency control ──
         self.concurrency_limit = 0           # 0 = unlimited
@@ -98,6 +105,9 @@ class MockState:
             "ttl_seconds": self.ttl_seconds,
             "latency_min_ms": self.latency_min_ms,
             "latency_max_ms": self.latency_max_ms,
+            "slow_latency_min_ms": self.slow_latency_min_ms,
+            "slow_latency_max_ms": self.slow_latency_max_ms,
+            "server_error_rate": self.server_error_rate,
             "latency_distribution": self.latency_distribution,
             "latency_jitter_ms": self.latency_jitter_ms,
             "concurrency_limit": self.concurrency_limit,
@@ -145,6 +155,9 @@ class MockState:
                 self.ttl_seconds = data.get("ttl_seconds", 0)
                 self.latency_min_ms = data.get("latency_min_ms", 200)
                 self.latency_max_ms = data.get("latency_max_ms", 500)
+                self.slow_latency_min_ms = data.get("slow_latency_min_ms", 5000)
+                self.slow_latency_max_ms = data.get("slow_latency_max_ms", 30000)
+                self.server_error_rate = data.get("server_error_rate", 0.5)
                 self.concurrency_limit = data.get("concurrency_limit", 0)
                 self.concurrency_overflow = data.get("concurrency_overflow", "reject")
                 self.token_quota_total = data.get("token_quota_total", 0)
@@ -197,12 +210,19 @@ class MockState:
                 raise ValueError(f"invalid mode: {new_mode}")
 
         for k in ("latency_min_ms", "latency_max_ms", "latency_jitter_ms",
+                  "slow_latency_min_ms", "slow_latency_max_ms",
                   "slow_start_threshold", "slow_start_fast_max_ms",
                   "slow_start_slow_min_ms", "slow_start_slow_max_ms",
                   "concurrency_queue_max_wait_ms", "token_quota_total",
                   "token_quota_window_seconds", "rpm_limit"):
             if k in profile and profile[k] is not None:
                 setattr(self, k, int(profile[k]))
+
+        if "server_error_rate" in profile and profile["server_error_rate"] is not None:
+            rate = float(profile["server_error_rate"])
+            if rate < 0.0 or rate > 1.0:
+                raise ValueError(f"server_error_rate out of range: {rate}")
+            self.server_error_rate = rate
 
         for k in ("latency_distribution", "concurrency_overflow", "token_quota_exhausted_mode"):
             if k in profile and profile[k] is not None:
@@ -521,7 +541,9 @@ async def handle_chat(request: web.Request) -> web.StreamResponse:
             await asyncio.sleep(delay_ms / 1000.0)
 
         elif mode == "slow":
-            delay_ms = random.randint(5000, 30000)
+            lo = max(1, int(STATE.slow_latency_min_ms))
+            hi = max(lo, int(STATE.slow_latency_max_ms))
+            delay_ms = random.randint(lo, hi)
             await asyncio.sleep(delay_ms / 1000.0)
 
         elif mode == "rate_limited":
@@ -546,7 +568,7 @@ async def handle_chat(request: web.Request) -> web.StreamResponse:
             )
 
         elif mode == "server_error":
-            if random.random() < 0.5:
+            if random.random() < STATE.server_error_rate:
                 STATE.counters["requests_error"] += 1
                 return web.json_response(
                     {"error": {"message": "Internal error", "type": "server_error"}},

@@ -1313,10 +1313,17 @@ func (m *Manager) ResetQuarantinedByCredential(credentialID int) int {
 		}
 	}
 	m.mu.RUnlock()
+	recovered := 0
 	for _, b := range targets {
-		b.recoverFromQuotaProbe()
+		// 2026-12-28 审计加固：上面 RLock 选目标与这里加 b.mu 之间可能有
+		// 请求写入新的非配额失败（例如 timeout 把 breaker 打入 OPEN / 冷却
+		// 窗顺延）。recoverFromQuotaProbe 在 b.mu 下重新核对可解除条件，
+		// 避免一次配额探针成功把刚发生的新故障状态清掉。
+		if b.recoverFromQuotaProbe() {
+			recovered++
+		}
 	}
-	return len(targets)
+	return recovered
 }
 
 // releasableByQuotaRecovery reports whether probe-confirmed quota recovery
@@ -1340,10 +1347,18 @@ func (b *Breaker) releasableByQuotaRecovery() bool {
 // notify, so the DB mirror returns to circuit_state='closed'), plus clearing
 // the leftover quota cooling deadline/openSince and the quotaOpened marker so
 // no stale cool-until or same-incident window lingers after recovery.
-func (b *Breaker) recoverFromQuotaProbe() {
+//
+// Returns true only when the breaker was still releasable under b.mu. The
+// manager selects candidates under its own RLock and then calls this method,
+// so a request that recorded a brand-new failure in between must keep that
+// state (TOCTOU guard, 2026-12-28 audit).
+func (b *Breaker) recoverFromQuotaProbe() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if !b.releasableByQuotaRecovery() {
+		return false
+	}
 	prev := b.State()
 	b.state.Store(int32(StateClosed))
 	b.consecutive.Store(0)
@@ -1366,6 +1381,7 @@ func (b *Breaker) recoverFromQuotaProbe() {
 		)
 		b.notify(prev, StateClosed, b.lastErrorKind, time.Time{})
 	}
+	return true
 }
 
 // RecordFailurePerModel records a failure on the per-model breaker.

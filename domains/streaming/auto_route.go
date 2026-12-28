@@ -660,45 +660,14 @@ func (h *ChatHandler) maybeResolveAuto(reqBody *chatRequestBody, rawBody []byte,
 	}
 
 	// ★ 2026-12-22（L461／第 330 轮「路由记忆与回切」轮）：**模型级回切** ——
-	//   本会话此前因「原模型不可用」而降级（dispatch 换模时落账，见
-	//   domains/dispatch/priority_affinity.go）；若原模型现在已经恢复可路由
-	//   ⇒ 切回原模型，并清除降级记忆。
+	//   本会话此前因「原模型不可用」而降级（dispatch 换模或 auto 跨请求
+	//   重选时落账，见 domains/dispatch/priority_affinity.go 与
+	//   reconcileModelDegrade）；若原模型现在已经恢复可路由 ⇒ 切回原模型，
+	//   并清除降级记忆。
 	//
 	//   没有这一段时：会话一旦降级就**永久**留在降级模型上（auto 每次重新
 	//   选路也不会优先原模型），原模型恢复与否对会话毫无影响。
-	if h.sessionPref != nil && sessionID != "" {
-		if deg, ok := h.sessionPref.GetDegraded(reqCtx, sessionID); ok && deg.OriginModel != "" {
-			switch {
-			case deg.OriginModel == decision.ChosenModel:
-				// 原模型本身又被选中了 ⇒ 降级结束，清记忆。
-				_ = h.sessionPref.ClearDegraded(reqCtx, sessionID)
-			case deg.FallbackModel != "" && decision.ChosenModel == deg.FallbackModel:
-				// ★ 守卫（L461 补记 · 顾问复审发现）：只有「会话**仍停在**降级
-				// 目标模型上」才允许强制切回原模型。
-				//
-				// 为什么要有这道守卫：降级记录里**没有** task type / 请求意图，
-				// 若决策器此刻自行改选了**第三个**模型 C（那是它对本次请求的
-				// 当场判断），强行切回 origin 会覆盖决策器的判断 ⇒ 把会话
-				// 钉到一个与本次请求不匹配的模型上。
-				//
-				// 守卫只挡「决策落在第三方模型」这一种；降级路径上的会话
-				// （决策 = 记录的 fallback）照常回切。
-				if applyModelFailback(decision, deg, h.originalModelRoutable(reqCtx, decision, deg.OriginModel)) {
-					slog.Info("auto-route: switching back to the original model",
-						"session_id", sessionID,
-						"original_model", deg.OriginModel,
-						"fallback_model", deg.FallbackModel,
-						"degraded_at", deg.At,
-					)
-					_ = h.sessionPref.ClearDegraded(reqCtx, sessionID)
-				}
-			default:
-				// 决策落在了**第三个模型**上 ⇒ 会话已经不在降级路径上 ⇒
-				// 不强制回原模型；但**保留**降级记忆（原模型仍值得记住：
-				// 下次再降级时由 dispatch 续写 origin，链路不丢）。
-			}
-		}
-	}
+	h.reconcileModelDegrade(reqCtx, sessionID, decision)
 
 	reqBody.Model = decision.ChosenModel
 	rewritten := rewriteBodyWithModel(rawBody, decision.ChosenModel)
@@ -720,6 +689,91 @@ func (h *ChatHandler) maybeResolveAuto(reqBody *chatRequestBody, rawBody []byte,
 	recordAutoSelectionFromWire(r, sessionID, wire)
 
 	return rewritten, wire, false
+}
+
+// reconcileModelDegrade applies the session's model-level routing memory after
+// the auto decider has produced a decision.
+//
+// 2026-12-28（批判式审计修正）：模型级记忆/回切原先只在 chat completions
+// 路径接线，且只在「同一请求内 dispatch 换模」时落账。因此：
+//   - /v1/messages 与 /v1/responses 的 auto 请求从不回切（也不清记忆）；
+//   - 若原模型在决策前就已被可用性过滤剔除、auto 下一轮直接改选模型 B，
+//     同请求内没有发生 dispatch 模型切换 ⇒ 没有降级记忆 ⇒ 原模型 A 恢复
+//     后会话永远回不去（跨请求重选缺口）。
+//
+// 现在三种协议共用本函数，并补上跨请求记忆：
+//   - 已有降级记录（A → B）：决策回到 A ⇒ 清记忆；仍停在 B 且 A 实时可
+//     路由 ⇒ 切回 A 并清记忆；决策落到第三方 C ⇒ 尊重决策器的当场判断，
+//     仅当原降级目标 B 也已不可路由时把 fallback 前移为 C（保留 origin A）；
+//   - 没有降级记录：若本会话上一次成功模型与本次决策不同，且上一次模型
+//     当前**不可路由** ⇒ 记下 A → B（可用性驱动的模型降级）；若 A 仍可
+//     路由（普通任务切换 / 评分变化）则不制造降级记忆；
+//   - 会话存储读写失败一律 best-effort，不阻断本次请求的交付。
+func (h *ChatHandler) reconcileModelDegrade(ctx context.Context, sessionID string, decision *autoroute.Decision) {
+	if h == nil || h.sessionPref == nil || sessionID == "" || decision == nil {
+		return
+	}
+	if deg, ok := h.sessionPref.GetDegraded(ctx, sessionID); ok && deg.OriginModel != "" {
+		switch {
+		case deg.OriginModel == decision.ChosenModel:
+			// 原模型本身又被选中了 ⇒ 降级结束，清记忆。
+			_ = h.sessionPref.ClearDegraded(ctx, sessionID)
+		case deg.FallbackModel != "" && decision.ChosenModel == deg.FallbackModel:
+			// ★ 守卫（L461 补记 · 顾问复审发现）：只有「会话仍停在降级
+			// 目标模型上」才允许强制切回原模型。
+			//
+			// 为什么要有这道守卫：降级记录里没有 task type / 请求意图，
+			// 若决策器此刻自行改选了第三个模型 C（那是它对本次请求的
+			// 当场判断），强行切回 origin 会覆盖决策器的判断 ⇒ 把会话
+			// 钉到一个与本次请求不匹配的模型上。
+			//
+			// 守卫只挡「决策落在第三方模型」这一种；降级路径上的会话
+			// （决策 = 记录的 fallback）照常回切。
+			if applyModelFailback(decision, deg, h.originalModelRoutable(ctx, decision, deg.OriginModel)) {
+				slog.Info("auto-route: switching back to the original model",
+					"session_id", sessionID,
+					"original_model", deg.OriginModel,
+					"fallback_model", deg.FallbackModel,
+					"degraded_at", deg.At,
+				)
+				_ = h.sessionPref.ClearDegraded(ctx, sessionID)
+			}
+		default:
+			// 决策落在了第三个模型上 ⇒ 不强制回原模型。如果记录的降级
+			// 目标 B 自己也已经不可路由，就把 fallback 前移到 C（origin 链
+			// 仍保留 A）⇒ 后续 A 恢复、决策仍落在 C 时也能自动回切；若 B
+			// 仍然可路由（只是决策器按任务改了主意），保持记录不动。
+			if deg.FallbackModel != "" && !h.originalModelRoutable(ctx, decision, deg.FallbackModel) {
+				if err := h.sessionPref.MarkDegraded(ctx, sessionID, deg.OriginModel, decision.ChosenModel, "auto_reselect"); err == nil {
+					slog.Info("auto-route: advanced degraded fallback model",
+						"session_id", sessionID,
+						"original_model", deg.OriginModel,
+						"previous_fallback", deg.FallbackModel,
+						"fallback_model", decision.ChosenModel,
+					)
+				}
+			}
+		}
+		return
+	}
+
+	// 没有降级记录：识别「跨请求可用性降级」。上一次成功模型 A 与本次
+	// 决策 B 不同，且 A 当前确实不可路由 ⇒ 记下 A → B；否则只是正常
+	// 的任务/评分切换，不得制造降级记忆。
+	prev, found := h.sessionPref.Get(ctx, sessionID)
+	if !found || prev == nil || prev.Model == "" || prev.Model == decision.ChosenModel {
+		return
+	}
+	if h.originalModelRoutable(ctx, decision, prev.Model) {
+		return
+	}
+	if err := h.sessionPref.MarkDegraded(ctx, sessionID, prev.Model, decision.ChosenModel, "auto_reselect"); err == nil {
+		slog.Info("auto-route: recorded availability-driven model degrade",
+			"session_id", sessionID,
+			"original_model", prev.Model,
+			"fallback_model", decision.ChosenModel,
+		)
+	}
 }
 
 // originalModelRoutable 回答「原模型现在是否还可路由」。

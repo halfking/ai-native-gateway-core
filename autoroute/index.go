@@ -56,6 +56,10 @@ type Index struct {
 	// override the live availability check used by RecommendV2.
 	availabilityFilter func(context.Context, *pgxpool.Pool, []Candidate) ([]Candidate, error)
 
+	// modelBindingsLoader overrides the live binding lookup used by
+	// LiveRoutableModel (test seam; production reads the DB directly).
+	modelBindingsLoader func(ctx context.Context, canonicalName string) ([]Candidate, error)
+
 	// affinityStore, when set, supplies the learned task→model affinity used as
 	// the 5th scoring dimension in RecommendV2. nil (or mode=off) degrades to
 	// the 4-dimension channel-quality path with no behaviour change — affinity
@@ -157,17 +161,17 @@ func (idx *Index) Snapshot() []Candidate {
 	return out
 }
 
-// HasRoutableModel reports whether the canonical model currently has at
-// least one **routable** candidate in the live index.
+// HasRoutableModel reports whether the canonical model has at least one
+// candidate with UnavailableReason == "" in the **cached index snapshot**.
 //
-// 2026-12-22 (L461): the same availability predicate the decision path uses
-// (candidate.UnavailableReason == "") — an unavailable candidate (credential
-// suspended / quota exhausted / circuit open / binding flipped / probe
-// failing) does not count.
+// ⚠ This is the 5-minute refresh snapshot, NOT a live availability answer:
+// refreshIndexSQL drops unavailable rows at refresh time, so a model can be
+// absent while actually recovered, or still present while actually dead.
+// Request-path failback probing must use LiveRoutableModel (model_routable.go),
+// which applies the same live availability SQL as the decision path.
 //
 // Why a dedicated method instead of Snapshot(): Snapshot copies the whole
-// entry list on every call; this one is called on the request path (the
-// model-failback probe) and must stay O(1) in allocations.
+// entry list on every call; this one stays O(1) in allocations.
 func (idx *Index) HasRoutableModel(canonicalName string) bool {
 	if idx == nil || canonicalName == "" {
 		return false

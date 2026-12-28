@@ -185,6 +185,9 @@ func (h *MessagesHandler) maybeResolveAutoForMessages(reqBody *messagesRequestBo
 	if err != nil {
 		return nil, nil, true // caller emits 502 auto_route_decider_failed
 	}
+	// 2026-12-28 审计修正：/v1/messages 与 chat completions 共用同一套
+	// 模型级降级记忆 / 自动回切（此前只有 chat 路径接了这一段）。
+	h.chatHandler.reconcileModelDegrade(reqCtx, sessionID, decision)
 	reqBody.Model = decision.ChosenModel
 	wire := decisionToWire(decision)
 	if wire != nil {
@@ -235,6 +238,8 @@ func (h *ResponsesHandler) maybeResolveAutoForResponses(reqBody *responsesReques
 	if err != nil {
 		return nil, nil, true
 	}
+	// 2026-12-28 审计修正：/v1/responses 同样接入模型级降级记忆 / 回切。
+	h.chatHandler.reconcileModelDegrade(reqCtx, sessionID, decision)
 	reqBody.Model = decision.ChosenModel
 	wire := decisionToWire(decision)
 	if wire != nil {

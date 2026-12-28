@@ -194,12 +194,83 @@ def analyze_warmup(
     }
 
 
-def select_target_cred(cred_sessions: dict[int, list[str]]) -> int | None:
+def select_target_cred(
+    cred_sessions: dict[int, list[str]],
+    exclude: set[int] | None = None,
+) -> int | None:
+    """Pick the pinned credential to fault: most sessions, then smallest id.
+
+    ``exclude`` rotates targets across scenarios in one run. Without it every
+    fault scenario picked the same credential (v9 run 20261225T124657-61001:
+    R-02..R-11 all targeted 99566/19083), so only one credential/node was ever
+    exercised. Falls back to the full set once every candidate was used.
+    """
     if not cred_sessions:
         return None
+    excluded = exclude or set()
+    candidates = {
+        cred: sessions
+        for cred, sessions in cred_sessions.items()
+        if cred not in excluded
+    }
+    if not candidates:
+        candidates = cred_sessions
     return sorted(
-        cred_sessions.items(), key=lambda kv: (-len(kv[1]), kv[0])
+        candidates.items(), key=lambda kv: (-len(kv[1]), kv[0])
     )[0][0]
+
+
+def session_prefix_for_scenario(scenario_id: str) -> str:
+    """Deterministic per-scenario session namespace for the load agent.
+
+    All scenarios share one ``--run-seed``; with the agent's default prefix
+    (``rr``) identical session IDs recur across scenarios and carry sticky
+    credential bindings from a previous scenario into the next warmup. Prefix
+    per scenario keeps warmup/fault/recovery on the same sessions while
+    isolating scenarios from each other.
+    """
+    safe = re.sub(r"[^A-Za-z0-9_-]", "-", str(scenario_id or "")).strip("-")
+    return f"rr-{safe or 'scenario'}"
+
+
+def count_failover_requests(
+    records: list[dict[str, Any]],
+    decisions: dict[str, dict[str, Any]],
+    affected_sessions: list[str],
+    pinned: dict[str, int],
+    port_by_cred: dict[int, int],
+    fault_ports: list[int],
+) -> int:
+    """Count ok requests from affected sessions served by a non-fault credential.
+
+    ``sibling_nodes_serving > 0`` is nearly always true because unaffected
+    sessions keep driving the other ports. This counts actual failover for the
+    affected sessions (ok response + decision row on a credential whose mock
+    port is not faulted and differs from the session's pinned credential).
+    """
+    affected = set(affected_sessions)
+    fault_creds = {
+        cred for cred, port in port_by_cred.items() if port in set(fault_ports)
+    }
+    if not affected or not fault_creds:
+        return 0
+    count = 0
+    for r in records:
+        if not r.get("ok"):
+            continue
+        sess = str(r.get("session_hash", ""))
+        if sess not in affected:
+            continue
+        row = decisions.get(normalize_request_id(r.get("server_request_id", "")))
+        if row is None:
+            continue
+        cred = row["chosen_credential_id"]
+        if cred in fault_creds:
+            continue
+        if pinned.get(sess) == cred:
+            continue
+        count += 1
+    return count
 
 
 def affected_sessions_for_ports(
@@ -235,6 +306,7 @@ def judge_common(
     min_ok_rate: float,
     allow_error_classes: list[str],
     max_latency_ms: float | None = None,
+    max_ok_rate: float | None = None,
 ) -> list[dict[str, Any]]:
     checks: list[dict[str, Any]] = []
     if stats["total"] == 0:
@@ -248,6 +320,15 @@ def judge_common(
             f"ok={stats['ok']}/{stats['total']} rate={stats['ok_rate']} min={min_ok_rate}",
         )
     )
+    if max_ok_rate is not None:
+        ceiling_ok = stats["ok_rate"] <= max_ok_rate
+        checks.append(
+            check(
+                "ok_rate_ceiling",
+                "PASS" if ceiling_ok else "FAIL",
+                f"ok={stats['ok']}/{stats['total']} rate={stats['ok_rate']} max={max_ok_rate}",
+            )
+        )
     allowed = set(allow_error_classes)
     unexplained = {
         cls: n for cls, n in stats["error_classes"].items() if cls not in allowed
@@ -343,12 +424,20 @@ def judge_fault(
     max_attempts_per_affected: float | None = None,
     fault_port_errors: int | None = None,
     min_fault_port_errors: int | None = None,
+    max_ok_rate: float | None = None,
+    min_fault_port_requests: int | None = None,
+    min_each_fault_port_requests: int | None = None,
+    fault_port_error_deltas: dict[str, int] | None = None,
+    min_each_fault_port_errors: int | None = None,
+    failover_requests: int | None = None,
+    min_failover_requests: int = 1,
 ) -> list[dict[str, Any]]:
     checks = judge_common(
         stats,
         min_ok_rate=min_ok_rate,
         allow_error_classes=allow_error_classes,
         max_latency_ms=max_latency_ms,
+        max_ok_rate=max_ok_rate,
     )
     worst_port = None
     worst = 0
@@ -399,6 +488,41 @@ def judge_fault(
                 f"min_required={min_fault_port_errors}",
             )
         )
+    if fault_ports and min_fault_port_requests is not None:
+        deltas = {str(p): int(mock_delta.get(str(p), 0)) for p in fault_ports}
+        requests_max = max(deltas.values(), default=0)
+        ok = requests_max >= int(min_fault_port_requests)
+        checks.append(
+            check(
+                "fault_port_requests_observed",
+                "PASS" if ok else "FAIL",
+                f"requests_delta={deltas} max={requests_max} "
+                f"min_required={min_fault_port_requests}",
+            )
+        )
+    if fault_ports and min_each_fault_port_requests is not None:
+        deltas = {str(p): int(mock_delta.get(str(p), 0)) for p in fault_ports}
+        ok = all(v >= int(min_each_fault_port_requests) for v in deltas.values())
+        checks.append(
+            check(
+                "fault_ports_all_touched",
+                "PASS" if ok else "FAIL",
+                f"requests_delta={deltas} min_each={min_each_fault_port_requests}",
+            )
+        )
+    if min_each_fault_port_errors is not None and fault_ports:
+        err_deltas = {
+            str(p): int((fault_port_error_deltas or {}).get(str(p), 0))
+            for p in fault_ports
+        }
+        ok = all(v >= int(min_each_fault_port_errors) for v in err_deltas.values())
+        checks.append(
+            check(
+                "fault_port_errors_all_ports",
+                "PASS" if ok else "FAIL",
+                f"errors_by_port={err_deltas} min_each={min_each_fault_port_errors}",
+            )
+        )
     if check_siblings:
         healthy_ports = [p for p in lib.MOCK_PORTS if p not in set(fault_ports)]
         sibling_total = sum(mock_delta.get(str(p), 0) for p in healthy_ports)
@@ -409,6 +533,16 @@ def judge_fault(
                 f"sibling_upstream_requests={sibling_total}",
             )
         )
+        if failover_requests is not None:
+            ok = failover_requests >= int(min_failover_requests)
+            checks.append(
+                check(
+                    "failover_observed",
+                    "PASS" if ok else "FAIL",
+                    f"affected_ok_served_by_non_fault_cred={failover_requests} "
+                    f"min_required={min_failover_requests}",
+                )
+            )
     return checks
 
 
@@ -484,7 +618,9 @@ def scenario_specs(
     heavy_duration: int = 300,
 ) -> dict[str, dict[str, Any]]:
     common_recovery = {
-        "max_wait_seconds": 480,
+        # 480s left almost no margin for R-08 (941.7s/1080s observed) and was
+        # tight for R-04 (377.8s/480s); threshold unchanged, only the wait cap.
+        "max_wait_seconds": 600,
         "chunk_seconds": 20,
         "min_switchback_rate": 0.8,
         "timeout_seconds": 60,
@@ -514,6 +650,8 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": 40,
                 "max_latency_ms": None,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": dict(common_recovery),
         },
@@ -523,14 +661,24 @@ def scenario_specs(
             "description": "slow upstream on pinned port -> failover bounded -> switch back",
             "warmup": dict(warmup),
             "fault": {
-                "profile": {"mode": "slow", "latency_min_ms": 2000, "latency_max_ms": 8000},
+                # server-v3 slow mode uses slow_latency_*; latency_min/max are
+                # for healthy mode and were silently ignored before (2000-8000
+                # in the spec vs hardcoded 5000-30000 in the mock).
+                "profile": {
+                    "mode": "slow",
+                    "slow_latency_min_ms": 5000,
+                    "slow_latency_max_ms": 30000,
+                },
                 "clients": 20,
                 "duration_seconds": 60,
                 "timeout_seconds": 60,
                 "allow_error_classes": [],
                 "min_ok_rate": 0.95,
                 "max_fault_port_requests": None,
+                "max_fault_port_attempts_per_affected": 1.5,
                 "max_latency_ms": 60000,
+                # slow mode returns 200 after sleeping; no requests_error delta
+                "min_fault_port_requests": 1,
             },
             "recovery": dict(common_recovery),
         },
@@ -548,6 +696,8 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": 40,
                 "max_latency_ms": 130000,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": dict(common_recovery),
         },
@@ -575,6 +725,7 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": None,
                 "max_fault_port_attempts_per_affected": 1.5,
+                "min_fault_port_requests": 1,
                 "min_fault_port_errors": 1,
                 "max_latency_ms": 130000,
             },
@@ -603,6 +754,8 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": 20,
                 "max_latency_ms": 130000,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": {
                 **common_recovery,
@@ -629,6 +782,8 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": 20,
                 "max_latency_ms": 130000,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": dict(common_recovery),
         },
@@ -646,10 +801,13 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": 20,
                 "max_latency_ms": 130000,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": {
                 **common_recovery,
-                "max_wait_seconds": 1080,
+                # Observed 941.7s in v9; 1080s was only 14% margin.
+                "max_wait_seconds": 1500,
                 "chunk_seconds": 30,
             },
         },
@@ -667,6 +825,8 @@ def scenario_specs(
                 "min_ok_rate": 0.99,
                 "max_fault_port_requests": 40,
                 "max_latency_ms": 130000,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": dict(common_recovery),
         },
@@ -676,18 +836,24 @@ def scenario_specs(
             "description": "all 12 ports server_error -> bounded failure with allowed classes -> recovery",
             "warmup": {"clients": 12, "duration_seconds": 30, "timeout_seconds": 30},
             "fault": {
-                "profile": {"mode": "server_error"},
+                # Deterministic 100% server_error: the default 50% rate let
+                # every request succeed in v9 (fault ok=85/85, error_classes={},
+                # allow_error_classes never exercised).
+                "profile": {"mode": "server_error", "server_error_rate": 1.0},
                 "clients": 12,
                 "duration_seconds": 45,
                 "timeout_seconds": 140,
                 "allow_error_classes": ["gateway_5xx", "upstream_blocked"],
                 "min_ok_rate": 0.0,
+                "max_ok_rate": 0.0,
                 "max_fault_port_requests": None,
                 "max_latency_ms": 135000,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
             },
             "recovery": {
                 **common_recovery,
-                "max_wait_seconds": 600,
+                "max_wait_seconds": 720,
                 "chunk_seconds": 30,
                 "min_ok_rate": 0.9,
             },
@@ -712,6 +878,8 @@ def scenario_specs(
                 # node 41 times (>1 per affected request), all failovers OK.
                 "max_fault_port_requests": None,
                 "max_fault_port_attempts_per_affected": 1.5,
+                "min_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
                 "max_latency_ms": None,
             },
             "recovery": dict(common_recovery),
@@ -754,10 +922,14 @@ def scenario_specs(
                 # 20261225T005313-15463 even though that is <0.5 per request.
                 "max_fault_port_requests": None,
                 "max_fault_port_attempts_per_affected": 1.5,
+                "min_fault_port_requests": 1,
+                "min_each_fault_port_requests": 1,
+                "min_fault_port_errors": 1,
+                "min_each_fault_port_errors": 1,
                 "max_latency_ms": 135000,
             },
             "recovery": {
-                "max_wait_seconds": 540,
+                "max_wait_seconds": 600,
                 "chunk_seconds": 30,
                 "min_switchback_rate": 0.8,
                 "timeout_seconds": 60,
@@ -971,6 +1143,7 @@ def run_agent_phase(
         f"--gateway-url {runtime['gateway_url']} --model {runtime['model']} "
         f"--clients {clients} --duration-seconds {duration_seconds} "
         f"--run-seed {runtime['run_seed']} --phase {phase_name} "
+        f"--session-prefix {session_prefix_for_scenario(scenario_id)} "
         f"--timeout-seconds {timeout_seconds} "
         f"--out-dir {remote_out} --keys-stdin"
     )
@@ -1221,11 +1394,15 @@ def execute_scenario(
         return {"id": scenario_id, "status": "FAIL", "checks": checks, "evidence": evidence}
 
     pinned: dict[str, int] = warm["pinned"]
+    target_history: list[int] = runtime.setdefault("target_history", [])
 
     if kind in ("fault_recovery", "oscillation", "mixed_heavy", "all_down"):
         if kind == "fault_recovery":
-            target_cred = select_target_cred(warm["cred_sessions"])
+            target_cred = select_target_cred(
+                warm["cred_sessions"], exclude=set(target_history)
+            )
             assert target_cred is not None
+            target_history.append(target_cred)
             target_port = port_by_cred[target_cred]
             fault_ports = [target_port]
             affected_sessions = list(warm["cred_sessions"].get(target_cred, []))
@@ -1233,6 +1410,7 @@ def execute_scenario(
                 "credential_id": target_cred,
                 "port": target_port,
                 "affected_sessions": affected_sessions,
+                "rotation_history": list(target_history),
             }
         elif kind == "mixed_heavy":
             port_profiles = phase_effective_ports(spec["fault"], [])
@@ -1252,8 +1430,11 @@ def execute_scenario(
                 "affected_sessions": affected_sessions,
             }
         else:  # oscillation
-            target_cred = select_target_cred(warm["cred_sessions"])
+            target_cred = select_target_cred(
+                warm["cred_sessions"], exclude=set(target_history)
+            )
             assert target_cred is not None
+            target_history.append(target_cred)
             target_port = port_by_cred[target_cred]
             fault_ports = [target_port]
             affected_sessions = list(warm["cred_sessions"].get(target_cred, []))
@@ -1261,6 +1442,7 @@ def execute_scenario(
                 "credential_id": target_cred,
                 "port": target_port,
                 "affected_sessions": affected_sessions,
+                "rotation_history": list(target_history),
             }
         evidence.setdefault("target", {})["fault_ports"] = fault_ports
 
@@ -1283,6 +1465,19 @@ def execute_scenario(
                 affected_requests = sum(
                     1 for r in res["records"] if str(r.get("session_hash", "")) in affected_set
                 )
+                fault_port_error_deltas = {
+                    str(p): int(res["mock_error_delta"].get(str(p), 0))
+                    for p in fault_ports
+                }
+                fault_port_errors = max(fault_port_error_deltas.values(), default=0)
+                failover_requests = count_failover_requests(
+                    res["records"],
+                    res["decisions"],
+                    affected_sessions,
+                    pinned,
+                    port_by_cred,
+                    fault_ports,
+                )
                 fchecks = judge_fault(
                     res["stats"],
                     res["mock_delta"],
@@ -1296,6 +1491,18 @@ def execute_scenario(
                     max_attempts_per_affected=fault_cfg.get(
                         "max_fault_port_attempts_per_affected"
                     ),
+                    fault_port_errors=fault_port_errors,
+                    min_fault_port_errors=fault_cfg.get("min_fault_port_errors"),
+                    max_ok_rate=fault_cfg.get("max_ok_rate"),
+                    min_fault_port_requests=fault_cfg.get("min_fault_port_requests"),
+                    min_each_fault_port_requests=fault_cfg.get(
+                        "min_each_fault_port_requests"
+                    ),
+                    fault_port_error_deltas=fault_port_error_deltas,
+                    min_each_fault_port_errors=fault_cfg.get(
+                        "min_each_fault_port_errors"
+                    ),
+                    failover_requests=failover_requests,
                 )
                 checks.extend({**c, "phase": f"fault-c{cycle}"} for c in fchecks)
                 # Recovery means "upstream is healthy again, poll for switch-back".
@@ -1319,6 +1526,9 @@ def execute_scenario(
                     "cycle": cycle,
                     "fault_stats": res["stats"],
                     "fault_mock_delta": res["mock_delta"],
+                    "fault_mock_error_delta": res["mock_error_delta"],
+                    "affected_requests": affected_requests,
+                    "failover_requests": failover_requests,
                     "recovery": {
                         "stats": rec["stats"],
                         "ratio": rec["ratio"],
@@ -1364,9 +1574,17 @@ def execute_scenario(
         affected_requests = sum(
             1 for r in res["records"] if str(r.get("session_hash", "")) in affected_set
         )
-        fault_port_errors = max(
-            (int(res["mock_error_delta"].get(str(p), 0)) for p in fault_ports),
-            default=0,
+        fault_port_error_deltas = {
+            str(p): int(res["mock_error_delta"].get(str(p), 0)) for p in fault_ports
+        }
+        fault_port_errors = max(fault_port_error_deltas.values(), default=0)
+        failover_requests = count_failover_requests(
+            res["records"],
+            res["decisions"],
+            affected_sessions,
+            pinned,
+            port_by_cred,
+            fault_ports,
         )
         fault_checks = judge_fault(
             res["stats"],
@@ -1383,13 +1601,22 @@ def execute_scenario(
             ),
             fault_port_errors=fault_port_errors,
             min_fault_port_errors=fault_cfg.get("min_fault_port_errors"),
+            max_ok_rate=fault_cfg.get("max_ok_rate"),
+            min_fault_port_requests=fault_cfg.get("min_fault_port_requests"),
+            min_each_fault_port_requests=fault_cfg.get("min_each_fault_port_requests"),
+            fault_port_error_deltas=fault_port_error_deltas,
+            min_each_fault_port_errors=fault_cfg.get("min_each_fault_port_errors"),
+            failover_requests=failover_requests,
         )
         checks.extend({**c, "phase": "fault"} for c in fault_checks)
         evidence["fault"] = {
             "stats": res["stats"],
             "mock_delta": res["mock_delta"],
             "mock_error_delta": res["mock_error_delta"],
+            "fault_port_errors": fault_port_errors,
+            "fault_port_error_deltas": fault_port_error_deltas,
             "affected_requests": affected_requests,
+            "failover_requests": failover_requests,
             "db_error": res["db_error"],
             "port_profiles": {str(k): v for k, v in port_profiles.items()},
         }
@@ -1501,6 +1728,9 @@ def main(argv: list[str] | None = None) -> int:
                     "model": args.model,
                     "run_seed": args.run_seed,
                     "keys_json": keys_json,
+                    # Shared across scenarios so select_target_cred rotates
+                    # the faulted credential instead of always hitting 99566.
+                    "target_history": [],
                 }
                 started = True
                 manifest = {

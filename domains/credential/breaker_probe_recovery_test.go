@@ -162,3 +162,46 @@ func TestResetQuarantinedByCredential_ReleasesQuotaOpenedOpen(t *testing.T) {
 		t.Fatalf("second reset = %d, want 0", n)
 	}
 }
+
+// TestRecoverFromQuotaProbe_RechecksReleasableUnderLock pins the 2026-12-28
+// TOCTOU guard: the manager snapshots candidates under its own RLock, then
+// calls recoverFromQuotaProbe after releasing it. A non-quota OPEN (or a
+// QUARANTINED breaker that has changed state in between) must not be cleared
+// by a stale candidate reference.
+func TestRecoverFromQuotaProbe_RechecksReleasableUnderLock(t *testing.T) {
+	m := NewManager()
+
+	// Transient OPEN is never releasable by quota recovery.
+	transient := m.GetOrCreatePerModel(1, 300, "model-transient")
+	transient.RecordFailure(KindTransient)
+	transient.RecordFailure(KindTransient)
+	if got := transient.State(); got != StateOpen {
+		t.Fatalf("setup: transient state = %s, want %s", got, StateOpen)
+	}
+	if transient.recoverFromQuotaProbe() {
+		t.Fatal("recoverFromQuotaProbe must refuse a non-quota OPEN breaker")
+	}
+	if got := transient.State(); got != StateOpen {
+		t.Fatalf("transient state after refused recovery = %s, want %s", got, StateOpen)
+	}
+	if transient.CoolingUntil().IsZero() {
+		t.Fatal("transient OPEN must keep its cooling deadline after refused recovery")
+	}
+
+	// CLOSED breaker is a no-op.
+	closed := m.GetOrCreatePerModel(1, 301, "model-closed")
+	if closed.recoverFromQuotaProbe() {
+		t.Fatal("recoverFromQuotaProbe must be a no-op for an already CLOSED breaker")
+	}
+
+	// Quota-opened credit-rest OPEN releases and returns true.
+	quota := m.GetOrCreatePerModel(1, 302, "model-quota")
+	quota.RecordFailureWithCreditRest(errorsx.KindQuotaPermanent)
+	quota.RecordFailureWithCreditRest(errorsx.KindQuotaPermanent)
+	if !quota.recoverFromQuotaProbe() {
+		t.Fatal("recoverFromQuotaProbe must release a quota-opened OPEN breaker")
+	}
+	if got := quota.State(); got != StateClosed {
+		t.Fatalf("quota breaker state after recovery = %s, want %s", got, StateClosed)
+	}
+}

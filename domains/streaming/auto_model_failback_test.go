@@ -394,3 +394,172 @@ func TestAutoModelFailback_ThirdModelDoesNotForceSwitchBack(t *testing.T) {
 		t.Fatal("the degrade record must be kept (the original model is still worth remembering)")
 	}
 }
+
+// TestAutoModelFailback_NonChatProtocols —— 2026-12-28 批判式审计修正：
+// /v1/messages 与 /v1/responses 的 auto 路径同样必须执行模型级回切。
+// 旧实现只在 ChatHandler.maybeResolveAuto 接线，另外两种协议即使原模型
+// 恢复也永远留在 fallback 模型上。
+func TestAutoModelFailback_NonChatProtocols(t *testing.T) {
+	enableAutoOnAllProtocols(t)
+
+	t.Run("messages", func(t *testing.T) {
+		pref := newTestSessionPreference(t)
+		const sessionID = "sess-messages-failback"
+		if err := pref.MarkDegraded(context.Background(), sessionID, "model-original", "claude-sonnet-4.5", "no_node"); err != nil {
+			t.Fatalf("mark degraded: %v", err)
+		}
+		ch := &ChatHandler{}
+		decider := newE2EDecider() // raw winner = claude-sonnet-4.5 (the recorded fallback)
+		decider.ModelRoutableChecker = func(_ context.Context, name string) bool {
+			return name == "model-original"
+		}
+		ch.SetAutoRoute(decider)
+		ch.sessionPref = pref
+		h := &MessagesHandler{chatHandler: ch}
+
+		rb := &messagesRequestBody{Model: autoRequestMagic, Messages: []byte(`[{"role":"user","content":"write a function"}]`)}
+		rawBody := []byte(`{"model":"auto","messages":[{"role":"user","content":"write a function"}]}`)
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		req.Header.Set("X-Gw-Session-Id", sessionID)
+
+		_, wire, shouldFail := h.maybeResolveAutoForMessages(rb, rawBody, req, 7)
+		if shouldFail || wire == nil {
+			t.Fatalf("expected a decision, shouldFail=%v wire=%v", shouldFail, wire)
+		}
+		if wire.ChosenModel != "model-original" || rb.Model != "model-original" {
+			t.Fatalf("messages auto failback did not happen: wire=%q body=%q", wire.ChosenModel, rb.Model)
+		}
+		if _, ok := pref.GetDegraded(context.Background(), sessionID); ok {
+			t.Fatal("messages failback must clear the degrade record")
+		}
+	})
+
+	t.Run("responses", func(t *testing.T) {
+		pref := newTestSessionPreference(t)
+		const sessionID = "sess-responses-failback"
+		if err := pref.MarkDegraded(context.Background(), sessionID, "model-original", "claude-sonnet-4.5", "no_node"); err != nil {
+			t.Fatalf("mark degraded: %v", err)
+		}
+		ch := &ChatHandler{}
+		decider := newE2EDecider()
+		decider.ModelRoutableChecker = func(_ context.Context, name string) bool {
+			return name == "model-original"
+		}
+		ch.SetAutoRoute(decider)
+		ch.sessionPref = pref
+		h := &ResponsesHandler{chatHandler: ch}
+
+		rb := &responsesRequestBody{Model: autoRequestMagic, Input: []byte(`"write a function"`)}
+		rawBody := []byte(`{"model":"auto","input":"write a function"}`)
+		req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		req.Header.Set("X-Gw-Session-Id", sessionID)
+
+		_, wire, shouldFail := h.maybeResolveAutoForResponses(rb, rawBody, req, 7)
+		if shouldFail || wire == nil {
+			t.Fatalf("expected a decision, shouldFail=%v wire=%v", shouldFail, wire)
+		}
+		if wire.ChosenModel != "model-original" || rb.Model != "model-original" {
+			t.Fatalf("responses auto failback did not happen: wire=%q body=%q", wire.ChosenModel, rb.Model)
+		}
+		if _, ok := pref.GetDegraded(context.Background(), sessionID); ok {
+			t.Fatal("responses failback must clear the degrade record")
+		}
+	})
+}
+
+// TestAutoModelFailback_CrossRequestDegradeRecorded —— 2026-12-28 审计修正：
+// 当原模型在决策前就被可用性过滤剔除，auto 下一轮会直接改选 B（同请求内
+// 没有 dispatch 换模）⇒ 旧实现不会写降级记忆，A 恢复后无法回切。现在必须
+// 依据「上一次成功模型 ≠ 本次决策，且上一次模型当前不可路由」落账。
+//
+// 对照：上一次模型仍可路由（普通任务/评分切换）时不得制造降级记忆。
+func TestAutoModelFailback_CrossRequestDegradeRecorded(t *testing.T) {
+	pref := newTestSessionPreference(t)
+	const sessionID = "sess-cross-request"
+	if err := pref.Set(context.Background(), sessionID, 42, "model-original"); err != nil {
+		t.Fatalf("seed pref: %v", err)
+	}
+
+	ch := &ChatHandler{}
+	decider := newE2EDecider() // chosen = claude-sonnet-4.5
+	decider.ModelRoutableChecker = func(_ context.Context, name string) bool {
+		return name != "model-original" // original model is down
+	}
+	ch.SetAutoRoute(decider)
+	ch.sessionPref = pref
+
+	reqBody := &chatRequestBody{Model: autoRequestMagic, Messages: []byte(`[{"role":"user","content":"write a function"}]`)}
+	rawBody := []byte(`{"model":"auto","messages":[{"role":"user","content":"write a function"}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	req.Header.Set("X-Gw-Session-Id", sessionID)
+
+	_, wire, shouldFail := ch.maybeResolveAuto(reqBody, rawBody, req, 7)
+	if shouldFail || wire == nil {
+		t.Fatalf("expected a decision, shouldFail=%v wire=%v", shouldFail, wire)
+	}
+	if wire.ChosenModel != "claude-sonnet-4.5" {
+		t.Fatalf("chosen model = %q, want fallback claude-sonnet-4.5", wire.ChosenModel)
+	}
+	deg, ok := pref.GetDegraded(context.Background(), sessionID)
+	if !ok {
+		t.Fatal("an availability-driven cross-request model switch must be recorded as degraded")
+	}
+	if deg.OriginModel != "model-original" || deg.FallbackModel != "claude-sonnet-4.5" {
+		t.Fatalf("degrade record = %+v, want origin=model-original fallback=claude-sonnet-4.5", deg)
+	}
+
+	// Negative control: previous model still routable => ordinary task/score
+	// switch, must NOT create degrade memory.
+	const healthySession = "sess-cross-request-healthy"
+	if err := pref.Set(context.Background(), healthySession, 42, "model-other-available"); err != nil {
+		t.Fatalf("seed pref: %v", err)
+	}
+	decider.ModelRoutableChecker = func(_ context.Context, _ string) bool { return true }
+	reqBody2 := &chatRequestBody{Model: autoRequestMagic, Messages: []byte(`[{"role":"user","content":"write a function"}]`)}
+	req2 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	req2.Header.Set("X-Gw-Session-Id", healthySession)
+	if _, _, shouldFail := ch.maybeResolveAuto(reqBody2, rawBody, req2, 7); shouldFail {
+		t.Fatal("healthy re-decision must not fail")
+	}
+	if _, ok := pref.GetDegraded(context.Background(), healthySession); ok {
+		t.Fatal("a re-decision away from a still-routable model must not be treated as degradation")
+	}
+}
+
+// TestAutoModelFailback_ThirdModelAdvancesFallbackWhenFallbackDead —— 审计修正：
+// 降级链 A → B 之后决策器改选 C，若 B 也已不可路由，则 fallback 应前移为 C
+// 且 origin 仍保留 A，避免记录永远停在已死的 B 上导致回切失效。
+func TestAutoModelFailback_ThirdModelAdvancesFallbackWhenFallbackDead(t *testing.T) {
+	pref := newTestSessionPreference(t)
+	const sessionID = "sess-third-advance"
+	if err := pref.MarkDegraded(context.Background(), sessionID, "model-original", "model-fallback", "no_node"); err != nil {
+		t.Fatalf("mark degraded: %v", err)
+	}
+	ch := &ChatHandler{}
+	decider := newSingleCandidateE2EDecider("model-third")
+	decider.ModelRoutableChecker = func(_ context.Context, name string) bool {
+		return name == "model-third" // both A and B are down
+	}
+	ch.SetAutoRoute(decider)
+	ch.sessionPref = pref
+
+	reqBody := &chatRequestBody{Model: autoRequestMagic, Messages: []byte(`[{"role":"user","content":"write a function"}]`)}
+	rawBody := []byte(`{"model":"auto","messages":[{"role":"user","content":"write a function"}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	req.Header.Set("X-Gw-Session-Id", sessionID)
+
+	_, wire, shouldFail := ch.maybeResolveAuto(reqBody, rawBody, req, 7)
+	if shouldFail || wire == nil {
+		t.Fatalf("expected a decision, shouldFail=%v wire=%v", shouldFail, wire)
+	}
+	if wire.ChosenModel != "model-third" {
+		t.Fatalf("chosen model = %q, want decider's third model", wire.ChosenModel)
+	}
+	deg, ok := pref.GetDegraded(context.Background(), sessionID)
+	if !ok {
+		t.Fatal("degrade record must be kept")
+	}
+	if deg.OriginModel != "model-original" || deg.FallbackModel != "model-third" {
+		t.Fatalf("degrade record = %+v, want origin=model-original fallback=model-third", deg)
+	}
+}

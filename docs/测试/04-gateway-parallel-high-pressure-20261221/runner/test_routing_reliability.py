@@ -120,6 +120,44 @@ class PureHelperTests(unittest.TestCase):
         self.assertEqual(rr.select_target_cred({99564: ["a"], 99563: ["b"]}), 99563)
         self.assertEqual(rr.select_target_cred({99564: ["a"], 99563: ["b", "c"]}), 99563)
 
+    def test_select_target_cred_rotates_with_exclude(self):
+        creds = {99564: ["a"], 99563: ["b", "c"]}
+        self.assertEqual(rr.select_target_cred(creds, exclude={99563}), 99564)
+        # Every candidate used -> fall back to the full set (never None).
+        self.assertEqual(rr.select_target_cred(creds, exclude={99563, 99564}), 99563)
+        self.assertEqual(rr.select_target_cred(creds, exclude=set()), 99563)
+
+    def test_session_prefix_for_scenario_isolated_and_sanitized(self):
+        p2 = rr.session_prefix_for_scenario("R-02-transient-500")
+        p3 = rr.session_prefix_for_scenario("R-03-slow")
+        self.assertEqual(p2, "rr-R-02-transient-500")
+        self.assertNotEqual(p2, p3)
+        self.assertEqual(rr.session_prefix_for_scenario("a b/c"), "rr-a-b-c")
+        self.assertEqual(rr.session_prefix_for_scenario(""), "rr-scenario")
+
+    def test_count_failover_requests_only_affected_ok_non_fault_cred(self):
+        port_by_cred = {99563: 19080, 99564: 19081}
+        recs = [
+            _record("s1", 1, req="aa" * 16),  # affected, served by sibling -> count
+            _record("s1", 2, req="ab" * 16),  # affected, served by fault cred -> no
+            _record("s2", 3, req="ac" * 16),  # unaffected session -> no
+            _record("s1", 4, ok=False, err="gateway_5xx", req="ad" * 16),  # failed -> no
+            _record("s1", 5, req="ae" * 16),  # no decision row -> no
+        ]
+        decisions = {
+            "aa" * 16: {"chosen_credential_id": 99564},
+            "ab" * 16: {"chosen_credential_id": 99563},
+            "ac" * 16: {"chosen_credential_id": 99564},
+        }
+        n = rr.count_failover_requests(
+            recs, decisions, ["s1"], {"s1": 99563}, port_by_cred, [19080]
+        )
+        self.assertEqual(n, 1)
+        self.assertEqual(
+            rr.count_failover_requests(recs, decisions, [], {"s1": 99563}, port_by_cred, [19080]),
+            0,
+        )
+
     def test_affected_sessions_for_ports_maps_cred_to_port(self):
         # port_by_cred is credential_id -> mock port; fault_ports are ports.
         port_by_cred = {99563: 19080, 99564: 19081, 99569: 19086, 99570: 19087, 99573: 19090}
@@ -261,6 +299,95 @@ class PureHelperTests(unittest.TestCase):
         self.assertEqual(m3["fault_port_attempts_bounded"]["status"], "FAIL")
         self.assertEqual(m3["sibling_nodes_serving"]["status"], "FAIL")
 
+    def test_judge_common_max_ok_rate_ceiling(self):
+        all_bad = rr.summarize_records(
+            [_record("s", 1, ok=False, err="gateway_5xx"), _record("s", 2, ok=False, err="gateway_5xx")]
+        )
+        checks = rr.judge_common(
+            all_bad,
+            min_ok_rate=0.0,
+            allow_error_classes=["gateway_5xx"],
+            max_ok_rate=0.0,
+        )
+        m = {c["name"]: c for c in checks}
+        self.assertEqual(m["ok_rate"]["status"], "PASS")
+        self.assertEqual(m["ok_rate_ceiling"]["status"], "PASS")
+        # Any success under an all-down fault proves the fault was not total.
+        some_ok = rr.summarize_records([_record("s", 1), _record("s", 2)])
+        checks2 = rr.judge_common(
+            some_ok, min_ok_rate=0.0, allow_error_classes=[], max_ok_rate=0.0
+        )
+        self.assertEqual({c["name"]: c for c in checks2}["ok_rate_ceiling"]["status"], "FAIL")
+
+    def test_judge_fault_observability_checks(self):
+        stats = rr.summarize_records([_record("s", 1), _record("s", 2)])
+        good = rr.judge_fault(
+            stats,
+            {"19080": 3, "19081": 10},
+            [19080],
+            min_ok_rate=0.99,
+            allow_error_classes=[],
+            max_fault_port_requests=None,
+            max_latency_ms=None,
+            check_siblings=True,
+            min_fault_port_requests=1,
+            min_each_fault_port_requests=1,
+            fault_port_errors=2,
+            min_fault_port_errors=1,
+            fault_port_error_deltas={"19080": 2},
+            min_each_fault_port_errors=1,
+            failover_requests=4,
+        )
+        m = {c["name"]: c for c in good}
+        for name in (
+            "fault_port_requests_observed",
+            "fault_ports_all_touched",
+            "fault_injection_observed",
+            "fault_port_errors_all_ports",
+            "failover_observed",
+        ):
+            self.assertEqual(m[name]["status"], "PASS", name)
+        # Zero injection / no real failover on affected sessions must FAIL.
+        bad = rr.judge_fault(
+            stats,
+            {"19080": 0, "19081": 10},
+            [19080],
+            min_ok_rate=0.99,
+            allow_error_classes=[],
+            max_fault_port_requests=None,
+            max_latency_ms=None,
+            check_siblings=True,
+            min_fault_port_requests=1,
+            min_each_fault_port_requests=1,
+            fault_port_errors=0,
+            min_fault_port_errors=1,
+            fault_port_error_deltas={"19080": 0},
+            min_each_fault_port_errors=1,
+            failover_requests=0,
+        )
+        mb = {c["name"]: c for c in bad}
+        for name in (
+            "fault_port_requests_observed",
+            "fault_ports_all_touched",
+            "fault_injection_observed",
+            "fault_port_errors_all_ports",
+            "failover_observed",
+        ):
+            self.assertEqual(mb[name]["status"], "FAIL", name)
+        # failover_observed is skipped for all-down (check_siblings=False).
+        all_down = rr.judge_fault(
+            stats,
+            {"19080": 3},
+            [19080],
+            min_ok_rate=0.99,
+            allow_error_classes=[],
+            max_fault_port_requests=None,
+            max_latency_ms=None,
+            check_siblings=False,
+            failover_requests=0,
+        )
+        self.assertNotIn("failover_observed", {c["name"] for c in all_down})
+
     def test_judge_warmup_unknown_without_db(self):
         stats = rr.summarize_records([_record("s1", 1), _record("s1", 2)])
         warm = rr.analyze_warmup([_record("s1", 1), _record("s1", 2)], {})
@@ -342,6 +469,88 @@ class ScenarioSpecTests(unittest.TestCase):
             # gateway latency (run 20261225T135958-35578 -> sticky_stable
             # UNKNOWN). 30s gives >=2 rounds per session within timeout.
             self.assertGreaterEqual(spec["warmup"]["duration_seconds"], 30, sid)
+            if spec["kind"] != "healthy":
+                # Every fault scenario must prove the injection actually hit
+                # the faulted mock port(s); v9 only asserted this for R-05.
+                self.assertGreaterEqual(
+                    spec["fault"].get("min_fault_port_requests", 0), 1, sid
+                )
+                if sid != "R-03-slow":
+                    # slow mode returns 200 after sleeping (no requests_error)
+                    self.assertGreaterEqual(
+                        spec["fault"].get("min_fault_port_errors", 0), 1, sid
+                    )
+                self.assertGreaterEqual(
+                    spec["recovery"]["max_wait_seconds"], 600, sid
+                )
+
+    def test_fault_injection_specs_tightened(self):
+        specs = rr.scenario_specs()
+        r10 = specs["R-10-all-down"]["fault"]
+        self.assertEqual(r10["profile"]["mode"], "server_error")
+        self.assertEqual(r10["profile"]["server_error_rate"], 1.0)
+        self.assertEqual(r10["max_ok_rate"], 0.0)
+        self.assertGreaterEqual(r10["min_fault_port_requests"], 1)
+        self.assertGreaterEqual(r10["min_fault_port_errors"], 1)
+        self.assertGreaterEqual(specs["R-10-all-down"]["recovery"]["max_wait_seconds"], 720)
+        r3 = specs["R-03-slow"]["fault"]
+        self.assertEqual(r3["profile"]["mode"], "slow")
+        self.assertEqual(r3["profile"]["slow_latency_min_ms"], 5000)
+        self.assertEqual(r3["profile"]["slow_latency_max_ms"], 30000)
+        self.assertNotIn("latency_min_ms", r3["profile"])
+        self.assertEqual(r3["max_fault_port_attempts_per_affected"], 1.5)
+        r8 = specs["R-08-auth-401"]["recovery"]
+        self.assertGreaterEqual(r8["max_wait_seconds"], 1500)
+        r12 = specs["R-12-mixed-heavy"]["fault"]
+        self.assertEqual(r12["min_each_fault_port_requests"], 1)
+        self.assertEqual(r12["min_each_fault_port_errors"], 1)
+        # Rotation state is isolated per scenario prefix.
+        prefixes = {rr.session_prefix_for_scenario(sid) for sid in specs}
+        self.assertEqual(len(prefixes), len(specs))
+
+    def test_run_agent_phase_uses_scenario_scoped_session_prefix(self):
+        import tempfile
+        from unittest import mock
+
+        cmds = []
+        rec = _record("s1", 1)
+
+        def fake_ssh(host, cmd, **kw):
+            cmds.append(cmd)
+            if "routing_reliability_agent.py" in cmd:
+                return 0, json.dumps({"total": 1, "ok": 1}), ""
+            if cmd.endswith("summary.json"):
+                return 0, json.dumps({"total": 1, "ok": 1}), ""
+            if cmd.endswith("requests.jsonl"):
+                return 0, json.dumps(rec) + "\n", ""
+            return 0, "", ""
+
+        with tempfile.TemporaryDirectory() as td:
+            runtime = {
+                "run_id": "r1",
+                "run_dir": Path(td),
+                "gateway_url": "http://192.168.31.211:8781",
+                "model": rr.DEFAULT_MODEL,
+                "run_seed": 7,
+                "keys_json": "[]",
+            }
+            with mock.patch.object(rr.ctl, "ssh_run", side_effect=fake_ssh), \
+                    mock.patch.object(
+                        rr,
+                        "query_phase_decisions",
+                        return_value={"rows": {}, "error": None},
+                    ), \
+                    mock.patch.object(rr.time, "sleep", lambda *_a: None):
+                out = rr.run_agent_phase(
+                    runtime,
+                    "R-02-transient-500",
+                    "fault",
+                    clients=2,
+                    duration_seconds=1,
+                    timeout_seconds=5,
+                )
+        self.assertEqual(out["phase"], "fault")
+        self.assertIn("--session-prefix rr-R-02-transient-500", cmds[0])
 
     def test_phase_effective_ports(self):
         specs = rr.scenario_specs()
