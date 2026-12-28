@@ -75,6 +75,43 @@ type dispatchCtx struct {
 	// the returned trace detached from subsequent planning evaluations.
 	traceMu     sync.Mutex
 	routeRounds []TraceRound
+
+	// attemptSeq counts the upstream attempts of this request (1-based).
+	//
+	// 2026-12-28（12h 审计 P2-1）：2026-08-17 的 AUDIT_24H B2b 重构把老执行
+	// 路径（executor.go 内联候选循环）整体退役，改由 dispatch 管线独占候选
+	// 周期；该循环里「凭据故障转移之间重置流捕获器」的那一行
+	// （params.Capture.Reset()）随循环一起被删掉，而 dispatch 管线内没有任何
+	// 接管者（domains/dispatch 全域零 audit.Capture 引用）。请求级的
+	// *audit.StreamCapture 因此被所有候选尝试共享 ⇒ 失败尝试的 chunk 计数、
+	// 响应正文与 interrupted 标志会并入成功尝试的审计行（失败凭据的半截正文
+	// 出现在成功行的 stream_text_content 里）。attemptSeq 用于恢复「第 2 次
+	// 尝试起先重置捕获器」的老语义。
+	attemptSeq atomic.Int32
+}
+
+// resetCaptureForAttempt 把请求级流捕获器对齐到本次尝试的起点。
+//
+// 第 1 次尝试不重置（捕获器本就是请求新建的）；第 2 次尝试起重置，语义与
+// 2026-08-17 之前老执行路径完全一致（executor.go 内联候选循环中的
+// params.Capture.Reset()）。Reset() 自身保留 finalFinish / supplierTimeoutReason
+// （请求级诊断证据，见 domains/hooks/audit/audit.go 的 KEEP 注释），清零的只是
+// 逐尝试的 chunk 计数 / 正文 / 标志位。
+//
+// 判定用「捕获器是否存在」而非老路径的 params.IsStream 代理条件：捕获器一旦
+// 存在，它记的就是「本次尝试」的数据，必须按尝试隔离；老路径的 IsStream 只是
+// 「有没有捕获器」的粗略代理（捕获器由 handler 按流式请求创建）。
+func (d *dispatchCtx) resetCaptureForAttempt() {
+	if d == nil || d.params == nil {
+		return
+	}
+	if d.attemptSeq.Add(1) <= 1 {
+		return
+	}
+	if d.params.Capture == nil {
+		return
+	}
+	d.params.Capture.Reset()
 }
 
 // SetDispatchPipeline wires the V2 dispatch pipeline. The pipeline is the
@@ -531,6 +568,9 @@ func (e *Executor) dispatchForward(ctx context.Context, qr *dispatch.QueuedReque
 	// ActionUpstreamRequest is emitted by beginUpstreamAttempt immediately
 	// before the real HTTP call. Dispatch preparation can still fail in the
 	// circuit, limiter, or key rotator and must not look like provider traffic.
+	//
+	// 逐尝试的审计捕获器隔离在 forwardForDispatch 内完成（见该函数内的
+	// P2-1 注释）：那是「本次上游尝试真正开始」的唯一收敛点。
 	return e.forwardForDispatch(dctx, cand, attemptRef.AttemptID, qr.FirstSemanticByteCallback(), qr.OnExtraUpstreamCall, ctx)
 }
 
@@ -1239,6 +1279,19 @@ func localDestinationChanged() dispatch.ForwardOutcome {
 // executeOpenAI/executeAnthropic → success/error side effects) but returns
 // control to the dispatch mover on pre-firstbyte failure.
 func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate, attemptID string, firstSemanticByte func(), extraUpstreamCall func(), dispatchContexts ...context.Context) (out dispatch.ForwardOutcome) {
+	// 2026-12-28（12h 审计 P2-1）：在真正发起本次上游调用之前，把请求级流
+	// 捕获器对齐到本次尝试的起点。dispatch 管线对同一请求的多次尝试串行执行
+	// 且共享同一个 *audit.StreamCapture，若不在此处隔离，第 2 次尝试的审计行
+	// 会并入第 1 次（失败）尝试的 chunk 计数 / 响应正文 / interrupted 标志
+	// —— 失败凭据吐出的半截正文会出现在成功行的 stream_text_content 里。
+	//
+	// 2026-08-17 的 AUDIT_24H B2b 重构退役了老执行路径（executor.go 内联候选
+	// 循环），该循环里「凭据故障转移之间重置捕获器」的一行随循环一起被删，
+	// 且 dispatch 管线内无接管者（domains/dispatch 全域零 audit.Capture 引用）。
+	// 语义与老路径一致：第 1 次尝试不重置（捕获器本就是请求新建的），第 2 次
+	// 尝试起重置。Reset() 自身保留 finalFinish / supplierTimeoutReason
+	// （请求级诊断证据，见 domains/hooks/audit/audit.go 的 KEEP 注释）。
+	dctx.resetCaptureForAttempt()
 	paramsCopy := *dctx.params
 	if len(dispatchContexts) > 0 && dispatchContexts[0] != nil {
 		paramsCopy.R = paramsCopy.R.WithContext(inferencepath.Inherit(dispatchContexts[0], paramsCopy.R.Context()))
