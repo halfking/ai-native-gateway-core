@@ -1,3 +1,59 @@
+# Codex CLI 环境说明
+
+## Fact-Forcing Gate（PreToolUse Hook）
+
+**状态**：⚠️ 实现位置未定位 | **类型**：PreToolUse hook | **标识符**：`pre:bash:gateguard-fact-force`
+
+### 触发条件
+
+每个 Codex 会话的**首次 bash 命令执行前**，Gate 会拦截并要求陈述两个事实：
+1. **当前用户请求**（一句话描述）
+2. **该命令验证或产出的内容**
+
+### 合规方法
+
+在执行 bash 命令前，使用自然语言陈述上述两个事实，例如：
+```
+当前用户请求：只读诊断近期会话中首次命令被拦截的问题
+本命令作用：搜索包含 "gate" 的文件以定位 Gate 实现代码
+```
+
+然后执行命令，Gate 会放行。
+
+### 拦截原文示例
+
+```
+Command blocked by PreToolUse hook: [Fact-Forcing Gate]
+
+Before the first Bash command this session, present these facts:
+
+1. The current user request in one sentence
+2. What this specific command verifies or produces
+
+Present the facts, then retry the same operation.
+
+Recovery: if GateGuard is blocking setup or repair work, run this session with 
+`ECC_GATEGUARD=off` or add `pre:bash:gateguard-fact-force` to `ECC_DISABLED_HOOKS`
+```
+
+### ⚠️ 重要说明
+
+1. **不建议禁用**：虽然拦截信息提供了 `ECC_GATEGUARD=off` 绕过方案，但这会降低保护。建议遵守陈述事实的要求。
+
+2. **实现未定位**：Gate 源码未在 ACC toolkit (`$ACC_TOOLKIT_ROOT`) 中找到，可能位于 Codex CLI 内部或二进制插件。这导致：
+   - 无法查阅完整触发逻辑
+   - 无法确认是否有场景豁免机制
+   - 可观测性不足（无状态查询、无日志）
+
+3. **建议改善方向**（需 Codex 维护者实施）：
+   - **文档透明化**（P0）：补充完整使用说明和设计意图
+   - **可观测性增强**（P1）：提供 `codex gate status` 查询命令和拦截日志
+   - **上下文感知**（P2）：考虑对只读命令（ls/cat/grep）的场景豁免
+
+4. **诊断报告**：详细分析见 `docs/diagnostics/2026-12-28-fact-forcing-gate-analysis.md`
+
+---
+
 > ★★★★ **★ L540（2026-12-28 07:0x，开写前取号：四查 `L540`／「第 408 轮」**全 0**（数字边界；主档＋归档＋manifest＋声明册＋父仓 docs 均 0；git log 原始子串命中合并提交 `8ebb8d2ffb` 标题「第 408 轮台账块」，文件内容 0 非占用）⇒ **终取 `L540`／「第 408 轮」**）★★**：**「§7-3 派生面 LogsTab 8 条源码断言转运行时/DOM/属性探针（零产品代码改动）」**
 > ★★★★ **① 【范围与判据】**：**任务来源**＝04 规划续作；上一轮 `ask_user` 问卷 **60 秒超时自动选中推荐项**「LogsTab（8 条）」（`responseSource=automatic_timeout`、`explicitUserConfirmation=false`；非 owner 显式确认、可随时更改）｜**起点**＝`ffee50d8d8`（子仓 L539；实取 `16a3a7d3f6` 合并笔）／`b9519dc`（父仓 L539）｜**判据**＝`LogsTab.responsive.test.ts` 的 `codeOnly` 断言 8 条（8 行）→0；派生面 3 文件／18 条（18 行）→**2 文件／10 条（10 行）**；css 断言 0 不变｜零产品代码改动
 > ★★★★ **② 【改动明细】**：**`LogsTab.responsive.test.ts`（8→0；229 增／70 删；21 it 不变；零产品代码）**：导入 `ResponsiveDataView`／`HyperLoadMore`＋`scriptOnly`；`getProviderLogs`／`getProviderCredentials` hoisted spy＋`ctrl.total`；筛选真源（`scriptOnly` 的 `filterBody` 定义 1／调用≥3；桌面与 compact 改 `.cf-status=false` 后请求体 `success=false`、compact `page=1`／`page_size=50`、两路键集合一致含 `from_ts`／`to_ts`）；rowKey（compact `nullRequestId+fullPage1` 50 卡→加载 53 卡、含 `model-51`／`model-52`／`model-53`／`model-1#g1`）；页码与连续加载独立（`scriptOnly` 两状态声明各 1＋无 `continuous.*.value=` 写入；桌面下一页 `page=2`／表格 2 行／`2 / 3`／无尾部；compact 首屏 50 卡／无 `.pager`／加载后 53 卡）；页码条与尾部互斥（桌面 total>50 两 `.pager`＋无尾部＋有表；total=50 桌面 0 pager＋无尾部；compact 0 pager＋1 尾部＋无表）；items→rows 映射（RDV rows 3 条 `model-1..3`、桌面表 3 行、`共 120 条`、`resps` 保持 `items` 无 `rows`、`HyperLoadMore` loadedCount 3；`fullPage1` 50 卡 `hasMore=true` 守 total 回传）；端点（`scriptOnly` 3 token＋stub `fetch`／`XMLHttpRequest`＋spy 首屏 1／查询 2／compact 3，凭据 1→2，fetch／XHR 0）
