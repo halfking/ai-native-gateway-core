@@ -21,9 +21,10 @@ import (
 )
 
 type auditResolver struct {
-	lock  sync.Mutex
-	seen  map[string]bool
-	ready chan struct{}
+	routes map[string][]provider.Candidate
+	lock   sync.Mutex
+	seen   map[string]bool
+	ready  chan struct{}
 }
 
 func (*auditResolver) Enabled() bool                           { return true }
@@ -50,6 +51,9 @@ func (pool *auditResolver) GetCandidatesByModality(ctx context.Context, model, p
 	case <-time.After(8 * time.Second):
 		return nil, nil, fmt.Errorf("no overlap")
 	}
+	if pool.routes != nil {
+		return append([]provider.Candidate(nil), pool.routes[model]...), &provider.Policy{TierFallbackMax: 4}, nil
+	}
 	candidate := provider.Candidate{ProviderID: 1, DirectLocal: true, BaseURL: "http://127.0.0.1:1", RawModel: model}
 	if model != "local" {
 		candidate = provider.Candidate{ProviderID: 2, BaseURL: "https://external.invalid", RawModel: model}
@@ -65,6 +69,10 @@ func TestLivePageReplay(t *testing.T) {
 	runArrival(t, "LIVE_DIST", "/live")
 }
 
+func TestLiveDispatchReplay(t *testing.T) {
+	runArrival(t, "LIVE_DIST", "/live?dispatch=1")
+}
+
 func runArrival(t *testing.T, key, path string) {
 	t.Helper()
 	dist := os.Getenv(key)
@@ -75,12 +83,19 @@ func runArrival(t *testing.T, key, path string) {
 		t.Fatal(err)
 	}
 	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
-	defer client.Close()
+	t.Cleanup(func() { _ = client.Close() })
+	// These serial browser cases reuse fixed IDs, including ingress-only requests.
+	liveactions.ResetSeqForTest()
 	emitter := liveactions.NewEmitter(client, 32)
-	defer emitter.Close()
+	t.Cleanup(func() {
+		emitter.Close()
+		if emitter.DroppedTotal() != 0 || emitter.RedisFailuresTotal() != 0 {
+			t.Error("event delivery error")
+		}
+	})
 	hub := admin.NewLiveStreamSSEHub(nil, admin.LiveStreamConfig{RedisClient: client, ActionPollInterval: 50 * time.Millisecond})
 	go hub.Run()
-	defer hub.Stop()
+	t.Cleanup(hub.Stop)
 	chat := streaming.NewChatHandler(nil, nil, nil, nil, nil, nil)
 	pool := &auditResolver{seen: map[string]bool{}, ready: make(chan struct{})}
 	chat.SetExecutor(nil, pool, nil)
@@ -91,13 +106,17 @@ func runArrival(t *testing.T, key, path string) {
 			next.ServeHTTP(writer, req)
 		})
 	})
+	dispatching := path == "/live?dispatch=1"
+	if dispatching {
+		setupDispatch(t, chat, pool, emitter, hub)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/admin/live-stream", func(writer http.ResponseWriter, req *http.Request) {
 		hub.HandleLiveStream(writer, admin.SetAuthContext(req, &admin.AuthContext{Role: "super_admin"}))
 	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		chat.ServeHTTP(w, r)
-		if path == "" {
+		if path == "" || dispatching {
 			return
 		}
 		// Supply the telemetry card only. The handler emits the real arrival independently.
@@ -136,8 +155,5 @@ func runArrival(t *testing.T, key, path string) {
 	case <-pool.ready:
 	default:
 		t.Fatal("missing concurrent overlap")
-	}
-	if emitter.DroppedTotal() != 0 || emitter.RedisFailuresTotal() != 0 {
-		t.Fatal("event delivery error")
 	}
 }
