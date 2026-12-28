@@ -578,5 +578,9 @@ installer-gui/llm-gateway-installer-tui
 .codex-notes/
 .planning/.active_plan
 .codex-selfcheck-progress.md
-# 脱敏集成测试脚本每次生成到 tests/.test-output/（可再生的运行产物，不入库）
+
+# Test output directories
 tests/.test-output/
+test-results-*/
+coverage*.out
+coverage*.html

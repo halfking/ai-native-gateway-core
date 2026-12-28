@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# Full Test Suite Runner (Local Simulation of CI)
+#
+# Purpose: Run complete test suite locally with coverage reports
+# Usage: bash scripts/run-full-test-suite.sh [--skip-db] [--skip-frontend]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+# Configuration
+SKIP_DB=false
+SKIP_FRONTEND=false
+OUTPUT_DIR="${PROJECT_ROOT}/test-results-$(date +%Y%m%d-%H%M%S)"
+
+# Parse arguments
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --skip-db)
+      SKIP_DB=true
+      shift
+      ;;
+    --skip-frontend)
+      SKIP_FRONTEND=true
+      shift
+      ;;
+    *)
+      echo "Unknown option: $1"
+      exit 1
+      ;;
+  esac
+done
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+log_info() {
+    echo -e "${GREEN}[INFO]${NC} $*"
+}
+
+log_warn() {
+    echo -e "${YELLOW}[WARN]${NC} $*"
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $*"
+}
+
+# Create output directory
+mkdir -p "${OUTPUT_DIR}"
+
+log_info "======================================================"
+log_info "Full Test Suite Runner"
+log_info "Output: ${OUTPUT_DIR}"
+log_info "======================================================"
+
+# Track results
+TOTAL_TESTS=0
+PASSED_TESTS=0
+FAILED_TESTS=0
+
+# ==================================================
+# 1. Go Tests with Coverage
+# ==================================================
+log_info "=== Phase 1: Go Tests with Coverage ==="
+
+if [ "$SKIP_DB" = true ]; then
+    log_warn "Skipping database-dependent tests"
+    go test ./... -short -coverprofile="${OUTPUT_DIR}/coverage-go.out" -covermode=atomic \
+        2>&1 | tee "${OUTPUT_DIR}/go-test.log"
+else
+    log_info "Running all Go tests (including database tests)"
+    go test ./... -coverprofile="${OUTPUT_DIR}/coverage-go.out" -covermode=atomic \
+        2>&1 | tee "${OUTPUT_DIR}/go-test.log"
+fi
+
+if [ $? -eq 0 ]; then
+    log_info "✓ Go tests passed"
+    ((PASSED_TESTS++))
+else
+    log_error "✗ Go tests failed"
+    ((FAILED_TESTS++))
+fi
+((TOTAL_TESTS++))
+
+# Generate Go coverage report
+if [ -f "${OUTPUT_DIR}/coverage-go.out" ]; then
+    go tool cover -html="${OUTPUT_DIR}/coverage-go.out" -o "${OUTPUT_DIR}/coverage-go.html"
+    go tool cover -func="${OUTPUT_DIR}/coverage-go.out" > "${OUTPUT_DIR}/coverage-go-summary.txt"
+    log_info "Go coverage report: ${OUTPUT_DIR}/coverage-go.html"
+fi
+
+# ==================================================
+# 2. Security Desensitization Tests
+# ==================================================
+log_info "=== Phase 2: Security Desensitization Tests ==="
+
+cd "${PROJECT_ROOT}"
+bash tests/security_desensitization_integration_test.sh 2>&1 | tee "${OUTPUT_DIR}/security-test.log"
+
+if [ $? -eq 0 ]; then
+    log_info "✓ Security tests passed"
+    ((PASSED_TESTS++))
+else
+    log_error "✗ Security tests failed"
+    ((FAILED_TESTS++))
+fi
+((TOTAL_TESTS++))
+
+# ==================================================
+# 3. Frontend Tests with Coverage
+# ==================================================
+if [ "$SKIP_FRONTEND" = false ]; then
+    log_info "=== Phase 3: Frontend Tests with Coverage ==="
+    
+    cd "${PROJECT_ROOT}/web"
+    
+    if [ ! -d "node_modules" ]; then
+        log_info "Installing frontend dependencies..."
+        npm install
+    fi
+    
+    npm test -- --coverage --reporter=verbose 2>&1 | tee "${OUTPUT_DIR}/frontend-test.log"
+    
+    if [ $? -eq 0 ]; then
+        log_info "✓ Frontend tests passed"
+        ((PASSED_TESTS++))
+    else
+        log_error "✗ Frontend tests failed"
+        ((FAILED_TESTS++))
+    fi
+    ((TOTAL_TESTS++))
+    
+    # Copy frontend coverage
+    if [ -d "coverage" ]; then
+        cp -r coverage "${OUTPUT_DIR}/coverage-frontend"
+        log_info "Frontend coverage report: ${OUTPUT_DIR}/coverage-frontend/index.html"
+    fi
+else
+    log_warn "Skipping frontend tests"
+fi
+
+# ==================================================
+# 4. Compile Verification
+# ==================================================
+log_info "=== Phase 4: Compile Verification ==="
+
+cd "${PROJECT_ROOT}"
+go build -o "${OUTPUT_DIR}/gateway-test" ./cmd/gateway 2>&1 | tee "${OUTPUT_DIR}/compile.log"
+
+if [ $? -eq 0 ] && [ -f "${OUTPUT_DIR}/gateway-test" ]; then
+    log_info "✓ Compilation passed"
+    ls -lh "${OUTPUT_DIR}/gateway-test"
+    ((PASSED_TESTS++))
+else
+    log_error "✗ Compilation failed"
+    ((FAILED_TESTS++))
+fi
+((TOTAL_TESTS++))
+
+# ==================================================
+# Generate Combined Report
+# ==================================================
+log_info "=== Generating Combined Report ==="
+
+cat > "${OUTPUT_DIR}/REPORT.md" << EOF
+# Full Test Suite Report
+
+**Generated:** $(date -u +"%Y-%m-%d %H:%M:%S UTC")  
+**Location:** ${OUTPUT_DIR}
+
+## Summary
+
+| Metric | Value |
+|--------|-------|
+| Total Tests | ${TOTAL_TESTS} |
+| Passed | ${PASSED_TESTS} |
+| Failed | ${FAILED_TESTS} |
+| Pass Rate | $(awk "BEGIN {printf \"%.1f\", (${PASSED_TESTS}/${TOTAL_TESTS})*100}")% |
+
+## Test Results
+
+1. **Go Tests**: $(grep -q "PASS" "${OUTPUT_DIR}/go-test.log" && echo "✓ PASS" || echo "✗ FAIL")
+2. **Security Tests**: $(grep -q "PASSED" "${OUTPUT_DIR}/security-test.log" && echo "✓ PASS" || echo "✗ FAIL")
+3. **Frontend Tests**: $([ "$SKIP_FRONTEND" = true ] && echo "⊘ SKIPPED" || (grep -q "passed" "${OUTPUT_DIR}/frontend-test.log" && echo "✓ PASS" || echo "✗ FAIL"))
+4. **Compilation**: $([ -f "${OUTPUT_DIR}/gateway-test" ] && echo "✓ PASS" || echo "✗ FAIL")
+
+## Coverage Reports
+
+- **Go Coverage**: [coverage-go.html](coverage-go.html)
+- **Go Summary**: [coverage-go-summary.txt](coverage-go-summary.txt)
+$([ "$SKIP_FRONTEND" = false ] && echo "- **Frontend Coverage**: [coverage-frontend/index.html](coverage-frontend/index.html)")
+
+## Go Coverage Summary
+
+\`\`\`
+$(tail -10 "${OUTPUT_DIR}/coverage-go-summary.txt" 2>/dev/null || echo "Coverage data not available")
+\`\`\`
+
+## Detailed Logs
+
+- Go Tests: [go-test.log](go-test.log)
+- Security Tests: [security-test.log](security-test.log)
+$([ "$SKIP_FRONTEND" = false ] && echo "- Frontend Tests: [frontend-test.log](frontend-test.log)")
+- Compilation: [compile.log](compile.log)
+
+## Next Steps
+
+1. Review failed tests if any
+2. Check coverage reports for gaps
+3. Address any issues before pushing to main
+
+---
+*Generated by run-full-test-suite.sh*
+EOF
+
+log_info "======================================================"
+log_info "Test Suite Complete"
+log_info "======================================================"
+log_info "Total: ${TOTAL_TESTS} | Passed: ${PASSED_TESTS} | Failed: ${FAILED_TESTS}"
+log_info "Report: ${OUTPUT_DIR}/REPORT.md"
+log_info "======================================================"
+
+if [ ${FAILED_TESTS} -gt 0 ]; then
+    exit 1
+fi
+
+exit 0
