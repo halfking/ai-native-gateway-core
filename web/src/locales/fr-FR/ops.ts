@@ -69,6 +69,17 @@ export default {
 
 
   overview: {
+    callOnce: "Ping de session · Inférence réelle",
+    callHint: "Envoie une requête d'inférence réelle potentiellement facturée. Les contrôles de santé mesurent la disponibilité et les sondes de récupération 429 vérifient si la limitation a cessé ; aucun ne confirme la réussite de cette inférence.",
+    upstream: "ID du modèle en amont",
+    callSuccess: "Inférence réussie",
+    callFailed: "Échec de l'inférence, vérifiez la liaison ou la connexion en amont",
+    rateLimited: "Limité par l'amont, inférence en échec",
+    rejected: "L'amont a refusé l'authentification",
+    missingModel: "Modèle ou point d'accès introuvable en amont",
+    timedOut: "Inférence expirée",
+    noOutput: "Aucune sortie d'inférence valide",
+    routeSession: "Test de session routée (sélection automatique, peut être facturé)",
 
 
 

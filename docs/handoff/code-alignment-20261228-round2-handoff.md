@@ -59,3 +59,59 @@ go test ./internal/ir/ ./domains/dispatch/ ./bg/ -count=1
   推后 `git ls-remote origin refs/heads/main` 与 `git rev-parse HEAD` 对拍。
 - 父仓 `llm-gateway`：`origin` 为 github halfking/ai-native-parent；子模块指针提交参考先例 `045a18a`
   （四个 llm-gateway 子模块指向代码仓 main 提交，installer 保持 `00ecab6`）。
+
+## 五、续轮收口记录（2026-12-28 夜）
+
+> 对应审计报告 §五。起点 `0f35f5b18a`；推送前仍须 `fetch` 核对并行会话新提交。
+
+### 5.1 待办 1–6 状态
+
+1. ~~P1 复合调度策略发布毒化~~ **已修**：`errGovernorSpecInvalid` 哨兵 + `ApplyPolicy` 单凭据
+   隔离（`unavailableGovernor{}`），冷启动同口径；回归 `TestApplyPolicyIsolatesMisconfiguredCompositeCredential`。
+2. ~~P1 复合闸等待/租约面~~ **已修**：`rpmTryAcquirer.TryAcquire` 一次性非阻塞，饱和立即释放并发槽；
+   `redisSlidingWindowGovernor`/`rpmGovernor` 实现 `TryAcquire`；回归
+   `TestCompositeGovernorSaturatedRPMDoesNotHoldConcurrencySlot`。
+3. ~~P1 PATCH 回归实跑~~ **已修夹具并实跑**：provider 夹具补 `protocol/base_url`、DSN 变量改用
+   `TEST_DATABASE_URL`/`TEST_PG_DSN`/`TEST_DB_URL`、错误详情 JSON 解码后断言；本地 V373 PG17 库
+   7/7 PASS，无残留。
+4. ~~P1 CI 真库接线~~ **已核实并部分修正**：`full-test-suite.yml` 镜像 `postgres:17-alpine` /
+   `redis:7.4.11-alpine` + `TEST_REDIS_URL`；真库变量**不接**（stock PG17 缺 citus/pgcolumnar，
+   权威新装链跑不起来；空库实测 apihub 6 条红），原因写入 workflow 注释；并修正该 workflow 前端
+   覆盖率命令（pnpm 10 `--` 透传导致 `--coverage` 失效）→ `pnpm exec vitest run --coverage ...` +
+   读 `coverage/coverage-summary.json`。
+5. ~~P1 前端实跑~~ **已跑绿**：首跑暴露 29 键 × 6 语种缺失（`83c45d2ec1`/`a840b07be6` 只加
+   zh-CN/en-US）→ 补 6 语种翻译（插 `creds` 块末尾保持 AGENTS.md 行锚）→ 465 文件通过 /
+   6307 用例通过；覆盖率 Lines 66.39% / Statements 63.71% / Branches 52.06% / Functions 55.29%。
+6. ~~P2 全量回归~~ **已跑**：`go test ./...` 455 包 ok / 8 包 FAIL；其中本轮引入的 5 项
+   （lineanchorguard 台账、stdlibguard 旧测试产物、vitestfastguard 清单、datasource 变量名、
+   AGENTS 行锚）已修并定向复跑绿；余下为环境性（插件 unix socket、域名解析）与既有登记簿债
+   （docs_snapshot、W4OpRegistry、admin routes 快照、request surface、script family）。
+   `-race`：dispatch ok 69.603s（0 race）；`./internal/ir/ ./bg/` ok 8.129s / ok 63.257s（0 race）。
+
+### 5.2 新增待办（P1）
+
+- **V373 迁移投递缺口**：`deploy/sql/migrations/V373__credentials_rpm_and_concurrent_mode.sql`
+  在废弃目录、未进入 startup/installer 投递链 ⇒ 新装库/升级库都没有
+  `chk_credentials_concurrency_mode` / `chk_credentials_rpm_and_concurrent_limits`。建议下轮按
+  1022 先例新增 `sql/migrations/startup/1023_*`（+down+单测）、installer embeddata 同步、
+  `runner.go StartupFiles`、重生成 `installed_startup_migrations.tsv`、
+  `scripts/apply-db-revision-sequence.sh` 并跑迁移相关门。
+- 既有并行/守卫台账债：`internal/lineanchorguard` 已重算；`docs_snapshot_ledger.tsv` 仍缺
+  本日 4 份文档登记且 1 条归档行陈旧；`TestW4OpRegistry_MatchesCode` 94 处漂移；
+  `TestAdminRoutesSnapshotMatchesGenerator`（main.go:8567→8590）；`TestRequestSurfaceDocEvidenceStillHolds`
+  3 处区间漂移；`TestScriptFamily*` 计数；`TestShellFullwidthVarGateSeesNonASCIIFileNames` rc=139。
+- 本机环境：插件进程族测试（cmd/gateway 4 + plugin-runtime/controller 6）unix socket 握手超时；
+  `domains/health` `TestHTTPChecker_InvalidURL` 本机 DNS 可解析占位域名。
+
+### 5.3 关键命令补充
+
+```bash
+# 官方生成器/旗标重算
+go run ./cmd/tools/unjudged-ledger
+go test ./internal/vitestfastguard/ -run TestVitestFastGateIncludeListMatchesRule -vitest-fast-gate-update -count=1
+# 本地真库 V373 实跑（本地一次性 *_test 库）
+TEST_DATABASE_URL="postgres://xutaohuang@127.0.0.1:5432/llmgw_stage1_quota_complete_20261228_181812_test?sslmode=disable" \
+  go test ./admin -run TestUpdateCredentialCompositeModeValidation -count=1 -v
+# 前端（本机 store 路径见审计 §5.5 备注）
+cd web && pnpm exec vitest run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=html
+```

@@ -101,6 +101,18 @@ func buildForwarderGovernor(pipe *Pipeline, cred CredentialRef) Governor {
 	if err == nil {
 		return gov
 	}
+	// Deterministic spec errors (e.g. rpm_and_concurrent without Redis, or
+	// missing limits) are fail-closed for that credential on EVERY backend
+	// kind: degrading to newGovernor() would silently drop the RPM leg and
+	// over-admit against the credential's RPM quota.
+	if errors.Is(err, errGovernorSpecInvalid) {
+		slog.Error("dispatch: cold-start governor spec invalid; credential fails closed",
+			"credential_id", cred.CredentialID,
+			"provider_id", cred.ProviderID,
+			"mode", cred.ConcurrencyMode,
+			"error", err)
+		return unavailableGovernor{}
+	}
 	if backend := pipe.GovernorBackend(); backend != nil && backend.Kind() == BackendRedisEnforce {
 		slog.Error("dispatch: cold-start governor unavailable; strict backend remains fail-closed",
 			"credential_id", cred.CredentialID,

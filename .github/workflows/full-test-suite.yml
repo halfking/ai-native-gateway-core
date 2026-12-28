@@ -21,8 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
+      # 2026-12-28 第二轮审计修正：仓库目标 PG17（verify-ci.yml 与
+      # tests/integration 均用 postgres:17-alpine），原镜像 postgres:15 已过期。
       postgres:
-        image: postgres:15
+        image: postgres:17-alpine
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -35,7 +37,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7
+        # 与 verify-ci.yml 对齐（仓库统一拉取 redis:7.4.11-alpine）。
+        image: redis:7.4.11-alpine
         ports:
           - 6379:6379
         options: >-
@@ -54,9 +57,21 @@ jobs:
           cache: true
 
       - name: Run Go Tests with Coverage
+        # 2026-12-28 第二轮审计核实：
+        # - Redis：仓库真 Redis 测试读 TEST_REDIS_URL（21 个测试文件），原 job 只设
+        #   REDIS_URL ⇒ 全部静默 SKIP；service redis 无需 schema，直接补上。
+        # - 真库：仓库真库测试读 TEST_DATABASE_URL / TEST_DB_URL / TEST_PG_DSN
+        #   （262 个测试文件），原 job 只设 DATABASE_URL ⇒ 全部静默 SKIP。
+        #   **不在此处补 TEST_DATABASE_URL**：仓内权威新装链（sql/schema/00-prereqs.sql
+        #   → 01-schema.sql → 02-seed.sql + installed_startup_migrations.tsv）要求
+        #   citus 或 pgcolumnar 扩展，stock postgres:17-alpine 装不了 ⇒ schema 建不起来，
+        #   开了只会大面积红（空库实测 apihub 即报 relation "public.assets" does not exist）。
+        #   真库门仍由 integration-testcontainers-ci.yml（testcontainers / 私有
+        #   citus-pg17 镜像）与 scripts/audit/run-integration-gate.sh 承担。
         env:
           DATABASE_URL: postgres://test:test@localhost:5432/llm_gateway_test?sslmode=disable
           REDIS_URL: redis://localhost:6379
+          TEST_REDIS_URL: redis://localhost:6379
         run: |
           go test ./... -v -count=1 -coverprofile=coverage-go.out -covermode=atomic
 
@@ -130,13 +145,19 @@ jobs:
       - name: Run Frontend Tests with Coverage
         working-directory: web
         run: |
-          pnpm test -- --coverage --reporter=verbose
+          # 2026-12-28 第二轮审计修正：pnpm 10 会把 `pnpm test -- --coverage`
+          # 里的 `--` 原样传给脚本（实测执行 `vitest run -- --coverage`），
+          # 导致 --coverage 不生效、不产出覆盖率（退出码仍为 0）。直接调 vitest。
+          pnpm exec vitest run --coverage --reporter=verbose \
+            --coverage.reporter=text-summary \
+            --coverage.reporter=json-summary \
+            --coverage.reporter=html
 
       - name: Generate Frontend Coverage Report
         working-directory: web
         run: |
           echo "## Frontend Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
-          cat coverage/coverage-summary.txt >> $GITHUB_STEP_SUMMARY || echo "Coverage summary not generated" >> $GITHUB_STEP_SUMMARY
+          cat coverage/coverage-summary.json >> $GITHUB_STEP_SUMMARY || echo "Coverage summary not generated" >> $GITHUB_STEP_SUMMARY
 
       - name: Upload Frontend Coverage
         uses: actions/upload-artifact@v4

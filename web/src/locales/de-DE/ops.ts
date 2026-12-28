@@ -67,6 +67,17 @@ export default {
 
 
   overview: {
+    callOnce: "Sitzungs-Ping · Echte Inferenz",
+    callHint: "Sendet eine einmalige, möglicherweise kostenpflichtige Inferenzanfrage. Health-Checks prüfen die Verfügbarkeit, 429-Erholungsproben prüfen, ob die Drosselung aufgehoben ist; keines von beiden belegt den Erfolg dieser Inferenz.",
+    upstream: "Upstream-Modell-ID",
+    callSuccess: "Inferenz erfolgreich",
+    callFailed: "Inferenz fehlgeschlagen. Bindung oder Upstream-Verbindung prüfen",
+    rateLimited: "Vom Upstream gedrosselt, Inferenz fehlgeschlagen",
+    rejected: "Upstream hat die Authentifizierung abgelehnt",
+    missingModel: "Modell oder Endpunkt im Upstream nicht gefunden",
+    timedOut: "Inferenz-Zeitüberschreitung",
+    noOutput: "Keine gültige Inferenzausgabe erhalten",
+    routeSession: "Routing-Sitzungstest (automatische Auswahl, möglicherweise kostenpflichtig)",
 
 
 

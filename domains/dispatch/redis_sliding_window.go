@@ -101,28 +101,16 @@ func (g *redisSlidingWindowGovernor) Acquire(ctx context.Context, qr *QueuedRequ
 			return errPaceTimeout
 		}
 
-		// Execute Lua script
-		raw, err := g.script.Run(ctx, g.client, []string{g.key}, g.limit, 61000).Slice()
+		granted, wait, err := g.tryOnce(ctx)
 		if err != nil {
-			// Redis error: fail-closed
-			return fmt.Errorf("%w: redis sliding window: %w", ErrGovernorUnavailable, err)
+			return err
 		}
-
-		if len(raw) < 3 {
-			return fmt.Errorf("%w: invalid lua result length=%d", ErrGovernorUnavailable, len(raw))
-		}
-
-		code, _ := raw[0].(int64)
-		if code == 1 {
-			// Success
+		if granted {
 			return nil
 		}
 
 		// Saturated: wait and retry
-		waitMs, _ := raw[1].(int64)
-		if waitMs > 0 {
-			wait := time.Duration(waitMs) * time.Millisecond
-
+		if wait > 0 {
 			// Cap at 60 seconds
 			if wait > 60*time.Second {
 				wait = 60 * time.Second
@@ -151,6 +139,45 @@ func (g *redisSlidingWindowGovernor) Acquire(ctx context.Context, qr *QueuedRequ
 
 		return errPaceTimeout
 	}
+}
+
+// tryOnce runs one sliding-window Lua attempt. It returns granted=true when
+// a token was reserved; otherwise satWait reports how long until the oldest
+// entry ages out of the window.
+func (g *redisSlidingWindowGovernor) tryOnce(ctx context.Context) (granted bool, satWait time.Duration, err error) {
+	raw, err := g.script.Run(ctx, g.client, []string{g.key}, g.limit, 61000).Slice()
+	if err != nil {
+		// Redis error: fail-closed
+		return false, 0, fmt.Errorf("%w: redis sliding window: %w", ErrGovernorUnavailable, err)
+	}
+	if len(raw) < 3 {
+		return false, 0, fmt.Errorf("%w: invalid lua result length=%d", ErrGovernorUnavailable, len(raw))
+	}
+	code, _ := raw[0].(int64)
+	if code == 1 {
+		return true, 0, nil
+	}
+	waitMs, _ := raw[1].(int64)
+	return false, time.Duration(waitMs) * time.Millisecond, nil
+}
+
+// TryAcquire makes a single non-blocking admission attempt (rpmTryAcquirer):
+// nil when a token was granted, errPaceTimeout when the window is saturated,
+// or a wrapped ErrGovernorUnavailable on store faults. The composite
+// governor uses it so a saturated RPM window releases the concurrency slot
+// immediately instead of blocking while holding it.
+func (g *redisSlidingWindowGovernor) TryAcquire(ctx context.Context, _ *QueuedRequest) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: %w", ErrGovernorUnavailable, err)
+	}
+	granted, _, err := g.tryOnce(ctx)
+	if err != nil {
+		return err
+	}
+	if !granted {
+		return errPaceTimeout
+	}
+	return nil
 }
 
 func (g *redisSlidingWindowGovernor) Release(qr *QueuedRequest) {

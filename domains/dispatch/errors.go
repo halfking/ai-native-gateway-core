@@ -108,6 +108,15 @@ var ErrGovernorUnavailable = errors.New("dispatch: governor backend unavailable"
 // server-side and the same fail-closed applies).
 var ErrLeaseLost = errors.New("dispatch: governor lease lost")
 
+// errGovernorSpecInvalid marks a deterministic, per-credential governor-spec
+// error: the spec's mode/limits are invalid or unsupported by the wired
+// backend (e.g. rpm_and_concurrent without a redis_enforce backend, or
+// missing one of the two limits). Retrying the same policy delta cannot fix
+// it, so ApplyPolicy isolates it to that credential with a fail-closed
+// unavailableGovernor instead of rejecting the whole revision and poisoning
+// every other credential's policy update.
+var errGovernorSpecInvalid = errors.New("dispatch: governor spec invalid or unsupported")
+
 // IsPaceTimeout reports whether err is the governor pacing-timeout sentinel.
 func IsPaceTimeout(err error) bool { return errors.Is(err, errPaceTimeout) }
 

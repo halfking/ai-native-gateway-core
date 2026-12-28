@@ -18,7 +18,7 @@
 #   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
-# ★ 规则 A ｜ 命中 239 文件 ｜ 用例 2132 ｜ 扫描 721 文件
+# ★ 规则 A ｜ 命中 233 文件 ｜ 用例 2096 ｜ 扫描 725 文件
 # ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
 # ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
 src/App.route-transition.spec.ts
@@ -27,6 +27,7 @@ src/api/_core.test.ts
 src/api/admin-proxy.test.ts
 src/api/dashboard-trend-normalize.test.ts
 src/api/envelope_code.test.ts
+src/api/inferenceEntries.test.ts
 src/api/ledger.test.ts
 src/api/pending-cache.test.ts
 src/api/probe-lane.test.ts
@@ -52,7 +53,6 @@ src/auth-me-hydration.test.ts
 src/baseline-ratchet.test.ts
 src/color-audit-scan.test.ts
 src/components/LiveRequestStreamV2.responsive.test.ts
-src/components/LiveStreamLegend.test.ts
 src/components/SessionStatsPanel.legacyCaliber.contract.spec.ts
 src/components/SessionStatsPanel.probeScopeReload.test.ts
 src/components/SessionStatsPanel.rangeWindow.contract.spec.ts
@@ -69,7 +69,6 @@ src/components/detail/statusTone.test.ts
 src/components/reconciliation/ReconciliationCharts.coveredDays.test.ts
 src/components/reconciliation/format.test.ts
 src/components/reconciliation/snapshotRange.test.ts
-src/components/shell/AppTopbar.responsive.test.ts
 src/components/shell/sidebarLayout.test.ts
 src/components/turns/turnsListHelpers.test.ts
 src/components/ui/dateInputUnification.test.ts
@@ -231,18 +230,13 @@ src/utils/systemTimezone.test.ts
 src/utils/usageTrend.test.ts
 src/utils/usageTrendDeepLink.spec.ts
 src/utils/waterfallTimeline.test.ts
-src/views/CredentialMonitorView.test.ts
-src/views/DashboardViewV2.test.ts
 src/views/FreeManagementControls.test.ts
-src/views/ProviderDetailView.test.ts
 src/views/RequestLogsView.deepLinkFilters.contract.spec.ts
 src/views/RequestLogsView.loadGuard.contract.spec.ts
 src/views/RequestLogsView.scanOutcome.contract.spec.ts
 src/views/RequestLogsView.searchContract.test.ts
 src/views/RequestLogsView.window.contract.spec.ts
 src/views/SimpleOverviewView.test.ts
-src/views/TenantDashboardView.test.ts
-src/views/TenantDetailView.test.ts
 src/views/admin/PIAnalysisView.template.test.ts
 src/views/admin/UsageTrendExplorer.filters.spec.ts
 src/views/admin/UsageTrendExplorer.layout.spec.ts

@@ -64,6 +64,17 @@ export default {
 
 
   overview: {
+    callOnce: "工作階段 Ping · 真實推論",
+    callHint: "依所選憑證與模型發起一次真實推論，可能計費。探活檢查可用性，429 恢復探測檢查限流是否解除，均無法證明本次推論成功。",
+    upstream: "上游模型識別碼",
+    callSuccess: "推論成功",
+    callFailed: "推論失敗，請檢查綁定或上游連線",
+    rateLimited: "上游限流，推論失敗",
+    rejected: "上游拒絕驗證",
+    missingModel: "上游找不到模型或介面",
+    timedOut: "推論逾時",
+    noOutput: "未取得有效的推論輸出",
+    routeSession: "路由工作階段測試（自動選路，可能計費）",
 
 
 

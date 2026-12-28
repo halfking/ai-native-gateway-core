@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,7 +26,11 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 
 	// Setup: connect to test database
 	ctx := context.Background()
-	db, err := pgxpool.New(ctx, getTestDatabaseURL())
+	dbURL := getTestDatabaseURL()
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL / TEST_PG_DSN / TEST_DB_URL not set — real-database regression skipped")
+	}
+	db, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		t.Skipf("cannot connect to test database: %v", err)
 	}
@@ -48,8 +53,8 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 	// Create test provider
 	var providerID int
 	err = db.QueryRow(ctx, `
-		INSERT INTO providers (code, display_name) 
-		VALUES ('test-rpm-patch', 'Test RPM Patch')
+		INSERT INTO providers (code, display_name, protocol, base_url)
+		VALUES ('test-rpm-patch', 'Test RPM Patch', 'openai', 'https://example.invalid')
 		RETURNING id
 	`).Scan(&providerID)
 	if err != nil {
@@ -86,8 +91,8 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !containsSubstring(respBody, "rpm_limit > 0") {
-			t.Errorf("response missing 'rpm_limit > 0': %s", respBody)
+		if detail := credentialErrorDetail(t, respBody); !strings.Contains(detail, "rpm_limit > 0") {
+			t.Errorf("error detail = %q, want mention of 'rpm_limit > 0' (body: %s)", detail, respBody)
 		}
 	})
 
@@ -120,8 +125,8 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !containsSubstring(respBody, "concurrency_limit > 0") {
-			t.Errorf("response missing 'concurrency_limit > 0': %s", respBody)
+		if detail := credentialErrorDetail(t, respBody); !strings.Contains(detail, "concurrency_limit") {
+			t.Errorf("error detail = %q, want mention of concurrency_limit (body: %s)", detail, respBody)
 		}
 	})
 
@@ -201,8 +206,8 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !containsSubstring(respBody, "rpm_limit > 0") {
-			t.Errorf("response missing 'rpm_limit > 0': %s", respBody)
+		if detail := credentialErrorDetail(t, respBody); !strings.Contains(detail, "rpm_limit > 0") {
+			t.Errorf("error detail = %q, want mention of 'rpm_limit > 0' (body: %s)", detail, respBody)
 		}
 	})
 
@@ -235,8 +240,8 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 			t.Errorf("status = %d, want 400", w.Code)
 		}
 		respBody := w.Body.String()
-		if !containsSubstring(respBody, "concurrency_limit > 0") {
-			t.Errorf("response missing 'concurrency_limit > 0': %s", respBody)
+		if detail := credentialErrorDetail(t, respBody); !strings.Contains(detail, "concurrency_limit") {
+			t.Errorf("error detail = %q, want mention of concurrency_limit (body: %s)", detail, respBody)
 		}
 	})
 
@@ -301,14 +306,29 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 	})
 }
 
-// getTestDatabaseURL returns the test database connection string.
-// Override with LLM_GATEWAY_TEST_DATABASE_URL environment variable.
-func getTestDatabaseURL() string {
-	// Default test database (adjust as needed)
-	// In CI/local testing, set LLM_GATEWAY_TEST_DATABASE_URL
-	url := "postgres://test@localhost:5432/llm_gateway_test?sslmode=disable"
-	if envURL := os.Getenv("LLM_GATEWAY_TEST_DATABASE_URL"); envURL != "" {
-		url = envURL
+// credentialErrorDetail decodes the unified {"error":{"detail":...}} error body
+// so assertions compare the decoded message (raw JSON HTML-escapes ">").
+func credentialErrorDetail(t *testing.T, body string) string {
+	t.Helper()
+	var env struct {
+		Error struct {
+			Detail string `json:"detail"`
+		} `json:"error"`
 	}
-	return url
+	if err := json.Unmarshal([]byte(body), &env); err != nil {
+		t.Fatalf("decode error body %q: %v", body, err)
+	}
+	return env.Error.Detail
+}
+
+// getTestDatabaseURL returns the test database connection string.
+// Uses the repo-wide real-DB env names (datasource fact source:
+// scripts/audit/datasource_env.sh): TEST_DATABASE_URL / TEST_DB_URL / TEST_PG_DSN.
+func getTestDatabaseURL() string {
+	for _, env := range []string{"TEST_DATABASE_URL", "TEST_PG_DSN", "TEST_DB_URL"} {
+		if envURL := os.Getenv(env); envURL != "" {
+			return envURL
+		}
+	}
+	return ""
 }

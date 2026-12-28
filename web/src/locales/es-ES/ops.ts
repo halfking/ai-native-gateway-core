@@ -68,6 +68,17 @@ export default {
 
 
   overview: {
+    callOnce: "Ping de sesión · Inferencia real",
+    callHint: "Envía una solicitud de inferencia real que puede facturarse. Las comprobaciones de estado miden disponibilidad y las sondas de recuperación de 429 comprueban si cesó la limitación; ninguna confirma el éxito de esta inferencia.",
+    upstream: "ID del modelo en el upstream",
+    callSuccess: "Inferencia correcta",
+    callFailed: "Error de inferencia; revise el enlace o la conexión con el upstream",
+    rateLimited: "Limitado por el upstream; inferencia fallida",
+    rejected: "El upstream rechazó la autenticación",
+    missingModel: "No se encontró el modelo o la interfaz en el upstream",
+    timedOut: "Tiempo de inferencia agotado",
+    noOutput: "No se obtuvo salida de inferencia válida",
+    routeSession: "Prueba de sesión enrutada (selección automática, puede facturarse)",
 
 
 

@@ -491,13 +491,14 @@ func (p *Pipeline) governorForCredential(cred CredentialRef, specRevision uint64
 	if mode == ModeRPMAndConcurrent {
 		// Composite mode requires Redis backend for cross-instance coordination
 		if backend == nil || backend.Kind() != BackendRedisEnforce {
-			return nil, fmt.Errorf("credential %d: rpm_and_concurrent mode requires Redis backend (BackendRedisEnforce)", cred.CredentialID)
+			return nil, fmt.Errorf("%w: credential %d: rpm_and_concurrent mode requires Redis backend (BackendRedisEnforce)",
+				errGovernorSpecInvalid, cred.CredentialID)
 		}
 
 		// Validate both limits are set
 		if cred.RPMLimit <= 0 || cred.ConcurrencyLimit <= 0 {
-			return nil, fmt.Errorf("credential %d: rpm_and_concurrent mode requires both rpm_limit (%d) and concurrency_limit (%d) > 0",
-				cred.CredentialID, cred.RPMLimit, cred.ConcurrencyLimit)
+			return nil, fmt.Errorf("%w: credential %d: rpm_and_concurrent mode requires both rpm_limit (%d) and concurrency_limit (%d) > 0",
+				errGovernorSpecInvalid, cred.CredentialID, cred.RPMLimit, cred.ConcurrencyLimit)
 		}
 
 		// Build concurrent governor (redis_enforce backend)
@@ -517,7 +518,8 @@ func (p *Pipeline) governorForCredential(cred CredentialRef, specRevision uint64
 		// Get Redis client via type assertion
 		redisBackend, ok := backend.(*RedisEnforceBackend)
 		if !ok {
-			return nil, fmt.Errorf("credential %d: backend is not *RedisEnforceBackend", cred.CredentialID)
+			return nil, fmt.Errorf("%w: credential %d: backend is not *RedisEnforceBackend",
+				errGovernorSpecInvalid, cred.CredentialID)
 		}
 
 		client := redisBackend.Client()
@@ -675,10 +677,26 @@ func (p *Pipeline) ApplyPolicy(ctx context.Context, pol GovernorPolicy) error {
 		cred := specToCredentialRef(spec)
 		gov, err := p.governorForCredential(cred, pol.Revision)
 		if err != nil {
-			// Fail-closed: any backend error leaves activePolicyRevision
-			// pinned and pendingGov untouched. The publisher's retry loop
-			// will replay the same policy delta on the next NOTIFY.
-			return fmt.Errorf("dispatch: build governor for credential %d: %w", spec.CredentialID, err)
+			// Per-credential isolation for deterministic spec errors: one
+			// misconfigured credential (e.g. rpm_and_concurrent on a local
+			// backend or missing a limit) must not poison the whole policy
+			// revision and block every OTHER credential's update. Install a
+			// fail-closed unavailableGovernor for that credential only and
+			// keep applying the rest.
+			if errors.Is(err, errGovernorSpecInvalid) {
+				slog.Error("dispatch: credential governor spec invalid; isolating credential as fail-closed",
+					"credential_id", spec.CredentialID,
+					"mode", spec.Mode,
+					"limit", spec.Limit,
+					"rpm_limit", spec.RPMLimit,
+					"error", err)
+				gov = unavailableGovernor{}
+			} else {
+				// Fail-closed: any backend error leaves activePolicyRevision
+				// pinned and pendingGov untouched. The publisher's retry loop
+				// will replay the same policy delta on the next NOTIFY.
+				return fmt.Errorf("dispatch: build governor for credential %d: %w", spec.CredentialID, err)
+			}
 		}
 		newGovByCredID[spec.CredentialID] = gov
 		// Effective queue depth: an explicit max_queue_depth wins; otherwise

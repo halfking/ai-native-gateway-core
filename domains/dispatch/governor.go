@@ -247,20 +247,26 @@ func newRPMGovernor(rpm int) *rpmGovernor {
 	}
 }
 func (g *rpmGovernor) Mode() string { return ModeRPM }
+
+// refillLocked replenishes the bucket for elapsed time since the last refill.
+// Caller must hold g.mu.
+func (g *rpmGovernor) refillLocked(now time.Time) {
+	elapsed := now.Sub(g.last)
+	refill := float64(elapsed) / float64(g.interval)
+	if refill > 0 {
+		g.tokens += refill
+		if g.tokens > float64(g.rpm) {
+			g.tokens = float64(g.rpm) // cap at burst = rpm
+		}
+		g.last = now
+	}
+}
+
 func (g *rpmGovernor) Acquire(ctx context.Context, _ *QueuedRequest, giveUp time.Time) error {
 	for {
 		g.mu.Lock()
 		now := time.Now()
-		// Refill: one token per interval elapsed.
-		elapsed := now.Sub(g.last)
-		refill := float64(elapsed) / float64(g.interval)
-		if refill > 0 {
-			g.tokens += refill
-			if g.tokens > float64(g.rpm) {
-				g.tokens = float64(g.rpm) // cap at burst = rpm
-			}
-			g.last = now
-		}
+		g.refillLocked(now)
 		if g.tokens >= 1 {
 			g.tokens -= 1
 			g.mu.Unlock()
@@ -286,6 +292,22 @@ func (g *rpmGovernor) Acquire(ctx context.Context, _ *QueuedRequest, giveUp time
 		}
 
 	}
+}
+
+// TryAcquire makes a single non-blocking admission attempt (rpmTryAcquirer):
+// nil when a token was granted, errPaceTimeout when the bucket is empty.
+func (g *rpmGovernor) TryAcquire(ctx context.Context, _ *QueuedRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refillLocked(time.Now())
+	if g.tokens < 1 {
+		return errPaceTimeout
+	}
+	g.tokens -= 1
+	return nil
 }
 func (g *rpmGovernor) Release(_ *QueuedRequest) {} // rate-based: nothing to release
 

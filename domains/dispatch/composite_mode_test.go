@@ -271,3 +271,206 @@ func TestCompositeGovernorReleasesSlotOnRPMSaturation(t *testing.T) {
 		t.Errorf("concurrency slots leaked: used=%d, want 0", used)
 	}
 }
+
+// TestApplyPolicyIsolatesMisconfiguredCompositeCredential pins the
+// per-credential isolation contract for deterministic governor-spec errors.
+// Pre-fix, one rpm_and_concurrent credential on a non-redis backend (or
+// missing one of its limits) made ApplyPolicy fail as a whole: the active
+// revision stayed pinned and every OTHER credential's policy update was
+// blocked behind it. The bad credential must instead be isolated to a
+// fail-closed unavailableGovernor while healthy specs still apply.
+func TestApplyPolicyIsolatesMisconfiguredCompositeCredential(t *testing.T) {
+	t.Run("composite credential on non-redis backend", func(t *testing.T) {
+		p := NewPipeline(Deps{})
+		defer p.Stop()
+
+		healthy := p.getOrCreateForwarder(cred(20, ModeConcurrency, 1))
+		err := p.ApplyPolicy(context.Background(), GovernorPolicy{
+			Revision:    1,
+			GeneratedAt: time.Now(),
+			Specs: []GovernorSpec{
+				// First in the slice so the pre-fix failure aborts before
+				// the healthy spec is built.
+				{CredentialID: 21, Mode: ModeRPMAndConcurrent, Limit: 10, RPMLimit: 40},
+				{CredentialID: 20, Mode: ModeConcurrency, Limit: 6},
+			},
+		})
+		if err != nil {
+			t.Fatalf("ApplyPolicy must isolate the bad composite credential, got error: %v", err)
+		}
+		if got := p.ActiveRevision(); got != 1 {
+			t.Fatalf("active revision = %d, want 1 (healthy specs must not be stuck)", got)
+		}
+		hg, ok := healthy.govLocked().(*concurrencyGovernor)
+		if !ok || hg.cap != 6 {
+			t.Fatalf("healthy credential governor = %T, want *concurrencyGovernor cap=6",
+				healthy.govLocked())
+		}
+
+		// The isolated credential must be fail-closed (never silently
+		// degrade to an unenforced or partially-enforced governor).
+		bad := p.getOrCreateForwarder(CredentialRef{
+			CredentialID:     21,
+			ConcurrencyMode:  ModeRPMAndConcurrent,
+			ConcurrencyLimit: 10,
+			RPMLimit:         40,
+		})
+		if _, ok := bad.govLocked().(unavailableGovernor); !ok {
+			t.Fatalf("isolated credential governor = %T, want unavailableGovernor", bad.govLocked())
+		}
+		if err := bad.govLocked().Acquire(context.Background(), &QueuedRequest{}, time.Time{}); !IsGovernorUnavailable(err) {
+			t.Fatalf("isolated credential Acquire error = %v, want ErrGovernorUnavailable", err)
+		}
+	})
+
+	t.Run("cold start composite on non-redis backend fails closed", func(t *testing.T) {
+		p := NewPipeline(Deps{})
+		defer p.Stop()
+
+		cf := p.getOrCreateForwarder(CredentialRef{
+			CredentialID:     25,
+			ConcurrencyMode:  ModeRPMAndConcurrent,
+			ConcurrencyLimit: 10,
+			RPMLimit:         40,
+		})
+		if _, ok := cf.govLocked().(unavailableGovernor); !ok {
+			t.Fatalf("cold-start governor = %T, want unavailableGovernor (RPM leg must not be silently dropped)",
+				cf.govLocked())
+		}
+	})
+
+	t.Run("composite credential missing limits on redis backend", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		defer mr.Close()
+
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		defer client.Close()
+
+		p := NewPipeline(Deps{})
+		defer p.Stop()
+		p.SetGovernorBackend(NewRedisEnforceBackend(client, "test"))
+
+		err := p.ApplyPolicy(context.Background(), GovernorPolicy{
+			Revision:    1,
+			GeneratedAt: time.Now(),
+			Specs: []GovernorSpec{
+				{CredentialID: 31, Mode: ModeRPMAndConcurrent, Limit: 10, RPMLimit: 0},
+				{CredentialID: 32, Mode: ModeConcurrency, Limit: 3},
+			},
+		})
+		if err != nil {
+			t.Fatalf("ApplyPolicy must isolate the invalid composite spec, got error: %v", err)
+		}
+		if got := p.ActiveRevision(); got != 1 {
+			t.Fatalf("active revision = %d, want 1", got)
+		}
+
+		bad := p.getOrCreateForwarder(CredentialRef{
+			CredentialID:     31,
+			ConcurrencyMode:  ModeRPMAndConcurrent,
+			ConcurrencyLimit: 10,
+		})
+		if _, ok := bad.govLocked().(unavailableGovernor); !ok {
+			t.Fatalf("isolated credential governor = %T, want unavailableGovernor", bad.govLocked())
+		}
+
+		okCF := p.getOrCreateForwarder(cred(32, ModeConcurrency, 3))
+		if _, ok := okCF.govLocked().(*redisEnforceGovernor); !ok {
+			t.Fatalf("healthy credential governor = %T, want *redisEnforceGovernor", okCF.govLocked())
+		}
+	})
+}
+
+// TestCompositeGovernorSaturatedRPMDoesNotHoldConcurrencySlot pins the
+// documented contract: when the RPM leg is saturated the concurrency slot
+// acquired for this request is released IMMEDIATELY. Pre-fix the RPM leg
+// blocked for up to the remaining giveUp budget (5s default, or up to
+// max_queue_wait_ms=60s) while still holding the concurrency slot — and for
+// the Redis lease that hold could outlive the 30s lease TTL, so the later
+// renewal reported ErrLeaseLost and aborted a stream whose slot had already
+// expired cluster-wide.
+func TestCompositeGovernorSaturatedRPMDoesNotHoldConcurrencySlot(t *testing.T) {
+	t.Run("in-process concurrency slot released immediately", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		defer mr.Close()
+
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		defer client.Close()
+
+		rpmGov := newRedisSlidingWindowGovernor(client, "test:composite:immediate", 1)
+		concGov := newConcurrencyGovernor(4)
+		comp := newCompositeGovernor(concGov, rpmGov)
+
+		ctx := context.Background()
+		qr0 := &QueuedRequest{}
+		if err := comp.Acquire(ctx, qr0, time.Now().Add(time.Second)); err != nil {
+			t.Fatalf("seed acquire: %v", err)
+		}
+		comp.Release(qr0)
+
+		start := time.Now()
+		err := comp.Acquire(ctx, &QueuedRequest{}, time.Now().Add(2*time.Second))
+		elapsed := time.Since(start)
+		if !IsPaceTimeout(err) {
+			t.Fatalf("Acquire error = %v, want pace timeout", err)
+		}
+		if elapsed > 300*time.Millisecond {
+			t.Fatalf("saturated RPM blocked for %s while holding the slot, want immediate release", elapsed)
+		}
+		if used := concGov.used.Load(); used != 0 {
+			t.Fatalf("concurrency slots leaked after RPM saturation: used=%d, want 0", used)
+		}
+	})
+
+	t.Run("redis concurrency lease released before TTL", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		defer mr.Close()
+
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		defer client.Close()
+
+		backend := NewRedisEnforceBackend(client, "test")
+		concGov, err := backend.New(context.Background(), GovernorSpec{
+			CredentialID: 77,
+			ProviderID:   5,
+			Mode:         ModeConcurrency,
+			Limit:        2,
+			LeaseTTL:     200 * time.Millisecond,
+			Backend:      BackendRedisEnforce,
+			Revision:     1,
+		})
+		if err != nil {
+			t.Fatalf("backend.New: %v", err)
+		}
+		rg, ok := concGov.(*redisEnforceGovernor)
+		if !ok {
+			t.Fatalf("concurrency governor = %T, want *redisEnforceGovernor", concGov)
+		}
+
+		rpmGov := newRedisSlidingWindowGovernor(client, "test:composite:ttl", 1)
+		comp := newCompositeGovernor(concGov, rpmGov)
+
+		qr0 := &QueuedRequest{}
+		if err := comp.Acquire(context.Background(), qr0, time.Now().Add(time.Second)); err != nil {
+			t.Fatalf("seed acquire: %v", err)
+		}
+		comp.Release(qr0)
+
+		start := time.Now()
+		err = comp.Acquire(context.Background(), &QueuedRequest{}, time.Now().Add(time.Second))
+		elapsed := time.Since(start)
+		if !IsPaceTimeout(err) {
+			t.Fatalf("Acquire error = %v, want pace timeout", err)
+		}
+		if elapsed > 300*time.Millisecond {
+			t.Fatalf("saturated RPM held the Redis lease for %s (TTL 200ms), want immediate release", elapsed)
+		}
+		n, zerr := client.ZCard(context.Background(), rg.key).Result()
+		if zerr != nil {
+			t.Fatalf("ZCARD: %v", zerr)
+		}
+		if n != 0 {
+			t.Fatalf("Redis concurrency lease leaked: ZCARD=%d, want 0", n)
+		}
+	})
+}
