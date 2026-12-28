@@ -15,6 +15,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TenantsView from './TenantsView.vue'
 import CardList from '../components/ui/CardList.vue'
+import ResponsiveDataView from '../components/ui/ResponsiveDataView.vue'
 import { _resetForTests } from '../composables/useWindowClass'
 import { _resetDataViewModeForTests } from '../composables/useDataViewMode'
 
@@ -23,6 +24,9 @@ const codeOnly = source
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+const scriptOnly = codeOnly.slice(0, codeOnly.indexOf('</script>'))
+
+type RdvProps = { exists: () => boolean; props: (k: string) => unknown }
 
 // L512（§7-3 同族面方案 0）收口：
 //   · `:rows="tenants"` 模板源码断言转运行时结构断言（ResponsiveDataView props）；
@@ -52,14 +56,18 @@ const TENANTS = [
 
 // 只 mock 一次 api 模块。mock 两次会互相覆盖，行为取决于加载顺序 ——
 // 那是「测试自己骗自己」的经典形态。
+const { getTenantsAdmin } = vi.hoisted(() => ({ getTenantsAdmin: vi.fn() }))
+
 /** 可变返回值：空态用例需要把列表换成空数组。 */
 let apiRows: unknown[] = TENANTS
 
 vi.mock('../api', () => ({
-  getTenantsAdmin: vi.fn(async () => apiRows),
+  getTenantsAdmin,
   TENANT_STATUSES: ['active', 'suspended'],
   TENANT_STATUS_COLORS: { active: 'badge-green', suspended: 'badge-yellow' },
 }))
+
+getTenantsAdmin.mockImplementation(async () => apiRows)
 
 vi.mock('../store', () => ({ isPlatformOpsView: () => true }))
 vi.mock('../utils/sortByName', () => ({ sortByName: (rows: unknown[]) => rows }))
@@ -119,6 +127,7 @@ async function factory() {
 
 beforeEach(() => {
   apiRows = TENANTS
+  getTenantsAdmin.mockClear()
   _resetDataViewModeForTests()
   mockWindowClass('expanded')
   router.push.mockClear()
@@ -310,19 +319,56 @@ describe('TenantsView：加载方式与静态约束', () => {
   it('两种形态读同一个数组，没有第二份数据源', async () => {
     // L512 方案 0：`:rows="tenants"` 模板绑定改运行时结构断言 —— ResponsiveDataView 收到的 rows
     // 就是 getTenantsAdmin 返回的同一份租户数组（表格/卡片两形态共用）。
-    const w = await factory()
-    const rv = w.findComponent({ name: 'ResponsiveDataView' })
-    expect(rv.exists()).toBe(true)
-    const rows = rv.props('rows') as Array<{ code: string }>
-    expect(rows.map((r) => r.code)).toEqual(['acme', 'beta'])
-    // 不允许出现第二个 fetch 租户的调用点
+    const desktop = await factory()
+    const rvD = desktop.findComponent(ResponsiveDataView) as unknown as RdvProps
+    expect(rvD.exists()).toBe(true)
+    const dRows = rvD.props('rows') as Array<{ code: string }>
+    expect(dRows.map((r) => r.code)).toEqual(['acme', 'beta'])
+    expect(getTenantsAdmin, '桌面首屏只应取一次租户').toHaveBeenCalledTimes(1)
+    expect(getTenantsAdmin).toHaveBeenCalledWith(undefined)
+    desktop.unmount()
+
+    // 切到 compact 重新挂载：仍是同一个 API 返回的同一份数组，仍只发一次请求
+    mockWindowClass('compact')
+    getTenantsAdmin.mockClear()
+    const compact = await factory()
+    const rvC = compact.findComponent(ResponsiveDataView) as unknown as RdvProps
+    expect(rvC.exists()).toBe(true)
+    const cRows = rvC.props('rows') as Array<{ code: string }>
+    expect(cRows.map((r) => r.code)).toEqual(['acme', 'beta'])
+    expect(compact.findAll('.card')).toHaveLength(2)
+    expect(getTenantsAdmin).toHaveBeenCalledTimes(1)
+    compact.unmount()
+
+    // 不允许出现第二个取租户的调用点
     // 2 次 = 1 次 import + 1 次调用。再多就是出现了第二个取数点。
-    expect(codeOnly.match(/getTenantsAdmin/g) ?? []).toHaveLength(2)
+    expect((scriptOnly.match(/getTenantsAdmin/g) ?? []).length).toBe(2)
   })
 
   it('切片没有引入新的请求端点（仍走既有 api 层）', async () => {
     for (const banned of ['fetch(', 'axios', 'XMLHttpRequest']) {
-      expect(codeOnly, `TenantsView 不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+      expect(scriptOnly, `TenantsView 不应直接发起请求，却出现了 ${banned}`).not.toContain(banned)
+    }
+    const fetchSpy = vi.fn()
+    const xhrSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', xhrSpy)
+    try {
+      getTenantsAdmin.mockClear()
+      const w = await factory()
+      expect(getTenantsAdmin, '首屏只应通过 api 层取租户').toHaveBeenCalledTimes(1)
+      expect(getTenantsAdmin).toHaveBeenLastCalledWith(undefined)
+      const sel = w.find('.filters select')
+      expect(sel.exists(), '筛选下拉应存在').toBe(true)
+      await sel.setValue('active')
+      await flushPromises()
+      expect(getTenantsAdmin).toHaveBeenCalledTimes(2)
+      expect(getTenantsAdmin).toHaveBeenLastCalledWith('active')
+      expect(fetchSpy, '不应直接 fetch').not.toHaveBeenCalled()
+      expect(xhrSpy, '不应直接 new XMLHttpRequest').not.toHaveBeenCalled()
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 
@@ -332,10 +378,23 @@ describe('TenantsView：加载方式与静态约束', () => {
   })
 
   it('min-width 只有一个真源（TABLE_MIN_WIDTH 常量）', async () => {
-    expect(codeOnly).toContain("const TABLE_MIN_WIDTH = '760px'")
-    expect(codeOnly).toContain(':table-min-width="TABLE_MIN_WIDTH"')
-    // 不允许模板里再出现字面 760px
-    expect(codeOnly.match(/760px/g) ?? []).toHaveLength(1)
+    expect((scriptOnly.match(/const TABLE_MIN_WIDTH = '760px'/g) ?? []).length).toBe(1)
+    // 不允许模板里再出现字面 760px：全文件只允许那一处常量声明
+    const literals = codeOnly.match(/760px/g) ?? []
+    expect(literals, '760px 字面量应只出现在 TABLE_MIN_WIDTH 声明处').toHaveLength(1)
+    // 运行时：桌面与 compact 的 ResponsiveDataView 都拿到同一个 tableMinWidth，根节点 CSS 变量同值
+    const desktop = await factory()
+    const rvD = desktop.findComponent(ResponsiveDataView) as unknown as RdvProps
+    expect(rvD.props('tableMinWidth')).toBe('760px')
+    expect((desktop.find('.responsive-data-view').attributes('style') ?? '').replace(/\s/g, '')).toContain('--rdv-table-min-width:760px')
+    desktop.unmount()
+
+    mockWindowClass('compact')
+    const compact = await factory()
+    const rvC = compact.findComponent(ResponsiveDataView) as unknown as RdvProps
+    expect(rvC.props('tableMinWidth')).toBe('760px')
+    expect((compact.find('.responsive-data-view').attributes('style') ?? '').replace(/\s/g, '')).toContain('--rdv-table-min-width:760px')
+    compact.unmount()
   })
 
   it('min-width 的 CSS 规则确实存在（jsdom 无布局，规则效果不可观测）', () => {
@@ -349,7 +408,14 @@ describe('TenantsView：加载方式与静态约束', () => {
   })
 
   it('已不再直接依赖 DataTable（避免与容器形成双横向滚动条）', async () => {
-    expect(codeOnly).not.toContain('<DataTable')
+    const w = await factory()
+    expect(w.find('.app-data-table').exists(), '不应再套 DataTable：双 overflow-x 容器会出双横向滚动条').toBe(false)
+    expect(w.find('.app-data-table__scroller').exists()).toBe(false)
+    const table = w.find('table.tenants-table')
+    expect(table.exists()).toBe(true)
+    expect(table.element.parentElement?.classList.contains('responsive-data-view__table')).toBe(true)
+    expect(scriptOnly).not.toMatch(/\bDataTable\b/)
+    w.unmount()
   })
 
   describe('量具自证：<style> 段抽取与断言有牙', () => {
