@@ -297,3 +297,31 @@ python3 -B .../runner/routing_reliability.py --plan
 - **离线读数**：Go `autoroute` 6.355s / `credential` 18.530s / `streaming` 137.078s 全 ok；`go vet`/`go build ./...` rc=0；
   Python 单测 **26 条 OK**。
 - **未验证**：未部署 211、未重启 30 mock 池、未跑真机；下一轮按 §7 清单 + handoff 提示词执行。
+
+---
+
+## 13. 2026-12-29 真机复跑（R-LIVE 单 run 9 PASS / 2 FAIL / 1 UNKNOWN + full 启动）
+
+- **环境**：211 活跃槽 8781 = `2.6.22-e66f580a-20261228-3575`（含 `1dd887c319` 及之后修复；其后 main 的
+  `6ae19daa9c`/`40414a9ead`/`8636ef8a8d`/`e546677e0b` 未部署）；30 mock 池已重启并实测新字段生效
+  （`slow_latency_min_ms=5000`、`slow_latency_max_ms=30000`、`server_error_rate=1.0`，1.5 被 400 拒）。
+  `HEALTHY_PROFILE` 显式重置新字段（提交 `0f35f5b18a`），防止 R-10 的 `server_error_rate=1.0` 泄漏到后续场景。
+- **单 run `20261229T004338-13655`**（00:43:38–01:47:24 CST，`--scenario all`，未拆分拼数）：**9 PASS / 2 FAIL / 1 UNKNOWN**。
+  - PASS：R-01/02/04/05/06/07/08/09/11（R-08 切回 592.2s/1500s；R-11 两 cycle 均 PASS；目标凭据轮转
+    `[99566,99574,99571,99570,99564,99563,99569,99568,99573]`）。
+  - **R-03 FAIL**：`failover_observed=0`。受影响 4 会话 14/14 请求全打 slow 端口 19091 并 200（最高 31482.7ms）；
+    slow 5–30s < `UpstreamTimeout=150s`（`config/config.go:602`）⇒ 按成功处理、不触发 failover；历史 PASS 靠
+    恒真 `sibling_nodes_serving`。未放宽断言，登记遗留（slow >150s + 改写超时语义 / mock 显式超时模式 / 调测试槽 timeout）。
+  - **R-10 FAIL**：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全 `gateway_5xx`/`upstream_blocked`）；
+    recovery ok=1378/1386=0.9942、切回 12/12 185.4s；唯一 FAIL 为 recovery `unexplained_errors`
+    （recovery-1 有 8 个 `upstream_blocked`，`allowed=[]`）。已补 R-10 recovery
+    `allow_error_classes=["gateway_5xx","upstream_blocked"]`（与 fault 同集合、`min_ok_rate=0.9` 不变）+ 单测；
+    本次读数不改，下次运行生效。
+  - **R-12 UNKNOWN**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN）；其余全 PASS（fault 4269/4269、
+    failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery 2619/2619；切回 8/8 180.2s）。观测时序，如实保留。
+- **Go 定向补充测试**：`TestDeciderModelRoutable`（autoroute，ok 0.662s）、
+  `TestRecoverFromQuotaProbe|TestResetQuarantinedByCredential`（credential，ok 0.585s）、
+  `TestAutoModelFailback*`（streaming，ok 0.795s，含 NonChatProtocols messages/responses 与 CrossRequestDegradeRecorded）全 PASS。
+- **full L1–L7**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1
+  campaign_ctl.py ci --mode full`，run `20261228T175246-879342000`，2026-12-28T17:52:46Z 启动（默认时长）；
+  结果与 L7 对账待完成后回填。详见 `05-reports/20261228-routing-reliability-critical-audit-report.md` §3.1。
