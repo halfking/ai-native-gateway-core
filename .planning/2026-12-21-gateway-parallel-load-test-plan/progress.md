@@ -426,8 +426,9 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
     切回 12/12 185.4s；唯一 FAIL 为 recovery `unexplained_errors`（recovery-1 8 个 `upstream_blocked`，
     `allowed=[]`）。已补 R-10 recovery `allow_error_classes=["gateway_5xx","upstream_blocked"]`
     （与 fault 同集合、`min_ok_rate=0.9` 不变）+ 单测；本次读数不改，下次运行生效。
-  - **R-12 UNKNOWN**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN）；其余全 PASS
-    （fault 4269/4269、failover 514、4 端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。
+  - **R-12 UNKNOWN**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN）；事后只读复查同 208 个
+    `server_request_id` 在 `routing_decision_log_hot` **208/208 全部存在**（缺失 82 行仅查询时点未可见，
+    非丢数）；其余全 PASS（fault 4269/4269、failover 514、4 端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。
 - **Go 定向补充测试**（2026-12-29）：`autoroute` `TestDeciderModelRoutable` ok 0.662s；
   `credential` `TestRecoverFromQuotaProbe|TestResetQuarantinedByCredential` ok 0.585s；
   `streaming` `TestAutoModelFailback|TestAutoModelRoutable|TestApplyModelFailback|TestDetectAndHandleModelSwitch`

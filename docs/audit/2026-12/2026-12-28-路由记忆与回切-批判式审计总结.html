@@ -133,7 +133,7 @@
     <div class="callout warn"><b>R-03 FAIL（用例参数与断言不匹配）</b>：受影响 4 会话 14/14 请求全部打 slow 端口 19091 并 200（最高 31.48s）。slow 5–30s &lt; <code>UpstreamTimeout=150s</code>，网关按成功处理、物理上不触发 failover；历史 PASS 靠恒真 <code>sibling_nodes_serving</code>。未放宽断言，登记遗留。</div>
     <div class="callout warn"><b>R-10 FAIL（规格漏写允许类）</b>：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全允许）；recovery ok 1378/1386=0.9942、切回 12/12 185.4s；唯一 FAIL 是 recovery-1 的 8 个 <code>upstream_blocked</code> 不在允许集合。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测；下次运行生效。</div>
   </div>
-  <div class="callout"><b>R-12 UNKNOWN（观测时序）</b>：warmup <code>db_coverage=126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；其余全 PASS——fault ok=4269/4269、failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery ok=2619/2619、切回 8/8 180.2s。UNKNOWN≠FAIL，如实保留不重跑拼数。</div>
+  <div class="callout"><b>R-12 UNKNOWN（观测时序，已实证）</b>：warmup <code>db_coverage=126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；事后复查同 208 个 <code>server_request_id</code> 在 <code>routing_decision_log_hot</code> <b>208/208 全部存在</b>（缺失 82 行仅查询时点未可见，非丢数）。其余全 PASS——fault ok=4269/4269、failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery ok=2619/2619、切回 8/8 180.2s。UNKNOWN≠FAIL，如实保留不重跑拼数。</div>
 </section>
 
 <section class="card">
