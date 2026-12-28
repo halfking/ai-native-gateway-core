@@ -77,10 +77,25 @@ func runArrival(t *testing.T, key, path string) {
 	t.Helper()
 	dist := os.Getenv(key)
 	if !filepath.IsAbs(dist) {
-		t.Fatal("build the test page first and set " + key)
+		// ★ 2026-12-29（并入前修正）★：原为 t.Fatal ⇒ 前置产物缺失时**整包红**
+		//（★ 实测 `go test ./admin/testdata/arrive/` ⇒ TestLivePageReplay /
+		// TestLiveDispatchReplay 双红 ★）⇒ 而本组是**显式运行**的浏览器回放
+		// 用例（★ 见 admin/testdata/arrive/README.md「需显式运行」★）⇒
+		// 前置产物未准备属于**环境未就绪**、不是被测行为失败 ⇒ 按仓内既有惯例
+		// （★ 例：admin/keys_user_scope_test.go:101「TEST_DATABASE_URL not set」
+		// ★）改为 Skip ⇒ 缺前置时跳过、备齐前置时仍跑满全部断言。
+		t.Skip("build the test page first and set " + key + " (see admin/testdata/arrive/README.md)")
 	}
 	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
-		t.Fatal(err)
+		t.Skipf("test page not built at %s (%v); see admin/testdata/arrive/README.md", dist, err)
+	}
+	// ★ 浏览器侧前置（★ browser.sh 的硬前置 ★）：CHROMIUM_BIN 必须是本机
+	// headless Chrome 可执行文件的绝对路径、browser-use 必须在 PATH 上。
+	if os.Getenv("CHROMIUM_BIN") == "" {
+		t.Skip("CHROMIUM_BIN not set; browser replay skipped (see admin/testdata/arrive/README.md)")
+	}
+	if _, err := exec.LookPath("browser-use"); err != nil {
+		t.Skip("browser-use not on PATH; browser replay skipped (see admin/testdata/arrive/README.md)")
 	}
 	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	t.Cleanup(func() { _ = client.Close() })
