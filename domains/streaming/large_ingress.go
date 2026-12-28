@@ -229,15 +229,8 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 					})
 					rej.extra["single_message_budget_exceeded"] = true
 				} else if errors.Is(err, context.DeadlineExceeded) {
-					status, code = 503, "request_processing_timeout"
-					logMessage = "request preprocessing exceeded its time limit"
-					rej.clientMessage = i18n.T(r.Context(), i18n.MsgIngressPreprocessTimeout, map[string]any{
-						"Budget": prepBudgetLabel(), "Size": humanByteSize(ref.Size),
-					})
-					rej.extra["preprocess_budget_seconds"] = int64(largeIngressPrepBudget / time.Second)
-					if report.Messages > 0 {
-						rej.extra["messages"] = report.Messages
-					}
+					g.rejectPrepTimeout(w, r, ref.Size, report.Messages)
+					return
 				} else if errors.Is(err, context.Canceled) {
 					status, code = 408, "request_canceled"
 					logMessage, rej.clientMessage = "request preprocessing was canceled", ""
@@ -265,11 +258,11 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 		}
 		body = updated
 		if resolved != "" && resolved != ref.SessionID {
-			ref, err = g.store.Rebind(prepCtx, ref, resolved)
-			if err != nil {
-				g.reject(w, r, 503, "session_archive_unavailable", "session archive could not bind the resolved session")
+			bound, ok := g.rebindArchive(prepCtx, w, r, largeArchive{ref, report}, resolved)
+			if !ok {
 				return
 			}
+			ref = bound
 			sid = resolved
 		}
 		if ref.Size <= largeMemoryThreshold || ref.Size <= int64(g.config.ContextBytes) {
@@ -294,6 +287,38 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 		release() // Preprocessing quota must not be held for the duration of an SSE response.
 		g.serveArchivedResponse(next, w, r, ref)
 	})
+}
+
+func (g *LargeIngress) rebindArchive(ctx context.Context, w http.ResponseWriter, r *http.Request, src largeArchive, session string) (largebody.Ref, bool) {
+	bound, err := g.store.Rebind(ctx, src.Ref, session)
+	if err == nil {
+		return bound, true
+	}
+	// Rebind returns a zero Ref on failure. Keep the captured size for the
+	// timeout response and classify only the error returned by the store.
+	if errors.Is(err, context.DeadlineExceeded) {
+		g.rejectPrepTimeout(w, r, src.Ref.Size, src.Report.Messages)
+	} else {
+		g.reject(w, r, 503, "session_archive_unavailable", "session archive could not bind the resolved session")
+	}
+	return largebody.Ref{}, false
+}
+
+func (g *LargeIngress) rejectPrepTimeout(w http.ResponseWriter, r *http.Request, size int64, messages int) {
+	extra := map[string]any{
+		"body_bytes":                size,
+		"preprocess_budget_seconds": int64(largeIngressPrepBudget / time.Second),
+	}
+	if messages > 0 {
+		extra["messages"] = messages
+	}
+	g.reject(w, r, http.StatusServiceUnavailable, "request_processing_timeout",
+		"request preprocessing exceeded its time limit", ingressRejection{
+			clientMessage: i18n.T(r.Context(), i18n.MsgIngressPreprocessTimeout, map[string]any{
+				"Budget": prepBudgetLabel(), "Size": humanByteSize(size),
+			}),
+			extra: extra,
+		})
 }
 
 func (g *LargeIngress) resolveArchiveSession(w http.ResponseWriter, r *http.Request, body []byte) (string, []byte, error) {

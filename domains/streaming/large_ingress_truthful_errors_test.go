@@ -29,10 +29,54 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/i18n"
 	"github.com/kaixuan/llm-gateway-go/internal/largebody"
 )
+
+func TestIngressRebindDeadlineKeepsCapturedSize(t *testing.T) {
+	store, err := largebody.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	g := NewLargeIngress(newIngressHandler(t, nil), store, LargeIngressConfig{})
+	expired, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
+	defer cancel()
+	// Rebind checks its deadline before validating the source. With a live
+	// context the same incomplete identity must remain an archive error.
+	var src largeArchive
+	src.Ref.Size = 100_000_000
+	src.Report.Messages = 3
+	for _, tc := range []struct {
+		ctx  context.Context
+		code string
+	}{
+		{expired, "request_processing_timeout"},
+		{context.Background(), "session_archive_unavailable"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			if _, ok := g.rebindArchive(tc.ctx, w, r, src, "resolved"); ok {
+				t.Fatal("failed rebind must stop forwarding")
+			}
+			fields, debug, _ := decodeIngressError(t, w)
+			if w.Code != 503 || fields["code"] != tc.code || debug["retryable"] != true {
+				t.Fatalf("unexpected rebind response: %d %s", w.Code, w.Body)
+			}
+			if tc.code == "request_processing_timeout" {
+				if debug["body_bytes"] != float64(src.Ref.Size) || debug["messages"] != float64(3) ||
+					debug["preprocess_budget_seconds"] != float64(largeIngressPrepBudget/time.Second) {
+					t.Fatalf("missing timeout details: %v", debug)
+				}
+			} else if _, ok := debug["preprocess_budget_seconds"]; ok {
+				t.Fatal("archive failure reported as a timeout")
+			}
+		})
+	}
+}
 
 func newIngressHandler(t *testing.T, guard func(context.Context, func() io.Reader) (bool, error)) *ChatHandler {
 	t.Helper()
