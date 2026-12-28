@@ -101,8 +101,8 @@
 ### /users 宽表 1440 真机复测与残余 58px 溢出修复
 
 - **真机复测（211 build e66f580a，235 用户，1440 视口 + 默认侧栏 248）**：`scroller=1144 scrollW=1202 table=1202` ⇒ `RESULT: FAIL（2/11）`。操作列冻结 / 角色按钮可见 / 行高 ≤160 均 PASS，但表格仍溢出 **58px** ⇒ 上节夹具「零溢出」在真机不成立，本节据实修订。列宽读数：用户名 164（BarCell `min-width:140` + td padding 24）、邮箱 110、租户 94、组织 110、角色 51、状态 51、近30天请求/Token/积分各 67、配额 117、最后登录 96（后两列被截断，操作列 170 为 CSS 定宽）。
-- **修复**：`web/src/views/UsersView.vue` 新增 scoped 规则 `.table th:not(.col-actions), .table td:not(.col-actions){padding-inline:8px}`（13 列横向 padding 24→16，10 个非定宽列各 −8px ⇒ 真机 1202→1122 ≤ 1144；`.cell-clip` max-width:110 与 `.col-actions` 170/6px 为 border-box 定宽不受影响；无新媒体查询）。
-- **夹具验证**（真实 `web/src/style.css` + 组件 scoped CSS，headless Chrome，1144 容器 / 13 列）：修前 `scrollW=1269`，注入新规则后 `scrollW=1189`（逐列 −8，与推导一致）。
+- **修复**：`web/src/views/UsersView.vue` 新增 scoped 规则 `.table th:not(.col-actions), .table td:not(.col-actions){padding-inline:8px}`（13 列横向 padding 24→16；按真机 1202 实测列宽推导 10 个非定宽列各 −8px ⇒ 预计 1122 ≤ 1144；`.cell-clip` max-width:110 与 `.col-actions` 170/6px 为 border-box 定宽不受影响；无新媒体查询）。**1122 为推导值，待真机复测确认。**
+- **夹具验证**（真实 `web/src/style.css` + 组件 scoped CSS，headless Chrome，1144 容器 / 13 列）：修前 `scrollW=1269`，注入新规则后 `scrollW=1189`（逐列 −8、共 −80，与推导同机理）。注意该夹具内容比真机更宽，修复后 1189 仍 > 1144（夹具口径残余 45px）——夹具只验证「每个非定宽列 −8px」的收缩量，不单独证明真机零溢出。
 - **判据**：`web/src/views/UsersView.responsive.test.ts` 新增 CSSOM 断言（`padding-inline` 8px + `.col-actions` 仍 6px）；`UsersView.responsive.test.ts` + `UsersView.test.ts` 19 passed。
 - **新增真机探针** `maestro/tools/assert-users-table-1440.mjs`（超管会话；测 scroller 横向溢出 / 操作列 sticky gap /「变更角色」按钮可视 / 行高 / 异常兜底；退出码走 `result.mjs` 0/1/2）。
-- **诚实边界**：修复后的真机读数尚未取得 —— 211 当前构建（24de6d25）`/api/users?limit=5` 持续 503 `aggregate read timed out`（~5.15s，多次复测），页面显示「用户记录没能加载出来，请重试」；修复仅经夹具验证，待在 211 恢复后或新构建部署后复测。
+- **诚实边界**：修复后的真机读数尚未取得 —— 211 当前构建（24de6d25）`/api/users?limit=5` 持续 503 `aggregate read timed out`（~5.15s，多次复测），页面显示「用户记录没能加载出来，请重试」；修复仅经 CSSOM 单测＋夹具收缩量验证（真机 1122 ≤ 1144 为推导值），待在 211 恢复后或新构建部署后复测。
