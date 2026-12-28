@@ -101,6 +101,31 @@ export default {
     drawerSectionDefaultProbeModel: "Default probe model",
     drawerSectionConcurrency: "Concurrency & validity",
     drawerConcurrency: "Concurrency limit (0 = unlimited)",
+    // 2026-12-28: pacing mode. RPM is a generic per-credential setting, not
+    // a vendor-specific one — the same field serves any provider that
+    // publishes a per-minute cap.
+    drawerPacingMode: "Pacing mode",
+    pacingModeConcurrency: "Concurrency only",
+    pacingModeRPM: "RPM only",
+    pacingModeTPM: "TPM only",
+    pacingModeComposite: "RPM + concurrency (dual gate)",
+    pacingModeDisabled: "No limiting",
+    pacingModeHint:
+      "Choose which dimension paces this credential. RPM and concurrency are configured independently; in dual-gate mode both apply at once.",
+    drawerRPMLimit: "RPM limit (requests per minute)",
+    drawerRPMLimitHint:
+      "In dual-gate mode this is a strict sliding window: at most this many requests are admitted in any 60 consecutive seconds, shared across instances.",
+    drawerTPMLimit: "TPM limit (tokens per minute)",
+    drawerTPMLimitHint: "Token-bucket pacing based on estimated token cost.",
+    drawerQueueDepth: "Queue depth",
+    drawerQueueDepthHint: "Maximum requests queued for this credential (0 = use the global default).",
+    drawerQueueWaitMs: "Queue wait budget (ms)",
+    drawerQueueWaitMsHint:
+      "Longest a request waits for quota or a slot (0 = use the global default; a global 0 means wait until a slot frees or the client cancels).",
+    pacingModeCompositeNotice:
+      "Dual-gate mode requires both the RPM and concurrency limits to be above 0, and relies on the Redis backend for cross-instance coordination. A missing dimension is rejected on save.",
+    pacingModeCompositeNeedsRPM: "Dual-gate mode requires an RPM limit above 0.",
+    pacingModeCompositeNeedsConcurrency: "Dual-gate mode requires a concurrency limit above 0.",
     drawerSectionBalanceFloor: 'Balance floor guard',
     drawerFloorUsd: 'Currency balance floor (USD)',
     drawerFloorTokens: 'Plan remaining-tokens floor',

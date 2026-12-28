@@ -220,6 +220,17 @@ watch(
 const fpSlotStats = ref<FpSlotStats | null>(null)
 const fpSlotStatsLoading = ref(false)
 
+// 2026-12-28: pacing-mode visibility. The backend rejects
+// concurrency_mode='rpm_and_concurrent' unless BOTH rpm_limit and
+// concurrency_limit are > 0, so the RPM input is shown for the two
+// RPM-bearing modes and the concurrency input stays visible for the two
+// concurrency-bearing modes.
+const usesRPMLimit = computed(() => {
+  const mode = selected.value?.concurrency_mode
+  return mode === 'rpm' || mode === 'rpm_and_concurrent'
+})
+const usesTPMLimit = computed(() => selected.value?.concurrency_mode === 'tpm')
+
 const statuses = computed<Array<{ value: CredentialStatus; label: string }>>(() => [
   { value: 'active', label: pd('creds.statuses.active') },
   { value: 'cooling', label: pd('creds.statuses.cooling') },
@@ -509,6 +520,18 @@ async function saveSelected() {
     saveMsg.value = pd('creds.fpSlotExceedsConcurrencyEdit', { slot: c.fp_slot_limit, concurrency: c.concurrency_limit })
     return
   }
+  // 2026-12-28: the composite mode needs BOTH limits; the server rejects
+  // the row otherwise, so catch it here with a readable message.
+  if (c.concurrency_mode === 'rpm_and_concurrent') {
+    if (!c.rpm_limit || c.rpm_limit <= 0) {
+      saveMsg.value = pd('creds.pacingModeCompositeNeedsRPM')
+      return
+    }
+    if (!c.concurrency_limit || c.concurrency_limit <= 0) {
+      saveMsg.value = pd('creds.pacingModeCompositeNeedsConcurrency')
+      return
+    }
+  }
   saving.value = true
   saveMsg.value = ''
   try {
@@ -522,6 +545,12 @@ async function saveSelected() {
       tags: c.tags,
       notes: c.notes || '',
       routing_scope: c.routing_scope || 'all',
+      // 2026-12-28: pacing mode + its companion limits.
+      concurrency_mode: c.concurrency_mode || 'concurrency',
+      rpm_limit: c.rpm_limit || null,
+      tpm_limit: c.tpm_limit || null,
+      max_queue_depth: c.max_queue_depth || null,
+      max_queue_wait_ms: c.max_queue_wait_ms || null,
       // migration 701: '' (cleared input) → undefined = omitted from PATCH =
       // keep the current floor; a number is stored as-is and 0 clears it.
       balance_floor_usd: normalizeFloorInput(c.balance_floor_usd),
@@ -1319,6 +1348,74 @@ function onTagsInput(ev: Event) {
                   >{{ pd('creds.drawerRecoverSuggestedBtn') }}</button>
                 </div>
               </div>
+            </div>
+            <div class="field-grid" style="margin-top:8px">
+              <div>
+                <label class="field-label">{{ pd('creds.drawerPacingMode') }}</label>
+                <select
+                  v-model="selected.concurrency_mode"
+                  class="field-input"
+                  :disabled="!canManageCreds"
+                >
+                  <option value="concurrency">{{ pd('creds.pacingModeConcurrency') }}</option>
+                  <option value="rpm">{{ pd('creds.pacingModeRPM') }}</option>
+                  <option value="tpm">{{ pd('creds.pacingModeTPM') }}</option>
+                  <option value="rpm_and_concurrent">{{ pd('creds.pacingModeComposite') }}</option>
+                  <option value="disabled">{{ pd('creds.pacingModeDisabled') }}</option>
+                </select>
+                <div class="form-hint">{{ pd('creds.pacingModeHint') }}</div>
+              </div>
+              <div v-if="usesRPMLimit">
+                <label class="field-label">{{ pd('creds.drawerRPMLimit') }}</label>
+                <input
+                  v-model.number="selected.rpm_limit"
+                  type="number"
+                  min="0"
+                  class="field-input"
+                  :disabled="!canManageCreds"
+                />
+                <div class="form-hint">{{ pd('creds.drawerRPMLimitHint') }}</div>
+              </div>
+              <div v-if="usesTPMLimit">
+                <label class="field-label">{{ pd('creds.drawerTPMLimit') }}</label>
+                <input
+                  v-model.number="selected.tpm_limit"
+                  type="number"
+                  min="0"
+                  class="field-input"
+                  :disabled="!canManageCreds"
+                />
+                <div class="form-hint">{{ pd('creds.drawerTPMLimitHint') }}</div>
+              </div>
+              <div>
+                <label class="field-label">{{ pd('creds.drawerQueueDepth') }}</label>
+                <input
+                  v-model.number="selected.max_queue_depth"
+                  type="number"
+                  min="0"
+                  class="field-input"
+                  :disabled="!canManageCreds"
+                />
+                <div class="form-hint">{{ pd('creds.drawerQueueDepthHint') }}</div>
+              </div>
+              <div>
+                <label class="field-label">{{ pd('creds.drawerQueueWaitMs') }}</label>
+                <input
+                  v-model.number="selected.max_queue_wait_ms"
+                  type="number"
+                  min="0"
+                  class="field-input"
+                  :disabled="!canManageCreds"
+                />
+                <div class="form-hint">{{ pd('creds.drawerQueueWaitMsHint') }}</div>
+              </div>
+            </div>
+            <div
+              v-if="selected.concurrency_mode === 'rpm_and_concurrent'"
+              class="form-hint"
+              style="margin-top:6px"
+            >
+              {{ pd('creds.pacingModeCompositeNotice') }}
             </div>
             <div class="field-grid" style="margin-top:8px">
               <div>
