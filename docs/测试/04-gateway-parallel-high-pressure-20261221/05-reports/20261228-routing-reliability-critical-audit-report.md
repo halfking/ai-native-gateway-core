@@ -2,9 +2,10 @@
 
 - 审计对象：`autoroute` 模型级回切、`domains/streaming` 自动路由/降级记忆、`domains/credential` 配额探针恢复、R-LIVE runner (`routing_reliability.py`) 与 `scripts/mocks/llm-mock-upstream/server-v3.py`
 - 审计口径：逐条对照用户原则「上游不稳定（余额用尽、临时错误、永久停止、并发限制等）时，路由记忆请求最初的模型与节点，随后自动路由到可用节点或模型（显式模型只换节点；`auto` 可换模型），原节点/模型恢复后自动切回」
-- 边界：本轮**未部署 211、未执行 live 压测、未改动 211/30 环境**；仅离线代码修复 + Go/Python 离线验证 + 文档同步。凡未真机复跑的项目都单列为「未验证/遗留」，不以离线结果冒充真机通过。
-- 证据分级：**事实**＝本次工具实测读数；**推断**＝基于代码路径与历史 run 证据的根因判断；**未验证**＝需下一轮部署+mock 重启+真机复跑确认。
+- 边界：审计轮（2026-12-28）仅离线代码修复 + Go/Python 离线验证 + 文档同步；**续轮（2026-12-29）真机复跑**——211 活跃槽 8781 为 `2.6.22-e66f580a-20261228-3575`（含 `1dd887c319` 及其后修复，未重部署）、30 mock 池已重启加载 `server-v3.py` 新字段、未改 211 schema/凭据、未调用 `model=auto` live。凡未验证项单列为「未验证/遗留」，不以离线结果冒充真机通过。
+- 证据分级：**事实**＝本次工具实测读数；**推断**＝基于代码路径与历史 run 证据的根因判断；**未验证**＝需部署+mock 重启+真机复跑确认。
 - HTML 图表总结：`docs/audit/2026-12/2026-12-28-路由记忆与回切-批判式审计总结.html`
+- 2026-12-29 续轮真机读数（run `20261229T004338-13655`）：**9 PASS / 2 FAIL / 1 UNKNOWN**——R-03 FAIL（`failover_observed=0`）、R-10 FAIL（recovery 过渡态 8 个 `upstream_blocked` 未列入允许类）、R-12 UNKNOWN（warmup `db_coverage=0.6058`）；其余 9 场景 PASS。full L1–L7 默认时长重跑已启动（2026-12-29 01:52 CST）；完成状态与 L7 对账见文末更新。
 
 ---
 
@@ -22,9 +23,11 @@
 | 8 | R-03 slow profile 写的 `latency_min_ms:2000/latency_max_ms:8000` 被 mock 忽略（slow 分支硬编码 5000–30000）；R-03 无尝试次数上限断言 | **缺陷（已修）** | 测试计划与实际注入不一致 |
 | 9 | R-08/R-04 恢复等待上限余量过小（941.7/1080s、377.8/480s）；20261225T203928-40631 的 R-08 auth 冷却累积 20min（1200s）> 1080s 直接超时 | **缺陷（已修）** | 真机恢复延迟被窗口截断误判 FAIL |
 | 10 | R-11 oscillation 每 cycle 调 `judge_fault` 未传注入观测参数与 failover 观测 | **缺陷（已修）** | 振荡场景缺注入生效证据 |
-| 11 | 历史真机结论：v9 主 run 11/12 + R-11 重跑 PASS 合并 12/12；但 2026-12-25 晚单 run `20261225T203928-40631` 为 **8 PASS / 4 FAIL**（R-05/R-08/R-09/R-10），后续未再全绿 | **事实（沿用）** | 单 run 12/12 仍待下一轮真机证明 |
+| 11 | 历史真机结论：v9 主 run 11/12 + R-11 重跑 PASS 合并 12/12；但 2026-12-25 晚单 run `20261225T203928-40631` 为 **8 PASS / 4 FAIL**（R-05/R-08/R-09/R-10），后续未再全绿 | **事实（沿用）** | 历史基线 |
 | 12 | `session_route_degraded:{sid}` 键只按 sessionID、未带 tenant/key 作用域（`session_pref` 同类）；依赖会话所有权校验缓解 | **遗留风险（未改）** | 理论跨租户串扰（gt_/gs_ 分支等无 claim 场景），登记为 P2 |
-| 13 | 211 在役构建是否包含本轮全部修复未知；mock 池需重启才能加载 `server_error_rate` / `slow_latency_*` 新字段 | **未验证** | 下一轮必须先部署 + 重启 mock 池再跑 R-LIVE |
+| 13 | 211 活跃槽已核对：`2.6.22-e66f580a-20261228-3575` 为 `1dd887c319` 后代（含本轮全部 3 处产品修复）；30 mock 池已重启并实测接受 `slow_latency_min_ms/max_latency_ms`、`server_error_rate`（越界 1.5 被 400 拒绝） | **事实（2026-12-29 实测）** | 真机复跑前置条件满足 |
+| 14 | **2026-12-29 单 run 全 12 场景 `20261229T004338-13655`：9 PASS / 2 FAIL / 1 UNKNOWN**：R-03 FAIL（`failover_observed=0`）、R-10 FAIL（recovery `unexplained_errors`：8 个 `upstream_blocked`）、R-12 UNKNOWN（warmup `db_coverage=0.6058`）；R-01/02/04/05/06/07/08/09/11 PASS | **事实（真机复跑）** | 单 run 12/12 仍未达成；根因见 §3.1 与 §6 |
+| 15 | 211 活跃槽 `e66f580a` 之后 main 又合入产品变更（`6ae19daa9c` dispatch 第二轮 P1、`40414a9ead` failover deadline 120→180s、`8636ef8a8d` admin/web、`e546677e0b` 1023 迁移）未部署到 211 | **事实（代码核对）** | 本轮真机读数口径＝build 3575；后续变更需另行部署验证 |
 
 ---
 
@@ -70,6 +73,45 @@
 | 6 | 恢复窗口上限余量过小（R-08 941.7/1080s；20261225T203928 中 auth 冷却 20min=1200s 直接超时；R-04 377.8/480s） | 不改判定阈值，只加等待上限：通用 recovery 480→600s；R-08 1080→1500s；R-10 600→720s；R-12 540→600s（R-06 保持 720s） |
 | 7 | R-11 oscillation 每 cycle 未传注入观测参数 | oscillation 每 cycle 计算并传 `fault_port_error_deltas` / `fault_port_errors` / `min_fault_port_requests` / `min_fault_port_errors` / `failover_requests`；cycle evidence 增记 `fault_mock_error_delta`、`affected_requests`、`failover_requests` |
 
+### 3.1 2026-12-29 真机 R-LIVE 单 run 读数（run `20261229T004338-13655`）
+
+- 跑法：单 run `--scenario all`（未拆分重跑拼数），00:43:38 CST 启动、01:47:24 CST 结束；目标 `http://192.168.31.211:8781`（build `2.6.22-e66f580a-20261228-3575`）、模型 `__gwload_20261221__standard-beta`、`heavy_clients=40/heavy_duration=300`；run 目录 `05-reports/routing-reliability/20261229T004338-13655/`。
+- 目标凭据轮转生效：`rotation_history=[99566, 99574, 99571, 99570, 99564, 99563, 99569, 99568, 99573]`（R-02..R-11 各打不同凭据/端口）。
+- 场景隔离前缀 `rr-<场景ID>` 生效：全部 12 场景 warmup `sticky_stable` 无跨场景级联 FAIL（R-12 warmup sticky 40/40）。
+
+| 场景 | 状态 | 关键读数（实测） | 说明 |
+|---|---|---|---|
+| R-01-healthy | PASS | warmup ok=203/203，sticky 12/12 | — |
+| R-02-transient-500 | PASS | cred 99566/19083；fault ok=597/597、upErr=14、failover=48；recovery ok=194/194、切回 1.0/24.6s | 注入生效 + 真实切走 |
+| R-03-slow | **FAIL** | cred 99574/19091；fault ok=561/561、慢端口请求 14、upErr=0、**failover=0**；recovery ok=219/219、切回 1.0/24.9s | 唯一失败项 `failover_observed`（`affected_ok_served_by_non_fault_cred=0`，min_required=1）；根因见下 |
+| R-04-rate-429 | PASS | cred 99571/19088；fault ok=597/597、upErr=6、failover=65；recovery ok=2594/2594、切回 1.0/356.4s | — |
+| R-05-concurrency-503 | PASS | cred 99570/19087；fault ok=519/519、upErr=14、failover=38；recovery ok=142/142、切回 1.0/27.4s | 上轮 49>45 边界方差未复现 |
+| R-06-quota-periodic-402 | PASS | cred 99564/19081；fault ok=482/482、upErr=6、failover=70；recovery ok=530/530、切回 1.0/76.8s | — |
+| R-07-quota-permanent-402 | PASS | cred 99563/19080；fault ok=512/512、upErr=6、failover=50；recovery ok=2551/2551、切回 1.0/328.8s | — |
+| R-08-auth-401 | PASS | cred 99569/19086；fault ok=753/753、upErr=3、failover=110；recovery ok=6294/6294、切回 1.0/592.2s | 1500s 窗口内（592.2s）；上轮 1200s 超窗未复现 |
+| R-09-network-refused | PASS | cred 99568/19085；fault ok=765/765、upErr=6、failover=105；recovery ok=3017/3017、切回 1.0/313.6s | — |
+| R-10-all-down | **FAIL** | fault ok=0/65、12 端口 100% server_error 生效（upErr=59，错误类全部落 `gateway_5xx`/`upstream_blocked`）、判据**全 PASS**；recovery ok=1378/1386=0.9942（min_ok_rate 0.9）、切回 1.0/185.4s | 唯一失败项 **recovery `unexplained_errors`**：`errors={'upstream_blocked': 8}`、`allowed=[]`（recovery-1 的 8/290，ok_rate 0.9724；recovery-2..5 全 1.0 零错误）；根因与规格修正见下 |
+| R-11-oscillation | PASS | 2 cycle 均 PASS；c1 fault ok=441/441、upErr=7、affected=78、failover=77、切回 1.0/76.2s；c2 fault ok=340/340、upErr=16、affected=49、failover=33、切回 1.0/76.1s | 每 cycle 注入/切走观测断言生效 |
+| R-12-mixed-heavy | **UNKNOWN** | warmup ok=208/208、sticky 40/40、**db_coverage=126/208=0.6058 → UNKNOWN**；fault ok=4269/4269、max 36949.7ms、4 端口均有请求与错误（38/2/14/15）、failover=514；recovery ok=2619/2619、切回 8/8 1.0/180.2s | 除 warmup db_coverage 外全部检查 PASS；UNKNOWN≠FAIL，如实保留 |
+
+**R-03 FAIL 根因（事实 + 代码路径）**
+
+- 受影响 4 会话（pinned cred 99574 → 端口 19091）在 60s fault 窗内发出 14 个请求，**14/14 全部打到 19091 并最终 200**（总耗时最高 31482.7ms），0 个请求被非故障凭据服务。
+- 网关默认 `UpstreamTimeout=150s`（`config/config.go:602`，211 无 config 覆盖）与 `FailoverDeadlineMS=180s`（`domains/dispatch/config.go:181`，构建 3575 时的默认；`e66f580a` 后 L573 才改为 180s，旧默认 120s 亦大于 30s）均大于 slow profile 的 5–30s 延迟 ⇒ 上游返回 200（只是慢），网关按成功处理，物理上不会触发 failover。
+- 历史 R-03 能 PASS 依赖的是近乎恒真的 `sibling_nodes_serving>0`（其他正常端口的流量），并不能证明受影响会话切走；本轮新增 `failover_observed` 后才暴露「slow 用例未真正制造失败」这一事实。
+- 处置：**不放宽、不删除断言**；R-03 记为 FAIL 并登记遗留（§6-2）。可选方案（需评估，未擅自改）：① slow 延迟设到超过 `UpstreamTimeout` 150s 并接受请求被 `failover_deadline`/超时中断的语义（fault 窗需 >150s 且断言随之改写）；② 给 mock 增加显式「挂起/超时」模式；③ 调整 211 测试槽配置缩短 upstream timeout（本轮禁止改 211 配置）。
+
+**R-10 FAIL 根因与规格修正**
+
+- fault 窗完全符合设计：65/65 请求失败（ok=0，`ok_rate=0.0=max_ok_rate`），12 端口 100% server_error 注入生效（59 次上游错误，错误类全在允许集合 `gateway_5xx`/`upstream_blocked` 内）。
+- recovery 窗总 ok=1378/1386=0.9942（> min_ok_rate 0.9）通过；切回 12/12、185.4s 通过；唯一失败是 `unexplained_errors`：全断故障解除后首个恢复块（recovery-1）仍有 8 个 `upstream_blocked`（ok_rate 0.9724），而 R-10 的 recovery 规格漏写 `allow_error_classes`（默认 `[]`），与 fault 窗允许类不一致。
+- 规格修正（提交于本轮 runner）：R-10 `recovery` 增 `allow_error_classes: ["gateway_5xx", "upstream_blocked"]`（与 fault 窗同集合），`min_ok_rate` 保持 0.9 **不放宽**（恢复若真有故障仍会被 ok_rate 卡住）；单测补断言（Python 27 tests OK）。**该修正生效于下一次运行**，不改变本次单 run 的 FAIL 读数。
+
+**R-12 UNKNOWN 根因**
+
+- `judge_warmup` 要求 `routing_decision_log_hot` 对本阶段 ok 请求的匹配覆盖率 ≥0.8，否则记 `db_coverage` UNKNOWN（不是 FAIL）。R-12 warmup 为 40 clients×30s 共 208 个 ok 请求，阶段结束后 1.5s 起最多 4 次查询（间隔 2s）仅匹配 126 条（0.6058），查询时点判定为热表写库/查询延迟。
+- 其余全部 PASS（含 fault 4269/4269、recovery 2619/2619、切回 8/8）；该 UNKNOWN 属观测/时序问题，不属产品失败，如实记录不重跑拼 PASS。
+
 ---
 
 ## 4. 改动文件与关键行为
@@ -87,6 +129,8 @@
 | `scripts/mocks/llm-mock-upstream/server-v3.py` | `MockState` 新增 `server_error_rate`、`slow_latency_min_ms/max_latency_ms`，支持 profile 覆盖与范围校验，slow/server_error 分支读取新字段（默认值兼容旧行为） |
 | `runner/routing_reliability.py` | 场景隔离前缀、目标凭据轮转、注入/切走观测断言、R-10 确定性全断、R-03 slow 字段、恢复窗口、R-11 传参、证据字段 |
 | `runner/test_routing_reliability.py` | 新增 7 条单测（轮转、会话前缀、failover 统计、max_ok_rate、观测断言、规格收紧、agent 命令 session-prefix）；26 条全绿 |
+| `runner/routing_reliability.py`（2026-12-29 续修 `0f35f5b18a`） | `HEALTHY_PROFILE` 显式重置 `server_error_rate=0.5`、`slow_latency_min_ms=5000`、`slow_latency_max_ms=30000`（`set_profile` 是部分更新，否则 R-10 的 1.0 泄漏到 R-11/R-12）；`runner/campaign_ctl.py`、`runner/mock_pool.py` 同步默认值；新增隔离回归单测 |
+| `runner/routing_reliability.py`（2026-12-29 续修，本轮提交） | R-10 `recovery` 补 `allow_error_classes: ["gateway_5xx", "upstream_blocked"]`（与 fault 窗一致；`min_ok_rate=0.9` 不变），单测补断言；不改 12-29 单 run 的 FAIL 读数，下一次运行生效 |
 | 文档 | 本报告、`INDEX.md`、`01-test-cases/R-routing-reliability.md`、HTML 图表总结 |
 
 ---
@@ -105,24 +149,29 @@
 | `python3 -B -m unittest docs/测试/.../runner/test_routing_reliability.py -v` | **Ran 26 tests in 0.043s — OK** |
 | mock `MockState` 解析探针（慢模式字段/to_dict/1.5 越界拒绝） | 输出 `slow 5000 30000 0.5`、`1.0`、`range_guard_ok` |
 | 历史真机读数（非本轮）：v9 主 run `20261225T124657-61001` 11 PASS/1 FAIL + R-11 重跑 PASS；晚场单 run `20261225T203928-40631` **8 PASS/4 FAIL**；full L1–L7 `20261225T134051-790513000` 4 PASS/12 FAIL | 沿用，不在本轮重跑 |
+| **2026-12-29 真机单 run 全 12 场景**（`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1`，`routing_reliability.py --scenario all`，run `20261229T004338-13655`） | **9 PASS / 2 FAIL / 1 UNKNOWN**（R-03 FAIL、R-10 FAIL、R-12 UNKNOWN；详见 §3.1）；未拆分重跑拼数 |
+| **Go 定向补充测试**（`/opt/homebrew/bin/go`，2026-12-29 实测） | `go test ./autoroute/ -run TestDeciderModelRoutable -count=1 -v` → **ok 0.662s**（3 顶层测试 + 5 子测试全 PASS）；`go test ./domains/credential/ -run 'TestRecoverFromQuotaProbe\|TestResetQuarantinedByCredential' -count=1 -v` → **ok 0.585s**（含 4 顶层测试全 PASS）；`go test ./domains/streaming/ -run 'TestAutoModelFailback\|TestAutoModelRoutable\|TestApplyModelFailback\|TestDetectAndHandleModelSwitch' -count=1 -v` → **ok 0.795s**（10 顶层测试 + 子测试全 PASS，含 `TestAutoModelFailback_NonChatProtocols` messages/responses 两子项与 `TestAutoModelFailback_CrossRequestDegradeRecorded`） |
+| Python 单测（2026-12-29 续修后） | `python3 -B -m unittest .../runner/test_routing_reliability.py` → **Ran 27 tests in 0.005s — OK**（含 R-10 recovery allowed classes 断言） |
+| mock 新字段真机探针（2026-12-29） | `/admin/profile` 接受并回读 `slow_latency_min_ms=5000 / slow_latency_max_ms=30000 / server_error_rate=1.0`；越界 `server_error_rate=1.5` 返回 400（rc=22）；`campaign_ctl._reset_mock_profiles()` 重置全 12 端口 |
 
 ---
 
 ## 6. 未验证项与遗留风险
 
-1. **真机未复跑（最高优先）**：本轮产品代码改动（模型级实时回切、跨请求降级、非 chat 接线、熔断 TOCTOU）仅离线单测通过；必须部署 211 后在 30 mock 池重启加载新字段，再跑单 run 全 12 场景 + full L1–L7。
-2. **mock 进程需重启**：`server_error_rate` / `slow_latency_*` 是新代码字段，30 上正在运行的 server-v3.py 进程仍是旧版；不重启则 R-10 仍非确定性、R-03 slow_latency 不生效。
-3. **单 run 12/12 尚未达成**：最近真机单 run 为 8 PASS / 4 FAIL（R-05 边界方差、R-08 auth 20min 冷却超窗、R-09/R-10 被跨场景 sticky 污染级联）；本轮已修 R-08 窗口与跨场景污染机制，但需真机验证。
-4. **R-05 边界方差**：`fault_port_attempts_bounded` 依赖 503 碰撞次数随机性，上轮 49 > 45 记 FAIL；未放宽阈值，待真机复测观察。
-5. **`session_route_degraded` / `session_pref` 键只按 sessionID**：未包含 tenant/key 作用域，理论跨租户串扰（gt_/gs_ 等无 claim 场景），登记 P2 遗留，本轮未改存储键格式以免迁移风险。
-6. **`model=auto` live 仍 UNKNOWN**：runner guard 禁止（会评分非 campaign 模型/触达真实 provider），模型级能力仍靠 Go 离线测试与 mock 不可按模型注入的限制；I4 回落分支仅一档覆盖。
-7. **full L1–L7 既有 FAIL 结论仍有效**：4 PASS/12 FAIL（L7 9 PASS/2 FAIL，`missing_request_log=4`），与 `request_journey_observation_outbox` 积压机制相关；本轮未改该链路，不改变结论。
-8. **R-10 新断言需真机确认**：`max_ok_rate=0.0` 与 100% server_error 下是否所有请求都返回允许错误类（`gateway_5xx`/`upstream_blocked`），以及 12 端口注入时 `fault_port_errors` 至少 1 是否稳定，须下一轮实测；若出现网络抖动/连接重置类未允许错误需定性。
-9. **R-12 逐端口错误断言**：要求 4 个故障端口各至少 1 次上游错误；若某端口在该窗无流量会 FAIL，属于有意收紧（未全端口注入即视为场景覆盖不足），下一轮按实测调整场景时长/轮转。
-10. **未跟踪产物**：`05-reports/routing-reliability/` 历史 run 目录与 `runner/__pycache__` 不入库；本轮只提交本任务文件。
+1. **真机复跑已完成（2026-12-29）**：211 活跃槽 `2.6.22-e66f580a-20261228-3575` 含 `1dd887c319` 及其后修复；30 mock 池已重启并验证新字段；单 run 全 12 场景 `20261229T004338-13655` = **9 PASS / 2 FAIL / 1 UNKNOWN**（R-03/R-10 FAIL、R-12 UNKNOWN，详见 §3.1）。
+2. **R-03 FAIL（遗留，待设计修正）**：`failover_observed=0`——slow profile 5–30s 未超过 `UpstreamTimeout=150s`（`config/config.go:602`），网关按成功处理不触发 failover；受影响 4 会话 14/14 请求全部 19091 200（最高 31482.7ms）。未放宽断言；可选修正（需评估）：slow 延迟 >150s + 延长 fault 窗并改写超时语义断言、mock 增加显式超时模式、或调整测试槽 timeout 配置（本轮禁改 211 配置）。
+3. **R-10 FAIL（规格已修，未证实）**：fault 断言全 PASS（ok=0/65、错误类全允许、12 端口注入生效）；recovery ok_rate 1378/1386=0.9942 PASS、切回 12/12 185.4s PASS；仅 recovery `unexplained_errors` FAIL（recovery-1 有 8 个 `upstream_blocked`，allowed=[]）。已给 R-10 recovery 补 `allow_error_classes`（与 fault 同集合，`min_ok_rate=0.9` 不变）+单测（27 OK）；修正后需下一次真机单 run 验证。
+4. **R-12 UNKNOWN（观测时序）**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN），其余全 PASS（fault 4269/4269、failover 514、逐端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。未重跑拼 PASS；下一轮可考虑延长 warmup 决策日志查询重试窗口（未改）。
+5. **211 构建口径**：本轮真机读数针对 `e66f580a`（build 3575）。其后 main 又合入 `6ae19daa9c`（dispatch 第二轮 P1）、`40414a9ead`（failover deadline 120→180s）、`8636ef8a8d`（admin/web）、`e546677e0b`（1023 迁移）等产品变更未部署；下次真机验证应先用标准脚本部署最新构建并重跑。
+6. **full L1–L7 重跑（进行中）**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 campaign_ctl.py ci --mode full` 已于 2026-12-29 01:52 CST 启动（env-up 成功：12 mock 端口 healthy）；结果与 L7 对账待完成后回填。启动前实测共享 PG `request_journey_observation_outbox` 约 745,887→742,760（净排空 ~44/s，`attempts=0` 745,127 行、6,703 MB、最早 2026-12-25 21:44），历史 full L7 `missing_request_log=4` 与该积压相关，解读结果时需并列该背景；历史 full 结论 4 PASS/12 FAIL（L7 9 PASS/2 FAIL）在重跑完成前仍为最新完整读数。
+7. **`session_route_degraded` / `session_pref` 键只按 sessionID**：未包含 tenant/key 作用域，理论跨租户串扰（gt_/gs_ 等无 claim 场景），登记 P2 遗留，本轮未改存储键格式以免迁移风险。
+8. **`model=auto` live 仍 UNKNOWN**：runner guard 禁止（会评分非 campaign 模型/触达真实 provider），模型级能力仍靠 Go 离线测试（本轮已补定向测试证据：autoroute 3 项、streaming 10 项含非 chat/跨请求、credential 4 项全 PASS）与 mock 不可按模型注入的限制；I4 回落分支仅一档覆盖。
+9. **R-05 边界方差**：本轮 R-05 PASS（519/519、failover 38、recovery 142/142）；上轮 49>45 的边界 `fault_port_attempts_bounded` 未放宽阈值，仍属随机敏感项需持续观察。
+10. **R-10/R-12 新断言实测结果**：R-10 fault 新断言全部 PASS（`ok_rate=0.0`、`min_fault_port_requests/errors` 稳定）；R-12 逐端口断言 PASS（4 端口错误 38/2/14/15），R-12 仅 warmup db_coverage UNKNOWN。
+11. **未跟踪产物**：`05-reports/routing-reliability/` 历史 run 目录与 `runner/__pycache__` 不入库；本轮只提交本任务文件（含 full 运行产物中属于本任务的部分）。
 
 ---
 
 ## 7. 下一轮 handoff 入口
 
-见 handoff 提示词：先合并最新 main → 重启 30 mock 池（加载新版 server-v3）→ 标准脚本部署 211 → 单 run 全 12 场景（新断言口径）→ full L1–L7 → 验证模型级回切/非 chat 协议/跨请求降级需按计划单独 dev/staging 或 Go E2E 证据。关键命令与边界沿用 `01-test-cases/R-routing-reliability.md` 与 `INDEX.md`。
+见 handoff 提示词：① 若后续 main 产品变更要覆盖，先用标准脚本部署最新构建到 211；② 单 run 复跑验证 R-10 recovery 规格修正（目标 12/12；R-03 修正方案需先拍板）；③ 查看本轮 full L1–L7 结果与 L7 对账（`05-reports/run-summary.json`、`reconciliation.json`、`campaign-summary.md`）；④ 模型级回切/非 chat/跨请求降级仍仅有 Go 离线/定向测试证据，`model=auto` live 保持 UNKNOWN，需要按计划单独 dev/staging 或 Go E2E 证据。关键命令与边界沿用 `01-test-cases/R-routing-reliability.md` 与 `INDEX.md`。

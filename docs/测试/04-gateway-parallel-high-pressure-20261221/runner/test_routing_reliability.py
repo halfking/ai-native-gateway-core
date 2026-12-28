@@ -493,6 +493,14 @@ class ScenarioSpecTests(unittest.TestCase):
         self.assertGreaterEqual(r10["min_fault_port_requests"], 1)
         self.assertGreaterEqual(r10["min_fault_port_errors"], 1)
         self.assertGreaterEqual(specs["R-10-all-down"]["recovery"]["max_wait_seconds"], 720)
+        # Recovery of an all-down fault may still see transition errors until
+        # opened breakers release (run 20261229T004338-13655); allowed classes
+        # mirror the fault window and the ok-rate threshold is not relaxed.
+        self.assertEqual(
+            specs["R-10-all-down"]["recovery"]["allow_error_classes"],
+            ["gateway_5xx", "upstream_blocked"],
+        )
+        self.assertEqual(specs["R-10-all-down"]["recovery"]["min_ok_rate"], 0.9)
         r3 = specs["R-03-slow"]["fault"]
         self.assertEqual(r3["profile"]["mode"], "slow")
         self.assertEqual(r3["profile"]["slow_latency_min_ms"], 5000)

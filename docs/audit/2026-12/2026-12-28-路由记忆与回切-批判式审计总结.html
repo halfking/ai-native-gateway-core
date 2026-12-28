@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>路由记忆 / 异常转移 / 自动切回 — 2026-12-28 批判式审计总结</title>
+<title>路由记忆 / 异常转移 / 自动切回 — 2026-12-28 批判式审计 + 2026-12-29 真机复跑总结</title>
 <style>
   :root{
     --bg:#0b1220; --panel:#111a2e; --panel2:#16233c; --line:#243453;
@@ -91,24 +91,49 @@
 <div class="wrap">
 
 <header class="hero">
-  <h1>路由记忆 / 异常转移 / 自动切回 · 2026-12-28 批判式审计总结</h1>
-  <div class="sub">对照原则：上游不稳定 → 记忆原模型与节点 → 自动转移可用节点/模型 → 原节点/模型恢复后自动切回 · 离线修复与验证已完成，真机复跑待下一轮</div>
+  <h1>路由记忆 / 异常转移 / 自动切回 · 2026-12-28 审计 + 2026-12-29 真机复跑总结</h1>
+  <div class="sub">对照原则：上游不稳定 → 记忆原模型与节点 → 自动转移可用节点/模型 → 原节点/模型恢复后自动切回 · 2026-12-29 真机单 run 全 12 场景：<b>9 PASS / 2 FAIL / 1 UNKNOWN</b>（未拼数）；full L1–L7 默认时长重跑进行中</div>
   <div class="chips">
-    <span class="chip ok">Go 3 包全绿 · vet/build rc=0</span>
-    <span class="chip ok">Python 单测 26/26 OK</span>
-    <span class="chip ok">代码修复已完成（待提交推送）</span>
-    <span class="chip warn">未部署 211 · 未真机复跑</span>
-    <span class="chip warn">30 mock 池需重启加载新字段</span>
+    <span class="chip ok">Go 3 包全绿 · 定向补充测试全 PASS</span>
+    <span class="chip ok">Python 单测 27/27 OK</span>
+    <span class="chip ok">211 build 3575（e66f580a）已含本轮修复</span>
+    <span class="chip ok">30 mock 池已重启加载新字段</span>
+    <span class="chip warn">单 run：9 PASS / 2 FAIL / 1 UNKNOWN</span>
+    <span class="chip warn">full L1–L7 重跑进行中</span>
     <span class="chip bad">auto 模型级 live 仍 UNKNOWN</span>
   </div>
 </header>
 
 <section class="grid kpis">
   <div class="kpi"><div class="num" style="color:var(--blue)">13</div><div class="lbl">审计发现（含遗留）</div><div class="hint">产品 3 · harness/mock 7 · 历史/遗留 3</div></div>
-  <div class="kpi"><div class="num" style="color:var(--ok)">10</div><div class="lbl">已修复缺陷</div><div class="hint">全部附离线回归测试或断言</div></div>
-  <div class="kpi"><div class="num" style="color:var(--ok)">26</div><div class="lbl">Python 离线单测</div><div class="hint">0.043s · 7 条新增</div></div>
+  <div class="kpi"><div class="num" style="color:var(--ok)">10</div><div class="lbl">已修复缺陷</div><div class="hint">全部附离线回归测试或断言 + 1 处 12-29 规格续修</div></div>
+  <div class="kpi"><div class="num" style="color:var(--ok)">27</div><div class="lbl">Python 离线单测</div><div class="hint">0.005s · 含 R-10 recovery 断言</div></div>
   <div class="kpi"><div class="num" style="color:var(--violet)">3</div><div class="lbl">Go 包全量通过</div><div class="hint">autoroute / credential / streaming</div></div>
-  <div class="kpi"><div class="num" style="color:var(--warn)">8/12</div><div class="lbl">最近真机单 run PASS</div><div class="hint">R-05/08/09/10 FAIL（历史读数）</div></div>
+  <div class="kpi"><div class="num" style="color:var(--warn)">9 / 2 / 1</div><div class="lbl">2026-12-29 单 run 真机结果</div><div class="hint">PASS / FAIL(R-03,R-10) / UNKNOWN(R-12)</div></div>
+</section>
+
+<section class="card">
+  <h2>〇、2026-12-29 真机复跑：单 run 全 12 场景（run 20261229T004338-13655）</h2>
+  <div class="desc">211 活跃槽 8781 · build <code>2.6.22-e66f580a-20261228-3575</code> · 模型 <code>__gwload_20261221__standard-beta</code> · 00:43:38–01:47:24 CST · 未拆分重跑拼数</div>
+  <div class="bars">
+    <div class="brow"><span>R-01 healthy</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 203/203</span></div>
+    <div class="brow"><span>R-02 transient-500</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · failover 48</span></div>
+    <div class="brow"><span>R-03 slow</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · failover=0</span></div>
+    <div class="brow"><span>R-04 rate-429</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · failover 65</span></div>
+    <div class="brow"><span>R-05 concurrency-503</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · failover 38</span></div>
+    <div class="brow"><span>R-06 quota-periodic</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · failover 70</span></div>
+    <div class="brow"><span>R-07 quota-permanent</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · failover 50</span></div>
+    <div class="brow"><span>R-08 auth-401</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 切回 592.2s</span></div>
+    <div class="brow"><span>R-09 network-refused</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · failover 105</span></div>
+    <div class="brow"><span>R-10 all-down</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · recovery 8 错误</span></div>
+    <div class="brow"><span>R-11 oscillation</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 2/2 cycle</span></div>
+    <div class="brow"><span>R-12 mixed-heavy</span><div class="track"><div class="fill warn" style="width:100%"></div></div><span class="small" style="color:var(--warn)">UNKNOWN · db_cov 0.606</span></div>
+  </div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="callout warn"><b>R-03 FAIL（用例参数与断言不匹配）</b>：受影响 4 会话 14/14 请求全部打 slow 端口 19091 并 200（最高 31.48s）。slow 5–30s &lt; <code>UpstreamTimeout=150s</code>，网关按成功处理、物理上不触发 failover；历史 PASS 靠恒真 <code>sibling_nodes_serving</code>。未放宽断言，登记遗留。</div>
+    <div class="callout warn"><b>R-10 FAIL（规格漏写允许类）</b>：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全允许）；recovery ok 1378/1386=0.9942、切回 12/12 185.4s；唯一 FAIL 是 recovery-1 的 8 个 <code>upstream_blocked</code> 不在允许集合。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测；下次运行生效。</div>
+  </div>
+  <div class="callout"><b>R-12 UNKNOWN（观测时序）</b>：warmup <code>db_coverage=126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；其余全 PASS——fault ok=4269/4269、failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery ok=2619/2619、切回 8/8 180.2s。UNKNOWN≠FAIL，如实保留不重跑拼数。</div>
 </section>
 
 <section class="card">
@@ -148,7 +173,8 @@
       <div class="brow"><span>streaming 全包</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small">137.078s · ok</span></div>
       <div class="brow"><span>go vet（5 包）</span><div class="track"><div class="fill blue" style="width:100%"></div></div><span class="small">rc=0 · 无输出</span></div>
       <div class="brow"><span>go build ./...</span><div class="track"><div class="fill blue" style="width:100%"></div></div><span class="small">rc=0</span></div>
-      <div class="brow"><span>Python 单测 26 条</span><div class="track"><div class="fill violet" style="width:100%"></div></div><span class="small">0.043s · OK</span></div>
+      <div class="brow"><span>Python 单测 27 条</span><div class="track"><div class="fill violet" style="width:100%"></div></div><span class="small">0.005s · OK</span></div>
+      <div class="brow"><span>Go 定向补充测试（12-29）</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small">autoroute/streaming/credential 全 PASS</span></div>
       <div class="brow"><span>gofmt -l（8 文件）</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small">零输出</span></div>
     </div>
     <div class="callout">新增 Go 测试覆盖：快照/实时光学两向分歧、lookup/filter 错误 fail-closed、非 chat 协议切回、跨请求降级落账、第三方模型前移 fallback、熔断持锁复核。</div>
@@ -175,7 +201,7 @@
 
 <section class="grid two">
   <div class="card">
-    <h2>四、历史真机基线（事实，本轮未重跑）</h2>
+    <h2>四、历史真机基线（2026-12-25，对照）</h2>
     <div class="desc">12 场景单 run 结果对比</div>
     <svg viewBox="0 0 460 210" width="100%" height="210" role="img" aria-label="历史真机 R-LIVE 单 run 结果">
       <line class="gridline" x1="110" y1="24" x2="430" y2="24"/>
@@ -207,15 +233,14 @@
     <h2>五、修复验证流水线（当前进度）</h2>
     <div class="desc">离线与真机分层；未验证不记通过</div>
     <div class="pipeline">
-      <div class="step done"><div class="st">✓ 已完成</div><div class="t">离线代码修复</div><div class="m">产品 3 处 + harness/mock 7 处</div></div>
-      <div class="step done"><div class="st">✓ 已完成</div><div class="t">离线测试与构建</div><div class="m">Go 3 包 + vet + build + Python 26</div></div>
-      <div class="step done"><div class="st">✓ 已完成</div><div class="t">文档 / 报告 / HTML</div><div class="m">测试方案、审计报告、INDEX 同步</div></div>
-      <div class="step wait"><div class="st">◷ 本轮内</div><div class="t">提交 + 合并 main + 推送</div><div class="m">FF + ls-remote 对拍</div></div>
-      <div class="step wait"><div class="st">◷ 下一轮</div><div class="t">部署 211 + 重启 mock 池</div><div class="m">标准脚本；加载新字段</div></div>
-      <div class="step wait"><div class="st">◷ 下一轮</div><div class="t">单 run 全 12 场景</div><div class="m">新断言口径；目标 12/12</div></div>
-      <div class="step wait"><div class="st">◷ 下一轮</div><div class="t">full L1–L7 重跑</div><div class="m">历史 4 PASS / 12 FAIL 仍有效</div></div>
+      <div class="step done"><div class="st">✓ 已完成</div><div class="t">离线代码修复</div><div class="m">产品 3 处 + harness/mock 7 处 + 健康画像隔离修复</div></div>
+      <div class="step done"><div class="st">✓ 已完成</div><div class="t">离线测试与构建</div><div class="m">Go 3 包 + 定向测试全 PASS + Python 27</div></div>
+      <div class="step done"><div class="st">✓ 已完成</div><div class="t">211 构建核对 + mock 池重启</div><div class="m">build 3575（e66f580a）已含修复；新字段实测生效</div></div>
+      <div class="step done"><div class="st">✓ 已完成</div><div class="t">单 run 全 12 场景</div><div class="m">9 PASS / 2 FAIL / 1 UNKNOWN（未拼数）</div></div>
+      <div class="step wait"><div class="st">◷ 进行中</div><div class="t">full L1–L7 重跑</div><div class="m">默认时长；01:52 CST 启动 · 历史 4 PASS / 12 FAIL</div></div>
+      <div class="step wait"><div class="st">◷ 下一轮</div><div class="t">R-10 recovery 规格验证 + R-03 方案</div><div class="m">R-03 需拍板：slow 延迟/超时模式/测试槽配置</div></div>
     </div>
-    <div class="callout">模型级回切（实时可用性）、跨请求降级、非 chat 协议接入属产品行为变更：本轮仅有 Go 离线证据；<code>model=auto</code> live 仍被 runner guard 禁止，记 UNKNOWN。</div>
+    <div class="callout">模型级回切（实时可用性）、跨请求降级、非 chat 协议接入：2026-12-29 已补 Go 定向测试证据（autoroute 3 项、streaming 10 项含非 chat/跨请求、credential 4 项全 PASS）；真机 <code>model=auto</code> live 仍被 runner guard 禁止，记 UNKNOWN。</div>
   </div>
 </section>
 
@@ -225,12 +250,14 @@
   <table>
     <thead><tr><th style="width:70px">等级</th><th style="width:230px">项目</th><th>说明 / 下一步</th></tr></thead>
     <tbody>
-      <tr><td><span class="sev p0">P0</span></td><td>真机未复跑</td><td>产品 3 处修复 + runner 新断言仅离线通过；需部署 211 后跑单 run 全 12 场景与 full L1–L7。</td></tr>
-      <tr><td><span class="sev p0">P0</span></td><td>mock 池未重启</td><td>30 上旧进程不识别 <code>server_error_rate</code>/<code>slow_latency_*</code>；不重启则 R-10 仍非确定性、R-03 字段不生效。</td></tr>
-      <tr><td><span class="sev p1">P1</span></td><td>单 run 12/12 未达成</td><td>历史晚场 8/12；R-08 窗口与跨场景污染已修，但 R-05 边界方差与 R-12 逐端口断言需真机观察；不必拆分重跑拼数。</td></tr>
-      <tr><td><span class="sev p1">P1</span></td><td>R-10 / R-12 新断言真机确认</td><td>确认 100% server_error 下客户端错误类全落允许集合；R-12 四故障端口逐端口请求/错误≥1 是否稳定（避免覆盖不足或误红）。</td></tr>
-      <tr><td><span class="sev p1">P1</span></td><td>auto 模型级 live 仍 UNKNOWN</td><td>runner guard 禁 <code>model=auto</code>（会触达非 campaign 模型/真实 provider）；I4 回落分支仅一档；建议策略隔离或按模型注入专项后再做 live。</td></tr>
-      <tr><td><span class="sev p1">P1</span></td><td>full L1–L7 既有 FAIL 仍有效</td><td>4 PASS/12 FAIL；L7 9 PASS/2 FAIL，<code>missing_request_log=4</code>；根因与 <code>request_journey_observation_outbox</code> 积压相关，本轮未改。</td></tr>
+      <tr><td><span class="sev p0" style="background:rgba(52,211,153,.16);color:var(--ok)">✓ 完成</span></td><td>211 构建核对 + mock 池重启</td><td>211 活跃槽 <code>2.6.22-e66f580a-20261228-3575</code> 含 <code>1dd887c319</code> 及之后修复；30 mock 池已重启并实测新字段生效（<code>server_error_rate=1.0</code> 回读、1.5 被 400 拒绝）。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>单 run 12/12 未达成（9/2/1）</td><td>2026-12-29 单 run <code>20261229T004338-13655</code>：9 PASS / 2 FAIL / 1 UNKNOWN（未拼数）。R-05 与 R-08 上轮问题未复现。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>R-03 FAIL：slow 不触发 failover</td><td>slow 5–30s &lt; <code>UpstreamTimeout=150s</code>，网关按成功处理；受影响 4 会话 14/14 请求全打 19091 并 200（最高 31.48s）。未放宽断言；方案需拍板（slow &gt;150s + 改写超时语义 / mock 显式超时模式 / 调测试槽 timeout，本轮禁改 211 配置）。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>R-10 FAIL：recovery 允许类缺失</td><td>fault 全 PASS（ok=0/65、12 端口注入、错误类全允许）；recovery ok 0.9942、切回 12/12 185.4s；仅 recovery-1 的 8 个 <code>upstream_blocked</code> 未在 allowed=[]。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测 27 OK；下次运行验证。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>R-12 UNKNOWN：warmup db_coverage</td><td><code>126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；其余全 PASS（fault 4269/4269、failover 514、4 端口错误 38/2/14/15；recovery 2619/2619；切回 8/8）。观测/时序问题，未改。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>211 构建口径 e66f580a</td><td>其后 main 合入 <code>6ae19daa9c</code>（dispatch 第二轮 P1）、<code>40414a9ead</code>（failover deadline 120→180s）、<code>8636ef8a8d</code>（admin/web）、<code>e546677e0b</code>（1023 迁移）未部署；下次验证需标准脚本部署最新构建。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>full L1–L7 重跑进行中</td><td>01:52 CST 启动（<code>GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 ci --mode full</code>，env-up 12 端口 healthy）。启动前共享 PG outbox 约 742.8k 行 / 6,703 MB（净排空 ~44/s），历史 L7 <code>missing_request_log=4</code> 与此相关；历史完整读数 4 PASS / 12 FAIL（L7 9/2）在完成前仍为最新。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>auto 模型级 live 仍 UNKNOWN</td><td>runner guard 禁 <code>model=auto</code>（会触达非 campaign 模型/真实 provider）；模型级修复仅有 Go 离线/定向测试证据（3+10+4 项全 PASS）。I4 回落分支仅一档。</td></tr>
       <tr><td><span class="sev p2">P2</span></td><td><code>session_route_degraded</code> 键无租户域</td><td><code>session_pref</code> 同类：键仅 <code>session_route_degraded:{sid}</code>，依赖会话所有权校验缓解；gt_/gs_ 无 claim 场景理论跨租户串扰，登记待改存储键格式（需迁移评估）。</td></tr>
       <tr><td><span class="sev p2">P2</span></td><td>未跟踪历史 run 产物</td><td><code>05-reports/routing-reliability/</code> 历史目录与 <code>runner/__pycache__</code> 不入库；本轮仅提交本任务文件。</td></tr>
     </tbody>
@@ -239,7 +266,7 @@
 
 <footer>
   证据索引：<code>docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261228-routing-reliability-critical-audit-report.md</code><br>
-  测试方案：<code>01-test-cases/R-routing-reliability.md</code> · 历史基线：v9 主 run <code>20261225T124657-61001</code> / 晚场单 run <code>20261225T203928-40631</code>
+  测试方案：<code>01-test-cases/R-routing-reliability.md</code> · 2026-12-29 真机单 run：<code>20261229T004338-13655</code>（9 PASS / 2 FAIL / 1 UNKNOWN）· 历史基线：v9 主 run <code>20261225T124657-61001</code> / 晚场单 run <code>20261225T203928-40631</code>
 </footer>
 
 </div>
