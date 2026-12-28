@@ -712,10 +712,10 @@ bash scripts/verify-rate-limit-fix-211.sh
                 <div class="alert info">
                     <strong>风险3: IQ Gate分歧</strong>
                     <ul style="margin: 10px 0 0 20px">
-                        <li>现状：表外模型（如glm-5.3-flash）被IQ gate拒绝</li>
-                        <li>影响：部分模型无法切换</li>
+                        <li>现状（2026-12-29 订正）：表外模型（如glm-5.3-flash）已按 <strong>fail-open</strong> 处理 —— 视为 IQ=0 并允许全部表内模型作为备选（<code>autoroute/model_alternatives.go:67-73</code>，commit <code>24de6d2506</code>）；原写「被IQ gate拒绝」系该提交之前的状态。</li>
+                        <li>影响（已收口）：原「部分模型无法切换」已由 fail-open 修复。</li>
                         <li>待明确：IQ gate和live filter的逻辑差异</li>
-                        <li>建议：单独立项调查IQ gate行为</li>
+                        <li>建议：IQ gate 与 live filter 的逻辑差异仍待评估（本次仅修 fail-open 分支）；建议单独立项调查IQ gate行为</li>
                     </ul>
                 </div>
             </div>
