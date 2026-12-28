@@ -623,14 +623,18 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	var currentRevision int64
 	var currentBalanceUSD sql.NullFloat64
 	var currentBalanceExpiring sql.NullFloat64
+	var currentMode sql.NullString
+	var currentRPM sql.NullInt32
 	if err := tx.QueryRow(ctx, `
 		SELECT concurrency_limit, fp_slot_limit, plan_type, status, revision,
-		       balance_usd::float8, balance_expiring_usd::float8
+		       balance_usd::float8, balance_expiring_usd::float8,
+		       concurrency_mode, rpm_limit
 		FROM credentials
 		WHERE id = $1 AND provider_id = $2
 		FOR UPDATE`, credID, providerID).Scan(
 		&currentConcurrency, &currentFpSlot, &previousPlan, &currentStatus, &currentRevision,
 		&currentBalanceUSD, &currentBalanceExpiring,
+		&currentMode, &currentRPM,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
@@ -833,6 +837,41 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"credential_id": credID, "revision": currentRevision, "message": "updated"})
 		return
 	}
+
+	// 2026-12-28: Composite mode validation for PATCH (partial update).
+	// Determine the final mode and limits after this PATCH is applied.
+	finalMode := currentMode.String
+	if req.ConcurrencyMode != nil {
+		finalMode = *req.ConcurrencyMode
+	}
+	if finalMode == "rpm_and_concurrent" {
+		// Determine final rpm_limit
+		finalRPM := int(0)
+		if currentRPM.Valid {
+			finalRPM = int(currentRPM.Int32)
+		}
+		if req.RPMLimit != nil {
+			finalRPM = *req.RPMLimit
+		}
+		// Determine final concurrency_limit
+		finalConc := int(0)
+		if currentConcurrency.Valid {
+			finalConc = int(currentConcurrency.Int32)
+		}
+		if req.ConcurrencyLimit != nil {
+			finalConc = *req.ConcurrencyLimit
+		}
+		// Validate both > 0
+		if finalRPM <= 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "rpm_and_concurrent mode requires rpm_limit > 0", nil)
+			return
+		}
+		if finalConc <= 0 {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "rpm_and_concurrent mode requires concurrency_limit > 0", nil)
+			return
+		}
+	}
+
 	sets = append(sets, "updated_at = NOW()")
 	args = append(args, credID, providerID)
 	query := "UPDATE credentials SET " + strings.Join(sets, ", ") + fmt.Sprintf(" WHERE id = $%d AND provider_id = $%d RETURNING revision", len(args)-1, len(args))
