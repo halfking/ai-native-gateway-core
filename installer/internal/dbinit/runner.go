@@ -2325,6 +2325,12 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			"1019_model_residency.sql",
 			"1021_scoped_mcp.sql",
 			"1022_period_quota_reservations.sql",
+			// ★ 1023（2026-12-29）：凭据复合限流模式 rpm_and_concurrent 的 DB 约束
+			//   （移除 479/db.go 的四值旧约束 credentials_concurrency_mode_check ＋
+			//   五值模式约束 ＋ 双限额约束）。幂等 DDL ＋ 自带 BEGIN/COMMIT ＋
+			//   SET LOCAL 锁守卫；位置放末尾：清单首列是下标，插中间会把后续条目
+			//   序号整体后移。
+			"1023_credentials_rpm_and_concurrent_mode.sql",
 		},
 	}
 }

@@ -184,3 +184,5 @@ canonical/1021_scoped_mcp.sql	both	-	1021 分级 MCP 权限、密钥授权及调
 embeddata/1021_scoped_mcp.sql	installer	-	1021 分级 MCP 权限、密钥授权及调用事实。部署清单、产物探针和安装器同步。
 canonical/1022_period_quota_reservations.sql	both	-	1022 记录请求在各级额度的临时预留，主键按租户、层级、主体、请求去重。部署清单、产物探针和安装器同步。
 embeddata/1022_period_quota_reservations.sql	installer	-	1022 周期额度预留表。安装器内嵌文件与原件逐字节一致。
+canonical/1023_credentials_rpm_and_concurrent_mode.sql	both	-	1023 凭据复合限流模式 rpm_and_concurrent 的 DB 约束（移除 479/db.go 四值旧约束 credentials_concurrency_mode_check ＋ 五值模式约束 ＋ 双限额约束）。部署清单、产物探针和安装器同步。
+embeddata/1023_credentials_rpm_and_concurrent_mode.sql	installer	-	1023 复合模式约束。安装器内嵌文件与 canonical 逐字节一致。

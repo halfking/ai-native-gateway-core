@@ -392,7 +392,13 @@ func TestChannelFileSetBaseline(t *testing.T) {
 		//   embeddedSQLFiles）⇒ ★ 交集 381 → 384 = **+3**
 		//   ⇒ ★ 两通道独有清单一字未动 ⇒ 增量全部来自「新落两通道的文件」
 		//   ⇒ 钉住的不变量依然成立。
-		wantBoth          = 384
+		// ★ 2026-12-29（第二轮收口 · 1023 投递）：★ 基线 384 → **385**
+		//   起因：1023_credentials_rpm_and_concurrent_mode（凭据复合限流模式
+		//   约束）**双腿齐**（部署通道 files=() ＋ 安装器 StartupFiles／embeddata／
+		//   go:embed／embeddedSQLFiles）⇒ ★ 交集 384 → 385 = **+1**
+		//   ⇒ ★ 两通道独有清单一字未动 ⇒ 增量全部来自「新落两通道的文件」
+		//   ⇒ 钉住的不变量依然成立。
+		wantBoth          = 385
 		wantOnlyDeploy    = 25
 		wantOnlyInstaller = 63
 	)

@@ -2130,6 +2130,12 @@ var periodQuotaReservations1022 []byte
 //go:embed embeddata/startup/1022_period_quota_reservations.down.sql
 var periodQuotaReservations1022Down []byte
 
+//go:embed embeddata/startup/1023_credentials_rpm_and_concurrent_mode.sql
+var credentialsRpmAndConcurrent1023 []byte
+
+//go:embed embeddata/startup/1023_credentials_rpm_and_concurrent_mode.down.sql
+var credentialsRpmAndConcurrent1023Down []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
 //
 //	★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
@@ -3178,6 +3184,10 @@ var embeddedSQLFiles = map[string][]byte{
 	"startup/1021_scoped_mcp.down.sql":                scopedMCP1021Down,
 	"startup/1022_period_quota_reservations.sql":      periodQuotaReservations1022,
 	"startup/1022_period_quota_reservations.down.sql": periodQuotaReservations1022Down,
+	// ★ 1023（2026-12-29）：凭据复合限流模式 rpm_and_concurrent 的 DB 约束，
+	//   并移除 479/db.go 的四值旧约束 credentials_concurrency_mode_check。
+	"startup/1023_credentials_rpm_and_concurrent_mode.sql":      credentialsRpmAndConcurrent1023,
+	"startup/1023_credentials_rpm_and_concurrent_mode.down.sql": credentialsRpmAndConcurrent1023Down,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
 	"startup/1004A_default_org_support.sql":  defaultOrgSupport1004A,
 	"startup/1004B_enforce_org_not_null.sql": enforceOrgNotNull1004B,

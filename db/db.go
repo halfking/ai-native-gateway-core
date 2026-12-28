@@ -4621,68 +4621,115 @@ func (d *DB) ensureFpSlotLimit(ctx context.Context) error {
 // max_queue_wait_ms columns to credentials and backfills concurrency_mode from
 // the existing rpm_limit / concurrency_limit values.
 //
-// Mirrors sql/migrations/startup/479_concurrency_mode.sql so the in-process
-// runner covers this even if the .sql file was never applied externally.
-// Idempotent (ADD COLUMN IF NOT EXISTS, backfill guarded by IS NULL, CHECK via
-// pg_constraint). Runs at startup via ensureSchema. See
+// Mirrors sql/migrations/startup/479_concurrency_mode.sql and
+// sql/migrations/startup/1023_credentials_rpm_and_concurrent_mode.sql so the
+// in-process runner covers them even if the .sql files were never applied
+// externally. The pacing CHECKs follow 1023: the legacy four-value constraint
+// credentials_concurrency_mode_check (rejects 'rpm_and_concurrent' with 23514)
+// is removed and replaced by chk_credentials_concurrency_mode (five values)
+// plus chk_credentials_rpm_and_concurrent_limits (both limits required).
+// Idempotent (ADD COLUMN IF NOT EXISTS, backfill guarded by IS NULL, CHECK
+// drop-then-add). Runs at startup via ensureSchema. See
 // docs/会话优化v2/57-多层队列调度架构设计方案.md.
 func (d *DB) ensureConcurrencyMode(ctx context.Context) error {
 	if d == nil || d.pool == nil {
 		return nil
 	}
-	// D1 残余：4 列全在位时跳过（245 seq 2200 boot 实测本步 10s 锁等待；
-	// backfill UPDATE 的 IS NULL 谓词在成熟库为空集，同守卫族）。
-	if d.columnsAllPresent(ctx, "credentials", []string{
+	if !d.tableExists(ctx, "credentials") {
+		return nil
+	}
+	columnsPresent := d.columnsAllPresent(ctx, "credentials", []string{
 		"concurrency_mode", "tpm_limit", "max_queue_depth", "max_queue_wait_ms",
-	}) {
+	})
+	// D1 残余：4 列全在位且 1023 约束已在位时跳过（245 seq 2200 boot 实测本步
+	// 10s 锁等待；backfill UPDATE 的 IS NULL 谓词在成熟库为空集，同守卫族）。
+	// 约束探测必须一起看：只查列会把带旧四值约束的存量库短路掉 ⇒
+	// 复合模式写入永远 23514。
+	if columnsPresent && d.credentialsConcurrencyModeInPlace(ctx) {
 		slog.Info("concurrency_mode schema ensured (catalog short-circuit)")
 		return nil
 	}
-	_, err := d.pool.Exec(ctx, `
-		ALTER TABLE credentials ADD COLUMN IF NOT EXISTS concurrency_mode TEXT;
-		ALTER TABLE credentials ADD COLUMN IF NOT EXISTS tpm_limit INT;
-		ALTER TABLE credentials ADD COLUMN IF NOT EXISTS max_queue_depth INT;
-		ALTER TABLE credentials ADD COLUMN IF NOT EXISTS max_queue_wait_ms INT;
+	if !columnsPresent {
+		if _, err := d.pool.Exec(ctx, `
+			ALTER TABLE credentials ADD COLUMN IF NOT EXISTS concurrency_mode TEXT;
+			ALTER TABLE credentials ADD COLUMN IF NOT EXISTS tpm_limit INT;
+			ALTER TABLE credentials ADD COLUMN IF NOT EXISTS max_queue_depth INT;
+			ALTER TABLE credentials ADD COLUMN IF NOT EXISTS max_queue_wait_ms INT;
 
-		-- Backfill: 有 rpm_limit 且无并发数 → rpm；否则 concurrency。
-		UPDATE credentials SET concurrency_mode = 'rpm'
-		 WHERE concurrency_mode IS NULL
-		   AND rpm_limit IS NOT NULL
-		   AND concurrency_limit IS NULL;
-		UPDATE credentials SET concurrency_mode = 'concurrency'
-		 WHERE concurrency_mode IS NULL;
+			-- Backfill: 有 rpm_limit 且无并发数 → rpm；否则 concurrency。
+			UPDATE credentials SET concurrency_mode = 'rpm'
+			 WHERE concurrency_mode IS NULL
+			   AND rpm_limit IS NOT NULL
+			   AND concurrency_limit IS NULL;
+			UPDATE credentials SET concurrency_mode = 'concurrency'
+			 WHERE concurrency_mode IS NULL;
 
-		-- DEFAULT + NOT NULL（仅当当前可空时）。
-		DO $$
-		BEGIN
-		    IF EXISTS (
-		        SELECT 1 FROM information_schema.columns
-		        WHERE table_name = 'credentials' AND column_name = 'concurrency_mode' AND is_nullable = 'YES'
-		    ) THEN
-		        ALTER TABLE credentials ALTER COLUMN concurrency_mode SET DEFAULT 'concurrency';
-		        ALTER TABLE credentials ALTER COLUMN concurrency_mode SET NOT NULL;
-		    END IF;
-		END $$;
-
-		-- CHECK 约束（幂等）。
-		DO $$
-		BEGIN
-		    IF NOT EXISTS (
-		        SELECT 1 FROM pg_constraint
-		        WHERE conname = 'credentials_concurrency_mode_check'
-		          AND conrelid = 'credentials'::regclass
-		    ) THEN
-		        ALTER TABLE credentials
-		            ADD CONSTRAINT credentials_concurrency_mode_check
-		            CHECK (concurrency_mode IN ('concurrency','rpm','tpm','disabled'));
-		    END IF;
-		END $$;
-	`)
-	if err != nil {
+			-- DEFAULT + NOT NULL（仅当当前可空时）。
+			DO $$
+			BEGIN
+			    IF EXISTS (
+			        SELECT 1 FROM information_schema.columns
+			        WHERE table_name = 'credentials' AND column_name = 'concurrency_mode' AND is_nullable = 'YES'
+			    ) THEN
+			        ALTER TABLE credentials ALTER COLUMN concurrency_mode SET DEFAULT 'concurrency';
+			        ALTER TABLE credentials ALTER COLUMN concurrency_mode SET NOT NULL;
+			    END IF;
+			END $$;
+		`); err != nil {
+			return err
+		}
+	}
+	if _, err := d.pool.Exec(ctx, `
+		-- CHECK 约束（1023 口径；幂等：先删后建）。
+		ALTER TABLE credentials DROP CONSTRAINT IF EXISTS credentials_concurrency_mode_check;
+		ALTER TABLE credentials DROP CONSTRAINT IF EXISTS chk_credentials_concurrency_mode;
+		ALTER TABLE credentials
+		    ADD CONSTRAINT chk_credentials_concurrency_mode
+		    CHECK (concurrency_mode IS NULL OR concurrency_mode IN ('concurrency','rpm','tpm','rpm_and_concurrent','disabled'));
+		ALTER TABLE credentials DROP CONSTRAINT IF EXISTS chk_credentials_rpm_and_concurrent_limits;
+		ALTER TABLE credentials
+		    ADD CONSTRAINT chk_credentials_rpm_and_concurrent_limits
+		    CHECK (concurrency_mode IS DISTINCT FROM 'rpm_and_concurrent'
+		        OR (rpm_limit IS NOT NULL AND rpm_limit > 0
+		            AND concurrency_limit IS NOT NULL AND concurrency_limit > 0));
+	`); err != nil {
 		return err
 	}
 	slog.Info("concurrency_mode schema ensured (credentials.concurrency_mode/tpm_limit/max_queue_depth/max_queue_wait_ms)")
 	return nil
+}
+
+// credentialsConcurrencyModeInPlace reports whether the 1023 pacing
+// constraints are the in-force catalog state: the legacy four-value CHECK is
+// gone, the mode CHECK accepts rpm_and_concurrent, and the double-limit CHECK
+// exists. Any probe error fails open (false) so the caller runs the
+// idempotent DDL.
+func (d *DB) credentialsConcurrencyModeInPlace(ctx context.Context) bool {
+	if d == nil || d.pool == nil {
+		return false
+	}
+	var ready bool
+	err := d.pool.QueryRow(ctx, `
+		SELECT to_regclass('public.credentials') IS NOT NULL
+		   AND NOT EXISTS (
+		       SELECT 1 FROM pg_constraint
+		        WHERE conrelid = to_regclass('public.credentials')
+		          AND conname = 'credentials_concurrency_mode_check')
+		   AND EXISTS (
+		       SELECT 1 FROM pg_constraint
+		        WHERE conrelid = to_regclass('public.credentials')
+		          AND conname = 'chk_credentials_concurrency_mode'
+		          AND pg_get_constraintdef(oid) LIKE '%rpm_and_concurrent%')
+		   AND EXISTS (
+		       SELECT 1 FROM pg_constraint
+		        WHERE conrelid = to_regclass('public.credentials')
+		          AND conname = 'chk_credentials_rpm_and_concurrent_limits')
+	`).Scan(&ready)
+	if err != nil {
+		slog.Warn("concurrency_mode constraint probe failed; applying DDL", "error", err)
+		return false
+	}
+	return ready
 }
 
 // ensureCredentialGovernorRevision mirrors migration 566. The listener gets

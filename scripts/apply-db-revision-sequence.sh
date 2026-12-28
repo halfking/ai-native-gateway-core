@@ -3180,6 +3180,12 @@ files=(
   "$ROOT_DIR/sql/migrations/startup/1019_model_residency.sql"
   "$ROOT_DIR/sql/migrations/startup/1021_scoped_mcp.sql"
   "$ROOT_DIR/sql/migrations/startup/1022_period_quota_reservations.sql"
+  # ★ 1023（2026-12-29）：凭据复合限流模式 rpm_and_concurrent 的 DB 约束
+  #   （移除 479/db.go 的四值旧约束 credentials_concurrency_mode_check ＋
+  #   五值模式约束 ＋ 双限额约束）。幂等：DROP IF EXISTS ＋ ADD CONSTRAINT ＋
+  #   自登记 ON CONFLICT DO UPDATE ⇒ 重放无害；自带 BEGIN/COMMIT 与
+  #   SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；有配套 down 件。
+  "$ROOT_DIR/sql/migrations/startup/1023_credentials_rpm_and_concurrent_mode.sql"
 )
 
 
@@ -4341,6 +4347,11 @@ ledger_artifact_probe "1021_scoped_mcp.sql" \
   "to_regclass('public.mcp_scope_blocks') IS NOT NULL AND to_regclass('public.mcp_key_access') IS NOT NULL AND to_regclass('public.mcp_call_facts') IS NOT NULL AND to_regclass('public.idx_mcp_call_facts_scope') IS NOT NULL AND to_regclass('public.idx_mcp_call_facts_time') IS NOT NULL AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1021') = 1"
 ledger_artifact_probe "1022_period_quota_reservations.sql" \
   "to_regclass('public.period_quota_reservations') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.period_quota_reservations') AND attname IN ('tenant_id','scope','subject_key','request_id','credits','started_at','expires_at') AND attnotnull AND NOT attisdropped) = 7 AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.period_quota_reservations') AND contype = 'p' AND pg_get_constraintdef(oid) = 'PRIMARY KEY (tenant_id, scope, subject_key, request_id)') AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1022') = 1"
+# ★ 1023（2026-12-29）：产物＝credentials 上的五值模式约束 chk_credentials_concurrency_mode ＋
+#   双限额约束 chk_credentials_rpm_and_concurrent_limits（两者定义都含复合模式词）；
+#   旧四值约束 credentials_concurrency_mode_check 必须已移除；schema_migrations 自登记 '1023'。
+ledger_artifact_probe "1023_credentials_rpm_and_concurrent_mode.sql" \
+  "(SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.credentials') AND conname IN ('chk_credentials_concurrency_mode','chk_credentials_rpm_and_concurrent_limits')) = 2 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.credentials') AND conname = 'credentials_concurrency_mode_check') = 0 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.credentials') AND conname = 'chk_credentials_concurrency_mode' AND pg_get_constraintdef(oid) LIKE '%rpm_and_concurrent%') = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1023') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

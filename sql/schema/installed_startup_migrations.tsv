@@ -462,3 +462,4 @@
 444	1019_model_residency.sql
 445	1021_scoped_mcp.sql
 446	1022_period_quota_reservations.sql
+447	1023_credentials_rpm_and_concurrent_mode.sql
