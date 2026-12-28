@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -17,6 +19,13 @@ const (
 	defaultObservationOutboxLease        = time.Minute
 	defaultObservationOutboxPollInterval = time.Second
 	defaultObservationOutboxBatch        = 32
+	// 2026-12-28（full L7 积压收口 · Phase 12 ②）：积压存在时每轮 claim 满批
+	// 就立即继续下一轮并把批量翻倍，直到该上限；队列排空后回落到默认批量与
+	// pollInterval。旧形态固定 1s 轮询 + 32/批（认领上限 ≈4.8 行/s vs 到达峰值
+	// 55.3 行/s）会让 211 的 138 万行积压自我维持。
+	maxObservationOutboxBatch = 256
+	// claim 失败日志限频：DB 不可用时不至于每个 tick 刷一行。
+	observationOutboxClaimErrorLogInterval = 30 * time.Second
 )
 
 // observationOutboxDB is deliberately the small transactional surface needed
@@ -60,6 +69,10 @@ type ObservationOutbox struct {
 	done        chan struct{}
 	workerCtx   context.Context
 	cancel      context.CancelFunc
+
+	// claimErrMu guards lastClaimErrLog for the rate-limited claim-failure warn.
+	claimErrMu      sync.Mutex
+	lastClaimErrLog time.Time
 }
 
 // NewObservationOutbox constructs the durable write-ahead queue used by a
@@ -98,20 +111,69 @@ func (o *ObservationOutbox) Start() {
 
 	go func() {
 		defer close(o.done)
-		o.RunOnce(o.workerCtx)
-		ticker := time.NewTicker(o.pollInterval)
-		defer ticker.Stop()
+		limit := o.baseBatch()
 		for {
+			if o.workerCtx.Err() != nil {
+				return
+			}
+			claimed := o.runOnceWithLimit(o.workerCtx, limit)
+			nextLimit, backlogged := observationOutboxNextDrainLimit(limit, claimed, o.baseBatch(), maxObservationOutboxBatch)
+			limit = nextLimit
+			if backlogged {
+				// 满批 ⇒ 还有到期积压：不等待 pollInterval，立刻继续下一轮
+				// （上面的 limit 已按自适应规则翻倍，直到上限）。
+				select {
+				case <-o.stop:
+					return
+				case <-o.workerCtx.Done():
+					return
+				default:
+					continue
+				}
+			}
+			timer := time.NewTimer(o.pollInterval)
 			select {
 			case <-o.stop:
+				timer.Stop()
 				return
 			case <-o.workerCtx.Done():
+				timer.Stop()
 				return
-			case <-ticker.C:
-				o.RunOnce(o.workerCtx)
+			case <-timer.C:
 			}
 		}
 	}()
+}
+
+// baseBatch returns the configured claim batch, defaulting when unset.
+func (o *ObservationOutbox) baseBatch() int {
+	if o.batch > 0 {
+		return o.batch
+	}
+	return defaultObservationOutboxBatch
+}
+
+// observationOutboxNextDrainLimit implements the backlog-adaptive drain
+// cadence: a full batch means more due work is waiting, so keep draining
+// immediately and double the claim limit up to max; a partial/empty batch
+// means the queue is drained, so fall back to the base batch and poll.
+func observationOutboxNextDrainLimit(cur, claimed, base, max int) (int, bool) {
+	if base <= 0 {
+		base = defaultObservationOutboxBatch
+	}
+	if max < base {
+		max = base
+	}
+	if cur < base {
+		cur = base
+	}
+	if claimed >= cur {
+		if cur*2 <= max {
+			return cur * 2, true
+		}
+		return cur, true
+	}
+	return base, false
 }
 
 func setObservationOutboxBypass(ctx context.Context, tx pgx.Tx) error {
@@ -177,20 +239,52 @@ func (o *ObservationOutbox) Enqueue(ctx context.Context, event JourneyEvent) err
 
 // RunOnce claims all currently due observations up to the configured batch and
 // drives their PostgreSQL then Redis projections. Errors leave a durable row
-// with backoff for a later process to retry.
-func (o *ObservationOutbox) RunOnce(ctx context.Context) {
+// with backoff for a later process to retry. It returns the number of rows
+// claimed in this round (a full batch signals a remaining backlog to Start's
+// adaptive drain loop).
+func (o *ObservationOutbox) RunOnce(ctx context.Context) int {
+	return o.runOnceWithLimit(ctx, o.baseBatch())
+}
+
+func (o *ObservationOutbox) runOnceWithLimit(ctx context.Context, limit int) int {
 	if o == nil || ctx == nil || ctx.Err() != nil {
-		return
+		return 0
 	}
-	claims, err := o.claim(ctx, "", "", 0, false)
+	if limit <= 0 {
+		limit = o.baseBatch()
+	}
+	claims, err := o.claimLimit(ctx, "", "", 0, false, limit)
 	if err != nil {
-		return
+		// 2026-12-28（Phase 12 ③）：旧实现这里静默 return，claim 查询退化
+		// （6.69s/次）或 DB 故障在指标与日志里都不可见。改为限频 WARN +
+		// 计数指标，并保持轮询继续。
+		o.noteClaimFailure(err)
+		return 0
 	}
 	for _, claim := range claims {
 		if err := o.deliver(ctx, claim); err != nil {
 			_ = o.release(ctx, claim, err)
 		}
 	}
+	return len(claims)
+}
+
+// noteClaimFailure records and logs a failed claim, at most one warn per
+// observationOutboxClaimErrorLogInterval.
+func (o *ObservationOutbox) noteClaimFailure(err error) {
+	recordObservationOutboxClaimFailure()
+	now := o.clock()
+	o.claimErrMu.Lock()
+	if !o.lastClaimErrLog.IsZero() && now.Sub(o.lastClaimErrLog) < observationOutboxClaimErrorLogInterval {
+		o.claimErrMu.Unlock()
+		return
+	}
+	o.lastClaimErrLog = now
+	o.claimErrMu.Unlock()
+	slog.Warn("request journey observation outbox claim failed",
+		"owner", o.owner,
+		"error", err,
+	)
 }
 
 // Replay claims a specific durable observation using the same lease and
@@ -215,6 +309,13 @@ func (o *ObservationOutbox) Replay(ctx context.Context, tenantID, requestID stri
 }
 
 func (o *ObservationOutbox) claim(ctx context.Context, tenantID, requestID string, seq int64, force bool) ([]claimedObservation, error) {
+	return o.claimLimit(ctx, tenantID, requestID, seq, force, o.baseBatch())
+}
+
+func (o *ObservationOutbox) claimLimit(ctx context.Context, tenantID, requestID string, seq int64, force bool, limit int) ([]claimedObservation, error) {
+	if limit <= 0 {
+		limit = o.baseBatch()
+	}
 	now := o.clock()
 	tx, err := o.db.Begin(ctx)
 	if err != nil {
@@ -225,19 +326,7 @@ func (o *ObservationOutbox) claim(ctx context.Context, tenantID, requestID strin
 		return nil, fmt.Errorf("set request journey observation RLS bypass: %w", err)
 	}
 
-	query := `
-		SELECT id, payload, payload_hash, attempts, claim_fencing_token
-		FROM request_journey_observation_outbox
-		WHERE (
-			(status IN ('pending', 'failed') AND (next_retry_at <= $1 OR $2))
-			OR (status = 'processing' AND ($2 OR claim_until IS NULL OR claim_until < $1))
-		)`
-	args := []any{now, force}
-	if tenantID != "" {
-		query += " AND tenant_id=$3 AND request_id=$4 AND seq=$5"
-		args = append(args, tenantID, requestID, seq)
-	}
-	query += " ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT " + fmt.Sprint(o.batch)
+	query, args := buildObservationOutboxClaimQuery(now, tenantID, requestID, seq, force, limit)
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("select request journey observation outbox: %w", err)
@@ -293,6 +382,71 @@ func (o *ObservationOutbox) claim(ctx context.Context, tenantID, requestID strin
 		recordObservationOutboxClaim()
 	}
 	return claims, nil
+}
+
+// buildObservationOutboxClaimQuery renders the durable outbox claim SQL and
+// its args.
+//
+// 2026-12-28（Phase 12 ① · full L7 积压收口）：原查询把 pending/failed 与
+// processing 两族放在一个 OR 里再 ORDER BY created_at，与 552 迁移建的两个
+// 部分索引（due(next_retry_at, created_at) WHERE status IN ('pending','failed')、
+// lease(claim_until, created_at) WHERE status='processing'）都不匹配 ⇒
+// Seq Scan 138 万行 + 860MB 外排、单次 claim 事务 6.69s。现改为 CTE 两支
+// 各自走自己的部分索引、按索引序取前 N 个 id，外层单表按 id 取回并
+// FOR UPDATE SKIP LOCKED（PostgreSQL 不接受在 UNION 结果上直接挂
+// FOR UPDATE；211 只读 EXPLAIN 已核：两支均为 Index Scan、无 Seq Scan）。
+//
+// force（Replay 精确重放）保留原「按 created_at 全量重取」语义：不要求行
+// 已到期或租约已过期，且单条身份过滤下最多 1 行。
+func buildObservationOutboxClaimQuery(now time.Time, tenantID, requestID string, seq int64, force bool, limit int) (string, []any) {
+	if limit <= 0 {
+		limit = defaultObservationOutboxBatch
+	}
+	limitLiteral := strconv.Itoa(limit)
+	if force {
+		query := `
+		SELECT id, payload, payload_hash, attempts, claim_fencing_token
+		FROM request_journey_observation_outbox
+		WHERE (
+			(status IN ('pending', 'failed') AND (next_retry_at <= $1 OR $2))
+			OR (status = 'processing' AND ($2 OR claim_until IS NULL OR claim_until < $1))
+		)`
+		args := []any{now, force}
+		if tenantID != "" {
+			query += " AND tenant_id=$3 AND request_id=$4 AND seq=$5"
+			args = append(args, tenantID, requestID, seq)
+		}
+		query += " ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT " + limitLiteral
+		return query, args
+	}
+
+	tenantFilter := ""
+	args := []any{now}
+	if tenantID != "" {
+		tenantFilter = " AND tenant_id=$2 AND request_id=$3 AND seq=$4"
+		args = append(args, tenantID, requestID, seq)
+	}
+	query := `
+		WITH due AS (
+			(SELECT id, created_at
+			 FROM request_journey_observation_outbox
+			 WHERE status IN ('pending', 'failed') AND next_retry_at <= $1` + tenantFilter + `
+			 ORDER BY next_retry_at, created_at
+			 LIMIT ` + limitLiteral + `)
+			UNION ALL
+			(SELECT id, created_at
+			 FROM request_journey_observation_outbox
+			 WHERE status = 'processing' AND (claim_until IS NULL OR claim_until < $1)` + tenantFilter + `
+			 ORDER BY claim_until, created_at
+			 LIMIT ` + limitLiteral + `)
+		)
+		SELECT id, payload, payload_hash, attempts, claim_fencing_token
+		FROM request_journey_observation_outbox
+		WHERE id IN (SELECT id FROM due)
+		ORDER BY created_at
+		LIMIT ` + limitLiteral + `
+		FOR UPDATE SKIP LOCKED`
+	return query, args
 }
 
 func (o *ObservationOutbox) deliver(ctx context.Context, claim claimedObservation) error {

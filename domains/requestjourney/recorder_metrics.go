@@ -69,6 +69,10 @@ var (
 		Name: "request_journey_observation_outbox_retry_total",
 		Help: "Total durable RequestJourney observations released for retry.",
 	}, []string{"stage"})
+	journeyObservationOutboxClaimFailureTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "request_journey_observation_outbox_claim_failure_total",
+		Help: "Total durable RequestJourney observation outbox claim attempts that failed.",
+	})
 )
 
 func recordObservationOutboxEnqueueFailure() {
@@ -81,6 +85,10 @@ func recordObservationOutboxClaim() {
 
 func recordObservationOutboxAck() {
 	journeyObservationOutboxAckTotal.Inc()
+}
+
+func recordObservationOutboxClaimFailure() {
+	journeyObservationOutboxClaimFailureTotal.Inc()
 }
 
 func recordObservationOutboxRetry(stage string) {

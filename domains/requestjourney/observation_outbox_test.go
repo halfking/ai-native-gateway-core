@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pashagolub/pgxmock/v4"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestObservationOutboxEnqueueIsIdempotentAndConflictsOnDifferentPayload(t *testing.T) {
@@ -63,7 +65,7 @@ func TestObservationOutboxClaimAndDeliverLeavesLeaseSafeAck(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
-	mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now, false).
+	mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).AddRow(7, payload, "hash", 0, 0))
 	mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(7), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
 		WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
@@ -148,4 +150,117 @@ func TestObservationOutboxReleaseRequiresActiveFencedLease(t *testing.T) {
 
 func marshalJourneyEvent(event JourneyEvent) ([]byte, error) {
 	return json.Marshal(event)
+}
+
+func TestBuildObservationOutboxClaimQueryUsesIndexableShape(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+
+	// Regular drain path: two index-ordered CTE branches, no force OR-parameter.
+	query, args := buildObservationOutboxClaimQuery(now, "", "", 0, false, 32)
+	for _, want := range []string{
+		"status IN ('pending', 'failed') AND next_retry_at <= $1",
+		"ORDER BY next_retry_at, created_at",
+		"status = 'processing' AND (claim_until IS NULL OR claim_until < $1)",
+		"ORDER BY claim_until, created_at",
+		"WHERE id IN (SELECT id FROM due)",
+		"ORDER BY created_at",
+		"FOR UPDATE SKIP LOCKED",
+		"LIMIT 32",
+	} {
+		if !strings.Contains(query, want) {
+			t.Fatalf("claim query missing %q:\n%s", want, query)
+		}
+	}
+	if strings.Contains(query, "$2") {
+		t.Fatalf("non-force claim query must not bind force as $2:\n%s", query)
+	}
+	if len(args) != 1 || args[0] != now {
+		t.Fatalf("claim args = %#v, want [%v]", args, now)
+	}
+
+	// Tenant-scoped claim keeps the identity filter in both branches.
+	scoped, scopedArgs := buildObservationOutboxClaimQuery(now, "tenant-a", "req-1", 3, false, 8)
+	if strings.Count(scoped, "AND tenant_id=$2 AND request_id=$3 AND seq=$4") != 2 {
+		t.Fatalf("tenant filter must appear in both branches:\n%s", scoped)
+	}
+	if len(scopedArgs) != 4 || scopedArgs[1] != "tenant-a" || scopedArgs[2] != "req-1" || scopedArgs[3] != int64(3) {
+		t.Fatalf("scoped claim args = %#v", scopedArgs)
+	}
+
+	// Force replay keeps the original created_at ordering contract.
+	forced, forcedArgs := buildObservationOutboxClaimQuery(now, "tenant-a", "req-1", 3, true, 1)
+	if !strings.Contains(forced, "next_retry_at <= $1 OR $2") || !strings.Contains(forced, "$2 OR claim_until IS NULL OR claim_until < $1") {
+		t.Fatalf("force claim query lost replay semantics:\n%s", forced)
+	}
+	if len(forcedArgs) != 5 || forcedArgs[1] != true {
+		t.Fatalf("force claim args = %#v", forcedArgs)
+	}
+}
+
+func TestObservationOutboxNextDrainLimit(t *testing.T) {
+	cases := []struct {
+		name      string
+		cur       int
+		claimed   int
+		base, max int
+		wantNext  int
+		wantDrain bool
+	}{
+		{name: "full base batch doubles and drains", cur: 32, claimed: 32, base: 32, max: 256, wantNext: 64, wantDrain: true},
+		{name: "full 64 doubles", cur: 64, claimed: 64, base: 32, max: 256, wantNext: 128, wantDrain: true},
+		{name: "full 128 doubles to cap", cur: 128, claimed: 128, base: 32, max: 256, wantNext: 256, wantDrain: true},
+		{name: "full at cap stays and drains", cur: 256, claimed: 256, base: 32, max: 256, wantNext: 256, wantDrain: true},
+		{name: "partial resets to base and polls", cur: 256, claimed: 10, base: 32, max: 256, wantNext: 32, wantDrain: false},
+		{name: "empty resets to base and polls", cur: 32, claimed: 0, base: 32, max: 256, wantNext: 32, wantDrain: false},
+		{name: "base defaults when unset", cur: 0, claimed: defaultObservationOutboxBatch, base: 0, max: 256, wantNext: defaultObservationOutboxBatch * 2, wantDrain: true},
+	}
+	for _, tc := range cases {
+		next, drain := observationOutboxNextDrainLimit(tc.cur, tc.claimed, tc.base, tc.max)
+		if next != tc.wantNext || drain != tc.wantDrain {
+			t.Fatalf("%s: got (%d,%v), want (%d,%v)", tc.name, next, drain, tc.wantNext, tc.wantDrain)
+		}
+	}
+}
+
+func TestObservationOutboxClaimFailureIsObservableAndRateLimited(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mock.Close()
+
+	now := time.Unix(1700000000, 0).UTC()
+	outbox := NewObservationOutbox(mock, NewPostgresRepository(mock), nil, "worker-a")
+	outbox.clock = func() time.Time { return now }
+
+	before := testutil.ToFloat64(journeyObservationOutboxClaimFailureTotal)
+	for i := 0; i < 3; i++ {
+		mock.ExpectBegin()
+		mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now).WillReturnError(errors.New("claim boom"))
+		mock.ExpectRollback()
+		if claimed := outbox.RunOnce(context.Background()); claimed != 0 {
+			t.Fatalf("RunOnce with failing claim returned %d, want 0", claimed)
+		}
+	}
+	if got := testutil.ToFloat64(journeyObservationOutboxClaimFailureTotal) - before; got != 3 {
+		t.Fatalf("claim failure metric delta = %v, want 3", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+	if outbox.lastClaimErrLog.IsZero() {
+		t.Fatal("claim failure must be logged (rate-limit timestamp not stamped)")
+	}
+	first := outbox.lastClaimErrLog
+	outbox.clock = func() time.Time { return now.Add(observationOutboxClaimErrorLogInterval - time.Second) }
+	outbox.noteClaimFailure(errors.New("claim boom"))
+	if !outbox.lastClaimErrLog.Equal(first) {
+		t.Fatal("claim failure log must be rate-limited within the interval")
+	}
+	outbox.clock = func() time.Time { return now.Add(observationOutboxClaimErrorLogInterval + time.Second) }
+	outbox.noteClaimFailure(errors.New("claim boom"))
+	if !outbox.lastClaimErrLog.After(first) {
+		t.Fatal("claim failure log must be emitted again after the interval")
+	}
 }
