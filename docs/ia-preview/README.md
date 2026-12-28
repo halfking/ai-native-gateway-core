@@ -82,3 +82,27 @@
 未在 211 真机复测（真机验收需另行部署/授权）；操作列冻结在紧凑屏（<1024）也生效（未加新断点）。
 
 **总结（HTML）**：`docs/audit/2026-12/2026-12-28-默认左侧边栏审计与users宽表治理-总结.html`
+
+## 2026-12-29 验收遗留收口：低权限真机回归 + /users 残余溢出修复 + 本地镜像构建分支
+
+### 低权限权限过滤真机回归（211，build e66f580a）
+
+- 工具扩展：`maestro/tools/mint-jwt-token.py` 新增 `--role/--user-id/--username/--tenant-id`（默认仍 `super_admin/41/admin/default`，与既有调用逐字兼容）；`maestro/tools/seed-session.mjs` 同步扩同名参数（默认 `llmgw_user_info` 逐字不变）。
+- 新增探针 `maestro/tools/assert-default-ia-lowpriv.mjs`（`--role tenant_admin|user`）：校验 `/api/auth/me` 角色与租户，断言 1440 侧栏 + 1023 抽屉的链接/分组/图标；期望取自 `appNav.ts`/`appNav.next.ts`/`navHidden.ts`/`useAppNav.ts` 与 `useAppNav.test.ts`。
+- 实测（211 库真实种子账号现签 JWT，`seed-session.mjs --mode expert` 注入）：
+
+| 角色 | 账号（id / tenant） | 结果 | 可见链接数 | `/api/auth/me` |
+|---|---|---|---|---|
+| tenant_admin | e2e_ta_perm（53 / default） | PASS（29 条） | 26 | 200 |
+| user | e2e_user_perm（54 / default） | PASS（29 条） | 22 | 200 |
+
+- 边界：`org_admin` 无种子账号未覆盖（探针允许值仅 tenant_admin/user）；`/providers` 对 tenant_admin 可见（`isProviderConsoleView`）、user 不可见，均按源码口径断言。
+
+### /users 宽表 1440 真机复测与残余 58px 溢出修复
+
+- **真机复测（211 build e66f580a，235 用户，1440 视口 + 默认侧栏 248）**：`scroller=1144 scrollW=1202 table=1202` ⇒ `RESULT: FAIL（2/11）`。操作列冻结 / 角色按钮可见 / 行高 ≤160 均 PASS，但表格仍溢出 **58px** ⇒ 上节夹具「零溢出」在真机不成立，本节据实修订。列宽读数：用户名 164（BarCell `min-width:140` + td padding 24）、邮箱 110、租户 94、组织 110、角色 51、状态 51、近30天请求/Token/积分各 67、配额 117、最后登录 96（后两列被截断，操作列 170 为 CSS 定宽）。
+- **修复**：`web/src/views/UsersView.vue` 新增 scoped 规则 `.table th:not(.col-actions), .table td:not(.col-actions){padding-inline:8px}`（13 列横向 padding 24→16，10 个非定宽列各 −8px ⇒ 真机 1202→1122 ≤ 1144；`.cell-clip` max-width:110 与 `.col-actions` 170/6px 为 border-box 定宽不受影响；无新媒体查询）。
+- **夹具验证**（真实 `web/src/style.css` + 组件 scoped CSS，headless Chrome，1144 容器 / 13 列）：修前 `scrollW=1269`，注入新规则后 `scrollW=1189`（逐列 −8，与推导一致）。
+- **判据**：`web/src/views/UsersView.responsive.test.ts` 新增 CSSOM 断言（`padding-inline` 8px + `.col-actions` 仍 6px）；`UsersView.responsive.test.ts` + `UsersView.test.ts` 19 passed。
+- **新增真机探针** `maestro/tools/assert-users-table-1440.mjs`（超管会话；测 scroller 横向溢出 / 操作列 sticky gap /「变更角色」按钮可视 / 行高 / 异常兜底；退出码走 `result.mjs` 0/1/2）。
+- **诚实边界**：修复后的真机读数尚未取得 —— 211 当前构建（24de6d25）`/api/users?limit=5` 持续 503 `aggregate read timed out`（~5.15s，多次复测），页面显示「用户记录没能加载出来，请重试」；修复仅经夹具验证，待在 211 恢复后或新构建部署后复测。
