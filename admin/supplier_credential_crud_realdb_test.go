@@ -597,6 +597,88 @@ func TestSupplierCredentialCRUDRejectsInvalidCredentialIDOnRealDB(t *testing.T) 
 	}
 }
 
+// TestSupplierCredentialFpSlotLimitCrossFieldValidation 钉住
+// **fp_slot_limit 跨字段校验**：fp_slot_limit 不得超过 concurrency_limit。
+//
+// ★ 为什么重要 ★：`fp_slot_limit` 是**指纹池大小**（同一凭据最多
+// 　几个不同用户身份并发用）；`concurrency_limit` 是**并发总上限**。
+// 　⇒ 若 fp_slot > concurrency，意味着「每个身份槽位的并发数 < 1」
+// 　⇒ **语义矛盾** ⇒ 路由层会拒绝分配（credentialfpslot 包会返回
+// 　「no slot available」）⇒ 凭据**静默失效**。
+//
+// ★ 为什么必须真库 ★：校验在**事务内**（`admin/provider_credential.go:691`）
+// 　且需读取当前 `concurrency_limit` 与 `fp_slot_limit` ⇒ 离线层无法复现。
+func TestSupplierCredentialFpSlotLimitCrossFieldValidation(t *testing.T) {
+	pool := supplierCRUDTestPool(t)
+	h := supplierCRUDTestHandler(t, pool)
+
+	providerID := supplierCRUDSeedProvider(t, pool,
+		"credtest-fpslot-"+fmt.Sprint(time.Now().UnixNano()), "openai-completions")
+
+	// 建一条凭据（concurrency_limit 默认 1000，fp_slot_limit 默认 20）。
+	const secret = "sk-proj-" + "fpslotvalidationtestkey1234567890abcdefghijklmn"
+	rr := supplierCRUDDo(t, h, http.MethodPost,
+		fmt.Sprintf("/api/providers/%d/credentials", providerID),
+		fmt.Sprintf(`{"api_key":"%s","label":"fpslot-label"}`, secret),
+		"", providerID)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create credential: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	credID := int(supplierCRUDDecodeJSON(t, rr)["id"].(float64))
+
+	// 交叉校验是双向的：先降 fp_slot_limit 到 5，再降 concurrency_limit 到 10。
+	rr = supplierCRUDDo(t, h, http.MethodPatch,
+		fmt.Sprintf("/api/providers/%d/credentials/%d", providerID, credID),
+		`{"fp_slot_limit":5}`,
+		strconvItoa(credID), providerID)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("set fp_slot_limit=5: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	rr = supplierCRUDDo(t, h, http.MethodPatch,
+		fmt.Sprintf("/api/providers/%d/credentials/%d", providerID, credID),
+		`{"concurrency_limit":10}`,
+		strconvItoa(credID), providerID)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("set concurrency_limit=10: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	// 尝试把 fp_slot_limit 改成 20（> concurrency_limit 10）⇒ 应被拒。
+	rr = supplierCRUDDo(t, h, http.MethodPatch,
+		fmt.Sprintf("/api/providers/%d/credentials/%d", providerID, credID),
+		`{"fp_slot_limit":20}`,
+		strconvItoa(credID), providerID)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("fp_slot_limit=20 > concurrency_limit=10: expected 400, got %d: %s",
+			rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	if !strings.Contains(body, "cannot exceed concurrency_limit") {
+		t.Fatalf("错误消息未包含 'cannot exceed concurrency_limit': %s", body)
+	}
+
+	// 合法边界：fp_slot_limit=10（等于 concurrency_limit）⇒ 应通过。
+	rr = supplierCRUDDo(t, h, http.MethodPatch,
+		fmt.Sprintf("/api/providers/%d/credentials/%d", providerID, credID),
+		`{"fp_slot_limit":10}`,
+		strconvItoa(credID), providerID)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("fp_slot_limit=10 == concurrency_limit=10: expected 200, got %d: %s",
+			rr.Code, rr.Body.String())
+	}
+
+	// 读库验证最终值。
+	var finalConcurrency, finalFpSlot int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT concurrency_limit, fp_slot_limit FROM credentials WHERE id = $1`, credID).
+		Scan(&finalConcurrency, &finalFpSlot); err != nil {
+		t.Fatalf("read final values: %v", err)
+	}
+	if finalConcurrency != 10 || finalFpSlot != 10 {
+		t.Fatalf("final values: concurrency=%d fp_slot=%d, want 10/10", finalConcurrency, finalFpSlot)
+	}
+}
+
 // strconvItoa 是本文件内的小工具（避免为一个调用引入 strconv 之外的依赖面）。
 func strconvItoa(n int) string {
 	return fmt.Sprintf("%d", n)
