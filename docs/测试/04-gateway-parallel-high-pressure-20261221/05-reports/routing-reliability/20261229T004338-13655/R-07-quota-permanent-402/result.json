@@ -1,0 +1,681 @@
+{
+  "id": "R-07-quota-permanent-402",
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=255/255 rate=1.0 min=0.99",
+      "phase": "warmup"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "warmup"
+    },
+    {
+      "name": "sticky_stable",
+      "status": "PASS",
+      "detail": "stable=20/20 rate=1.0",
+      "phase": "warmup"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=512/512 rate=1.0 min=0.99",
+      "phase": "fault"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "fault"
+    },
+    {
+      "name": "bounded_latency",
+      "status": "PASS",
+      "detail": "max_ms=3755.7 bound=130000",
+      "phase": "fault"
+    },
+    {
+      "name": "fault_port_attempts_bounded",
+      "status": "PASS",
+      "detail": "fault_ports=[19080] delta={'19080': 7} max_allowed=20",
+      "phase": "fault"
+    },
+    {
+      "name": "fault_injection_observed",
+      "status": "PASS",
+      "detail": "fault_port=19080 upstream_errors=6 min_required=1",
+      "phase": "fault"
+    },
+    {
+      "name": "fault_port_requests_observed",
+      "status": "PASS",
+      "detail": "requests_delta={'19080': 7} max=7 min_required=1",
+      "phase": "fault"
+    },
+    {
+      "name": "sibling_nodes_serving",
+      "status": "PASS",
+      "detail": "sibling_upstream_requests=511",
+      "phase": "fault"
+    },
+    {
+      "name": "failover_observed",
+      "status": "PASS",
+      "detail": "affected_ok_served_by_non_fault_cred=50 min_required=1",
+      "phase": "fault"
+    },
+    {
+      "name": "ok_rate",
+      "status": "PASS",
+      "detail": "ok=2551/2551 rate=1.0 min=0.99",
+      "phase": "recovery"
+    },
+    {
+      "name": "unexplained_errors",
+      "status": "PASS",
+      "detail": "errors={} allowed=[] unexplained={}",
+      "phase": "recovery"
+    },
+    {
+      "name": "switchback",
+      "status": "PASS",
+      "detail": "returned=2/2 rate=1.0 min=0.8",
+      "phase": "recovery"
+    },
+    {
+      "name": "switchback_detected",
+      "status": "PASS",
+      "detail": "detected=True elapsed_seconds=328.8 max_wait=600 chunks=13 ratio=1.0",
+      "phase": "recovery"
+    }
+  ],
+  "evidence": {
+    "id": "R-07-quota-permanent-402",
+    "kind": "fault_recovery",
+    "description": "quota_exhausted 402 permanent (balance_exhausted) on pinned port",
+    "warmup": {
+      "stats": {
+        "total": 255,
+        "ok": 255,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 3255.2,
+        "max_ms": 3749.9,
+        "started_at_utc": "2026-12-28T17:02:09Z",
+        "finished_at_utc": "2026-12-28T17:02:44Z"
+      },
+      "db_error": null,
+      "matched_ok": 255,
+      "ok_total": 255,
+      "db_coverage": 1.0,
+      "pinned": {
+        "14bd6f21b608dc06": 99573,
+        "2754faf84d040b5c": 99565,
+        "a761d350777db1aa": 99567,
+        "53cffa0e2052862f": 99570,
+        "6ecec6e158032afc": 99563,
+        "f47d3d65c4d60e75": 99567,
+        "0c94c7ff25e282d2": 99570,
+        "25b2a2a662898ae9": 99572,
+        "b41118679f87372b": 99569,
+        "d1047473e6267888": 99563,
+        "fc6141c6cf5982cd": 99565,
+        "429d2a944c59f04b": 99574,
+        "d86f1478a8a9f73a": 99566,
+        "3e9bafb84017d846": 99568,
+        "293957eeb9a1e1ae": 99574,
+        "c4f090411ddf4276": 99571,
+        "e5f4ca7d6d0ada5a": 99568,
+        "570370b42c144d81": 99574,
+        "23bd757cc1ffdbf7": 99573,
+        "2cb45578bd4c561a": 99571
+      },
+      "cred_sessions": {
+        "99573": [
+          "14bd6f21b608dc06",
+          "23bd757cc1ffdbf7"
+        ],
+        "99565": [
+          "2754faf84d040b5c",
+          "fc6141c6cf5982cd"
+        ],
+        "99567": [
+          "a761d350777db1aa",
+          "f47d3d65c4d60e75"
+        ],
+        "99570": [
+          "53cffa0e2052862f",
+          "0c94c7ff25e282d2"
+        ],
+        "99563": [
+          "6ecec6e158032afc",
+          "d1047473e6267888"
+        ],
+        "99572": [
+          "25b2a2a662898ae9"
+        ],
+        "99569": [
+          "b41118679f87372b"
+        ],
+        "99574": [
+          "429d2a944c59f04b",
+          "293957eeb9a1e1ae",
+          "570370b42c144d81"
+        ],
+        "99566": [
+          "d86f1478a8a9f73a"
+        ],
+        "99568": [
+          "3e9bafb84017d846",
+          "e5f4ca7d6d0ada5a"
+        ],
+        "99571": [
+          "c4f090411ddf4276",
+          "2cb45578bd4c561a"
+        ]
+      },
+      "sticky_stable_rate": 1.0,
+      "mock_delta": {
+        "19080": 25,
+        "19081": 0,
+        "19082": 26,
+        "19083": 12,
+        "19084": 27,
+        "19085": 24,
+        "19086": 13,
+        "19087": 26,
+        "19088": 25,
+        "19089": 13,
+        "19090": 25,
+        "19091": 39
+      }
+    },
+    "target": {
+      "credential_id": 99563,
+      "port": 19080,
+      "affected_sessions": [
+        "6ecec6e158032afc",
+        "d1047473e6267888"
+      ],
+      "rotation_history": [
+        99566,
+        99574,
+        99571,
+        99570,
+        99564,
+        99563
+      ],
+      "fault_ports": [
+        19080
+      ]
+    },
+    "fault": {
+      "stats": {
+        "total": 512,
+        "ok": 512,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 3060.3,
+        "max_ms": 3755.7,
+        "started_at_utc": "2026-12-28T17:02:45Z",
+        "finished_at_utc": "2026-12-28T17:03:50Z"
+      },
+      "mock_delta": {
+        "19080": 7,
+        "19081": 1,
+        "19082": 57,
+        "19083": 36,
+        "19084": 54,
+        "19085": 55,
+        "19086": 33,
+        "19087": 54,
+        "19088": 54,
+        "19089": 26,
+        "19090": 57,
+        "19091": 84
+      },
+      "mock_error_delta": {
+        "19080": 6,
+        "19081": 0,
+        "19082": 0,
+        "19083": 0,
+        "19084": 0,
+        "19085": 0,
+        "19086": 0,
+        "19087": 0,
+        "19088": 0,
+        "19089": 0,
+        "19090": 0,
+        "19091": 0
+      },
+      "fault_port_errors": 6,
+      "fault_port_error_deltas": {
+        "19080": 6
+      },
+      "affected_requests": 51,
+      "failover_requests": 50,
+      "db_error": null,
+      "port_profiles": {
+        "19080": {
+          "mode": "healthy",
+          "token_quota_total": 1,
+          "token_quota_window_seconds": 3600,
+          "token_quota_exhausted_mode": "permanent"
+        }
+      }
+    },
+    "recovery": {
+      "stats": {
+        "total": 2551,
+        "ok": 2551,
+        "failed": 0,
+        "ok_rate": 1.0,
+        "error_classes": {},
+        "p95_ms": 3538.2,
+        "max_ms": 5591.5
+      },
+      "ratio": {
+        "matched": 2,
+        "total": 2,
+        "rate": 1.0,
+        "detail": {
+          "6ecec6e158032afc": {
+            "pinned": 99563,
+            "latest": 99563
+          },
+          "d1047473e6267888": {
+            "pinned": 99563,
+            "latest": 99563
+          }
+        }
+      },
+      "chunks": [
+        {
+          "phase": "recovery-1",
+          "stats": {
+            "total": 124,
+            "ok": 124,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 5148.0,
+            "max_ms": 5591.5,
+            "started_at_utc": "2026-12-28T17:03:52Z",
+            "finished_at_utc": "2026-12-28T17:04:17Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 12,
+            "19083": 8,
+            "19084": 14,
+            "19085": 14,
+            "19086": 8,
+            "19087": 12,
+            "19088": 15,
+            "19089": 7,
+            "19090": 13,
+            "19091": 21
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-2",
+          "stats": {
+            "total": 151,
+            "ok": 151,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 3575.6,
+            "max_ms": 4144.6,
+            "started_at_utc": "2026-12-28T17:04:18Z",
+            "finished_at_utc": "2026-12-28T17:04:42Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 2,
+            "19082": 16,
+            "19083": 10,
+            "19084": 16,
+            "19085": 15,
+            "19086": 7,
+            "19087": 17,
+            "19088": 15,
+            "19089": 9,
+            "19090": 19,
+            "19091": 25
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-3",
+          "stats": {
+            "total": 133,
+            "ok": 133,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 4522.8,
+            "max_ms": 5307.0,
+            "started_at_utc": "2026-12-28T17:04:44Z",
+            "finished_at_utc": "2026-12-28T17:05:08Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 15,
+            "19083": 8,
+            "19084": 14,
+            "19085": 12,
+            "19086": 8,
+            "19087": 16,
+            "19088": 16,
+            "19089": 9,
+            "19090": 13,
+            "19091": 22
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-4",
+          "stats": {
+            "total": 155,
+            "ok": 155,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 3474.0,
+            "max_ms": 3899.5,
+            "started_at_utc": "2026-12-28T17:05:09Z",
+            "finished_at_utc": "2026-12-28T17:05:33Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 2,
+            "19082": 15,
+            "19083": 9,
+            "19084": 20,
+            "19085": 17,
+            "19086": 9,
+            "19087": 19,
+            "19088": 15,
+            "19089": 8,
+            "19090": 17,
+            "19091": 24
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-5",
+          "stats": {
+            "total": 155,
+            "ok": 155,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 3684.9,
+            "max_ms": 4056.8,
+            "started_at_utc": "2026-12-28T17:05:35Z",
+            "finished_at_utc": "2026-12-28T17:05:59Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 18,
+            "19083": 9,
+            "19084": 17,
+            "19085": 16,
+            "19086": 10,
+            "19087": 17,
+            "19088": 19,
+            "19089": 11,
+            "19090": 15,
+            "19091": 23
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-6",
+          "stats": {
+            "total": 185,
+            "ok": 185,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 3198.1,
+            "max_ms": 3440.9,
+            "started_at_utc": "2026-12-28T17:06:00Z",
+            "finished_at_utc": "2026-12-28T17:06:23Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 20,
+            "19083": 10,
+            "19084": 20,
+            "19085": 19,
+            "19086": 13,
+            "19087": 20,
+            "19088": 21,
+            "19089": 12,
+            "19090": 19,
+            "19091": 31
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-7",
+          "stats": {
+            "total": 259,
+            "ok": 259,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 2205.4,
+            "max_ms": 2626.4,
+            "started_at_utc": "2026-12-28T17:06:24Z",
+            "finished_at_utc": "2026-12-28T17:06:48Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 3,
+            "19082": 29,
+            "19083": 17,
+            "19084": 28,
+            "19085": 29,
+            "19086": 15,
+            "19087": 26,
+            "19088": 28,
+            "19089": 15,
+            "19090": 29,
+            "19091": 40
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-8",
+          "stats": {
+            "total": 219,
+            "ok": 219,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 3673.1,
+            "max_ms": 4212.3,
+            "started_at_utc": "2026-12-28T17:06:49Z",
+            "finished_at_utc": "2026-12-28T17:07:13Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 2,
+            "19082": 24,
+            "19083": 16,
+            "19084": 22,
+            "19085": 23,
+            "19086": 13,
+            "19087": 24,
+            "19088": 23,
+            "19089": 11,
+            "19090": 26,
+            "19091": 35
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-9",
+          "stats": {
+            "total": 225,
+            "ok": 225,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 2779.9,
+            "max_ms": 3224.8,
+            "started_at_utc": "2026-12-28T17:07:14Z",
+            "finished_at_utc": "2026-12-28T17:07:38Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 1,
+            "19082": 24,
+            "19083": 14,
+            "19084": 23,
+            "19085": 25,
+            "19086": 16,
+            "19087": 23,
+            "19088": 22,
+            "19089": 17,
+            "19090": 26,
+            "19091": 34
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-10",
+          "stats": {
+            "total": 250,
+            "ok": 250,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 2089.1,
+            "max_ms": 2669.0,
+            "started_at_utc": "2026-12-28T17:07:40Z",
+            "finished_at_utc": "2026-12-28T17:08:03Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 0,
+            "19082": 30,
+            "19083": 15,
+            "19084": 26,
+            "19085": 26,
+            "19086": 16,
+            "19087": 24,
+            "19088": 27,
+            "19089": 16,
+            "19090": 27,
+            "19091": 43
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-11",
+          "stats": {
+            "total": 250,
+            "ok": 250,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 2267.5,
+            "max_ms": 2622.0,
+            "started_at_utc": "2026-12-28T17:08:04Z",
+            "finished_at_utc": "2026-12-28T17:08:29Z"
+          },
+          "mock_delta": {
+            "19080": 0,
+            "19081": 2,
+            "19082": 29,
+            "19083": 16,
+            "19084": 26,
+            "19085": 26,
+            "19086": 14,
+            "19087": 27,
+            "19088": 27,
+            "19089": 16,
+            "19090": 28,
+            "19091": 39
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-12",
+          "stats": {
+            "total": 225,
+            "ok": 225,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 2431.7,
+            "max_ms": 2799.8,
+            "started_at_utc": "2026-12-28T17:08:30Z",
+            "finished_at_utc": "2026-12-28T17:08:54Z"
+          },
+          "mock_delta": {
+            "19080": 1,
+            "19081": 1,
+            "19082": 28,
+            "19083": 13,
+            "19084": 25,
+            "19085": 25,
+            "19086": 13,
+            "19087": 25,
+            "19088": 24,
+            "19089": 13,
+            "19090": 23,
+            "19091": 35
+          },
+          "db_error": null
+        },
+        {
+          "phase": "recovery-13",
+          "stats": {
+            "total": 220,
+            "ok": 220,
+            "failed": 0,
+            "ok_rate": 1.0,
+            "error_classes": {},
+            "p95_ms": 2930.6,
+            "max_ms": 3182.8,
+            "started_at_utc": "2026-12-28T17:08:56Z",
+            "finished_at_utc": "2026-12-28T17:09:20Z"
+          },
+          "mock_delta": {
+            "19080": 13,
+            "19081": 1,
+            "19082": 23,
+            "19083": 11,
+            "19084": 25,
+            "19085": 24,
+            "19086": 13,
+            "19087": 21,
+            "19088": 23,
+            "19089": 11,
+            "19090": 22,
+            "19091": 33
+          },
+          "db_error": null
+        }
+      ],
+      "elapsed_seconds": 328.8,
+      "detected": true
+    }
+  }
+}
