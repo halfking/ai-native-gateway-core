@@ -72,3 +72,112 @@ func TestLoggingMiddleware_NonCredentialQueryIsUnchanged(t *testing.T) {
 		t.Errorf("query = %q, want %q", q, "model=gpt-4o&limit=10")
 	}
 }
+
+// TestLoggingMiddleware_RedactsMCPAuditFilterPII pins R21-1: the MCP control
+// plane's audit/analysis filters are free-text fields that the audit event
+// writer masks (rounds 14-17), but the access log only redacted agent_id.
+// Every PII-capable filter must be redacted on MCP control paths, including
+// the /api/admin/mcp proxy path, while structured filters stay readable.
+func TestLoggingMiddleware_RedactsMCPAuditFilterPII(t *testing.T) {
+	buf := captureSlog(t)
+	mw := NewLoggingMiddleware()
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/mcp/control/audit?user_id=alice%40example.com&org_id=acme&agent_id=agent%40example.com&key_id=shared&limit=10&tool=secret_tool", nil)
+	rec := httptest.NewRecorder()
+	mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rec, req)
+
+	records := decodeRecords(t, buf)
+	if len(records) != 1 {
+		t.Fatalf("want 1 record (management path), got %d", len(records))
+	}
+	q := records[0]["query"].(string)
+	if strings.Contains(q, "alice@example.com") || strings.Contains(q, "acme") || strings.Contains(q, "agent@example.com") || strings.Contains(q, "secret_tool") {
+		t.Fatalf("access log leaked MCP audit filter PII: %q", q)
+	}
+	const want = "user_id=[REDACTED]&org_id=[REDACTED]&agent_id=[REDACTED]&key_id=shared&limit=10&tool=[REDACTED]"
+	if q != want {
+		t.Errorf("query = %q, want %q", q, want)
+	}
+
+	// The admin console proxy forwards the same query string; it must be
+	// redacted too, while non-PII filters (tenant) and credential pseudonyms
+	// keep their existing shape.
+	req2 := httptest.NewRequest(http.MethodGet,
+		"/api/admin/mcp/audit/export?work=proj+alice%40example.com&tenant=t1&key=mykeyvalue", nil)
+	rec2 := httptest.NewRecorder()
+	mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rec2, req2)
+	records = decodeRecords(t, buf)
+	if len(records) != 2 {
+		t.Fatalf("want 2 records after proxy request, got %d", len(records))
+	}
+	q2, _ := records[1]["query"].(string)
+	if strings.Contains(q2, "alice@example.com") || strings.Contains(q2, "mykeyvalue") {
+		t.Fatalf("admin proxy access log leaked query value: %q", q2)
+	}
+	if !strings.HasPrefix(q2, "work=[REDACTED]&tenant=t1&key=[REDACTED:key:") {
+		t.Errorf("unexpected proxy query shape: %q", q2)
+	}
+}
+
+// TestLoggingMiddleware_RedactsMCPRecommendQuery pins the R21 residual: the
+// /recommend free-text search parameter `q` (handleRecommend) is caller
+// supplied and must be redacted on both the direct and admin proxy paths,
+// while a non-MCP `q` stays byte-identical.
+func TestLoggingMiddleware_RedactsMCPRecommendQuery(t *testing.T) {
+	buf := captureSlog(t)
+	mw := NewLoggingMiddleware()
+	h := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
+		"/mcp/control/recommend?q=deploy+alice%40example.com&limit=5", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
+		"/api/admin/mcp/recommend?q=alice%40example.com", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
+		"/v1/models?q=hello&limit=5", nil))
+
+	var queries []string
+	for _, rec := range decodeRecords(t, buf) {
+		if q, ok := rec["query"].(string); ok {
+			queries = append(queries, q)
+		}
+	}
+	if len(queries) != 3 {
+		t.Fatalf("want 3 query records (direct + proxy + data-plane), got %d: %#v", len(queries), queries)
+	}
+	if queries[0] != "q=[REDACTED]&limit=5" {
+		t.Errorf("direct recommend query = %q, want q=[REDACTED]&limit=5", queries[0])
+	}
+	if queries[1] != "q=[REDACTED]" {
+		t.Errorf("proxy recommend query = %q, want q=[REDACTED]", queries[1])
+	}
+	if queries[2] != "q=hello&limit=5" {
+		t.Errorf("non-MCP q was altered: %q", queries[2])
+	}
+}
+
+// TestLoggingMiddleware_MCPFilterRedactionIsPathScoped pins that ordinary
+// endpoint queries are byte-identical (the same user_id parameter is used as a
+// structured identifier elsewhere).
+func TestLoggingMiddleware_MCPFilterRedactionIsPathScoped(t *testing.T) {
+	buf := captureSlog(t)
+	mw := NewLoggingMiddleware()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/models?user_id=42&model=gpt-4o", nil)
+	rec := httptest.NewRecorder()
+	mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rec, req)
+	records := decodeRecords(t, buf)
+	if len(records) != 2 {
+		t.Fatalf("want 2 records, got %d", len(records))
+	}
+	if q := records[1]["query"].(string); q != "user_id=42&model=gpt-4o" {
+		t.Errorf("non-MCP query was altered: %q", q)
+	}
+}

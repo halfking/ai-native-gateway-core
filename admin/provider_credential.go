@@ -158,6 +158,30 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 		`, providerID, label, encrypted, concurrencyLimit, fpSlotLimit, planType, routingScope,
 		concurrencyMode, req.RPMLimit, req.TPMLimit, req.MaxQueueDepth, req.MaxQueueWaitMS).Scan(&id)
 	if err != nil {
+		// ★ 2026-12-30（供应商凭据统一测试 Phase 3）★：**唯一约束冲突 → 409**。
+		//
+		//	根因：`credentials` 表有 `credentials_unique_provider_label`
+		//	（UNIQUE (provider_id, tenant_id, label)）⇒ 同一供应商下**同名**
+		//	凭据会被 PG 拒绝（SQLSTATE 23505）。
+		//	而本分支**原样**把该错误交给 `writeInternalWriteErr`
+		//	⇒ 它只按 ctx 哨兵分类（internal/httperr），**不认 PG 错误码**
+		//	⇒ 23505 恒落 **500 "create credential failed"**。
+		//
+		//	危害面（不是"不好看"，是**语义错**）：
+		//	① 500 表示「服务端内部错误 ⇒ 重试可能有用」⇒ 客户端/运维会
+		//	   **反复重试**同一个必然失败的请求；
+		//	② 「provider code 已存在」在**同仓**的 provider 创建面已经
+		//	   正确返回 409（admin/providers.go:944「provider already exists」）
+		//	   ⇒ **同一语义在两面口径不一致**。
+		//
+		//	修法：与 `admin/access_packages.go:292`、`admin/providers.go:944`
+		//	同款 —— 用仓内既有的 `isUniqueViolation` 助手判 23505 ⇒ 409。
+		//	★ 助手本身零改动（admin/routing_overrides.go:466，既有行为不变）★
+		if isUniqueViolation(err) {
+			respPkg.WriteJSONError(w, http.StatusConflict,
+				"credential label already exists for this provider: "+label, nil)
+			return
+		}
 		writeInternalWriteErr(w, "create credential failed", err)
 		return
 	}

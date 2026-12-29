@@ -60,7 +60,7 @@ func (m *RecoveryMiddleware) Wrap(next http.Handler) http.Handler {
 				"client_request_id", r.Header.Get("X-Gw-Client-Request-Id"),
 				"method", r.Method,
 				"path", r.URL.Path,
-				"query", compactQuery(r.URL.RawQuery),
+				"query", compactQueryForPath(r.URL.Path, r.URL.RawQuery),
 				"remote", r.RemoteAddr,
 				"user_agent", r.UserAgent(),
 				"content_type", r.Header.Get("Content-Type"),
