@@ -189,6 +189,32 @@ bash scripts/gateway-parallel-verify.sh env-down
 
 ## 当前未验证（诚实边界）
 
+- **2026-12-29 早 full L1–L7 默认时长重跑已执行完，总体 FAIL**（`ci --mode full`，`run_id=20261228T175246-879342000`，
+  2026-12-28T17:52:46Z → 2026-12-29T02:58:54Z，15 步 00–14 含 L6 与循环后 L7 对账）：**10 PASS / 5 FAIL**（PASS：00-L1 healthy、
+  01/02/03/04-L2 healthy 20/60/150/200c、05-L3、08-L5-single_provider_slow、09-L5-rate_429、10-L5-quota、13-L5-recovery；
+  FAIL：06-L4、07-L5-single_provider_500、11-L5-all_bad、12-L5-broken_stream、14-L6-soak_mixed）。
+  - 实际构建：步 00（8781 槽）=`2.6.22-e66f580a-20261228-3575`；步 01–14 经 campaign 换槽切到 8783（`llm-gateway-211-b`，
+    镜像 `725e0486625e`，`2.6.22-24de6d25-20261229-3576`，构建 17:59:22Z，含 `1dd887c319` 之后修复）；`slot_switched=True`。
+  - 5 个 FAIL 全部是 `error_rate_window` 熔断（窗 60s / ≥20 样本 / 阈值 0.05，未放宽）：06-L4 `0.0514`（2,887s，66 timeout 属 allow 外）；
+    07 `0.0507`（1,176s，30 timeout 集中 t+1106–1116s）；11 `0.0538`（432s，1,409 `upstream_blocked` 属 allow + 24 timeout 不属）；
+    12 `0.0514`（47s，50 `upstream_blocked` 属 allow + 67 timeout 不属；19088 注入证据级联 FAIL `no_requests`）；
+    14-L6 `0.0504`（17,417.5s / 21,600s，217,743 req ok 99.97%，59 network_error 全在 02:42:43Z）。
+  - **L6 被并行蓝绿部署打断（非代码回归）**：02:42:5x–02:48:42Z `llm-gateway-211-b` RestartCount 0→9（每次 ~20s
+    `postgres disabled: context deadline exceeded retry_budget 20s` → `requires reachable PostgreSQL` → exit 1），
+    02:48:42Z 被 SIGKILL（Exit 137）改名 `-b-backup`；acc-pg17 健康（106/500 连接、RestartCount=0）；
+    campaign 自动判 `failure_class=infra_slot_switch`（`no healthy existing 211 gateway port among 8781/8783/8784`）⇒
+    `must_stop_after_step_failure` 提前结束，L7 走循环后对账并记 `partial_run=True`。网关日志同窗 24,173
+    `session_lifecycle: evict failed`、5,733 `request journey observation degraded`、707 `billing engine gate` fail-open。
+  - L7 对账 `reconciliation.json`：**10 PASS / 1 FAIL**（`query_errors={}`；收敛 26 次 926s 未收敛、`outbox_pending=0`）：
+    唯一 FAIL `no_ghost_bills` `missing_request_log=828`（`failed_billed=0`、`ledger_requests=417,937`）——只读 SQL 定位
+    828 条账本 consume `created_at` 全部落在 02:39:08–02:42:46Z（按小时 17–01 时 0 条 / 02 时 828 条；按分钟 02:39=178 /
+    02:40=228 / 02:41=201 / 02:42=221），与存储退化 + 容器被杀同窗；其余 `request_log_key_coverage` 419,415/419,415 本轮转绿、
+    `tenant_ledger_matches_credits` 417,109/417,109、`wallet_delta_reconciles` 39 钱包 0 偏差、`retry_queue_converged` pending=0。
+  - 报告 §3.2：`05-reports/20261228-routing-reliability-critical-audit-report.md`；摘要 `05-reports/run-summary.json`、
+    `05-reports/reconciliation.json`、`05-reports/campaign-summary.md`；`ci` finally 已 `env-down`（10:58 CST）。
+- **full 尚未 PASS 的遗留（本轮新增登记）**：① 故障矩阵 `allow_error_classes` 缺 `timeout` 类属规格/阈值问题待 owner 评审；
+  ② 211 无并行部署且网关恢复后需重跑 full；③ 02:39–02:42Z 存储退化因果（evict/observation degraded 暴增）待取证；
+  ④ request_log 缺行无补写路径（828 条与 2026-12-25 的 4 条同源）。
 - **2026-12-25 晚 full L1–L7 默认时长重跑已执行完，总体 FAIL**（`ci --mode full`，`run_id=20261225T134051-790513000`，
   16 步计划 42060s 不缩短；实际 13:40:51Z → 21:54:45Z）：**4 PASS / 12 FAIL**（PASS：00-L1 healthy、01/02-L2 healthy 20/60c、
   09-L5-rate_429、14-L6-soak_mixed（满 21600s）；FAIL：03/04-L2 healthy 150/200c、05-L3、06-L4、07/08/10/11/12/13-L5、15-L7）。

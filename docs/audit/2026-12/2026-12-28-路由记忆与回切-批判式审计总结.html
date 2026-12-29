@@ -92,14 +92,14 @@
 
 <header class="hero">
   <h1>路由记忆 / 异常转移 / 自动切回 · 2026-12-28 审计 + 2026-12-29 真机复跑总结</h1>
-  <div class="sub">对照原则：上游不稳定 → 记忆原模型与节点 → 自动转移可用节点/模型 → 原节点/模型恢复后自动切回 · 2026-12-29 真机单 run 全 12 场景：<b>9 PASS / 2 FAIL / 1 UNKNOWN</b>（未拼数）；full L1–L7 默认时长重跑进行中</div>
+  <div class="sub">对照原则：上游不稳定 → 记忆原模型与节点 → 自动转移可用节点/模型 → 原节点/模型恢复后自动切回 · 2026-12-29 真机单 run 全 12 场景：<b>9 PASS / 2 FAIL / 1 UNKNOWN</b>（未拼数）；full L1–L7 默认时长重跑：<b>10 PASS / 5 FAIL</b>（L6 被并行部署打断）· L7 对账 10 PASS / 1 FAIL</div>
   <div class="chips">
     <span class="chip ok">Go 3 包全绿 · 定向补充测试全 PASS</span>
     <span class="chip ok">Python 单测 27/27 OK</span>
     <span class="chip ok">211 build 3575（e66f580a）已含本轮修复</span>
     <span class="chip ok">30 mock 池已重启加载新字段</span>
     <span class="chip warn">单 run：9 PASS / 2 FAIL / 1 UNKNOWN</span>
-    <span class="chip warn">full L1–L7 重跑进行中</span>
+    <span class="chip warn">full L1–L7：10 PASS / 5 FAIL · L7 10/11</span>
     <span class="chip bad">auto 模型级 live 仍 UNKNOWN</span>
   </div>
 </header>
@@ -134,6 +134,33 @@
     <div class="callout warn"><b>R-10 FAIL（规格漏写允许类）</b>：fault 全 PASS（ok=0/65、12 端口注入生效、错误类全允许）；recovery ok 1378/1386=0.9942、切回 12/12 185.4s；唯一 FAIL 是 recovery-1 的 8 个 <code>upstream_blocked</code> 不在允许集合。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测；下次运行生效。</div>
   </div>
   <div class="callout"><b>R-12 UNKNOWN（观测时序，已实证）</b>：warmup <code>db_coverage=126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；事后复查同 208 个 <code>server_request_id</code> 在 <code>routing_decision_log_hot</code> <b>208/208 全部存在</b>（缺失 82 行仅查询时点未可见，非丢数）。其余全 PASS——fault ok=4269/4269、failover 514、4 端口错误 38/2/14/15、max 36949.7ms；recovery ok=2619/2619、切回 8/8 180.2s。UNKNOWN≠FAIL，如实保留不重跑拼数。</div>
+</section>
+
+<section class="card">
+  <h2>〇·1 full L1–L7 默认时长重跑（run 20261228T175246-879342000）</h2>
+  <div class="desc">01:52:46 → 10:58:54 CST · <code>ci --mode full</code> 默认总时长 42,060s 不缩短 · 步 00 跑 <code>2.6.22-e66f580a-20261228-3575</code>（8781）；步 01–14 跑并行车道 18:00:57Z 上线的 <code>2.6.22-24de6d25-20261229-3576</code>（8783，含 <code>40414a9ead</code> 等）· <b>10 PASS / 5 FAIL</b> · L7 对账 <b>10 PASS / 1 FAIL</b> · runner 420,302 请求（ok 417,720）</div>
+  <div class="bars">
+    <div class="brow"><span>00-L1 healthy 20c</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 6,451</span></div>
+    <div class="brow"><span>01-L2 healthy 20c</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 9,099</span></div>
+    <div class="brow"><span>02-L2 healthy 60c</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 9,812</span></div>
+    <div class="brow"><span>03-L2 healthy 150c</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 8,508</span></div>
+    <div class="brow"><span>04-L2 healthy 200c</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 9,507</span></div>
+    <div class="brow"><span>05-L3 healthy 60c</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 27,229</span></div>
+    <div class="brow"><span>06-L4 healthy 150c</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · 熔断 2,887s</span></div>
+    <div class="brow"><span>07-L5 single_provider_500</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · 熔断 1,176s</span></div>
+    <div class="brow"><span>08-L5 single_provider_slow</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 0.9483</span></div>
+    <div class="brow"><span>09-L5 rate_429</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 17,680</span></div>
+    <div class="brow"><span>10-L5 quota_exhausted</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 17,272</span></div>
+    <div class="brow"><span>11-L5 all_bad</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · 熔断 432s</span></div>
+    <div class="brow"><span>12-L5 broken_stream</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · 熔断 47s</span></div>
+    <div class="brow"><span>13-L5 recovery</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span class="small" style="color:var(--ok)">PASS · 16,713</span></div>
+    <div class="brow"><span>14-L6 soak_mixed</span><div class="track"><div class="fill bad" style="width:100%"></div></div><span class="small" style="color:var(--bad)">FAIL · 打断 17,418s</span></div>
+  </div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="callout warn"><b>5 个 FAIL 均为 runner 熔断 <code>error_rate_window</code></b>（60s 窗、≥20 样本、未允许错误类 &gt;5% 即停；阈值未放宽）：06-L4 66 个 30s 超时 / 45,083（一段 ~45s 延迟爬升，资源采样无异常）；07-500 30 超时（1,176s）；11-all_bad 1,409 upstream_blocked 属 allow + <b>24 timeout 不属 allow</b>；12-broken_stream 50 upstream_blocked 属 allow + <b>67 timeout 不属 allow</b>（47s 停，注入证据级联 FAIL）；14-L6 59 个 network_error 全在 02:42:43Z。故障矩阵 <code>allow_error_classes</code> 是否纳入 <code>timeout</code> 待 owner 评审，未擅改。</div>
+    <div class="callout warn"><b>L6 于 80.6% 被并行蓝绿部署打断</b>：并行车道 17:59:22Z 构建 3576、18:00:57Z 创建 <code>llm-gateway-211-b</code>（8783），步 00 后 campaign 自动换槽；02:42:43Z 该容器被杀/重启（RestartCount 0→9，每次 ~20s 退出：<code>postgres disabled context deadline exceeded</code> → <code>unsafe request storage configuration</code>），02:48:42Z SIGKILL 改名 <code>-b-backup</code>，02:49–03:00Z 三端口无健康网关。L6 熔断 + <code>failure_class=infra_slot_switch</code> ⇒ 提前结束步循环，L7 记 <code>partial_run</code>。</div>
+  </div>
+  <div class="callout warn"><b>L7 对账 10 PASS / 1 FAIL</b>：唯一 FAIL <code>no_ghost_bills</code>——<code>failed_billed=0</code>、<code>missing_request_log=828</code>；只读 SQL 定位 828 条缺失 request_log 的账本 consume 时间<b>全部落在 02:39:08–02:42:46Z</b>（17–01 时 0 条；02:39=178 / 02:40=228 / 02:41=201 / 02:42=221），与 02:41:59Z 起存储退化窗（24,173 <code>session_lifecycle: evict failed</code>、5,733 <code>request journey observation degraded</code>、568 <code>trace.FlushToPG: request log row not found</code>）及容器被杀同源。历史 <code>request_log_key_coverage</code> FAIL 本轮转绿（419,415/419,415）；<code>outbox_pending=0</code>；收敛等待 926s 未收敛（missing 恒 828）。</div>
 </section>
 
 <section class="card">
@@ -237,8 +264,8 @@
       <div class="step done"><div class="st">✓ 已完成</div><div class="t">离线测试与构建</div><div class="m">Go 3 包 + 定向测试全 PASS + Python 27</div></div>
       <div class="step done"><div class="st">✓ 已完成</div><div class="t">211 构建核对 + mock 池重启</div><div class="m">build 3575（e66f580a）已含修复；新字段实测生效</div></div>
       <div class="step done"><div class="st">✓ 已完成</div><div class="t">单 run 全 12 场景</div><div class="m">9 PASS / 2 FAIL / 1 UNKNOWN（未拼数）</div></div>
-      <div class="step wait"><div class="st">◷ 进行中</div><div class="t">full L1–L7 重跑</div><div class="m">默认时长；01:52 CST 启动 · 历史 4 PASS / 12 FAIL</div></div>
-      <div class="step wait"><div class="st">◷ 下一轮</div><div class="t">R-10 recovery 规格验证 + R-03 方案</div><div class="m">R-03 需拍板：slow 延迟/超时模式/测试槽配置</div></div>
+      <div class="step done"><div class="st">✓ 已完成（FAIL）</div><div class="t">full L1–L7 重跑</div><div class="m">10 PASS / 5 FAIL · L7 10/11；L6 被并行部署打断</div></div>
+      <div class="step wait"><div class="st">◷ 下一轮</div><div class="t">R-10 recovery 规格验证 + R-03 方案 + full 复跑</div><div class="m">需 211 无并行部署且网关恢复后再跑 full</div></div>
     </div>
     <div class="callout">模型级回切（实时可用性）、跨请求降级、非 chat 协议接入：2026-12-29 已补 Go 定向测试证据（autoroute 3 项、streaming 10 项含非 chat/跨请求、credential 4 项全 PASS）；真机 <code>model=auto</code> live 仍被 runner guard 禁止，记 UNKNOWN。</div>
   </div>
@@ -256,7 +283,7 @@
       <tr><td><span class="sev p1">P1</span></td><td>R-10 FAIL：recovery 允许类缺失</td><td>fault 全 PASS（ok=0/65、12 端口注入、错误类全允许）；recovery ok 0.9942、切回 12/12 185.4s；仅 recovery-1 的 8 个 <code>upstream_blocked</code> 未在 allowed=[]。已补 <code>allow_error_classes</code>（与 fault 同集合，<code>min_ok_rate=0.9</code> 不变）+ 单测 27 OK；下次运行验证。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>R-12 UNKNOWN：warmup db_coverage</td><td><code>126/208=0.6058</code>（&lt;0.8 记 UNKNOWN）；其余全 PASS（fault 4269/4269、failover 514、4 端口错误 38/2/14/15；recovery 2619/2619；切回 8/8）。观测/时序问题，未改。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>211 构建口径 e66f580a</td><td>其后 main 合入 <code>6ae19daa9c</code>（dispatch 第二轮 P1）、<code>40414a9ead</code>（failover deadline 120→180s）、<code>8636ef8a8d</code>（admin/web）、<code>e546677e0b</code>（1023 迁移）未部署；下次验证需标准脚本部署最新构建。</td></tr>
-      <tr><td><span class="sev p1">P1</span></td><td>full L1–L7 重跑进行中</td><td>01:52 CST 启动（<code>GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 ci --mode full</code>，env-up 12 端口 healthy）。启动前共享 PG outbox 约 742.8k 行 / 6,703 MB（净排空 ~44/s），历史 L7 <code>missing_request_log=4</code> 与此相关；历史完整读数 4 PASS / 12 FAIL（L7 9/2）在完成前仍为最新。</td></tr>
+      <tr><td><span class="sev p1">P1</span></td><td>full L1–L7 重跑已完成（FAIL，含外部打断）</td><td>run <code>20261228T175246-879342000</code>（01:52→10:58 CST）：<b>10 PASS / 5 FAIL</b>，L7 对账 <b>10 PASS / 1 FAIL</b>（<code>no_ghost_bills</code> missing_request_log=828，全在 02:39:08–02:42:46Z）。5 个 FAIL 均 <code>error_rate_window</code> 熔断；L6 于 80.6% 被并行车道的 211 蓝绿部署打断（<code>infra_slot_switch</code>）。遗留：故障矩阵 <code>timeout</code> 允许类待评审；需在 211 无并行部署且网关恢复后重跑 full；02:39–02:42Z 存储退化与并行部署/PG 压力因果待取证；request_log 缺行无补写路径。</td></tr>
       <tr><td><span class="sev p1">P1</span></td><td>auto 模型级 live 仍 UNKNOWN</td><td>runner guard 禁 <code>model=auto</code>（会触达非 campaign 模型/真实 provider）；模型级修复仅有 Go 离线/定向测试证据（3+10+4 项全 PASS）。I4 回落分支仅一档。</td></tr>
       <tr><td><span class="sev p2">P2</span></td><td><code>session_route_degraded</code> 键无租户域</td><td><code>session_pref</code> 同类：键仅 <code>session_route_degraded:{sid}</code>，依赖会话所有权校验缓解；gt_/gs_ 无 claim 场景理论跨租户串扰，登记待改存储键格式（需迁移评估）。</td></tr>
       <tr><td><span class="sev p2">P2</span></td><td>未跟踪历史 run 产物</td><td><code>05-reports/routing-reliability/</code> 历史目录与 <code>runner/__pycache__</code> 不入库；本轮仅提交本任务文件。</td></tr>
@@ -266,7 +293,7 @@
 
 <footer>
   证据索引：<code>docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261228-routing-reliability-critical-audit-report.md</code><br>
-  测试方案：<code>01-test-cases/R-routing-reliability.md</code> · 2026-12-29 真机单 run：<code>20261229T004338-13655</code>（9 PASS / 2 FAIL / 1 UNKNOWN）· 历史基线：v9 主 run <code>20261225T124657-61001</code> / 晚场单 run <code>20261225T203928-40631</code>
+  测试方案：<code>01-test-cases/R-routing-reliability.md</code> · 2026-12-29 真机单 run：<code>20261229T004338-13655</code>（9 PASS / 2 FAIL / 1 UNKNOWN）· 2026-12-29 full L1–L7：<code>20261228T175246-879342000</code>（10 PASS / 5 FAIL · L7 10/11）· 历史基线：v9 主 run <code>20261225T124657-61001</code> / 晚场单 run <code>20261225T203928-40631</code>
 </footer>
 
 </div>
