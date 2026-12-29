@@ -18,7 +18,9 @@ import (
 // 不到的 owner 后，三级扣减会静默降级为只扣租户层（报告 §8.5 登记的同族缺口）。
 //
 // 新口径（owner 裁决）：PATCH 带 owner_user 时，该用户名必须存在于 key 所在租户的
-// users 表，否则 400 且不写库；空串/纯空白同样 400；不带 owner_user 的 PATCH 行为不变。
+// users 表，否则 400 且不写库；空串/纯空白按「未提供」处理（与 createKey 同口径，
+// 兼容前端 KeysView 每次保存都携带空 owner_user 的存量空 owner key）；不带
+// owner_user 的 PATCH 行为不变。
 
 func newPatchOwnerTestHandler(t *testing.T) (*Handler, pgxmock.PgxPoolIface) {
 	t.Helper()
@@ -94,20 +96,40 @@ func TestPatchKey_AcceptsOwnerBelongingToTenant(t *testing.T) {
 	}
 }
 
-// TestPatchKey_RejectsEmptyOwnerWithoutDB：owner_user 为空串/纯空白 ⇒ 400，且在任何
-// DB 查询之前拒绝（不得把 owner 清成解析不到的空值）。
-func TestPatchKey_RejectsEmptyOwnerWithoutDB(t *testing.T) {
+// TestPatchKey_EmptyOwnerTreatedAsAbsentWithOtherFields：owner_user 为空串/纯空白
+// 按「未提供」处理（与 createKey 同口径）——前端 KeysView 保存资料时对存量空 owner
+// 的 key 会一并提交空 owner_user，其它字段（remark 等）必须照常更新成功，且不触发
+// 归属校验、不改 owner。
+func TestPatchKey_EmptyOwnerTreatedAsAbsentWithOtherFields(t *testing.T) {
+	h, mock := newPatchOwnerTestHandler(t)
+
+	mock.ExpectExec(`UPDATE api_keys SET remark = \$1 WHERE id = \$2`).
+		WithArgs("hold", 70).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+	rec := callPatchKeyAsSuperAdmin(t, h, 70, `{"owner_user":"   ","remark":"hold"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("空 owner_user + 其它字段必须照常 200: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("空 owner_user 不得进入 UPDATE 也不得触发归属校验: %v", err)
+	}
+}
+
+// TestPatchKey_EmptyOwnerOnlyIsNoFieldsToUpdate：只有空 owner_user 的 PATCH ⇒ 400
+// `no fields to update`（不写库；不得把 owner 清成解析不到的空值）。
+func TestPatchKey_EmptyOwnerOnlyIsNoFieldsToUpdate(t *testing.T) {
 	h, mock := newPatchOwnerTestHandler(t)
 
 	rec := callPatchKeyAsSuperAdmin(t, h, 70, `{"owner_user":"   "}`)
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("空 owner_user 必须 400: got %d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("只有空 owner_user 必须 400: got %d body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "owner_user must not be empty") {
-		t.Fatalf("错误文案必须点名 owner_user 空值: body=%s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "no fields to update") {
+		t.Fatalf("错误文案应为 no fields to update: body=%s", rec.Body.String())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("空值拒绝路径不得触碰数据库: %v", err)
+		t.Fatalf("空值路径不得触碰数据库: %v", err)
 	}
 }
 

@@ -1941,32 +1941,31 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 		// 的 users 表 ⇒ 可写进一个解析不到的 owner，三级扣减随之静默降级为只扣
 		// 租户层（与 createKey 的 R-L463-1 同一族，2026-12-23 报告 §8.5 登记）。
 		// 新口径（owner 裁决）：owner_user 必须属于 key 所在租户，否则 400 且不写库。
-		ownerUser := strings.TrimSpace(*req.OwnerUser)
-		if ownerUser == "" {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "owner_user must not be empty", nil)
-			return
+		// 空串/纯空白按「未提供」处理（与 createKey 同口径；前端 KeysView 保存资料时
+		// 对存量空 owner 的 key 会一并提交空 owner_user，不能因此 400）。
+		if ownerUser := strings.TrimSpace(*req.OwnerUser); ownerUser != "" {
+			var keyTenantID string
+			if err := db.QueryRow(ctx, `SELECT tenant_id FROM api_keys WHERE id = $1`, id).Scan(&keyTenantID); err != nil {
+				writeLookupErr(w, "key not found", err)
+				return
+			}
+			var ownerExists bool
+			if err := db.QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id = $1 AND username = $2)`,
+				keyTenantID, ownerUser).Scan(&ownerExists); err != nil {
+				slog.Error("patchKey: owner validation failed", "error", err, "key_id", id, "tenant_id", keyTenantID)
+				writeInternalErr(w, "query failed", err)
+				return
+			}
+			if !ownerExists {
+				respPkg.WriteJSONError(w, http.StatusBadRequest,
+					fmt.Sprintf("owner_user %q does not belong to tenant %q", ownerUser, keyTenantID), nil)
+				return
+			}
+			sets = append(sets, fmt.Sprintf("owner_user = $%d", argIdx))
+			args = append(args, ownerUser)
+			argIdx++
 		}
-		var keyTenantID string
-		if err := db.QueryRow(ctx, `SELECT tenant_id FROM api_keys WHERE id = $1`, id).Scan(&keyTenantID); err != nil {
-			writeLookupErr(w, "key not found", err)
-			return
-		}
-		var ownerExists bool
-		if err := db.QueryRow(ctx,
-			`SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id = $1 AND username = $2)`,
-			keyTenantID, ownerUser).Scan(&ownerExists); err != nil {
-			slog.Error("patchKey: owner validation failed", "error", err, "key_id", id, "tenant_id", keyTenantID)
-			writeInternalErr(w, "query failed", err)
-			return
-		}
-		if !ownerExists {
-			respPkg.WriteJSONError(w, http.StatusBadRequest,
-				fmt.Sprintf("owner_user %q does not belong to tenant %q", ownerUser, keyTenantID), nil)
-			return
-		}
-		sets = append(sets, fmt.Sprintf("owner_user = $%d", argIdx))
-		args = append(args, ownerUser)
-		argIdx++
 	}
 	if req.Remark != nil {
 		sets = append(sets, fmt.Sprintf("remark = $%d", argIdx))
