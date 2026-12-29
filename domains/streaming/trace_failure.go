@@ -9,6 +9,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	gwtrace "github.com/kaixuan/llm-gateway-go/internal/trace"
 )
 
@@ -84,7 +85,7 @@ func (h *ChatHandler) emitExecutionFailureTrace(ctx context.Context, requestID s
 		defer cancel()
 	}
 	h.emitTrace(writeCtx, requestID, gwtrace.UpstreamAttemptFailure(
-		statusCode, kind, tried, sanitizeTraceError(execErr.Error())))
+		statusCode, kind, tried, sanitizeTraceError(inferencepath.DiagnosticText(ctx, execErr.Error()))))
 }
 
 // terminalTraceEvidence 把终态账本证据摊成 EventBuilder.WithDetails 的 kv 对。
@@ -145,7 +146,11 @@ func (h *ChatHandler) emitTerminalTrace(ctx context.Context, requestID string, c
 	if fs == gwtrace.FinalSuccess {
 		return
 	}
-	ev := gwtrace.RequestComplete(fs, failS, sanitizeTraceError(c.ErrMsg), nil)
+	var summary string
+	if !c.localInference() {
+		summary = sanitizeTraceError(inferencepath.DiagnosticText(ctx, c.ErrMsg))
+	}
+	ev := gwtrace.RequestComplete(fs, failS, summary, nil)
 	if kv := terminalTraceEvidence(c); len(kv) > 0 {
 		ev = ev.WithDetails(kv...)
 	}

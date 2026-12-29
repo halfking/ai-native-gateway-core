@@ -585,6 +585,29 @@ func (sc *StreamCapture) Reset() {
 	sc.QualityFixActions = nil
 	sc.QualityScore = nil
 	sc.QualitySeenToolCallIDs = nil
+	// ★ 2026-12-29（12h 修订审计轮）★：**补齐「逐尝试」字段的清零**。
+	//
+	//	背景：51c716c6d7 把「失败尝试的数据并进成功行」定性为缺陷并引入
+	//	`Reset()` 做尝试间隔离，但 Reset 的清零清单**不完整** ⇒ 以下三类
+	//	**逐尝试**累加器仍会跨尝试残留：
+	//
+	//	① DiscardEvents（audit.go:292；写点 discard_event.go:66；出账 audit.go:1281）
+	//	   ⇒ 失败尝试丢弃的字节事件会挂到成功行的 discard_events 上；
+	//	② 多模态 token 计数（reasoningTokens/imageTokens/audioTokens/videoTokens，
+	//	   audit.go:217-220）⇒ 失败尝试的多模态用量计入成功行；
+	//	③ bankedPromptTokens/bankedCompletionTokens（audit.go:227-228）
+	//	   ⇒ 续接腿的「已结算」token 跨尝试累加。
+	//
+	//	★ 口径 ★：这三个字段都是**逐尝试**语义（与已被清的 chunk 计数/正文/
+	//	标志位同类）⇒ 尝试切换时必须清零；★ 它们**不是** finalFinish /
+	//	supplierTimeoutReason 那类「请求级诊断证据」⇒ 不适用 KEEP 例外 ★。
+	sc.DiscardEvents = sc.DiscardEvents[:0]
+	sc.reasoningTokens = nil
+	sc.imageTokens = nil
+	sc.audioTokens = nil
+	sc.videoTokens = nil
+	sc.bankedPromptTokens = 0
+	sc.bankedCompletionTokens = 0
 	// Clear the incremental integrity state too: without this, a
 	// failover attempt would inherit the previous attempt's block
 	// hashes and could abort a healthy stream.
@@ -1168,6 +1191,20 @@ func (sc *StreamCapture) SummaryAsMap() map[string]any {
 		//     or classifyStreamInterruption put it there). For the common
 		//     "successful stream ended with stop/tool_calls/length" case,
 		//     failure_detail_code is intentionally left absent.
+		//
+		// ★ 2026-12-29（12h 修订审计轮）★：**复核结论＝不改口径**。
+		//	★ 本轮曾把本块改成「优先用本次尝试的结束原因」（★ 担心
+		//	failure_detail_code 落在成功行上、读起来自相矛盾 ★）⇒ 被既有契约
+		//	测试 TestStreamCapture_Reset_PreservesFinalFinish 判红 ⇒ 复核后
+		//	**回退**：该口径是**刻意**的 ⇒ ★ failure_detail_code 是**请求级**
+		//	「第一次终态失败证据」（★ supplierTimeoutReason 优先于
+		//	attemptInterruption ★ ⇒ 后来的 client_cancel 不会顶掉先前那次
+		//	first_byte_timeout ★）⇒ 断连探针据此把「供应商侧超时」与
+		//	「客户端主动取消」区分开。★ scope 差异是设计而非缺陷 ★：
+		//	- upstream_finish_reason：★ 最近一次写入的结束原因 ★（成功重试会
+		//	  覆盖成 "stop"）；
+		//	- failure_detail_code：★ 请求级第一次终态失败证据 ★（跨尝试保留）；
+		//	- stream_interrupted：★ 最后一次尝试是否中断 ★（Reset 会清）。
 		m["upstream_finish_reason"] = sc.finalFinish
 		if sc.supplierTimeoutReason != "" {
 			m["failure_detail_code"] = sc.supplierTimeoutReason

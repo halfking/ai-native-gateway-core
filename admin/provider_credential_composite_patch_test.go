@@ -216,8 +216,8 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 		var credID int
 		err := db.QueryRow(ctx, `
 			INSERT INTO credentials (provider_id, label, secret_ciphertext, 
-			                         concurrency_mode, rpm_limit, concurrency_limit)
-			VALUES ($1, 'test-zero-conc', 'dummy', 'rpm_and_concurrent', 40, 10)
+			                         concurrency_mode, rpm_limit, concurrency_limit, fp_slot_limit)
+			VALUES ($1, 'test-zero-conc', 'dummy', 'rpm_and_concurrent', 40, 10, 0)
 			RETURNING id
 		`, providerID).Scan(&credID)
 		if err != nil {
@@ -302,6 +302,40 @@ func TestUpdateCredentialCompositeModeValidation(t *testing.T) {
 		// Expect: 200 OK (no validation error)
 		if w.Code != http.StatusOK {
 			t.Errorf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("update_negative_rpm_limit", func(t *testing.T) {
+		// Create credential with valid composite mode
+		var credID int
+		err := db.QueryRow(ctx, `
+			INSERT INTO credentials (provider_id, label, secret_ciphertext, 
+			                         concurrency_mode, rpm_limit, concurrency_limit, fp_slot_limit)
+			VALUES ($1, 'test-negative', 'dummy', 'rpm_and_concurrent', 40, 10, 0)
+			RETURNING id
+		`, providerID).Scan(&credID)
+		if err != nil {
+			t.Fatalf("create credential: %v", err)
+		}
+		defer db.Exec(ctx, "DELETE FROM credentials WHERE id = $1", credID)
+
+		// PATCH: set rpm_limit to negative value (should be rejected by range validation)
+		body := map[string]interface{}{
+			"rpm_limit": -1,
+		}
+		bodyJSON, _ := json.Marshal(body)
+		req := httptest.NewRequest("PATCH", "/api/providers/1/credentials/1", bytes.NewReader(bodyJSON))
+		w := httptest.NewRecorder()
+
+		h.updateCredential(w, req, providerID, credID)
+
+		// Expect: 400 Bad Request (rpm_limit must be >= 0)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400", w.Code)
+		}
+		respBody := w.Body.String()
+		if detail := credentialErrorDetail(t, respBody); !strings.Contains(detail, "rpm_limit must be >= 0") {
+			t.Errorf("error detail = %q, want mention of 'rpm_limit must be >= 0' (body: %s)", detail, respBody)
 		}
 	})
 }

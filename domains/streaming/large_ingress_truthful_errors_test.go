@@ -27,10 +27,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/domains/authentication"
+	"github.com/kaixuan/llm-gateway-go/domains/session"
 	"github.com/kaixuan/llm-gateway-go/i18n"
 	"github.com/kaixuan/llm-gateway-go/internal/largebody"
 )
@@ -319,5 +323,68 @@ func TestHumanByteSize(t *testing.T) {
 		if got := humanByteSize(tc.in); got != tc.want {
 			t.Errorf("humanByteSize(%d) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+// TestIngressRebindFailureThroughWrapSpeaksTheFacts —— 2026-12-29（L577／第 445 轮，
+// handoff §二-7 余项）：rebind 失败路径此前只有直调私有 rebindArchive 的单测
+// （TestIngressRebindDeadlineKeepsCapturedSize）；这里改从 LargeIngress.Wrap
+// 真实接线触发同一分支（目标会话目录被占位普通文件挡住 ⇒ store.Rebind 返回
+// 非超时错误）⇒ 断言客户端可见结果与不转发语义：
+//
+//	503 / code=session_archive_unavailable / type=server_error / retryable=true /
+//	不报超时预算旁键 / 保留归档恢复引用 X-Gw-Archive-Id / 内层 handler 不被调用。
+func TestIngressRebindFailureThroughWrapSpeaksTheFacts(t *testing.T) {
+	store, err := largebody.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const sid = "gw_rebindfail"
+	// Block the destination session directory so store.Rebind fails after Capture.
+	blocker := filepath.Join(store.RootPath(), "tenant-1", sid[:2], sid)
+	if err := os.MkdirAll(filepath.Dir(blocker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocker, []byte("blocked"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	getter := &largeIngressOwnerStore{stubSessionGetter: &stubSessionGetter{got: map[string]*session.Session{}}}
+	h := NewChatHandler(nil, nil, nil, nil, nil, nil)
+	h.setRequestKeyVerifierForTest(durableEndpointVerifier{key: &authentication.KeyInfo{ID: 99, TenantID: "tenant-1"}})
+	h.sessionGetter = getter
+
+	const body = `{"model":"m","messages":[{"role":"user","content":"rebind failure proof"}]}`
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer test")
+	r.Header.Set("X-Gw-Session-Id", sid)
+	r = r.WithContext(i18n.WithLocale(r.Context(), i18n.Locale("en")))
+
+	w := httptest.NewRecorder()
+	forwarded := false
+	NewLargeIngress(h, store, LargeIngressConfig{}).Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		forwarded = true
+	})).ServeHTTP(w, r)
+
+	if forwarded {
+		t.Fatal("rebind failure must not forward to the inner handler")
+	}
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503\nbody: %s", w.Code, w.Body.String())
+	}
+	errObj, debug, _ := decodeIngressError(t, w)
+	if errObj["code"] != "session_archive_unavailable" || errObj["type"] != "server_error" {
+		t.Errorf("code/type = %v/%v, want session_archive_unavailable/server_error", errObj["code"], errObj["type"])
+	}
+	if debug["retryable"] != true {
+		t.Errorf("retryable = %v, want true", debug["retryable"])
+	}
+	if _, ok := debug["preprocess_budget_seconds"]; ok {
+		t.Errorf("non-deadline rebind failure must not be reported as a timeout: %v", debug)
+	}
+	if w.Header().Get("X-Gw-Archive-Id") == "" {
+		t.Error("rejected upload lost its recovery reference (X-Gw-Archive-Id)")
 	}
 }

@@ -113,6 +113,52 @@
 - 事后只读复查（2026-12-29 01:59 CST，run 结束后）：用同 208 个 `server_request_id` 分批查 `routing_decision_log_hot` → **208/208 全部存在**（60+60+60+28），证明缺失的 82 行只是查询时点尚未可见，非丢数、非产品缺陷。
 - 其余全部 PASS（含 fault 4269/4269、recovery 2619/2619、切回 8/8）；该 UNKNOWN 属观测/时序问题，不属产品失败，如实记录不重跑拼 PASS。
 
+### 3.2 2026-12-29 full L1–L7 默认时长重跑读数（run `20261228T175246-879342000`）
+
+- 跑法：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 campaign_ctl.py ci --mode full`（`--mode full` 显式；默认总时长 42,060s 不缩短）；2026-12-28T17:52:46Z（01:52 CST）启动、2026-12-29T02:58:54Z（10:58 CST）收尾；env-up PASS（12 mock 端口 healthy）、seed ok（12 providers/12 credentials/72 offers/60 keys）；证据见 `05-reports/run-summary.json`、`reconciliation.json`、`campaign-summary.md`、`rounds/`、`runs/20261228T175246-879342000/`。
+- **实际目标构建**：步 00（8781 槽）= `2.6.22-e66f580a-20261228-3575`；步 01–14（8783 槽）= `2.6.22-24de6d25-20261229-3576`（并行车道上构建于 17:59:22Z、18:00:57Z 创建容器 `llm-gateway-211-b`；为 `1dd887c319` 后代，且已含 `40414a9ead` failover deadline 180s、`6ae19daa9c`、`8636ef8a8d`、`e546677e0b`）。步 00 结束后 campaign `discover_existing_gateway_url` 发现 8783 健康 ⇒ 换槽（步 00 记 `slot_switched=True`），旧槽 `llm-gateway-211-a`（e66f580a）18:03:29Z Exit 0。
+- **步结论：10 PASS / 5 FAIL**（步表 15 行：13 个 L1–L5 步 + L6；L7 无步表行，走循环后对账路径）；对比 2026-12-25 full 的 4 PASS / 12 FAIL。runner 总计 `total=420,302 ok=417,720 fail=2,582`；mock 总计 `requests_total=426,291 requests_success=419,011 requests_error=7,280`；15 步资源采样 1,828 次，`wal_event` 计数全 0。
+
+| 步骤 | 场景 | clients | total | ok_rate | p95 / p99 ms | error_classes | 结论 |
+|---|---|---:|---:|---:|---|---|---|
+| 00-L1-healthy | healthy | 20 | 6451 | 1.0 | 2787.3 / 3664.5 | {} | PASS（槽切换） |
+| 01-L2-healthy | healthy | 20 | 9099 | 1.0 | 2345.0 / 2996.1 | {} | PASS |
+| 02-L2-healthy | healthy | 60 | 9812 | 1.0 | 5909.1 / 7221.2 | {} | PASS |
+| 03-L2-healthy | healthy | 150 | 8508 | 1.0 | 16654.9 / 18982.8 | {} | PASS |
+| 04-L2-healthy | healthy | 200 | 9507 | 1.0 | 20030.9 / 22911.6 | {} | PASS |
+| 05-L3-healthy | healthy | 60 | 27229 | 1.0 | 6213.6 / 8401.5 | {} | PASS |
+| 06-L4-healthy | healthy | 150 | 45083 | 0.9985 | 14385.1 / 17709.2 | {"timeout": 66} | **FAIL**（`error_rate_window:0.0514`，2,887s/7,200s） |
+| 07-L5-single_provider_500 | single_provider_500 | 150 | 16211 | 0.9981 | 17635.2 / 23485.5 | {"timeout": 30} | **FAIL**（`error_rate_window:0.0507`，1,176s/1,200s） |
+| 08-L5-single_provider_slow | single_provider_slow | 150 | 16971 | 0.9483 | 30084.7 / 30844.2 | {"timeout": 877} | PASS（timeout 在 allow 内） |
+| 09-L5-rate_429 | rate_429 | 150 | 17680 | 1.0 | 16091.6 / 22225.3 | {} | PASS |
+| 10-L5-quota_exhausted | quota_exhausted | 150 | 17272 | 1.0 | 15877.2 / 19504.6 | {} | PASS |
+| 11-L5-all_bad | all_bad | 150 | 1563 | 0.0832 | 104162.2 / 150249.7 | {"upstream_blocked": 1409, "timeout": 24} | **FAIL**（`error_rate_window:0.0538`，432s/1,200s） |
+| 12-L5-broken_stream | broken_stream | 150 | 460 | 0.7457 | 30583.1 / 30976.5 | {"upstream_blocked": 50, "timeout": 67} | **FAIL**（`error_rate_window:0.0514`，47s/1,200s；注入证据级联 FAIL） |
+| 13-L5-recovery | recovery | 150 | 16713 | 1.0 | 16890.4 / 20915.0 | {} | PASS |
+| 14-L6-soak_mixed | soak_mixed | 60 | 217743 | 0.9997 | 9082.2 / 13771.2 | {"network_error": 59} | **FAIL**（`error_rate_window:0.0504`，17,417.5s/21,600s；`failure_class=infra_slot_switch`） |
+
+- **5 个 FAIL 归因（全部为 runner 熔断 `error_rate_window`，断言阈值未放宽）**：
+  - 熔断规则：`load_runner.note_result` —— 60s 滑窗、样本 ≥20、**不在 `allow_error_classes` 的错误占比 > `max_error_rate=0.05`** 即停跑（exit 1）；campaign 以 `rc==0 ∧ exit_code==0` 判 PASS。
+  - `06-L4-healthy`：45,083 请求 ok=99.85%，66 个 30s 客户端超时集中在 20:00:43–20:01:28Z 一段 ~45 秒延迟爬升（5s 桶 p50 10s→30s、p95 撞 30s），2,887s/7,200s 熔断；同窗资源采样无异常（活跃槽 b CPU/内存/pids 正常，PG `lock_wait≤2`、连接 31–35，WAL `fallback_write_failure/queue_overflow` 全 0）。
+  - `07-L5-single_provider_500`：16,211 请求 ok=99.81%，30 个 30s 超时集中在 t+1106–1116s（20:20:38–20:21:19Z，29 个 chat_stream），1,176s/1,200s 熔断；故障注入证据 PASS（19088/19089 requests=859 errors=436）。
+  - `11-L5-all_bad`：1,563 请求 ok=8.32%（130 ok，p50 103s），错误 1,409 `upstream_blocked`（在 allow 内）+ 24 `timeout`（不在 allow，client timeout 150s）⇒ 432s/1,200s 熔断；注入证据 PASS（12 端口 requests=3542 errors=3542）。
+  - `12-L5-broken_stream`：460 请求，错误 50 `upstream_blocked`（allow）+ 67 `timeout`（不在 allow，client timeout 30s）⇒ 47s/1,200s 熔断；因早停注入证据 FAIL（`19088:no_requests`/`19088:no_error_responses`，仅 1 个请求落到 flaky 端口）。
+  - `14-L6-soak_mixed`：217,743 请求 ok=99.97%（p50 4.2s / p95 9.1s / p99 13.8s），59 个 `network_error` 全在 02:42:43Z（连接拒绝 1–40ms）⇒ `error_rate_window:0.0504` 停于 17,417.5s/21,600s（80.6%）；同时 `failure_class=infra_slot_switch`（`active 211 gateway discovery failed after step: no healthy existing 211 gateway port among 8781/8783/8784`）⇒ 触发 `must_stop_after_step_failure` 提前结束步循环（步 15 无步表行，L7 改走循环后对账路径并记 `partial_run`）。
+  - 观察（**规格/阈值问题，未擅改**）：故障矩阵步的 `allow_error_classes` 普遍不含 `timeout`（仅 `single_provider_slow` 含），而 30s/150s 客户端超时在故障注入或延迟爬升时容易达到 5%/60s 触发熔断（历史 12-25 也如此）；是否把 `timeout` 纳入 `all_bad`/`broken_stream`/`single_provider_500` 的 allow 集合需 owner 评审，本轮未改阈值。
+
+- **L6 被并行蓝绿部署打断的证据链（只读采集，未对 211 做任何写操作）**：
+  - 12-28 17:59:22Z：并行车道上构建 `llm-gateway-211:latest` = `725e0486625e`（`2.6.22-24de6d25-20261229-3576`）；18:00:57Z 创建 `llm-gateway-211-b`（8783）；18:03:29Z 旧容器 `llm-gateway-211-a`（e66f580a）Exit 0。
+  - 12-29 02:42:43Z：L6 最后一批请求全部 `network_error`（59 条），runner 熔断停跑。
+  - 02:42:5x–02:48:42Z：`llm-gateway-211-b` 进程反复退出重启（RestartCount 0→9，每次约 20s）：启动日志 `postgres disabled: context deadline exceeded (retry_budget 20s)` → `ursm.v2: dependency unavailable ... requires reachable PostgreSQL` → `unsafe request storage configuration` → exit 1；同窗 acc-pg17 healthy（`pg_isready` accepting、106/500 连接、RestartCount=0），PG 日志可见「checkpoint 9 秒一次」。02:48:42Z 容器被 SIGKILL（Exit 137）并改名 `llm-gateway-211-b-backup`；02:49–03:00Z 8781/8783/8784 均无健康网关（另一车道仍在部署 211）。
+  - 02:41:59–02:42:44Z 网关日志（只读 `docker logs llm-gateway-211-b-backup`）：24,173 `session_lifecycle: evict failed (context deadline exceeded)`、5,733 `request journey observation degraded`、707 `billing engine gate: config load failed, allowing (fail-open)`、568 `trace.FlushToPG: request log row not found, retaining Redis trace`。
+
+- **L7 对账：`status=FAIL`，10 PASS / 1 FAIL**（对比 12-25：9 PASS / 2 FAIL；`query_errors={}`；窗口 `17:52:46Z → 02:58:25Z`）：
+  - 收敛等待：26 次轮询 926s 未收敛（`outbox_pending=0`、`missing_request_log=828` 恒定、`db_total=419,415` < `runner_total=420,302`）。
+  - PASS（10）：`request_log_presence`（db_total=419,415；db_success=417,143 / runner_ok=417,720）、`request_log_key_coverage`（419,415/419,415 全有 client_request_id 且 campaign 前缀；**历史 FAIL 本轮转绿**）、`request_log_runner_accounting`（diff=577 ≤ 容差 8,354）、`session_turn_complete`（417,143 全部带 session，missing=0 multi_session=0 duplicate=0）、`idempotency_no_duplicate_consume`（consume_rows=417,937、duplicate_groups=0）、`tenant_ledger_matches_credits`（417,109/417,109）、`three_tier_ledger_consistency`（tenant-only fallback verified）、`retry_queue_converged`（pending=0 failed=0 completed=0）、`wallet_delta_reconciles`（39 钱包 0 偏差；hot 408,474 / parent 9,463）、`mock_receipt_aggregate`（聚合口径）。
+  - **FAIL（唯一）`no_ghost_bills`**：`failed_billed=0`、`missing_request_log=828`（`ledger_requests=417,937`）。
+  - 只读定位（本轮追加 SQL）：828 条缺失 request_log 的账本 consume 时间**全部落在 02:39:08–02:42:46Z**（按小时 17–01 时均 0 条、02 时 828 条；按分钟 02:39=178 / 02:40=228 / 02:41=201 / 02:42=221），与 02:41:59Z 起的存储退化 + 02:42:43Z 容器被杀同窗（账本读/扣成功但 request_log 行缺失）；更早 8.5 小时（17:52–02:39）0 条缺失。
+  - 口径：本轮对账是外部打断下的 `partial_run`；`no_ghost_bills` FAIL 与打断窗同源，不归因于本轮代码改动。
+
 ---
 
 ## 4. 改动文件与关键行为
@@ -154,6 +200,8 @@
 | **Go 定向补充测试**（`/opt/homebrew/bin/go`，2026-12-29 实测） | `go test ./autoroute/ -run TestDeciderModelRoutable -count=1 -v` → **ok 0.662s**（3 顶层测试 + 5 子测试全 PASS）；`go test ./domains/credential/ -run 'TestRecoverFromQuotaProbe\|TestResetQuarantinedByCredential' -count=1 -v` → **ok 0.585s**（含 4 顶层测试全 PASS）；`go test ./domains/streaming/ -run 'TestAutoModelFailback\|TestAutoModelRoutable\|TestApplyModelFailback\|TestDetectAndHandleModelSwitch' -count=1 -v` → **ok 0.795s**（10 顶层测试 + 子测试全 PASS，含 `TestAutoModelFailback_NonChatProtocols` messages/responses 两子项与 `TestAutoModelFailback_CrossRequestDegradeRecorded`） |
 | Python 单测（2026-12-29 续修后） | `python3 -B -m unittest .../runner/test_routing_reliability.py` → **Ran 27 tests in 0.005s — OK**（含 R-10 recovery allowed classes 断言） |
 | mock 新字段真机探针（2026-12-29） | `/admin/profile` 接受并回读 `slow_latency_min_ms=5000 / slow_latency_max_ms=30000 / server_error_rate=1.0`；越界 `server_error_rate=1.5` 返回 400（rc=22）；`campaign_ctl._reset_mock_profiles()` 重置全 12 端口 |
+| **2026-12-29 full L1–L7 默认时长重跑**（`campaign_ctl.py ci --mode full`，run `20261228T175246-879342000`） | **10 PASS / 5 FAIL**（步表 15 行；5 个 FAIL 均 `error_rate_window` 熔断，L6 于 17,417.5s/21,600s 被并行部署换槽打断 `infra_slot_switch`）；runner 总计 420,302/417,720/2,582；**L7 对账 10 PASS / 1 FAIL**（`no_ghost_bills` missing_request_log=828，全在 02:39:08–02:42:46Z；详见 §3.2） |
+| 只读 SQL 定位 828 条缺失 request_log（本轮，`campaign_ctl._existing_psql`） | 账本 consume `created_at` 按小时：17–01 时 0 条、02 时 828 条；按分钟：02:39=178 / 02:40=228 / 02:41=201 / 02:42=221；区间 02:39:08–02:42:46Z |
 
 ---
 
@@ -164,7 +212,11 @@
 3. **R-10 FAIL（规格已修，未证实）**：fault 断言全 PASS（ok=0/65、错误类全允许、12 端口注入生效）；recovery ok_rate 1378/1386=0.9942 PASS、切回 12/12 185.4s PASS；仅 recovery `unexplained_errors` FAIL（recovery-1 有 8 个 `upstream_blocked`，allowed=[]）。已给 R-10 recovery 补 `allow_error_classes`（与 fault 同集合，`min_ok_rate=0.9` 不变）+单测（27 OK）；修正后需下一次真机单 run 验证。
 4. **R-12 UNKNOWN（观测时序，已实证）**：warmup `db_coverage=126/208=0.6058`（<0.8 ⇒ UNKNOWN），其余全 PASS（fault 4269/4269、failover 514、逐端口错误 38/2/14/15；recovery 2619/2619；切回 8/8 180.2s）。事后复查同 208 个 `server_request_id` 在 `routing_decision_log_hot` **208/208 全部存在**（缺失 82 行仅查询时点未可见），非丢数。未重跑拼 PASS；下一轮可考虑延长 warmup 决策日志查询重试窗口（未改）。
 5. **211 构建口径**：本轮真机读数针对 `e66f580a`（build 3575）。其后 main 又合入 `6ae19daa9c`（dispatch 第二轮 P1）、`40414a9ead`（failover deadline 120→180s）、`8636ef8a8d`（admin/web）、`e546677e0b`（1023 迁移）等产品变更未部署；下次真机验证应先用标准脚本部署最新构建并重跑。
-6. **full L1–L7 重跑（进行中）**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1 GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 campaign_ctl.py ci --mode full` 已于 2026-12-29 01:52 CST 启动（env-up 成功：12 mock 端口 healthy）；结果与 L7 对账待完成后回填。启动前实测共享 PG `request_journey_observation_outbox` 约 745,887→742,760（净排空 ~44/s，`attempts=0` 745,127 行、6,703 MB、最早 2026-12-25 21:44），历史 full L7 `missing_request_log=4` 与该积压相关，解读结果时需并列该背景；历史 full 结论 4 PASS/12 FAIL（L7 9 PASS/2 FAIL）在重跑完成前仍为最新完整读数。
+6. **full L1–L7 重跑已完成（FAIL，含外部打断）**：run `20261228T175246-879342000`（01:52:46→10:58:54 CST，`ci --mode full` 默认时长不缩短）**10 PASS / 5 FAIL**（步表 15 行），L7 对账 **10 PASS / 1 FAIL**（`no_ghost_bills` missing_request_log=828），详见 §3.2。
+   - 实际构建：步 00 = `e66f580a-3575`（8781 槽）；步 01–14 = `24de6d25-3576`（8783 槽，并行车道上 18:00:57Z 创建的 `llm-gateway-211-b`，为 `1dd887c319` 后代且含 `40414a9ead` 等）。
+   - 5 个 FAIL 全为 runner 熔断 `error_rate_window`（60s 窗 >5% 未允许错误类）：`06-L4`（66 timeout / 45,083，2,887s 停）、`07-single_provider_500`（30 timeout，1,176s 停）、`11-all_bad`（24 timeout 不在 allow）、`12-broken_stream`（67 timeout 不在 allow，47s 停、注入证据级联 FAIL）、`14-L6-soak_mixed`（59 network_error 全在 02:42:43Z，17,417.5s 停，`failure_class=infra_slot_switch`）。
+   - L6 于 80.6% 被并行车道的 211 蓝绿部署打断（02:42:5x–02:48:42Z 容器 RestartCount 0→9、02:48:42Z 被 SIGKILL 改名 `llm-gateway-211-b-backup`；02:49–03:00Z 三端口无健康网关）。L7 唯一 FAIL `no_ghost_bills` 的 828 条缺失 request_log 全落在 02:39:08–02:42:46Z（与打断前存储退化窗同源；其余 8.5 小时 0 条）；历史 `request_log_key_coverage` FAIL 本轮转绿；`outbox_pending=0`。
+   - 遗留（本轮未改，需 owner 评审/后续轮）：① 是否把 `timeout` 纳入 `all_bad`/`broken_stream`/`single_provider_500` 的 `allow_error_classes`（故障矩阵规格问题，不放宽阈值）；② full 需在 211 无并行部署且网关恢复后重跑一轮以获得未受打断的 L6+L7 读数（本轮未清 211 DB、未改断言）；③ 02:39–02:42Z 存储退化（`evict failed`/`request journey observation degraded`/`trace.FlushToPG: request log row not found` 数百次）与并行部署/共享 PG 压力的因果关系需进一步取证；④ `request_log` 缺行无补写路径（与历史 `missing_request_log=4` 同族）。
 7. **`session_route_degraded` / `session_pref` 键只按 sessionID**：未包含 tenant/key 作用域，理论跨租户串扰（gt_/gs_ 等无 claim 场景），登记 P2 遗留，本轮未改存储键格式以免迁移风险。
 8. **`model=auto` live 仍 UNKNOWN**：runner guard 禁止（会评分非 campaign 模型/触达真实 provider），模型级能力仍靠 Go 离线测试（本轮已补定向测试证据：autoroute 3 项、streaming 10 项含非 chat/跨请求、credential 4 项全 PASS）与 mock 不可按模型注入的限制；I4 回落分支仅一档覆盖。
 9. **R-05 边界方差**：本轮 R-05 PASS（519/519、failover 38、recovery 142/142）；上轮 49>45 的边界 `fault_port_attempts_bounded` 未放宽阈值，仍属随机敏感项需持续观察。
@@ -175,4 +227,4 @@
 
 ## 7. 下一轮 handoff 入口
 
-见 handoff 提示词：① 若后续 main 产品变更要覆盖，先用标准脚本部署最新构建到 211；② 单 run 复跑验证 R-10 recovery 规格修正（目标 12/12；R-03 修正方案需先拍板）；③ 查看本轮 full L1–L7 结果与 L7 对账（`05-reports/run-summary.json`、`reconciliation.json`、`campaign-summary.md`）；④ 模型级回切/非 chat/跨请求降级仍仅有 Go 离线/定向测试证据，`model=auto` live 保持 UNKNOWN，需要按计划单独 dev/staging 或 Go E2E 证据。关键命令与边界沿用 `01-test-cases/R-routing-reliability.md` 与 `INDEX.md`。
+见 handoff 提示词：① 若后续 main 产品变更要覆盖，先用标准脚本部署最新构建到 211；② 单 run 复跑验证 R-10 recovery 规格修正（目标 12/12；R-03 修正方案需先拍板）；③ 本轮 full L1–L7 已完成（`20261228T175246-879342000`：10 PASS / 5 FAIL、L7 10 PASS / 1 FAIL，详见 §3.2）；下轮前置＝211 无并行部署且在役网关恢复后重跑，并评审故障矩阵 `timeout` 允许类规格；④ 模型级回切/非 chat/跨请求降级仍仅有 Go 离线/定向测试证据，`model=auto` live 保持 UNKNOWN，需要按计划单独 dev/staging 或 Go E2E 证据。关键命令与边界沿用 `01-test-cases/R-routing-reliability.md` 与 `INDEX.md`。

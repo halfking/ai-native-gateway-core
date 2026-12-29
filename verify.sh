@@ -60,8 +60,8 @@ done
 #     go build ./...              → RC=1（121 行 tapi/clang 报错，仅链接步失败）
 #     CGO_ENABLED=0 go build ./... → RC=0
 # 这是宿主工具链的结构性缺口，不是代码回归——因此**在 macOS 上**一切 go 验证钉
-# cgo=0。作用域刻意按宿主划：Linux/CI 上 cgo 本来可用，cgo=0 会让 6 个 lite/sqlite
-# 包的用例整片红（driver_nocgo.go 按设计 panic），所以那边一个字节都不改。
+# cgo=0。作用域刻意按宿主划：Linux/CI 上 cgo 本来可用，cgo=0 无法验证真实 SQLite 驱动。
+# 包含测试的依赖范围见 tests/verify_cgo_convention_test.sh，完整测试保留 ./...。
 # 需要在 macOS 上强制 cgo 时用 VERIFY_CGO_ENABLED=1。
 #
 # 判据：tests/verify_cgo_convention_test.sh（已接入本文件下方）
@@ -248,11 +248,9 @@ echo "[verify] migration checksums (sql/migrations/startup vs docs/db-changelog.
 echo "[verify] full Go tests"
 # 目标集保持 `./...`，**不做任何剔除/白名单**：AGENTS.md 的既有策略是「主门在本机
 # 长期为红是维护者决定，不要加白名单」——加剔除等于替维护者决定哪些失败可以不看。
-# 本机 cgo=0 下 SQLite 真实驱动不编入（driver_cgo.go ↔ driver_nocgo.go 双形态，
-# nocgo 分支按设计 panic「lite 存储模式需 CGO 构建」），下列 6 个包在本宿主必然红，
-# 它们的真实覆盖在 CI 的 cgo=1 上：
-#   bg / cmd/gateway / storage / storage/factory / storage/sqlite / tests/integration
-# 该名单的漂移报警在 tests/verify_cgo_convention_test.sh。
+# CGO_ENABLED=0 不加载 SQLite 真驱动。tests/verify_cgo_convention_test.sh
+# 登记生产和测试依赖的并集，能否在本机运行还取决于各测试实际调用的驱动。
+# 用 VERIFY_CGO_ENABLED=1 在支持 CGO 的 macOS 上验证真实驱动。
 #
 # ★★ 2026-10-24 12h 审计轮（问题②）：超时预算由 300s 提到 **900s**。
 #   起因：`scripts/ursmcheck` 里的**掏空法门**会**真的掏空仓内被跟踪的 .tsv**

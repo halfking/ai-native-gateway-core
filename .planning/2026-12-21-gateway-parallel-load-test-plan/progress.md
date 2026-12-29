@@ -435,10 +435,28 @@ L0 reports `PASS`. Keep all service startup and pressure traffic blocked until t
   ok 0.795s（含 NonChatProtocols messages/responses、CrossRequestDegradeRecorded 全 PASS）。
 - **报告/HTML 同步**：`20261228-routing-reliability-critical-audit-report.md`（§3.1 真机读数、§5 命令结果、
   §6 遗留）＋ HTML 总结（新增「〇 真机复跑」节）＋ `INDEX.md`；提交 `6ad6ea5252` 已 FF 推送并 ls-remote 对拍一致。
-- **full L1–L7 默认时长重跑（进行中）**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1
+- **full L1–L7 默认时长重跑（已完成：FAIL）**：`GWLOAD_TARGET=existing211 GWLOAD_ENV_APPROVED=1
   GWLOAD_KEEP_GOING=1 GWLOAD_RESOURCE_SAMPLING=1 campaign_ctl.py ci --mode full`，
-  run `20261228T175246-879342000`，2026-12-28T17:52:46Z（01:52 CST）启动；env-up PASS
-  （12 mock 端口 healthy）、seed ok（12 providers/12 credentials/72 offers/60 keys）；当前 00-L1-healthy。
-  启动前共享 PG 背景：`request_journey_observation_outbox` ≈745,887→742,760 行（净排空 ~44/s，
-  `attempts=0` 745,127 行、6,703 MB、最早 2026-12-25 21:44）——历史 full L7 `missing_request_log=4`
-  与该积压相关；结果待完成后回填。
+  run `20261228T175246-879342000`，2026-12-28T17:52:46Z（01:52 CST）启动 → 2026-12-29T02:58:54Z（10:58 CST）收尾；
+  env-up PASS（12 mock 端口 healthy）、seed ok（12 providers/12 credentials/72 offers/60 keys）。
+  启动前共享 PG 背景：`request_journey_observation_outbox` ≈745,887→742,760 行（净排空 ~44/s）。
+  - **步结论 10 PASS / 5 FAIL**（步表 15 行；runner total=420,302 ok=417,720 fail=2,582；mock 426,291/419,011/7,280）：
+    PASS＝00-L1、01–04-L2（全 1.0）、05-L3、08-L5-slow、09-L5-rate_429、10-L5-quota、13-L5-recovery；
+    FAIL＝06-L4（`error_rate_window:0.0514`，2,887s/7,200s，66 timeout/45,083）、07-L5-single_provider_500
+    （`0.0507`，1,176s/1,200s，30 timeout）、11-L5-all_bad（`0.0538`，432s，1,409 upstream_blocked 属 allow + 24 timeout 不属 allow）、
+    12-L5-broken_stream（`0.0514`，47s，50 upstream_blocked 属 allow + 67 timeout 不属 allow；注入证据级联 FAIL）、
+    14-L6-soak_mixed（`0.0504`，17,417.5s/21,600s，59 network_error 全在 02:42:43Z；`failure_class=infra_slot_switch`）。
+  - **实际构建**：步 00 = `e66f580a-3575`（8781）；步 01–14 = `24de6d25-3576`（8783，并行车道 17:59:22Z 构建、18:00:57Z 创建
+    `llm-gateway-211-b`；`1dd887c319` 后代且含 `40414a9ead` 等）；步 00 后 campaign 换槽（`slot_switched=True`）。
+  - **L6 被并行蓝绿部署打断**：02:42:5x–02:48:42Z 容器 RestartCount 0→9（每次 ~20s 退出：`postgres disabled context deadline
+    exceeded` → `unsafe request storage configuration`），02:48:42Z SIGKILL（Exit 137）改名 `llm-gateway-211-b-backup`；
+    02:49–03:00Z 8781/8783/8784 无健康网关；触发 `must_stop_after_step_failure` 提前结束步循环。
+  - **L7 对账 10 PASS / 1 FAIL**：唯一 FAIL `no_ghost_bills`（`failed_billed=0`、`missing_request_log=828`）；
+    只读 SQL 定位 828 条缺失 request_log 的账本 consume 全在 02:39:08–02:42:46Z（02:39=178/02:40=228/02:41=201/02:42=221，
+    其余小时 0 条），与 02:41:59Z 起存储退化（24,173 `evict failed`、5,733 `request journey observation degraded`、
+    568 `trace.FlushToPG: request log row not found`）及容器被杀同窗；`request_log_key_coverage` 本轮转绿（419,415/419,415）；
+    `outbox_pending=0`；收敛等待 926s 未收敛；`partial_run=True`。
+  - **文档同步**：报告 §3.2（full 读数）、§5、§6-6、§7；HTML 新增「〇·1 full L1–L7」节与 chips/流水线/遗留表更新；`INDEX.md`；
+    `01-test-cases/L1-L7-campaign.md`「当前未验证」新增本轮读数；提交后重钉 `docs_snapshot_ledger.tsv` 两行。
+  - **遗留**：故障矩阵 `allow_error_classes` 是否纳入 `timeout` 待 owner 评审；full 需在 211 无并行部署且网关恢复后重跑；
+    02:39–02:42Z 存储退化与并行部署/共享 PG 压力的因果待取证；`request_log` 缺行无补写路径。

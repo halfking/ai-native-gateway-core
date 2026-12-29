@@ -50,7 +50,7 @@ web-mobile/src/api/annotations.ts:285 admin/annotation_handler.go:198-200	api/an
 web-mobile/src/api/annotations.ts:72 annotation/types.go:94-98	api/annotations.ts	72	annotation/types.go:94-98	annotation/types.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:120 domains/approval/store.go:401-414	api/approvalConfig.test.ts	120	domains/approval/store.go:401-414	domains/approval/store.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:42 cmd/gateway/main.go:7358	api/approvalConfig.test.ts	42	cmd/gateway/main.go:7358	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/api/approvalConfig.test.ts:43 cmd/gateway/main.go:7367	api/approvalConfig.test.ts	43	cmd/gateway/main.go:7367	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/api/approvalConfig.test.ts:43 cmd/gateway/main.go:7367	api/approvalConfig.test.ts	43	cmd/gateway/main.go:7367	cmd/gateway/main.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/api/approvalConfig.test.ts:47 admin/approval_config_handler.go:68	api/approvalConfig.test.ts	47	admin/approval_config_handler.go:68	admin/approval_config_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:48 admin/approval_config_handler.go:141-144	api/approvalConfig.test.ts	48	admin/approval_config_handler.go:141-144	admin/approval_config_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/approvalConfig.test.ts:49 admin/approval_config_handler.go:294-297	api/approvalConfig.test.ts	49	admin/approval_config_handler.go:294-297	admin/approval_config_handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -505,7 +505,7 @@ web-mobile/src/components/shell/AppDrawer.spec.ts:398 admin/handler.go:1434	comp
 web-mobile/src/components/shell/AppDrawer.spec.ts:462 admin/credential_monitor.go:1532-1535	components/shell/AppDrawer.spec.ts	462	admin/credential_monitor.go:1532-1535	admin/credential_monitor.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:119 admin/handler.go:1145	config/appNav.ts	119	admin/handler.go:1145	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:120 admin/handler.go:1092	config/appNav.ts	120	admin/handler.go:1092	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/config/appNav.ts:122 cmd/gateway/main.go:7376	config/appNav.ts	122	cmd/gateway/main.go:7376	cmd/gateway/main.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
+web-mobile/src/config/appNav.ts:122 cmd/gateway/main.go:7376	config/appNav.ts	122	cmd/gateway/main.go:7376	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:124 admin/request_journey.go:41-44	config/appNav.ts	124	admin/request_journey.go:41-44	admin/request_journey.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:155 cmd/gateway/main.go:7143-7144	config/appNav.ts	155	cmd/gateway/main.go:7143-7144	cmd/gateway/main.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:160 admin/journal_handlers.go:59-67	config/appNav.ts	160	admin/journal_handlers.go:59-67	admin/journal_handlers.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）

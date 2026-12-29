@@ -2,6 +2,7 @@ package streaming
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -148,7 +149,7 @@ func TestSafeFlushReportsSerializedFlushError(t *testing.T) {
 	f := &failingErrorFlusher{flushErr: errors.New("connection closed")}
 	w := NewSerializedStreamWriter(f)
 
-	if safeFlush(w) {
+	if safeFlush(context.Background(), w) {
 		t.Fatal("safeFlush must report the connection flush error")
 	}
 	if !w.Detached() {

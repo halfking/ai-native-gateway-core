@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 )
 
 // fakeReader：线程安全（Trigger goroutine 与 Apply 同进程并发）。
@@ -125,5 +127,24 @@ func TestSyncGateFromSettingsNilGlobal(t *testing.T) {
 	SyncGateFromSettings(ctx, g, 20*time.Millisecond) // Global=nil ⇒ Set(false, nil)
 	if g.Allowed("t") {
 		t.Fatal("nil settings Global must sync gate closed")
+	}
+}
+
+func TestLocalInferenceSkipsMemoryPrewarm(t *testing.T) {
+	client := &fakeClient{ok: true}
+	reader := newFakeReader()
+	reader.set("s1", `{"items":[{"content":"cached context"}]}`)
+	g := NewGate()
+	g.Set(true, nil)
+	w := NewWiring(client, &fakeWriter{}, reader, g, nil, DefaultSessionTTL)
+	body := []byte(`{"messages":[{"role":"user","content":"local-only sample"}]}`)
+	ctx := inferencepath.Pin(context.Background(), []inferencepath.Target{{BaseURL: "http://localhost"}})
+	got, injected := w.Apply(ctx, "t", "s1", body)
+	if injected || string(got) != string(body) {
+		t.Error("local-only input was enriched from the shared memory service")
+	}
+	// A claim is made synchronously before the detached prewarm can read the query.
+	if !w.dedup.claim("t", "s1", time.Now()) || client.calls.Load() != 0 {
+		t.Fatal("local input was scheduled for off-path prewarming")
 	}
 }

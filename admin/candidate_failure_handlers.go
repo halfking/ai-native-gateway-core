@@ -205,13 +205,19 @@ func (h *candidateFailureHandlers) listCandidateFailures(w http.ResponseWriter, 
 // getCandidateFailuresByCredential returns the recent failure history for
 // a specific credential, ordered by ts DESC.
 func (h *candidateFailureHandlers) getCandidateFailuresByCredential(w http.ResponseWriter, r *http.Request) {
-	if h.db == nil {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not configured", nil)
-		return
-	}
-	credID, err := strconv.Atoi(r.PathValue("id"))
+	// ★ 2026-12-29（12h 修订审计轮）★：改用仓内 parsePositiveID ⇒ 补 `<= 0` 守卫。
+	//	旧判据只查 err，而 strconv.Atoi 对 "0" / "-1" **不返回 error** ⇒ 零与负数
+	//	凭据 ID 会一路走到 WHERE credential_id = $1（0 行命中、200 空列表）。
+	//	★ 顺序调整：★ **入参校验前置于依赖判据**（db 判据原本在前）⇒ 非法 ID
+	//	恒得 400（而不是「库没配好时先得 503」）⇒ 且该守卫**可在无真库时被钉住**
+	//	（★ 见 admin/positive_id_test.go ★）。
+	credID, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
+		return
+	}
+	if h.db == nil {
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not configured", nil)
 		return
 	}
 	limit := parseIntQuery(r, "limit", 50, 1, 200)

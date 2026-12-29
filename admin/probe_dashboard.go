@@ -2163,7 +2163,10 @@ func parseAvailabilityKey(key string) (int, string, bool) {
 	if idx <= 0 {
 		return 0, "", false
 	}
-	credID, err := strconv.Atoi(rest[:idx])
+	// ★ 2026-12-29（12h 修订审计轮）★：改用仓内 parsePositiveID ⇒ 补 `<= 0` 守卫。
+	//	缓存键 llmgw:avail:{credential_id}:{raw_model} ⇒ credential_id 必须是正整数
+	//	（"0" / "-1" 会被 strconv.Atoi 接受 ⇒ 旧判据放行 ⇒ 键解析成非法凭据 ID）。
+	credID, err := parsePositiveID(rest[:idx])
 	if err != nil {
 		return 0, "", false
 	}

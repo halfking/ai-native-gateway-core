@@ -193,12 +193,12 @@ func (s *AudioService) SetAttemptRecorder(r reconciliation.AttemptStore) { s.att
 // logCandidateFailure feeds one abandoned audio candidate into the shared
 // candidate-failure ledger. Kind 走自动分类（*upstream.Error 类型优先，消息
 // 兜底），与 chat executor 的 dispatch 路径同款语义；best-effort、nil-safe。
-func (s *AudioService) logCandidateFailure(requestID, tenantID string, candidate provider.Candidate, attempt int, transport string, execErr error, startedAt time.Time) {
+func (s *AudioService) logCandidateFailure(ctx context.Context, requestID, tenantID string, candidate provider.Candidate, attempt int, transport string, execErr error, startedAt time.Time) {
 	if s.failureLogger == nil || execErr == nil {
 		return
 	}
 	perAttemptMs := int(time.Since(startedAt).Milliseconds())
-	s.failureLogger.LogFailure(
+	s.failureLogger.ForInference(ctx).LogFailure(
 		requestID, tenantID, "",
 		candidate.CredentialID, candidate.ProviderID,
 		candidate.RawModel, attempt,
@@ -276,20 +276,19 @@ type SynthesizeResult struct {
 	IgnoredParams []string
 }
 
-// audioCandidateSelection 是候选过滤后的可用列表：与 embeddings 同款
-// 门槛（无 key / 不可用的候选跳过）。
+// auxiliaryCandidates snapshots the attempts for both input protection and
+// failover. Exclude unusable credentials, but keep half-open probes.
 //
 // 2026-10-06 ASR 多供应商轮：Anthropic 协议候选不再一刀切剪掉——转写的
 // multipart 透传形态（/audio/transcriptions + Bearer）与 chat 协议无关，
 // 智谱（anthropic-messages 供应商）的 glm-asr 就只有这条路。协议约束改在
 // Transcribe 的形态序里表达：anthropic 候选只给 transcriptions，不给
 // chat-audio（那需要 OpenAI chat 形态）。TTS 侧无透传形态，保持剪除。
-func audioCandidateSelection(candidates []provider.Candidate, keepAnthropicForTranscriptions bool) []provider.Candidate {
+func auxiliaryCandidates(candidates []provider.Candidate, keepAnthropicForTranscriptions bool) []provider.Candidate {
 	usable := make([]provider.Candidate, 0, len(candidates))
 	for _, c := range candidates {
 		// (2026-12-21 12h 审计轮 · F6) 半开候选即使不可用也必须尝试，
 		// 否则会被 IsAvailable() 过滤掉，导致半开兜底在音频路径失效。
-		// ★ 与 embeddings.go 的同族判据同口径（2026-12-20 G4 修复漏了音频面）。
 		if !c.HalfOpen && !c.IsAvailable() {
 			continue
 		}
@@ -352,7 +351,7 @@ func (s *AudioService) Transcribe(ctx context.Context, req TranscribeRequest, em
 	if err != nil {
 		return nil, newAudioNoProviderError("resolve candidates: %s", err)
 	}
-	usable := audioCandidateSelection(candidates, true)
+	usable := auxiliaryCandidates(provider.RestrictInference(ctx, candidates), true)
 	if len(usable) == 0 {
 		return nil, newAudioNoProviderError("no audio provider available for model %q", req.Model)
 	}
@@ -425,7 +424,7 @@ func (s *AudioService) Transcribe(ctx context.Context, req TranscribeRequest, em
 			if emitted {
 				// 部分增量已交付，重试会产生重复输出；错误交给 handler
 				// 以 SSE error 事件（或 502 envelope）如实透出。
-				s.logCandidateFailure(req.RequestID, req.TenantID, cand, candIdx, transport, err, candStart)
+				s.logCandidateFailure(ctx, req.RequestID, req.TenantID, cand, candIdx, transport, err, candStart)
 				return nil, err
 			}
 			if !isAudioTransportFallbackErr(err) {
@@ -437,7 +436,7 @@ func (s *AudioService) Transcribe(ctx context.Context, req TranscribeRequest, em
 		// 候选被放弃（真实失败，或两种传输形态都不存在）→ 进共享失败
 		// 台账，保证音频面在 credential quality 视图上与 chat/embeddings
 		// 同等可见（R39 §七.3 移交收口）。
-		s.logCandidateFailure(req.RequestID, req.TenantID, cand, candIdx, candTransport, candErr, candStart)
+		s.logCandidateFailure(ctx, req.RequestID, req.TenantID, cand, candIdx, candTransport, candErr, candStart)
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("all audio providers failed")
@@ -907,7 +906,7 @@ func (s *AudioService) Synthesize(ctx context.Context, req SynthesizeRequest) (*
 	if err != nil {
 		return nil, newAudioNoProviderError("resolve candidates: %s", err)
 	}
-	usable := audioCandidateSelection(candidates, false)
+	usable := auxiliaryCandidates(provider.RestrictInference(ctx, candidates), false)
 	if len(usable) == 0 {
 		return nil, newAudioNoProviderError("no audio provider available for model %q", req.Model)
 	}
@@ -944,7 +943,7 @@ func (s *AudioService) Synthesize(ctx context.Context, req SynthesizeRequest) (*
 			}
 		}
 		// 候选被放弃 → 进共享失败台账（与 Transcribe 同点，R39 §七.3）。
-		s.logCandidateFailure(req.RequestID, req.TenantID, cand, candIdx, candTransport, candErr, candStart)
+		s.logCandidateFailure(ctx, req.RequestID, req.TenantID, cand, candIdx, candTransport, candErr, candStart)
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("all audio providers failed")

@@ -148,7 +148,7 @@ func canFitBudget(err error) bool {
 
 // fitCandidateContextBudget only changes an attempt-local body. Each candidate
 // starts from its source again, and each retry is checked after wire conversion.
-func (e *Executor) fitCandidateContextBudget(params *ExecParams, cand provider.Candidate, _ string, body []byte) ([]byte, error) {
+func (e *Executor) fitCandidateContextBudget(params *ExecParams, cand provider.Candidate, wire string, body []byte) ([]byte, error) {
 	spec, enabled := e.candidateBudgetSpec(params, cand)
 	if !enabled {
 		return body, nil
@@ -177,6 +177,12 @@ func (e *Executor) fitCandidateContextBudget(params *ExecParams, cand provider.C
 		out, fitErr := e.FitContext(append([]byte(nil), body...), limit)
 		if fitErr != nil {
 			return nil, wrapContextBudget(cand, fitErr)
+		}
+		// A fitting hook can rebuild the envelope. Measure the actual bound
+		// payload, including any length change from replacing the model.
+		out, fitErr = params.bindAttemptModel(cand, wire, out)
+		if fitErr != nil {
+			return nil, fitErr
 		}
 		_, err = contextbudget.Check(out, spec)
 		if err == nil {

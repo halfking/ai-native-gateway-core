@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>24h 修订审计总结 · llm-gateway-go-codex · 2026-12-29</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2e; --panel2:#16223a; --line:#243452;
+    --text:#e8eefc; --muted:#94a3b8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --accent:#60a5fa; --accent2:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#16305c 0,transparent 55%),var(--bg);
+       color:var(--text);font:15px/1.6 -apple-system,"PingFang SC","Noto Sans SC",Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:36px 24px 60px}
+  .kicker{color:var(--accent);letter-spacing:.14em;font-size:12px;text-transform:uppercase;font-weight:700}
+  h1{font-size:30px;margin:8px 0 6px;line-height:1.25}
+  .sub{color:var(--muted);font-size:14px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--muted)}
+  .chip b{color:var(--text)}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+  .stat{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px}
+  .stat .n{font-size:30px;font-weight:800;letter-spacing:-.02em}
+  .stat .l{color:var(--muted);font-size:12px;margin-top:2px}
+  .stat .d{font-size:11px;color:var(--muted);margin-top:8px;opacity:.85}
+  .stat.bad .n{color:var(--bad)} .stat.ok .n{color:var(--ok)} .stat.acc .n{color:var(--accent)}
+  h2{font-size:17px;margin:34px 0 12px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:4px;height:16px;border-radius:2px;background:var(--accent)}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h3{margin:0 0 6px;font-size:15px}
+  .tag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;margin-right:6px;vertical-align:1px}
+  .tag.bad{background:rgba(248,113,113,.15);color:var(--bad);border:1px solid rgba(248,113,113,.35)}
+  .tag.ok{background:rgba(52,211,153,.14);color:var(--ok);border:1px solid rgba(52,211,153,.35)}
+  .tag.warn{background:rgba(251,191,36,.13);color:var(--warn);border:1px solid rgba(251,191,36,.35)}
+  .tag.info{background:rgba(96,165,250,.13);color:var(--accent);border:1px solid rgba(96,165,250,.35)}
+  .card p{margin:8px 0 0;color:#c7d2e5;font-size:13px}
+  .card .ev{margin-top:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--muted);
+            background:#0a101d;border:1px solid var(--line);border-radius:8px;padding:8px 10px;word-break:break-all}
+  .card ul{margin:8px 0 0;padding-left:18px;color:#c7d2e5;font-size:13px}
+  .card li{margin:4px 0}
+  .bar{display:flex;height:26px;border-radius:8px;overflow:hidden;border:1px solid var(--line);margin-top:12px}
+  .bar i{display:block;height:100%}
+  .bar .b1{background:#243452}
+  .bar .b2{background:#3b6fd4}
+  .bar .b3{background:#f87171}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:8px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;background:#0f182b}
+  tr:last-child td{border-bottom:none}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#bfdbfe}
+  .note{margin-top:22px;border:1px dashed #3a4b6e;border-radius:12px;padding:14px 16px;background:rgba(17,26,46,.6);color:#b9c6dc;font-size:13px}
+  .note b{color:var(--warn)}
+  .foot{margin-top:26px;color:var(--muted);font-size:12px}
+  @media(max-width:900px){.stats{grid-template-columns:repeat(2,1fr)}.grid3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">24h Revision Audit · llm-gateway-go-codex</div>
+  <h1>24 小时内修订审计总结：复审 12h 修法，补上 3 处「只堵一半」的缺陷</h1>
+  <div class="sub">窗口 2026-12-28 16:32 → 2026-12-29 16:32 (+0800) · 口径：本项目最近 24h 全部变更 · 深度：审计 + 修复 + 测试 + 提交推送（不部署 211）</div>
+  <div class="chips">
+    <span class="chip">HEAD <b>a6832f8f06</b></span>
+    <span class="chip">修复提交 <b>1fdf02e70b</b></span>
+    <span class="chip">报告 <b>docs/24小时内修订审计-20261229-1645.md</b></span>
+  </div>
+
+  <div class="stats">
+    <div class="stat acc"><div class="n">198</div><div class="l">窗口内 no-merge 提交</div><div class="d">按 committer 时间 · origin/main</div></div>
+    <div class="stat"><div class="n">25</div><div class="l">触及生产代码的提交</div><div class="d">非 _test.go 的 *.go / web/src / sql</div></div>
+    <div class="stat bad"><div class="n">3</div><div class="l">本轮 PROVEN 缺陷（已修）</div><div class="d">F1 / F2 / F3 · 均为复审 12h 修法本身</div></div>
+    <div class="stat ok"><div class="n">5</div><div class="l">负控转红用例</div><div class="d">旧生产代码 + 新测试实测 FAIL</div></div>
+  </div>
+
+  <h2>窗口分布</h2>
+  <div class="bar">
+    <i class="b1" style="width:80.8%"></i>
+    <i class="b2" style="width:12.6%"></i>
+    <i class="b3" style="width:6.6%"></i>
+  </div>
+  <div class="legend">
+    <span><i style="background:#243452"></i>文档 / 台账 / 归档（160）</span>
+    <span><i style="background:#3b6fd4"></i>仅测试或脚本（13）</span>
+    <span><i style="background:#f87171"></i>生产代码（25）</span>
+  </div>
+
+  <h2>三个 PROVEN 缺陷（12h 修法「只堵一半」）</h2>
+  <div class="grid3">
+    <div class="card">
+      <h3><span class="tag bad">F1</span> UPDATE 重试假成功 hook</h3>
+      <p>12h 把存在性复核放在 persistRequestLog 之后，但它 err==nil 时已 firePersistedHooks + releaseBodies；updateRequestLog 对 0 行刻意返 nil ⇒ 行不存在仍发「已落库」hook，且每次重试重复 fire。</p>
+      <div class="ev">request_log_retry.go:225<br>client.go:1329-1342（成功尾巴先于复核）</div>
+    </div>
+    <div class="card">
+      <h3><span class="tag bad">F2</span> INSERT 短路丢终态 + 盲重放重复计费</h3>
+      <p>短路分支（探针命中 / 23505）直接 return nil ⇒ 跳过 hooks + releaseBodies，session v2 mirror 等永远收不到终态；探针失败还 fall-through 重放，而唯一索引是 (request_id, ts) ⇒ 23505 不可达 ⇒ 插重复行、api_keys 双加。</p>
+      <div class="ev">request_log_retry.go:210,259,297<br>344_usage_ledger_hot_independence.sql:32</div>
+    </div>
+    <div class="card">
+      <h3><span class="tag bad">F3</span> outbox 节拍轮双查 lease 致整事务回滚</h3>
+      <p>节拍轮且 due 未满时，同一事务两次查同一批过期租约行；SKIP LOCKED 不跳本事务已锁行 ⇒ claims 重复 id ⇒ 第二次 UPDATE fencing token 命中 0 行 ⇒ claim lost，整事务回滚。</p>
+      <div class="ev">observation_outbox.go:389-409<br>每 10 轮 + due 未满必然触发一次失败 tick</div>
+    </div>
+  </div>
+
+  <h2>修法与验收</h2>
+  <table>
+    <tr><th>编号</th><th>修法（提交 <code>1fdf02e70b</code>）</th><th>回归测试</th><th>负控</th></tr>
+    <tr>
+      <td><span class="tag bad">F1</span></td>
+      <td>attemptRequestLogRetry 改 switch Op：存在性探针<b>前置</b>到 persistRequestLog 之前；行不在 / 探针失败 ⇒ 退避重试，不调用 persist（无 UPDATE、无 hook）</td>
+      <td><code>TestRequestLogRetryUpdateReplayRejectedWhenRowMissing</code><br><code>…SucceedsWhenRowPresent</code></td>
+      <td><span class="tag ok">转红</span></td>
+    </tr>
+    <tr>
+      <td><span class="tag bad">F2</span></td>
+      <td>新 helper <code>finishRequestLogRetryAsPersisted</code> 补齐 SessionV2WriteRequired + hooks + releaseBodies（两条短路分支都走）；探针失败 fail-closed 退避</td>
+      <td><code>…InsertReplaySkippedWhenAlreadyPersisted</code><br><code>…TreatsDuplicateInsertAsPersisted</code><br><code>…InsertProbeErrorDefersReplay</code></td>
+      <td><span class="tag ok">转红 ×3</span></td>
+    </tr>
+    <tr>
+      <td><span class="tag bad">F3</span></td>
+      <td>lease 两段合并为单次查询，配额 = max(due 余量, 节拍配额)（limit/4 下限 8 上限 limit）</td>
+      <td><code>TestObservationOutboxSweepRoundWithShortDueRunsLeaseQueryOnlyOnce</code></td>
+      <td><span class="tag ok">转红</span></td>
+    </tr>
+  </table>
+
+  <h2>复核结论（未改 / 已成立）</h2>
+  <div class="grid3">
+    <div class="card">
+      <h3><span class="tag info">A 段</span> 12-28 16:32–19:00 缺口</h3>
+      <ul>
+        <li><code>a840b07be6</code>：列表接口确返回 5 个限流字段（admin/provider_credential.go:249-253,329-333）✓</li>
+        <li><code>29643d14fd</code>：PATCH 复合校验可达、负数早判、空串拒 ✓</li>
+        <li><code>51c716c6d7</code>：12h F1 已补齐 Reset ✓</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3><span class="tag info">12h 复验</span> ce3abfee90 四项</h3>
+      <ul>
+        <li>audit Reset ✓；1023 down 条件恢复旧约束 ✓</li>
+        <li>request_log 重试 ✗ → 本轮 F1/F2</li>
+        <li>outbox 租约节拍 ✗ → 本轮 F3</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3><span class="tag info">C 段</span> 07:10 之后</h3>
+      <ul>
+        <li><code>48fc0bb4a5</code>：executeForRequest 生产等价，819 行钉测 ✓</li>
+        <li><code>f2f070ba0d</code>：负控钉测有效，但盲区正好漏掉 F1/F2/F3</li>
+        <li><code>a6832f8f06</code>：CSS 仅 12px 字号，真机读数未复测（登记）</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>门禁读数（本轮实跑）</h2>
+  <table>
+    <tr><th>项</th><th>结果</th></tr>
+    <tr><td><code>gofmt -l</code>（4 文件）</td><td><span class="tag ok">零输出</span></td></tr>
+    <tr><td><code>go build ./...</code></td><td><span class="tag ok">rc=0</span>（仅 vendor go-m1cpu 既有 C 警告）</td></tr>
+    <tr><td><code>go vet</code> 两包</td><td><span class="tag ok">rc=0</span></td></tr>
+    <tr><td><code>go test ./domains/hooks/observability/telemetry/</code></td><td><span class="tag ok">ok</span></td></tr>
+    <tr><td><code>go test ./domains/requestjourney/</code></td><td><span class="tag ok">ok</span></td></tr>
+    <tr><td>负控：临时 worktree 旧生产 + 新测试</td><td><span class="tag ok">5 用例转红</span>（已清理 worktree）</td></tr>
+  </table>
+
+  <div class="note">
+    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；未跑全仓 go test / web vitest / -race；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
+  </div>
+
+  <div class="foot">详见：docs/24小时内修订审计-20261229-1645.md · 12h 报告：docs/12小时内修订审计-20261229-0708.md</div>
+</div>
+</body>
+</html>

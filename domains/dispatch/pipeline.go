@@ -82,6 +82,9 @@ type Pipeline struct {
 	// retryScheduler optionally defers failed re-execution until retry_at.
 	// nil ⇒ immediate failover (legacy behavior).
 	retryScheduler RetryScheduler
+	// A due retry may synchronously write to a client. Limit concurrent
+	// continuations to one heap's worth of work, independently of the picker.
+	retrySlots chan struct{}
 	// dueScheduler (v6 G-Ⅱ, 定时请求) parks requests whose DueAt is in the
 	// future and re-admits them into Tier-0 at the due time. Unlike
 	// retryScheduler it is pipeline-owned: created in Start, closed in Stop.
@@ -360,6 +363,7 @@ func NewPipeline(deps Deps) *Pipeline {
 	}
 	p.registry = NewLifecycleRegistry(cfg.RegistryCapacity, cfg.CompletedWatermark, 0)
 	p.totalQueue = newTotalExecutionQueue(cfg.TotalQueueCapacity)
+	p.retrySlots = make(chan struct{}, maxInt(2, cfg.DispatcherWorkers*64))
 	p.registry.SetEvictHook(p.emitRegistryEviction)
 	p.throttle = NewThrottleRegistry(throttleConfigFrom(cfg), nil, nil)
 	p.dimensionIndex = NewDimensionIndex(DimensionIndexConfig{
@@ -405,7 +409,12 @@ func (p *Pipeline) NewDefaultRetryScheduler() *HeapRetryScheduler {
 	// keep the legacy unbounded heap.
 	return NewHeapRetrySchedulerWithCloseHandler(
 		p.onRetryDue,
-		func(qr *QueuedRequest) { p.complete(qr, ForwardOutcome{Err: ErrShutdown}) },
+		func(qr *QueuedRequest) {
+			qr.retryNotice.after(func() {
+				qr.retryNotice.releaseSlot()
+				p.complete(qr, ForwardOutcome{Err: ErrShutdown})
+			})
+		},
 		nil, nil, p.config().DispatcherWorkers*64)
 }
 
@@ -1277,6 +1286,7 @@ func (p *Pipeline) Submit(ctx context.Context, qr *QueuedRequest) (any, error) {
 		return nil, overflow
 	}
 
+	defer qr.drainNoticeWriter()
 	select {
 	case out := <-qr.ResultCh:
 		return out.Result, out.Err

@@ -1349,6 +1349,7 @@ func (c *Client) persistRequestLog(entry *RequestLogEntry) error {
 func (entry *RequestLogEntry) OmitInferenceContent() {
 	entry.ResponseBodyOmitted = entry.ResponseBodyOmitted || hasMeaningfulResponseBody(entry.ResponseBody)
 	entry.RequestPreview, entry.ResponsePreview, entry.ToolCalls = nil, nil, nil
+	entry.Attachments = nil // OriginalURL may contain an inline data URI.
 	entry.releaseBodies()
 }
 
@@ -1780,6 +1781,14 @@ func (c *Client) updateRequestLog(entry *RequestLogEntry) error {
 		// operations require heap storage with row-level UPDATE support.
 		// *_default stays heap regardless of how monthly partitions are
 		// (re)configured.
+		// ★ 2026-12-29（12h 修订审计轮）★：**判据不放在这里**（★ 本轮评估后
+		//	**回退**过一次 ★）。UPDATE 命中 0 行时本函数**刻意**返回 nil
+		//	（★ 契约由 TestUpdateRequestLog_MissingRowDoesNotFallBackToInsert
+		//	钉住：★「目标行不存在时不得回落 INSERT」★，★ 且 0 行不判错 ★）⇒
+		//	**不要**在这里把 0 行变成 error（★ 那会改掉既有契约 ★）。
+		//	★ 真正需要判「有没有落库」的是**重试侧的成功判据** ⇒
+		//	见 domains/hooks/observability/telemetry/request_log_retry.go 的
+		//	requestLogAlreadyPersisted 复核（★ 重试路径专属、★ 不进正常写路径 ★）。
 		_, err = tx.Exec(ctx, `
 			UPDATE usage_ledger_hot
 			   SET prompt_tokens = COALESCE($2, prompt_tokens),
@@ -1813,7 +1822,9 @@ func (c *Client) updateRequestLog(entry *RequestLogEntry) error {
 			return err
 		}
 	} else {
-		// UPDATE directly targets usage_ledger_hot.
+		// ★ 2026-12-29（12h 修订审计轮）★：**判据不放在这里**（★ 理由同上 ★：
+		//	0 行命中在本函数里**刻意**不判错，★ 契约由既有测试钉住 ★）。
+		//	「有没有真的落库」由**重试侧**复核（request_log_retry.go）。
 		_, err = tx.Exec(ctx, `
 			UPDATE usage_ledger_hot
 			   SET latency_ms = COALESCE($2, latency_ms),

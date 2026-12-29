@@ -28,6 +28,7 @@ import (
 	anthropictransform "github.com/kaixuan/llm-gateway-go/domains/transformation/anthropic"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/internal/emptyoutcome"
+	"github.com/kaixuan/llm-gateway-go/internal/inferencepath"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
 	"github.com/kaixuan/llm-gateway-go/internal/modelname"
 	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
@@ -45,13 +46,14 @@ const anthropicSSEBufSize = 64 * 1024
 // TCP connection. The capturer keeps appending either way so the upstream
 // read loop can finish and persist a replayable body.
 type clientStreamWriter struct {
+	ctx                context.Context
 	w                  http.ResponseWriter
 	flusher            http.Flusher
 	clientDisconnected bool
 }
 
-func newClientStreamWriter(w http.ResponseWriter, flusher http.Flusher) *clientStreamWriter {
-	return &clientStreamWriter{w: w, flusher: flusher}
+func newClientStreamWriter(ctx context.Context, w http.ResponseWriter, flusher http.Flusher) *clientStreamWriter {
+	return &clientStreamWriter{ctx: ctx, w: w, flusher: flusher}
 }
 
 // write writes line to the client (best-effort) and updates the
@@ -60,7 +62,7 @@ func (c *clientStreamWriter) write(line string) bool {
 	if c.clientDisconnected {
 		return false
 	}
-	if !safeWriteSSE(c.w, line) || !safeFlush(c.flusher) {
+	if !safeWriteSSE(c.ctx, c.w, line) || !safeFlush(c.ctx, c.flusher) {
 		c.clientDisconnected = true
 		return false
 	}
@@ -72,7 +74,7 @@ func (c *clientStreamWriter) flush() bool {
 	if c.clientDisconnected || c.flusher == nil {
 		return false
 	}
-	if !safeFlush(c.flusher) {
+	if !safeFlush(c.ctx, c.flusher) {
 		c.clientDisconnected = true
 		return false
 	}
@@ -134,11 +136,13 @@ func StreamAnthropicPassthroughWithDiagnostics(
 	pc *pendingCapturer,
 	diagnostics *DiagnosticContext,
 ) (outcome StreamOutcome) {
+	// Timeout, cancellation and normal return share one close and stop the watcher.
+	upstreamBody := newCtxCancellableBody(ctx, resp.Body)
 	//nolint:errcheck // best-effort close
-	defer resp.Body.Close()
+	defer upstreamBody.Close()
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("anthropic passthrough panic", "panic", r, "stack", string(debug.Stack()))
+			slog.Error("anthropic passthrough panic", "panic", streamLogValue(ctx, r), "stack", string(debug.Stack()))
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
@@ -205,7 +209,7 @@ func StreamAnthropicPassthroughWithDiagnostics(
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -220,12 +224,12 @@ func StreamAnthropicPassthroughWithDiagnostics(
 
 	// 审计闭环6：ctx 取消时强制 Close 底层 body，解除阻塞中的 Read
 	//（上游不断流时读循环挂死的 transport 级兜底）。
-	reader := bufio.NewReaderSize(newCtxCancellableBody(ctx, resp.Body), anthropicSSEBufSize)
+	reader := bufio.NewReaderSize(upstreamBody, anthropicSSEBufSize)
 	// P1-2 fix (2026-08-28): ctx is now a function parameter, no need to redeclare.
 	// Use the passed ctx directly; fallback to resp.Request.Context() is no longer needed
 	// since the caller provides the authoritative context.
 	runtimeCfg := currentStreamRuntimeConfig()
-	clientWriter := newClientStreamWriter(w, flusher)
+	clientWriter := newClientStreamWriter(ctx, w, flusher)
 	chunkCount := 0
 	// Tracks whether any content_block_start/delta/stop reached the wire —
 	// distinct from chunkCount which counts every data line including
@@ -276,7 +280,7 @@ func StreamAnthropicPassthroughWithDiagnostics(
 			"request_id", requestID,
 			"client_model", clientModel,
 			"outbound_model", outboundModel,
-			"error_type", errType,
+			"error_type", streamLogValue(ctx, errType),
 			"kind", string(kind),
 			"client_visible_chunks", chunkCount,
 			"resumable", oc.Resumable,
@@ -291,7 +295,7 @@ func StreamAnthropicPassthroughWithDiagnostics(
 	heldErrorEventLine := ""
 
 	for {
-		line, err := readLineWithTimeoutAndCloser(ctx, reader, resp.Body, runtimeCfg.streamChunkTimeout)
+		line, err := readLineWithTimeoutAndCloser(ctx, reader, upstreamBody, runtimeCfg.streamChunkTimeout)
 		if err != nil {
 			// EOF after a client disconnect is still a successful upstream
 			// capture; pending replay must be allowed to finalize.
@@ -769,12 +773,25 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 	pc *pendingCapturer,
 	diagnostics *DiagnosticContext,
 ) (outcome StreamOutcome) {
+	// The caller-supplied ctx is authoritative: it carries the dispatch/survival
+	// cancellation boundary. Only fall back to the response request context when
+	// the caller did not provide one.
+	if ctx == nil {
+		if resp.Request != nil {
+			ctx = resp.Request.Context()
+		} else {
+			ctx = context.Background()
+		}
+	}
+
+	// Timeout, cancellation and normal return share one close and stop the watcher.
+	upstreamBody := newCtxCancellableBody(ctx, resp.Body)
 	//nolint:errcheck // best-effort close
-	defer resp.Body.Close()
+	defer upstreamBody.Close()
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("anthropic-to-openai stream panic recovered",
-				"panic", r, "stack", string(debug.Stack()),
+				"panic", streamLogValue(ctx, r), "stack", string(debug.Stack()),
 				"request_id", requestID)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
@@ -817,7 +834,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 		w.Header().Set("X-Request-Id", requestID)
 	}
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -886,7 +903,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 		toolCallValidator = NewToolCallValidator()
 	)
 
-	clientWriter := newClientStreamWriter(w, flusher)
+	clientWriter := newClientStreamWriter(ctx, w, flusher)
 	defer func() {
 		applyClientDisconnectOutcome(&outcome, clientWriter, !outcome.Interrupted)
 	}()
@@ -963,34 +980,26 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 		bufferedText.Reset()
 	}
 
-	// The caller-supplied ctx is authoritative: it carries the dispatch/survival
-	// cancellation boundary. Only fall back to the response request context when
-	// the caller did not provide one.
-	if ctx == nil {
-		if resp.Request != nil {
-			ctx = resp.Request.Context()
-		} else {
-			ctx = context.Background()
-		}
-	}
-
 	runtimeCfg := currentStreamRuntimeConfig()
 	// 审计闭环6：同 passthrough —— ctx 取消强制 Close body 解除 Read 阻塞。
-	reader := bufio.NewReaderSize(newCtxCancellableBody(ctx, resp.Body), anthropicSSEBufSize)
+	reader := bufio.NewReaderSize(upstreamBody, anthropicSSEBufSize)
 
 	// Added panic recovery (2026-07-19): Prevent SSE parser crashes from killing the stream
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("anthropic_to_openai: stream reader panic",
-				"panic", r,
+				"panic", streamLogValue(ctx, r),
 				"request_id", requestID,
 				"chunk_count", chunkCount)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
 			if attemptHasClientSemanticOutput(gate, chunkCount) {
-				emitAnthropicBridgeErrorChunk(w, "stream_panic",
-					fmt.Sprintf("internal error: %v", r), flusher, false)
+				message := "internal stream error"
+				if !inferencepath.Local(ctx) {
+					message = fmt.Sprintf("internal error: %v", r)
+				}
+				emitAnthropicBridgeErrorChunk(w, "stream_panic", message, flusher, false)
 				// R59 audit (S1-F4): the emitted chunk already carries
 				// [DONE] — latch the terminal so survival renderTerminal and
 				// the post-loop handlers never stack a second one.
@@ -1005,7 +1014,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 
 	for {
 		eventType, data, rawFrame, err := readAnthropicSSEEventWithTimeoutRaw(
-			ctx, reader, resp.Body, runtimeCfg.streamChunkTimeout,
+			ctx, reader, upstreamBody, runtimeCfg.streamChunkTimeout,
 		)
 		if errors.Is(err, context.DeadlineExceeded) {
 			slog.Warn("anthropic_to_openai: chunk timeout",
@@ -1104,7 +1113,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 				if err := gate.FlushHoldback(); err != nil {
 					slog.Warn("anthropic_to_openai: flush holdback before terminal failed",
 						"request_id", requestID,
-						"error", err.Error())
+						"error", streamLogValue(ctx, err))
 				}
 				if gate.MayWriteTerminal() || bufferedText.Len() > 0 {
 					flushBufferedText()
@@ -1116,7 +1125,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 						// attempt — a committed client gets the chat protocol
 						// terminal instead of a truncated stream; uncommitted
 						// attempts stay outcome-only (guard inside).
-						writeChatInterruptedTail(w, pc, gate, &ir.StreamUsage{
+						writeChatInterruptedTail(ctx, w, pc, gate, &ir.StreamUsage{
 							PromptTokens:     inputTokens,
 							CompletionTokens: outputTokens,
 							TotalTokens:      inputTokens + outputTokens,
@@ -1127,7 +1136,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 					if err := toolCallValidator.ValidateComplete(); err != nil {
 						slog.Warn("anthropic_to_openai: incomplete tool call on EOF",
 							"request_id", requestID,
-							"error", err.Error(),
+							"error", streamLogValue(ctx, err),
 							"client_model", clientModel,
 						)
 						if capture != nil {
@@ -1193,8 +1202,8 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 
 		if isOpenAIFormatData(data) {
 			slog.Warn("anthropic_to_openai: detected OpenAI-format data, dropping",
-				"event_type", eventType,
-				"data_preview", truncateForLog(string(data), 100),
+				"event_type", streamLogValue(ctx, eventType),
+				"data_preview", streamLogValue(ctx, truncateForLog(string(data), 100)),
 				"request_id", requestID)
 			continue
 		}
@@ -1202,8 +1211,8 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 		chunk, err := ir.ParseAnthropicStreamEvent(eventType, data)
 		if err != nil {
 			slog.Warn("anthropic_to_openai: parse failed",
-				"event_type", eventType,
-				"error", err,
+				"event_type", streamLogValue(ctx, eventType),
+				"error", streamLogValue(ctx, err),
 				"request_id", requestID)
 
 			reportConversionAnomaly(
@@ -1323,7 +1332,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 								unknownBlockTypes = append(unknownBlockTypes, evt.ContentBlock.Type)
 							}
 							slog.Warn("unknown_content_block_start_in_stream",
-								"block_type", evt.ContentBlock.Type,
+								"block_type", streamLogValue(ctx, evt.ContentBlock.Type),
 								"request_id", requestID)
 							if capture != nil {
 								capture.AddQualityFlag("unknown_content_block")
@@ -1398,7 +1407,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 							}
 						default:
 							slog.Warn("unknown_delta_type_in_stream",
-								"delta_type", evt.Delta.Type,
+								"delta_type", streamLogValue(ctx, evt.Delta.Type),
 								"has_text", evt.Delta.Text != "",
 								"has_thinking", evt.Delta.Thinking != "",
 								"request_id", requestID)
@@ -1484,7 +1493,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 			if err := toolCallValidator.ValidateComplete(); err != nil {
 				slog.Warn("anthropic_to_openai: incomplete tool call detected",
 					"request_id", requestID,
-					"error", err.Error(),
+					"error", streamLogValue(ctx, err),
 					"pending_count", toolCallValidator.PendingCount(),
 					"client_model", clientModel,
 				)
@@ -1561,7 +1570,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 			if err := gate.FlushHoldback(); err != nil {
 				slog.Warn("anthropic_to_openai: flush holdback before terminal failed",
 					"request_id", requestID,
-					"error", err.Error())
+					"error", streamLogValue(ctx, err))
 			}
 			writeChunk(&ir.StreamChunk{
 				Type:           ir.ChunkTypeDelta,
@@ -1628,14 +1637,14 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 				"request_id", requestID,
 				"client_model", clientModel,
 				"outbound_model", outboundModel,
-				"error_type", errType,
+				"error_type", streamLogValue(ctx, errType),
 				"kind", string(kind),
 				"client_visible_chunks", chunkCount,
 				// Raw payload stays in the audit capture; slog must treat the
 				// relay blob as opaque (it embeds provider UUIDs/request IDs).
-				// Log the first line only — it carries the vendor's headline
-				// without the internal diagnostics.
-				"error_headline", truncateForLog(firstLineOfLogSafe(errMsg), 120),
+				// Protected routes keep the first line. Local routes omit it
+				// because even a short headline can contain user text.
+				"error_headline", streamLogValue(ctx, truncateForLog(firstLineOfLogSafe(errMsg), 120)),
 			)
 			outcome.Interrupted = true
 			outcome.Reason = "upstream_error"
@@ -1651,7 +1660,7 @@ func StreamAnthropicSSEToOpenAIWithDiagnostics(
 			// audit #3: a committed client (deltas already on the wire) gets
 			// the chat protocol terminal (finish_reason=length + [DONE]);
 			// uncommitted attempts stay outcome-only for transparent failover.
-			writeChatInterruptedTail(w, pc, gate, &ir.StreamUsage{
+			writeChatInterruptedTail(ctx, w, pc, gate, &ir.StreamUsage{
 				PromptTokens:     inputTokens,
 				CompletionTokens: outputTokens,
 				TotalTokens:      inputTokens + outputTokens,

@@ -248,14 +248,14 @@ func runEmptyStreamGateWithVendor(
 		// 2026-09-01: the early-empty counter was invisible, so an
 		// empty_response verdict left no evidence of how many empty deltas
 		// preceded it or what they looked like. Debug level plus a truncated
-		// preview keeps production logs quiet while making the glm-5.2 /
-		// minimax-m3 empty-burst pattern reconstructible.
+		// preview on protected routes let operators reconstruct empty
+		// bursts. Local responses can contain unmasked prompts.
 		slog.Debug("early_empty_delta_detected",
 			"vendor_code", vendorCode,
 			"client_model", clientModel,
 			"consecutive", consecutiveEmptyDeltas,
 			"threshold", earlyEmptyChunks,
-			"payload_preview", truncateForLog(payload, 120),
+			"payload_preview", streamLogValue(ctx, truncateForLog(payload, 120)),
 		)
 		if consecutiveEmptyDeltas >= earlyEmptyChunks {
 			slog.Warn("early_empty_threshold_reached",
@@ -614,7 +614,7 @@ func integrityBreachOutcome(capture *audit.StreamCapture, chunkCount int) Stream
 // legacy gate, client-visible chunk evidence. Uncommitted attempts stay
 // byte-silent so the survival coordinator can discard the buffer and fail
 // over transparently (outcome-only).
-func writeChatInterruptedTail(w http.ResponseWriter, pc *pendingCapturer, gate *AttemptCommitGate, usage *ir.StreamUsage) {
+func writeChatInterruptedTail(ctx context.Context, w http.ResponseWriter, pc *pendingCapturer, gate *AttemptCommitGate, usage *ir.StreamUsage) {
 	if !(gate.MayWriteTerminal() || attemptHasClientSemanticOutput(gate, 0)) {
 		return
 	}
@@ -631,19 +631,19 @@ func writeChatInterruptedTail(w http.ResponseWriter, pc *pendingCapturer, gate *
 	}).SerializeOpenAI("", "", 0)
 	tailWritten := true
 	if tail != "" {
-		tailWritten = safeWriteSSE(w, tail)
+		tailWritten = safeWriteSSE(ctx, w, tail)
 		if pc != nil {
 			pc.append(tail)
 		}
 	}
 	done := "data: [DONE]\n\n"
-	doneWritten := safeWriteSSE(w, done)
+	doneWritten := safeWriteSSE(ctx, w, done)
 	if pc != nil {
 		pc.append(done)
 	}
 	flushed := true
 	if flusher, ok := w.(http.Flusher); ok {
-		flushed = safeFlush(flusher)
+		flushed = safeFlush(ctx, flusher)
 	}
 	if tailWritten && doneWritten && flushed {
 		gate.MarkTerminalRendered()
@@ -774,7 +774,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 	var gate *AttemptCommitGate
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("stream panic recovered", "panic", r, "stack", string(debug.Stack()), "client_model", clientModel)
+			slog.Error("stream panic recovered", "panic", streamLogValue(ctx, r), "stack", string(debug.Stack()), "client_model", clientModel)
 			if capture != nil {
 				capture.MarkInterruptedWithReason("stream_panic")
 			}
@@ -828,7 +828,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
-	if !safeFlush(flusher) {
+	if !safeFlush(ctx, flusher) {
 		if capture != nil {
 			capture.MarkInterruptedWithReason("client_write_failed")
 		}
@@ -879,7 +879,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		if clientDisconnected {
 			return false
 		}
-		if !safeWriteSSE(w, line) || !safeFlush(flusher) {
+		if !safeWriteSSE(ctx, w, line) || !safeFlush(ctx, flusher) {
 			clientDisconnected = true
 			slog.Info("stream client disconnected; continuing upstream capture")
 			return false
@@ -947,12 +947,12 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		}
 		if firstFailure.Reason == "first_byte_timeout" {
 			slog.Warn("stream first-byte timeout",
-				"error", err,
+				"error", streamLogValue(ctx, err),
 				"first_byte_timeout_seconds", int(runtimeCfg.firstByteTimeout.Seconds()),
 				"hint", "if frequent, increase LLM_GATEWAY_FIRST_BYTE_TIMEOUT or admin config (default 120s)",
 			)
 		} else {
-			slog.Warn("stream first read failed", "error", err, "state", state, "reason", firstFailure.Reason)
+			slog.Warn("stream first read failed", "error", streamLogValue(ctx, err), "state", state, "reason", firstFailure.Reason)
 		}
 		return firstFailure
 	}
@@ -1028,7 +1028,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 					// P0-3 审计修复：上游首帧即宣告失败——byte-silent
 					// 可恢复中断，执行器换候选；不外显供应商错误体，
 					// 不续问。首帧阶段必然未提交正文。
-					outcome, _ := chatChunkErrorTerminal(w, flusher, capture, false, 0, chunk)
+					outcome, _ := chatChunkErrorTerminal(ctx, w, flusher, capture, false, 0, chunk)
 					return outcome
 				}
 				if chatStreamChoicesAmbiguous([]byte(firstRawPayload)) {
@@ -1064,8 +1064,8 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		// continue to the next candidate.
 		if isErr, errKind, errMsg := isJSONErrorBody([]byte(firstLine)); isErr {
 			slog.Warn("stream: upstream returned JSON error instead of SSE",
-				"kind", errKind,
-				"message", errMsg,
+				"kind", inferencepath.DiagnosticText(ctx, errKind),
+				"message", inferencepath.DiagnosticText(ctx, errMsg),
 				"client_model", clientModel,
 			)
 			if capture != nil {
@@ -1077,8 +1077,8 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 			// error rather than choking on an unexpected shape.
 			terminalVisible := attemptHasClientSemanticOutput(gate, 0)
 			if terminalVisible {
-				safeWriteSSE(w, fmt.Sprintf("data: {\"error\":{\"message\":%q,\"type\":%q,\"code\":%q}}\n\n", errMsg, "upstream_error", errKind))
-				safeFlush(flusher)
+				safeWriteSSE(ctx, w, fmt.Sprintf("data: {\"error\":{\"message\":%q,\"type\":%q,\"code\":%q}}\n\n", errMsg, "upstream_error", errKind))
+				safeFlush(ctx, flusher)
 			}
 			outcome.Interrupted = true
 			outcome.Reason = "json_error_in_stream"
@@ -1112,7 +1112,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		if !validateSSEDataFrame(firstLine) {
 			payload := extractPayload(firstLine)
 			slog.Warn("stream: malformed first SSE frame detected",
-				"payload_prefix", truncateForLog(payload, 100),
+				"payload_prefix", streamLogValue(ctx, truncateForLog(payload, 100)),
 				"client_model", clientModel,
 				"vendor", vendorCode,
 				"reason", "incomplete_or_invalid_json",
@@ -1133,7 +1133,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		}
 		if payload := extractPayload(firstLine); payload != "" && payload != "[DONE]" {
 			if _, parseErr := ir.ParseOpenAIStreamChunk(firstLine); parseErr != nil {
-				slog.Warn("stream: invalid first SSE chunk", "error", parseErr, "client_model", clientModel)
+				slog.Warn("stream: invalid first SSE chunk", "error", streamLogValue(ctx, parseErr), "client_model", clientModel)
 				if capture != nil {
 					capture.MarkInterruptedWithReason("invalid_chunk")
 				}
@@ -1189,7 +1189,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 					outcome = integrityBreachOutcome(capture, chunkCount)
 					// audit #3: committed clients get the protocol terminal
 					// (finish_reason=length + [DONE]); uncommitted stay silent.
-					writeChatInterruptedTail(w, pc, gate, chunk.Usage)
+					writeChatInterruptedTail(ctx, w, pc, gate, chunk.Usage)
 					return outcome
 				}
 			}
@@ -1263,7 +1263,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 							// 同主循环契约：未提交 byte-silent 可恢复；已提交
 							// 单一网关安全终态。冲刷循环此帧尚未写客户端。
 							committed := attemptHasClientSemanticOutput(gate, chunkCount)
-							outcome, rendered := chatChunkErrorTerminal(w, flusher, capture, committed, chunkCount, chunk)
+							outcome, rendered := chatChunkErrorTerminal(ctx, w, flusher, capture, committed, chunkCount, chunk)
 							outcome.TerminalRendered = rendered
 							return outcome
 						}
@@ -1391,18 +1391,18 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 						slog.Warn("upstream finish_reason with zero agent-visible output — Magpie emptyReply failover",
 							"client_model", clientModel,
 							"chunk_count", chunkCount,
-							"finish_reason", finalFinishReason,
+							"finish_reason", streamLogValue(ctx, finalFinishReason),
 						)
-						return chatEmptyResponseTerminal(w, flusher, capture, pc, gate, chunkCount)
+						return chatEmptyResponseTerminal(ctx, w, flusher, capture, pc, gate, chunkCount)
 					}
 					if finalFinishReason != "" && chunkCount > 0 && sawSemanticOutput {
 						slog.Info("upstream EOF without [DONE] after finish_reason — benign non-compliant close (§11.6 parity)",
 							"client_model", clientModel,
 							"chunk_count", chunkCount,
-							"finish_reason", finalFinishReason,
+							"finish_reason", streamLogValue(ctx, finalFinishReason),
 						)
-						safeWriteSSE(w, "data: [DONE]\n\n")
-						safeFlush(flusher)
+						safeWriteSSE(ctx, w, "data: [DONE]\n\n")
+						safeFlush(ctx, flusher)
 						metrics.Global().RecordStreamSynthesizedDone()
 						if capture != nil {
 							capture.ObserveChunk(&ir.StreamChunk{
@@ -1456,7 +1456,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 							}
 							slog.Warn("stream continuation failed; falling back to eof_without_done terminal",
 								"client_model", clientModel,
-								"error", contErr,
+								"error", streamLogValue(ctx, contErr),
 								"chunk_count", chunkCount,
 							)
 						}
@@ -1533,15 +1533,15 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 						// ignored by strict OpenAI parsers, so both reader
 						// shapes now get the full signal.
 						errChunk := "data: {\"error\":{\"type\":\"upstream_incomplete\",\"message\":\"upstream closed the stream without sending [DONE]\",\"code\":\"eof_without_done\",\"reason\":\"eof_without_done\",\"retryable\":true},\"code\":\"eof_without_done\",\"reason\":\"eof_without_done\",\"retryable\":true}\n\n"
-						safeWriteSSE(w, errChunk)
+						safeWriteSSE(ctx, w, errChunk)
 						outcome.TerminalRendered = true
 						// Synthesized [DONE] so the SDK still finalizes its
 						// stream parser (otherwise some clients block
 						// forever waiting for it). The metric keeps firing
 						// because the wire actually contains the synthesized
 						// terminator.
-						safeWriteSSE(w, "data: [DONE]\n\n")
-						safeFlush(flusher)
+						safeWriteSSE(ctx, w, "data: [DONE]\n\n")
+						safeFlush(ctx, flusher)
 						// This errChunk+[DONE] pair IS the protocol terminal
 						// for the attempt — latch it so the survival
 						// coordinator's renderTerminal does not emit a second
@@ -1616,9 +1616,9 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 					// TerminalRendered latches the blackhole, so without the
 					// synthesized [DONE] no later write can ever emit it and
 					// strict clients would hang waiting for the terminator.
-					safeWriteSSE(w, "data: {\"error\":{\"message\":\"upstream read timeout\",\"type\":\"timeout\",\"code\":\"stream_timeout\",\"reason\":\"stream_timeout\",\"retryable\":true},\"code\":\"stream_timeout\",\"reason\":\"stream_timeout\",\"retryable\":true}\n\n")
-					safeWriteSSE(w, "data: [DONE]\n\n")
-					safeFlush(flusher)
+					safeWriteSSE(ctx, w, "data: {\"error\":{\"message\":\"upstream read timeout\",\"type\":\"timeout\",\"code\":\"stream_timeout\",\"reason\":\"stream_timeout\",\"retryable\":true},\"code\":\"stream_timeout\",\"reason\":\"stream_timeout\",\"retryable\":true}\n\n")
+					safeWriteSSE(ctx, w, "data: [DONE]\n\n")
+					safeFlush(ctx, flusher)
 					metrics.Global().RecordStreamSynthesizedDone()
 					outcome.TerminalRendered = true
 					// Same latch rationale as the §11.6 eof_without_done
@@ -1644,7 +1644,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 				outcome.ChunkCount = chunkCount
 			default:
 				failure := streamReadFailureOutcome(readResult.err, chunkCount)
-				slog.Warn("stream read error", "error", readResult.err, "kind", failure.Kind, "reason", failure.Reason)
+				slog.Warn("stream read error", "error", streamLogValue(ctx, readResult.err), "kind", failure.Kind, "reason", failure.Reason)
 				if capture != nil {
 					capture.MarkInterruptedWithReason(failure.Reason)
 				}
@@ -1683,7 +1683,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 			payload := extractPayload(line)
 			terminalVisible := attemptHasClientSemanticOutput(gate, chunkCount)
 			slog.Warn("stream: malformed SSE frame detected mid-stream",
-				"payload_prefix", truncateForLog(payload, 100),
+				"payload_prefix", streamLogValue(ctx, truncateForLog(payload, 100)),
 				"chunk_count", chunkCount,
 				"committed", terminalVisible,
 				"client_model", clientModel,
@@ -1732,7 +1732,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 					// P0-3 审计修复（2026-10-16）：上游在流中段显式宣告失败
 					// ——绝不可作为续问 prefill、绝不可原样转发供应商错误体。
 					committed := attemptHasClientSemanticOutput(gate, chunkCount)
-					outcome, rendered := chatChunkErrorTerminal(w, flusher, capture, committed, chunkCount, chunk)
+					outcome, rendered := chatChunkErrorTerminal(ctx, w, flusher, capture, committed, chunkCount, chunk)
 					outcome.TerminalRendered = rendered
 					return outcome
 				}
@@ -1804,7 +1804,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 				slog.Warn("vendor stream: error envelope detected",
 					"request_id", requestID,
 					"status_code", errCode,
-					"status_msg", errMsg,
+					"status_msg", inferencepath.DiagnosticText(ctx, errMsg),
 					"kind", string(kind),
 					"client_visible_chunks", chunkCount,
 				)
@@ -1823,7 +1823,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		if payload != "" {
 			if payload == "[DONE]" {
 				if !sawSemanticOutput {
-					return chatEmptyResponseTerminal(w, flusher, capture, pc, gate, chunkCount)
+					return chatEmptyResponseTerminal(ctx, w, flusher, capture, pc, gate, chunkCount)
 				}
 				upstreamDoneReceived = true
 			}
@@ -1840,7 +1840,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 						outcome = integrityBreachOutcome(capture, chunkCount)
 						// audit #3: committed clients get the protocol terminal
 						// (finish_reason=length + [DONE]); uncommitted stay silent.
-						writeChatInterruptedTail(w, pc, gate, chunk.Usage)
+						writeChatInterruptedTail(ctx, w, pc, gate, chunk.Usage)
 						return outcome
 					}
 				}
@@ -1875,7 +1875,7 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		if shouldDropEmptyChoicesFrame(line) {
 			checkPayload := extractPayload(line)
 			slog.Warn("relay: dropping empty choices block (no payload)",
-				"payload_preview", truncateForLog(checkPayload, 100))
+				"payload_preview", streamLogValue(ctx, truncateForLog(checkPayload, 100)))
 			continue // Skip this chunk
 		}
 
@@ -2071,6 +2071,16 @@ func chatStreamChoicesAmbiguous(payload []byte) bool {
 	return false
 }
 
+// streamLogValue omits untrusted free text before slog can format it.
+// A local upstream can echo input in metadata and parser errors as well
+// as in message text. Keep the original values for protocol decisions.
+func streamLogValue(ctx context.Context, value any) any {
+	if inferencepath.Local(ctx) {
+		return ""
+	}
+	return value
+}
+
 // chatChunkErrorTerminal enforces the in-band upstream error contract
 // (P0-3 audit fix, 2026-10-16): a `data: {"error":...}` frame from upstream
 // is a provider-declared failure — never continuation prefill material,
@@ -2082,7 +2092,7 @@ func chatStreamChoicesAmbiguous(payload []byte) bool {
 //     message, no vendor fields) + synthesized [DONE].
 //
 // Returns the outcome and whether a terminal was rendered.
-func chatChunkErrorTerminal(w http.ResponseWriter, flusher http.Flusher, capture *audit.StreamCapture, committed bool, chunkCount int, chunk *ir.StreamChunk) (StreamOutcome, bool) {
+func chatChunkErrorTerminal(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, capture *audit.StreamCapture, committed bool, chunkCount int, chunk *ir.StreamChunk) (StreamOutcome, bool) {
 	if capture != nil {
 		capture.MarkInterruptedWithReason("upstream_error")
 	}
@@ -2093,8 +2103,8 @@ func chatChunkErrorTerminal(w http.ResponseWriter, flusher http.Flusher, capture
 		errCode = chunk.Error.Code
 	}
 	slog.Warn("stream: upstream in-band error chunk",
-		"upstream_error_type", errType,
-		"upstream_error_code", errCode,
+		"upstream_error_type", streamLogValue(ctx, errType),
+		"upstream_error_code", streamLogValue(ctx, errCode),
 		"chunk_count", chunkCount,
 		"committed", committed,
 	)
@@ -2111,8 +2121,8 @@ func chatChunkErrorTerminal(w http.ResponseWriter, flusher http.Flusher, capture
 		return outcome, false
 	}
 	errChunk := "data: {\"error\":{\"type\":\"upstream_error\",\"message\":\"upstream stream returned an error\",\"code\":\"upstream_error\",\"reason\":\"upstream_error\",\"retryable\":true},\"code\":\"upstream_error\",\"reason\":\"upstream_error\",\"retryable\":true}\n\ndata: [DONE]\n\n"
-	safeWriteSSE(w, errChunk)
-	safeFlush(flusher)
+	safeWriteSSE(ctx, w, errChunk)
+	safeFlush(ctx, flusher)
 	outcome.Resumable = false
 	outcome.TerminalRendered = true
 	return outcome, true
@@ -2126,7 +2136,7 @@ const answerlessCommittedTerminalHint = "Re-sending the same request reproduces 
 // A DONE marker ends transport, but does not turn reasoning into an answer.
 // Keep held attempts silent; once reasoning reached the client, close with one
 // error terminal and forbid transparent replay of those committed bytes.
-func chatEmptyResponseTerminal(w http.ResponseWriter, flusher http.Flusher, capture *audit.StreamCapture, pc *pendingCapturer, gate *AttemptCommitGate, chunkCount int) StreamOutcome {
+func chatEmptyResponseTerminal(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, capture *audit.StreamCapture, pc *pendingCapturer, gate *AttemptCommitGate, chunkCount int) StreamOutcome {
 	if capture != nil {
 		capture.MarkInterruptedWithReason("openai_empty_response")
 	}
@@ -2147,8 +2157,8 @@ func chatEmptyResponseTerminal(w http.ResponseWriter, flusher http.Flusher, capt
 	if pc != nil {
 		pc.append(terminal)
 	}
-	written := safeWriteSSE(w, terminal)
-	flushed := safeFlush(flusher)
+	written := safeWriteSSE(ctx, w, terminal)
+	flushed := safeFlush(ctx, flusher)
 	if written && flushed {
 		outcome.TerminalRendered = true
 		gate.MarkTerminalRendered()
@@ -2425,19 +2435,19 @@ func extractModelFromChunk(line string) string {
 	return ""
 }
 
-func safeFlush(flusher http.Flusher) (ok bool) {
+func safeFlush(ctx context.Context, flusher http.Flusher) (ok bool) {
 	if flusher == nil {
 		return false
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Warn("flush after close (client likely disconnected)", "recover", r)
+			slog.Warn("flush after close (client likely disconnected)", "recover", streamLogValue(ctx, r))
 			ok = false
 		}
 	}()
 	if errorFlusher, supportsError := flusher.(interface{ FlushError() error }); supportsError {
 		if err := errorFlusher.FlushError(); err != nil {
-			slog.Warn("failed to flush stream to client", "error", err)
+			slog.Warn("failed to flush stream to client", "error", streamLogValue(ctx, err))
 			return false
 		}
 		return true
@@ -2446,19 +2456,19 @@ func safeFlush(flusher http.Flusher) (ok bool) {
 	return true
 }
 
-func safeWriteSSE(w io.Writer, line string) (ok bool) {
+func safeWriteSSE(ctx context.Context, w io.Writer, line string) (ok bool) {
 	if w == nil {
 		return false
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Warn("write after close (client likely disconnected)", "recover", r)
+			slog.Warn("write after close (client likely disconnected)", "recover", streamLogValue(ctx, r))
 			ok = false
 		}
 	}()
 	n, err := io.WriteString(w, line)
 	if err != nil {
-		slog.Warn("failed to write SSE chunk to client", "error", err)
+		slog.Warn("failed to write SSE chunk to client", "error", streamLogValue(ctx, err))
 		return false
 	}
 	if n != len(line) {

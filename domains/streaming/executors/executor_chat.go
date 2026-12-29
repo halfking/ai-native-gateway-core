@@ -233,7 +233,7 @@ func (s *chatStreamContinuation) invoke(prefixText string) (io.ReadCloser, error
 	if err != nil {
 		return nil, fmt.Errorf("stream continuation: %w", err)
 	}
-	contBody, err = s.e.fitCandidateContextBudget(s.params, s.cand, "openai-completions", contBody)
+	contBody, err = s.e.prepareAttemptBody(s.params, s.cand, "openai-completions", contBody)
 	if err != nil {
 		return nil, err
 	}
@@ -1402,7 +1402,7 @@ func (e *Executor) executeOpenAI(
 			if historyErr != nil {
 				return nil, historyErr
 			}
-			bodyBytes, historyErr = e.fitCandidateContextBudget(params, cand, wireProtocol, bodyBytes)
+			bodyBytes, historyErr = e.prepareAttemptBody(params, cand, wireProtocol, bodyBytes)
 			if historyErr != nil {
 				return nil, historyErr
 			}
@@ -3838,7 +3838,7 @@ func prepareRequestBodyWithNative(params *ExecParams, cand provider.Candidate, n
 	outboundModel := resolveOutboundModel(params, cand)
 
 	bodyBytes := params.BodyBytes
-	if outboundModel != "" && outboundModel != params.ClientModel {
+	if !params.localInference() && outboundModel != "" && outboundModel != params.ClientModel {
 		bodyBytes = replaceModelInRequestBody(bodyBytes, outboundModel)
 	}
 	// injectStreamOptions adds OpenAI-specific `"stream_options":{"include_usage":true}`
@@ -3924,6 +3924,15 @@ func resolveOutboundModel(params *ExecParams, cand provider.Candidate) string {
 		return cand.RawModel
 	}
 	if params.Transform != nil && params.Transform.OutboundModel != "" {
+		// A local pin names the rendered model. Resolve the template again for
+		// this candidate, never using the first offer's value on failover.
+		if params.localInference() && strings.Contains(params.Transform.OutboundModel, "{") {
+			canonical := ""
+			if params.Resolution != nil && params.Resolution.CanonicalName != nil {
+				canonical = *params.Resolution.CanonicalName
+			}
+			return transformation.RenderOutboundModel(params.Transform.OutboundModel, cand.RawModel, candidateRawModel(cand), canonical)
+		}
 		if cand.OfferRawModel == "" || params.Transform.OutboundModel != cand.OfferRawModel {
 			return params.Transform.OutboundModel
 		}

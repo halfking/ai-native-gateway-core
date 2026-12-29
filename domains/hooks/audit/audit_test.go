@@ -1045,3 +1045,61 @@ func TestStreamCapture_Reset_PreservesFinalFinish(t *testing.T) {
 		t.Errorf("after later client cancel: first failure must remain first_byte_timeout, got %v", got)
 	}
 }
+
+// TestStreamCapture_ResetClearsPerAttemptAccumulators pins the 2026-12-29
+// (12h audit round) completion of Reset()'s per-attempt clear list:
+// DiscardEvents, multimodal token counters, and banked continuation tokens.
+// Without this pin, disabling the clears in Reset() leaves every existing
+// test green (verified by negative control during the audit re-verification
+// round), so a regression would silently merge failed-attempt data into the
+// succeeding attempt's audit row again.
+func TestStreamCapture_ResetClearsPerAttemptAccumulators(t *testing.T) {
+	sc := NewStreamCapture()
+
+	// Populate every per-attempt accumulator.
+	reasoning, image, audio, video := 11, 22, 33, 44
+	sc.ObserveMultimodalTokens(&reasoning, &image, &audio, &video)
+	pt, ct := 100, 50
+	sc.ObserveUsage(&pt, &ct, nil, nil)
+	sc.BankCurrentUsage() // folds pt/ct into the banked continuation totals
+	sc.MarkDiscarded(DiscardEvent{
+		Reason: "gate", BufferBytes: 128,
+		AttemptNumber: 1, ProviderID: -1, RecordedAt: time.Now(),
+	})
+
+	before := sc.SummaryAsMap()
+	if before["reasoning_tokens"].(int) != 11 || before["image_tokens"].(int) != 22 {
+		t.Fatalf("multimodal tokens must be observable before Reset(): %v", before)
+	}
+	if before["prompt_tokens"].(int) != 100 {
+		t.Fatalf("banked tokens must surface via prompt_tokens before Reset(): %v", before)
+	}
+	if len(sc.DiscardEventsCopy()) != 1 {
+		t.Fatalf("one discard event expected before Reset()")
+	}
+
+	sc.Reset()
+
+	after := sc.SummaryAsMap()
+	for _, key := range []string{"reasoning_tokens", "image_tokens", "audio_tokens", "video_tokens"} {
+		if _, ok := after[key]; ok {
+			t.Errorf("after Reset(): %s must be cleared (failed-attempt multimodal usage must not leak into the success row)", key)
+		}
+	}
+	for _, key := range []string{"prompt_tokens", "completion_tokens"} {
+		if _, ok := after[key]; ok {
+			t.Errorf("after Reset(): %s must be cleared (banked continuation tokens must not leak across attempts)", key)
+		}
+	}
+	if got := len(sc.DiscardEventsCopy()); got != 0 {
+		t.Errorf("after Reset(): DiscardEvents must be empty, got %d events", got)
+	}
+
+	// Request-level diagnostics stay preserved (KEEP exception, pinned by
+	// TestStreamCapture_Reset_PreservesFinalFinish): re-verify the boundary.
+	sc.MarkInterruptedWithReason("first_byte_timeout")
+	sc.Reset()
+	if got := sc.SummaryAsMap()["failure_detail_code"]; got != "first_byte_timeout" {
+		t.Errorf("Reset() must keep request-level failure evidence, got %v", got)
+	}
+}

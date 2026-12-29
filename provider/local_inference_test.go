@@ -65,6 +65,7 @@ func TestLocalInferenceRequiresEveryDestination(t *testing.T) {
 		{"prefix", func(c *Candidate) { c.BaseURL = "http://10.invalid.example" }, false},
 		{"userinfo", func(c *Candidate) { c.BaseURL = "http://name@localhost" }, false},
 		{"metadata", func(c *Candidate) { c.BaseURL = "http://169.254.169.254" }, false},
+		{"unresolved outbound model", func(c *Candidate) { c.RawModel = " " }, false},
 		{"relay model", func(c *Candidate) { c.RawModel = "m:cloud" }, false},
 		{"alternate", func(c *Candidate) {
 			c.NativeEndpoints = []endpointselect.EndpointLite{{BaseURL: "https://example.org"}}

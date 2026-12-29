@@ -39,9 +39,32 @@ type requestInputSanitizer struct {
 	usedCount    map[string]int
 	existing     sanitizeReuseIndex
 	replacements int
+	contentDepth int
 	// logger 供签名 thinking 观测 WARN 使用；nil 时退回 slog.Default()。
 	// 测试直接构造 worker 时不设也安全。
 	logger *slog.Logger
+}
+
+// Go struct decoders match field names case-insensitively, while map lookups
+// are exact. Use the same names for protected protocol fields so a retry
+// cannot pick up an unexamined spelling. Leave client-defined keys alone.
+func normalizeInputFields(obj map[string]json.RawMessage, fields ...string) error {
+	for name, value := range obj {
+		for _, field := range fields {
+			if name == field {
+				break
+			}
+			if strings.EqualFold(name, field) {
+				if _, exists := obj[field]; exists {
+					return fmt.Errorf("%w: ambiguous %s", errInvalidSanitizeInput, field)
+				}
+				delete(obj, name)
+				obj[field] = value
+				break
+			}
+		}
+	}
+	return nil
 }
 
 func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]byte, []compression.SanitizedMessageRef, error) {
@@ -54,6 +77,9 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 	// LargeIngress accepts both mounted and versioned protocol paths.
 	switch strings.TrimSuffix(path, "/") {
 	case "/messages", "/v1/messages":
+		if err := normalizeInputFields(envelope, "system", "messages"); err != nil {
+			return nil, nil, err
+		}
 		if raw, ok := envelope["system"]; ok {
 			updated, didChange, err := s.sanitizeContent(raw, "system")
 			if err != nil {
@@ -69,6 +95,9 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 			return nil, nil, err
 		}
 	case "/responses", "/v1/responses":
+		if err := normalizeInputFields(envelope, "instructions", "input", "messages"); err != nil {
+			return nil, nil, err
+		}
 		if raw, ok := envelope["instructions"]; ok {
 			updated, didChange, err := s.sanitizeText(raw, "instructions")
 			if err != nil {
@@ -88,7 +117,19 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 				envelope["input"], changed = updated, true
 			}
 		}
+		// The compatibility converter carries extra fields into Chat.
+		// Protect messages as well, but keep history references tied to input.
+		if _, ok := envelope["messages"]; ok {
+			var err error
+			_, changed, err = s.sanitizeMessageList(envelope, "messages", changed)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
 	case "/completions", "/v1/completions", "/chat/completions", "/v1/chat/completions":
+		if err := normalizeInputFields(envelope, "prompt", "messages"); err != nil {
+			return nil, nil, err
+		}
 		if raw, ok := envelope["prompt"]; ok {
 			updated, promptRefs, didChange, err := s.sanitizeCompletionPrompt(raw)
 			if err != nil {
@@ -109,22 +150,33 @@ func (s *requestInputSanitizer) sanitizeEnvelope(body []byte, path string) ([]by
 			}
 		}
 	case "/v1/images/generations", "/v1/videos/generations":
-		// 2026-11-13 脱敏域逐条审计 P2：media generations 两个端点此前完全
-		// 绕过 SmartSaniGuard（prompt 明文出上游、响应占位符无从还原）。
-		// prompt 是唯一的客户端明文承载字段（model/size/n 等是元数据）；
-		// 字符串与字符串数组两种形态都按 /v1/completions 同款口径入洗，
-		// 非文本形态（token-id 数组）按既有直通契约跳过。
-		if raw, ok := envelope["prompt"]; ok {
-			updated, promptRefs, didChange, err := s.sanitizeCompletionPrompt(raw)
+		// Compatible media providers also accept a negative prompt. Process
+		// every spelling in stable order so retries use the same placeholders.
+		var fields []string
+		for name := range envelope {
+			if strings.EqualFold(name, "prompt") || strings.EqualFold(name, "negative_prompt") {
+				fields = append(fields, name)
+			}
+		}
+		sort.Strings(fields)
+		for _, name := range fields {
+			updated, promptRefs, didChange, err := s.sanitizeCompletionPrompt(envelope[name])
 			if err != nil {
 				return nil, nil, err
 			}
-			refs = promptRefs
+			for i := range promptRefs {
+				promptRefs[i].RawIndex += len(refs)
+				promptRefs[i].SanitizedIndex += len(refs)
+			}
+			refs = append(refs, promptRefs...)
 			if didChange {
-				envelope["prompt"], changed = updated, true
+				envelope[name], changed = updated, true
 			}
 		}
 	default:
+		if err := normalizeInputFields(envelope, "messages"); err != nil {
+			return nil, nil, err
+		}
 		var err error
 		refs, changed, err = s.sanitizeMessageList(envelope, "messages", false)
 		if err != nil {
@@ -237,11 +289,11 @@ func (s *requestInputSanitizer) sanitizeMessage(raw json.RawMessage) (json.RawMe
 	if err := json.Unmarshal(raw, &message); err != nil || message == nil {
 		return nil, false, fmt.Errorf("%w: message object required: %v", errInvalidSanitizeInput, err)
 	}
-	var role string
-	_ = json.Unmarshal(message["role"], &role)
-	if role != "user" && role != "system" && role != "developer" && role != "assistant" && role != "tool" && role != "function" {
-		return raw, false, nil
+	if err := normalizeInputFields(message, "role", "content", "reasoning_content", "tool_calls", "function_call"); err != nil {
+		return nil, false, err
 	}
+	// Some protocol adapters accept alternate roles. Apply protection to
+	// the same fields regardless of how the downstream maps the sender.
 	changed := false
 	for _, field := range []string{"content", "reasoning_content"} {
 		if content, ok := message[field]; ok {
@@ -316,113 +368,89 @@ func (s *requestInputSanitizer) sanitizeResponsesItem(raw json.RawMessage) (json
 	if err := json.Unmarshal(raw, &item); err != nil || item == nil {
 		return nil, false, fmt.Errorf("%w: input item object required: %v", errInvalidSanitizeInput, err)
 	}
+	if err := normalizeInputFields(item, "type", "content", "text", "refusal", "arguments", "input", "output",
+		"name", "action", "summary", "queries", "results", "code", "outputs"); err != nil {
+		return nil, false, err
+	}
 	var kind string
 	_ = json.Unmarshal(item["type"], &kind)
-	field := ""
+	// The IR and legacy Chat adapters can choose different fields from the
+	// same item. Keep its typed payload and protect each fallback exactly once.
+	updated, changed, err := s.sanitizeResponsesDetails(raw, item, strings.ToLower(strings.TrimSpace(kind)))
+	if err != nil {
+		return nil, false, err
+	}
+	out, textChanged, err := s.sanitizeContentFields(updated, item, "text", "content")
+	return out, changed || textChanged, err
+}
+
+func (s *requestInputSanitizer) sanitizeResponsesDetails(raw json.RawMessage, item map[string]json.RawMessage, kind string) (json.RawMessage, bool, error) {
+	// Keep the carrier list aligned with response restoration and compliance.
+	// Only the outer walk consumes text and content, including on tool results.
+	var changed bool
+	var err error
 	switch kind {
-	case "function_call_output":
-		field = "output"
-	case "input_text", "text":
-		field = "text"
-	case "function_call":
-		field = "arguments"
-	case "tool_search_call", "mcp_approval_request":
-		// arguments is the replayed JSON tool payload — single-field siblings
-		// of function_call (第三十一轮 §四#7 收口). tool_search_call mirrors
-		// function_call's JSON-string form; mcp_approval_request degrades to
-		// whole-string restore like mcp_call.arguments when the payload is
-		// not valid JSON.
-		field = "arguments"
+	case "message", "":
+		raw, changed, err = s.sanitizeContentFields(raw, item, "refusal")
+	case "function_call", "tool_search_call", "mcp_approval_request", "mcp_call",
+		"function_call_output", "custom_tool_call_output", "local_shell_call_output", "apply_patch_call_output":
+		return s.sanitizeCallFields(raw, item)
 	case "custom_tool_call":
-		field = "input"
-	case "custom_tool_call_output":
-		// Sibling of function_call_output: a custom tool's plaintext return
-		// value the client replays on the next turn (24h 审计第二十八轮 A1,
-		// 2026-10-02).
-		field = "output"
-	case "", "message":
-		field = "content"
+		if value, ok := item["input"]; ok {
+			raw, changed, err = s.sanitizeToolBlock(raw, item, "input", value)
+		}
 	case "reasoning":
 		// summary[].text is plaintext the client echoes back next to the
 		// opaque encrypted_content; passing it through unsanitized was a
 		// verified leak (12h 审计第二十七轮 N1, 2026-10-02). encrypted_content
 		// is provider ciphertext and is not inspected.
-		return s.sanitizeReasoningItem(raw, item)
-	case "mcp_call":
-		// arguments (JSON tool payload) + output (plaintext tool result) both
-		// carry client-echoed text; the rest is provider metadata.
-		return s.sanitizeMcpCallItem(raw, item)
+		raw, changed, err = s.sanitizeContentFields(raw, item, "summary")
 	case "web_search_call":
 		// action.query is the replayed search text.
-		return s.sanitizeWebSearchCallItem(raw, item)
+		raw, changed, err = s.sanitizeWebSearchCallItem(raw, item)
 	case "file_search_call":
 		// queries[] and results[].text are replayed plaintext.
-		return s.sanitizeFileSearchCallItem(raw, item)
-	case "local_shell_call_output":
-		// Codex family: shell stdout/stderr replayed as a JSON string
-		// (12h 审计第二十九轮, 2026-10-02).
-		field = "output"
-	case "apply_patch_call_output":
-		// Codex family: patch application log replayed as plaintext.
-		field = "output"
+		raw, changed, err = s.sanitizeFileSearchCallItem(raw, item)
 	case "shell_call_output":
-		// Codex family: outputs[] are {text} containers without a type field,
-		// so the typed-block walk in sanitizeContent would skip them.
-		return s.sanitizeShellCallOutputItem(raw, item)
+		// Shell outputs use a separate array of text containers.
+		raw, changed, err = s.sanitizeShellCallOutputItem(raw, item)
 	case "code_interpreter_call":
 		// code + outputs[].logs are model/tool plaintext; container_id and
 		// image outputs are metadata.
-		return s.sanitizeCodeInterpreterCallItem(raw, item)
+		raw, changed, err = s.sanitizeCodeInterpreterCallItem(raw, item)
 	case "apply_patch_call":
 		// action.content (create/update patch payload) is plaintext;
 		// action.type / action.path are metadata.
-		return s.sanitizeApplyPatchCallItem(raw, item)
+		raw, changed, err = s.sanitizeApplyPatchCallItem(raw, item)
 	case "shell_call", "local_shell_call", "computer_call":
 		// Codex/computer-use 请求侧配对项（*_output 必有对应 call，回放成对）：
 		// action 子树（command[]、type 动作的 text、env 等）是客户端回显明文，
 		// 逐叶子清洗（第三十轮，2026-10-02）。
-		return s.sanitizeShellActionCallItem(raw, item)
-	default:
-		// Unknown item types still pass through (allowlist design); each new
-		// plaintext-bearing type must be added here. The families above are
-		// the known output/code bearers; tool_search_call.arguments /
-		// mcp_approval_request.arguments / web_search action.results were
-		// closed in round 31 (§四#7); the list is not exhaustive;
-		// item_reference (id-only) is harmless.
-		return raw, false, nil
+		raw, changed, err = s.sanitizeShellActionCallItem(raw, item)
 	}
-	value, ok := item[field]
-	if !ok {
-		return raw, false, nil
+	if err != nil || (item["arguments"] == nil && item["output"] == nil) {
+		return raw, changed, err
 	}
-	var updated json.RawMessage
-	var changed bool
-	var err error
-	if field == "text" {
-		updated, changed, err = s.sanitizeText(value, field)
-	} else if field == "arguments" || field == "input" {
-		return s.sanitizeToolBlock(raw, item, field, value)
-	} else {
-		updated, changed, err = s.sanitizeContent(value, field)
-	}
-	if err != nil || !changed {
-		return raw, false, err
-	}
-	item[field] = updated
-	out, err := json.Marshal(item)
-	return out, true, err
+	// Compatibility adapters can treat a named message as a tool call.
+	out, callChanged, err := s.sanitizeCallFields(raw, item)
+	return out, changed || callChanged, err
 }
 
-// reasoning item 携带 summary（summary_text 块数组，明文）与可选 content；
-// 两者都走 sanitizeContent 的块机制清洗，encrypted_content 不动。
-func (s *requestInputSanitizer) sanitizeReasoningItem(raw json.RawMessage, item map[string]json.RawMessage) (json.RawMessage, bool, error) {
+func (s *requestInputSanitizer) sanitizeContentFields(raw json.RawMessage, item map[string]json.RawMessage, fields ...string) (json.RawMessage, bool, error) {
 	changed := false
-	for _, field := range []string{"summary", "content"} {
+	for _, field := range fields {
 		value, ok := item[field]
 		if !ok {
 			continue
 		}
-		updated, didChange, err := s.sanitizeContent(value, field)
+		var updated json.RawMessage
+		var didChange bool
+		var err error
+		if field == "text" {
+			updated, didChange, err = s.sanitizeText(value, field)
+		} else {
+			updated, didChange, err = s.sanitizeContent(value, field)
+		}
 		if err != nil {
 			return nil, false, err
 		}
@@ -438,9 +466,9 @@ func (s *requestInputSanitizer) sanitizeReasoningItem(raw json.RawMessage, item 
 	return out, changed, err
 }
 
-// mcp_call 携带 arguments（JSON 字符串或结构化工具入参）与 output（工具返回
-// 明文），都是客户端回传的正文；approval_request_id / server_label 是元数据不动。
-func (s *requestInputSanitizer) sanitizeMcpCallItem(raw json.RawMessage, item map[string]json.RawMessage) (json.RawMessage, bool, error) {
+// A named message can become a tool call even without type=function_call.
+// Keep the tool identity scoped to its arguments and output.
+func (s *requestInputSanitizer) sanitizeCallFields(raw json.RawMessage, item map[string]json.RawMessage) (json.RawMessage, bool, error) {
 	prior := s.ctx
 	var tool string
 	_ = json.Unmarshal(item["name"], &tool)
@@ -490,6 +518,9 @@ func (s *requestInputSanitizer) sanitizeWebSearchCallItem(raw json.RawMessage, i
 		return nil, false, fmt.Errorf("%w: web_search_call action object required: %v", errInvalidSanitizeInput, err)
 	}
 	changed := false
+	if err := normalizeInputFields(action, "query", "results"); err != nil {
+		return nil, false, err
+	}
 	if query, ok := action["query"]; ok {
 		updated, didChange, err := s.sanitizeText(query, "query")
 		if err != nil {
@@ -522,6 +553,9 @@ func (s *requestInputSanitizer) sanitizeWebSearchCallItem(raw json.RawMessage, i
 			var obj map[string]json.RawMessage
 			if err := json.Unmarshal(el, &obj); err != nil || obj == nil {
 				return nil, false, fmt.Errorf("%w: web_search_call action.results element must be a string or an object", errInvalidSanitizeInput)
+			}
+			if err := normalizeInputFields(obj, "text"); err != nil {
+				return nil, false, err
 			}
 			text, ok := obj["text"]
 			if !ok {
@@ -594,6 +628,9 @@ func (s *requestInputSanitizer) sanitizeFileSearchCallItem(raw json.RawMessage, 
 		}
 		rChanged := false
 		for _, result := range results {
+			if err := normalizeInputFields(result, "text"); err != nil {
+				return nil, false, err
+			}
 			text, ok := result["text"]
 			if !ok {
 				continue
@@ -634,6 +671,9 @@ func (s *requestInputSanitizer) sanitizeShellCallOutputItem(raw json.RawMessage,
 	}
 	changed := false
 	for _, output := range outputs {
+		if err := normalizeInputFields(output, "text"); err != nil {
+			return nil, false, err
+		}
 		text, ok := output["text"]
 		if !ok {
 			continue
@@ -678,6 +718,9 @@ func (s *requestInputSanitizer) sanitizeCodeInterpreterCallItem(raw json.RawMess
 		}
 		oChanged := false
 		for _, output := range outputs {
+			if err := normalizeInputFields(output, "logs"); err != nil {
+				return nil, false, err
+			}
 			logs, ok := output["logs"]
 			if !ok {
 				continue
@@ -721,6 +764,9 @@ func (s *requestInputSanitizer) sanitizeApplyPatchCallItem(raw json.RawMessage, 
 		// 显式 "action": null 与缺失同义直通，非对象形态才拒——与
 		// web_search_call 同口径（R29 修 web_search、R30 补齐本族）。
 		return raw, false, nil
+	}
+	if err := normalizeInputFields(action, "content"); err != nil {
+		return nil, false, err
 	}
 	content, ok := action["content"]
 	if !ok {
@@ -782,6 +828,11 @@ func (s *requestInputSanitizer) bindInputField(field string) func() {
 }
 
 func (s *requestInputSanitizer) sanitizeContent(raw json.RawMessage, fields ...string) (json.RawMessage, bool, error) {
+	if s.contentDepth >= maxNativeToolInputDepth {
+		return nil, false, fmt.Errorf("%w: nested content depth", errInvalidSanitizeInput)
+	}
+	s.contentDepth++
+	defer func() { s.contentDepth-- }()
 	if len(fields) > 0 {
 		restore := s.bindInputField(fields[0])
 		defer restore()
@@ -832,60 +883,39 @@ func (s *requestInputSanitizer) sanitizeContentBlock(raw json.RawMessage) (json.
 	if err := json.Unmarshal(raw, &block); err != nil || block == nil {
 		return nil, false, fmt.Errorf("%w: content block object required: %v", errInvalidSanitizeInput, err)
 	}
+	if err := normalizeInputFields(block, "type", "text", "refusal", "content", "input", "name", "thinking", "signature"); err != nil {
+		return nil, false, err
+	}
 	var kind string
 	_ = json.Unmarshal(block["type"], &kind)
-	field := ""
-	switch kind {
-	case "text", "input_text", "output_text", "reasoning_text", "summary_text", "":
-		field = "text"
+	// Tool-result and system adapters can read text on any kind of block.
+	// Only inspect these named fields, never media source.data or signatures.
+	changed := false
+	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "refusal":
-		// Replayed assistant refusal plaintext lives in the refusal field;
-		// restore side mirrors both refusal and text fields.
-		field = "refusal"
-	case "tool_result":
-		field = "content"
+		return s.sanitizeContentFields(raw, block, "refusal", "text", "content")
 	case "tool_use":
-		field = "input"
-	case "thinking":
-		field = "thinking"
-	default:
-		// In particular, do not inspect image/audio/document source.data.
-		return raw, false, nil
-	}
-	value, ok := block[field]
-	if !ok {
-		return raw, false, nil
-	}
-	// r1058 (2026-11-18): 签名 thinking 在改写发生**之前**分流到专用路径。
-	// 旧路径（r1057 遗留）先 sanitizeText 铸占位符、再发现带签名而拒绝整请求
-	// ——副作用有二：① 整请求 400 "Invalid request body" 客户端不可归因、
-	// 不可自愈（ZCode 重发的还是同一份会话），3049 条消息的生产会话当场砖化
-	// （211 request 8c7f0963，检出值＝英文单词 "token"）；② 铸出的占位符已
-	// 写进 worker.mapping（随后提交进会话字典），而外发 body 根本不含它们
-	// ——字典被不存在的占位符污染（r1043 投毒族）。专用路径只做**检测不改写**。
-	if kind == "thinking" && signedThinkingBlock(block) {
-		return s.sanitizeSignedThinkingBlock(raw, block)
-	}
-	var updated json.RawMessage
-	var changed bool
-	var err error
-	if field == "text" {
-		updated, changed, err = s.sanitizeText(value, field)
-	} else {
-		if field == "input" {
-			return s.sanitizeToolBlock(raw, block, field, value)
+		if value, ok := block["input"]; ok {
+			var err error
+			raw, changed, err = s.sanitizeToolBlock(raw, block, "input", value)
+			if err != nil {
+				return nil, false, err
+			}
 		}
-		updated, changed, err = s.sanitizeContent(value, field)
+	case "thinking":
+		if !signedThinkingBlock(block) {
+			return s.sanitizeContentFields(raw, block, "thinking", "text", "content")
+		}
+		// Check signed thinking before creating any placeholders (r1058).
+		// Adapters can also consume adjacent message fields.
+		if _, ok := block["thinking"]; ok {
+			if _, _, err := s.sanitizeSignedThinkingBlock(raw, block); err != nil {
+				return nil, false, err
+			}
+		}
 	}
-	if err != nil {
-		return raw, false, err
-	}
-	if !changed {
-		return raw, false, nil
-	}
-	block[field] = updated
-	out, err := json.Marshal(block)
-	return out, true, err
+	out, textChanged, err := s.sanitizeContentFields(raw, block, "text", "content")
+	return out, changed || textChanged, err
 }
 
 // signedThinkingBlock reports a thinking block that carries a non-empty

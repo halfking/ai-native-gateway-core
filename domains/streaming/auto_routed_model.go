@@ -58,7 +58,7 @@ func (s *autoRoutedStreamModel) onFirstSemantic(logCtx *RequestLogContext, strea
 			if stream.session.WriteTransportFrame(frame) == nil {
 				s.preview = model
 			}
-		} else if safeWriteSSE(writer.Unwrap(), frame) {
+		} else if safeWriteSSE(writer.ctx, writer.Unwrap(), frame) {
 			s.preview = model
 			_ = http.NewResponseController(writer.Unwrap()).Flush()
 		}
@@ -109,8 +109,8 @@ func approvedRoutedFrameClass(protocol ClientProtocol, frame []byte) FrameClass 
 	return ClassifyClientFrame(protocol, "event: "+event.Type+"\ndata: "+string(payload)+"\n\n")
 }
 
-func writeRoutedStreamModel(w http.ResponseWriter, model string) {
-	if model != "" && safeWriteSSE(w, routedmodel.Comment(routedmodel.CommentPrefix, model)) {
+func writeRoutedStreamModel(ctx context.Context, w http.ResponseWriter, model string) {
+	if model != "" && safeWriteSSE(ctx, w, routedmodel.Comment(routedmodel.CommentPrefix, model)) {
 		_ = http.NewResponseController(w).Flush()
 	}
 }

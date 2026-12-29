@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8" /><title>Local admission audit</title>
+<div id="app"></div>
+<pre id="result">pending</pre>
+<script type="module" src="/audit.js"></script>
+<style>
+  body {
+    font: 16px system-ui;
+    margin: 30px;
+    color: #133556;
+  }
+  main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+  main > button {
+    width: 100%;
+    font: inherit;
+  }
+  p {
+    position: relative;
+    flex: 1;
+    height: 144px;
+    text-align: center;
+    border: 1px solid #aabbcc;
+    padding: 8px;
+  }
+  .device {
+    position: absolute;
+    top: 56%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    --radius: 20px;
+    --label-width: 230px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #d4efff;
+    border: 1px solid #428abc;
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+</style>

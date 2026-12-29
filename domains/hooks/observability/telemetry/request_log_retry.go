@@ -19,7 +19,9 @@ package telemetry
 // 「DB 未判降级但单次写超时/报错」的瞬态失败。
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -160,6 +162,64 @@ func isDuplicateKeyError(err error) bool {
 	return pgErr.Code == "23505"
 }
 
+// requestLogAlreadyPersisted 判定「该 request_id 的账本行是不是已经在库里」。
+//
+// ★ 2026-12-29（12h 修订审计轮）★：重放 INSERT 前的幂等判据。
+//
+//	口径与仓内既有口径一致（★ 见 client.go 里 standalone-usage 的 EXISTS 判定 ★）：
+//	**冷热两张表都查**（★ usage_ledger_hot 与 usage_ledger ★）——分区维护会把
+//	行从热表搬走 ⇒ 只查热表会漏判 ⇒ 漏判就会插出重复计费行。
+//	★ 无 DB 时（★ db==nil ★）⇒ 返回 (false, nil) ⇒ 走原路径（★ 不改变行为 ★）。
+func (c *Client) requestLogAlreadyPersisted(requestID string) (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	db := c.requestLogDatabase()
+	if db == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(c.writeContext(), 5*time.Second)
+	defer cancel()
+	var recorded bool
+	err := db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM usage_ledger_hot WHERE request_id = $1)
+		    OR EXISTS (SELECT 1 FROM usage_ledger WHERE request_id = $1)
+	`, requestID).Scan(&recorded)
+	if err != nil {
+		return false, err
+	}
+	return recorded, nil
+}
+
+// finishRequestLogRetryAsPersisted 收尾「重试时发现行已在库」的两条短路分支
+// （存在性探针命中 / INSERT 返回 23505 判重）。
+//
+// ★ 2026-12-29 24h 审计轮 ★：12h 修订的短路分支直接 `return nil`，跳过了
+// `persistRequestLog` 成功尾巴里的 `firePersistedHooks` ＋ `releaseBodies`
+// （client.go:1329-1342）⇒ 对于「首次 INSERT 超时但服务端其实已提交」的请求，
+// 行虽在库，但下游（session v2 mirror / live stream SSE / stats / route
+// incident / body size tracker / attachment mirror）**永远收不到终态信号**，
+// 且 entry 的三份正文常驻内存。这里补齐与正常成功路径一致的收尾
+// （hook 语义本就是「至少一次、幂等」：同一请求的 INSERT/UPDATE 两次成功
+// 各 fire 一次，镜像侧用 ON CONFLICT + COALESCE(NULLIF(...)) 单调富化）。
+//
+// SessionV2WriteRequired 的置位口径与 insertRequestLog 一致：探测隔离条目为
+// false、其余按 `Op != RequestLogStandaloneUsage`（insertRequestLog 只在
+// 成功路径上置位；短路时没跑到那里，必须显式补上，否则 sessionv2mirror 的
+// 门 `if !entry.SessionV2WriteRequired && !shadowWriteEnabled()` 会直接跳过）。
+func (c *Client) finishRequestLogRetryAsPersisted(entry *RequestLogEntry) {
+	if entry == nil {
+		return
+	}
+	if shouldIsolateProbeEntry(entry) {
+		entry.SessionV2WriteRequired = false
+	} else {
+		entry.SessionV2WriteRequired = entry.Op != RequestLogStandaloneUsage
+	}
+	c.firePersistedHooks(entry)
+	entry.releaseBodies()
+}
+
 // attemptRequestLogRetry performs one retry; it returns the item to requeue
 // when another attempt is scheduled, or nil when the item is resolved.
 func (c *Client) attemptRequestLogRetry(item *requestLogRetryItem) *requestLogRetryItem {
@@ -172,7 +232,62 @@ func (c *Client) attemptRequestLogRetry(item *requestLogRetryItem) *requestLogRe
 		item.nextAt = time.Now().Add(requestLogRetryDegradedWait)
 		return item
 	}
-	err := c.persistRequestLog(item.entry)
+	// ★ 2026-12-29（12h 修订审计轮；同日 24h 审计轮复核修正）★：
+	//	**重放前的存在性判据统一放在 `persistRequestLog` 之前**。
+	//
+	//	★ 为什么必须前置（★ 24h 审计轮 PROVEN ★）★：
+	//	  · INSERT：已在库 ⇒ **不重放**（否则插出同 request_id 的重复行：唯一索引
+	//	    是 (request_id, ts)，ts=now() 每次不同 ⇒ 下面「23505 判重」在 INSERT
+	//	    路径上**不可达**；同事务的 api_keys 计数会再加一次 ⇒ 重复计费）。
+	//	    ★ 探针本身失败时**不再盲目 fall-through 重放**：那样同样会制造重复
+	//	    计费行 ⇒ 改为按失败退避重试（fail-closed，宁延迟不重复）。
+	//	  · UPDATE：`updateRequestLog` 对「命中 0 行」**刻意**返回 nil（契约由
+	//	    TestUpdateRequestLog_MissingRowDoesNotFallBackToInsert 钉住）⇒ 而
+	//	    `persistRequestLog` 在 `err==nil` 的**那一刻**就 `firePersistedHooks`
+	//	    ＋ `releaseBodies`（client.go:1329-1342）。若把复核放在调用**之后**：
+	//	    UPDATE 命中 0 行 ⇒ 行不存在却先发出了「已落库」hook（session v2
+	//	    mirror / live stream SSE / stats / route incident 全都会收到，且每次
+	//	    重试都会重复 fire 一次）⇒ 上游缺陷②的「假成功信号」**并未被堵住** ⇒
+	//	    必须前置：行不在（或探针失败）⇒ 不调用 persistRequestLog ⇒ 不发
+	//	    hook、不发 UPDATE，直接退避重试（INSERT 落地后即可命中）。
+	//	  · 其余 op（例如旧条目 Op 为空）：保持原路径。
+	//
+	//	★ 口径 ★：查**冷热两张表**（★ usage_ledger_hot 与 usage_ledger ★）——
+	//	分区维护会把行搬走，只查热表会漏判。★ 成本 ★：只放在重试路径上。
+	var err error
+	switch item.entry.Op {
+	case RequestLogInsert:
+		recorded, checkErr := c.requestLogAlreadyPersisted(item.entry.RequestID)
+		if checkErr != nil {
+			slog.Warn("telemetry request log retry existence check failed; deferring replay",
+				"request_id", item.entry.RequestID, "error", checkErr)
+			err = fmt.Errorf("request log insert retry existence check failed: %w", checkErr)
+			break
+		}
+		if recorded {
+			c.finishRequestLogRetryAsPersisted(item.entry)
+			requestLogRetryTotal.WithLabelValues("success").Inc()
+			slog.Info("telemetry request log retry found existing row; treated as persisted",
+				"request_id", item.entry.RequestID, "attempts", item.attempts+1)
+			return nil
+		}
+		err = c.persistRequestLog(item.entry)
+	case RequestLogUpdate:
+		recorded, checkErr := c.requestLogAlreadyPersisted(item.entry.RequestID)
+		if checkErr != nil {
+			slog.Warn("telemetry request log update retry existence check failed; deferring update",
+				"request_id", item.entry.RequestID, "error", checkErr)
+			err = fmt.Errorf("request log update retry existence check failed: %w", checkErr)
+			break
+		}
+		if !recorded {
+			err = fmt.Errorf("request log update matched no row (request_id=%s)", item.entry.RequestID)
+			break
+		}
+		err = c.persistRequestLog(item.entry)
+	default:
+		err = c.persistRequestLog(item.entry)
+	}
 	if err == nil {
 		requestLogRetryTotal.WithLabelValues("success").Inc()
 		slog.Info("telemetry request log retry succeeded",
@@ -180,6 +295,7 @@ func (c *Client) attemptRequestLogRetry(item *requestLogRetryItem) *requestLogRe
 		return nil
 	}
 	if item.entry.Op == RequestLogInsert && isDuplicateKeyError(err) {
+		c.finishRequestLogRetryAsPersisted(item.entry)
 		requestLogRetryTotal.WithLabelValues("success").Inc()
 		slog.Info("telemetry request log retry found existing row; treated as persisted",
 			"request_id", item.entry.RequestID, "attempts", item.attempts+1)

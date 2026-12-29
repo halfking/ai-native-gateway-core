@@ -19,7 +19,7 @@
 | P2 | **自动转移（节点级）** | 首选凭据不可用（临时/限流/并发/配额/认证/网络）时，请求在**同一显式模型内**自动切到兄弟凭据并成功，无需客户端重试 | Go 单测（dispatch 矩阵/熔断/健康门）；live mock 端口计数 + 请求成功率 |
 | P3 | **自动转移（模型级，仅 auto）** | `auto` 请求零候选/全部节点耗尽时，按 `AutoFallbackModels`/`AutoReselectModels` 换到可用模型并成功 | Go 单测（autoroute V2 默认路径）；live 受限（见 §8 边界） |
 | P4 | **自动切回** | 原节点（显式模型）或原模型（auto）恢复可用后，后续请求自动回到原节点/原模型，无需人工干预 | Go 单测（`stickyPreserveBinding` + `prioritizeSticky` 切回）；live 故障→恢复后原端口计数回升 / auto 重判回 M1 |
-| P5 | **持续稳定服务** | 上述过程在大并发下仍满足：无挂死、无未解释错误、无 5xx 洪峰自伤、failover 有界（`MaxNodeFailures=2`、整轮 deadline 120s）、全节点故障时快速返回保留真实错误类 | Go 单测（failover_deadline/global_one_round）；live 大并发混合故障场景 |
+| P5 | **持续稳定服务** | 上述过程在大并发下仍满足：无挂死、无未解释错误、无 5xx 洪峰自伤、failover 有界（`MaxNodeFailures=2`、整轮 deadline 180s）、全节点故障时快速返回保留真实错误类 | Go 单测（failover_deadline/global_one_round）；live 大并发混合故障场景 |
 
 ---
 
@@ -73,7 +73,7 @@
 | 认证失败/永久停止 | `mode=auth_error`（401） | `auth` / `auth_revoked` | **是** | 不重试同节点 → 切兄弟；熔断 5min→指数至 24h；探针 2min 级 | 同上 | 配置修复后探测恢复 |
 | 非法请求/上下文超长 | `mode=invalid_request` / `context_length_exceeded` | `request_rejected` / `client_bug`（含 `context_length`） | 否（请求侧） | **不转移**，直接终态（请求本身问题）；不应污染节点健康 | 同左（不应换模放大错误） | 不适用 |
 | 空答案/断流 | `mode=broken_stream` / `flaky` 部分流断 | `empty_response` / `stream_error` | 否 | 同瞬时阶梯；`empty_response` 默认仅 URSM，连击达阈值（默认 5）才 binding unavailable | 同左 | 冷却 + 探测恢复 |
-| 全节点不可用 | 12 端口全部注入同族故障 | 最近一次真实 `ErrorKind` | — | 有界失败：单请求最坏 `2×节点数` 次上游尝试，且受整轮 failover deadline 120s 约束；最终**保留真实错误类**（不塌成 `ErrNoRoute`） | 显式模型同上；`auto` 走 `no_alternative`/零候选换模 → 全模型耗尽后保留真实失败 | 任一节点恢复即自动恢复 |
+| 全节点不可用 | 12 端口全部注入同族故障 | 最近一次真实 `ErrorKind` | — | 有界失败：单请求最坏 `2×节点数` 次上游尝试，且受整轮 failover deadline 180s 约束；最终**保留真实错误类**（不塌成 `ErrNoRoute`） | 显式模型同上；`auto` 走 `no_alternative`/零候选换模 → 全模型耗尽后保留真实失败 | 任一节点恢复即自动恢复 |
 | 多节点混合 | 同时注入 5xx + 429 + 402 + 401 + 并发 | 混合 | 混合 | 每类按各自阶梯；不得因某一类致命错误拖死整轮；健康节点持续承接 | auto 可换模 | 各自恢复后切回 |
 
 > 说明：`rate_limit_observed`（本地观测限流）与 `request_rejected`、`client_bug`、`context_*` 归请求侧，
@@ -142,7 +142,7 @@
 | R-LIVE-07 | 余额用尽（永久） | P 注入 `token_quota_exhausted_mode=permanent`（402 `balance_exhausted`） | 20 clients × 60s 故障 + ≤600s 恢复轮询 | 故障窗兄弟承接（注入请求/错误≥1、`failover_observed≥1`）；配额平面隔离（`QUARANTINED` 或 credit-rest `quotaOpened` 的 30min `OPEN`）保持到探针确认为止；restore 后余额配额探针成功 ⇒ `ResetQuarantinedByCredential` 自动解除隔离并切回（修复前：仅解除 QUARANTINED，credit-rest OPEN 仍被 30min 冷却钉死 ⇒ 恢复窗原节点 0 流量，见审计报告） |
 | R-LIVE-08 | 认证失败/永久停止 | P 注入 `auth_error`（401） | 20 clients × 90s×2 窗 + ≤1500s 恢复轮询 | 401 不重试同节点（端口 P 仅 1 次失败尝试）；注入请求/错误≥1、`failover_observed≥1`；兄弟承接；reset 后探针恢复并切回（auth 冷却指数累积可达 20min，1500s 覆盖） |
 | R-LIVE-09 | 网络/拒绝 | P 注入 `connection_refused`（或停该端口进程前先登记批准边界） | 20 clients × 60s×2 窗 | 失败归类 `network`/`upstream_down`；注入请求/错误≥1、`failover_observed≥1`；切兄弟成功；恢复切回 |
-| R-LIVE-10 | 全节点故障（all-down） | 全部 12 端口注入 `server_error` 且 `server_error_rate=1.0`（100% 确定性失败；2026-12-28 前为 p=0.5 随机，v9 实测客户端全成功导致空测） | 12 clients × 45s + ≤720s 恢复轮询 | 故障窗 `ok_rate≤0.0`（`max_ok_rate=0.0` 上限断言）且 `ok_rate≥0.0`；注入请求/错误≥1；每请求有界失败（`max_latency_ms` 内返回、不挂死、不超 failover 总预算 120s）；返回客户端错误类属于允许集合且保留真实 `ErrorKind`（`gateway_5xx` / `upstream_blocked`），不塌成无意义错误；恢复 reset 后自动恢复 2xx |
+| R-LIVE-10 | 全节点故障（all-down） | 全部 12 端口注入 `server_error` 且 `server_error_rate=1.0`（100% 确定性失败；2026-12-28 前为 p=0.5 随机，v9 实测客户端全成功导致空测） | 12 clients × 45s + ≤720s 恢复轮询 | 故障窗 `ok_rate≤0.0`（`max_ok_rate=0.0` 上限断言）且 `ok_rate≥0.0`；注入请求/错误≥1；每请求有界失败（`max_latency_ms` 内返回、不挂死、不超 failover 总预算 180s）；返回客户端错误类属于允许集合且保留真实 `ErrorKind`（`gateway_5xx` / `upstream_blocked`），不塌成无意义错误；恢复 reset 后自动恢复 2xx |
 | R-LIVE-11 | 多次故障/恢复振荡 | 同一端口按 故障→恢复→故障→恢复 切换多轮（各 45–60s） | 20 clients × 4 窗 | 每故障窗兄弟承接（注入请求/错误≥1、`failover_observed≥1`），每恢复窗切回原节点（**恢复窗轮询前必须先恢复该端口 healthy**——2026-12-25 修复 harness 顺序缺陷，见审计报告 §2）；故障窗原端口尝试次数按受影响会话实际流量有界（`≤ ceil(affected_requests × 1.5)`）；无残留错误/挂死；粘性不丢（绑定始终指向原节点） |
 | R-LIVE-12 | 大并发混合故障稳定性 | 同时注入多类：healthy 组保留部分、混入 slow/timeout/429/402/401/并发限制；只让部分端口故障 | **40–60 clients × 300–600s**（视资源窗口） | 成功率 ≥ 门槛（无未解释错误；允许 class 之外错误为 0）；注入生效：4 个故障端口各自请求增量≥1 且错误增量≥1（`min_each_fault_port_*`），`failover_observed≥1`；无超时挂死/连接耗尽；延迟 p95 有界；每会话轨迹显示记忆+转移+（复原后）切回；网关 `/metrics` failover/deadline 计数与注入一致；不触碰非 campaign 数据 |
 | R-LIVE-13 | auto 模型级（边界项，见 §8） | 需按模型注入或策略隔离，当前 mock-v3 不支持 | 暂不 live；离线 Go 覆盖 | 默认 V2 重判回原模型（已通过 `autoroute/routing_reliability_test.go` 钉住）；缓存开启路径缺口 G2 登记待拍板 |
@@ -160,7 +160,8 @@
 - **转移有效性**：故障窗内绑定故障凭据的会话成功请求的服务凭据 ≠ 故障凭据（`failover_observed` 计数 ≥1，不再用近乎恒真的 `sibling_nodes_serving` 单独充当证据）
 - **记忆保持**：故障窗中绑定未被覆盖/迁移（`chosen_credential_id` 记忆轨迹仍以原节点为 sticky 目标）
 - **切回证据**：恢复窗内原会话的 `chosen_credential_id` 回到原节点（或端口计数增量回到原端口）
-- **有界性**：单请求上游尝试次数 ≤ 节点级预算（每节点 2 次）+ 混入模型级时 ≤ 全局一轮；耗时 ≤ 整轮 deadline 120s
+- **有界性**：单请求上游尝试次数 ≤ 节点级预算（每节点 2 次）+ 混入模型级时 ≤ 全局一轮；耗时 ≤ 整轮 deadline 180s
+> **2026-12-29 订正**：整轮 failover 预算默认值已由 120s 放宽到 **180s**（`DefaultFailoverDeadlineMS = 180000`，`domains/dispatch/config.go:181`，commit `40414a9ead`）—— 本节原写 120s 系该提交之前的口径；同仓 `domains/dispatch/README.md` 已同步为 180000/180s。
 - **稳定性**：无挂死（每个请求在客户端超时内返回）；p95/p99 延迟；错误率趋势无持续恶化
 - **停止条件**：guard 失败（边界/占用/环境不满足）立即停；成功率低于门槛或出现非允许错误类立即报告失败，不重试掩盖
 

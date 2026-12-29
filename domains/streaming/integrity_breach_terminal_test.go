@@ -177,7 +177,7 @@ func TestChatInterruptedTailLatchesCoordinatorGate(t *testing.T) {
 	require.NoError(t, gate.WriteFrame("data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"))
 	require.True(t, gate.Committed())
 
-	writeChatInterruptedTail(gw, nil, gate, nil)
+	writeChatInterruptedTail(context.Background(), gw, nil, gate, nil)
 	require.True(t, gate.TerminalRendered())
 	body := rec.Body.String()
 	assert.Equal(t, 1, strings.Count(body, `"finish_reason":"length"`))
@@ -198,7 +198,7 @@ func TestAnthropicInterruptedTailLatchesCoordinatorGate(t *testing.T) {
 	require.NoError(t, gate.WriteFrame("event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n"))
 	require.True(t, gate.Committed())
 
-	writeAnthropicInterruptedTail(gw, gw, nil, gate, 1, "msg_test", "model", 0, 0, nil)
+	writeAnthropicInterruptedTail(context.Background(), gw, gw, nil, gate, 1, "msg_test", "model", 0, 0, nil)
 	require.True(t, gate.TerminalRendered())
 	body := rec.Body.String()
 	assert.Equal(t, 1, strings.Count(body, `"stop_reason":"max_tokens"`))
@@ -222,7 +222,7 @@ func TestInterruptedTailWriteFailureLeavesCoordinatorEligible(t *testing.T) {
 			protocol: ProtocolOpenAIChat,
 			commit:   "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n",
 			tail: func(w http.ResponseWriter, gate *AttemptCommitGate) {
-				writeChatInterruptedTail(w, nil, gate, nil)
+				writeChatInterruptedTail(context.Background(), w, nil, gate, nil)
 			},
 		},
 		{
@@ -230,7 +230,7 @@ func TestInterruptedTailWriteFailureLeavesCoordinatorEligible(t *testing.T) {
 			protocol: ProtocolAnthropic,
 			commit:   "event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n",
 			tail: func(w http.ResponseWriter, gate *AttemptCommitGate) {
-				writeAnthropicInterruptedTail(w, w.(http.Flusher), nil, gate, 1, "msg_test", "model", 0, 0, nil)
+				writeAnthropicInterruptedTail(context.Background(), w, w.(http.Flusher), nil, gate, 1, "msg_test", "model", 0, 0, nil)
 			},
 		},
 	} {
@@ -258,7 +258,7 @@ func TestCommittedBreachRendersSingleResponsesTerminal(t *testing.T) {
 	rec := httptest.NewRecorder()
 	gate := NewAttemptCommitGate(context.Background(), ProtocolOpenAIResponses,
 		NewSerializedStreamWriter(rec), GateOptions{Mode: GateModeImmediate})
-	scaffold := newResponsesScaffold(rec, rec, "req-single-terminal", "test-model")
+	scaffold := newResponsesScaffold(context.Background(), rec, rec, "req-single-terminal", "test-model")
 
 	// The bridge renders the interrupted terminal (committed breach).
 	scaffold.finishInterrupted(gate, "partial output", "integrity_repeated_content", 3, 2)

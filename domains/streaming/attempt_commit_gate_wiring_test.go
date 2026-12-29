@@ -1,12 +1,15 @@
 package streaming
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // SR-W1 Phase 0B (doc 18 §17): with the gate enabled in immediate mode the
@@ -146,11 +149,26 @@ func bridgeCases() []bridgeCase {
 	}
 }
 
+// Each byte comparison needs the same origin for synthesized created and
+// created_at timestamps. Keep real HTTP reads outside the simulated clock.
+func runBridgeAtFixedTime(t *testing.T, bc bridgeCase) string {
+	t.Helper()
+	resp := upstreamPost(t, bc.serve)
+	body, err := io.ReadAll(resp.Body)
+	if closeErr := resp.Body.Close(); err != nil || closeErr != nil {
+		t.Fatalf("bridge fixture read: %v, close: %v", err, closeErr)
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	synctest.Test(t, func(*testing.T) { bc.invoke(rec, resp) })
+	return rec.Body.String()
+}
+
 func TestBridgeWireBytesIdenticalWithImmediateGate(t *testing.T) {
 	for _, bc := range bridgeCases() {
 		t.Run(bc.name, func(t *testing.T) {
 			restore := setAttemptGateForTest(false, GateModeBuffered)
-			legacy := runBridge(t, bc)
+			legacy := runBridgeAtFixedTime(t, bc)
 			restore()
 
 			for _, want := range bc.wantAny {
@@ -160,7 +178,7 @@ func TestBridgeWireBytesIdenticalWithImmediateGate(t *testing.T) {
 			}
 
 			restore = setAttemptGateForTest(true, GateModeImmediate)
-			gated := runBridge(t, bc)
+			gated := runBridgeAtFixedTime(t, bc)
 			restore()
 
 			if legacy != gated {
@@ -251,10 +269,10 @@ func TestBridgeDeferredModeStillFinishesAfterContentCommitted(t *testing.T) {
 
 	t.Run("responses passthrough normal stream matches legacy bytes", func(t *testing.T) {
 		restoreOff := setAttemptGateForTest(true, GateModeBuffered)
-		deferred := runBridge(t, bridgeCases()[2])
+		deferred := runBridgeAtFixedTime(t, bridgeCases()[2])
 		restoreOff()
 		restoreOff = setAttemptGateForTest(false, GateModeBuffered)
-		legacy := runBridge(t, bridgeCases()[2])
+		legacy := runBridgeAtFixedTime(t, bridgeCases()[2])
 		restoreOff()
 		if deferred != legacy {
 			t.Fatalf("deferred output differs from legacy on a normal stream:\n%q\nvs\n%q", deferred, legacy)
@@ -268,11 +286,11 @@ func TestBridgeDeferredModeNormalStreamByteIdentical(t *testing.T) {
 	for _, bc := range bridgeCases() {
 		t.Run(bc.name, func(t *testing.T) {
 			restore := setAttemptGateForTest(false, GateModeBuffered)
-			legacy := runBridge(t, bc)
+			legacy := runBridgeAtFixedTime(t, bc)
 			restore()
 
 			restore = setAttemptGateForTest(true, GateModeBuffered)
-			deferred := runBridge(t, bc)
+			deferred := runBridgeAtFixedTime(t, bc)
 			restore()
 
 			if legacy != deferred {

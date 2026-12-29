@@ -159,7 +159,7 @@ func TestOpenAIToAnthropicBridgeWithCoercingBodyConvertsLeakToToolUse(t *testing
 // /v1/messages (anthropic upstream) don't default to a hard turn failure.
 func TestPassthroughInterruptionFrameCarriesRetryable(t *testing.T) {
 	rec := httptest.NewRecorder()
-	cw := newClientStreamWriter(rec, rec)
+	cw := newClientStreamWriter(context.Background(), rec, rec)
 	f := &trackingFlusher{}
 	sw := NewSerializedStreamWriter(f)
 	gate := NewAttemptCommitGate(context.Background(), ProtocolAnthropic, sw, GateOptions{Mode: GateModeImmediate})
@@ -188,7 +188,7 @@ func TestPassthroughInterruptionFrameCarriesRetryable(t *testing.T) {
 // Uncommitted passthrough interruptions render nothing (transparent retry).
 func TestPassthroughInterruptionUncommittedRendersNothing(t *testing.T) {
 	rec := httptest.NewRecorder()
-	cw := newClientStreamWriter(rec, rec)
+	cw := newClientStreamWriter(context.Background(), rec, rec)
 	sw := NewSerializedStreamWriter(&trackingFlusher{})
 	gate := NewAttemptCommitGate(context.Background(), ProtocolAnthropic, sw, GateOptions{Mode: GateModeImmediate})
 	oc := &StreamOutcome{Interrupted: true, Reason: "read_error", Kind: errorsx.KindNetwork, ChunkCount: 0}

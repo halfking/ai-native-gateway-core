@@ -993,6 +993,12 @@ maestro test --driver-host-port 9222 --headless --no-ansi \
 - **无口令** ⇒ 走 §6.5（CDP 预置），会话有效期 = JWT 的 TTL（建议 30 分钟），
   跑完 `rm -f /tmp/llmgw-jwt.txt`。
 
+★ **低权限角色回归（2026-12-29）**：`mint-jwt-token.py` 与 `seed-session.mjs` 均支持
+`--role` / `--user-id` / `--username` / `--tenant-id`（默认仍 `super_admin / 41 / admin / default`，
+与历史调用逐字一致）。角色取值 `super_admin|tenant_admin|org_admin|user`，所填身份**必须**与
+211 库 `users` 表真实记录一致（后端 `verifyDirectoryActor` 会复核，不一致 ⇒ 403）。
+配套探针：`maestro/tools/assert-default-ia-lowpriv.mjs --role tenant_admin|user --tenant default`。
+
 ★ 工作模式（简易/专家）是**本机选择**（localStorage `llmgw_work_mode`），
 不是服务端设置 ⇒ 换机器就是另一个模式，CI 上必须显式设置（见
 `maestro/flows/11-simple-overview.yaml` 开头：`launchApp` 带 `clearState: true`
@@ -1474,7 +1480,9 @@ maestro/
     ├── seed-mock-fixtures.mjs  ← ★ mock 栈的前置数据（租户 / 组织 / 账号 / 归属流量 / 历史日 / 端点夹具；幂等，§8.5）
     ├── seed-mock-history.sql   ← 历史日流量（昨天对照夹具 ＋ 上月克隆；按日 / 月重新落锚，2026-12-07）
     ├── probe-selectors.mjs    ← 选择器语义实测探针（2026-11-17 新增）
-    ├── seed-session.mjs       ← 无口令路径：CDP 预置登录态（★ `--reuse-tab`：接管**已有**的页而不新建 ⇒ 用来给「Maestro 自起的那个 Chrome」注入）
+    ├── assert-default-ia-lowpriv.mjs ← ★ 低权限角色（tenant_admin/user）默认 IA 权限过滤 CDP 探针（2026-12-29；期望取自 appNav* / useAppNav / useAppNav.test.ts）
+    ├── assert-users-table-1440.mjs   ← ★ /users 宽表 1440＋默认侧栏真机复测 CDP 探针（2026-12-29；scroller 溢出 / 操作列 sticky / 角色按钮可视 / 行高）
+    ├── seed-session.mjs       ← 无口令路径：CDP 预置登录态（★ `--reuse-tab`：接管**已有**的页而不新建 ⇒ 用来给「Maestro 自起的那个 Chrome」注入；★ 2026-12-29 新增 `--role/--user-id/--username/--tenant-id`，默认 super_admin/41/admin/default 与历史逐字一致）
     └── slow-pages.mjs         ← 从运行产物里筛「>2 秒」的页面
 ```
 

@@ -124,3 +124,45 @@ func TestReduceGuardsWholeSmallAndLargeHistoryBeforeExcerpting(t *testing.T) {
 		t.Fatalf("history guard failure did not fail closed: %v", err)
 	}
 }
+
+// One-byte reads exercise the rune decoder. Compare both complete views and
+// terminal errors with larger reads across cancellation and buffer boundaries.
+func TestHistoryReaderBufferedBoundaries(t *testing.T) {
+	read := func(body string, size int) (string, error) {
+		r := newHistoryText(context.Background(), func() io.Reader { return strings.NewReader(body) })
+		var buf strings.Builder
+		chunk := make([]byte, size)
+		for {
+			n, err := r.Read(chunk)
+			buf.Write(chunk[:n])
+			if err != nil {
+				return buf.String(), err
+			}
+		}
+	}
+	for _, pad := range []int{0, 1, 253, 254, 255, 256, 257, 8190, 8191, 8192} {
+		for _, tail := range []string{`"suffix"`, `\u4e2d\uD83D\uDE00世🌐"`, `\\"more"`, `\\u0070secret\\qreplayed"`, `\\u12?"`, `\\\"`, `\nlast"`, `\q`, "\x00", "\xff", ""} {
+			body := `"` + strings.Repeat("a", pad) + tail
+			want, werr := read(body, 1)
+			for _, size := range []int{2, 31, 255, 4096, 16384} {
+				got, gerr := read(body, size)
+				if got != want || gerr != werr {
+					t.Fatalf("pad=%d tail=%q chunk=%d got (%d, %v), want (%d, %v)", pad, tail, size, len(got), gerr, len(want), werr)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkHistoryReaderPlain(b *testing.B) {
+	body := `{"content":"` + strings.Repeat("plain text ", 100000) + `"}`
+	open := func() io.Reader { return strings.NewReader(body) }
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		n, err := io.Copy(io.Discard, newHistoryText(context.Background(), open))
+		if err != nil || n != int64(len(body)*2+1) {
+			b.Fatalf("read %d: %v", n, err)
+		}
+	}
+}

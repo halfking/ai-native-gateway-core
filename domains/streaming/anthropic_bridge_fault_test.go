@@ -13,12 +13,18 @@ package streaming
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit"
+	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -180,5 +186,91 @@ func TestAnthropicSSEPassthroughCancelBeforeFirstFrame(t *testing.T) {
 		srv.CloseClientConnections()
 		<-done
 		t.Fatal("reader blocked on a silent body did not return within 2s of cancellation")
+	}
+}
+
+// Never cancelled. A listener left behind at return keeps the synctest
+// bubble from completing, even if a sync.Once prevents duplicate closes.
+type activeBridgeContext struct {
+	context.Context
+	signal <-chan struct{}
+}
+
+func (c activeBridgeContext) Done() <-chan struct{} { return c.signal }
+
+type closingBridgeBody struct {
+	io.ReadCloser
+	closes atomic.Int32
+}
+
+func (b *closingBridgeBody) Close() error {
+	b.closes.Add(1)
+	return b.ReadCloser.Close()
+}
+
+// The caller can outlive the stream. Cancelling an already completed bridge
+// must not close its upstream a second time. Cancellation during a blocked
+// read must still wake the reader.
+func TestAnthropicBridgeOwnsBodyOnce(t *testing.T) {
+	const complete = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n" +
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n" +
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	for _, bridge := range []struct {
+		name string
+		run  func(context.Context, http.ResponseWriter, *http.Response, string, string, string, *audit.StreamCapture, *pendingCapturer) StreamOutcome
+	}{
+		{"passthrough", StreamAnthropicPassthrough},
+		{"chat", StreamAnthropicSSEToOpenAI},
+		{"responses", StreamAnthropicSSEToResponses},
+	} {
+		for _, mode := range []string{"finished", "parent-active", "blocked", "timeout"} {
+			t.Run(bridge.name+"/"+mode, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					if mode == "parent-active" {
+						ctx = activeBridgeContext{context.Background(), make(chan struct{})}
+					}
+					body := &closingBridgeBody{ReadCloser: io.NopCloser(strings.NewReader(complete))}
+					if mode == "blocked" || mode == "timeout" {
+						r, w := io.Pipe()
+						defer w.Close()
+						body.ReadCloser = r
+					}
+					resp := &http.Response{Body: body, Header: http.Header{}, StatusCode: 200, Request: httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil)}
+					done := make(chan StreamOutcome, 1)
+					go func() { done <- bridge.run(ctx, httptest.NewRecorder(), resp, "m", "m", "id", nil, nil) }()
+					if mode == "blocked" {
+						synctest.Wait()
+						if len(done) > 0 || body.closes.Load() != 0 {
+							t.Fatal("blocked read ended before cancellation")
+						}
+						cancel()
+						synctest.Wait()
+						if len(done) != 1 {
+							t.Fatal("cancel did not stop the read before its timeout")
+						}
+					}
+					out := <-done
+					if mode == "timeout" && (!out.Interrupted || out.Kind != errorsx.KindStreamTimeout) {
+						t.Fatalf("expected stream timeout, got %+v", out)
+					}
+					if (mode == "finished" || mode == "parent-active") && out.Interrupted {
+						t.Fatalf("unexpected failure: %s", out.Reason)
+					}
+					if mode == "blocked" && !out.Interrupted {
+						t.Fatal("cancellation reported success")
+					}
+					if n := body.closes.Load(); n != 1 {
+						t.Errorf("close count at return = %d, want 1", n)
+					}
+					cancel()
+					synctest.Wait()
+					if n := body.closes.Load(); n != 1 {
+						t.Errorf("close count after cancel = %d, want 1", n)
+					}
+				})
+			})
+		}
 	}
 }

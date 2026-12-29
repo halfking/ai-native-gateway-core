@@ -15,6 +15,7 @@ package upstream
 // 作为后续「TLS 错误不可重试」优化的基线证据。
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -24,7 +25,6 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -186,7 +186,7 @@ func TestDo_DNSFailureReservedTLD(t *testing.T) {
 
 // dnsStubTripper 是确定性 DNS 故障注入：不碰 resolver，直接从传输层返回
 // 包装过的 *net.DNSError——与真实 dial 失败在 ClassifyError 眼里同构
-//（它分类的就是这个 error 值）。让 DNS 分类语义在 sinkhole 主机上也可证。
+// （它分类的就是这个 error 值）。让 DNS 分类语义在 sinkhole 主机上也可证。
 type dnsStubTripper struct{}
 
 func (dnsStubTripper) RoundTrip(*http.Request) (*http.Response, error) {
@@ -239,7 +239,7 @@ func TestDo_TLSUntrustedCertificate(t *testing.T) {
 // SSE body；客户端取消 context 后 Read 必须及时返回（<2s），不能挂死。
 func TestDo_SlowBodyCancellationPropagates(t *testing.T) {
 	release := make(chan struct{})
-	var conns sync.Map
+	defer close(release)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer func() { _ = ln.Close() }()
@@ -251,9 +251,19 @@ func TestDo_SlowBodyCancellationPropagates(t *testing.T) {
 			if err != nil {
 				return
 			}
-			conns.Store(conn, struct{}{})
 			go func(c net.Conn) {
-				defer func() { conns.Delete(c); _ = c.Close() }()
+				defer func() { _ = c.Close() }()
+				// The client must associate the connection with this POST before
+				// the server writes a response. Only the response body is slow.
+				req, err := http.ReadRequest(bufio.NewReader(c))
+				if err != nil {
+					return
+				}
+				_, err = io.Copy(io.Discard, req.Body)
+				_ = req.Body.Close()
+				if err != nil {
+					return
+				}
 				// 手写最小响应：headers 完整，body 用 chunked 滴流。
 				if _, err := io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"); err != nil {
 					return
@@ -275,28 +285,43 @@ func TestDo_SlowBodyCancellationPropagates(t *testing.T) {
 	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/v1/chat", faultBody())
 	require.NoError(t, err)
 	req.GetBody = func() (io.ReadCloser, error) { return faultBody(), nil }
 
 	client := NewWithRetries(0)
+	defer client.Stop()
 	start := time.Now()
 	resp, uErr := client.Do(req)
 	require.Nil(t, uErr, "headers arrive promptly; Do must succeed")
 	require.NotNil(t, resp)
+	defer resp.Body.Close()
 
 	buf := make([]byte, 64)
+	firstChunk := make(chan struct{})
 	readErr := make(chan error, 1)
 	go func() {
+		started := false
 		for {
-			_, err := resp.Body.Read(buf)
+			n, err := resp.Body.Read(buf)
+			if n > 0 && !started {
+				started = true
+				close(firstChunk)
+			}
 			if err != nil {
 				readErr <- err
 				return
 			}
 		}
 	}()
-	time.Sleep(200 * time.Millisecond) // 让读取进入滴流循环
+	select {
+	case <-firstChunk:
+	case err := <-readErr:
+		t.Fatalf("stream ended before first chunk: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("no response body data before cancellation")
+	}
 	cancel()
 
 	select {
@@ -307,8 +332,6 @@ func TestDo_SlowBodyCancellationPropagates(t *testing.T) {
 	}
 	elapsed := time.Since(start)
 	assert.Less(t, elapsed, 5*time.Second, "cancellation round trip must be prompt")
-	close(release)
-	resp.Body.Close()
 }
 
 // TestFaultInjectionNoGoroutineLeak goroutine 泄漏门禁：泄漏的本质是
@@ -354,8 +377,8 @@ func TestFaultInjectionNoGoroutineLeak(t *testing.T) {
 		url    string
 		client *http.Client
 	}{
-		{"http://" + refusedAddr + "/v1/chat", nil},  // refused（默认池）
-		{"http://" + resetAddr + "/v1/chat", nil},    // reset（默认池）
+		{"http://" + refusedAddr + "/v1/chat", nil},                   // refused（默认池）
+		{"http://" + resetAddr + "/v1/chat", nil},                     // reset（默认池）
 		{"http://llm-gateway-fault-test.invalid/v1/chat", stubClient}, // DNS（stub，不碰 resolver）
 	}
 	runRound := func() {

@@ -229,6 +229,27 @@ func (cf *credForwarder) loop() {
 // until Stop and its governor lease stranded until TTL — now the lease is
 // released and the request completed before the loop continues.
 func (cf *credForwarder) dispatchOne(qr *QueuedRequest) {
+	// The producer holds handoffMu while publishing node_enqueued after
+	// the channel send. Wait for that publication before the forwarder
+	// can emit node_selected, preserving lifecycle order without holding
+	// the lock during governor waits or upstream I/O.
+	cf.handoffMu.Lock()
+	cf.handoffMu.Unlock()
+	// A switch writer can block on client I/O. Keep this request's order
+	// without stalling unrelated dequeues. Its depth reservation bounds
+	// these continuations until acquire finishes, and Stop waits for them.
+	if qr.pendingSwitch != nil && (qr.OnDispatchNotice != nil || qr.OnNodeSwitchSummary != nil) {
+		cf.wg.Add(1)
+		go func() {
+			defer cf.wg.Done()
+			cf.dispatchAfterHandoff(qr)
+		}()
+		return
+	}
+	cf.dispatchAfterHandoff(qr)
+}
+
+func (cf *credForwarder) dispatchAfterHandoff(qr *QueuedRequest) {
 	var gov Governor
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -245,15 +266,16 @@ func (cf *credForwarder) dispatchOne(qr *QueuedRequest) {
 			})
 		}
 	}()
-	// The producer holds handoffMu while publishing node_enqueued after
-	// the channel send. Wait for that publication before the forwarder
-	// can emit node_selected, preserving lifecycle order without holding
-	// the lock during governor waits or upstream I/O.
-	cf.handoffMu.Lock()
-	cf.handoffMu.Unlock()
 	// V6-W1.7: the request left the cred lane — return the cluster
 	// slot (no-op without a redis backend).
 	cf.pipe.releaseLaneAdmission(&qr.clusterCred)
+	// Deliver outside queue locks, before acquire can emit wait notices and
+	// before a successful attempt can write a response.
+	if notice := qr.pendingSwitch; notice != nil {
+		qr.pendingSwitch = nil
+		qr.notifySwitchSummary(notice.Message)
+		qr.deliverNotice(*notice)
+	}
 	g, acquired := cf.acquire(qr)
 	if !acquired {
 		return
