@@ -124,6 +124,43 @@ func TestLoggingMiddleware_RedactsMCPAuditFilterPII(t *testing.T) {
 	}
 }
 
+// TestLoggingMiddleware_RedactsMCPRecommendQuery pins the R21 residual: the
+// /recommend free-text search parameter `q` (handleRecommend) is caller
+// supplied and must be redacted on both the direct and admin proxy paths,
+// while a non-MCP `q` stays byte-identical.
+func TestLoggingMiddleware_RedactsMCPRecommendQuery(t *testing.T) {
+	buf := captureSlog(t)
+	mw := NewLoggingMiddleware()
+	h := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
+		"/mcp/control/recommend?q=deploy+alice%40example.com&limit=5", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
+		"/api/admin/mcp/recommend?q=alice%40example.com", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
+		"/v1/models?q=hello&limit=5", nil))
+
+	var queries []string
+	for _, rec := range decodeRecords(t, buf) {
+		if q, ok := rec["query"].(string); ok {
+			queries = append(queries, q)
+		}
+	}
+	if len(queries) != 3 {
+		t.Fatalf("want 3 query records (direct + proxy + data-plane), got %d: %#v", len(queries), queries)
+	}
+	if queries[0] != "q=[REDACTED]&limit=5" {
+		t.Errorf("direct recommend query = %q, want q=[REDACTED]&limit=5", queries[0])
+	}
+	if queries[1] != "q=[REDACTED]" {
+		t.Errorf("proxy recommend query = %q, want q=[REDACTED]", queries[1])
+	}
+	if queries[2] != "q=hello&limit=5" {
+		t.Errorf("non-MCP q was altered: %q", queries[2])
+	}
+}
+
 // TestLoggingMiddleware_MCPFilterRedactionIsPathScoped pins that ordinary
 // endpoint queries are byte-identical (the same user_id parameter is used as a
 // structured identifier elsewhere).

@@ -114,6 +114,11 @@ NEG = [
      "\tmasked := r.Mask(\"num:\" + literal)",
      "\tif strings.ContainsAny(literal, \".eE\") {\n\t\treturn false, \"\"\n\t}\n\tmasked := r.Mask(\"num:\" + literal)",
      "./mcp/", "TestRound21NumericFractionRedaction"),
+    # R21-4（原 R21-1 残余面）：/recommend 的自由文本 q 不再遮蔽 ⇒ 原值进日志。
+    ("NC-R21-3", "middleware/logging_mw.go",
+     "\t\"q\":                true,\n",
+     "",
+     "./middleware/", "TestLoggingMiddleware_RedactsMCPRecommendQuery"),
 ]
 
 

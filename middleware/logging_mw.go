@@ -208,10 +208,12 @@ func compactQueryForPath(path, raw string) string {
 	return redacted[:max] + "…"
 }
 
-// mcpAuditPIIQueryParams are the audit/analysis filter parameters that carry
-// caller-supplied free text (see mcp.analysisFilterFromRequest). Structured
-// filters (tenant/key_id/adapter/kind/outcome/sensitivity/since/until/limit)
-// stay readable for operators.
+// mcpAuditPIIQueryParams are the MCP control-plane query parameters that
+// carry caller-supplied free text: the audit/analysis filters (see
+// mcp.analysisFilterFromRequest) and the /recommend search query `q`
+// (mcp/control.go handleRecommend). Structured filters
+// (tenant/key_id/adapter/kind/outcome/sensitivity/since/until/limit) stay
+// readable for operators.
 var mcpAuditPIIQueryParams = map[string]bool{
 	"user_id":          true,
 	"org_id":           true,
@@ -223,6 +225,7 @@ var mcpAuditPIIQueryParams = map[string]bool{
 	"capability":       true,
 	"work":             true,
 	"tool":             true,
+	"q":                true,
 }
 
 func isMCPControlLogPath(path string) bool {
