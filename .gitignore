@@ -586,3 +586,20 @@ coverage*.out
 coverage*.html
 ci-reports/
 ci-artifacts-*/
+
+# ── 2026-12-30: 网关并行高压测试（04-gateway-parallel-high-pressure-20261221）产物入库边界 ──
+# routing-reliability 分阶段原始产物：每阶段目录（warmup/、fault*/、recovery-*/）下的
+# requests.jsonl（逐请求明细）与分阶段 summary.json，单次全量 ~87MB，属可再生的逐请求
+# 原始采样；与既有口径一致，只入库场景级 result.json 与 run.json / run-summary.json。
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/*/*/*/
+# 冒烟 / 中断 run（无 run-summary.json，或文档明确「不纳入结果」）的摘要不入库
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261222T173308-50099/
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261222T173452-59796/
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261222T173637-69532/
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261222T173939-91285/
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261222T174150-4757/
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261225T123250-76123/
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliability/20261225T154525-55004/
+# full run 中途中断、无 campaign-summary 且未被任何文档引用的 run-summary.json
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/runs/20261224T225317-628705000/run-summary.json
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/runs/20261224T225516-545240000/run-summary.json
