@@ -2255,6 +2255,12 @@ func (w *NodeProbeWorker) ProbeSync(
 		// and the reservation under one w.mu critical section makes
 		// "one in-flight probe per (cred,model)" hold for synchronous
 		// callers too. Lock order: w.mu → syncWaitersMu.
+		// URSM publishes a recovery only for the probing tenant. A different
+		// tenant cannot reuse that round, even while its gateway audit is pending.
+		scoped := w.stateSink != nil && tenantID != ""
+		if scoped {
+			key = fmt.Sprintf("sync:%d:%s:%s", len(tenantID), tenantID, key)
+		}
 		w.mu.Lock()
 		if _, busy := w.inFlight[key]; busy {
 			ch := make(chan struct{})
@@ -2272,7 +2278,9 @@ func (w *NodeProbeWorker) ProbeSync(
 			continue
 		}
 		w.inFlight[key] = struct{}{}
-		w.triggers[key] = nodeProbeTrigger{tenantID: tenantID, parentID: parentReqID}
+		if !scoped {
+			w.triggers[key] = nodeProbeTrigger{tenantID: tenantID, parentID: parentReqID}
+		}
 		w.mu.Unlock()
 
 		freshJobs = append(freshJobs, syncJob{key: key, credID: c.CredentialID, model: c.RawModel})
@@ -2322,7 +2330,7 @@ func (w *NodeProbeWorker) ProbeSync(
 			// landing after this instant is newer evidence and must survive).
 			directDone := time.Now()
 			if res.direct.observationOnly {
-				w.markProbeObservation(j.credID, j.model)
+				w.markProbeObservationKey(j.key)
 				results <- res
 				bookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer cancel()
@@ -2612,9 +2620,11 @@ func probeRecovered(direct nodeProbeRoundResult) bool {
 }
 
 func (w *NodeProbeWorker) markProbeObservation(credID int, model string) {
+	w.markProbeObservationKey(fmt.Sprintf("%d|%s", credID, model))
+}
+func (w *NodeProbeWorker) markProbeObservationKey(key string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	key := fmt.Sprintf("%d|%s", credID, model)
 	if _, busy := w.inFlight[key]; busy {
 		if w.inFlightObservations == nil {
 			w.inFlightObservations = make(map[string]bool)
