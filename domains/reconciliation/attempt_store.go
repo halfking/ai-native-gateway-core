@@ -81,7 +81,10 @@ func failedBeforeRequest(err error) bool {
 	return errors.As(err, &dns) || (errors.As(err, &transport) && transport != nil && transport.Op == "dial") || errors.As(err, &certificate)
 }
 
-type AttemptRecorder struct{ pool *pgxpool.Pool }
+type AttemptRecorder struct {
+	pool    *pgxpool.Pool
+	batchTx pgx.Tx
+}
 
 func NewAttemptRecorder(pool *pgxpool.Pool) *AttemptRecorder { return &AttemptRecorder{pool: pool} }
 
@@ -521,6 +524,9 @@ func (r *AttemptRecorder) update(ctx context.Context, id string, estimate bool, 
 }
 
 func (r *AttemptRecorder) write(ctx context.Context, fn func(pgx.Tx) error) error {
+	if r.batchTx != nil {
+		return fn(r.batchTx)
+	}
 	return writeReconciliationEvidence(ctx, r.pool, fn)
 }
 
@@ -553,4 +559,18 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
+}
+
+// applyBatch keeps the projector order and the same transaction-local role.
+// A failure rolls back the whole batch before the caller can acknowledge it.
+func (r *AttemptRecorder) applyBatch(ctx context.Context, events []attemptEvent) error {
+	return writeReconciliationEvidence(ctx, r.pool, func(tx pgx.Tx) error {
+		scoped := AttemptRecorder{pool: r.pool, batchTx: tx}
+		for _, event := range events {
+			if err := scoped.applyEvent(ctx, event); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
