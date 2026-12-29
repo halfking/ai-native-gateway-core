@@ -2,6 +2,7 @@ package executors
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -71,10 +72,18 @@ func (b *providerAttemptBatch) BeforeAttempt(req *http.Request) any {
 	}
 	call := &observedProviderCall{attempt: a}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	if err := b.store.Prepare(ctx, a); err != nil {
+	err := b.store.Prepare(ctx, a)
+	cancel()
+	// A queued journal write can expire before SQLite starts the batch.
+	// Retry only the idempotent intent (same attempt_id), never the HTTP call.
+	if errors.Is(err, context.DeadlineExceeded) {
+		ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+		err = b.store.Prepare(ctx, a)
+		cancel()
+	}
+	if err != nil {
 		slog.Warn("provider attempt intent persistence failed", "attempt_id", a.ID, "error", err)
 	}
-	cancel()
 	ctx, cancel = context.WithTimeout(context.Background(), 200*time.Millisecond)
 	if err := b.store.MarkDispatched(ctx, a.ID); err != nil {
 		slog.Warn("provider attempt dispatch persistence failed", "attempt_id", a.ID, "error", err)
