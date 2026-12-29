@@ -77,12 +77,11 @@ func generationPath(r *http.Request) bool {
 
 // LimitReader reads threshold+1, so a shorter prefix has reached EOF.
 // Leave implicit assignment and large-body reduction on the staged path.
-func directArchiveCandidate(r *http.Request, prefix []byte) bool {
+func directArchiveCandidate(r *http.Request, prefix []byte) (string, sessionid.Provenance) {
 	if len(prefix) > largeMemoryThreshold || !json.Valid(prefix) || !bytes.HasPrefix(bytes.TrimSpace(prefix), []byte("{")) {
-		return false
+		return "", sessionid.ProvenanceNone
 	}
-	id, _ := sessionid.Resolve(r.Header, prefix)
-	return id != ""
+	return sessionid.Resolve(r.Header, prefix)
 }
 
 // Wrap must be outside V2 dispatch and streamretry: both snapshot request bodies.
@@ -183,9 +182,10 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 		var resolved string
 		var updated []byte
 		var sessionErr error
-		early := directArchiveCandidate(r, prefix)
+		candidate, source := directArchiveCandidate(r, prefix)
+		early := candidate != ""
 		if early {
-			resolved, updated, sessionErr = g.resolveArchiveSession(w, r.WithContext(prepCtx), prefix)
+			resolved, updated, sessionErr = g.resolveArchiveSession(w, r.WithContext(prepCtx), prefix, candidate, source)
 		}
 		// Never use a raw client ID for the destination. Keep recovery evidence
 		// for rejected sessions and failed destination writes.
@@ -282,7 +282,8 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 			}
 		}
 		if !early {
-			resolved, updated, sessionErr = g.resolveArchiveSession(w, r.WithContext(prepCtx), body)
+			candidate, source = sessionid.Resolve(r.Header, body)
+			resolved, updated, sessionErr = g.resolveArchiveSession(w, r.WithContext(prepCtx), body, candidate, source)
 		}
 		err = sessionErr
 		if err != nil {
@@ -360,11 +361,10 @@ func (g *LargeIngress) rejectPrepTimeout(w http.ResponseWriter, r *http.Request,
 		})
 }
 
-func (g *LargeIngress) resolveArchiveSession(w http.ResponseWriter, r *http.Request, body []byte) (string, []byte, error) {
+func (g *LargeIngress) resolveArchiveSession(w http.ResponseWriter, r *http.Request, body []byte, resolved string, source sessionid.Provenance) (string, []byte, error) {
 	verified, _ := r.Context().Value(sanitizeVerifiedKeyContextKey{}).(sanitizeVerifiedKey)
 	keyInfo := verified.info
-	resolved, _ := sessionid.Resolve(r.Header, body)
-	hasBodyID := sessionid.FromBody(body) != ""
+	hasBodyID := source == sessionid.ProvenanceBody
 	if keyInfo == nil || g.handler.sessionGetter == nil {
 		// A missing session authority is a supported local/degraded mode,
 		// not permission to place caller data in another session's archive.
