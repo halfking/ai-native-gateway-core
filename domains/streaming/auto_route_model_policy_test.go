@@ -43,8 +43,11 @@ func TestAutoRequestReselectSkipsForbiddenModels(t *testing.T) {
 		INSERT INTO tenant_model_policies_active VALUES ('review-tenant', 'tenant-denied', 'deny');
 		INSERT INTO org_model_policies_active VALUES (4, 'org-denied', 'deny');
 		INSERT INTO user_model_policies_active VALUES (5, 'user-denied', 'deny');
-		INSERT INTO organizations VALUES (4, 'review-tenant', true, true), (7, 'other', false, true),
-		    (12, 'other', true, false), (13, 'default', true, true);
+		INSERT INTO organizations(id,tenant_id,code,name,description,is_default,enabled,created_at,updated_at)
+		VALUES (4, 'review-tenant', 'org-4', 'Org 4', '', true, true, now(), now()),
+		    (7, 'other', 'org-7', 'Org 7', '', true, false, now(), now()),
+		    (12, 'other', 'org-12', 'Org 12', '', false, true, now(), now()),
+		    (13, 'default', 'org-13', 'Org 13', '', true, true, now(), now());
 		INSERT INTO users VALUES (5, 4, 'review-owner', true, 'review-tenant'),
 		    (8, NULL, 'review-owner', true, 'other'), (9, 4, 'suspended', false, 'review-tenant'),
 		    (10, NULL, 'fallback', true, 'review-tenant'), (11, 12, 'wrong-org', true, 'review-tenant'),
