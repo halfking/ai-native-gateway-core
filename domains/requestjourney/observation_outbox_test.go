@@ -362,3 +362,101 @@ func TestObservationOutboxClaimFailureIsObservableAndRateLimited(t *testing.T) {
 		t.Fatal("claim failure log must be emitted again after the interval")
 	}
 }
+
+// TestObservationOutboxLeaseReclaimRunsOnIndependentCadence pins the
+// 2026-12-29 (12h audit round) fix: expired-lease reclaim runs on its own
+// cadence (every leaseSweepRounds claim rounds) with its own quota, instead
+// of only when the due batch leaves headroom. Negative control during the
+// re-verification round showed that disabling the cadence leaves every
+// existing test green (the "due fills batch skips lease query" contract
+// never reaches round 10), so this pin is the only thing that turns a
+// regression of the starvation fix red.
+func TestObservationOutboxLeaseReclaimRunsOnIndependentCadence(t *testing.T) {
+	event := testJourneyEvent("tenant-a", "request-lease-sweep", 1)
+	payload, err := marshalJourneyEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1700000000, 0).UTC()
+
+	t.Run("non-sweep round never runs the lease query even when due batch is full", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mock.Close()
+		outbox := NewObservationOutbox(mock, NewPostgresRepository(mock), nil, "worker-a")
+		outbox.clock = func() time.Time { return now }
+		outbox.batch = 1
+
+		// Round 1: due batch full ⇒ no lease query (the 10-round cadence
+		// has not fired yet). The pre-existing due-then-lease top-up path
+		// is exercised by TestObservationOutboxClaimQueriesLeaseOnlyWhenDueBatchIsShort.
+		mock.ExpectBegin()
+		mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).AddRow(7, payload, "hash", 0, 0))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(7), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
+		mock.ExpectCommit()
+
+		claims, err := outbox.claim(context.Background(), "", "", 0, false)
+		if err != nil || len(claims) != 1 {
+			t.Fatalf("claims=%d err=%v, want 1", len(claims), err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("round 1 (non-sweep) must not run the lease query: %v", err)
+		}
+	})
+
+	t.Run("sweep round runs the lease query with its own quota", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mock.Close()
+		outbox := NewObservationOutbox(mock, NewPostgresRepository(mock), nil, "worker-a")
+		outbox.clock = func() time.Time { return now }
+		outbox.batch = 1
+
+		// Burn 9 rounds cheaply: each round claims one due row. Only the
+		// 10th round must carry the extra lease query.
+		for round := 1; round <= 9; round++ {
+			mock.ExpectBegin()
+			mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
+			mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now).
+				WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).AddRow(int64(round), payload, "hash", 0, 0))
+			mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(round), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
+				WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
+			mock.ExpectCommit()
+			claims, err := outbox.claim(context.Background(), "", "", 0, false)
+			if err != nil || len(claims) != 1 {
+				t.Fatalf("round %d: claims=%d err=%v", round, len(claims), err)
+			}
+		}
+
+		// Round 10: sweep fires ⇒ due query + independent lease query.
+		mock.ExpectBegin()
+		mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('app.bypass_rls', 'true', true)")).WillReturnResult(pgxmock.NewResult("SELECT", 1))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).AddRow(10, payload, "hash", 0, 0))
+		mock.ExpectQuery("SELECT id, payload, payload_hash, attempts, claim_fencing_token").WithArgs(now).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "payload", "payload_hash", "attempts", "claim_fencing_token"}).AddRow(99, payload, "hash", 1, 4))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(10), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(0)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(1, 1))
+		mock.ExpectQuery("UPDATE request_journey_observation_outbox").WithArgs(int64(99), "worker-a", now.Add(defaultObservationOutboxLease), now, int64(4)).
+			WillReturnRows(pgxmock.NewRows([]string{"claim_fencing_token", "attempts"}).AddRow(5, 2))
+		mock.ExpectCommit()
+
+		claims, err := outbox.claim(context.Background(), "", "", 0, false)
+		if err != nil || len(claims) != 2 {
+			t.Fatalf("sweep round: claims=%d err=%v, want 2 (due + reclaimed lease)", len(claims), err)
+		}
+		if claims[1].ID != 99 {
+			t.Fatalf("sweep round must reclaim the expired-lease row 99, got id=%d", claims[1].ID)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("sweep round must run the lease query: %v", err)
+		}
+	})
+}
