@@ -111,6 +111,9 @@ func TestAttemptRequestLogRetryRecoversAfterTransientFailure(t *testing.T) {
 	client.AddOnRequestLogPersisted(func(e *RequestLogEntry) { hooked <- e.RequestID })
 
 	entry := retryTestEntry("req-retry-transient")
+	// The existence probe runs before persistRequestLog on every INSERT retry;
+	// here it reports "not persisted" and the Begin then fails transiently.
+	expectExistsCheckNotPersisted(mockDB)
 	mockDB.ExpectBegin().WillReturnError(context.DeadlineExceeded)
 
 	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, nextAt: time.Now()}
@@ -134,6 +137,7 @@ func TestAttemptRequestLogRetryTreatsDuplicateInsertAsPersisted(t *testing.T) {
 	require.NoError(t, err)
 	defer mockDB.Close()
 
+	expectExistsCheckNotPersisted(mockDB)
 	mockDB.ExpectBegin()
 	mockDB.ExpectExec(`INSERT INTO usage_ledger_hot`).
 		WithArgs(makeAnyArgs(19)...).
@@ -141,12 +145,30 @@ func TestAttemptRequestLogRetryTreatsDuplicateInsertAsPersisted(t *testing.T) {
 	mockDB.ExpectRollback()
 
 	client := &Client{requestLogDB: mockDB}
+	hooked := make(chan string, 2)
+	client.AddOnRequestLogPersisted(func(e *RequestLogEntry) { hooked <- e.RequestID })
 	before := testutil.ToFloat64(requestLogRetryTotal.WithLabelValues("success"))
 	entry := retryTestEntry("req-retry-dup")
 	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, nextAt: time.Now()}
 	require.Nil(t, client.attemptRequestLogRetry(item), "duplicate insert means the row already exists")
 	require.NoError(t, mockDB.ExpectationsWereMet())
 	require.Equal(t, before+1, testutil.ToFloat64(requestLogRetryTotal.WithLabelValues("success")))
+	// ★ 2026-12-29 24h 审计：23505 短路同样要补成功尾巴（hooks + releaseBodies）。
+	requireHookFired(t, hooked, "req-retry-dup", "duplicate-key short-circuit must fire persisted hooks")
+	require.Nil(t, entry.ResponseBody, "duplicate-key short-circuit must release bodies")
+}
+
+// requireHookFired asserts a persisted hook fired exactly for want without
+// blocking forever when the hook is missing (a missing hook must fail the
+// test cleanly, not hang the package run).
+func requireHookFired(t *testing.T, hooked <-chan string, want, msg string) {
+	t.Helper()
+	select {
+	case got := <-hooked:
+		require.Equal(t, want, got, msg)
+	case <-time.After(time.Second):
+		t.Fatal(msg)
+	}
 }
 
 func TestAttemptRequestLogRetryExhaustsAndSkipsWhileDegraded(t *testing.T) {
@@ -158,6 +180,7 @@ func TestAttemptRequestLogRetryExhaustsAndSkipsWhileDegraded(t *testing.T) {
 	entry := retryTestEntry("req-retry-exhausted")
 	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, attempts: requestLogRetryMaxAttempts - 1, nextAt: time.Now()}
 
+	expectExistsCheckNotPersisted(mockDB)
 	mockDB.ExpectBegin().WillReturnError(context.DeadlineExceeded)
 	exhaustedBefore := testutil.ToFloat64(requestLogRetryTotal.WithLabelValues("exhausted"))
 	require.Nil(t, client.attemptRequestLogRetry(item), "last attempt must drop the item")
@@ -243,6 +266,8 @@ func TestRequestLogRetryInsertReplaySkippedWhenAlreadyPersisted(t *testing.T) {
 
 	// 前置判据判定该行已在库 ⇒ 不重放 ⇒ 无 Begin/INSERT 期望。
 	expectExistsCheckPersisted(mockDB)
+	hooked := make(chan string, 2)
+	client.AddOnRequestLogPersisted(func(e *RequestLogEntry) { hooked <- e.RequestID })
 
 	before := testutil.ToFloat64(requestLogRetryTotal.WithLabelValues("success"))
 	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, nextAt: time.Now()}
@@ -251,6 +276,43 @@ func TestRequestLogRetryInsertReplaySkippedWhenAlreadyPersisted(t *testing.T) {
 	require.NoError(t, mockDB.ExpectationsWereMet(),
 		"no replay write may run when the row already exists (api_keys double-count guard)")
 	require.Equal(t, before+1, testutil.ToFloat64(requestLogRetryTotal.WithLabelValues("success")))
+	// ★ 2026-12-29 24h 审计：短路分支必须补齐成功尾巴（hooks + releaseBodies）。
+	requireHookFired(t, hooked, "req-replay-already", "already-persisted short-circuit must fire persisted hooks")
+	require.Len(t, hooked, 0, "hooks must fire exactly once")
+	require.Nil(t, entry.ResponseBody, "already-persisted short-circuit must release bodies")
+}
+
+// ★ 2026-12-29 24h 审计：INSERT 探针失败时**不得**盲目重放（否则会插出同
+// request_id 的重复计费行）⇒ 必须按失败退避重试，且不发起 Begin/INSERT。
+func TestRequestLogRetryInsertProbeErrorDefersReplay(t *testing.T) {
+	mockDB, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mockDB.Close()
+
+	client := &Client{requestLogDB: mockDB}
+	entry := retryTestEntry("req-probe-error")
+	mockDB.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM usage_ledger_hot WHERE request_id = \$1\)`).
+		WithArgs(pgxmock.AnyArg()).
+		WillReturnError(context.DeadlineExceeded)
+	// If a failed probe fell through to replay, these expectations would be
+	// consumed and the item would resolve as a success. They intentionally
+	// stay unconsumed under fail-closed deferral.
+	mockDB.ExpectBegin()
+	mockDB.ExpectExec(`INSERT INTO usage_ledger_hot`).
+		WithArgs(makeAnyArgs(19)...).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mockDB.ExpectCommit()
+	hooked := make(chan string, 2)
+	client.AddOnRequestLogPersisted(func(e *RequestLogEntry) { hooked <- e.RequestID })
+
+	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, nextAt: time.Now()}
+	requeued := client.attemptRequestLogRetry(item)
+	require.NotNil(t, requeued, "a failed existence probe must defer the replay, not replay blindly")
+	require.Equal(t, 1, requeued.attempts)
+	require.Error(t, mockDB.ExpectationsWereMet(),
+		"replay expectations must remain unconsumed (no Begin/INSERT when the probe fails)")
+	require.Len(t, hooked, 0, "probe failure must not fire persisted hooks")
+	require.NotNil(t, entry.ResponseBody, "bodies must be kept while the replay is still pending")
 }
 
 func TestRequestLogRetryUpdateReplayRejectedWhenRowMissing(t *testing.T) {
@@ -264,16 +326,21 @@ func TestRequestLogRetryUpdateReplayRejectedWhenRowMissing(t *testing.T) {
 	latency := 42
 	entry.LatencyMs = &latency
 
-	// UPDATE 路径不做前置查询；persistRequestLog 返回 nil（updateRequestLog 对
-	// 0 行刻意不判错），但复核判据发现行不在 ⇒ 不算成功 ⇒ 退避重试。
+	// ★ 2026-12-29 24h 审计：存在性判据**前置**到 persistRequestLog 之前 ⇒
+	// 行不在时**不发 UPDATE、不发 hooks**（旧修复把复核放在 persistRequestLog
+	// 之后，而它在 err==nil 时已 firePersistedHooks）⇒ 直接退避重试。
+	hooked := make(chan string, 2)
+	client.AddOnRequestLogPersisted(func(e *RequestLogEntry) { hooked <- e.RequestID })
 	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, attempts: 1, nextAt: time.Now()}
-	expectUpdateUsageCommit(mockDB)
 	expectExistsCheckNotPersisted(mockDB)
 
 	requeued := client.attemptRequestLogRetry(item)
 	require.NotNil(t, requeued,
-		"an UPDATE that matched no row must NOT be treated as success; it must requeue")
+		"an UPDATE whose target row is missing must NOT be treated as success; it must requeue")
 	require.Equal(t, 2, requeued.attempts, "the failed replay must burn one attempt")
+	require.Len(t, hooked, 0, "persisted hooks must NOT fire when the row does not exist")
+	require.NoError(t, mockDB.ExpectationsWereMet(),
+		"no UPDATE may run when the probe reports the row is missing")
 }
 
 func TestRequestLogRetryUpdateReplaySucceedsWhenRowPresent(t *testing.T) {
@@ -288,14 +355,17 @@ func TestRequestLogRetryUpdateReplaySucceedsWhenRowPresent(t *testing.T) {
 	entry.LatencyMs = &latency
 
 	item := &requestLogRetryItem{key: requestLogRetryKey(entry), entry: entry, nextAt: time.Now()}
-	expectUpdateUsageCommit(mockDB)
+	// 前置探针 → UPDATE → 提交（顺序由 pgxmock 的顺序期望钉死）。
 	expectExistsCheckPersisted(mockDB)
+	expectUpdateUsageCommit(mockDB)
 
-	hooked := make(chan string, 1)
+	hooked := make(chan string, 2)
 	client.AddOnRequestLogPersisted(func(e *RequestLogEntry) { hooked <- e.RequestID })
 	require.Nil(t, client.attemptRequestLogRetry(item),
 		"an UPDATE that really persisted must resolve as success")
-	require.Equal(t, entry.RequestID, <-hooked, "persisted hooks must fire for real persistence")
+	require.NoError(t, mockDB.ExpectationsWereMet())
+	requireHookFired(t, hooked, entry.RequestID, "persisted hooks must fire for real persistence")
+	require.Len(t, hooked, 0, "hooks must fire exactly once per retry attempt")
 }
 
 // expectUpdateUsageCommit expects the terse (9-arg) usage_ledger_hot UPDATE

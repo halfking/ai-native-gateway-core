@@ -358,36 +358,48 @@ func (o *ObservationOutbox) claimLimit(ctx context.Context, tenantID, requestID 
 			return nil, err
 		}
 		claims = append(claims, dueClaims...)
-		if remaining := limit - len(claims); remaining > 0 {
-			leaseQuery, leaseArgs := buildObservationOutboxLeaseClaimQuery(now, tenantID, requestID, seq, remaining)
-			leaseClaims, err := o.scanClaimRows(ctx, tx, leaseQuery, leaseArgs)
-			if err != nil {
-				return nil, err
-			}
-			claims = append(claims, leaseClaims...)
-		}
-		// ★ 2026-12-29（12h 修订审计轮）★：**租约回收有独立节拍**（★ 不再挂在
-		//	due 批量的余量上 ★）。
+		// ★ 2026-12-29（12h 修订审计轮；同日 24h 审计轮复核修正）★：
+		//	**lease 查询每轮至多执行一次**，配额 = max(due 余量, 节拍配额)。
 		//
-		//	旧形状的问题：lease 查询只在 `limit - len(dueClaims) > 0` 时才跑
-		//	⇒ **due 满批时租约查询根本不执行** ⇒ 租约已过期的 processing 行
-		//	永远捞不回来（★ ack 与 release 都要求 claim_until > now() ★ ⇒
-		//	两条路都是 0 行 ★）⇒ 行永久滞留 status='processing' ⇒ 而 Enqueue 对
-		//	同 (tenant,request,seq) 是 ON CONFLICT DO NOTHING ⇒ 同一事件的再入队
-		//	被静默吞掉 ⇒ **投影永久缺失且无告警**。
+		//	旧形状的问题①（12h 审计）：lease 查询只在 `limit - len(dueClaims) > 0`
+		//	时才跑 ⇒ due 满批时租约查询根本不执行 ⇒ 租约已过期的 processing 行
+		//	永远捞不回来（ack 与 release 都要求 claim_until > now() ⇒ 两条路
+		//	都是 0 行）⇒ 行永久滞留 status='processing' ⇒ 而 Enqueue 对
+		//	同 (tenant,request,seq) 是 ON CONFLICT DO NOTHING ⇒ 再入队被静默吞掉。
+		//	⇒ 12h 修法加了一个「每 N 轮独立节拍 + 独立配额」的**第二段** lease 查询。
 		//
-		//	★ 为什么不是「每次都跑」★：211 实测（211 索引膨胀、死元组未回收）
-		//	lease 分支空扫 16s、单次 claim 25s ⇒ 全量跑会把 claim 拖回去
-		//	（★ 这正是 d15dcdfd61 拆查询要避开的 ★）⇒ ⇒ 固定节拍（每 N 轮）
-		//	＋ **独立配额**（★ 不与 due 抢额度 ★）⇒ 兼顾回收与延迟。
+		//	旧形状的问题②（24h 审计 PROVEN）：12h 修法把节拍查询**追加**在原有
+		//	「due 有余量时补 lease」这段之后 ⇒ 节拍轮且 due 未满时，同一事务里
+		//	对同一批 `status='processing' AND claim_until < now` 行查**两次**；
+		//	FOR UPDATE SKIP LOCKED 只跳过**他人**持有的锁，本事务自己首次查询
+		//	刚锁住的行第二次仍会被选中（此时批量 UPDATE 还没跑，谓词仍真）⇒
+		//	claims 出现**重复 id** ⇒ 后续循环对同一行做两次 UPDATE，第二次用
+		//	已过期的 fencing token 命中 0 行 ⇒ 返回 `claim lost for id …` ⇒
+		//	**整个 claim 事务回滚**（每 N 轮、due 未满且存在过期租约行时必然
+		//	触发一次失败 tick）。
+		//
+		//	修法：合并为**一次** lease 查询，配额取两者较大值 ——
+		//	  · due 有余量（非节拍轮）：quota = 余量（与旧行为一致）；
+		//	  · due 满批（节拍轮）：余量 0 ⇒ quota = 节拍配额（limit/4，下限 8，
+		//	    上限 limit）⇒ 只多一次独立配额查询，不重不漏；
+		//	  · 两条件同时成立（due 未满 + 节拍轮）：quota = max(余量, 节拍配额)，
+		//	    仍只查一次。
+		//	★ 为什么不是「每次都跑满量」★：211 实测 lease 分支空扫 16s/
+		//	单次 claim 25s ⇒ 靠节拍 + 小配额控制成本（d15dcdfd61 动机不变）。
+		leaseQuota := limit - len(claims)
 		if o.leaseSweepRounds.Add(1)%observationOutboxLeaseSweepRounds == 0 {
-			leaseQuota := limit / 4
-			if leaseQuota < 8 {
-				leaseQuota = 8
+			sweepQuota := limit / 4
+			if sweepQuota < 8 {
+				sweepQuota = 8
 			}
-			if leaseQuota > limit {
-				leaseQuota = limit
+			if sweepQuota > limit {
+				sweepQuota = limit
 			}
+			if sweepQuota > leaseQuota {
+				leaseQuota = sweepQuota
+			}
+		}
+		if leaseQuota > 0 {
 			leaseQuery, leaseArgs := buildObservationOutboxLeaseClaimQuery(now, tenantID, requestID, seq, leaseQuota)
 			leaseClaims, err := o.scanClaimRows(ctx, tx, leaseQuery, leaseArgs)
 			if err != nil {
