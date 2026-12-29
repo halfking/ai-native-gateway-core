@@ -69,7 +69,7 @@
   <header>
     <div>
       <h1>MCP 网关批判式审计 · 第二十一轮</h1>
-      <div class="sub">基线 <code>6ef6afd9b4</code> · 2026-12-30 · 只读线上 / 零 schema / 零凭据变更</div>
+      <div class="sub">基线 <code>f6c7f62e12</code> · 2026-12-30 · 只读线上 / 零 schema / 零凭据变更</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <span class="pill"><span class="dot"></span>代码已修 + 用例已过</span>
@@ -79,10 +79,10 @@
   </header>
 
   <section class="kpis">
-    <div class="kpi green"><div class="n">2</div><div class="l">确认并修复的真实缺陷</div></div>
+    <div class="kpi green"><div class="n">3</div><div class="l">确认并修复的真实缺陷</div></div>
     <div class="kpi blue"><div class="n">1</div><div class="l">补齐的证据链缺口</div></div>
     <div class="kpi purple"><div class="n">4 / 4</div><div class="l">受影响 Go 包全量测试通过</div></div>
-    <div class="kpi amber"><div class="n">14</div><div class="l">负控 harness 组数（+3）</div></div>
+    <div class="kpi amber"><div class="n">15</div><div class="l">负控 harness 组数（+4）</div></div>
     <div class="kpi"><div class="n">0</div><div class="l">schema / 凭据 / 新开关变更</div></div>
   </section>
 
@@ -105,10 +105,17 @@
           </div>
         </div>
         <div class="finding">
+          <div class="badge fixed">R21-4 已修</div>
+          <div>
+            <b>/recommend 的自由文本参数 <code>q</code> 未遮蔽（R21-1 残余面）</b>
+            <p>控制面 <code>handleRecommend</code> 读取的 <code>q</code> 不在 R21-1 清单内，原样进访问日志（含代理路径）。续轮纳入路径遮蔽清单，新增 <code>TestLoggingMiddleware_RedactsMCPRecommendQuery</code> 与负控 <code>NC-R21-3</code>；非 MCP 的 <code>?q=</code> 仍原样。</p>
+          </div>
+        </div>
+        <div class="finding">
           <div class="badge fixed">R21-3 已补</div>
           <div>
             <b>R18–R20 修法零负控覆盖</b>
-            <p>补 <code>NC-R20-1</code>（HMAC 标签比较）、<code>NC-R21-1</code>（路径遮蔽）、<code>NC-R21-2</code>（数字限定）三组；harness 从 11 组增至 14 组。</p>
+            <p>补 <code>NC-R20-1</code>（HMAC 标签比较）、<code>NC-R21-1</code>（路径遮蔽）、<code>NC-R21-2</code>（数字限定）、<code>NC-R21-3</code>（<code>q</code> 遮蔽）四组；harness 从 11 组增至 15 组。</p>
           </div>
         </div>
         <div class="finding">
@@ -128,7 +135,8 @@
         <div class="bar-row"><div>secretmask（全量）</div><div class="bar"><span style="width:24%;background:linear-gradient(90deg,#34d399,#22d3ee)"></span></div><div class="ok">ok 2.8s</div></div>
         <div class="bar-row"><div>go vet（3 包）</div><div class="bar"><span style="width:100%;background:linear-gradient(90deg,#60a5fa,#a78bfa)"></span></div><div class="ok">0 输出</div></div>
         <div class="bar-row"><div>gofmt（5 文件）</div><div class="bar"><span style="width:100%;background:linear-gradient(90deg,#60a5fa,#a78bfa)"></span></div><div class="ok">0 输出</div></div>
-        <div class="bar-row"><div>负控 harness</div><div class="bar"><span style="width:100%;background:linear-gradient(90deg,#fbbf24,#f97316)"></span></div><div class="ok">14/14</div></div>
+        <div class="bar-row"><div>负控 harness</div><div class="bar"><span style="width:100%;background:linear-gradient(90deg,#fbbf24,#f97316)"></span></div><div class="ok">15/15</div></div>
+        <div class="bar-row"><div>续轮定向（q / R18）</div><div class="bar"><span style="width:100%;background:linear-gradient(90deg,#34d399,#22d3ee)"></span></div><div class="ok">PASS</div></div>
         <div class="legend">
           <span><i style="background:#34d399"></i>Go 包测试</span>
           <span><i style="background:#60a5fa"></i>静态门</span>
@@ -143,18 +151,18 @@
         <div class="donut">
           <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="改动文件构成">
             <circle cx="66" cy="66" r="50" fill="none" stroke="#1e2b44" stroke-width="16"/>
-            <circle cx="66" cy="66" r="50" fill="none" stroke="#34d399" stroke-width="16" stroke-dasharray="105 314" stroke-linecap="round" transform="rotate(-90 66 66)"/>
-            <circle cx="66" cy="66" r="50" fill="none" stroke="#60a5fa" stroke-width="16" stroke-dasharray="70 314" stroke-dashoffset="-105" stroke-linecap="round" transform="rotate(-90 66 66)"/>
-            <circle cx="66" cy="66" r="50" fill="none" stroke="#a78bfa" stroke-width="16" stroke-dasharray="35 314" stroke-dashoffset="-175" stroke-linecap="round" transform="rotate(-90 66 66)"/>
-            <circle cx="66" cy="66" r="50" fill="none" stroke="#fbbf24" stroke-width="16" stroke-dasharray="105 314" stroke-dashoffset="-210" stroke-linecap="round" transform="rotate(-90 66 66)"/>
-            <text x="66" y="62" text-anchor="middle" fill="#e8eefc" font-size="22" font-weight="700">9</text>
+            <circle cx="66" cy="66" r="50" fill="none" stroke="#34d399" stroke-width="16" stroke-dasharray="94 314" stroke-linecap="round" transform="rotate(-90 66 66)"/>
+            <circle cx="66" cy="66" r="50" fill="none" stroke="#60a5fa" stroke-width="16" stroke-dasharray="63 314" stroke-dashoffset="-94" stroke-linecap="round" transform="rotate(-90 66 66)"/>
+            <circle cx="66" cy="66" r="50" fill="none" stroke="#a78bfa" stroke-width="16" stroke-dasharray="31 314" stroke-dashoffset="-157" stroke-linecap="round" transform="rotate(-90 66 66)"/>
+            <circle cx="66" cy="66" r="50" fill="none" stroke="#fbbf24" stroke-width="16" stroke-dasharray="126 314" stroke-dashoffset="-188" stroke-linecap="round" transform="rotate(-90 66 66)"/>
+            <text x="66" y="62" text-anchor="middle" fill="#e8eefc" font-size="22" font-weight="700">10</text>
             <text x="66" y="80" text-anchor="middle" fill="#9aa9c4" font-size="10">改动文件</text>
           </svg>
           <div class="meta">
             <strong>3</strong> 生产代码文件（redact / logging / recovery）<br>
             <strong>2</strong> 测试文件（mcp round21 / middleware redact）<br>
-            <strong>1</strong> 负控 harness（+3 组）<br>
-            <strong>3</strong> 文档 / 报告 / 总结 HTML
+            <strong>1</strong> 负控 harness（+4 组）<br>
+            <strong>4</strong> 文档 / 报告 / 总结 HTML / 第十九轮复核证据
           </div>
         </div>
         <div class="flow" style="margin-top:14px">
@@ -173,11 +181,12 @@
           <thead><tr><th>文件</th><th>行为</th></tr></thead>
           <tbody>
             <tr><td><code>mcp/redact.go</code></td><td>所有 JSON 数字字面量统一过数字 PII 判定；删除整数限定</td></tr>
-            <tr><td><code>middleware/logging_mw.go</code><br><code>middleware/recovery_mw.go</code></td><td>按路径遮蔽 MCP 审计/分析过滤的 10 个自由文本参数</td></tr>
+            <tr><td><code>middleware/logging_mw.go</code><br><code>middleware/recovery_mw.go</code></td><td>按路径遮蔽 MCP 审计/分析过滤的 10 个自由文本参数 + 续轮补入 <code>q</code>（共 11 项）</td></tr>
             <tr><td><code>mcp/critical_audit_round21_test.go</code></td><td>小数/转发面 PII 用例 + 保真边界</td></tr>
-            <tr><td><code>middleware/logging_mw_redact_test.go</code></td><td>直连 / 代理 / 非 MCP 三路径用例</td></tr>
-            <tr><td><code>tasks/nc_round15.py</code></td><td>补 3 组负控（R20/R21）</td></tr>
-            <tr><td><code>docs/mcp-gateway/04-operations.md</code></td><td>第 21 轮操作面口径</td></tr>
+            <tr><td><code>middleware/logging_mw_redact_test.go</code></td><td>直连 / 代理 / 非 MCP 三路径用例 + <code>recommend q</code> 用例</td></tr>
+            <tr><td><code>tasks/nc_round15.py</code></td><td>补 4 组负控（R20/R21，共 15 组）</td></tr>
+            <tr><td><code>docs/mcp-gateway/04-operations.md</code></td><td>第 21 轮操作面口径（含 <code>q</code> 与 15 组负控）</td></tr>
+            <tr><td><code>2026-12-30-MCP网关第十九轮复核-211只读核对.md</code></td><td>Goal 验收：版本 / MCP 健康 / 8784 原因 / 授权查询 / 三接口阻塞证据</td></tr>
           </tbody>
         </table>
       </div>
@@ -189,7 +198,15 @@
     <div class="risk">
       <div class="r">
         <div class="h"><span>211 在役构建不含 R20/R21</span><span class="sev high">高 · 发布窗口</span></div>
-        <p>线上仍为 <code>2.6.22-40399066-20261228-3571</code>（无 R20 <code>8706d380a5</code>，无本轮 R21）。本轮按边界不部署；发布须走标准脚本并复核发布水位门。</p>
+        <p>2026-12-30 只读复核现役为 <code>2.6.22-338cb7a2-20261230-3579</code>（单槽 <code>llm-gateway-211-a</code>，8781）；仍无 R20 <code>8706d380a5</code> 与本轮 R21。本轮按边界不部署；发布须走标准脚本并复核发布水位门。</p>
+      </div>
+      <div class="r">
+        <div class="h"><span>211 MCP 控制面未配置管理令牌</span><span class="sev high">高 · 验收阻塞</span></div>
+        <p><code>/mcp/control/healthz</code> 200；带 super_admin JWT 调三接口 <code>audit</code>/<code>audit/export</code>/<code>analysis</code> 均 503（<code>MCP_GATEWAY_ADMIN_TOKEN</code> 未配置）⇒ 线上 <code>agent_id</code> 过滤未实测，仅源码用例 PASS。不改凭据，登记为阻塞。</p>
+      </div>
+      <div class="r">
+        <div class="h"><span>副节点 8784 未运行（单活 8781）</span><span class="sev mid">中 · 可用性</span></div>
+        <p><code>llm-gateway-211-s</code> 自 2026-12-24T22:03:06Z 优雅停止（Exit 0）后未再拉起；nginx upstream 仅 8781；8784 无监听（curl rc=7）⇒ 健康检查连接被拒。恢复需启动副节点（部署动作，未执行）。</p>
       </div>
       <div class="r">
         <div class="h"><span>外层反向代理访问日志</span><span class="sev mid">中 · 部署侧</span></div>
@@ -212,7 +229,24 @@
       <tbody>
         <tr><td><code>go test ./mcp ./middleware ./internal/auth ./domains/secretmask -count=1</code></td><td class="ok">4 包 ok</td></tr>
         <tr><td><code>go test ./mcp ./middleware -run 'TestRound21|TestRound20|TestLoggingMiddleware_(RedactsMCP|MCPFilter)' -count=1</code></td><td class="ok">定向用例 ok</td></tr>
-        <tr><td><code>PATH=/opt/homebrew/bin:$PATH GOTOOLCHAIN=local python3 tasks/nc_round15.py</code></td><td class="ok">14/14 负控变红并还原</td></tr>
+        <tr><td><code>PATH=/opt/homebrew/bin:$PATH GOTOOLCHAIN=local python3 tasks/nc_round15.py</code></td><td class="ok">15/15 负控变红并还原</td></tr>
+        <tr><td><code>go test ./middleware -run 'TestLoggingMiddleware_(RedactsMCP|MCPFilter)' -count=1</code></td><td class="ok">3 用例 PASS</td></tr>
+        <tr><td><code>go test ./mcp -run 'TestRound18AuditWorkAndAgent' -count=1</code></td><td class="ok">PASS（agent_id 三接口语义）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Goal 验收：第十九轮复核（211 只读核对） <span class="tag">GOAL CHECK</span></h2>
+    <table>
+      <thead><tr><th>验收项</th><th>实测读数</th><th>判定</th></tr></thead>
+      <tbody>
+        <tr><td>3569 版本</td><td>现役 <code>2.6.22-338cb7a2-20261230-3579</code>（<code>git_sha=338cb7a2</code>、<code>build_date=20261230</code>、<code>runtime_role=active</code>）</td><td class="warn">已推进（非 3569）</td></tr>
+        <tr><td>MCP 健康</td><td><code>/mcp/control/healthz</code> 200 <code>ok</code>；<code>/mcp/control/health</code> 匿名 503（admin token 未配置）</td><td class="ok">健康</td></tr>
+        <tr><td>副节点只读核对</td><td><code>llm-gateway-211-s</code> Exited(0) 自 2026-12-24T22:03:06Z；端口映射 8784→8781；nginx upstream 仅 8781；仅 8781 监听</td><td class="warn">未运行</td></tr>
+        <tr><td>授权查询</td><td>管理员登录 200（admin / super_admin）；<code>/api/auth/me</code> 200</td><td class="ok">可用</td></tr>
+        <tr><td>8784 健康原因</td><td>无监听 ⇒ curl rc=7 连接被拒；副节点 12-24 优雅停止（Exit 0）后未再拉起；单活 8781</td><td class="warn">根因已定位</td></tr>
+        <tr><td>三接口 <code>agent_id</code> 过滤</td><td>带 super_admin JWT 经代理与直连均 503（<code>MCP_GATEWAY_ADMIN_TOKEN</code> 未配置）；源码用例 <code>TestRound18AuditWorkAndAgent</code> PASS</td><td class="bad">线上阻塞</td></tr>
       </tbody>
     </table>
   </div>
