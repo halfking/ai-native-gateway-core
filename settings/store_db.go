@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 )
 
 // poolDB is the minimal PG surface StoreDB uses.
@@ -33,7 +35,8 @@ type poolDB interface {
 // StoreDB persists settings to settings_kv / tenant_settings_kv.
 // It is the write side of the priority chain (DB > env > default).
 type StoreDB struct {
-	pool poolDB
+	pool  poolDB
+	reads singleflight.Group
 }
 
 // NewStoreDB wires the backend to a PG connection pool.
@@ -62,6 +65,16 @@ func (s *StoreDB) Get(scope Scope, key string) (jsonRawMessage, error) {
 	if scope == ScopeTenant {
 		return nil, fmt.Errorf("use GetTenant for tenant scope")
 	}
+	// Only overlapping reads share work. Do not retain settings across requests
+	// or expose a mutable buffer shared with another reader.
+	value, err, _ := s.reads.Do(key, func() (any, error) { return s.readSetting(key) })
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Clone(value.([]byte)), nil
+}
+
+func (s *StoreDB) readSetting(key string) ([]byte, error) {
 	var raw []byte
 	ctx, cancel := context.WithTimeout(context.Background(), settingsQueryTimeout)
 	defer cancel()
@@ -80,6 +93,7 @@ func (s *StoreDB) Get(scope Scope, key string) (jsonRawMessage, error) {
 // Set writes the value, stashing the old value in prev_value for rollback.
 // Returns the previous value (or nil if first write).
 func (s *StoreDB) Set(scope Scope, key string, value any) (jsonRawMessage, error) {
+	defer s.reads.Forget(key)
 	if scope == ScopeTenant {
 		return nil, fmt.Errorf("use SetTenant for tenant scope")
 	}
@@ -339,6 +353,7 @@ func (s *StoreDB) ListTenant(tenantID string) (map[string]jsonRawMessage, error)
 // Rollback reverts key to its prev_value. Returns the value that was
 // written as the new "current" value.
 func (s *StoreDB) Rollback(scope Scope, key, tenantID string) (jsonRawMessage, error) {
+	defer s.reads.Forget(key)
 	if scope != ScopeTenant && isSessionWriteKey(key) {
 		return s.mutateSessionWriteSetting(key, nil, true)
 	}
@@ -375,6 +390,7 @@ func (s *StoreDB) Rollback(scope Scope, key, tenantID string) (jsonRawMessage, e
 
 // Delete removes a setting (platform or tenant).
 func (s *StoreDB) Delete(scope Scope, key, tenantID string) error {
+	defer s.reads.Forget(key)
 	var err error
 	if scope == ScopeTenant {
 		_, err = s.pool.Exec(context.Background(),
