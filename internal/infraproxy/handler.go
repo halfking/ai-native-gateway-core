@@ -93,11 +93,80 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 4. 注入JWT并代理到memora
 	r.Header.Set("Authorization", "Bearer "+token)
 
-	// 修改请求路径：/api/v1/infrastructure/* → /api/mcp/infrastructure/*
-	r.URL.Path = "/api/mcp" + r.URL.Path[len("/api/v1"):]
+	// 5. 路径映射：gateway 的 /api/v1/infrastructure/* → memora 的 /api/mcp/infrastructure/*
+	//
+	// ★ 为什么需要显式映射而不是简单前缀替换 ★：
+	//
+	// gateway 侧用「单数 + query 参数」命名（/server?identifier=211），
+	// 而 memora 的 MCP 路由用「复数 + 路径参数」命名（/servers/:identifier）。
+	// 简单的前缀替换会产出 /api/mcp/infrastructure/server —— 那是**不存在的路径**
+	// ⇒ memora 直接 404 ⇒ 功能看起来"通了"（token 签发成功）但永远拿不到数据。
+	//
+	// 所以这里按 (method, gateway 路径) 显式映射到 memora 的真实路径，
+	// 并把 query 参数搬进路径参数。映射表是**单一事实源**：新增/改名时
+	// 只改这一处，且路由缺失会在本地被下面的测试钉住。
+	targetPath, ok := mapToMemoraPath(r)
+	if !ok {
+		http.Error(w, "unsupported infrastructure route", http.StatusNotFound)
+		return
+	}
+	r.URL.Path = targetPath
 	r.RequestURI = ""
 
 	h.reverseProxy.ServeHTTP(w, r)
+}
+
+// mapToMemoraPath 把 gateway 的 infrastructure 路由映射到 memora 的 MCP 路径。
+//
+// 返回值 ok=false 表示该 (method, path) 没有对应目标 ⇒ 调用方应 404 而不是
+// 把请求原样透过去（原样透传会打到 memora 上一个语义相近但参数形态不同的路径，
+// 产生更难排查的 404）。
+func mapToMemoraPath(r *http.Request) (string, bool) {
+	const (
+		gwPrefix = "/api/v1/infrastructure"
+		memPrefix = "/api/mcp/infrastructure"
+	)
+
+	path := r.URL.Path
+	if len(path) < len(gwPrefix) || path[:len(gwPrefix)] != gwPrefix {
+		return "", false
+	}
+	suffix := path[len(gwPrefix):] // e.g. "/server" or "/query"
+
+	switch {
+	case r.Method == http.MethodPost && suffix == "/query":
+		return memPrefix + "/query", true
+
+	case r.Method == http.MethodGet && suffix == "/server":
+		// memora: GET /servers/:identifier
+		id := r.URL.Query().Get("identifier")
+		if id == "" {
+			return "", false
+		}
+		return memPrefix + "/servers/" + url.PathEscape(id), true
+
+	case r.Method == http.MethodGet && suffix == "/service":
+		// memora: GET /services/:name
+		name := r.URL.Query().Get("name")
+		if name == "" {
+			return "", false
+		}
+		return memPrefix + "/services/" + url.PathEscape(name), true
+
+	case r.Method == http.MethodGet && suffix == "/database":
+		// memora: GET /databases?server=…&type=…
+		// 查询参数形态一致 ⇒ 原样保留 query string。
+		if r.URL.Query().Get("server") == "" {
+			return "", false
+		}
+		return memPrefix + "/databases", true
+
+	case r.Method == http.MethodGet && suffix == "/health":
+		// memora: GET /infrastructure/health
+		return memPrefix + "/health", true
+	}
+
+	return "", false
 }
 
 // ProxyQuery 代理语义搜索请求
