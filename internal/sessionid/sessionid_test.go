@@ -183,3 +183,31 @@ func (f fakeBackend) Get(_ settings.Scope, key string) ([]byte, error) {
 func (f fakeBackend) Set(_ settings.Scope, _ string, _ any) ([]byte, error) { return nil, nil }
 func (f fakeBackend) GetTenant(_, key string) ([]byte, error)               { return f.store[key], nil }
 func (f fakeBackend) SetTenant(_, _ string, _ any) ([]byte, error)          { return nil, nil }
+
+type countingAliasBackend struct {
+	fakeBackend
+	reads int
+}
+
+func (b *countingAliasBackend) Get(settings.Scope, string) ([]byte, error) {
+	b.reads++
+	return []byte(`"conversation_key"`), nil
+}
+func TestAliasSnapshotPerBody(t *testing.T) {
+	old := settings.Global
+	t.Cleanup(func() { settings.Global = old })
+	r := settings.NewRegistry()
+	for _, s := range settings.SessionSpecs() {
+		if s.Key == "session.id_body_keys" {
+			r.MustRegisterSpec(s)
+		}
+	}
+	b := new(countingAliasBackend)
+	r.RegisterBackend(settings.ScopePlatform, b)
+	settings.Global = r
+	for i := 1; i <= 2; i++ {
+		if FromBody([]byte(`{"messages":[{"metadata":{"conversation_key":"gw_nested"}}]}`)) != "gw_nested" || b.reads != i {
+			t.Fatalf("parse %d, alias reads %d", i, b.reads)
+		}
+	}
+}
