@@ -39,7 +39,7 @@ func OpenJournal(ctx context.Context, path string) (*sql.DB, error) {
 	if err := file.Close(); err != nil {
 		return nil, fmt.Errorf("sqlite: 关闭日志文件 %s 失败: %w", path, err)
 	}
-	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "_busy_timeout=75&_synchronous=FULL&_txlock=immediate"}
+	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "_journal_mode=WAL&_busy_timeout=75&_synchronous=FULL&_txlock=immediate"}
 	db, err := sql.Open(name, dsn.String())
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: 打开日志 %s 失败: %w", path, err)
