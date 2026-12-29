@@ -1,11 +1,12 @@
 package executors
 
-// executor_probe_one_flight.go — P0-D model-scoped single-flight for ProbeSync.
+// executor_probe_one_flight.go — P0-D tenant/model-scoped single-flight for ProbeSync.
 // Redis SET NX PX is the cross-instance lock; memory fallback when Redis is
 // down (multi-instance may each probe once — planning §风险可接受).
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 
@@ -17,7 +18,7 @@ const (
 	probeOneFlightDefaultTTL = 8 * time.Second
 )
 
-// ProbeOneFlight is the (model) single-flight lock around ProbeSync.
+// ProbeOneFlight is the (tenant, model) single-flight lock around ProbeSync.
 // TryAcquire true = this caller owns the probe; false = another request
 // already holds it (skip ProbeSync — 上游调用不重复).
 type ProbeOneFlight interface {
@@ -94,4 +95,10 @@ func (r *RedisProbeOneFlight) TryAcquire(ctx context.Context, model string, ttl 
 		return true // fail-open → local/other instances may still probe
 	}
 	return ok
+}
+
+// ProbeSync recovers tenant-specific node state. A lease for another tenant
+// cannot satisfy this request. Length-prefix the tenant to avoid ambiguous pairs.
+func probeFlightScope(tenant, model string) string {
+	return strconv.Itoa(len(tenant)) + ":" + tenant + model
 }
