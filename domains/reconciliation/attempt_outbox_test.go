@@ -175,3 +175,80 @@ func TestAttemptOutboxSerializesProjectorsWithoutBlockingAppends(t *testing.T) {
 		t.Fatalf("second projector did not resume remaining events: %v, events=%v", err, handled)
 	}
 }
+
+func TestAttemptOutboxCoalescesContendedWrites(t *testing.T) {
+	requireAttemptJournal(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	o, err := openAttemptOutbox(ctx, filepath.Join(t.TempDir(), "queue.db"), sqlite.OpenJournal, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	conn, err := o.journal.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	const n = 24
+	results := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func() { results <- o.MarkDispatched(ctx, string(rune('a'+i))) }()
+	}
+	// Hold the only connection. No caller may acknowledge an uncommitted event.
+	select {
+	case err := <-results:
+		t.Fatalf("early return: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if waits := o.journal.Stats().WaitCount; waits != 1 {
+		t.Fatalf("want one writer waiting for SQLite, got %d", waits)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range n {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := o.journal.QueryRowContext(ctx, "SELECT count(DISTINCT payload) FROM attempt_events").Scan(&count); err != nil || count != n {
+		t.Fatalf("got %d distinct events: %v", count, err)
+	}
+}
+
+func TestAttemptBatchAtomicFailureAndCancellation(t *testing.T) {
+	requireAttemptJournal(t)
+	ctx := context.Background()
+	o, err := openAttemptOutbox(ctx, filepath.Join(t.TempDir(), "queue.db"), sqlite.OpenJournal, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	if _, err = o.journal.Exec("CREATE TRIGGER abort_write BEFORE INSERT ON attempt_events WHEN NEW.payload=x'02' BEGIN SELECT RAISE(ABORT,'test abort'); END"); err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	var writes []*journalWrite
+	for i, c := range []context.Context{ctx, canceled, ctx} {
+		w := &journalWrite{ctx: c, payload: []byte{byte(i)}, result: make(chan error, 1)}
+		writes = append(writes, w)
+		o.pending <- w
+	}
+	o.flushWrites()
+	for i, w := range writes {
+		err := <-w.result
+		if err == nil || errors.Is(err, context.Canceled) != (i == 1) {
+			t.Fatalf("write %d: %v", i, err)
+		}
+	}
+	var n int
+	if err = o.journal.QueryRow("SELECT count(*) FROM attempt_events").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("partial write %d: %v", n, err)
+	}
+	if err = o.MarkDispatched(ctx, "next"); err != nil {
+		t.Fatal(err)
+	}
+}
