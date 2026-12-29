@@ -63,7 +63,7 @@ ssh root@154 "nginx -T 2>&1 | grep client_max_body_size"
 
 完整的配置指南、故障排查和最佳实践，请查看：
 
-📖 **[Nginx 多模态请求配置指南](../../docs/nginx-multimodal-config-guide.md)**
+📖 **[Nginx 多模态请求配置指南](../../docs/archive/process/process/2026-07/nginx-multimodal-config-guide.md)**
 
 ## 相关文件
 

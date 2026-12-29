@@ -108,6 +108,6 @@ bash scripts/test-public-download-api.sh https://llmgo.kxpms.cn
 
 ## 相关文档
 
-- [分发与激活 — 部署架构](../../docs/分发与激活/03-部署架构.md)
+- [分发与激活 — 部署架构](../../docs/archive/process/distribution-activation/03-部署架构.md)
 - [installer README](../../installer/README.md)
-- [无缝部署指南](../../docs/分发与激活/seamless-deployment-guide.md)
+- [无缝部署指南](../../docs/archive/process/distribution-activation/seamless-deployment-guide.md)
