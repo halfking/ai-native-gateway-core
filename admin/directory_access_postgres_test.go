@@ -29,13 +29,13 @@ func TestDirectoryAccessPostgres(t *testing.T) {
 	}
 	run(`SET LOCAL search_path=pg_temp;
 	CREATE TEMP TABLE users(id int PRIMARY KEY,tenant_id text,username text,org_id int,role text,roles text[],enabled bool,updated_at timestamptz);
-	CREATE TEMP TABLE organizations(id int PRIMARY KEY,tenant_id text,name text,is_default bool,enabled bool);
+	CREATE TEMP TABLE organizations(id int PRIMARY KEY,tenant_id text,code text,name text,description text,is_default bool,enabled bool,created_at timestamptz,updated_at timestamptz);
 	CREATE TEMP TABLE mcp_scope_blocks(tenant_id text,scope text,subject_key text,service text,updated_by text,PRIMARY KEY(tenant_id,scope,subject_key,service));
 	ALTER TABLE users ADD COLUMN display_name text DEFAULT '',ADD COLUMN password_hash text,
 	ADD COLUMN email text DEFAULT '',ADD COLUMN must_change_password bool DEFAULT false,ADD COLUMN last_login_at timestamptz,
 	ADD COLUMN created_at timestamptz DEFAULT now();
 	CREATE TEMP TABLE org_credit_wallets(org_id int PRIMARY KEY,tenant_id text,balance_credits bigint,locked_credits bigint,credit_limit_credits bigint,credit_policy text,updated_at timestamptz);
-	INSERT INTO organizations VALUES(1,'t','Default',true,true),(2,'t','Target',false,true),(3,'t','Disabled',false,false);
+	INSERT INTO organizations VALUES(1,'t','default','Default','',true,true,now(),now()),(2,'t','target','Target','',false,true,now(),now()),(3,'t','disabled','Disabled','',false,false,now(),now());
 	INSERT INTO users(id,tenant_id,username,org_id,role,roles,enabled) VALUES
 	(1,'t','ta',1,'tenant_admin','{}',true),
 	(2,'t','peer',2,'user','{user,tenant_admin}',true),

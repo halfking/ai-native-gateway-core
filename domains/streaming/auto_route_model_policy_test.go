@@ -38,7 +38,7 @@ func TestAutoRequestReselectSkipsForbiddenModels(t *testing.T) {
 		CREATE TEMP TABLE org_model_policies_active (org_id bigint, canonical_name text, mode text);
 		CREATE TEMP TABLE user_model_policies_active (user_id bigint, canonical_name text, mode text);
 		CREATE TEMP TABLE users (id bigint, org_id bigint, username text, enabled boolean, tenant_id text);
-		CREATE TEMP TABLE organizations (id bigint, tenant_id text, enabled boolean, is_default boolean);
+		CREATE TEMP TABLE organizations (id bigint, tenant_id text, code text, name text, description text, is_default boolean, enabled boolean, created_at timestamptz, updated_at timestamptz);
 		CREATE TEMP TABLE applications (id bigint, enabled boolean, allowed_models_json jsonb);
 		INSERT INTO tenant_model_policies_active VALUES ('review-tenant', 'tenant-denied', 'deny');
 		INSERT INTO org_model_policies_active VALUES (4, 'org-denied', 'deny');

@@ -32,13 +32,14 @@ func quotaTestService(t *testing.T) *Service {
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	for _, table := range []string{"users", "api_keys", "stats_event_dedup", "request_metrics", "usage_facts", "period_quota_policies", "tenant_credit_wallets", "org_credit_wallets", "user_credit_wallets", "billing_precheck_log", "tenant_subscriptions", "credit_ledger_with_current_month"} {
+	for _, table := range []string{"users", "api_keys", "stats_event_dedup", "request_metrics", "usage_facts", "period_quota_policies", "organizations", "tenant_credit_wallets", "org_credit_wallets", "user_credit_wallets", "billing_precheck_log", "tenant_subscriptions", "credit_ledger_with_current_month"} {
 		_, err = pool.Exec(ctx, "CREATE TEMP TABLE "+table+" AS TABLE public."+table+" WITH NO DATA")
 		require.NoError(t, err)
 	}
 	_, err = pool.Exec(ctx, `
-   CREATE TEMP TABLE organizations(id int,tenant_id text,is_default boolean,enabled boolean);
-   INSERT INTO organizations VALUES(8,'sample',false,true),(9,'sample',false,true);
+   INSERT INTO organizations (id,tenant_id,code,name,is_default,enabled,description,created_at,updated_at) 
+     VALUES(8,'sample','org-a','Org A',false,true,'',now(),now()),
+           (9,'sample','org-b','Org B',false,true,'',now(),now());
    CREATE TEMP TABLE period_quota_reservations(
      tenant_id text NOT NULL, scope text NOT NULL, subject_key text NOT NULL, request_id text NOT NULL,
      credits bigint NOT NULL, started_at timestamptz NOT NULL, expires_at timestamptz NOT NULL,
