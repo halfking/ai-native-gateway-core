@@ -614,6 +614,11 @@ type Handler struct {
 	// 查表读面；nil ⇒ h.db。让「无可用供应商 ⇒ 503」与「DB 错误 ⇒ 500」的
 	// 分流能被 pgxmock 直接钉住。
 	routingProbeDB queryRower
+
+	// keyPatchOverride 是 patchKey 的读写查询面（★ 2026-12-29 R-L463-1 同族缺口 ★）：
+	// nil ⇒ h.db（keyPatchQuerier）。让「owner_user 必须属于 key 所在租户，否则
+	// 400 且不写库」这条安全判据能被 pgxmock 单测钉住。
+	keyPatchOverride keyPatchDB
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model
