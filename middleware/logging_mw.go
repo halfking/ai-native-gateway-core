@@ -3,6 +3,7 @@ package middleware
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +120,7 @@ func emitRequestLog(rw *loggingResponseWriter, r *http.Request, start time.Time)
 		"method", r.Method,
 		"path", r.URL.Path,
 		"route", routePattern(r),
-		"query", compactQuery(r.URL.RawQuery),
+		"query", compactQueryForPath(r.URL.Path, r.URL.RawQuery),
 		"status", status,
 		"status_text", http.StatusText(status),
 		"duration_ms", dur.Milliseconds(),
@@ -187,12 +188,74 @@ func requestBytes(r *http.Request) int64 {
 // （key / token），其余参数原样保留 ⇒ 运维在日志里看到的普通 query
 // 语义零变化。
 func compactQuery(raw string) string {
+	return compactQueryForPath("", raw)
+}
+
+// compactQueryForPath redacts query values before truncation. Path-scoped
+// redaction (R21-1) covers the MCP control plane's audit/analysis filters:
+// those values are free-text fields masked in audit events (rounds 14-17),
+// and forwarding logs would otherwise persist the raw identifiers.
+func compactQueryForPath(path, raw string) string {
 	const max = 512
-	redacted := auth.RedactQueryCredentials(raw)
+	redacted := raw
+	if isMCPControlLogPath(path) {
+		redacted = redactMCPAuditQueryParams(redacted)
+	}
+	redacted = auth.RedactQueryCredentials(redacted)
 	if len(redacted) <= max {
 		return redacted
 	}
 	return redacted[:max] + "…"
+}
+
+// mcpAuditPIIQueryParams are the audit/analysis filter parameters that carry
+// caller-supplied free text (see mcp.analysisFilterFromRequest). Structured
+// filters (tenant/key_id/adapter/kind/outcome/sensitivity/since/until/limit)
+// stay readable for operators.
+var mcpAuditPIIQueryParams = map[string]bool{
+	"user_id":          true,
+	"org_id":           true,
+	"department":       true,
+	"team":             true,
+	"application_code": true,
+	"client_profile":   true,
+	"workload_id":      true,
+	"capability":       true,
+	"work":             true,
+	"tool":             true,
+}
+
+func isMCPControlLogPath(path string) bool {
+	return strings.HasPrefix(path, "/mcp/control/") || strings.HasPrefix(path, "/api/admin/mcp/")
+}
+
+// redactMCPAuditQueryParams mirrors the credential redactor's order-preserving
+// pass for the MCP-only PII filter set.
+func redactMCPAuditQueryParams(raw string) string {
+	if raw == "" || !strings.Contains(raw, "=") {
+		return raw
+	}
+	parts := strings.Split(raw, "&")
+	changed := false
+	for i, part := range parts {
+		name, value, ok := strings.Cut(part, "=")
+		if !ok || value == "" {
+			continue
+		}
+		decoded := name
+		if unescaped, err := url.QueryUnescape(name); err == nil {
+			decoded = unescaped
+		}
+		if !mcpAuditPIIQueryParams[decoded] {
+			continue
+		}
+		parts[i] = name + "=[REDACTED]"
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	return strings.Join(parts, "&")
 }
 
 // errorKind returns a short, queryable label for the HTTP

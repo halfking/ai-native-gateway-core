@@ -318,10 +318,18 @@ func uniqueJSONKey(key string, used map[string]bool) string {
 //
 // ★ 返回 (是否命中, 占位符)。
 //
-// ★ 只处理**整数**字面量：三条数字类 PII 规则（手机号／身份证／银行卡）
+// ★ 2026-12-30（第二十一轮批判式审计轮 R21-2）★：**非整数字面量也要判定**。
 //
-//	都是整数形状 ⇒ 带小数点或指数的字面量**不可能**命中
-//	⇒ 不做判定（避免误伤）。
+//	根因：此处曾以 `isJSONIntegerLiteral` 直接放行带小数点／指数的字面量，
+//	  注释假定「三条数字类 PII 规则都是整数形状 ⇒ 带小数点的字面量不可能
+//	  命中」⇒ ⇒ 该前提**不成立**：`\b\d{16,19}\b` 与手机号规则的 `\b`
+//	  把 `.` 视为边界 ⇒ ⇒ `13800138000.0` / `4111111111111111.0`
+//	  （Python/pandas 等把数字 JSON 化成浮点的常见形态）的**整数部分**
+//	  仍然命中规则。
+//	实测 PROBE-R21-N：`{"phone":13800138000.0}` ⇒ 原样回出（明文）。
+//	修法：去掉整数限定，所有 JSON 数字字面量一律走同一规则判定；未命中的
+//	  小数仍逐字节保真（`1.50` 不改写），20 位大整数仍不命中（规则只覆盖
+//	  16–19 位，既有契约不变）。
 //
 // ★ 用 `Mask` 对「哨兵前缀 + 原始字面量」做一次判定（规则表是唯一事实源）
 //
@@ -331,7 +339,7 @@ func (r *Redactor) numericPIIForLiteral(literal string) (bool, string) {
 	if !r.maskPII {
 		return false, ""
 	}
-	if !isJSONIntegerLiteral(literal) {
+	if literal == "" {
 		return false, ""
 	}
 	masked := r.Mask("num:" + literal)
@@ -344,26 +352,6 @@ func (r *Redactor) numericPIIForLiteral(literal string) (bool, string) {
 		return true, "[REDACTED]"
 	}
 	return true, masked[idx : idx+end+1]
-}
-
-// isJSONIntegerLiteral 报告该字面量是否是**纯整数**（可带负号）。
-func isJSONIntegerLiteral(literal string) bool {
-	if literal == "" {
-		return false
-	}
-	start := 0
-	if literal[0] == '-' {
-		start = 1
-	}
-	if start >= len(literal) {
-		return false
-	}
-	for i := start; i < len(literal); i++ {
-		if literal[i] < '0' || literal[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // scanJSONStringEnd 返回该字符串字面量的**结束下标**（含收尾引号）。

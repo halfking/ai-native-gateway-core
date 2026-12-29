@@ -96,6 +96,24 @@ NEG = [
      "\tfilter.Limit = 0\n\tw.Header().Set(\"Content-Type\", \"application/x-ndjson\")",
      "\tfilter = AuditFilter{TenantID: c.auditTenant(r)}\n\tw.Header().Set(\"Content-Type\", \"application/x-ndjson\")",
      "./mcp/", "TestRound17AuditExportHonorsFilterDimensions"),
+    # ── 第二十／二十一轮负控（★ 补 R18–R20 零负控覆盖的缺口 ★）──
+    #
+    # R20：agent 对账的 HMAC 标签比较被摘掉 ⇒ 只剩「脱敏显示值」相等
+    #   ⇒ ⇒ 按原值筛选时同占位符的其它身份会混入（或恒零命中）。
+    ("NC-R20-1", "mcp/audit.go",
+     "&& !hmac.Equal(entry.agentTag, tag) {",
+     "&& !hmac.Equal(entry.agentTag, tag) && false {",
+     "./mcp/", "TestRound20AgentReconciliation"),
+    # R21-1：访问日志的 MCP 审计过滤 PII 参数遮蔽被关掉 ⇒ 原值进日志。
+    ("NC-R21-1", "middleware/logging_mw.go",
+     "\tif isMCPControlLogPath(path) {",
+     "\tif false {",
+     "./middleware/", "TestLoggingMiddleware_RedactsMCPAuditFilterPII"),
+    # R21-2：JSON 数字字面量重新按「整数限定」放行 ⇒ 小数形态 PII 泄漏。
+    ("NC-R21-2", "mcp/redact.go",
+     "\tmasked := r.Mask(\"num:\" + literal)",
+     "\tif strings.ContainsAny(literal, \".eE\") {\n\t\treturn false, \"\"\n\t}\n\tmasked := r.Mask(\"num:\" + literal)",
+     "./mcp/", "TestRound21NumericFractionRedaction"),
 ]
 
 
