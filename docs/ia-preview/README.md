@@ -106,3 +106,9 @@
 - **判据**：`web/src/views/UsersView.responsive.test.ts` 新增 CSSOM 断言（`padding-inline` 8px + `.col-actions` 仍 6px）；`UsersView.responsive.test.ts` + `UsersView.test.ts` 19 passed。
 - **新增真机探针** `maestro/tools/assert-users-table-1440.mjs`（超管会话；测 scroller 横向溢出 / 操作列 sticky gap /「变更角色」按钮可视 / 行高 / 异常兜底；退出码走 `result.mjs` 0/1/2）。
 - **诚实边界**：修复后的真机读数尚未取得 —— 211 当前构建（24de6d25）`/api/users?limit=5` 持续 503 `aggregate read timed out`（~5.15s，多次复测），页面显示「用户记录没能加载出来，请重试」；修复仅经 CSSOM 单测＋夹具收缩量验证（真机 1122 ≤ 1144 为推导值），待在 211 恢复后或新构建部署后复测。
+
+### /users 宽表 1440 真机复测结论与列宽二次收窄（2026-12-29 晚）
+
+- **真机复测（211 build 3578 / ce502991-dirty，235 用户，1440 视口＋侧栏 248）**：`maestro/tools/assert-users-table-1440.mjs` ⇒ `RESULT: PASS（11 条）`，读数 `scroller=1144 scrollW=1144 table=1144 actGap=0/0 firstRowH=157`；表格真实 min-content 实测 1122.4px（余量 ~21.6px）⇒ 上节 1122 推导值获真机确认。
+- **二次收窄（提交 a6832f8f06，尚未部署）**：用户名 `.col-user .bar-cell` min-width 140→100px、`strong`/`.cell-sub` 上限 120→100px（BarCell 自带 min-width 会顶住列宽，须同步覆盖）；`.cell-clip` 110→100px；配额内联 `font-size:0.85rem` 改为 `.quota-cell` 12px；最后登录 `.mono-time` 12px。`title` 保留全文；`.col-actions` 170/6px 与 `padding-inline:8px` 不变。
+- **真机等价验证（211 活页面，注入与 `web/dist/assets/UsersView-C3eFxTbC.css` 逐条等价的 scoped 规则，无 `!important`，使用页面自身 scope 属性）**：min-content 1122.4→1045.9px（余量 ~98px），`scrollWidth` 仍 1144 零溢出、sticky gap 0；computed：配额/最后登录 12px、bar-cell min-width 100px、strong/cell-sub/clip 100px。真机当前仍运行 build 3578，二次收窄待后续部署生效（本次未部署）。
