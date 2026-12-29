@@ -1125,6 +1125,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 			DisplayName: req.DisplayName,
 			Email:       req.Email,
 			Role:        req.Role,
+			Roles:       createRoles,
 			Enabled:     true,
 		})
 		if cerr != nil {
@@ -1368,13 +1369,18 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	// ── Casdoor 双写（先写 Casdoor，再写本地镜像）──────────────────────────
 	// ErrNotFound = 该本地用户没有 Casdoor 映射（native / 本地用户）⇒ 仅本地写。
 	// 其它错误 ⇒ 502 且不执行本地 UPDATE（下一轮目录同步也会按 Casdoor 收敛）。
+	var providerRoles []string
+	if req.Roles != nil {
+		providerRoles = *req.Roles
+	}
 	if um := h.casdoorUserManager(); um != nil &&
-		(req.DisplayName != nil || req.Email != nil || req.Role != nil || req.Enabled != nil || req.Password != nil) {
+		(req.DisplayName != nil || req.Email != nil || req.Role != nil || req.Roles != nil || req.Enabled != nil || req.Password != nil) {
 		pctx, pcancel := context.WithTimeout(r.Context(), providerWriteTimeout)
 		_, perr := um.UpdateUser(pctx, id, &authplugin.UpdateUserRequest{
 			DisplayName: req.DisplayName,
 			Email:       req.Email,
 			Role:        req.Role,
+			Roles:       providerRoles,
 			Enabled:     req.Enabled,
 			Password:    req.Password,
 		})

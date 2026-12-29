@@ -68,17 +68,53 @@ func TestMapCasdoorRoleNames_ClosedSet(t *testing.T) {
 		{[]string{"super_admin"}, "super_admin"},
 		{[]string{"super-admin"}, "super_admin"},
 		{[]string{"tenant_admin"}, "tenant_admin"},
+		{[]string{"tenant-admin"}, "tenant_admin"},
 		{[]string{"org_admin"}, "org_admin"},
 		{[]string{"org-admin"}, "org_admin"},
+		// ★ 2026-12-30（W2 轮）：T-04 新增的两个可授权角色必须在映射表里
+		//   （此前只认前三个 ⇒ 授予后被目录同步/登录都读成 user，且写路径
+		//   还会把该用户从全部受管角色里摘掉）。
+		{[]string{"content_auditor"}, "content_auditor"},
+		{[]string{"content-auditor"}, "content_auditor"},
+		{[]string{"ops_readonly"}, "ops_readonly"},
+		{[]string{"ops-readonly"}, "ops_readonly"},
 		{[]string{"some-other"}, "user"},
 		{[]string{}, "user"},
 		{nil, "user"},
-		// 首个命中优先（与 auth_provider.go#mapRole 原实现同序）
-		{[]string{"tenant_admin", "admin"}, "tenant_admin"},
+		// ★ 多角色 ⇒ **按固定优先级**取最高角色（不再依赖 Casdoor 角色数组的
+		//   返回顺序：同挂 admin + org_admin 时低角色在前会被误取成 org_admin）。
+		{[]string{"tenant_admin", "admin"}, "super_admin"},
+		{[]string{"admin", "tenant_admin"}, "super_admin"},
+		{[]string{"org_admin", "tenant_admin"}, "tenant_admin"},
+		{[]string{"ops_readonly", "content_auditor"}, "content_auditor"},
 	}
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, mapCasdoorRoleNames(tc.names), "names=%v", tc.names)
 	}
+}
+
+// mapCasdoorRoleList 返回**完整角色集**（主角色在首、按固定优先级、去重）。
+// ★ 登录（mapRoles）／目录同步（upsertUser）／登录物化（casdoorUserRole）／
+//   用户管理（convertUser）必须走同一判据 ⇒ 否则「列表里是 tenant_admin、
+//   登录后是 super_admin」这种漂移会再次出现。
+func TestMapCasdoorRoleList_PriorityAndDedup(t *testing.T) {
+	assert.Equal(t, []string{"super_admin"}, mapCasdoorRoleList([]string{"admin"}))
+	assert.Equal(t, []string{"super_admin"}, mapCasdoorRoleList([]string{"super-admin"}))
+	assert.Equal(t, []string{"tenant_admin", "org_admin"},
+		mapCasdoorRoleList([]string{"tenant_admin", "org_admin"}))
+	// ★ 顺序无关 ⇒ 高权限恒在前
+	assert.Equal(t, []string{"super_admin", "tenant_admin"},
+		mapCasdoorRoleList([]string{"tenant_admin", "admin"}))
+	assert.Equal(t, []string{"super_admin", "tenant_admin"},
+		mapCasdoorRoleList([]string{"admin", "tenant_admin"}))
+	// ★ 去重（admin 与 super_admin 是同一个本地角色的两个写法）
+	assert.Equal(t, []string{"super_admin"},
+		mapCasdoorRoleList([]string{"admin", "super_admin", "admin"}))
+	// ★ 未知角色 ⇒ 回落 user（且不得把未知角色带进数组）
+	assert.Equal(t, []string{"user"}, mapCasdoorRoleList(nil))
+	assert.Equal(t, []string{"user"}, mapCasdoorRoleList([]string{"nope"}))
+	assert.Equal(t, []string{"tenant_admin"},
+		mapCasdoorRoleList([]string{"tenant_admin", "nope"}))
 }
 
 // 登录路径 mapRole 仍走同一判据（不得静默偏离）。
@@ -528,6 +564,20 @@ func TestDirectoryHTTPSource_OrganizationsAndBasicAuth(t *testing.T) {
 
 func TestDirectoryHTTPSource_UsersPaginatedWithTotal(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// ★ 2026-12-30（W2 轮）：角色成员关系只存在 role.users ⇒ 目录同步必须
+		//   逐组织拉 /api/get-roles 反查（/api/get-users 只读 user 表、roles 是
+		//   虚拟字段、列表响应的 roles 恒空）⇒ 假服务端也必须提供 get-roles。
+		if r.URL.Path == "/api/get-roles" {
+			if r.URL.Query().Get("owner") != "built-in" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","data":[
+				{"owner":"built-in","name":"tenant_admin","users":["built-in/b"]}
+			]}`))
+			return
+		}
 		if r.URL.Path != "/api/get-users" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -560,7 +610,30 @@ func TestDirectoryHTTPSource_UsersPaginatedWithTotal(t *testing.T) {
 	assert.True(t, complete)
 	require.Len(t, users, 3)
 	assert.Equal(t, []string{"admin"}, users[0].RoleNames)
+	// ★ 用户 b 的角色只存在于 role.users（get-users 不带 roles）⇒ 必须被反查补上
+	assert.Equal(t, []string{"tenant_admin"}, users[1].RoleNames)
 	assert.True(t, users[2].IsForbidden)
+}
+
+// ★ 2026-12-30（W2 轮）：get-roles 拉取失败 ⇒ **该组织本轮作废**（fail-closed）。
+//   绝不能把「拉不到角色」当成「没有角色」⇒ 那会把全部镜像用户的 role/roles
+//   覆盖成 user（这正是本轮要修的线上缺陷）。
+func TestDirectoryHTTPSource_RoleFetchFailureIsFailClosed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get-roles" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","data":[{"id":"u1","owner":"built-in","name":"a"}]}`))
+	}))
+	defer srv.Close()
+
+	src := NewDirectoryHTTPSource(srv.URL, "c", "s")
+	users, complete, err := src.Users(context.Background(), "built-in")
+	require.Error(t, err, "拉不到角色 ⇒ 必须报错（fail-closed），不得当「没有角色」")
+	assert.Empty(t, users)
+	assert.False(t, complete)
 }
 
 // data2 缺失 ⇒ 以「末页短页」判定完整。

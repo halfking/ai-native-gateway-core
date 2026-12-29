@@ -91,43 +91,83 @@ type DirectorySyncReport struct {
 
 // DirectorySyncer 把 Casdoor 目录镜像进本地表。
 type DirectorySyncer struct {
-	db          DB
-	source      DirectorySource
-	idMapper    *IDMapper
-	now         func() time.Time
-	roleMapping func([]string) string
+	db              DB
+	source          DirectorySource
+	idMapper        *IDMapper
+	now             func() time.Time
+	roleListMapping func([]string) []string
 }
 
 // NewDirectorySyncer 组装同步器。db 需满足包内 DB 接口（*pgxpool.Pool 满足）。
 func NewDirectorySyncer(db DB, source DirectorySource) *DirectorySyncer {
 	return &DirectorySyncer{
-		db:          db,
-		source:      source,
-		idMapper:    NewIDMapper(db),
-		now:         time.Now,
-		roleMapping: mapCasdoorRoleNames,
+		db:              db,
+		source:          source,
+		idMapper:        NewIDMapper(db),
+		now:             time.Now,
+		roleListMapping: mapCasdoorRoleList,
 	}
 }
 
-// mapCasdoorRoleNames 把 Casdoor RBAC 角色名映射为网关闭集角色
-// {super_admin, tenant_admin, org_admin, user}。
+// casdoorRoleAliases 是 Casdoor RBAC 角色名 → 网关闭集角色的唯一映射表。
 //
-// ★ 与登录路径（auth_provider.go#mapRole）**同一判据**：按数组顺序取首个命中。
+// ★ 覆盖 admin/users.go 的全部 6 个可指派角色：此前只认前三个（admin /
+// tenant_admin / org_admin），T-04（2026-12-25）新增的 content_auditor /
+// ops_readonly 既不在受管角色里、也不在映射表里 ⇒ 授予后被目录同步/登录
+// 都读成 user（写路径还会把用户从受管角色里摘掉）。两张表必须与
+// casdoorManagedRoles / admin 角色闭集同步演进。
+var casdoorRoleAliases = map[string]string{
+	"admin":           "super_admin",
+	"super_admin":     "super_admin",
+	"super-admin":     "super_admin",
+	"tenant_admin":    "tenant_admin",
+	"tenant-admin":    "tenant_admin",
+	"org_admin":       "org_admin",
+	"org-admin":       "org_admin",
+	"content_auditor": "content_auditor",
+	"content-auditor": "content_auditor",
+	"ops_readonly":    "ops_readonly",
+	"ops-readonly":    "ops_readonly",
+}
+
+// casdoorLocalRolePriority 是 Casdoor 多角色 → 本地主角色（roles[0]）的固定
+// 优先级：权限高者优先（super_admin > tenant_admin > org_admin >
+// content_auditor > ops_readonly）。不再依赖 Casdoor 角色数组的返回顺序
+// （同挂 admin + org_admin 时低角色在前会被误取成 org_admin）。
+var casdoorLocalRolePriority = []string{
+	"super_admin", "tenant_admin", "org_admin", "content_auditor", "ops_readonly",
+}
+
+// mapCasdoorRoleList 把 Casdoor RBAC 角色名集合映射为本地 roles 数组
+// （主角色在首、按固定优先级、去重；无任何已知角色 ⇒ ["user"]）。
+//
+// ★ 与登录路径（auth_provider.go#mapRoles）、目录同步（upsertUser）、登录物化
+// （user_provisioner.go#casdoorUserRole）、用户管理（convertUser）**同一判据**。
 // ★ 同步与登录必须同一口径 —— 否则「列表里显示 tenant_admin、登录后是
 //
 //	super_admin」这种漂移会再次出现（L436 轮登记过的缺陷）。
-func mapCasdoorRoleNames(names []string) string {
+func mapCasdoorRoleList(names []string) []string {
+	found := make(map[string]bool, len(names))
 	for _, n := range names {
-		switch n {
-		case "admin", "super_admin", "super-admin":
-			return "super_admin"
-		case "tenant_admin", "tenant-admin":
-			return "tenant_admin"
-		case "org_admin", "org-admin":
-			return "org_admin"
+		if local, ok := casdoorRoleAliases[strings.TrimSpace(n)]; ok {
+			found[local] = true
 		}
 	}
-	return "user"
+	out := make([]string, 0, len(found))
+	for _, role := range casdoorLocalRolePriority {
+		if found[role] {
+			out = append(out, role)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"user"}
+	}
+	return out
+}
+
+// mapCasdoorRoleNames 返回主角色（roles[0]）。
+func mapCasdoorRoleNames(names []string) string {
+	return mapCasdoorRoleList(names)[0]
 }
 
 // parseCasdoorTime 解析 Casdoor 的时间串（RFC3339 及无时区形态）。
@@ -299,8 +339,11 @@ func (s *DirectorySyncer) upsertUser(ctx context.Context, orgName string, u Dire
 		return 0, false, false, err
 	}
 
-	role := s.roleMapping(u.RoleNames)
-	roles := []string{role}
+	roles := s.roleListMapping(u.RoleNames)
+	if len(roles) == 0 {
+		roles = []string{"user"}
+	}
+	role := roles[0]
 	enabled := !u.IsForbidden
 
 	if materialized {
@@ -615,16 +658,51 @@ func (s *DirectoryHTTPSource) Organizations(ctx context.Context) ([]DirectoryOrg
 	return out, nil
 }
 
-// Users 分页拉取一个组织的全部用户（/api/get-users?owner=xx&p=&pageSize=）。
+// maxDirectoryPages 是分页拉取的页数上限（防服务端异常导致死循环）。
+const maxDirectoryPages = 1000
+
+// directoryRoleJSON 是 /api/get-roles 返回的 RBAC 角色（只取成员同步需要的字段）。
+//
+// ★ 为什么用户角色必须从 get-roles 反查：Casdoor 的 /api/get-users 只读 user 表
+//   （roles 是虚拟字段，只有单个 /api/get-user 会经
+//   ExtendUserWithRolesAndPermissions 填充）⇒ 列表响应的 roles 恒空。
+//   2026-12-30 线上实证：default/default-org-1-test-1 在 Casdoor role
+//   `tenant_admin` 的 users 里，本地镜像 role 却是 user（且每轮同步都在跑）。
+//   角色成员关系只存在 role.users（"组织/用户名"）里 ⇒ 逐组织拉 get-roles 反查。
+type directoryRoleJSON struct {
+	Owner string   `json:"owner"`
+	Name  string   `json:"name"`
+	Users []string `json:"users"`
+}
+
+// Users 分页拉取一个组织的全部用户（/api/get-users?owner=xx&p=&pageSize=），
+// 并从 /api/get-roles 反查每个用户的 RBAC 角色成员关系（见 directoryRoleJSON）。
 //
 // ★ 完整性：优先用信封里的 data2（总数）核对；缺失时以「末页短页」判定；
 // 若服务端未按分页切分（某页没有新增）⇒ complete=false（不据此做缺席判定）。
+// ★ 角色拉取失败 ⇒ 返回 error（该组织本轮作废）：绝不能把「拉不到角色」当成
+// 「没有角色」⇒ 那会把全部镜像用户的 role/roles 覆盖成 user。
 func (s *DirectoryHTTPSource) Users(ctx context.Context, org string) ([]DirectoryUser, bool, error) {
-	const maxPages = 1000
+	users, complete, err := s.fetchUsers(ctx, org)
+	if err != nil {
+		return nil, false, err
+	}
+	membership, err := s.fetchRoleMembership(ctx, org)
+	if err != nil {
+		return nil, false, fmt.Errorf("get-roles for %s: %w", org, err)
+	}
+	for i := range users {
+		users[i].RoleNames = mergeCasdoorRoleNames(users[i].RoleNames, membership[users[i].Name])
+	}
+	return users, complete, nil
+}
+
+// fetchUsers 分页拉取用户基本信息（不含角色成员关系）。
+func (s *DirectoryHTTPSource) fetchUsers(ctx context.Context, org string) ([]DirectoryUser, bool, error) {
 	out := make([]DirectoryUser, 0)
 	seen := make(map[string]struct{})
 	total := -1
-	for page := 1; page <= maxPages; page++ {
+	for page := 1; page <= maxDirectoryPages; page++ {
 		apiURL := fmt.Sprintf("%s/api/get-users?owner=%s&p=%d&pageSize=%d",
 			s.endpoint, url.QueryEscape(org), page, s.pageSize)
 		var raw []directoryUserJSON
@@ -682,6 +760,77 @@ func (s *DirectoryHTTPSource) Users(ctx context.Context, org string) ([]Director
 		}
 	}
 	return out, total >= 0 && len(out) >= total, nil
+}
+
+// fetchRoleMembership 拉取组织内全部 RBAC 角色并反转为「用户名 → 角色名列表」。
+//
+// 角色成员关系以 role.Users 的 "组织/用户名" 为准；分页遇到重复页 / 空页即停。
+// 任一页失败 ⇒ 返回 error（调用方把该组织本轮作废，fail-closed 不降级为无角色）。
+func (s *DirectoryHTTPSource) fetchRoleMembership(ctx context.Context, org string) (map[string][]string, error) {
+	membership := make(map[string][]string)
+	seenRoles := make(map[string]struct{})
+	for page := 1; page <= maxDirectoryPages; page++ {
+		apiURL := fmt.Sprintf("%s/api/get-roles?owner=%s&p=%d&pageSize=%d",
+			s.endpoint, url.QueryEscape(org), page, s.pageSize)
+		var raw []directoryRoleJSON
+		if _, err := s.doGet(ctx, apiURL, &raw); err != nil {
+			return nil, fmt.Errorf("page %d: %w", page, err)
+		}
+		added := 0
+		for _, role := range raw {
+			if role.Name == "" {
+				continue
+			}
+			key := role.Owner + "/" + role.Name
+			if _, dup := seenRoles[key]; dup {
+				continue
+			}
+			seenRoles[key] = struct{}{}
+			added++
+			for _, member := range role.Users {
+				name := casdoorMemberUsername(member)
+				if name == "" {
+					continue
+				}
+				membership[name] = append(membership[name], role.Name)
+			}
+		}
+		if added == 0 || len(raw) < s.pageSize {
+			break
+		}
+	}
+	return membership, nil
+}
+
+// casdoorMemberUsername 从 Casdoor 成员标识（"组织/用户名"）取用户名。
+func casdoorMemberUsername(member string) string {
+	member = strings.TrimSpace(member)
+	if member == "" {
+		return ""
+	}
+	if i := strings.LastIndex(member, "/"); i >= 0 {
+		return member[i+1:]
+	}
+	return member
+}
+
+// mergeCasdoorRoleNames 把「get-users 内嵌（若有）」与「get-roles 成员关系」去重合并。
+func mergeCasdoorRoleNames(embedded, fromRoles []string) []string {
+	if len(embedded) == 0 && len(fromRoles) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(embedded)+len(fromRoles))
+	out := make([]string, 0, len(embedded)+len(fromRoles))
+	for _, list := range [][]string{embedded, fromRoles} {
+		for _, n := range list {
+			if n == "" || seen[n] {
+				continue
+			}
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // parseData2Int 读信封 data2 里的总数（JSON 数字或数字字符串）。

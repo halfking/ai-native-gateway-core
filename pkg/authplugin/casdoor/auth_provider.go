@@ -260,8 +260,9 @@ func (p *CasdoorAuthProvider) Authenticate(ctx context.Context, req *authplugin.
 		}
 	}
 
-	// Map Casdoor role to internal role
-	role := p.mapRole(user)
+	// Map Casdoor role to internal role（多角色：主角色 + 完整 roles 数组）
+	roles := p.mapRoles(user)
+	role := roles[0]
 
 	// Calculate token expiration time
 	expiresAt := time.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
@@ -273,6 +274,7 @@ func (p *CasdoorAuthProvider) Authenticate(ctx context.Context, req *authplugin.
 		Username:     user.Name,
 		TenantID:     user.Owner,
 		Role:         role,
+		Roles:        roles,
 		DisplayName:  user.DisplayName,
 		Email:        user.Email,
 		Enabled:      !user.IsForbidden,
@@ -450,8 +452,13 @@ func (p *CasdoorAuthProvider) SupportsFeature(feature authplugin.AuthFeature) bo
 // mapRole converts Casdoor roles to internal role enum.
 // 判据收口到 mapCasdoorRoleNames（directory_sync.go），与目录同步同一口径。
 func (p *CasdoorAuthProvider) mapRole(user *casdoorsdk.User) string {
-	if user == nil || user.Roles == nil {
-		return "user"
+	return p.mapRoles(user)[0]
+}
+
+// mapRoles 返回网关有效角色数组（主角色在前；无已知角色 ⇒ ["user"]）。
+func (p *CasdoorAuthProvider) mapRoles(user *casdoorsdk.User) []string {
+	if user == nil {
+		return []string{"user"}
 	}
 	names := make([]string, 0, len(user.Roles))
 	for _, role := range user.Roles {
@@ -460,7 +467,7 @@ func (p *CasdoorAuthProvider) mapRole(user *casdoorsdk.User) string {
 		}
 		names = append(names, role.Name)
 	}
-	return mapCasdoorRoleNames(names)
+	return mapCasdoorRoleList(names)
 }
 
 // mapRoleFromClaims extracts role from JWT claims.

@@ -205,25 +205,27 @@ type UserFilter struct {
 
 // CreateUserRequest contains parameters for creating a new user.
 type CreateUserRequest struct {
-	TenantID           string // Tenant ID (required)
-	Username           string // Unique username (required)
-	Password           string // Initial password (required, plaintext - will be hashed)
-	DisplayName        string // Display name (optional)
-	Email              string // Email address (optional)
-	Role               string // Role: "user", "tenant_admin", "super_admin" (default: "user")
-	Enabled            bool   // Whether account is enabled (default: true)
-	MustChangePassword bool   // Whether password change is required (default: false)
+	TenantID           string   // Tenant ID (required)
+	Username           string   // Unique username (required)
+	Password           string   // Initial password (required, plaintext - will be hashed)
+	DisplayName        string   // Display name (optional)
+	Email              string   // Email address (optional)
+	Role               string   // Role: "user", "tenant_admin", "super_admin" (default: "user")
+	Roles              []string // 多角色数组（可选；主角色须在首或由 Role 提供）
+	Enabled            bool     // Whether account is enabled (default: true)
+	MustChangePassword bool     // Whether password change is required (default: false)
 }
 
 // UpdateUserRequest contains parameters for updating a user.
 // All fields are optional (nil = no change).
 type UpdateUserRequest struct {
-	DisplayName        *string // New display name
-	Email              *string // New email address
-	Role               *string // New role
-	Enabled            *bool   // New enabled status
-	MustChangePassword *bool   // New password change requirement
-	Password           *string // New password (plaintext - will be hashed)
+	DisplayName        *string  // New display name
+	Email              *string  // New email address
+	Role               *string  // New role
+	Roles              []string // 多角色数组（非空 = 覆盖完整角色集；nil/空 = 只按 Role 单角色处理）
+	Enabled            *bool    // New enabled status
+	MustChangePassword *bool    // New password change requirement
+	Password           *string  // New password (plaintext - will be hashed)
 }
 
 // LocalUserLinker is an optional capability implemented by external

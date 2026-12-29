@@ -30,9 +30,11 @@ import (
 //	管理台据此跳过外部写，只写本地）。「映射在、Casdoor 侧用户没了」不是 ErrNotFound
 //	（返回普通 error ⇒ 管理台 502 fail-closed，不静默跳过）。
 //
-// ★ 角色口径：一律走 Casdoor RBAC 角色成员关系（super_admin ↔ 角色 admin，
-// tenant_admin ↔ 角色 tenant_admin，其余 = 两角色都不在），与登录 / 目录同步的
-// mapCasdoorRoleNames 同判据；不再用 User.Type="admin-user"（登录路径不读它）。
+// ★ 角色口径：一律走 Casdoor RBAC 角色成员关系（super_admin ↔ admin、
+// tenant_admin ↔ tenant_admin、org_admin ↔ org_admin、content_auditor ↔
+// content_auditor、ops_readonly ↔ ops_readonly，其余 = 都不在），与登录 /
+// 目录同步的 mapCasdoorRoleList 同判据；不再用 User.Type="admin-user"
+// （登录路径不读它）。
 type CasdoorUserManager struct {
 	client       *casdoorsdk.Client
 	config       *authplugin.CasdoorConfig
@@ -102,11 +104,17 @@ func (m *CasdoorUserManager) Name() string {
 }
 
 // casdoorManagedRoles 是本网关在每个 Casdoor 组织里维护的 RBAC 角色名，
-// 与 mapCasdoorRoleNames（登录 / 目录同步）读的键一致。
-//   - "admin"        ⇔ 网关 super_admin（只应出现在 default 租户，管理台已校验）
-//   - "tenant_admin" ⇔ 网关 tenant_admin
-//   - "org_admin"    ⇔ 网关 org_admin（组织管理员）
-var casdoorManagedRoles = []string{"admin", "tenant_admin", "org_admin"}
+// 与 mapCasdoorRoleList（登录 / 目录同步）读的键一致。
+//   - "admin"           ⇔ 网关 super_admin（只应出现在 default 租户，管理台已校验）
+//   - "tenant_admin"    ⇔ 网关 tenant_admin
+//   - "org_admin"       ⇔ 网关 org_admin（组织管理员）
+//   - "content_auditor" ⇔ 网关 content_auditor（T-04 正文审计员）
+//   - "ops_readonly"    ⇔ 网关 ops_readonly（T-04 运维只读）
+//
+// ★ 必须覆盖 admin/users.go 角色闭集的全部可授权角色：漏掉的本地角色在
+//   casdoorRoleForLocalRole 返回 "" ⇒ syncRoleMembership 会把用户从全部受管
+//   角色移除，且目录同步/登录都读不回该角色（2026-12-30 审计 W2）。
+var casdoorManagedRoles = []string{"admin", "tenant_admin", "org_admin", "content_auditor", "ops_readonly"}
 
 // casdoorRoleForLocalRole 把网关闭集角色映射为 Casdoor RBAC 角色名（"" = 无受管角色）。
 func casdoorRoleForLocalRole(role string) string {
@@ -117,6 +125,10 @@ func casdoorRoleForLocalRole(role string) string {
 		return "tenant_admin"
 	case "org_admin":
 		return "org_admin"
+	case "content_auditor":
+		return "content_auditor"
+	case "ops_readonly":
+		return "ops_readonly"
 	default:
 		return ""
 	}
@@ -301,6 +313,13 @@ func (m *CasdoorUserManager) ListUsers(ctx context.Context, filter *authplugin.U
 	if err != nil {
 		return nil, fmt.Errorf("failed to list users from casdoor: %w", err)
 	}
+	// ★ `/api/get-users` 不返回 RBAC roles（虚拟字段只在单个 get-user 填充）⇒
+	//   角色过滤/导出必须用 get-roles 成员关系补全，否则全部用户被当成 user。
+	roles, rerr := m.client.GetRoles()
+	if rerr != nil {
+		return nil, fmt.Errorf("failed to list roles from casdoor: %w", rerr)
+	}
+	attachCasdoorRoles(users, roles)
 
 	var result []*authplugin.User
 	for _, u := range users {
@@ -394,8 +413,8 @@ func (m *CasdoorUserManager) CreateUser(ctx context.Context, req *authplugin.Cre
 		return nil, fmt.Errorf("failed to create user in casdoor: no rows affected")
 	}
 
-	if req.Role != "" {
-		if rerr := m.syncRoleMembership(ctx, owner, req.Username, req.Role); rerr != nil {
+	if localRoles := mergeLocalRoles(req.Role, req.Roles); len(localRoles) > 0 {
+		if rerr := m.syncRoleMembership(ctx, owner, req.Username, localRoles); rerr != nil {
 			return nil, rerr
 		}
 	}
@@ -478,8 +497,12 @@ func (m *CasdoorUserManager) UpdateUser(ctx context.Context, userID int, req *au
 		}
 	}
 
-	if req.Role != nil {
-		if rerr := m.syncRoleMembership(ctx, user.Owner, user.Name, *req.Role); rerr != nil {
+	if req.Role != nil || len(req.Roles) > 0 {
+		primary := ""
+		if req.Role != nil {
+			primary = *req.Role
+		}
+		if rerr := m.syncRoleMembership(ctx, user.Owner, user.Name, mergeLocalRoles(primary, req.Roles)); rerr != nil {
 			return nil, rerr
 		}
 		// 角色成员变更后重取用户：get-user 才带 roles（get-users 不带）。
@@ -524,7 +547,7 @@ func (m *CasdoorUserManager) DeleteUser(ctx context.Context, userID int) error {
 
 	if user != nil {
 		// 先摘掉受管角色成员（防同名重建继承旧角色）；角色不存在 = no-op。
-		if rerr := m.syncRoleMembership(ctx, mapp.tenantID, mapp.username, ""); rerr != nil {
+		if rerr := m.syncRoleMembership(ctx, mapp.tenantID, mapp.username, nil); rerr != nil {
 			return rerr
 		}
 		affected, derr := m.client.DeleteUser(user)
@@ -693,17 +716,41 @@ func (m *CasdoorUserManager) LinkLocalUser(ctx context.Context, externalID, tena
 	return nil
 }
 
-// syncRoleMembership 同步用户在受管 RBAC 角色（admin / tenant_admin）里的成员关系。
+// mergeLocalRoles 把主角色与多角色数组合并成去重的本地角色列表（主角色在前）。
+func mergeLocalRoles(primary string, roles []string) []string {
+	seen := make(map[string]bool, len(roles)+1)
+	out := make([]string, 0, len(roles)+1)
+	if primary != "" {
+		out = append(out, primary)
+		seen[primary] = true
+	}
+	for _, r := range roles {
+		if r == "" || seen[r] {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	return out
+}
+
+// syncRoleMembership 同步用户在全部受管 RBAC 角色（casdoorManagedRoles）里的成员关系。
 //
-// localRole == ""（或非受管角色，如 "user"）⇒ 从两个受管角色都移除。
-func (m *CasdoorUserManager) syncRoleMembership(ctx context.Context, owner, username, localRole string) error {
+// localRoles 为空（或全是非受管角色，如 "user"）⇒ 从所有受管角色移除。
+// 多角色：成员集合 = 每个本地角色映射到的 Casdoor 角色名（去重）。
+func (m *CasdoorUserManager) syncRoleMembership(ctx context.Context, owner, username string, localRoles []string) error {
 	if owner == "" || username == "" {
 		return fmt.Errorf("casdoor: role sync requires owner and username")
 	}
-	want := casdoorRoleForLocalRole(localRole)
+	want := make(map[string]bool, len(localRoles))
+	for _, localRole := range localRoles {
+		if roleName := casdoorRoleForLocalRole(localRole); roleName != "" {
+			want[roleName] = true
+		}
+	}
 	member := owner + "/" + username
 	for _, roleName := range casdoorManagedRoles {
-		if err := m.syncSingleRole(owner, roleName, member, want == roleName); err != nil {
+		if err := m.syncSingleRole(owner, roleName, member, want[roleName]); err != nil {
 			return err
 		}
 	}
@@ -804,6 +851,32 @@ func parsePositiveInt(raw string) int {
 	return n
 }
 
+// attachCasdoorRoles 按角色成员关系（role.Users = "组织/用户名"）给 get-users
+// 返回的用户补上 Roles（列表接口本身不带）。
+func attachCasdoorRoles(users []*casdoorsdk.User, roles []*casdoorsdk.Role) {
+	byName := make(map[string][]string)
+	for _, role := range roles {
+		if role == nil || role.Name == "" {
+			continue
+		}
+		for _, member := range role.Users {
+			name := casdoorMemberUsername(member)
+			if name == "" {
+				continue
+			}
+			byName[name] = append(byName[name], role.Name)
+		}
+	}
+	for _, u := range users {
+		if u == nil {
+			continue
+		}
+		for _, name := range byName[u.Name] {
+			u.Roles = append(u.Roles, &casdoorsdk.Role{Owner: u.Owner, Name: name})
+		}
+	}
+}
+
 // convertUser converts a Casdoor user to authplugin.User.
 func (m *CasdoorUserManager) convertUser(cu *casdoorsdk.User, internalID int) *authplugin.User {
 	if cu == nil {
@@ -811,7 +884,7 @@ func (m *CasdoorUserManager) convertUser(cu *casdoorsdk.User, internalID int) *a
 	}
 
 	// 角色口径：与登录（auth_provider.go#mapRole）和目录同步同一判据 —— 读
-	// Casdoor RBAC Roles 数组，首个命中的角色名映射到网关闭集；未知/空 ⇒ user。
+	// Casdoor RBAC Roles 数组，按固定优先级取最高角色映射到网关闭集；未知/空 ⇒ user。
 	roleNames := make([]string, 0, len(cu.Roles))
 	for _, r := range cu.Roles {
 		if r != nil {

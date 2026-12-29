@@ -231,7 +231,7 @@ func writeProvisionedUserID(ctx context.Context, db DB, mappingID, userID int) e
 }
 
 // casdoorUserRole 从 Casdoor 用户对象推导网关闭集角色与 roles 数组
-// （与登录 mapRole / 目录同步 mapCasdoorRoleNames 同一判据）。
+// （与登录 mapRole / 目录同步 mapCasdoorRoleList 同一判据：多角色按固定优先级）。
 // casdoorUser 不是 *casdoorsdk.User（单测 / 退化调用）⇒ 回落 user。
 func casdoorUserRole(casdoorUser interface{}) (string, []string) {
 	cu, ok := casdoorUser.(*casdoorsdk.User)
@@ -244,8 +244,8 @@ func casdoorUserRole(casdoorUser interface{}) (string, []string) {
 			names = append(names, r.Name)
 		}
 	}
-	role := mapCasdoorRoleNames(names)
-	return role, []string{role}
+	roles := mapCasdoorRoleList(names)
+	return roles[0], roles
 }
 
 // syncProvisionedUserProfile 同步展示名/邮箱/角色到已物化的 users 行。
