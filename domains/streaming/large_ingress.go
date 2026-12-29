@@ -75,6 +75,16 @@ func generationPath(r *http.Request) bool {
 	return ok && (action == "generateContent" || action == "streamGenerateContent")
 }
 
+// LimitReader reads threshold+1, so a shorter prefix has reached EOF.
+// Leave implicit assignment and large-body reduction on the staged path.
+func directArchiveCandidate(r *http.Request, prefix []byte) bool {
+	if len(prefix) > largeMemoryThreshold || !json.Valid(prefix) || !bytes.HasPrefix(bytes.TrimSpace(prefix), []byte("{")) {
+		return false
+	}
+	id, _ := sessionid.Resolve(r.Header, prefix)
+	return id != ""
+}
+
 // Wrap must be outside V2 dispatch and streamretry: both snapshot request bodies.
 func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -170,8 +180,28 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 		// Client-selected identities are untrusted until the parsed body's
 		// precedence and the existing session ownership gate have both run.
 		// Rejected uploads remain recoverable in a server-generated namespace.
-		sid := largebody.StagingSessionPrefix + uuid.NewString()
-		ref, err := g.store.Capture(prepCtx, largebody.Identity{TenantID: tenantID, SessionID: sid}, io.MultiReader(bytes.NewReader(prefix), original))
+		var resolved string
+		var updated []byte
+		var sessionErr error
+		early := directArchiveCandidate(r, prefix)
+		if early {
+			resolved, updated, sessionErr = g.resolveArchiveSession(w, r.WithContext(prepCtx), prefix)
+		}
+		// Never use a raw client ID for the destination. Keep recovery evidence
+		// for rejected sessions and failed destination writes.
+		sid := resolved
+		if sessionErr != nil || sid == "" {
+			sid = largebody.StagingSessionPrefix + uuid.NewString()
+		}
+		var raw io.Reader = bytes.NewReader(prefix)
+		if len(prefix) > largeMemoryThreshold {
+			raw = io.MultiReader(raw, original)
+		}
+		ref, err := g.store.Capture(prepCtx, largebody.Identity{TenantID: tenantID, SessionID: sid}, raw)
+		if err != nil && early && sessionErr == nil && resolved != "" && prepCtx.Err() == nil {
+			sid = largebody.StagingSessionPrefix + uuid.NewString()
+			ref, err = g.store.Capture(prepCtx, largebody.Identity{TenantID: tenantID, SessionID: sid}, bytes.NewReader(prefix))
+		}
 		if err != nil {
 			status, code, logMessage := 503, "session_archive_unavailable", "request could not be archived within the input limit"
 			rej := ingressRejection{extra: map[string]any{"limit_bytes": int64(largebody.LimitBytes)}}
@@ -251,7 +281,10 @@ func (g *LargeIngress) Wrap(next http.Handler) http.Handler {
 				return
 			}
 		}
-		resolved, updated, err := g.resolveArchiveSession(w, r.WithContext(prepCtx), body)
+		if !early {
+			resolved, updated, sessionErr = g.resolveArchiveSession(w, r.WithContext(prepCtx), body)
+		}
+		err = sessionErr
 		if err != nil {
 			if errors.Is(err, errClientSessionForbidden) {
 				g.reject(w, r, 403, "session_forbidden", "session not owned by this api key")

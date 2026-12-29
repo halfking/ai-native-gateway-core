@@ -113,3 +113,18 @@ func (*fillIngress) Read(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+func TestDirectArchiveCandidate(t *testing.T) {
+	r := httptest.NewRequest("POST", "/", nil)
+	b := []byte(`{"model":"m"}`)
+	if directArchiveCandidate(r, b) {
+		t.Fatal("implicit sessions need staging")
+	}
+	r.Header.Set("X-Gw-Session-Id", "gw_verified")
+	if !directArchiveCandidate(r, b) {
+		t.Fatal("complete explicit request should avoid staging")
+	}
+	if directArchiveCandidate(r, []byte("{")) || directArchiveCandidate(r, append(b, bytes.Repeat([]byte(" "), largeMemoryThreshold)...)) {
+		t.Fatal("invalid or partial body cannot be bound early")
+	}
+}
