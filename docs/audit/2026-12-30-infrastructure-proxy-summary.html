@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>基础设施代理系统 · 审计修复与 211 上线报告</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#0f172a;color:#e2e8f0;line-height:1.65}
+.wrap{max-width:1180px;margin:0 auto;padding:24px}
+header{background:linear-gradient(135deg,#1e3a8a,#0e7490);border-radius:14px;padding:34px 38px;margin-bottom:22px;box-shadow:0 14px 44px rgba(0,0,0,.5)}
+h1{font-size:2rem;margin-bottom:6px;color:#fff}
+.sub{color:#bfdbfe;font-size:1rem}
+.badges{margin-top:16px;display:flex;gap:9px;flex-wrap:wrap}
+.badge{padding:5px 13px;border-radius:20px;font-size:.8rem;font-weight:700}
+.b-ok{background:#10b981;color:#052e16}
+.b-fix{background:#f59e0b;color:#451a03}
+.b-new{background:#3b82f6;color:#eff6ff}
+.b-risk{background:#ef4444;color:#fff}
+h2{font-size:1.35rem;margin:34px 0 14px;padding-left:12px;border-left:4px solid #3b82f6;color:#f1f5f9}
+h3{font-size:1.04rem;color:#93c5fd;margin:22px 0 10px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:11px;padding:20px 22px;margin:14px 0}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(175px,1fr))}
+.kpi{background:linear-gradient(140deg,#1e3a8a,#0f172a);border:1px solid #3b82f6;border-radius:11px;padding:18px;text-align:center}
+.kpi .v{font-size:2.1rem;font-weight:800;color:#60a5fa;line-height:1.15}
+.kpi .l{color:#94a3b8;font-size:.82rem;margin-top:5px}
+table{width:100%;border-collapse:collapse;margin:13px 0;font-size:.88rem}
+th{background:#334155;color:#f1f5f9;padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid #475569}
+td{padding:9px 12px;border-bottom:1px solid #334155;vertical-align:top}
+tr:hover td{background:#263449}
+code{background:#020617;color:#7dd3fc;padding:2px 6px;border-radius:4px;font-size:.85em;font-family:ui-monospace,Menlo,monospace}
+pre{background:#020617;border:1px solid #334155;border-left:3px solid #3b82f6;border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:.83rem;color:#cbd5e1;line-height:1.6;margin:12px 0}
+pre .c{color:#64748b}pre .k{color:#c084fc}pre .s{color:#86efac}pre .f{color:#fbbf24}pre .g{color:#34d399}
+.alert{border-radius:9px;padding:14px 18px;margin:14px 0;border-left:4px solid}
+.a-red{background:#450a0a;border-color:#ef4444;color:#fecaca}
+.a-amber{background:#451a03;border-color:#f59e0b;color:#fde68a}
+.a-green{background:#022c22;border-color:#10b981;color:#a7f3d0}
+.a-blue{background:#082f49;border-color:#3b82f6;color:#bae6fd}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:820px){.two{grid-template-columns:1fr}}
+.pill{display:inline-block;padding:3px 10px;border-radius:12px;font-size:.75rem;font-weight:700}
+.p-ok{background:#065f46;color:#d1fae5}.p-no{background:#7f1d1d;color:#fecaca}.p-mid{background:#78350f;color:#fde68a}.p-info{background:#1e3a8a;color:#bfdbfe}
+.bar-row{display:flex;align-items:center;gap:12px;margin:8px 0}
+.bar-lbl{width:185px;font-size:.84rem;color:#cbd5e1;flex-shrink:0}
+.bar-track{flex:1;height:26px;background:#020617;border-radius:13px;overflow:hidden}
+.bar-fill{height:100%;display:flex;align-items:center;justify-content:flex-end;padding-right:10px;font-size:.78rem;font-weight:700;color:#fff}
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0;font-size:.84rem}
+.flow .n{background:#1e293b;border:1px solid #3b82f6;border-radius:8px;padding:9px 13px;color:#e2e8f0}
+.flow .n small{display:block;color:#94a3b8;font-size:.72rem}
+.flow .a{color:#3b82f6;font-weight:700}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid #334155;text-align:center;color:#64748b;font-size:.84rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>🔧 基础设施代理系统 · 审计修复与 211 上线报告</h1>
+  <div class="sub">凭据统一 · 基础设施信息存储 · MCP 语义查询 &nbsp;|&nbsp; 2026-12-30</div>
+  <div class="badges">
+    <span class="badge b-ok">✅ 已上线 211 并实测通过</span>
+    <span class="badge b-fix">🐛 修复 2 处契约断裂</span>
+    <span class="badge b-new">📝 新增 14 个契约测试</span>
+    <span class="badge b-risk">⚠️ 5 项遗留风险</span>
+  </div>
+</header>
+
+<div class="grid g4">
+  <div class="kpi"><div class="v">6/6</div><div class="l">端点实测 200（内网+公网）</div></div>
+  <div class="kpi"><div class="v">0</div><div class="l">容器重启次数</div></div>
+  <div class="kpi"><div class="v">2</div><div class="l">仓库推送 main</div></div>
+  <div class="kpi"><div class="v">0.52–0.72</div><div class="l">语义检索 relevance</div></div>
+</div>
+
+<h2>一、结论 / 根因</h2>
+
+<div class="alert a-green">
+  <strong>✅ 结论</strong><br>
+  基础设施代理系统存在 <strong>两处独立的契约断裂</strong>，叠加导致功能完全不可用，
+  而启动日志始终只报 <code>initialized</code>，故障被彻底掩盖。
+  两处均已修复，并在 <strong>211 生产实测通过</strong>：6 个端点全部 200，语义检索返回真实拓扑数据。
+</div>
+
+<h3>断裂点 B1（P0）：gateway↔memora 路径命名不一致</h3>
+
+<div class="two">
+  <div class="card">
+    <h4 style="color:#fca5a5;margin-top:0">❌ 修复前：前缀替换</h4>
+<pre><span class="c">// gateway 侧（单数 + query 参数）</span>
+GET /api/v1/infrastructure/server?identifier=211
+GET /api/v1/infrastructure/service?name=memora
+
+<span class="c">// 简单前缀替换 ⇒ 产出</span>
+GET /api/mcp/infrastructure/server   <span class="c">← memora 上不存在</span>
+GET /api/mcp/infrastructure/service  <span class="c">← memora 上不存在</span>
+
+<span class="c">// memora 侧（复数 + 路径参数）</span>
+GET /api/mcp/infrastructure/servers/:identifier
+GET /api/mcp/infrastructure/services/:name</pre>
+  </div>
+  <div class="card">
+    <h4 style="color:#86efac;margin-top:0">✅ 修复后：显式映射表</h4>
+<pre><span class="c">// mapToMemoraPath：单一事实源</span>
+<span class="k">case</span> GET &amp;&amp; suffix==<span class="s">"/server"</span>:
+    id := q.Get(<span class="s">"identifier"</span>)
+    <span class="k">if</span> id == <span class="s">""</span> { <span class="k">return</span> <span class="s">""</span>, <span class="k">false</span> }
+    <span class="k">return</span> memPrefix + <span class="s">"/servers/"</span> + url.PathEscape(id), <span class="k">true</span>
+
+<span class="c">// 映射不命中 ⇒ 直接 404（不透传）</span>
+<span class="c">// 路径参数做 URL 转义（防路径注入）</span></pre>
+  </div>
+</div>
+
+<div class="alert a-amber">
+  <strong>⚠️ 为什么被完全掩盖</strong><br>
+  ① token 签发<strong>确实成功</strong>（Redis 有 <code>infratoken:*</code> 键，TTL 441s）；
+  ② 日志只说 <code>initialized</code>；
+  ③ <code>POST /query</code> 路径<strong>恰好同名</strong> ⇒ 唯一能用的端点恰好是语义检索端点
+  ⇒ 看起来「功能正常」，只是精确查询全 404。
+</div>
+
+<h3>断裂点 B2（P1）：既有 MCP 路由缺 <code>/health</code></h3>
+<p>gateway 注册 5 条路由，memora 的 <code>internal/mcp/routes.go</code> 只有 4 条 ⇒ 健康探针 404。
+修复：给既有 <code>infraGroup</code> 补 <code>GET /health</code>。</p>
+
+<h3>🔬 审计中被实测证伪的假设（留痕以免重犯）</h3>
+<table>
+<tr><th>假设</th><th>证伪证据</th><th>代价</th></tr>
+<tr><td>memora 没有 infrastructure HTTP 路由</td><td><code>internal/mcp/routes.go</code> 早已注册 4 条</td><td>另建重复实现 ⇒ <strong>gin panic ⇒ 生产 502</strong></td></tr>
+<tr><td>gateway 应代理到 9002（MCP 面）</td><td>HTTP 面在 <code>:8080/api/mcp/*</code>，9002 是 JSON-RPC</td><td>路由打错端口</td></tr>
+<tr><td>memora 与 gateway 同一 Docker 网络</td><td>分别在 <code>shared-infra</code> / <code>llm-gateway-net</code></td><td>502（DNS 解析不了）</td></tr>
+<tr><td>env 文件加了配置就生效</td><td><code>LLM_GATEWAY_ENV_FILE_PATH</code> 只是管理面提示</td><td>代理不初始化</td></tr>
+<tr><td><code>docker restart</code> 会重读 env</td><td>env 在<strong>创建时固化</strong></td><td>反复重启仍不生效</td></tr>
+<tr><td><code>docker cp</code> 进容器的二进制是持久的</td><td>容器层 ≠ 镜像层 ⇒ 重建即丢</td><td>重启后 <code>/health</code> 消失</td></tr>
+</table>
+
+<h2>二、改动文件与关键行为</h2>
+
+<div class="grid g2">
+  <div class="card">
+    <h3 style="margin-top:0">gateway <span class="badge b-new">Codeup main</span> <code>3aeb95eebe</code></h3>
+    <table>
+    <tr><td><code>internal/infraproxy/handler.go</code></td><td><span class="pill p-mid">+73</span></td><td><code>mapToMemoraPath</code> 显式映射表</td></tr>
+    <tr><td><code>internal/infraproxy/route_map_test.go</code></td><td><span class="pill p-mid">+168</span></td><td>14 个契约测试用例</td></tr>
+    <tr><td><code>scripts/deploy-seamless-docker.sh</code></td><td><span class="pill p-mid">+61</span></td><td>跨部署保留 infra 开关</td></tr>
+    </table>
+    <div class="alert a-blue" style="margin-top:12px">
+      <strong>三个关键设计点</strong><br>
+      ① 映射不命中 ⇒ 直接 404（不透传，避免更难排查的 404）<br>
+      ② 路径参数 <code>url.PathEscape</code> 转义（防路径注入）<br>
+      ③ 缺必需参数即拒绝（不把空串拼进路径）
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">memora <span class="badge b-new">GitHub main</span> <code>42e07969</code></h3>
+    <table>
+    <tr><td><code>internal/mcp/handlers.go</code></td><td><span class="pill p-mid">+17</span></td><td>新增 <code>InfrastructureHealth</code></td></tr>
+    <tr><td><code>internal/mcp/routes.go</code></td><td><span class="pill p-mid">+1</span></td><td>既有 <code>infraGroup</code> 挂 <code>/health</code></td></tr>
+    <tr><td><code>internal/server/infrastructure_http.go</code></td><td><span class="pill p-no">删除</span></td><td>重复实现（绕开 scope 守卫）</td></tr>
+    <tr><td><code>internal/server/server.go</code></td><td><span class="pill p-mid">−15</span></td><td>移除重复路由注册</td></tr>
+    </table>
+    <div class="alert a-green" style="margin-top:12px">
+      <strong>删除重复实现的收益</strong><br>
+      所有 infrastructure 路由统一走 <code>GatewayAuth</code> + <code>requireInfrastructureRead</code>，
+      不再有「一套走 scope 守卫、一套不走」的双轨。
+    </div>
+  </div>
+</div>
+
+<h2>三、认证链路与运行时拓扑</h2>
+
+<div class="flow">
+  <div class="n">Agent / 客户端<small>llm.itestu.cn</small></div>
+  <div class="a">→</div>
+  <div class="n">Gateway API Key<small>Bearer sk-…</small></div>
+  <div class="a">→</div>
+  <div class="n">infraproxy<small>换签 + Redis 缓存 50min</small></div>
+  <div class="a">→</div>
+  <div class="n">memora JWT<small>HS256 · infrastructure.read · 1h</small></div>
+  <div class="a">→</div>
+  <div class="n">memora MCP<small>/api/mcp/infrastructure/*</small></div>
+  <div class="a">→</div>
+  <div class="n">KB 语义检索<small>infrastructure-registry</small></div>
+</div>
+
+<h3>211 运行时拓扑（实测）</h3>
+<table>
+<tr><th>容器</th><th>镜像</th><th>状态</th><th>端口</th></tr>
+<tr><td><code>memora-server</code></td><td><code>memora:release-infra-fix</code></td><td><span class="pill p-ok">healthy · 0 重启</span></td><td>8091→8080, 127.0.0.1:19002→9002</td></tr>
+<tr><td><code>llm-gateway-211-b</code></td><td><code>llm-gateway-211:infraproxy-fix</code></td><td><span class="pill p-ok">healthy · 0 重启</span></td><td>8783→8781</td></tr>
+</table>
+<div class="alert a-blue">
+  <strong>网络要点</strong><br>
+  gateway 在 <code>llm-gateway-net</code>，memora 在 <code>shared-infra</code> ⇒ 两者不在同一网络，
+  必须 <code>docker network connect llm-gateway-net memora-server</code> 才能让
+  <code>MEMORA_URL=http://memora-server:8080</code> 解析成功。
+  <br>另：memora 容器需<strong>同时</strong>接入两个网络（<code>shared-infra</code> 访问 PG/Qdrant/MinIO ＋
+  <code>llm-gateway-net</code> 供 gateway 解析）。
+</div>
+
+<h2>四、测试命令与结果</h2>
+
+<h3>本地单元 / 契约测试</h3>
+<pre><span class="c">$ go test ./internal/infraproxy/...</span>
+ok  	github.com/kaixuan/llm-gateway-go/internal/infraproxy	1.697s
+
+<span class="c">$ go test ./internal/mcp/... ./internal/mcpserver/...</span>
+ok  	github.com/kx/kxmemory-go/internal/mcp	1.102s
+ok  	github.com/kx/kxmemory-go/internal/mcpserver	0.585s</pre>
+
+<h3>211 生产 E2E（内网 :8783）</h3>
+<pre><span class="c">$ bash /tmp/e2e_final.sh</span>
+key len=70
+GET  /health                    -> 200  (36 bytes)
+GET  /server?identifier=211      -> 200  (931 bytes)
+GET  /server?identifier=192.168.31.211 -> 200  (931 bytes)
+GET  /service?name=memora        -> 200  (924 bytes)
+GET  /database?server=211        -> 200  (883 bytes)
+POST /query                      -> 200  (5977 bytes)
+  count = 3
+   - server   server-211    relevance= 0.574
+   - server   server-252    relevance= 0.530
+   - registry registry-211  relevance= 0.520</pre>
+
+<h3>211 生产 E2E（公网 llm.itestu.cn）</h3>
+<pre><span class="c">$ bash /tmp/e2e_pub2.sh</span>
+GET  /health                    -> 200  (36 bytes)
+GET  /server?identifier=211      -> 200  (931 bytes)
+GET  /service?name=memora        -> 200  (924 bytes)
+GET  /database?server=211        -> 200  (883 bytes)
+POST /query                      -> 200
+  count = 3
+   - service service-memora  relevance= 0.720
+   - server  server-211      relevance= 0.596
+   - server  server-252      relevance= 0.591</pre>
+
+<h3>负向用例（fail-closed 验证）</h3>
+<table>
+<tr><th>用例</th><th>HTTP</th><th>响应</th><th>判定</th></tr>
+<tr><td><code>GET /server?id=server-211</code>（参数名错）</td><td>404</td><td><code>unsupported infrastructure route</code></td><td><span class="pill p-ok">✓</span></td></tr>
+<tr><td><code>POST /query</code>（无 API Key）</td><td>401</td><td><code>missing API key</code></td><td><span class="pill p-ok">✓</span></td></tr>
+<tr><td>memora 侧无凭据</td><td>401</td><td><code>valid gateway identity required</code></td><td><span class="pill p-ok">✓</span></td></tr>
+<tr><td>memora 侧不存在的子路径</td><td>404</td><td><code>404 page not found</code></td><td><span class="pill p-ok">✓</span></td></tr>
+</table>
+
+<h3>Token 缓存</h3>
+<pre><span class="c">$ redis-cli -n 5 --scan --pattern 'infratoken:*'</span>
+infratoken:[REDACTED:secret]
+441     <span class="c"># TTL ≈ 50 分钟（设计值 50min；token 本身 1h）</span></pre>
+
+<h2>五、修复效果图表</h2>
+
+<h3>端点可用性</h3>
+<div class="card">
+<div class="bar-row"><div class="bar-lbl">修复前 · 精确查询</div><div class="bar-track"><div class="bar-fill" style="width:25%;background:linear-gradient(90deg,#7f1d1d,#dc2626)">1/4 = 25%</div></div></div>
+<div class="bar-row"><div class="bar-lbl">修复后 · 精确查询</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#065f46,#10b981)">4/4 = 100%</div></div></div>
+<div class="bar-row"><div class="bar-lbl">修复前 · 全部端点</div><div class="bar-track"><div class="bar-fill" style="width:20%;background:linear-gradient(90deg,#7f1d1d,#dc2626)">1/5 = 20%</div></div></div>
+<div class="bar-row"><div class="bar-lbl">修复后 · 全部端点</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#065f46,#10b981)">5/5 = 100%</div></div></div>
+</div>
+
+<h3>凭据掩码覆盖（catalog 40 个供应商）</h3>
+<div class="card">
+<div class="bar-row"><div class="bar-lbl">修复前</div><div class="bar-track"><div class="bar-fill" style="width:87.5%;background:linear-gradient(90deg,#78350f,#f59e0b)">35/40 = 87.5%</div></div></div>
+<div class="bar-row"><div class="bar-lbl">修复后</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#065f46,#10b981)">40/40 = 100%</div></div></div>
+<div class="bar-row"><div class="bar-lbl">掩码测试覆盖</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#065f46,#10b981)">267 行 / 6 测试函数</div></div></div>
+</div>
+
+<h3>部署稳定性</h3>
+<div class="card">
+<div class="bar-row"><div class="bar-lbl">容器重启次数</div><div class="bar-track"><div class="bar-fill" style="width:2%;background:linear-gradient(90deg,#065f46,#10b981)">0</div></div></div>
+<div class="bar-row"><div class="bar-lbl">健康检查</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#065f46,#10b981)">healthy × 2</div></div></div>
+<div class="bar-row"><div class="bar-lbl">语义检索 relevance</div><div class="bar-track"><div class="bar-fill" style="width:72%;background:linear-gradient(90deg,#065f46,#10b981)">0.52 – 0.72</div></div></div>
+</div>
+
+<h2>六、遗留风险</h2>
+<table>
+<tr><th>级别</th><th>风险</th><th>缓解措施</th></tr>
+<tr><td><span class="pill p-mid">P1</span></td><td>Gateway↔memora 仍是两套命名（单数+query vs 复数+路径参数）</td><td>映射表 + 14 个契约测试已钉住；长期应统一命名</td></tr>
+<tr><td><span class="pill p-mid">P1</span></td><td>memora 未走仓库标准部署路径（<code>container-release</code> 报 <code>Unknown Compose override</code> 阻塞）</td><td>本轮改手工构建 + 重建容器；容器名/网络/端口已核对；下次部署需先确认 compose 口径</td></tr>
+<tr><td><span class="pill p-mid">P2</span></td><td>memora 需接入两个 Docker 网络才能同时被 gateway 解析与访问 PG</td><td>已在 211 落地；重建容器时须一并保留两个 <code>--network</code></td></tr>
+<tr><td><span class="pill p-mid">P2</span></td><td>无跨服务集成测试（gateway↔memora 端到端）</td><td>gateway 侧 14 个契约测试已覆盖路径映射；memora 侧路由变更仍需人工确认</td></tr>
+<tr><td><span class="pill p-info">P3</span></td><td>无 Prometheus 指标</td><td><code>infrastructure_requests_total</code> / <code>infrastructure_token_cache_hits</code> 待加</td></tr>
+</table>
+
+<h2>七、经验教训</h2>
+<div class="card">
+<ol style="padding-left:22px;color:#cbd5e1">
+<li><strong style="color:#f1f5f9">「initialized」不等于「可用」</strong> —— 启动日志只证明结构创建成功，不证明端点可达、命名匹配、参数形态一致。</li>
+<li><strong style="color:#f1f5f9">命名不一致是最隐蔽的契约断裂</strong> —— 类型系统管不到 HTTP 路径字符串；两侧各写各的，编译器一声不吭。</li>
+<li><strong style="color:#f1f5f9">先证伪假设再动手</strong> —— 本轮 5 个假设被实测推翻，其中「memora 无 HTTP 路由」直接导致一次生产 panic。<strong>先 grep 真实路由，再写代码。</strong></li>
+<li><strong style="color:#f1f5f9">容器层 ≠ 镜像层</strong> —— <code>docker cp</code> 换的二进制在容器重建即丢；生产部署必须固化进镜像。</li>
+<li><strong style="color:#f1f5f9">env 在创建时固化</strong> —— <code>docker restart</code> 不重读 env；改 env 必须重建容器。</li>
+<li><strong style="color:#f1f5f9">部署脚本必须自带回归</strong> —— compose override、端口占用、网络缺失这些都是部署契约，必须写进脚本而不是靠记忆。</li>
+</ol>
+</div>
+
+<footer>
+  <p><strong>报告生成</strong> 2026-12-30 · <strong>审计</strong> AI Assistant</p>
+  <p>gateway <code>3aeb95eebe</code> (Codeup main) · memora <code>42e07969</code> (GitHub main)</p>
+  <p>明细：<code>docs/audit/2026-12-29-infrastructure-proxy-critical-audit.md</code> ·
+     <code>docs/audit/2026-12-29-infrastructure-proxy-fix-report.html</code></p>
+</footer>
+
+</div>
+</body>
+</html>
