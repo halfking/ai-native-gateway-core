@@ -1286,6 +1286,24 @@ func (h *Handler) keyCapsQuerier() keyCapsDB {
 	return h.db
 }
 
+// keyPatchDB 是 patchKey 的读写查询面（窄注入面，与 keyCapsDB / teamGuardDB
+// 同款范式）：db 字段是具体 *pgxpool.Pool，单测要注入 pgxmock 钉
+// 「owner_user 归属校验 fail-closed（400 且不写库）+ UPDATE 语句形状」。
+// ★ 2026-12-29（R-L463-1 同族缺口）：PATCH /api/keys/{id} 可把 owner_user 改成
+// 任意值且不校验归属 ⇒ 与 createKey 同口径：owner 必须属于 key 所在租户。
+// nil ⇒ 用 h.db（生产路径零变化）。
+type keyPatchDB interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func (h *Handler) keyPatchQuerier() keyPatchDB {
+	if h.keyPatchOverride != nil {
+		return h.keyPatchOverride
+	}
+	return h.db
+}
+
 func (h *Handler) verifyKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		APIKey string `json:"api_key"`
@@ -1905,6 +1923,8 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	db := h.keyPatchQuerier()
+
 	var sets []string
 	var args []any
 	argIdx := 1
@@ -1915,9 +1935,37 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 		argIdx++
 	}
 	if req.OwnerUser != nil {
-		sets = append(sets, fmt.Sprintf("owner_user = $%d", argIdx))
-		args = append(args, *req.OwnerUser)
-		argIdx++
+		// ★ 2026-12-29（R-L463-1 同族缺口）：owner_user 归属校验（fail-closed 400）。
+		//
+		// 旧实现：直接 owner_user = $n 落库，不校验该用户名是否属于 key 所在租户
+		// 的 users 表 ⇒ 可写进一个解析不到的 owner，三级扣减随之静默降级为只扣
+		// 租户层（与 createKey 的 R-L463-1 同一族，2026-12-23 报告 §8.5 登记）。
+		// 新口径（owner 裁决）：owner_user 必须属于 key 所在租户，否则 400 且不写库。
+		// 空串/纯空白按「未提供」处理（与 createKey 同口径；前端 KeysView 保存资料时
+		// 对存量空 owner 的 key 会一并提交空 owner_user，不能因此 400）。
+		if ownerUser := strings.TrimSpace(*req.OwnerUser); ownerUser != "" {
+			var keyTenantID string
+			if err := db.QueryRow(ctx, `SELECT tenant_id FROM api_keys WHERE id = $1`, id).Scan(&keyTenantID); err != nil {
+				writeLookupErr(w, "key not found", err)
+				return
+			}
+			var ownerExists bool
+			if err := db.QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id = $1 AND username = $2)`,
+				keyTenantID, ownerUser).Scan(&ownerExists); err != nil {
+				slog.Error("patchKey: owner validation failed", "error", err, "key_id", id, "tenant_id", keyTenantID)
+				writeInternalErr(w, "query failed", err)
+				return
+			}
+			if !ownerExists {
+				respPkg.WriteJSONError(w, http.StatusBadRequest,
+					fmt.Sprintf("owner_user %q does not belong to tenant %q", ownerUser, keyTenantID), nil)
+				return
+			}
+			sets = append(sets, fmt.Sprintf("owner_user = $%d", argIdx))
+			args = append(args, ownerUser)
+			argIdx++
+		}
 	}
 	if req.Remark != nil {
 		sets = append(sets, fmt.Sprintf("remark = $%d", argIdx))
@@ -1942,7 +1990,7 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 		strings.Join(sets, ", "), idIdx,
 	)
 
-	cmd, err := h.db.Exec(ctx, query, args...)
+	cmd, err := db.Exec(ctx, query, args...)
 	if err != nil {
 		slog.Error("patchKey SQL failed", "query", query, "args", args, "error", err)
 		writeInternalWriteErr(w, "update failed", err)
