@@ -197,6 +197,6 @@ SELECT * FROM pg_locks WHERE locktype = 'advisory';
 
 ## See Also
 
-- [Design Spec](../../../docs/superpowers/specs/2026-07-18-sessions-v2-validation-repair-design.md)
-- [Data Mapping](../../../docs/SESSION_V2_DATA_MAPPING.md)
+- [Design Spec](../../../docs/archive/process/superpowers/specs/2026-07-18-sessions-v2-validation-repair-design.md)
+- [Data Mapping](../../../docs/archive/process/process/2026-07/SESSION_V2_DATA_MAPPING.md)
 - [Backfill Script](../../../sql/scripts/backfill_sessions_v2.sql)

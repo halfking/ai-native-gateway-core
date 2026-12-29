@@ -18,9 +18,8 @@
 ```
 deploy/sql/
 ├── README.md                          # 本文档
-├── DEPLOYMENT_PLAN.md                 # 数据库部署方案
+├── DEPLOYMENT_PLAN.md                 # 数据库部署方案（已归档至 docs/archive/2026-07/specs/deployment-plan-v1-184-pg-citus.md）
 ├── STRUCTURE_PLAN.md                  # 目录结构设计文档
-├── MIGRATION_SUMMARY.md               # 迁移总结
 ├── migrate-sql-files.sh               # SQL文件迁移脚本
 ├── sync-objects.sh                    # 对象同步脚本
 ├── verify-migration.sh                # 验证脚本
@@ -217,7 +216,7 @@ bash sync-objects.sh
    └────┘ └────────┘
 ```
 
-详见 [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md)
+详见 [deployment-plan-v1-184-pg-citus.md](../../docs/archive/2026-07/specs/deployment-plan-v1-184-pg-citus.md)
 
 ---
 
@@ -295,7 +294,7 @@ bash sync-objects.sh
 ## 相关文档
 
 - [sql/README.md](../../sql/README.md) - 开发时的 SQL 资产 SSOT
-- [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md) - 数据库部署方案
+- [deployment-plan-v1-184-pg-citus.md](../../docs/archive/2026-07/specs/deployment-plan-v1-184-pg-citus.md) - 数据库部署方案
 - [STRUCTURE_PLAN.md](./STRUCTURE_PLAN.md) - 目录结构设计文档
 - [deploy/DEPLOYMENT_GUIDE.md](../DEPLOYMENT_GUIDE.md) - 完整部署指南
 
