@@ -37,6 +37,7 @@ type AttemptOutbox struct {
 	pending                chan *journalWrite
 	writer                 chan struct{}
 	apply                  func(context.Context, attemptEvent) error
+	applyBatch             func(context.Context, []attemptEvent) error
 	wake, done             chan struct{}
 	cancel                 context.CancelFunc
 }
@@ -69,6 +70,7 @@ func OpenAttemptOutbox(ctx context.Context, backupDir string, pool *pgxpool.Pool
 		return nil, err
 	}
 	worker, cancel := context.WithCancel(context.Background())
+	outbox.applyBatch = store.applyBatch
 	outbox.cancel = cancel
 	go outbox.run(worker)
 	return outbox, nil
@@ -302,12 +304,56 @@ func (o *AttemptOutbox) drain(ctx context.Context) (int, error) {
 	if err := rows.Close(); err != nil {
 		return 0, err
 	}
+	if len(batch) > 1 && o.applyBatch != nil {
+		handled, err := o.projectBatch(ctx, batch)
+		if err != nil {
+			return 0, err
+		}
+		if handled {
+			return len(batch), nil
+		}
+	}
 	for _, row := range batch {
 		if err := o.project(ctx, row); err != nil {
 			return 0, err
 		}
 	}
 	return len(batch), nil
+}
+
+// Only acknowledge the exact sequences read under the projector lease.
+// Invalid evidence needs individual quarantine. Transient errors, including
+// uncertain commits, leave all rows pending for normal idempotent replay.
+func (o *AttemptOutbox) projectBatch(ctx context.Context, batch []recordedAttemptEvent) (bool, error) {
+	events := make([]attemptEvent, len(batch))
+	ids := make([]any, len(batch))
+	for i, row := range batch {
+		if json.Unmarshal(row.payload, &events[i]) != nil || !events[i].valid() {
+			return false, nil
+		}
+		ids[i] = row.seq
+	}
+	applyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := o.applyBatch(applyCtx, events); err != nil {
+		if rejectionReason(err) != "" {
+			return false, nil
+		}
+		return false, err
+	}
+	_, err := o.journal.ExecContext(ctx, "DELETE FROM attempt_events WHERE sequence IN (?"+strings.Repeat(",?", len(ids)-1)+")", ids...)
+	return true, err
+}
+
+func rejectionReason(err error) string {
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, errAttemptMissing):
+		return "missing_attempt_intent"
+	case errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")):
+		return "invalid_evidence_" + pgErr.Code
+	}
+	return ""
 }
 
 func (o *AttemptOutbox) project(ctx context.Context, row recordedAttemptEvent) error {
@@ -320,13 +366,8 @@ func (o *AttemptOutbox) project(ctx context.Context, row recordedAttemptEvent) e
 		err := o.apply(applyCtx, event)
 		cancel()
 		if err != nil {
-			var pgErr *pgconn.PgError
-			switch {
-			case errors.Is(err, errAttemptMissing):
-				reason = "missing_attempt_intent"
-			case errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")):
-				reason = "invalid_evidence_" + pgErr.Code
-			default:
+			reason = rejectionReason(err)
+			if reason == "" {
 				return err
 			}
 		}

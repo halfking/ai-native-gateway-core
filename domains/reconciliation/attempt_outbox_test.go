@@ -252,3 +252,40 @@ func TestAttemptBatchAtomicFailureAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAttemptOutboxBatchAcknowledgesOnlyCommittedRows(t *testing.T) {
+	requireAttemptJournal(t)
+	ctx := context.Background()
+	o, err := openAttemptOutbox(ctx, filepath.Join(t.TempDir(), "queue.db"), sqlite.OpenJournal, func(context.Context, attemptEvent) error { return errors.New("unexpected row fallback") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	for _, id := range []string{"a", "b"} {
+		if err := o.MarkDispatched(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	transient := errors.New("projection interrupted")
+	o.applyBatch = func(_ context.Context, events []attemptEvent) error {
+		if len(events) != 2 || events[0].ID != "a" || events[1].ID != "b" {
+			t.Fatalf("order or replay changed: %v", events)
+		}
+		return transient
+	}
+	if _, err = o.drain(ctx); !errors.Is(err, transient) {
+		t.Fatal(err)
+	}
+	first := o.applyBatch
+	o.applyBatch = func(ctx context.Context, events []attemptEvent) error {
+		_ = first(ctx, events)
+		return o.MarkDispatched(ctx, "c")
+	}
+	if n, err := o.drain(ctx); n != 2 || err != nil {
+		t.Fatalf("drain=%d err=%v", n, err)
+	}
+	var n int
+	if err = o.journal.QueryRow("SELECT count(*) FROM attempt_events").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("concurrent append lost: n=%d err=%v", n, err)
+	}
+}
