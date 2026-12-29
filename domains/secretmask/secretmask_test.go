@@ -13,10 +13,14 @@ func TestMaskSecrets_ProviderKeys(t *testing.T) {
 		input string
 	}{
 		{"openai", "my key is sk-" + strings.Repeat("a", 20) + "T3BlbkFJ" + strings.Repeat("b", 20) + " ok"},
+		{"openai-proj", "project key sk-proj-" + strings.Repeat("p", 48) + " ready"},
 		{"anthropic", "use sk-ant-" + strings.Repeat("c", 40) + " for this"},
 		{"openai-generic", "sk-" + strings.Repeat("d", 40)},
 		{"aws", "creds AKIA" + strings.Repeat("0", 16) + " secret"},
+		{"aws-sts", "temp ASIA" + strings.Repeat("T", 16) + " session"},
 		{"google", "api AIza" + strings.Repeat("e", 35) + " done"},
+		{"groq", "token gsk_" + strings.Repeat("g", 52) + " active"},
+		{"cohere", "cohere key co-" + strings.Repeat("h", 40) + " live"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

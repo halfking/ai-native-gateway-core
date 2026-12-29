@@ -160,8 +160,8 @@ var secretPatterns = []secretRule{
 	//	  14 个文件命中）；加「前一字节非 ASCII 字母/数字」守卫后全仓
 	//	  同形 0 命中，而 `__`／引号／`=`／冒号／CJK 后的真实凭据仍遮。
 	{re: regexp.MustCompile(`sk[-_][a-zA-Z0-9\-_]{32,}`), wordStart: true},
-	// AWS access key id.
-	{re: regexp.MustCompile(`AKIA[0-9A-Z]{16}`)},
+	// AWS access key id (AKIA = permanent IAM, ASIA = STS temporary).
+	{re: regexp.MustCompile(`(AKIA|ASIA)[0-9A-Z]{16}`)},
 	// Google API key.
 	//
 	// ★ 2026-12-27（12 小时内修订审计 F1）★：**下界改为 35 位或更长**。
