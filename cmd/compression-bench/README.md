@@ -342,7 +342,7 @@ SessionCompressor 依赖 SessionCache 记录：
 
 ## 相关文档
 
-- [domains/hooks/compression/session_compressor.go](../domains/hooks/compression/session_compressor.go) — SessionCompressor 主逻辑
-- [domains/hooks/compression/diff.go](../domains/hooks/compression/diff.go) — Delta-append LCS 算法
-- [domains/hooks/compression/window.go](../domains/hooks/compression/window.go) — 滑动窗口触发条件
-- [domains/hooks/compression/session_cache.go](../domains/hooks/compression/session_cache.go) — 三层缓存实现
+- [domains/hooks/compression/session_compressor.go](../../domains/hooks/compression/session_compressor.go) — SessionCompressor 主逻辑
+- [domains/hooks/compression/diff.go](../../domains/hooks/compression/diff.go) — Delta-append LCS 算法
+- [domains/hooks/compression/window.go](../../domains/hooks/compression/window.go) — 滑动窗口触发条件
+- [domains/hooks/compression/session_cache.go](../../domains/hooks/compression/session_cache.go) — 三层缓存实现

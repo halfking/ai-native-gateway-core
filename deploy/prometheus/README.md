@@ -444,8 +444,8 @@ ports:
 - [Prometheus 官方文档](https://prometheus.io/docs/)
 - [Grafana 官方文档](https://grafana.com/docs/)
 - [DCGM Exporter GitHub](https://github.com/NVIDIA/dcgm-exporter)
-- [Phase 0 实施计划](../Phase0-实施计划.md)
-- [Prometheus Metrics 命名规范](../prometheus_metrics_naming.md)
+- [Phase 0 实施计划](../../docs/archive/process/process/2026-07/Phase0-实施计划.md)
+- [Prometheus Metrics 命名规范](../../docs/archive/process/process/2026-07/prometheus_metrics_naming.md)
 
 ---
 
