@@ -189,7 +189,8 @@ GET /api/mcp/infrastructure/services/:name</pre>
 <table>
 <tr><th>容器</th><th>镜像</th><th>状态</th><th>端口</th></tr>
 <tr><td><code>memora-server</code></td><td><code>memora:release-infra-fix</code></td><td><span class="pill p-ok">healthy · 0 重启</span></td><td>8091→8080, 127.0.0.1:19002→9002</td></tr>
-<tr><td><code>llm-gateway-211-b</code></td><td><code>llm-gateway-211:infraproxy-fix</code></td><td><span class="pill p-ok">healthy · 0 重启</span></td><td>8783→8781</td></tr>
+<tr><td><code>memora-worker</code></td><td><code>54a4579efe88</code></td><td><span class="pill p-ok">healthy · 0 重启</span></td><td>8080/tcp</td></tr>
+<tr><td><code>llm-gateway-211-a</code></td><td><code>llm-gateway-211</code></td><td><span class="pill p-ok">healthy · 0 重启</span></td><td>8781→8781</td></tr>
 </table>
 <div class="alert a-blue">
   <strong>网络要点</strong><br>
@@ -198,6 +199,9 @@ GET /api/mcp/infrastructure/services/:name</pre>
   <code>MEMORA_URL=http://memora-server:8080</code> 解析成功。
   <br>另：memora 容器需<strong>同时</strong>接入两个网络（<code>shared-infra</code> 访问 PG/Qdrant/MinIO ＋
   <code>llm-gateway-net</code> 供 gateway 解析）。
+  <br><span style="color:#94a3b8">★ 槽位说明：gateway 采用蓝绿双槽（<code>-a</code> / <code>-b</code>），
+  2026-12-30 00:54 由部署流水线切至 <strong>槽 -a</strong>（宿主 8781）；
+  两个槽位均含本修复，切换不影响功能。</span>
 </div>
 
 <h2>四、测试命令与结果</h2>
@@ -210,7 +214,7 @@ ok  	github.com/kaixuan/llm-gateway-go/internal/infraproxy	1.697s
 ok  	github.com/kx/kxmemory-go/internal/mcp	1.102s
 ok  	github.com/kx/kxmemory-go/internal/mcpserver	0.585s</pre>
 
-<h3>211 生产 E2E（内网 :8783）</h3>
+<h3>211 生产 E2E（内网 :8781）</h3>
 <pre><span class="c">$ bash /tmp/e2e_final.sh</span>
 key len=70
 GET  /health                    -> 200  (36 bytes)
@@ -297,6 +301,19 @@ GET  /api/mcp/infrastructure/health    -> 401   <span class="c"># 路由在且 f
 GET  /api/mcp/infrastructure/servers/211 -> 401
 GET  /api/mcp/infrastructure/nonexistent -> 404  <span class="c"># 对照组</span>
 <span class="c"># 网关侧 E2E：6/6 端点 200</span></pre>
+
+<div class="alert a-blue">
+  <strong>🕐 部署流水线接手后的复验（2026-12-30 00:54）</strong><br>
+  期间由部署流水线重发镜像并把 gateway 蓝绿槽切至 <code>-a</code>。
+  复验结论：<strong>修复随流水线完整存活</strong>，无需回滚。
+  <br>· 镜像 <code>llm-gateway-211</code> 创建 2026-12-30 00:53:06，
+  容器 <code>llm-gateway-211-a</code> 启动 00:54:32 ⇒ 跑的确是该镜像
+  <br>· 容器内二进制 <code>strings</code> 命中 <code>mapToMemoraPath</code> 与
+  <code>/api/mcp/infrastructure/servers/</code> ⇒ 映射逻辑在位
+  <br>· memora 二进制命中 <code>InfrastructureHealth</code> ⇒ <code>/health</code> 路由在位
+  <br>· 三个容器（memora-server / memora-worker / llm-gateway-211-a）
+  全部 healthy、<strong>0 重启</strong>
+</div>
 
 <div class="alert a-amber">
   <strong>⚠️ 本次实测踩到的坑：shell 拼 env 会静默毁掉配置</strong><br>
