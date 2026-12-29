@@ -405,3 +405,32 @@ func quotaHeldCand(credID int, until time.Time) provider.Candidate {
 	c.QuotaState = "balance_exhausted"
 	return c
 }
+
+func TestExecuteProbeOneIsolatedByTenant(t *testing.T) {
+	lim := newLimiterForTest()
+	defer lim.Stop()
+	e := &Executor{
+		Circuit: newCircuitManagerForTest(), Limiter: lim,
+		Router:               NewRouter(NewStickyCache(), lim),
+		SyncNoCandidateProbe: true, SyncNoCandidateTimeout: time.Minute,
+		ProbeOneFlight: NewMemoryProbeOneFlight(),
+	}
+	wireDispatchPipelineForTest(t, e)
+	calls := map[string]int{}
+	e.ProbeSync = func(_ context.Context, _ []credentialstate.NoCandidatesCandidate, tenant, _ string) bool {
+		calls[tenant]++
+		return false
+	}
+	for i, tenant := range []string{"a", "a", "b", "b"} {
+		_, _ = e.Execute(&ExecParams{
+			W: httptest.NewRecorder(), R: httptest.NewRequest("POST", "/v1/chat/completions", nil),
+			BodyBytes: []byte(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`),
+			TenantID:  tenant, ClientModel: "m", OutboundModel: "m",
+			Candidates: []provider.Candidate{cooledCand(1, time.Now().Add(time.Minute))},
+			Policy:     &provider.Policy{TierFallbackMax: 4}, RequestID: "tenant-flight-" + string(rune('a'+i)),
+		})
+	}
+	if calls["a"] != 1 || calls["b"] != 1 {
+		t.Fatalf("want one recovery per tenant, got %v", calls)
+	}
+}
