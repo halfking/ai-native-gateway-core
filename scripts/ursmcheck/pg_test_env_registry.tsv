@@ -19,6 +19,7 @@ CASDOOR_ENDPOINT	component	Casdoor 插件的 OIDC endpoint（cmd/gateway/plugin_
 CASDOOR_ORGANIZATION	component	Casdoor 插件的 OIDC organization（cmd/gateway/plugin_init.go 读它作外部依赖接线）⇒ ★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
 CASDOOR_TEST_PASSWORD	component	Casdoor 集成腿的测试账号口令（仅 pkg/authplugin/casdoor/integration_test.go 读）⇒ ★ 是**夹具参数**，★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
 CASDOOR_TEST_USERNAME	component	Casdoor 集成腿的测试账号名（仅 pkg/authplugin/casdoor/integration_test.go 读）⇒ ★ 是**夹具参数**，★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-23 §9.24 轮补登记）
+CHROMIUM_BIN	component	浏览器回放测试夹具参数（headless Chrome 可执行文件绝对路径；仅 admin/testdata/arrive/arrival_test.go 读，未设置或非绝对路径/无 browser-use 时 t.Skip 跳过；不选择 PG 目标、不取消任何连库保护）⇒ 故不进事实源（2026-12-30 批判式审计轮补登记）
 COOLDOWN_FAULT	component	上游冷却插件故障注入腿的**父子进程约定**（cmd/gateway/upstream_cooldown_test.go:557 父进程把它 export 进包装脚本、:562 子进程 TestUpstreamCooldownFaultProcess 读它选故障模式）⇒ ★ 只有 _test.go 读、★ 生产代码不读 ⇒ ★ 是夹具参数，★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-25 本会话系列第 29 轮代上游登记，上游 29727b3ba 带进来时没登记）
 COOLDOWN_MARKER	component	上游冷却插件故障注入腿的**父子进程约定**（同文件 :557 父进程给出临时文件路径、:597 子进程把故障证据写到这个路径）⇒ ★ 只有 _test.go 读 ⇒ ★ 是夹具参数（文件路径），不是 DSN、不取消连库保护 ⇒ 故不进事实源（2026-11-25 本会话系列第 29 轮代上游登记，上游 29727b3ba 带进来时没登记）
 FREEDISCOVERY_DEFINITELY_UNSET_VAR_2	component	哨兵变量：用来断言某变量「确实未被设置」

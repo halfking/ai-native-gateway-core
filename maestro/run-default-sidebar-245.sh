@@ -107,8 +107,10 @@ PROBE_PROFILE=""
 PROBE_PID=""
 cleanup() {
   if [ -n "${PROBE_PID}" ]; then kill "${PROBE_PID}" 2>/dev/null || true; fi
-  if [ -n "${PROBE_PROFILE}" ] && [ -d "${PROBE_PROFILE}" ]; then rm -rf "${PROBE_PROFILE}"; fi
-  if [ -n "${TOKEN_FILE}" ] && [ -f "${TOKEN_FILE}" ]; then rm -f "${TOKEN_FILE}"; fi
+  # 临时物清理用绝对路径 /bin/rm：本机裸 rm 可能被 mavis-trash 回收站 shim 接管
+  # （沙箱/无回收站权限时移入失败会留残留；仓内先例见 scripts/252-monitor/pg17-disk-watch.sh）。
+  if [ -n "${PROBE_PROFILE}" ] && [ -d "${PROBE_PROFILE}" ]; then /bin/rm -rf "${PROBE_PROFILE}"; fi
+  if [ -n "${TOKEN_FILE}" ] && [ -f "${TOKEN_FILE}" ]; then /bin/rm -f "${TOKEN_FILE}"; fi
 }
 trap cleanup EXIT INT TERM
 
