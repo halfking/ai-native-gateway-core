@@ -662,6 +662,8 @@ func TestProbeSyncReturnsOnWinnerWithoutWaitingGatewayRound(t *testing.T) {
 		return "test-key", "test-model", srv.URL + "/direct", "openai-completions", 7, "", nil
 	}
 
+	sink := &recordingNodeProbeStateSink{}
+	w.stateSink = sink
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	start := time.Now()
@@ -672,5 +674,14 @@ func TestProbeSyncReturnsOnWinnerWithoutWaitingGatewayRound(t *testing.T) {
 	}
 	if elapsed >= 500*time.Millisecond {
 		t.Fatalf("ProbeSync took %v; winner should return immediately instead of waiting for the gateway diagnostic round", elapsed)
+	}
+
+	select {
+	case <-gatewayEntered:
+	case <-ctx.Done():
+		t.Fatal("first tenant did not reach the slow audit round")
+	}
+	if !w.ProbeSync(ctx, []credentialstate.NoCandidatesCandidate{{CredentialID: 1, RawModel: "test"}}, "tenant-b", "req-other") || sink.calls != 2 || sink.tenant != "tenant-b" {
+		t.Fatal("a pending audit for tenant A must not suppress tenant B's state update")
 	}
 }
