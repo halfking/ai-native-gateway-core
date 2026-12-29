@@ -26,7 +26,11 @@ func (e *Executor) probeOneEnabled() bool {
 	return true
 }
 
-// probeOneFlight returns the model-scoped single-flight lock.
+// probeOneFlight returns the (tenant, model)-scoped single-flight lock.
+// ★ 作用域键 = probeFlightScope(tenant, model)（长度前缀的 "租户+模型"）
+//
+//	⇒ 租户 A 的探测租约不会让租户 B 白等（恢复状态本就是租户私有）。
+//
 // Explicit ProbeOneFlight (生产 Redis) wins; otherwise lazy per-Executor
 // memory — NOT a process-global singleton (that poisoned package tests:
 // HoldTimeout TTL left "minimax-m3" locked and skipped later ProbeSync).

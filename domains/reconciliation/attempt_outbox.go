@@ -306,11 +306,30 @@ func (o *AttemptOutbox) drain(ctx context.Context) (int, error) {
 	}
 	if len(batch) > 1 && o.applyBatch != nil {
 		handled, err := o.projectBatch(ctx, batch)
-		if err != nil {
+		if err != nil && handled {
+			// 批量已落库、但**确认（DELETE）失败** ⇒ 行留在 pending ⇒
+			// 等幂等重放即可（重放安全：见 attempt_store.go 的写入口逐条核对）。
 			return 0, err
 		}
-		if handled {
+		if err == nil && handled {
 			return len(batch), nil
+		}
+		if err != nil {
+			// ★ 2026-12-30（12h 审计 F-02）：批量整体失败 ⇒ **回落逐条**。
+			//
+			// ★ 为什么必须回落：批量路径做的是**与逐条路径等量**的工作（同样 N 条
+			//   事件、同样 N 次写库）⇒ 逐条路径**每条各有 3s 预算**（N 条最长 N×3s）
+			//   ⇒ 批量路径若只给「整批一个预算」，同样的工作量下预算被砍到 1/N
+			//   ⇒ 「整批落不完、但每条都落得完」这一区间里，批量**永远**失败。
+			// ★ 不回落的后果：drain 每秒重试同一批且**零推进**
+			//   ⇒ attempt_events 队列表无界增长、供应商证据永不投影
+			//   ⇒ 对账口径静默失真（这比慢更糟：慢还有积压可见，不落库则是静默漂移）。
+			// ⇒ 逐条路径每条独立计时 ⇒ 至少能推进 ⇒ outbox 不会卡死。
+			//
+			// ★ 语义边界：err == nil && !handled ⇒ 批量里有**不可入库**的证据
+			//   （invalid_evidence / 约束冲突）⇒ 逐条路径逐条隔离（既有语义，不变）。
+			slog.WarnContext(ctx, "provider attempt batch projection failed; falling back to per-row projection",
+				"error", err, "events", len(batch))
 		}
 	}
 	for _, row := range batch {
@@ -333,7 +352,7 @@ func (o *AttemptOutbox) projectBatch(ctx context.Context, batch []recordedAttemp
 		}
 		ids[i] = row.seq
 	}
-	applyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	applyCtx, cancel := context.WithTimeout(ctx, batchProjectionBudget(len(batch)))
 	defer cancel()
 	if err := o.applyBatch(applyCtx, events); err != nil {
 		if rejectionReason(err) != "" {
@@ -343,6 +362,33 @@ func (o *AttemptOutbox) projectBatch(ctx context.Context, batch []recordedAttemp
 	}
 	_, err := o.journal.ExecContext(ctx, "DELETE FROM attempt_events WHERE sequence IN (?"+strings.Repeat(",?", len(ids)-1)+")", ids...)
 	return true, err
+}
+
+// batchProjectionBudget 给**批量**投影的总时间预算。
+//
+// ★ 口径（2026-12-30 12h 审计 F-02）：批量路径做的是与逐条路径**等量**的工作
+//
+//	（同样 N 条事件、同样 N 次写库）⇒ 逐条路径每条各有 3s 预算
+//	⇒ 批量路径只给「整批 3s」等于把同等工作量的预算砍到 1/N
+//	⇒ 「整批落不完、但每条都落得完」这一区间里，批量**永远**失败
+//	⇒ drain 零推进 ⇒ 队列表无界增长、证据永不投影。
+//
+// ⇒ 故按条数线性给预算，并设上限（免得长时间占住投影租约）。
+//
+// ★ 上限取 30s：与逐条路径的最坏情况（N×3s = 192s）相比是**收紧**，
+//
+//	不会把「批量失败 ⇒ 回落逐条」的兜底变成常态。
+func batchProjectionBudget(n int) time.Duration {
+	const perEvent = 3 * time.Second
+	const ceiling = 30 * time.Second
+	if n <= 1 {
+		return perEvent
+	}
+	budget := time.Duration(n) * perEvent
+	if budget > ceiling {
+		return ceiling
+	}
+	return budget
 }
 
 func rejectionReason(err error) string {

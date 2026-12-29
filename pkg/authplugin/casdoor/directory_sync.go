@@ -664,11 +664,12 @@ const maxDirectoryPages = 1000
 // directoryRoleJSON 是 /api/get-roles 返回的 RBAC 角色（只取成员同步需要的字段）。
 //
 // ★ 为什么用户角色必须从 get-roles 反查：Casdoor 的 /api/get-users 只读 user 表
-//   （roles 是虚拟字段，只有单个 /api/get-user 会经
-//   ExtendUserWithRolesAndPermissions 填充）⇒ 列表响应的 roles 恒空。
-//   2026-12-30 线上实证：default/default-org-1-test-1 在 Casdoor role
-//   `tenant_admin` 的 users 里，本地镜像 role 却是 user（且每轮同步都在跑）。
-//   角色成员关系只存在 role.users（"组织/用户名"）里 ⇒ 逐组织拉 get-roles 反查。
+//
+//	（roles 是虚拟字段，只有单个 /api/get-user 会经
+//	ExtendUserWithRolesAndPermissions 填充）⇒ 列表响应的 roles 恒空。
+//	2026-12-30 线上实证：default/default-org-1-test-1 在 Casdoor role
+//	`tenant_admin` 的 users 里，本地镜像 role 却是 user（且每轮同步都在跑）。
+//	角色成员关系只存在 role.users（"组织/用户名"）里 ⇒ 逐组织拉 get-roles 反查。
 type directoryRoleJSON struct {
 	Owner string   `json:"owner"`
 	Name  string   `json:"name"`

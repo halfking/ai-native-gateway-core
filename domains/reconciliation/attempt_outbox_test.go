@@ -256,7 +256,8 @@ func TestAttemptBatchAtomicFailureAndCancellation(t *testing.T) {
 func TestAttemptOutboxBatchAcknowledgesOnlyCommittedRows(t *testing.T) {
 	requireAttemptJournal(t)
 	ctx := context.Background()
-	o, err := openAttemptOutbox(ctx, filepath.Join(t.TempDir(), "queue.db"), sqlite.OpenJournal, func(context.Context, attemptEvent) error { return errors.New("unexpected row fallback") })
+	transient := errors.New("projection interrupted")
+	o, err := openAttemptOutbox(ctx, filepath.Join(t.TempDir(), "queue.db"), sqlite.OpenJournal, func(context.Context, attemptEvent) error { return transient })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,15 +267,20 @@ func TestAttemptOutboxBatchAcknowledgesOnlyCommittedRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	transient := errors.New("projection interrupted")
 	o.applyBatch = func(_ context.Context, events []attemptEvent) error {
 		if len(events) != 2 || events[0].ID != "a" || events[1].ID != "b" {
 			t.Fatalf("order or replay changed: %v", events)
 		}
 		return transient
 	}
-	if _, err = o.drain(ctx); !errors.Is(err, transient) {
-		t.Fatal(err)
+	// ★ 2026-12-30（12h 审计 F-02）：批量失败后**回落逐条**；逐条也失败时，
+	//   仍必须「不确认任何行」⇒ 行留在 pending 等重放。
+	if _, err = o.drain(ctx); err == nil {
+		t.Fatal("batch+per-row failure must surface an error")
+	}
+	var pending int
+	if err = o.journal.QueryRow("SELECT count(*) FROM attempt_events WHERE rejected_reason IS NULL").Scan(&pending); err != nil || pending != 2 {
+		t.Fatalf("failed projection must not acknowledge rows: pending=%d err=%v", pending, err)
 	}
 	first := o.applyBatch
 	o.applyBatch = func(ctx context.Context, events []attemptEvent) error {
@@ -287,5 +293,61 @@ func TestAttemptOutboxBatchAcknowledgesOnlyCommittedRows(t *testing.T) {
 	var n int
 	if err = o.journal.QueryRow("SELECT count(*) FROM attempt_events").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("concurrent append lost: n=%d err=%v", n, err)
+	}
+}
+
+// ★ 2026-12-30（12h 审计 F-02）：**批量整体失败 ⇒ 必须回落逐条**，否则 outbox 卡死。
+//
+// 场景：批量路径拿的是「整批一个预算」⇒ 只要「整批落不完、但每条都落得完」成立
+// （PG 抖动 / 批量偏大 / 并发投影），批量**永远**失败 ⇒ drain 每秒重试同一批、
+// **零推进** ⇒ attempt_events 队列表无界增长、供应商证据永不投影。
+//
+// 负控（这条用例有牙）：把回落去掉 ⇒ drain 返回批量错误 ⇒ 本用例红。
+func TestAttemptOutboxBatchFailureFallsBackToPerRow(t *testing.T) {
+	requireAttemptJournal(t)
+	ctx := context.Background()
+	transient := errors.New("batch projection interrupted")
+	var perRowCalls int
+	o, err := openAttemptOutbox(ctx, filepath.Join(t.TempDir(), "queue.db"), sqlite.OpenJournal, func(context.Context, attemptEvent) error {
+		perRowCalls++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	for _, id := range []string{"a", "b"} {
+		if err := o.MarkDispatched(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o.applyBatch = func(context.Context, []attemptEvent) error { return transient }
+
+	n, err := o.drain(ctx)
+	if err != nil {
+		t.Fatalf("batch failure must fall back to the per-row path, got err=%v", err)
+	}
+	if n != 2 {
+		t.Fatalf("fallback must make progress: drained=%d want=2", n)
+	}
+	if perRowCalls != 2 {
+		t.Fatalf("fallback must project row by row: calls=%d want=2", perRowCalls)
+	}
+	var pending int
+	if err = o.journal.QueryRow("SELECT count(*) FROM attempt_events WHERE rejected_reason IS NULL").Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("fallback succeeded ⇒ rows must be acknowledged: pending=%d err=%v", pending, err)
+	}
+}
+
+// 批量投影的预算必须随条数线性增长（否则同等工作量的预算被砍到 1/N）。
+func TestBatchProjectionBudgetScalesWithBatchSize(t *testing.T) {
+	if got := batchProjectionBudget(1); got != 3*time.Second {
+		t.Fatalf("single-event budget = %v want 3s", got)
+	}
+	if got := batchProjectionBudget(8); got != 24*time.Second {
+		t.Fatalf("8-event budget = %v want 24s", got)
+	}
+	if got := batchProjectionBudget(64); got != 30*time.Second {
+		t.Fatalf("64-event budget = %v want the 30s ceiling", got)
 	}
 }

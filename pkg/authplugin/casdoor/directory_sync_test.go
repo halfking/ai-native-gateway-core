@@ -95,8 +95,9 @@ func TestMapCasdoorRoleNames_ClosedSet(t *testing.T) {
 
 // mapCasdoorRoleList 返回**完整角色集**（主角色在首、按固定优先级、去重）。
 // ★ 登录（mapRoles）／目录同步（upsertUser）／登录物化（casdoorUserRole）／
-//   用户管理（convertUser）必须走同一判据 ⇒ 否则「列表里是 tenant_admin、
-//   登录后是 super_admin」这种漂移会再次出现。
+//
+//	用户管理（convertUser）必须走同一判据 ⇒ 否则「列表里是 tenant_admin、
+//	登录后是 super_admin」这种漂移会再次出现。
 func TestMapCasdoorRoleList_PriorityAndDedup(t *testing.T) {
 	assert.Equal(t, []string{"super_admin"}, mapCasdoorRoleList([]string{"admin"}))
 	assert.Equal(t, []string{"super_admin"}, mapCasdoorRoleList([]string{"super-admin"}))
@@ -616,8 +617,9 @@ func TestDirectoryHTTPSource_UsersPaginatedWithTotal(t *testing.T) {
 }
 
 // ★ 2026-12-30（W2 轮）：get-roles 拉取失败 ⇒ **该组织本轮作废**（fail-closed）。
-//   绝不能把「拉不到角色」当成「没有角色」⇒ 那会把全部镜像用户的 role/roles
-//   覆盖成 user（这正是本轮要修的线上缺陷）。
+//
+//	绝不能把「拉不到角色」当成「没有角色」⇒ 那会把全部镜像用户的 role/roles
+//	覆盖成 user（这正是本轮要修的线上缺陷）。
 func TestDirectoryHTTPSource_RoleFetchFailureIsFailClosed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/get-roles" {

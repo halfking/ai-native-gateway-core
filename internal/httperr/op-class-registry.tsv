@@ -151,7 +151,7 @@ cascade delete scan failed	read	admin/providers.go:1368
 check access package failed	read	admin/access_packages.go:484,admin/access_packages.go:658,admin/access_packages.go:788,admin/access_packages.go:878,admin/access_packages.go:978
 check failed	read	admin/credential_monitor.go:2169,admin/credential_monitor.go:2291
 check member target failed	read	admin/access_packages.go:676
-check org failed	read	admin/users.go:1064,admin/users.go:1329
+check org failed	read	admin/users.go:1064,admin/users.go:1330
 check tenant code failed	read	admin/tenants.go:511
 clear applied marks failed	write	admin/pi_analysis_fix_apply.go:583
 clear bodies failed	write	admin/recording_consent.go:119,admin/recording_consent.go:89
@@ -215,7 +215,7 @@ decode analysis result failed	read	admin/pi_analysis_forensics.go:748
 dedup check failed	read	admin/models.go:437
 delete	write	admin/feishu_handlers.go:364
 delete access package failed	write	admin/access_packages.go:621
-delete failed	write	admin/model_policies.go:443,admin/provider_credential.go:1155,admin/session_panorama_handler.go:288,admin/users.go:1511
+delete failed	write	admin/model_policies.go:443,admin/provider_credential.go:1155,admin/session_panorama_handler.go:288,admin/users.go:1517
 delete grant failed	write	admin/access_packages.go:838
 delete license module failed	read	licensing/module_api.go:167
 delete model rate failed	write	admin/maas_handlers.go:264
@@ -420,7 +420,7 @@ parse display_name failed	read	admin/subscription_plans.go:429,admin/subscriptio
 parse engine_config failed	read	admin/subscription_plans.go:741
 parse features failed	read	admin/subscription_plans.go:441
 parse window_quotas failed	read	admin/subscription_plans.go:447,admin/subscription_plans.go:595
-password hash failed	read	admin/users.go:1757
+password hash failed	read	admin/users.go:1763
 persist failed	write	admin/identity_pool.go:77
 persist policy	write	admin/proxy.go:998
 pick failed	read	admin/provider_offer_force_recover.go:1051
@@ -627,7 +627,7 @@ update cmb failed	write	admin/routing.go:2058,admin/routing.go:2137
 update context_window failed	write	admin/provider_offer_force_recover.go:316
 update credential failed	write	admin/provider_credential.go:906
 update credentials failed	write	admin/routing.go:2042,admin/routing.go:2121
-update failed	write	admin/credential_monitor.go:1232,admin/credential_monitor.go:1312,admin/credential_monitor.go:1391,admin/credential_monitor.go:2183,admin/credential_monitor.go:2305,admin/keys.go:1133,admin/keys.go:1191,admin/keys.go:1996,admin/model_modality.go:101,admin/model_policies.go:383,admin/org_model_policies.go:457,admin/pricing.go:1096,admin/pricing.go:1115,admin/routing.go:1038,admin/routing.go:1976,admin/routing.go:4032,admin/session_health_api.go:133,admin/session_panorama_handler.go:362,admin/systemmonitor_handlers.go:496,admin/tenants.go:764,admin/users.go:1611
+update failed	write	admin/credential_monitor.go:1232,admin/credential_monitor.go:1312,admin/credential_monitor.go:1391,admin/credential_monitor.go:2183,admin/credential_monitor.go:2305,admin/keys.go:1133,admin/keys.go:1191,admin/keys.go:1996,admin/model_modality.go:101,admin/model_policies.go:383,admin/org_model_policies.go:457,admin/pricing.go:1096,admin/pricing.go:1115,admin/routing.go:1038,admin/routing.go:1976,admin/routing.go:4032,admin/session_health_api.go:133,admin/session_panorama_handler.go:362,admin/systemmonitor_handlers.go:496,admin/tenants.go:764,admin/users.go:1617
 update key capabilities failed	write	admin/keys.go:1261
 update license failed	read	licensing/admin_api.go:222
 update node	write	admin/proxy.go:1054
