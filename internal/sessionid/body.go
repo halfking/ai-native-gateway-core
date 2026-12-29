@@ -108,13 +108,13 @@ func FromBody(body []byte) string {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return ""
 	}
-	return findSessionIDValue(payload)
+	return findSessionIDValue(payload, BodyFieldPriority())
 }
 
-func findSessionIDValue(node any) string {
+func findSessionIDValue(node any, keys []string) string {
 	switch typed := node.(type) {
 	case map[string]any:
-		for _, key := range BodyFieldPriority() {
+		for _, key := range keys {
 			for rawKey, rawValue := range typed {
 				if normalizeBodyFieldName(rawKey) != key {
 					continue
@@ -125,13 +125,13 @@ func findSessionIDValue(node any) string {
 			}
 		}
 		for _, rawValue := range typed {
-			if sessionID := findSessionIDValue(rawValue); sessionID != "" {
+			if sessionID := findSessionIDValue(rawValue, keys); sessionID != "" {
 				return sessionID
 			}
 		}
 	case []any:
 		for _, item := range typed {
-			if sessionID := findSessionIDValue(item); sessionID != "" {
+			if sessionID := findSessionIDValue(item, keys); sessionID != "" {
 				return sessionID
 			}
 		}
