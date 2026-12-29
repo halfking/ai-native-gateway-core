@@ -176,14 +176,14 @@
   <table>
     <tr><th>失败包</th><th>归因（本轮只登记不修）</th></tr>
     <tr><td><code>cmd/gateway</code>、<code>plugin-runtime/controller</code></td><td>插件子进程握手超时（TestPluginControllerProductionReadiness / TestPluginLifecycle* / TestController*），环境/进程类</td></tr>
-    <tr><td><code>sql/migrations/startup</code></td><td>1023 down 的 embeddata 副本与 canonical 不一致（canonical 2370B / 副本 830B ⇒ 12h 修 down 未同步副本，全仓补跑新暴露）＋ installer reachability 台账 447 对清单 448</td></tr>
+    <tr><td><code>sql/migrations/startup</code></td><td>1023 down 的 embeddata 副本与 canonical 不一致（canonical 2370B / 副本 830B ⇒ 12h 修 down 未同步副本，全仓补跑新暴露）＋ installer reachability 台账 447 对清单 448<br><span class="tag ok">已修</span> 副本已同步 canonical（<code>2397661fa1</code>）；重跑该包 <b>ok 17.495s</b>，定向 embeddata 门 ok</td></tr>
     <tr><td><code>internal/lineanchorguard</code></td><td>TestUnjudgedLedgerKindMatchesScanner 分类漂移（639 条分类对不上）</td></tr>
     <tr><td><code>internal/stdlibguard</code></td><td>未跟踪产物 tests/.test-output/desensitization-20261229-022600/*.go 的 hand-rolled min()</td></tr>
     <tr><td><code>scripts/ursmcheck</code></td><td>606.319s 触 10m 包超时（超时时正跑 TestPipefailScanScopeGateHasTeeth）＋ 8 个具名门红（AdminRoutes 行号 1327 vs 1322、DocsSnapshot 并行未登记 md、GuardShape 缺 verify-rate-limit-fix-211.sh、InstallerReachability、PGTestEnvRegistry CHROMIUM_BIN、PipefailRace 缺 4 候选、ScriptFamily 234 vs 233、W4OpRegistry 缺 1 op）</td></tr>
   </table>
 
   <div class="note">
-    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；全仓 go test 已补跑（rc=1，457 ok / 6 FAIL / 95 无测试；6 个 FAIL 均未涉及 F1–F3 改动面，详见上表与报告 §0.3）；全仓 -race / web vitest 仍未跑；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
+    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；全仓 go test 已补跑（rc=1，457 ok / 6 FAIL / 95 无测试；6 个 FAIL 均未涉及 F1–F3 改动面，详见上表与报告 §0.3；其中 1023 down embeddata 副本已修复并重跑该包 ok 17.495s）；全仓 -race / web vitest 仍未跑；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
   </div>
 
   <div class="foot">详见：docs/24小时内修订审计-20261229-1645.md · 12h 报告：docs/12小时内修订审计-20261229-0708.md</div>
