@@ -163,6 +163,7 @@ describe('UsersView 宽表治理（/users @1440＋侧栏）', { timeout: 20_000 
 
     // 用户名列：上限类 + strong/显示名 title 留全文
     expect(cells[0].classes()).toContain('col-user')
+    expect(cells[0].find('.bar-cell').exists()).toBe(true)
     const strong = cells[0].find('strong')
     expect(strong.text()).toBe(LONG_USER.username)
     expect(strong.attributes('title')).toBe(LONG_USER.username)
@@ -178,6 +179,10 @@ describe('UsersView 宽表治理（/users @1440＋侧栏）', { timeout: 20_000 
     // 组织列：上限类 + title 留全文
     expect(cells[3].classes()).toContain('cell-clip')
     expect(cells[3].attributes('title')).toBe(LONG_USER.org.name)
+
+    // 配额列与最后登录列：收窄字号类（不再用内联 font-size 0.85rem）
+    expect(cells[9].classes()).toContain('quota-cell')
+    expect(cells[10].classes()).toContain('mono-time')
 
     // 操作列：冻结类 + 既有门锚全部仍在位
     expect(cells[12].classes()).toContain('col-actions')
@@ -204,11 +209,19 @@ describe('UsersView 宽表治理（/users @1440＋侧栏）', { timeout: 20_000 
 
     for (const selector of ['.col-user strong', '.col-user .cell-sub', '.cell-clip']) {
       const rule = find(selector)
-      expect(rule['max-width'], selector).toMatch(/^\d+px$/)
+      expect(rule['max-width'], selector).toBe('100px')
       expect(rule.overflow, selector).toBe('hidden')
       expect(rule['text-overflow'], selector).toBe('ellipsis')
       expect(rule['white-space'], selector).toBe('nowrap')
     }
+
+    // 2026-12-29 二次收窄（211 真机活数据注入实测 min-content 1122→1046）：
+    // 用户名 BarCell min-width 140→100（否则覆盖 strong 上限也不缩列）、
+    // 配额 .quota-cell 12px（原内联 0.85rem）、最后登录 .mono-time 12px。
+    expect(find('.col-user .bar-cell')['min-width']).toBe('100px')
+    expect(find('.quota-cell')['font-size']).toBe('12px')
+    expect(find('.quota-cell').color).toBe('var(--muted)')
+    expect(find('.mono-time')['font-size']).toBe('12px')
 
     // 2026-12-29 真机复测残余 58px 溢出：非定宽列横向 padding 12→8px
     // （211 实测 1202px ⇒ 10 个非定宽列各 -8px = −80px ⇒ 1122px ≤ 1144）；

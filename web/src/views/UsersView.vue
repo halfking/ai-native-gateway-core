@@ -716,7 +716,7 @@ onMounted(() => { load(); loadTenants(); loadOrgs() })
           <td class="col-num">{{ usageOf(u) ? fmtNum(usageOf(u)!.requests) : '—' }}</td>
           <td class="col-num">{{ usageOf(u) ? fmtTokensCompact(usageOf(u)!.tokens) : '—' }}</td>
           <td class="col-num">{{ usageOf(u) ? fmtNum(usageOf(u)!.credits) : '—' }}</td>
-   <td class="col-num mono" style="font-size: 0.85rem; color: var(--muted);">{{ quotaOf(u) !== undefined ? fmtNum(quotaOf(u)) : '—' }}</td>
+   <td class="col-num mono quota-cell">{{ quotaOf(u) !== undefined ? fmtNum(quotaOf(u)) : '—' }}</td>
    <td class="mono-time">{{ fmtDateTime24h(u.last_login_at) }}</td>
           <td :class="usageOf(u) && usageOf(u)!.last_active_at ? 'txt-ok' : 'txt-muted'">
             {{ fmtLastActive(usageOf(u)?.last_active_at) }}
@@ -968,7 +968,8 @@ select {
 
 .col-num { text-align: right; font-variant-numeric: tabular-nums; }
 .cell-sub { font-size: 11px; color: var(--muted); }
-.mono-time { font-variant-numeric: tabular-nums; }
+.mono-time { font-variant-numeric: tabular-nums; font-size: 12px; }
+.quota-cell { font-size: 12px; color: var(--muted); }
 .txt-ok { color: var(--success); font-size: 12px; }
 .txt-muted { color: var(--muted); font-size: 12px; }
 .row-click { cursor: pointer; }
@@ -1008,22 +1009,25 @@ select {
  * ① 长文本列设宽上限并省略（title 保留全文）；② 操作列冻结在滚动容器右侧，
  * 横向滚动时「变更角色」等操作仍可见可达；③ 操作列定宽 170px（padding-inline
  * 6px）允许按钮两列换行，不再把整张表撑宽。无媒体查询，不新增断点。 */
+.col-user .bar-cell {
+  min-width: 100px;
+}
 .col-user strong {
   display: inline-block;
-  max-width: 120px;
+  max-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: bottom;
 }
 .col-user .cell-sub {
-  max-width: 120px;
+  max-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .cell-clip {
-  max-width: 110px;
+  max-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1032,11 +1036,13 @@ select {
  * ⇒ 内容区 1144px）实测表格 min-content 仍 1202px（+58px）。实测列宽：
  * 用户名 164（BarCell min-width:140 + td padding 24）、配额 117、最后登录 96
  * 等由内容/表头 min-content 撑开，13 列 × 横向 padding 24px 累计 312px。
- * 收紧本表非定宽列的横向内边距 12→8px（按真机 1202 列宽推导 10 个非定宽
- * 列各 -8px ⇒ 预计 1202→1122px ≤ 1144px，待真机复测；夹具实测 1269→1189
- * 逐列 -8px 仅验证收缩量，该夹具内容更宽故仍 >1144）；
- * .cell-clip（max-width:110）与 .col-actions（定宽 170 + padding 6）本身是
- * border-box 定宽，保持原样不受影响。无媒体查询，不新增断点。 */
+ * ① 收紧本表非定宽列的横向内边距 12→8px（真机复测 1202→1144，min-content 1122）；
+ * ② 继续定向收窄列宽（2026-12-29 晚真机注入 CSS 实测 min-content 1122→1046）：
+ *    用户名（.col-user .bar-cell min-width 140→100、strong/cell-sub 120→100）、
+ *    邮箱/组织（.cell-clip 110→100）、配额（.quota-cell 12px，原内联 0.85rem）、
+ *    最后登录（.mono-time 12px）；title 保留全文。
+ * .col-actions（定宽 170 + padding 6）为 border-box 定宽保持原样。无媒体查询，
+ * 不新增断点。 */
 .table th:not(.col-actions),
 .table td:not(.col-actions) {
   padding-inline: 8px;
