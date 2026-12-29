@@ -2800,9 +2800,9 @@ func (e *Executor) Execute(params *ExecParams) (result *ExecuteResult, err error
 				}
 				holdCtx, holdCancel := context.WithTimeout(params.R.Context(), holdTimeout)
 				holdStart := time.Now()
-				// P0-D 单飞：同 model 并发请求只让一个跑 ProbeSync（上游调用≤1）。
+				// P0-D 单飞：同租户同 model 并发请求只让一个跑 ProbeSync（上游调用≤1）。
 				recovered := false
-				if e.probeOneFlight().TryAcquire(holdCtx, params.ClientModel, holdTimeout) {
+				if e.probeOneFlight().TryAcquire(holdCtx, probeFlightScope(params.TenantID, params.ClientModel), holdTimeout) {
 					recovered = e.ProbeSync(holdCtx, syncNoCands, params.TenantID, params.RequestID)
 				} else {
 					slog.Info("executor: probeOne single-flight busy — skip ProbeSync",

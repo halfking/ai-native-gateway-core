@@ -167,11 +167,23 @@
     <tr><td><code>go vet</code> 两包</td><td><span class="tag ok">rc=0</span></td></tr>
     <tr><td><code>go test ./domains/hooks/observability/telemetry/</code></td><td><span class="tag ok">ok</span></td></tr>
     <tr><td><code>go test ./domains/requestjourney/</code></td><td><span class="tag ok">ok</span></td></tr>
+    <tr><td><code>go test -race</code> 两包（补跑）</td><td><span class="tag ok">ok</span>（telemetry 6.986s / requestjourney 4.169s）</td></tr>
+    <tr><td><code>go test ./... -count=1</code>（补跑，17:01:52–17:16:49）</td><td><span class="tag warn">rc=1</span> 457 ok / 6 FAIL / 95 无测试（两个修复包均 ok）</td></tr>
     <tr><td>负控：临时 worktree 旧生产 + 新测试</td><td><span class="tag ok">5 用例转红</span>（已清理 worktree）</td></tr>
   </table>
 
+  <h2>全仓 go test ./... 补跑结果（rc=1，6 个 FAIL 包均未涉及 F1–F3 改动面）</h2>
+  <table>
+    <tr><th>失败包</th><th>归因（本轮只登记不修）</th></tr>
+    <tr><td><code>cmd/gateway</code>、<code>plugin-runtime/controller</code></td><td>插件子进程握手超时（TestPluginControllerProductionReadiness / TestPluginLifecycle* / TestController*），环境/进程类</td></tr>
+    <tr><td><code>sql/migrations/startup</code></td><td>1023 down 的 embeddata 副本与 canonical 不一致（canonical 2370B / 副本 830B ⇒ 12h 修 down 未同步副本，全仓补跑新暴露）＋ installer reachability 台账 447 对清单 448（测试属 <code>scripts/ursmcheck</code>）<br><span class="tag ok">已修</span> 副本已同步 canonical（<code>2397661fa1</code>）；重跑该包 <b>ok 17.495s</b>，定向 embeddata 门 ok；reachability 台账见下行</td></tr>
+    <tr><td><code>internal/lineanchorguard</code></td><td>TestUnjudgedLedgerKindMatchesScanner 分类漂移（639 条分类对不上）</td></tr>
+    <tr><td><code>internal/stdlibguard</code></td><td>未跟踪产物 tests/.test-output/desensitization-20261229-022600/*.go 的 hand-rolled min()</td></tr>
+    <tr><td><code>scripts/ursmcheck</code></td><td>606.319s 触 10m 包超时（超时时正跑 TestPipefailScanScopeGateHasTeeth）＋ 8 个具名门红（AdminRoutes 行号 1327 vs 1322、DocsSnapshot 并行未登记 md、GuardShape 缺 verify-rate-limit-fix-211.sh、InstallerReachability、PGTestEnvRegistry CHROMIUM_BIN、PipefailRace 缺 4 候选、ScriptFamily 234 vs 233、W4OpRegistry 缺 1 op）<br><span class="tag ok">部分已修</span> <code>TestInstallerReachabilityLedgerPinsItsInputs</code> 已转绿：按官方生成器重生成 <code>scripts/audit/asset/installer-reachability.tsv</code>（<code>cde8c32133</code>，manifest/package_up 447/447→448/448，1050 行数据逐字未变）；全包重跑 20:00:53–20:08:44 <b>454.786s rc=1</b>（未再超时），仍红 8 项：7 项为既有/并行未跟踪产物，另 1 项 <code>TestMaestroSidebarRunnerSeedIsFlowPassPrecondition</code> 为沙箱 mavis-trash（errno -2700）环境类 ⇒ 量具失效非产品回归</td></tr>
+  </table>
+
   <div class="note">
-    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；未跑全仓 go test / web vitest / -race；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
+    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；全仓 go test 已补跑（rc=1，457 ok / 6 FAIL / 95 无测试；6 个 FAIL 均未涉及 F1–F3 改动面，详见上表与报告 §0.3；其中 1023 down embeddata 副本已修复并重跑该包 ok 17.495s；installer reachability 台账已重生成修复 cde8c32133，scripts/ursmcheck 全包重跑 454.786s rc=1、该门转绿）；全仓 -race / web vitest 仍未跑；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
   </div>
 
   <div class="foot">详见：docs/24小时内修订审计-20261229-1645.md · 12h 报告：docs/12小时内修订审计-20261229-0708.md</div>

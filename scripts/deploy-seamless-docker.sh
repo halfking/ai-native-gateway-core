@@ -896,6 +896,7 @@ if [[ -n "$VIA" ]]; then
             DD_ALLOW_STALE_WEB DD_PUBLIC_PROBE_IP DD_ADMIN_USER \
             DD_SKIP_LOGIN_SMOKE DD_SYNC_ADMIN_PASSWORD DD_REQUIRE_REQUEST_METRICS DD_REQUEST_METRICS_WAIT_SECS OMNIFREE_ENABLED LLM_GATEWAY_HARD_BLOCK_RULES \
             LLM_GATEWAY_PROBE_LANE_PHYSICAL LLM_GATEWAY_INGRESS_MAX_CONCURRENT \
+            INFRASTRUCTURE_PROXY_ENABLED MEMORA_URL \
             LLM_GATEWAY_AUTO_TITLE_ENABLED LLM_GATEWAY_AUTO_SUMMARY_ENABLED \
             LLMGatewayAutoLLMEndpoint LLMGatewayAutoLLMApiKey LLMGatewayAutoLLMModel \
             LLMGatewayAutoLLMTimeout LLMGatewayAutoLLMMaxTokens LLM_GW_TEST_MODE_TOKEN \
@@ -4041,6 +4042,43 @@ if [[ -n "$MCP_TRUSTED_PROXY_CIDRS" && ! "$MCP_TRUSTED_PROXY_CIDRS" =~ ^[0-9a-fA
   MCP_TRUSTED_PROXY_CIDRS=""
 fi
 
+# ── INFRAPROXY-ENV-BLOCK:BEGIN ──
+# Infrastructure Proxy（基础设施查询代理，2026-12-29）：把 gateway API Key
+# 换签成 memora JWT 并代理 /api/v1/infrastructure/* 查询。
+# 启用条件（internal/infraproxy/config.go）：INFRASTRUCTURE_PROXY_ENABLED=true
+# 且 MEMORA_URL 非空；缺一即不启用。
+#
+# ★ env 文件每次部署都被整文件重写（GATEWAY-ENV-WRITE 块）⇒ 10:41 手工写进
+#   gateway.env 的两键在 11:25 部署时被抹掉（实测）⇒ 必须读回＋写回＋注入。
+# 取值优先级同库内其他键：部署机环境变量 > env 文件里上次落下的值 > 不设（关）。
+INFRASTRUCTURE_PROXY_ENABLED="${INFRASTRUCTURE_PROXY_ENABLED:-}"
+if [[ -z "$INFRASTRUCTURE_PROXY_ENABLED" && -f "$ENV_FILE" ]]; then
+  INFRASTRUCTURE_PROXY_ENABLED="$(sed -nE 's/^(export )?INFRASTRUCTURE_PROXY_ENABLED=(.*)$/\2/p' "$ENV_FILE" | tail -1)"
+  INFRASTRUCTURE_PROXY_ENABLED="$(_dd_unq "$INFRASTRUCTURE_PROXY_ENABLED")"
+  INFRASTRUCTURE_PROXY_ENABLED="${INFRASTRUCTURE_PROXY_ENABLED%\'}"; INFRASTRUCTURE_PROXY_ENABLED="${INFRASTRUCTURE_PROXY_ENABLED#\'}"
+  INFRASTRUCTURE_PROXY_ENABLED="${INFRASTRUCTURE_PROXY_ENABLED%\"}"; INFRASTRUCTURE_PROXY_ENABLED="${INFRASTRUCTURE_PROXY_ENABLED#\"}"
+fi
+# 格式体检：只接受 true/false；非法值忽略（=关，回落内置默认 false）。
+if [[ -n "$INFRASTRUCTURE_PROXY_ENABLED" && ! "$INFRASTRUCTURE_PROXY_ENABLED" =~ ^(true|false)$ ]]; then
+  log "INFRASTRUCTURE_PROXY_ENABLED 值非法，忽略: ${INFRASTRUCTURE_PROXY_ENABLED}"
+  INFRASTRUCTURE_PROXY_ENABLED=""
+fi
+MEMORA_URL="${MEMORA_URL:-}"
+if [[ -z "$MEMORA_URL" && -f "$ENV_FILE" ]]; then
+  MEMORA_URL="$(sed -nE 's/^(export )?MEMORA_URL=(.*)$/\2/p' "$ENV_FILE" | tail -1)"
+  MEMORA_URL="$(_dd_unq "$MEMORA_URL")"
+  MEMORA_URL="${MEMORA_URL%\'}"; MEMORA_URL="${MEMORA_URL#\'}"
+  MEMORA_URL="${MEMORA_URL%\"}"; MEMORA_URL="${MEMORA_URL#\"}"
+fi
+# 格式体检：只接受 http(s):// 起头且字符集受限的 URL；非法值忽略。
+# ★ 正则必须放变量里再 =~：方括号里的 `&` 直接写在 [[ =~ ]] 里会被 bash 当运算符 → 语法错。
+_infraproxy_url_re='^https?://[A-Za-z0-9._:%~/?&=+-]+$'
+if [[ -n "$MEMORA_URL" && ! "$MEMORA_URL" =~ $_infraproxy_url_re ]]; then
+  log "MEMORA_URL 格式非法，忽略（基础设施查询代理不会启用）"
+  MEMORA_URL=""
+fi
+# ── INFRAPROXY-ENV-BLOCK:END ──
+
 # ── 探测物理隔离车道（2026-11-02）────────────────────────────────────
 # 取值优先级同 HARD_BLOCK：部署机环境变量 > gateway.env 上次值 > 不设（关）。
 PROBE_LANE_PHYSICAL="${LLM_GATEWAY_PROBE_LANE_PHYSICAL:-}"
@@ -4594,6 +4632,13 @@ fi
   if [[ -n "${LLM_GATEWAY_SITE_DOMAIN:-}" ]]; then
     printf 'export LLM_GATEWAY_SITE_DOMAIN=%q\n' "$LLM_GATEWAY_SITE_DOMAIN"
   fi
+  # Infrastructure Proxy（2026-12-29）：跨部署保留（两键缺一即不启用，见 INFRAPROXY-ENV-BLOCK）。
+  if [[ -n "${INFRASTRUCTURE_PROXY_ENABLED:-}" ]]; then
+    printf 'export INFRASTRUCTURE_PROXY_ENABLED=%q\n' "$INFRASTRUCTURE_PROXY_ENABLED"
+  fi
+  if [[ -n "${MEMORA_URL:-}" ]]; then
+    printf 'export MEMORA_URL=%q\n' "$MEMORA_URL"
+  fi
   if [[ -n "${MAIN_REPLICA_COUNT:-}" ]]; then
     printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "$MAIN_REPLICA_COUNT"
   fi
@@ -4772,6 +4817,22 @@ else
   log "身份网共享密钥未配置 → /api/auth/app-token 返回 503，兄弟服务免登不可用"
 fi
 # ── IDENTITY-ENV-INJECT:END ──
+
+# ── INFRAPROXY-ENV-INJECT:BEGIN ──
+# Infrastructure Proxy（基础设施查询代理）：两键原样注入（缺 MEMORA_URL 时
+# config.go 会报错并保持关闭，不在此处代判）。
+if [[ -n "${INFRASTRUCTURE_PROXY_ENABLED:-}" ]]; then
+  GW_ENV+=( -e "INFRASTRUCTURE_PROXY_ENABLED=${INFRASTRUCTURE_PROXY_ENABLED}" )
+fi
+if [[ -n "${MEMORA_URL:-}" ]]; then
+  GW_ENV+=( -e "MEMORA_URL=${MEMORA_URL}" )
+fi
+if [[ "${INFRASTRUCTURE_PROXY_ENABLED:-}" == "true" && -n "${MEMORA_URL:-}" ]]; then
+  log "基础设施查询代理已启用：MEMORA_URL=${MEMORA_URL}（INFRASTRUCTURE_PROXY_ENABLED=true）"
+else
+  log "基础设施查询代理未启用（INFRASTRUCTURE_PROXY_ENABLED=${INFRASTRUCTURE_PROXY_ENABLED:-unset} MEMORA_URL=${MEMORA_URL:+set}）—— /api/v1/infrastructure/* 不挂载"
+fi
+# ── INFRAPROXY-ENV-INJECT:END ──
 
 # ── AUTO-GENERATOR-INJECT:BEGIN ──
 for setting in "${AUTO_GENERATOR_ENV[@]+"${AUTO_GENERATOR_ENV[@]}"}"; do
