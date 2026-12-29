@@ -274,12 +274,45 @@ infratoken:[REDACTED:secret]
 <div class="bar-row"><div class="bar-lbl">语义检索 relevance</div><div class="bar-track"><div class="bar-fill" style="width:72%;background:linear-gradient(90deg,#065f46,#10b981)">0.52 – 0.72</div></div></div>
 </div>
 
+<h3>耐久性实测：纯镜像重建后修复仍在</h3>
+<div class="alert a-green">
+  <strong>✅ 已验证</strong><br>
+  把运行中的 memora 容器<strong>完全删掉</strong>，只用镜像 + <code>--env-file</code> 重建
+  （不做任何 <code>docker cp</code>）⇒ 容器 healthy、0 重启；
+  5 条路由仍返回 401（存在且 fail-closed）；网关侧 E2E 6 端点全 200
+  ⇒ <strong>修复已固化进镜像，容器重建不丢</strong>。
+</div>
+<pre><span class="c">$ docker inspect memora-server --format '{{range .Config.Env}}{{println .}}{{end}}' &gt; /tmp/memora.env</span>
+<span class="c">$ docker run -d --name memora-server \</span>
+    <span class="c">--network shared-infra --network llm-gateway-net \</span>
+    <span class="c">--restart unless-stopped --user appuser \</span>
+    <span class="c">-p 8091:8080 -p 127.0.0.1:19002:9002 \</span>
+    <span class="c">-v /opt/kaixuan/memora-data:/data \</span>
+    <span class="c">--env-file /tmp/memora.env \</span>
+    <span class="c">memora:release-infra-fix</span>
+
+<span class="c"># 重建后：</span>
+memora-server | Up (healthy) | restarts=0
+GET  /api/mcp/infrastructure/health    -> 401   <span class="c"># 路由在且 fail-closed</span>
+GET  /api/mcp/infrastructure/servers/211 -> 401
+GET  /api/mcp/infrastructure/nonexistent -> 404  <span class="c"># 对照组</span>
+<span class="c"># 网关侧 E2E：6/6 端点 200</span></pre>
+
+<div class="alert a-amber">
+  <strong>⚠️ 本次实测踩到的坑：shell 拼 env 会静默毁掉配置</strong><br>
+  用 shell 拼 <code>--env "KEY=VALUE"</code> 时若引号处理不当，会给变量名带上
+  <strong>前导单引号</strong>（如 <code>'POSTGRES_HOST</code>）⇒ 配置读取
+  <strong>静默回落默认值</strong>（<code>127.0.0.1:5432</code>）⇒ 容器反复 crash-loop，
+  而报错信息还指向「连不上 PG」，极具误导性（实际是网络/配置面）。
+  <br><strong>⇒ 重建容器必须用 <code>--env-file</code>，不要用 shell 拼参数。</strong>
+</div>
+
 <h2>六、遗留风险</h2>
 <table>
 <tr><th>级别</th><th>风险</th><th>缓解措施</th></tr>
 <tr><td><span class="pill p-mid">P1</span></td><td>Gateway↔memora 仍是两套命名（单数+query vs 复数+路径参数）</td><td>映射表 + 14 个契约测试已钉住；长期应统一命名</td></tr>
 <tr><td><span class="pill p-mid">P1</span></td><td>memora 未走仓库标准部署路径（<code>container-release</code> 报 <code>Unknown Compose override</code> 阻塞）</td><td>本轮改手工构建 + 重建容器；容器名/网络/端口已核对；下次部署需先确认 compose 口径</td></tr>
-<tr><td><span class="pill p-mid">P2</span></td><td>memora 需接入两个 Docker 网络才能同时被 gateway 解析与访问 PG</td><td>已在 211 落地；重建容器时须一并保留两个 <code>--network</code></td></tr>
+<tr><td><span class="pill p-mid">P2</span></td><td>memora 需接入两个 Docker 网络才能同时被 gateway 解析与访问 PG</td><td>已在 211 落地并经纯镜像重建验证；重建容器时须一并保留两个 <code>--network</code> 与 <code>--env-file</code></td></tr>
 <tr><td><span class="pill p-mid">P2</span></td><td>无跨服务集成测试（gateway↔memora 端到端）</td><td>gateway 侧 14 个契约测试已覆盖路径映射；memora 侧路由变更仍需人工确认</td></tr>
 <tr><td><span class="pill p-info">P3</span></td><td>无 Prometheus 指标</td><td><code>infrastructure_requests_total</code> / <code>infrastructure_token_cache_hits</code> 待加</td></tr>
 </table>
@@ -290,8 +323,8 @@ infratoken:[REDACTED:secret]
 <li><strong style="color:#f1f5f9">「initialized」不等于「可用」</strong> —— 启动日志只证明结构创建成功，不证明端点可达、命名匹配、参数形态一致。</li>
 <li><strong style="color:#f1f5f9">命名不一致是最隐蔽的契约断裂</strong> —— 类型系统管不到 HTTP 路径字符串；两侧各写各的，编译器一声不吭。</li>
 <li><strong style="color:#f1f5f9">先证伪假设再动手</strong> —— 本轮 5 个假设被实测推翻，其中「memora 无 HTTP 路由」直接导致一次生产 panic。<strong>先 grep 真实路由，再写代码。</strong></li>
-<li><strong style="color:#f1f5f9">容器层 ≠ 镜像层</strong> —— <code>docker cp</code> 换的二进制在容器重建即丢；生产部署必须固化进镜像。</li>
-<li><strong style="color:#f1f5f9">env 在创建时固化</strong> —— <code>docker restart</code> 不重读 env；改 env 必须重建容器。</li>
+<li><strong style="color:#f1f5f9">容器层 ≠ 镜像层</strong> —— <code>docker cp</code> 换的二进制在容器重建即丢；生产部署必须固化进镜像，并<strong>用纯镜像重建验证一次</strong>。</li>
+<li><strong style="color:#f1f5f9">env 在创建时固化</strong> —— <code>docker restart</code> 不重读 env；改 env 必须重建容器，且要用 <code>--env-file</code>（shell 拼参数出错会静默毁掉配置）。</li>
 <li><strong style="color:#f1f5f9">部署脚本必须自带回归</strong> —— compose override、端口占用、网络缺失这些都是部署契约，必须写进脚本而不是靠记忆。</li>
 </ol>
 </div>
