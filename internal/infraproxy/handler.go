@@ -123,7 +123,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // 产生更难排查的 404）。
 func mapToMemoraPath(r *http.Request) (string, bool) {
 	const (
-		gwPrefix = "/api/v1/infrastructure"
+		gwPrefix  = "/api/v1/infrastructure"
 		memPrefix = "/api/mcp/infrastructure"
 	)
 
