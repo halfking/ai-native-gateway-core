@@ -167,11 +167,12 @@
     <tr><td><code>go vet</code> 两包</td><td><span class="tag ok">rc=0</span></td></tr>
     <tr><td><code>go test ./domains/hooks/observability/telemetry/</code></td><td><span class="tag ok">ok</span></td></tr>
     <tr><td><code>go test ./domains/requestjourney/</code></td><td><span class="tag ok">ok</span></td></tr>
+    <tr><td><code>go test -race</code> 两包（补跑）</td><td><span class="tag ok">ok</span>（telemetry 6.986s / requestjourney 4.169s）</td></tr>
     <tr><td>负控：临时 worktree 旧生产 + 新测试</td><td><span class="tag ok">5 用例转红</span>（已清理 worktree）</td></tr>
   </table>
 
   <div class="note">
-    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；未跑全仓 go test / web vitest / -race；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
+    <b>诚实边界：</b>无真库 ⇒ PG 行为（唯一索引、SKIP LOCKED、事务回滚）为读码结论；未触碰 211/245、未复测真机读数；未跑全仓 go test / web vitest / 全仓 -race（F1–F3 两包 -race 已补跑 ok）；12h 已审其余提交未逐行重读。登记不改项（F10、R1–R8）全部维持原判，待 owner 裁决。
   </div>
 
   <div class="foot">详见：docs/24小时内修订审计-20261229-1645.md · 12h 报告：docs/12小时内修订审计-20261229-0708.md</div>
