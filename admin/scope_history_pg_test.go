@@ -62,7 +62,9 @@ func TestScopeHistoryPostgres(t *testing.T) {
  CREATE TEMP TABLE user_credit_wallets(user_id bigint,tenant_id text,balance_credits bigint,credit_limit_credits bigint,credit_policy text);
  CREATE TEMP TABLE tenant_credit_wallets(tenant_id text,balance_credits bigint);
  CREATE TEMP TABLE mcp_call_facts AS SELECT * FROM public.mcp_call_facts WITH NO DATA;
- INSERT INTO organizations VALUES(7,'Original','t','orig',true),(8,'Current','t','now',true);
+ INSERT INTO organizations(id,tenant_id,code,name,description,is_default,enabled,created_at,updated_at)
+ VALUES(7,'t','orig','Original','',false,true,now(),now()),
+        (8,'t','now','Current','',false,true,now(),now());
  INSERT INTO users VALUES(9,'t',8,'alice','Alice',true,'user');
  INSERT INTO api_keys VALUES(15,'t','alice');
  INSERT INTO usage_facts(event_id,fact_id,request_id,revision,occurred_at,tenant_id,api_key_id,status,credits_charged,total_tokens,raw_model_name)
