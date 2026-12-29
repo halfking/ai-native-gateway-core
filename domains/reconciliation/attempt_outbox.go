@@ -34,6 +34,8 @@ type attemptEvent struct {
 // Its projector only writes PostgreSQL facts. It cannot replay HTTP requests.
 type AttemptOutbox struct {
 	journal, projectorLock *sql.DB
+	pending                chan *journalWrite
+	writer                 chan struct{}
 	apply                  func(context.Context, attemptEvent) error
 	wake, done             chan struct{}
 	cancel                 context.CancelFunc
@@ -101,7 +103,7 @@ func openAttemptOutbox(ctx context.Context, path string, openJournal AttemptJour
 		_ = journal.Close()
 		return nil, err
 	}
-	return &AttemptOutbox{journal: journal, projectorLock: projectorLock, apply: apply,
+	return &AttemptOutbox{pending: make(chan *journalWrite, 64), writer: make(chan struct{}, 1), journal: journal, projectorLock: projectorLock, apply: apply,
 		wake: make(chan struct{}, 1), done: make(chan struct{})}, nil
 }
 
@@ -113,19 +115,77 @@ func (o *AttemptOutbox) Close() error {
 	return errors.Join(o.journal.Close(), o.projectorLock.Close())
 }
 
+type journalWrite struct {
+	ctx     context.Context
+	payload []byte
+	result  chan error
+}
+
+// Concurrent callers share one durable INSERT. No timer or background writer:
+// the next waiter drains writes accumulated while SQLite synced the last batch.
 func (o *AttemptOutbox) append(ctx context.Context, event attemptEvent) error {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return err
 	}
-	if _, err := o.journal.ExecContext(ctx, `INSERT INTO attempt_events(payload) VALUES (?)`, payload); err != nil {
-		return err
-	}
+	w := &journalWrite{ctx: ctx, payload: payload, result: make(chan error, 1)}
 	select {
-	case o.wake <- struct{}{}:
-	default:
+	case o.pending <- w:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return nil
+	// The queue holds at most one batch. Once enqueued, stay eligible to
+	// drain it even on cancellation, so an abandoned full queue cannot stall.
+	select {
+	case err := <-w.result:
+		return err
+	case o.writer <- struct{}{}:
+		// Another writer may already have completed this caller's batch.
+		select {
+		case err := <-w.result:
+			<-o.writer
+			return err
+		default:
+		}
+		o.flushWrites()
+		<-o.writer
+		return <-w.result
+	}
+}
+
+func (o *AttemptOutbox) flushWrites() {
+	n := len(o.pending)
+	batch := make([]*journalWrite, 0, n)
+	args := make([]any, 0, n)
+	for range n {
+		w := <-o.pending
+		if err := w.ctx.Err(); err != nil {
+			w.result <- err
+			continue
+		}
+		batch = append(batch, w)
+		args = append(args, w.payload)
+	}
+	if len(batch) == 0 {
+		return
+	}
+	// A single SQLite statement is atomic. Do not let one caller cancel peers.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if len(batch) == 1 {
+		ctx = batch[0].ctx
+	}
+	query := "INSERT INTO attempt_events(payload) VALUES (?)" + strings.Repeat(",(?)", len(args)-1)
+	_, err := o.journal.ExecContext(ctx, query, args...)
+	if err == nil {
+		select {
+		case o.wake <- struct{}{}:
+		default:
+		}
+	}
+	for _, w := range batch {
+		w.result <- err
+	}
 }
 
 func (o *AttemptOutbox) Prepare(ctx context.Context, a Attempt) error {
