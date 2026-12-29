@@ -87,7 +87,9 @@ if [ "${STUB_MAESTRO_MODE:-pass_noseed}" = "seed_ok" ]; then
   # 伪造 chromedriver → chrome 进程链：runner 的 maestro_chrome_profile 用
   # pgrep -P + ps args 找 --user-data-dir ⇒ 树必须在、且 maestro 存活到注入完成。
   # Keep each flow alive until the runner actually calls the tab seed stub.
-  rm -f "$profile/seed-called"
+  # 用 /bin/rm 直调：本机 rm 可能被 mavis-trash 回收站 shim 接管，沙箱内移入回收站失败
+  # 会把 marker 留在原地 ⇒ 第二个 flow 看到残留 marker 立即退出 ⇒ 假红（2026-12-30 批判式审计轮）。
+  /bin/rm -f "$profile/seed-called"
   ( exec -a chromedriver bash -c '
     exec -a "stubchrome --user-data-dir=$STUB_PROFILE_DIR" sleep 90 &
     chrome=$!
