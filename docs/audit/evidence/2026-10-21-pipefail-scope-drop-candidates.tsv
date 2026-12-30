@@ -194,5 +194,5 @@ tests/mock-system-test/run-mock-only.sh	646	stack_smoke	var-write	bare	bulk	real
 tests/rotate_credentials_test.sh	145	test_list	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if echo "$out" | grep -q "SSH_PASS_252" && echo "$out" | grep -q "PG_PASS_KAIXUAN1"; then
 tests/rotate_credentials_test.sh	195	test_dry_run_no_io	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if ! echo "$out" | grep -q "Dry-run:.*1"; then
 tests/routing/layer1_direct/test_protocol_conversion.sh	191	test_streaming_conversion	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$output" | grep -q '"choices"'; then
-tests/supplier_credential_mutation_test.sh	74	expect_red	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if printf '%s' "$out" | grep -qE '^(FAIL|--- FAIL)'; then
-tests/supplier_credential_mutation_test.sh	87	expect_green	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if printf '%s' "$out" | grep -qE '^FAIL'; then
+tests/supplier_credential_mutation_test.sh	86	expect_red	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if printf '%s' "$out" | grep -qE '^(FAIL|--- FAIL)'; then
+tests/supplier_credential_mutation_test.sh	99	expect_green	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if printf '%s' "$out" | grep -qE '^FAIL'; then

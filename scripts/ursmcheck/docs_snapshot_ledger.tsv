@@ -82,9 +82,15 @@ docs/12小时内修订审计-20261224-0712.md	4b98cb7f93a470298d255576d7d67a4ce6
 docs/12小时内修订审计-20261224-0730.md	f4775b4af818040c9c4b0d918b38df6772a8b0fa	2026-12-24	5	0	2026-12-24 补登 0730 审计报告，已核对快照正文
 docs/12小时内修订审计-20261225-0730.md	251c5fc3b58d8ea1fdcaf2ee4b14ceded21ea16d	2026-12-26	38	0	2026-12-25 12h 审计轮 0730 档新增登记（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）；★ 2026-12-26 第1次重钉（F-19/F-20/F-21 补记 ⇒ refs/anchored 36→38）
 docs/12小时内修订审计-20261226-0745.md	b81d7269c95db3c10c6b03413ba845dfff895fb1	2026-12-26	22	0	2026-12-26 12h 修订审计轮 0745 档（第 2 次重钉：补 §6.3 门禁读数与 §8.2 同步面实测）；★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★
+docs/12小时内修订审计-20261228-0845.md	2f40eb11098b8237a6de68a3e53663fdacfff452	2026-12-29	2	0	★ 2026-12-29 本轮补登（★ 上一轮已产出但未入库的工作树文件 ⇒ 本轮随「所有目录代码同步到主分支」口径入库；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝入库提交 2f40eb1109 ★）★
+docs/12小时内修订审计-20261229-0708.md	50c1268a167d4608af8b86efe946f77d649a6a2c	2026-12-29	40	0	★ 2026-12-29 新增登记（★ 12h 修订审计轮报告：★ 窗口 2026-12-28 19:00 → 2026-12-29 07:08 ＋ 四目录同步／分支收编／九维体检／F1–F9 修正 ／ R1–R8 登记 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 3971a39590（★ 含 §8.2 远端分支面补记 ★）★★；★ 2026-12-29 08:2x 重钉：★ sha＝50c1268a16（★ 含 §9 终态复核增补 ＋ F10 登记 ★）、★ refs 23→40（★ §9 新增 file:line 引用 ★）、★ 四仓 main 齐平于 48fc0bb4a5 ＋ 本提交 ★
+docs/12小时内修订审计-20261229-1047.md	91f647f51bfc2fca21a6d0ab4dae78db7ddbeb5c	2026-12-29	9	0	★ 2026-12-29 新增登记（★ 12h 修订审计轮**独立复验**报告：★ 窗口 2026-12-29 07:08 → 10:47 ＋ 4 项修正代码级精读 ＋ 负控实验 5/7 判据无牙 ＋ 补 7 个负控钉测（f2f070ba0d）＋ 推送竞态实录 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 91f647f51b ★
+docs/12小时内修订审计-20261230-0705.md	d87f846951ea8463ca10a10f35670a6d592ff34c	2026-12-30	1	0	
+docs/12小时内修订审计-20261230-0718.md	5d9a703a6a39c6ce1a9332edd12b375d6a068195	2026-12-30	9	0	
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
+docs/24小时内修订审计-20261229-1645.md	dba50159826da1ba2102c4807177c84e9ecb0bcb	2026-12-29	21	0	★ 2026-12-29 新增登记（★ 24h 修订审计轮报告：★ 窗口 2026-12-28 16:32 → 2026-12-29 16:32 ＋ 复审 12h 修法 F1–F3 已修 ／ 缺口段与 C 段复核 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 dba5015982（补记 installer reachability 修复与 ursmcheck 全包重跑后重钉）★
 docs/AUTO_ROUTING_COMPLETENESS_VERIFICATION.md	019dcbbaf0944cf7ccaddc72792fa5404f992272	2026-12-04	16	0	
 docs/E2E_VERIFICATION_PROOF.md	019dcbbaf0944cf7ccaddc72792fa5404f992272	2026-12-04	7	0	
 docs/EXECUTION-GUIDE.md	1fbc2661acc3f22813137af95523ad669cf1b08f	2026-12-05	1	0	
@@ -1176,6 +1182,10 @@ docs/audit/2026-12-17-auto-model-rate-limit-complete-fix-plan.md	2e74972825a949c
 docs/audit/2026-12-17-auto-model-rate-limit-fix-summary.md	2e74972825a949c09b22c1562d67744cae94c17b	2026-12-18	5	0	
 docs/audit/2026-12-18-rate-limit-fix-bug-analysis.md	32abdcb09dde70598384e8968a8e170c24830758	2026-12-20	12	0	
 docs/audit/2026-12-18-rate-limit-fix-summary.md	5f51dcb69be53123faeb26b1b7ad3ce9367aec90	2026-12-20	2	0	
+docs/audit/2026-12-28-代码对齐第二轮与批判式审计.md	67647f98b50bc997ebced9b5ec5b82eb634c029f	2026-12-29	6	1	★ 2026-12-29 第二轮代码对齐审计报告新增登记（★ 含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）；★ sha＝最后修改提交 67647f98b50bc997ebced9b5ec5b82eb634c029f（§5.7 旧约束实测补记）★
+docs/audit/2026-12-28-供应商凭据统一测试验收缺口.md	a133a4192df473d4737d40d05f6c30c311028ae1	2026-12-30	19	0	★ 2026-12-29 §二-8 L575／第 443 轮新增登记（★ §十一 待查项回填引入 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha 重钉 02217990f1ae→0d99058374（★ 0d99058374「docs(audit): 供应商凭据统一测试验收缺口 —— 补 §十二 Phase 2 实施读数并订正 §二 矩阵」改了本档 ⇒ 登记行陈旧 ⇒ 本轮用仓内生成器重钉；refs 5→11 ★）★
+docs/audit/2026-12-29-infrastructure-proxy-critical-audit.md	e6e5358e20084ced0fa082910035b1d8408916da	2026-12-29	2	0	★ 2026-12-29 新增登记（★ 引入提交 c24cde423a「docs(audit): critical infrastructure proxy architecture mismatch report」；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ 2026-12-29 21:51 重钉：★ sha＝e6e5358e20（★ 根因订正：★ 原报告把根因写成「memora 无 HTTP 路由」⇒ 实测证伪；★ 真实根因是 gateway↔memora 路径命名不一致 ＋ 既有路由缺 /health ★）、★ refs 5→2（★ 改写后带行号引用减少 ★）、★ anchored 0→0 ★
+docs/audit/2026-12-29-web-sidebar-test-coverage-evaluation.md	0885eed97b4c208263513c1573bbca623f85da51	2026-12-30	1	0	★ 2026-12-30 新增登记（★ Web 侧栏测试覆盖评估报告，响应 12h 审计 §7-3 P2 缺口；★ 引入提交 0885eed97b 后未登记 ⇒ 门 C3 报红，本轮按生成器口径补登记 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 0885eed97b ★
 docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	42de9d54fdbffef0ef14b0835e56dc3f99eab711	2026-12-04	1	0	
 docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	1066c8c84f19d345d98fbb9d2c209f4e27097473	2026-12-05	3	3	
 docs/audit/2026-12/2026-12-05-简易与专家模式切换审计.md	97c4920a09104e74eb65f4fc68d9a4b2c1b856bf	2026-12-05	26	0	
@@ -1219,6 +1229,10 @@ docs/audit/2026-12/2026-12-22-限速准入闸-审计与设计.md	91ec25bc797421b
 docs/audit/2026-12/2026-12-22-限速准入闸-测试方案.md	91ec25bc797421be17c91845a41a697bf1e8308a	2026-12-22	1	0	★ L462／第 331 轮「限速准入闸」测试方案（★ 先方案后执行 ★）★ —— ★ 含 P-1..P-6 对账 ＋ 不变量 ＋ 用例矩阵 ＋ 负控 ＋ 执行结果 ★
 docs/audit/2026-12/2026-12-23-限流排队与thinking回送-审计与设计.md	ba88ea91f679faa107f6b4faacea8ec105559167	2026-12-23	35	25	★ L465／第 334 轮「限流排队与 thinking 状态回送」审计与设计（★ 先审计后执行 ★）★ —— ★ 含 F-1..F-8 事实 ＋ D-1..D-6 设计 ＋ 实施结果 ＋ 批判式审计 A-1..A-5 ＋ 遗留 B-1..B-8 ★
 docs/audit/2026-12/2026-12-23-限流排队与thinking回送-测试方案.md	ba88ea91f679faa107f6b4faacea8ec105559167	2026-12-23	2	0	★ L465／第 334 轮「限流排队与 thinking 状态回送」测试方案（★ 先方案后执行 ★）★ —— ★ 含仿真 S-1..S-6 ＋ 用例矩阵 T-1.x..T-4.x ＋ 负控 N-1..N-4 ＋ 执行结果 ★
+docs/audit/2026-12/2026-12-24-Casdoor整合审计与缺陷修复-报告.md	266d96c77e7f03b0147bf6992e14d7e2351549cd	2026-12-31	1	0	
+docs/audit/2026-12/2026-12-24-限流排队211观测轮报告.md	d4a575be052d1e63b2ff3304427465640839df27	2026-12-25	14	3	★ L472／第 341 轮「限流排队 211 观测轮」报告（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★；★ sha＝该档最后修改提交 d4a575be05（★ 改号 L472 后重钉唯一行 ★）★）★
+docs/audit/2026-12/2026-12-26-三级额度与流量核验轮收口报告.md	db356223cffd538bc85369bef4e7d58959f8cd94	2026-12-26	4	3	★ L485／第 354 轮「三级额度与流量核验轮收口」核验报告（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★；★ sha＝该档最后修改提交 db356223cf（★ 第二次独立复核补记笔：★ 追加 §五 复核读数、★ file:line 引用数不变（★ 仍为 provider/client.go 三处复合锚 ＋ mcp/control.go 一处 ★）★）★）★
+docs/audit/2026-12/2026-12-30-MCP网关批判式审计报告-第二十一轮.md	31f1b3fb234bff9c7bda483d836d0d26fc72a12c	2026-12-30	2	0	★ 2026-12-30 新增登记（★ MCP 网关批判式审计第二十一轮报告；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝落档提交 0baa442c05 ★；★ 2026-12-30 报告基线订正笔 94aab40841 后重钉（原钉 0baa442c05）★；★ 续轮 a769a47971 补 R21-4（q）与 211 复核证据后重钉（refs 1→2，含 mcp/control.go:424-429）★；★ 31f1b3fb23 订正 211 在役 338cb7a2 祖先关系（含 R20、不含 R21）后重钉 ★
 docs/audit/2026-12/patches/README-L432-落地方案.md	4c68e21b5b42a19cefec77522b8c6141145aa8cd	2026-12-15	1	0	
 docs/audit/245-154-chase-blockers-2026-11-28.md	20ab493a5f71e8d76ee1772ae471ed1a75280d3a	2026-11-30	1	0	
 docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	1f5f4445890bb4f04dcf51ef7cb50e2524aa57c7	2026-10-29	5	0	
@@ -1435,6 +1449,7 @@ docs/changelogs/2026-09-18-pg-max-connections-1000.md	4dc76e6ead2fe34e3082c851d5
 docs/changelogs/2026-09-22-stream-eof-without-done-structured-error.md	753749e9d569d1a5b771a90c00ebe9605f2dd734	2026-09-22	1	0	
 docs/changelogs/2026-09-29-stream-pollution-and-universe-audit.md	b46654eb85fe546e1df6e021cbf0c8fad5fffd2b	2026-10-02	24	0	
 docs/changelogs/2026-10-03-stream-model-group-scope-discoverability.md	e09583989e97dd5b9f009c60250f63cb6bd63f96	2026-10-03	5	0	
+docs/ci/example-ci-report.md	b8568e82ada58412d98f96dc442dce9ebe17c79e	2026-12-29	2	0	★ 2026-12-29 新增登记（★ 引入提交 b8568e82ada；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）★
 docs/client-formats/deepseek-code.md	d7698982175011dd83249a574f56f44e50f12a59	2026-09-22	1	0	
 docs/client-formats/zcode.md	c0bebc646782dfc3cab9ee74c6d2b9f94d3c677d	2026-10-29	2	0	
 docs/completion-audit-auto-model-fix.md	019dcbbaf0944cf7ccaddc72792fa5404f992272	2026-12-04	1	0	
@@ -1524,6 +1539,7 @@ docs/handoff/2026-11-29-pricing-billing-reconciliation-handoff.md	74296aa38f4391
 docs/handoff/2026-12-01-lineanchor-no-judge-closure-handoff.md	332f2cf1a4a3e099d3f99738a75b7a4c1afce36e	2026-12-01	2	0	
 docs/handoff/2026-12-01-lineanchor-relay-zero-error-backfill-handoff.md	bc331ec7a5e6b9cfbc64344918fca35e5d1faac8	2026-12-01	2	0	
 docs/handoff/2026-12-01-path-unresolvable-analysis.md	332f2cf1a4a3e099d3f99738a75b7a4c1afce36e	2026-12-01	9	0	
+docs/handoff/2026-12-29-rate-limit-auto-fallback-deployment.md	38aca11a26173d4c71e1d5021e43992e67c370a1	2026-12-29	1	0	★ 2026-12-29 新增登记（★ 引入提交 38aca11a26「docs: 订正 24h 文档一致性漂移（第 96 轮文档审计）」同批；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）★
 docs/handoff/20260825-043000-backend-concurrency-architecture/README.md	53c038e6d9a9f3cc8fde73356d847da5d0158b2d	2026-08-25	20	0	
 docs/handoff/20260825-090000-json-deserialization-audit/README.md	80f3232cdc1a002d3f40ec93d6e11614d1e1ecd6	2026-08-26	46	0	
 docs/handoff/20260827-073000-phase-b-audit-closeout/README.md	a500b0bf1c6374860599b19a523fcdc4b4564bbb	2026-08-27	3	0	
@@ -1549,6 +1565,7 @@ docs/handoff/HANDOFF_STATUS_UPDATE.md	3706230ce0a7806abbf7873bfa06e95001ca484b	2
 docs/handoff/billing-complete-evidence.md	84cba8d9e656d53d3c57135af4a922c79241eadb	2026-11-30	3	0	
 docs/handoff/billing-final-verification.md	84cba8d9e656d53d3c57135af4a922c79241eadb	2026-11-30	2	0	
 docs/handoff/billing-implementation-verification.md	84cba8d9e656d53d3c57135af4a922c79241eadb	2026-11-30	2	0	
+docs/handoff/code-alignment-20261228-round2-handoff.md	6ae19daa9c6bf6fa87aa736dd59f6eff9145ad5b	2026-12-29	2	0	★ 2026-12-29 第二轮交接文档新增登记（★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝最后修改提交 6ae19daa9c6bf6fa87aa736dd59f6eff9145ad5b（§5.2 新增 P1 V373 迁移投递缺口）★
 docs/handoff/handoff-2026-12-01-L207-211追平审计轮收尾.md	2c46de18729fbbdf4dbc2a1f55a6def7668bad65	2026-12-01	4	0	
 docs/handoff/handoff-2026-12-03-L308-锚不依赖行号设计.md	f376303b1c30dc92530251b8546262a328eca4fb	2026-12-03	2	1	
 docs/handoff/handoff-2026-12-03-L313-maintain-proxy-host-fix-lite-verify.md	87deb2d57c6d5b4ea7855714a4c2565af2c5b74c	2026-12-03	4	1	
@@ -1603,6 +1620,7 @@ docs/research/2026-10-14-magpie优化执行规划.md	c2497e74df2ff70e998372dec9b
 docs/research/2026-10-14-magpie对比与优化方案.md	b48aa02055ab808c66f86c623f0245181b1320a9	2026-10-16	33	0	
 docs/research/2026-10-24-magpie-v0.1.1367-能力刷新与网关流程优化（含插件扩展点专题）.md	fdea3ab64710d6e2c9fac3d8ecff6536d862ef92	2026-10-24	81	0	
 docs/research/2026-10-30-magpie四域对比刷新与优化方案.md	0d45a3d0494483effe0a0e3e46e876293531eba6	2026-10-30	26	0	
+docs/rpm-concurrent-deployment-checklist.md	a4d307a5dc66b0cedcb4b4e91d553e981064ed32	2026-12-28	3	0	★ 2026-12-28 凭据 RPM＋并发部署清单新增登记（★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝最后修改提交 a4d307a5dc66b0cedcb4b4e91d553e981064ed32 ★
 docs/security/routing-v2-full-implementation-report.md	0ca9630c97ecc91a5fecc119d1c00355bf93d352	2026-11-26	4	0	
 docs/security/routing-v2-implementation-complete.md	d3722ffb1c71e6ee7a2aef0d65b69a17d1e35ba3	2026-11-27	15	0	
 docs/security/routing-v2-implementation-plan.md	9eccfaec46dd519523683b38a248a1c071880a4c	2026-11-26	2	0	
@@ -1623,7 +1641,9 @@ docs/subscription-plans-completion-checklist.md	ec601cc5dfb28fd88613df0770eb3114
 docs/subsystems/request-surface.md	5018f3eb7ac0ec7b7867f94c5e6b708d0fb1cf77	2026-12-29	3	0	第54次重钉同笔同步（24h 审计轮：现行证据 8854-8877）；第55次重钉同笔同步（L437：现行证据 8862-8885）；第56次重钉同笔同步（L441：现行证据 8877-8900）；第57次重钉同笔同步（12h 审计轮 0710 档：现行证据 8893-8916）；第58次重钉同笔同步（MCP 整合验证收口轮：现行证据 9132-9155）；第59次重钉同笔同步（L474 收口上游陈旧登记：上游 581d2193e2 改文档未同步台账）；第60次重钉同笔同步（T-06/T-04 收口轮：现行证据 9197-9220）；第61次重钉同笔同步（Q4-b 启动拒启统一收口轮：现行证据 9220-9243）；第62次重钉同笔同步（minimax 合并收口轮：对拍表重钉 [9182,9187] ⇒ 文档引用同步）；第63次重钉同笔同步（Bank 下 SmartSaniGuard 装配失败 fail-closed 轮：现行证据 9239-9262；同时校正上轮 quota 合并未同步链体钉的 +6 漂移）；第64次重钉同笔同步（Bank 下输出合规装配失败 fail-closed 轮：现行证据 9250-9273）；第65次重钉同笔同步（Bank 下 cred-recovery 绕过路径输出合规 fail-closed 轮：现行证据 9257-9280）；第66次重钉同笔同步（Bank 下硬阻断清单非法 env fail-closed 轮：现行证据 9264-9287）；第67次重钉同笔同步（Bank 下 v2 PI detector 初始化失败 fail-closed 轮：现行证据 9270-9293）；第68次重钉同笔同步（Bank 下敏感词引擎配置缺失/非法 fail-closed 轮：现行证据 9276-9299）；第69次重钉同笔同步（Bank 下安全内核配置非法 fail-closed 轮：现行证据 9282-9305）；第70次重钉同笔同步（12h 修订审计 F3/F5 落地笔 b7f5dd16e9 连带漂移补钉轮：现行证据 9318-9341；该笔漏钉三面 ⇒ 独立审计补钉）；第71次重钉同笔同步（Bank 下敏感词空词表 fail-closed 轮：现行证据 9324-9347）；第72次重钉同笔同步（并行 R-08 credential breaker recovery 轮 cc20218c5c：现行证据 9347-9370）
 docs/task-audit-and-revised-plan.md	94600dd43b928222c4210b8e02f537d2e3ffe427	2026-11-23	1	0	
 docs/test-results-analysis-2026-12-02.md	d73718938ad27ef6b0b7615857c22be0cb465bfa	2026-12-02	2	0	
+docs/testing/bidirectional-conversion-test-report.md	9dd52a47074d821c1b974f4a16be4c7315a45606	2026-12-28	1	0	★ 2026-12-28 双向转换测试报告新增登记（★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝最后修改提交 9dd52a47074d821c1b974f4a16be4c7315a45606 ★
 docs/testing/mobile-audit-report-2026-11-11.md	526b7190c81f320a3eb201b09928c26e21b736c6	2026-11-11	1	0	
+docs/testing/test-coverage-analysis/protocol-and-desensitization-gap-report-20261228.md	22333fc183c49c4630cddb565d843d3d882f1fa8	2026-12-30	3	0	★ 2026-12-30 新增登记（★ 协议转换与脱敏测试覆盖缺口只读分析报告；★ 2026-12-30 随并发高压测试摘要一并落档，提交 22333fc183 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 22333fc183 ★
 docs/three-tier-wallet-deploy-audit-2026-12-04.md	cd827e3ce129aa737c0f00991282992e58bc4b7a	2026-12-05	4	2	
 docs/three-tier-wallet-test-attempt-2026-12-03.md	5b73037d0cbd5ab2aeb1ebf6a8e00e81b238a151	2026-12-04	1	0	
 docs/three-tier-wallet-test-run-result-2026-12-03.md	5b73037d0cbd5ab2aeb1ebf6a8e00e81b238a151	2026-12-04	16	0	
@@ -1923,25 +1943,8 @@ docs/架构优化v6/08-dispatch-executor-loop.md	dc8b968837cc91c4d81fbd0e253a193
 docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
-docs/测试/04-gateway-parallel-high-pressure-20261221/06-defects/20261222-full-r3-L2-concurrent-no-candidates.md	4756779c019f39b001a8c993c86ef029baeb74f3	2026-12-22	3	0	★ 2026-12-22 owner 指令补登（★ 并行车道缺陷文档；★ 此前未登记 ⇒ 快照门红 ★）★
-docs/audit/2026-12/2026-12-24-限流排队211观测轮报告.md	d4a575be052d1e63b2ff3304427465640839df27	2026-12-25	14	3	★ L472／第 341 轮「限流排队 211 观测轮」报告（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★；★ sha＝该档最后修改提交 d4a575be05（★ 改号 L472 后重钉唯一行 ★）★）★
-docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md	c49400bffa1cab8637140c0f3d1ef1794d156638	2026-12-26	7	2	L478／第 347 轮 full 回填 ＋ §5.5.1 outbox claim 机制取证重钉（missing_request_log=4、L7 9/11）
 docs/测试/04-gateway-parallel-high-pressure-20261221/01-test-cases/L1-L7-campaign.md	c95d1dbba78e6d1b17c7c291f327c82c1c61e023	2026-12-29	1	1	L478／第 347 轮：并行会话 §5.5.1 补记 journey outbox claim 静默失败引用（observation_outbox.go:181#RunOnce，复合锚 1/1）⇒ 按门 C3 登记；★ 2026-12-29 重钉：★ sha＝c95d1dbba7（★ full L1–L7 重跑 FAIL 回填：实测构建换槽 3575→3576、5 步熔断归因、L6 被并行蓝绿部署打断、L7 10 PASS/1 FAIL missing_request_log=828、只读 SQL 同窗定位 ★）、★ refs 1→1、★ anchored 1→1 ★
-docs/audit/2026-12/2026-12-26-三级额度与流量核验轮收口报告.md	db356223cffd538bc85369bef4e7d58959f8cd94	2026-12-26	4	3	★ L485／第 354 轮「三级额度与流量核验轮收口」核验报告（★ 本档含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★；★ sha＝该档最后修改提交 db356223cf（★ 第二次独立复核补记笔：★ 追加 §五 复核读数、★ file:line 引用数不变（★ 仍为 provider/client.go 三处复合锚 ＋ mcp/control.go 一处 ★）★）★）★
-docs/audit/2026-12-28-代码对齐第二轮与批判式审计.md	67647f98b50bc997ebced9b5ec5b82eb634c029f	2026-12-29	6	1	★ 2026-12-29 第二轮代码对齐审计报告新增登记（★ 含 file:line 引用 ⇒ 门 C3「覆盖率不许少」要求登记 ★）；★ sha＝最后修改提交 67647f98b50bc997ebced9b5ec5b82eb634c029f（§5.7 旧约束实测补记）★
-docs/handoff/code-alignment-20261228-round2-handoff.md	6ae19daa9c6bf6fa87aa736dd59f6eff9145ad5b	2026-12-29	2	0	★ 2026-12-29 第二轮交接文档新增登记（★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝最后修改提交 6ae19daa9c6bf6fa87aa736dd59f6eff9145ad5b（§5.2 新增 P1 V373 迁移投递缺口）★
-docs/rpm-concurrent-deployment-checklist.md	a4d307a5dc66b0cedcb4b4e91d553e981064ed32	2026-12-28	3	0	★ 2026-12-28 凭据 RPM＋并发部署清单新增登记（★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝最后修改提交 a4d307a5dc66b0cedcb4b4e91d553e981064ed32 ★
-docs/testing/bidirectional-conversion-test-report.md	9dd52a47074d821c1b974f4a16be4c7315a45606	2026-12-28	1	0	★ 2026-12-28 双向转换测试报告新增登记（★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝最后修改提交 9dd52a47074d821c1b974f4a16be4c7315a45606 ★
-docs/audit/2026-12-28-供应商凭据统一测试验收缺口.md	0d99058374d42699266e35702907980a95922416	2026-12-29	11	0	★ 2026-12-29 §二-8 L575／第 443 轮新增登记（★ §十一 待查项回填引入 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha 重钉 02217990f1ae→0d99058374（★ 0d99058374「docs(audit): 供应商凭据统一测试验收缺口 —— 补 §十二 Phase 2 实施读数并订正 §二 矩阵」改了本档 ⇒ 登记行陈旧 ⇒ 本轮用仓内生成器重钉；refs 5→11 ★）★
-docs/12小时内修订审计-20261228-0845.md	2f40eb11098b8237a6de68a3e53663fdacfff452	2026-12-29	2	0	★ 2026-12-29 本轮补登（★ 上一轮已产出但未入库的工作树文件 ⇒ 本轮随「所有目录代码同步到主分支」口径入库；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝入库提交 2f40eb1109 ★）★
-docs/audit/2026-12-29-infrastructure-proxy-critical-audit.md	e6e5358e20084ced0fa082910035b1d8408916da	2026-12-29	2	0	★ 2026-12-29 新增登记（★ 引入提交 c24cde423a「docs(audit): critical infrastructure proxy architecture mismatch report」；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ 2026-12-29 21:51 重钉：★ sha＝e6e5358e20（★ 根因订正：★ 原报告把根因写成「memora 无 HTTP 路由」⇒ 实测证伪；★ 真实根因是 gateway↔memora 路径命名不一致 ＋ 既有路由缺 /health ★）、★ refs 5→2（★ 改写后带行号引用减少 ★）、★ anchored 0→0 ★
-docs/ci/example-ci-report.md	b8568e82ada58412d98f96dc442dce9ebe17c79e	2026-12-29	2	0	★ 2026-12-29 新增登记（★ 引入提交 b8568e82ada；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）★
-docs/handoff/2026-12-29-rate-limit-auto-fallback-deployment.md	38aca11a26173d4c71e1d5021e43992e67c370a1	2026-12-29	1	0	★ 2026-12-29 新增登记（★ 引入提交 38aca11a26「docs: 订正 24h 文档一致性漂移（第 96 轮文档审计）」同批；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）★
 docs/测试/04-gateway-parallel-high-pressure-20261221/01-test-cases/R-routing-reliability.md	38aca11a26173d4c71e1d5021e43992e67c370a1	2026-12-29	2	0	★ 2026-12-29 新增登记（★ 引入提交 38aca11a26；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）★
+docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261225-l476-probe-queue-fix-rlive-full-report.md	c49400bffa1cab8637140c0f3d1ef1794d156638	2026-12-26	7	2	L478／第 347 轮 full 回填 ＋ §5.5.1 outbox claim 机制取证重钉（missing_request_log=4、L7 9/11）
 docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/20261228-routing-reliability-critical-audit-report.md	c95d1dbba78e6d1b17c7c291f327c82c1c61e023	2026-12-29	4	0	★ 2026-12-29 新增登记（★ 引入提交 5f92331e48；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）★；★ 2026-12-29 重钉：★ sha＝c95d1dbba7（★ 新增 §3.2 full L1–L7 15 步表/FAIL 归因/L6 打断证据链/L7 结果/只读定位；§5 增 2 行、§6-6 重写为已完成、§7 ③ 更新 ★）、★ refs 4→4、★ anchored 0→0 ★
-docs/12小时内修订审计-20261229-0708.md	50c1268a167d4608af8b86efe946f77d649a6a2c	2026-12-29	40	0	★ 2026-12-29 新增登记（★ 12h 修订审计轮报告：★ 窗口 2026-12-28 19:00 → 2026-12-29 07:08 ＋ 四目录同步／分支收编／九维体检／F1–F9 修正 ／ R1–R8 登记 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 3971a39590（★ 含 §8.2 远端分支面补记 ★）★★；★ 2026-12-29 08:2x 重钉：★ sha＝50c1268a16（★ 含 §9 终态复核增补 ＋ F10 登记 ★）、★ refs 23→40（★ §9 新增 file:line 引用 ★）、★ 四仓 main 齐平于 48fc0bb4a5 ＋ 本提交 ★
-docs/12小时内修订审计-20261229-1047.md	91f647f51bfc2fca21a6d0ab4dae78db7ddbeb5c	2026-12-29	9	0	★ 2026-12-29 新增登记（★ 12h 修订审计轮**独立复验**报告：★ 窗口 2026-12-29 07:08 → 10:47 ＋ 4 项修正代码级精读 ＋ 负控实验 5/7 判据无牙 ＋ 补 7 个负控钉测（f2f070ba0d）＋ 推送竞态实录 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 91f647f51b ★
-docs/24小时内修订审计-20261229-1645.md	dba50159826da1ba2102c4807177c84e9ecb0bcb	2026-12-29	21	0	★ 2026-12-29 新增登记（★ 24h 修订审计轮报告：★ 窗口 2026-12-28 16:32 → 2026-12-29 16:32 ＋ 复审 12h 修法 F1–F3 已修 ／ 缺口段与 C 段复核 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 dba5015982（补记 installer reachability 修复与 ursmcheck 全包重跑后重钉）★
-docs/audit/2026-12-29-web-sidebar-test-coverage-evaluation.md	0885eed97b4c208263513c1573bbca623f85da51	2026-12-30	1	0	★ 2026-12-30 新增登记（★ Web 侧栏测试覆盖评估报告，响应 12h 审计 §7-3 P2 缺口；★ 引入提交 0885eed97b 后未登记 ⇒ 门 C3 报红，本轮按生成器口径补登记 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 0885eed97b ★
-docs/testing/test-coverage-analysis/protocol-and-desensitization-gap-report-20261228.md	22333fc183c49c4630cddb565d843d3d882f1fa8	2026-12-30	3	0	★ 2026-12-30 新增登记（★ 协议转换与脱敏测试覆盖缺口只读分析报告；★ 2026-12-30 随并发高压测试摘要一并落档，提交 22333fc183 ★）；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★；★ sha＝落档提交 22333fc183 ★
-docs/audit/2026-12/2026-12-30-MCP网关批判式审计报告-第二十一轮.md	31f1b3fb234bff9c7bda483d836d0d26fc72a12c	2026-12-30	2	0	★ 2026-12-30 新增登记（★ MCP 网关批判式审计第二十一轮报告；★ 含 file:line 引用 ⇒ 门 C3 要求登记 ★）；★ sha＝落档提交 0baa442c05 ★；★ 2026-12-30 报告基线订正笔 94aab40841 后重钉（原钉 0baa442c05）★；★ 续轮 a769a47971 补 R21-4（q）与 211 复核证据后重钉（refs 1→2，含 mcp/control.go:424-429）★；★ 31f1b3fb23 订正 211 在役 338cb7a2 祖先关系（含 R20、不含 R21）后重钉 ★
+docs/测试/04-gateway-parallel-high-pressure-20261221/06-defects/20261222-full-r3-L2-concurrent-no-candidates.md	4756779c019f39b001a8c993c86ef029baeb74f3	2026-12-22	3	0	★ 2026-12-22 owner 指令补登（★ 并行车道缺陷文档；★ 此前未登记 ⇒ 快照门红 ★）★

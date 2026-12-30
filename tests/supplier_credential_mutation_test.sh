@@ -24,6 +24,18 @@
 # 退出码：0 = 全部变异都被捕获；1 = 有变异未被捕获（= 假绿）。
 set -uo pipefail
 
+# 专用 Go 构建缓存（仓内约定：编译型脚本须走 scripts/lib/gocache.sh，见专用构建缓存门）
+# 从脚本位置向上找仓根；找不到共享入口就不设 GOCACHE（失败安全，不写垃圾值）。
+__gocache_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || __gocache_dir=""
+while [ -n "$__gocache_dir" ] && [ ! -f "$__gocache_dir/scripts/lib/gocache.sh" ] && [ "$__gocache_dir" != "/" ]; do
+  __gocache_dir="$(dirname "$__gocache_dir")"
+done
+if [ -n "$__gocache_dir" ] && [ -f "$__gocache_dir/scripts/lib/gocache.sh" ]; then
+  # shellcheck disable=SC1091
+  . "$__gocache_dir/scripts/lib/gocache.sh"
+  gocache_use supplier-credential-mutation || true
+fi
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
