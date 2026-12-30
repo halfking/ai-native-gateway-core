@@ -61,8 +61,8 @@ go run ./cmd/tools/validate_sessions_v2 \
 | `-session-id` | string | - | Specific session ID (single-session mode) |
 | `-start-date` | string | - | Start date YYYY-MM-DD (batch mode) |
 | `-end-date` | string | - | End date YYYY-MM-DD (batch mode) |
-| `-max-sessions` | int | 1000 | Max sessions in batch mode |
-| `-settle-window` | duration | 10m | Exclude recently updated sessions (batch mode) |
+| `-max-sessions` | int | 120 | Max sessions in batch mode |
+| `-settle-window` | duration | 30m | Exclude recently updated sessions (batch mode) |
 | `-format` | string | json | Output format: `json` or `text` |
 | `-verbose` | bool | false | Show per-session details during batch |
 | `-repair` | bool | false | Enable repair mode (single-session only) |
@@ -75,7 +75,7 @@ go run ./cmd/tools/validate_sessions_v2 \
 1. **Plan**: Analyzes V1 source and V2 target, generates repair plan
 2. **Execute** (with `--apply`):
    - Acquire advisory lock on session
-   - DELETE all V2 data (4 tables: session_turn_logs, session_bodies, session_turns, sessions)
+   - DELETE all V2 data (8 tables: session_turn_logs, session_bodies, session_bodies_hot, session_turns, session_turns_hot, session_turn_details, session_turn_details_hot, sessions)
    - REBUILD from V1 (insert session_turns, session_bodies, sessions)
    - Commit transaction
 3. **Verify**: Re-run validation on rebuilt data

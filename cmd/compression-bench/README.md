@@ -21,7 +21,7 @@ llm-gateway-go 的会话压缩采用**智能滑动窗口 + 分段增量**架构�
 
 #### 2. **Sliding Window（智能滑动窗口）**
 三个独立触发条件（OR 逻辑）：
-- **TOKEN 触发**：outbound body 超过 contextWindow × 0.85
+- **TOKEN 触发**：outbound body 超过 contextWindow × 0.80
 - **COUNT 触发**：消息数 ≥50（防止工具调用链无限增长）
 - **IDLE 触发**：会话空闲 ≥5 分钟且消息数 ≥10
 
@@ -208,8 +208,7 @@ psql -h 127.0.0.1 -p 25432 -U llm_gateway -d llm_gateway -c "SELECT COUNT(*) FRO
 
 # 3. 运行 benchmark
 export DATABASE_URL='postgres://llm_gateway:<password>@127.0.0.1:25432/llm_gateway?sslmode=disable'
-go run ./cmd/compression-bench/ \
-  -dsn="$DATABASE_URL"
+go run ./cmd/compression-bench/
 ```
 
 ### 连接 PG（252 server，Kubernetes 共享）
@@ -219,8 +218,8 @@ go run ./cmd/compression-bench/ \
 ssh -p 25022 root@<env:HOST_252> -L 25232:<env:HOST_252_INTERNAL_IP>:5432 -N -f
 
 # 2. 运行 benchmark
-go run ./cmd/compression-bench/ \
-  -dsn="postgres://llm_gateway:<env:LLM_GATEWAY_DB_PASS>@127.0.0.1:25232/llm_gateway?sslmode=disable"
+export DATABASE_URL="postgres://llm_gateway:<env:LLM_GATEWAY_DB_PASS>@127.0.0.1:25232/llm_gateway?sslmode=disable"
+go run ./cmd/compression-bench/
 ```
 
 ## 测试用例建议
@@ -257,7 +256,7 @@ go run ./cmd/compression-bench/ \
 ```
 **预期**：
 - 当累积消息超过阈值 → sliding_window_count 触发
-- 或累积 token 超过 0.85 × 8000 → sliding_window_token 触发
+- 或累积 token 超过 0.80 × 8000 → sliding_window_token 触发
 - Strategy 应为 `sliding_window_*`
 
 ### 4. 生产环境完整测试

@@ -163,15 +163,16 @@ cd deploy/sql
 bash sync-objects.sh
 ```
 
-这会同步 839 个数据库对象文件到 `deploy/sql/objects/`，按类型分类：
-- tables: 103 个
-- views: 9 个
-- functions: 18 个
-- sequences: 113 个
-- triggers: 14 个
-- indexes: 425 个
-- constraints: 127 个
-- policies: 30 个
+这会同步 1774 个数据库对象文件到 `deploy/sql/objects/`，按类型分类：
+- tables: 287 个
+- views: 52 个
+- functions: 97 个
+- sequences: 281 个
+- triggers: 32 个
+- indexes: 604 个
+- constraints: 260 个
+- policies: 119 个
+- other: 42 个
 
 ---
 
@@ -328,7 +329,7 @@ bash sync-objects.sh
 ### Q4: objects/ 和 sql/objects/ 有什么区别？
 
 **A**: 内容完全相同，但用途不同：
-- `sql/objects/` 是开发时的 SSOT（839个对象文件）
+- `sql/objects/` 是开发时的 SSOT（1774个对象文件）
 - `deploy/sql/objects/` 是部署时的副本，通过 `sync-objects.sh` 自动同步
 - 按对象类型分类：tables, views, functions, sequences, triggers, indexes, constraints, policies
 

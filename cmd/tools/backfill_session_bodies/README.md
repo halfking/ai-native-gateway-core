@@ -96,11 +96,10 @@ done
 
 ```bash
 go run ./cmd/tools/validate_sessions_v2 \
-  --dsn="$DB" --tenant="$TENANT" --session="$SESSION" \
-  --mode=reconstruct
+  --dsn="$DB" --tenant-id="$TENANT" --session-id="$SESSION"
 ```
 
-**期望输出**: `Reconstruction: ok` — V2 deltas 累积重建的消息列表与 V1 `request_body` 一致。
+**说明**：V2 deltas 累积重建的消息列表与 V1 `request_body` 一致时，报告 `status` 为 `ok`（`incremental_validation.status` 为 `ok`、`mismatches` 为空），退出码 0；不一致时 `status` 为 `warning`/`error` 并列出 `mismatches`。
 
 ---
 

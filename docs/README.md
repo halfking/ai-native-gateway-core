@@ -66,18 +66,19 @@
 
 > 2026-08-17 重构时的 27 目录结构已进一步演化：2026-09-07 起重组为 `01-requirements`～`07-reporting` 编号结构（详见 [archive/2026-09/INDEX.md](./archive/2026-09/INDEX.md)），原 `api/`、`domains/`、`features/`、`i18n/`、`legal/`、`model-iq/`、`model-quality/`、`modules/`、`ops/`、`partition/`、`pricing/`、`testing/`、`user-guide/` 等 13 个目录已并入编号结构。
 > ★ **2026-12-27 订正（按 `git ls-tree --name-only HEAD -- docs/` 实测）**：① 原写「13 个目录**不再存在**」—— 实测 `docs/api/`、`docs/features/`、`docs/testing/` 三个目录**已重新启用**（分别于 `64b7453cfa`(2026-07-07)、`a20c23d856`(2026-07-09)、`5c8c88fd9e`(2026-07-21) 重新加入），其余 10 个仍不存在 ⇒ 本句改为「已并入编号结构」；② 原写「当前 docs/ 顶层共 **182** 个条目」—— 该数是 `2184e49fbf`（2026-10-21「按本仓 HEAD 实测重算」）当时的精确值，**当前实测为 351**。
-> 当前 docs/ 顶层共 351 个条目，主体如下：
+> ★ **2026-12-31 订正（按 `git ls-tree --name-only HEAD -- docs/` 实测）**：原写「当前 docs/ 顶层共 **351** 个条目」系 `b9b0de9a2`（2026-12-27）当时的精确值，**当前实测为 364**；下方各编号目录的篇数同步按同口径（`git ls-tree -r --name-only HEAD -- docs/<目录>/` 递归计数，含非 .md 文件）重算。
+> 当前 docs/ 顶层共 364 个条目，主体如下：
 
 ```
 docs/
 ├── README.md                ← 本文件：导览
 │
 ├── 01-requirements/         需求（13 篇）
-├── 02-resources/            资源（研究/合规等，43 篇；含 research/pricing、compliance/legal）
-├── 03-design/               设计（165 篇；architecture/API 契约、feature-design/model-iq·model-quality·i18n、data-design/partition 等）
-├── 04-implementation/       实现（38 篇；含 deliverables/user-guide）
-├── 05-testing/              测试（21 篇）
-├── 06-deployment/           部署/运维（59 篇）
+├── 02-resources/            资源（研究/合规等，51 篇；含 research/pricing、compliance/legal）
+├── 03-design/               设计（276 篇；architecture/API 契约、feature-design/model-iq·model-quality·i18n、data-design/partition 等）
+├── 04-implementation/       实现（42 篇；含 deliverables/user-guide）
+├── 05-testing/              测试（19 篇）
+├── 06-deployment/           部署/运维（61 篇）
 ├── 07-reporting/            报告（13 篇）
 │
 ├── adr/ architecture/ design/ deploy/ deployment/ migrations/ operations/ runbooks/

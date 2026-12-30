@@ -68,8 +68,8 @@ ssh root@154 "nginx -T 2>&1 | grep client_max_body_size"
 ## 相关文件
 
 - `update-nginx-multimodal.sh` - 自动化配置脚本
-- `../../docs/nginx-multimodal-config-guide.md` - 完整配置指南
-- `../../docs/deployment-checklist.md` - 部署检查清单（已包含 Nginx 配置检查）
+- `../../docs/archive/process/process/2026-07/nginx-multimodal-config-guide.md` - 完整配置指南
+- `../../docs/archive/process/process/2026-07/deployment-checklist.md` - 部署检查清单（已包含 Nginx 配置检查）
 
 ## 支持
 
