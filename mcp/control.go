@@ -145,6 +145,7 @@ func (c *ControlPlane) Handler() http.Handler {
 	// 管理面（需 mcp.manage）：变更 + 删除。
 	mux.HandleFunc("PUT /adapters/{name}", c.scoped(ScopeManage, c.handleUpdateAdapter))
 	mux.HandleFunc("DELETE /adapters/{name}", c.scoped(ScopeManage, c.handleDeleteAdapter))
+	mux.HandleFunc("POST /adapters/{name}/health-check", c.scoped(ScopeManage, c.handleAdapterHealthCheck))
 
 	mux.HandleFunc("GET /tools", c.scoped(ScopeRegister, c.handleListTools))
 	mux.HandleFunc("POST /tools", c.scoped(ScopeRegister, c.handleCreateTool))

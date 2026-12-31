@@ -28,6 +28,7 @@ import {
   createMcpAdapter,
   updateMcpAdapter,
   deleteMcpAdapter,
+  healthCheckMcpAdapter,
   getMcpTools,
   createMcpTool,
   updateMcpTool,
@@ -236,6 +237,8 @@ async function loadHealth() {
 
 const adapters = ref<McpAdapter[]>([])
 const adaptersFailed = ref(false)
+const probingAdapter = ref<string | null>(null)
+const lastProbe = ref<{ name: string; ok: boolean; detail: string } | null>(null)
 const showAdapterDialog = ref(false)
 const editingAdapter = ref<string | null>(null)
 const adapterForm = reactive({
@@ -342,6 +345,30 @@ async function removeAdapter(a: McpAdapter) {
     await Promise.all([loadAdapters(), loadHealth()])
   } catch (err) {
     notifyErr(err, 'mcpGateway.errors.deleteFailed')
+  }
+}
+
+
+async function probeAdapter(a: McpAdapter) {
+  if (probingAdapter.value) return
+  probingAdapter.value = a.name
+  lastProbe.value = null
+  try {
+    const res = await healthCheckMcpAdapter(a.name)
+    const detail = res.ok
+      ? t('mcpGateway.manage.adapterProbeOk', { ms: res.latency_ms, code: res.status_code ?? '-' })
+      : t('mcpGateway.manage.adapterProbeFail', {
+          error: res.error || t('mcpGateway.errors.actionFailed'),
+          ms: res.latency_ms,
+        })
+    lastProbe.value = { name: a.name, ok: !!res.ok, detail }
+    if (res.ok) notifyOk('mcpGateway.manage.adapterProbeDone')
+    else notifyErr(new Error(res.error || 'probe failed'), 'mcpGateway.manage.adapterProbeDone')
+    await loadHealth()
+  } catch (err) {
+    notifyErr(err, 'mcpGateway.errors.actionFailed')
+  } finally {
+    probingAdapter.value = null
   }
 }
 
@@ -864,6 +891,9 @@ function goKeysPage() {
             {{ t('mcpGateway.manage.adapterCreate') }}
           </button>
         </div>
+        <p v-if="lastProbe" class="mcp-hint" :class="lastProbe.ok ? '' : 'err'">
+          {{ t('mcpGateway.manage.adapterProbeResult', { name: lastProbe.name, detail: lastProbe.detail }) }}
+        </p>
         <p v-if="adaptersFailed" class="mcp-hint err">{{ t('mcpGateway.errors.loadFailed') }}</p>
         <div v-else-if="!adapters.length" class="mcp-empty">{{ t('mcpGateway.emptyAdapters') }}</div>
         <div v-else class="table-wrap">
@@ -899,6 +929,14 @@ function goKeysPage() {
                   <button class="btn btn-ghost btn-sm" @click="activeTab = 'upstream'">{{ t('mcpGateway.upstream.title') }}</button>
                 </td>
                 <td v-else class="mcp-actions">
+                  <button
+                    class="btn btn-ghost btn-sm"
+                    data-action="probe"
+                    :disabled="probingAdapter === a.name"
+                    @click="probeAdapter(a)"
+                  >
+                    {{ probingAdapter === a.name ? t('mcpGateway.manage.adapterProbing') : t('mcpGateway.manage.adapterProbe') }}
+                  </button>
                   <button class="btn btn-ghost btn-sm" @click="openAdapterEdit(a)">
                     {{ t('common.button.edit') }}
                   </button>

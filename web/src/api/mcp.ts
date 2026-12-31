@@ -274,6 +274,24 @@ export function deleteMcpAdapter(name: string) {
   return req<void>('DELETE', `${BASE}/adapters/${encodeURIComponent(name)}`)
 }
 
+export interface McpAdapterHealthCheck {
+  name: string
+  ok: boolean
+  status_code?: number
+  latency_ms: number
+  endpoint?: string
+  circuit?: string
+  error?: string
+}
+
+/** Probe one registered adapter by name. Never send a bare URL. */
+export function healthCheckMcpAdapter(name: string) {
+  return req<McpAdapterHealthCheck>(
+    'POST',
+    `${BASE}/adapters/${encodeURIComponent(name)}/health-check`,
+  )
+}
+
 // ── 工具 ────────────────────────────────────────────────────────────────
 
 export function getMcpTools() {
