@@ -18,11 +18,11 @@ import (
 //   - 异步调用 kxmemory 进行数据沉淀
 //   - 支持重试机制
 type MemoraAutoHook struct {
-	config         *Config
-	idleDetector   *IdleDetector
+	config       *Config
+	idleDetector *IdleDetector
 	ingester     SessionIngester
-	retryManager   *RetryManager
-	logger         *slog.Logger
+	retryManager *RetryManager
+	logger       *slog.Logger
 }
 
 // NewMemoraAutoHook 创建 Memora 自动沉淀 Hook
@@ -35,21 +35,20 @@ func NewMemoraAutoHook(config *Config, logger *slog.Logger) *MemoraAutoHook {
 	}
 
 	return &MemoraAutoHook{
-		config:         config,
-		idleDetector:   NewIdleDetector(config.IdleThreshold, config.MinRequestCount),
+		config:       config,
+		idleDetector: NewIdleDetector(config.IdleThreshold, config.MinRequestCount),
 		ingester:     buildIngester(config, logger),
-		retryManager:   NewRetryManager(config.MaxRetries, config.RetryBackoff),
-		logger:         logger,
+		retryManager: NewRetryManager(config.MaxRetries, config.RetryBackoff),
+		logger:       logger,
 	}
 }
-
 
 func buildIngester(config *Config, logger *slog.Logger) SessionIngester {
 	if config.ResolvedBackend() == BackendMemoraV2 {
 		client, err := NewMemoraV2Client(config.MemoraV2, config.Timeout)
 		if err != nil {
-			logger.Error("memoraauto: memora_v2 requested but config invalid; falling back to kxmemory", "error", err)
-			return NewKxmemoryClient(config.KxmemoryURL, config.Timeout)
+			logger.Error("memoraauto: memora_v2 requested but config invalid; ingest disabled", "error", err)
+			return disabledIngester{reason: err}
 		}
 		logger.Info("memoraauto: using Memora v2 ingest backend", "base_url", strings.TrimRight(strings.TrimSpace(config.MemoraV2.BaseURL), "/"), "project_id", config.MemoraV2.ProjectID)
 		return client

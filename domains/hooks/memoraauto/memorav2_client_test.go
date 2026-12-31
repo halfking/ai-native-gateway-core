@@ -88,12 +88,15 @@ func TestMemoraV2ClientIngestSession(t *testing.T) {
 	}
 }
 
-func TestBuildIngesterFallsBackOnBadV2Config(t *testing.T) {
+func TestBuildIngesterDisablesBadV2Config(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Backend = BackendMemoraV2
 	ing := buildIngester(cfg, silentLogger())
-	if _, ok := ing.(*KxmemoryClient); !ok {
-		t.Fatalf("want kxmemory fallback, got %T", ing)
+	if _, ok := ing.(disabledIngester); !ok {
+		t.Fatalf("want disabled ingester, got %T", ing)
+	}
+	if _, err := ing.IngestSession(context.Background(), &SessionIngestRequest{}); err == nil {
+		t.Fatal("disabled ingester should reject ingest")
 	}
 }
 

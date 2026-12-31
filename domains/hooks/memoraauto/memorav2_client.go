@@ -245,3 +245,16 @@ func (c *MemoraV2Client) serviceToken(now time.Time) (string, error) {
 	c.tokenExp = now.Add(memoraV2TokenTTL)
 	return token, nil
 }
+
+// disabledIngester 在显式选择 memora_v2 但配置不完整时使用。
+// 不回落到 kxmemory，避免把会话写到操作者没有选择的旧接口。
+type disabledIngester struct {
+	reason error
+}
+
+func (d disabledIngester) IngestSession(context.Context, *SessionIngestRequest) (*SessionIngestResponse, error) {
+	if d.reason == nil {
+		return nil, fmt.Errorf("memoraauto: memora_v2 ingest disabled")
+	}
+	return nil, fmt.Errorf("memoraauto: memora_v2 ingest disabled: %w", d.reason)
+}
