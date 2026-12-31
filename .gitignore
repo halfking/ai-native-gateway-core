@@ -603,3 +603,15 @@ docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/routing-reliab
 # full run 中途中断、无 campaign-summary 且未被任何文档引用的 run-summary.json
 docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/runs/20261224T225317-628705000/run-summary.json
 docs/测试/04-gateway-parallel-high-pressure-20261221/05-reports/runs/20261224T225516-545240000/run-summary.json
+
+# ── 2026-12-31: 本地 Go 构建缓存目录（.gocache* 同族）不入库 ─────────────
+# 仓根 `.gocache-main-sync/` 是本地 main 同步/并行构建以 GOCACHE=<仓根>/.gocache-main-sync
+# 产生的 Go 构建缓存（实测 75,075 文件 / 21GB，可再生、换机无意义）⇒ 与 `.build-local/`
+# 同性质，不入库。按前缀一次覆盖同族：`.gocache`、`.gocache-mutate`、
+# `.gocache-linux-amd64`、`.gocache-hollowout`、`.gocache-compile-gate`、`.gocache-script`、
+# `.gocache-ursmcheck`、`.gocache-integration-vet`、`.gocache-fulltest` 等。
+# ★ 根锚定（/ 前缀）：不匹配 internal/gocache/ 等源码目录；不带尾斜杠以同时覆盖文件形态。
+/.gocache*
+
+# 同族本地测试/工具缓存目录（pytest 等；即使其自带 .gitignore 也再兜底一层）
+/.pytest_cache/
