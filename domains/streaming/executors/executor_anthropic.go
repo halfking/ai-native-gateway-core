@@ -807,7 +807,8 @@ func (e *Executor) finalizeAnthropicRequestBody(params *ExecParams, cand provide
 		}
 		bodyBytes = e.reqprobeApplyLearned(bodyBytes, cand, providercatalog.ProtocolAnthropicMessages, requestID)
 	}
-	return bodyBytes
+	// zcode 指纹档案：默认关闭；启用时对识别为 zcode 的请求补齐系统提示特征。
+	return applyZCodeFingerprint(params, bodyBytes, "anthropic")
 }
 
 // anthropicSameCandidateStripRetry 是 P0-B 写死契约：Anthropic 执行器

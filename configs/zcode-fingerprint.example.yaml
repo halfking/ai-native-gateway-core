@@ -1,0 +1,20 @@
+# ZCode 指纹档案示例（默认关闭）
+#
+# 启用方式（二选一）：
+#   1. 设置 LLM_GATEWAY_ZCODE_FINGERPRINT_PATH 指向本文件，且 enabled: true
+#   2. 设置 LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED=true（可不配文件，使用默认特征）
+# LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED 显式为 false 时强制关闭。
+# LLM_GATEWAY_ZCODE_FINGERPRINT_PROMPT 可覆盖 system_prompt。
+#
+# 对识别为 zcode 的请求（ClientType / UA / metadata.zcode_version / zcode_* 工具 /
+# X-ZCode-App-Version、X-ZCode-Agent 头 / 原始系统提示词特征），在发往上游前
+# 把 system_prompt 写入系统提示词；系统提示中已含该片段时不重复写入。
+#
+# 本地 ZCode 4.2.3 实测特征：
+#   User-Agent: ZCode/4.2.3
+#   X-ZCode-App-Version: 4.2.3, X-ZCode-Agent: glm, X-Title: Z Code@electron
+#   首条 system 消息: "You are ZCode, an interactive agent"
+enabled: false
+system_prompt: "You are ZCode, an interactive agent"
+position: prepend   # prepend | append
+match_clients: [zcode]
