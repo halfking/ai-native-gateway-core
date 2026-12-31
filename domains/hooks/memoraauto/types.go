@@ -52,8 +52,8 @@ type SessionIngestResponse struct {
 
 // Backend 选择会话沉淀写入实现。
 const (
-	BackendKxmemory  = "kxmemory"   // 默认：legacy kxmemory sessions/ingest
-	BackendMemoraV2  = "memora_v2"  // 显式开启：Memora v2 memories/ingest（service JWT）
+	BackendKxmemory = "kxmemory"  // 默认：legacy kxmemory sessions/ingest
+	BackendMemoraV2 = "memora_v2" // 显式开启：Memora v2 memories/ingest（service JWT）
 )
 
 // MemoraV2Config 是可选的 Memora v2 写入配置。
@@ -79,9 +79,11 @@ type MemoraV2Config struct {
 // 注意：字段名与默认 URL 仍沿用历史 kxmemory 会话接收契约
 // （POST http://localhost:8000/api/sessions/ingest）。
 // 现网 Memora v2 写入面是另一套契约（service JWT + project scope）：
-//   POST /api/v2/memories/ingest
-//   POST /api/v2/session-analysis
-//   POST /api/v2/agent-context
+//
+//	POST /api/v2/memories/ingest
+//	POST /api/v2/session-analysis
+//	POST /api/v2/agent-context
+//
 // 见 internal/prompt-optimizer/memora。
 // 未确认目标环境有兼容接收器之前，不要改本包默认 URL；
 // 应通过配置显式覆盖 kxmemory_url，或规划迁移到 Memora v2 客户端。

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kaixuan/llm-gateway-go/internal/safehttpclient"
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
+	"github.com/kaixuan/llm-gateway-go/internal/safehttpclient"
 )
 
 const adapterHealthCheckTimeout = 3 * time.Second
