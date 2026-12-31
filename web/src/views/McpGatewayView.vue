@@ -24,6 +24,7 @@ import {
   revokeMcpKey,
   rotateMcpKey,
   getMcpAdapters,
+  getMcpAdapter,
   upstreamApi,
   createMcpAdapter,
   updateMcpAdapter,
@@ -44,6 +45,8 @@ import {
   getMcpAudit,
   getMcpAnalysis,
   getMcpRegistryStatus,
+  getMcpRegistryServers,
+  exportMcpAudit,
   type McpAdapter,
   type McpTool,
   type McpKey,
@@ -54,6 +57,7 @@ import {
   type McpHealth,
   type McpCatalogService,
   type McpAuditEvent,
+  type McpAuditFilter,
   type McpAuditStats,
   type McpAnalysisReport,
   type McpRegistryStatus,
@@ -150,7 +154,16 @@ const keys = ref<McpKey[]>([])
 const keysSharedMode = ref(false)
 const keysFailed = ref(false)
 const showKeyDialog = ref(false)
-const keyForm = reactive({ name: '', scopes: ['mcp.read', 'mcp.execute'] as string[] })
+const keyForm = reactive({
+  name: '',
+  scopes: ['mcp.read', 'mcp.execute'] as string[],
+  agent_id: '',
+  expires_at: '',
+  allowedTools: '',
+  deniedTools: '',
+  allowedAdapters: '',
+  toolAllowEnforce: false,
+})
 const scopeOptions = [
   'mcp.read',
   'mcp.execute',
@@ -179,15 +192,60 @@ async function loadKeys() {
   }
 }
 
+function parseList(raw: string): string[] {
+  const seen = new Set<string>()
+  for (const part of raw.split(/[\n,]/)) {
+    const item = part.trim()
+    if (item) seen.add(item)
+  }
+  return [...seen]
+}
+
+function toRfc3339(local: string): string | undefined {
+  const raw = local.trim()
+  if (!raw) return undefined
+  const parsed = new Date(raw)
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+}
+
 function openKeyDialog() {
   keyForm.name = ''
   keyForm.scopes = ['mcp.read', 'mcp.execute']
+  keyForm.agent_id = ''
+  keyForm.expires_at = ''
+  keyForm.allowedTools = ''
+  keyForm.deniedTools = ''
+  keyForm.allowedAdapters = ''
+  keyForm.toolAllowEnforce = false
   showKeyDialog.value = true
+}
+
+function keyAclSummary(k: McpKey): string {
+  const parts: string[] = []
+  if (k.agent_id) parts.push(`${t('mcpGateway.keys.agentId')}: ${k.agent_id}`)
+  if (k.allowed_tools?.length) parts.push(`${t('mcpGateway.keys.allowedTools')}: ${k.allowed_tools.join(', ')}`)
+  if (k.denied_tools?.length) parts.push(`${t('mcpGateway.keys.deniedTools')}: ${k.denied_tools.join(', ')}`)
+  if (k.allowed_adapters?.length) parts.push(`${t('mcpGateway.keys.allowedAdapters')}: ${k.allowed_adapters.join(', ')}`)
+  return parts.join(' · ')
 }
 
 async function submitKey() {
   try {
-    const res = await createMcpKey({ name: keyForm.name || undefined, scopes: keyForm.scopes })
+    const allowedTools = parseList(keyForm.allowedTools)
+    const deniedTools = parseList(keyForm.deniedTools)
+    const allowedAdapters = parseList(keyForm.allowedAdapters)
+    const agentId = keyForm.agent_id.trim()
+    const expiresAt = toRfc3339(keyForm.expires_at)
+    const res = await createMcpKey({
+      name: keyForm.name || undefined,
+      scopes: keyForm.scopes,
+      agent_id: agentId || undefined,
+      allowed_tools: allowedTools.length ? allowedTools : undefined,
+      denied_tools: deniedTools.length ? deniedTools : undefined,
+      allowed_adapters: allowedAdapters.length ? allowedAdapters : undefined,
+      tool_allow_enforce: keyForm.toolAllowEnforce || undefined,
+      expires_at: expiresAt,
+    })
     issuedSecret.value = res
     showKeyDialog.value = false
     notifyOk('mcpGateway.keys.createdOk')
@@ -239,6 +297,9 @@ const adapters = ref<McpAdapter[]>([])
 const adaptersFailed = ref(false)
 const probingAdapter = ref<string | null>(null)
 const lastProbe = ref<{ name: string; ok: boolean; detail: string } | null>(null)
+const adapterDetail = ref<McpAdapter | null>(null)
+const adapterDetailLoading = ref(false)
+const adapterDetailFailed = ref(false)
 const showAdapterDialog = ref(false)
 const editingAdapter = ref<string | null>(null)
 const adapterForm = reactive({
@@ -369,6 +430,19 @@ async function probeAdapter(a: McpAdapter) {
     notifyErr(err, 'mcpGateway.errors.actionFailed')
   } finally {
     probingAdapter.value = null
+  }
+}
+
+async function openAdapterDetail(a: McpAdapter) {
+  adapterDetail.value = a
+  adapterDetailLoading.value = true
+  adapterDetailFailed.value = false
+  try {
+    adapterDetail.value = await getMcpAdapter(a.name)
+  } catch {
+    adapterDetailFailed.value = true
+  } finally {
+    adapterDetailLoading.value = false
   }
 }
 
@@ -580,37 +654,118 @@ async function decideApproval(a: McpApproval, decision: 'approved' | 'rejected')
 // ── registry 联邦 ────────────────────────────────────────────────────────
 
 const registry = ref<McpRegistryStatus | null>(null)
+const registryServers = ref<NonNullable<McpRegistryStatus['entries']>>([])
 
 async function loadRegistry() {
   try {
-    registry.value = await getMcpRegistryStatus()
+    const [status, servers] = await Promise.all([
+      getMcpRegistryStatus(),
+      getMcpRegistryServers().catch(() => null),
+    ])
+    registry.value = status
+    registryServers.value = servers?.servers || []
   } catch {
     registry.value = null
+    registryServers.value = []
   }
 }
+
+const registryEntries = computed(() =>
+  registry.value?.entries?.length ? registry.value.entries : registryServers.value,
+)
+const registryTotal = computed(() =>
+  registry.value?.snapshot_count ?? registry.value?.entries?.length ?? registryServers.value.length,
+)
 
 // ── 审计 / 分析 ──────────────────────────────────────────────────────────
 
 const auditEvents = ref<McpAuditEvent[]>([])
 const auditStats = ref<McpAuditStats | null>(null)
 const auditFailed = ref(false)
-const auditFilter = reactive({ limit: 100, outcome: '', kind: '' })
+const auditError = ref('')
+const auditFilter = reactive({
+  limit: 100,
+  outcome: '',
+  kind: '',
+  agent_id: '',
+  user_id: '',
+  org_id: '',
+  department: '',
+  key_id: '',
+  tool: '',
+  adapter: '',
+  application_code: '',
+  client_profile: '',
+  workload_id: '',
+  team: '',
+  capability: '',
+  work: '',
+  sensitivity: '',
+  since: '',
+  until: '',
+})
+const showMoreAuditFilters = ref(false)
+const exportingAudit = ref(false)
 const analysis = ref<McpAnalysisReport | null>(null)
 const analysisFailed = ref(false)
 const selectedDimension = ref('')
 
+const AUDIT_TEXT_FIELDS = [
+  'outcome',
+  'kind',
+  'agent_id',
+  'user_id',
+  'org_id',
+  'department',
+  'key_id',
+  'tool',
+  'adapter',
+  'application_code',
+  'client_profile',
+  'workload_id',
+  'team',
+  'capability',
+  'work',
+  'sensitivity',
+] as const
+
+function auditParams(includeLimit: boolean): McpAuditFilter {
+  const params: McpAuditFilter = {}
+  if (includeLimit && auditFilter.limit) params.limit = auditFilter.limit
+  for (const field of AUDIT_TEXT_FIELDS) {
+    const value = auditFilter[field].trim()
+    if (value) params[field] = value
+  }
+  const since = toRfc3339(auditFilter.since)
+  if (since) params.since = since
+  const until = toRfc3339(auditFilter.until)
+  if (until) params.until = until
+  return params
+}
+
 async function loadAudit() {
   try {
-    const res = await getMcpAudit({
-      limit: auditFilter.limit || 100,
-      outcome: auditFilter.outcome || undefined,
-      kind: auditFilter.kind || undefined,
-    })
+    const res = await getMcpAudit(auditParams(true))
     auditEvents.value = res.events || []
     auditStats.value = res.stats || null
     auditFailed.value = false
-  } catch {
+    auditError.value = ''
+  } catch (err) {
     auditFailed.value = true
+    auditError.value = surfaceError(err, { key: 'mcpGateway.errors.loadFailed' })
+  }
+}
+
+async function exportAudit() {
+  if (exportingAudit.value) return
+  exportingAudit.value = true
+  try {
+    await exportMcpAudit(auditParams(false))
+    notifyOk('mcpGateway.analytics.exportedOk')
+  } catch (err) {
+    notifyErr(err, 'mcpGateway.analytics.exportFailed')
+  } finally {
+    exportingAudit.value = false
   }
 }
 
@@ -796,7 +951,9 @@ function goKeysPage() {
                 <th>{{ t('mcpGateway.keys.name') }}</th>
                 <th>{{ t('mcpGateway.keys.prefix') }}</th>
                 <th>{{ t('mcpGateway.keys.scopes') }}</th>
+                <th>{{ t('mcpGateway.keys.acl') }}</th>
                 <th>{{ t('mcpGateway.keys.status') }}</th>
+                <th>{{ t('mcpGateway.keys.expiresAt') }}</th>
                 <th>{{ t('mcpGateway.keys.createdAt') }}</th>
                 <th>{{ t('mcpGateway.keys.lastUsed') }}</th>
                 <th>{{ t('common.actions') }}</th>
@@ -807,7 +964,9 @@ function goKeysPage() {
                 <td>{{ k.name || k.id }}</td>
                 <td><code class="mcp-code">{{ k.prefix || '—' }}</code></td>
                 <td class="mcp-wrap">{{ (k.scopes || []).join(', ') || '—' }}</td>
+                <td class="mcp-wrap">{{ keyAclSummary(k) || '—' }}</td>
                 <td><span class="badge badge-gray">{{ k.status }}</span></td>
+                <td>{{ fmtTime(k.expires_at) }}</td>
                 <td>{{ fmtTime(k.created_at) }}</td>
                 <td>{{ fmtTime(k.last_used_at) }}</td>
                 <td class="mcp-actions">
@@ -822,6 +981,7 @@ function goKeysPage() {
             </tbody>
           </table>
         </div>
+        <p v-if="keys.length" class="mcp-hint">{{ t('mcpGateway.keys.listMaskedHint') }}</p>
       </div>
 
       <div class="card mcp-card">
@@ -929,6 +1089,9 @@ function goKeysPage() {
                   <button class="btn btn-ghost btn-sm" @click="activeTab = 'upstream'">{{ t('mcpGateway.upstream.title') }}</button>
                 </td>
                 <td v-else class="mcp-actions">
+                  <button class="btn btn-ghost btn-sm" data-action="detail" @click="openAdapterDetail(a)">
+                    {{ t('mcpGateway.manage.adapterDetail') }}
+                  </button>
                   <button
                     class="btn btn-ghost btn-sm"
                     data-action="probe"
@@ -1110,7 +1273,7 @@ function goKeysPage() {
           <div class="mcp-metrics">
             <div class="mcp-metric">
               <span class="mcp-metric-label">{{ t('mcpGateway.manage.registryEntries') }}</span>
-              <span class="mcp-metric-value">{{ registry.snapshot_count ?? registry.entries?.length ?? 0 }}</span>
+              <span class="mcp-metric-value">{{ registryTotal }}</span>
             </div>
             <div class="mcp-metric">
               <span class="mcp-metric-label">{{ t('mcpGateway.manage.registryLastSync') }}</span>
@@ -1118,7 +1281,7 @@ function goKeysPage() {
             </div>
           </div>
           <p v-if="registry.last_error" class="mcp-hint err">{{ registry.last_error }}</p>
-          <div v-if="!registry.entries?.length" class="mcp-empty">{{ t('mcpGateway.emptyRegistry') }}</div>
+          <div v-if="!registryEntries.length" class="mcp-empty">{{ t('mcpGateway.emptyRegistry') }}</div>
           <div v-else class="table-wrap">
             <table class="mcp-table">
               <thead>
@@ -1130,7 +1293,7 @@ function goKeysPage() {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(entry, idx) in registry.entries" :key="entry.adapter_name || entry.id || idx">
+                <tr v-for="(entry, idx) in registryEntries" :key="entry.adapter_name || entry.id || idx">
                   <td><code class="mcp-code">{{ entry.adapter_name || entry.name || '—' }}</code></td>
                   <td class="mcp-wrap">{{ entry.endpoint || '—' }}</td>
                   <td>{{ entry.outcome || '—' }}</td>
@@ -1249,7 +1412,7 @@ function goKeysPage() {
           <div class="mcp-filters">
             <label class="mcp-filter">
               <span>{{ t('mcpGateway.analytics.outcome') }}</span>
-              <select v-model="auditFilter.outcome" class="mcp-select">
+              <select v-model="auditFilter.outcome" class="mcp-select" data-filter="outcome">
                 <option value="">{{ t('mcpGateway.analytics.all') }}</option>
                 <option value="allowed">allowed</option>
                 <option value="denied">denied</option>
@@ -1258,7 +1421,7 @@ function goKeysPage() {
             </label>
             <label class="mcp-filter">
               <span>{{ t('mcpGateway.analytics.kind') }}</span>
-              <select v-model="auditFilter.kind" class="mcp-select">
+              <select v-model="auditFilter.kind" class="mcp-select" data-filter="kind">
                 <option value="">{{ t('mcpGateway.analytics.all') }}</option>
                 <option value="call">call</option>
                 <option value="authz">authz</option>
@@ -1272,9 +1435,89 @@ function goKeysPage() {
               <span>{{ t('mcpGateway.analytics.auditLimit') }}</span>
               <input v-model.number="auditFilter.limit" type="number" min="1" max="1000" class="mcp-number" />
             </label>
-            <button class="btn btn-ghost btn-sm" @click="loadAudit">{{ t('common.button.refresh') }}</button>
+            <button class="btn btn-ghost btn-sm" data-action="refresh-audit" @click="loadAudit">{{ t('common.button.refresh') }}</button>
+            <button class="btn btn-ghost btn-sm" data-action="export-audit" :disabled="exportingAudit" @click="exportAudit">
+              {{ exportingAudit ? t('mcpGateway.analytics.exporting') : t('mcpGateway.analytics.export') }}
+            </button>
+            <button class="btn btn-ghost btn-sm" data-action="toggle-more-filters" @click="showMoreAuditFilters = !showMoreAuditFilters">
+              {{ showMoreAuditFilters ? t('mcpGateway.analytics.lessFilters') : t('mcpGateway.analytics.moreFilters') }}
+            </button>
           </div>
         </div>
+        <div class="mcp-filters">
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.agentId') }}</span>
+            <input v-model="auditFilter.agent_id" type="text" class="mcp-input" data-filter="agent_id" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.userId') }}</span>
+            <input v-model="auditFilter.user_id" type="text" class="mcp-input" data-filter="user_id" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.tool') }}</span>
+            <input v-model="auditFilter.tool" type="text" class="mcp-input" data-filter="tool" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.keyId') }}</span>
+            <input v-model="auditFilter.key_id" type="text" class="mcp-input" data-filter="key_id" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.sensitivity') }}</span>
+            <select v-model="auditFilter.sensitivity" class="mcp-select" data-filter="sensitivity">
+              <option value="">{{ t('mcpGateway.analytics.all') }}</option>
+              <option value="read">read</option>
+              <option value="write">write</option>
+              <option value="high">high</option>
+            </select>
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.since') }}</span>
+            <input v-model="auditFilter.since" type="datetime-local" class="mcp-input" data-filter="since" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.until') }}</span>
+            <input v-model="auditFilter.until" type="datetime-local" class="mcp-input" data-filter="until" />
+          </label>
+        </div>
+        <div v-if="showMoreAuditFilters" class="mcp-filters">
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.orgId') }}</span>
+            <input v-model="auditFilter.org_id" type="text" class="mcp-input" data-filter="org_id" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.department') }}</span>
+            <input v-model="auditFilter.department" type="text" class="mcp-input" data-filter="department" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.adapter') }}</span>
+            <input v-model="auditFilter.adapter" type="text" class="mcp-input" data-filter="adapter" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.applicationCode') }}</span>
+            <input v-model="auditFilter.application_code" type="text" class="mcp-input" data-filter="application_code" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.clientProfile') }}</span>
+            <input v-model="auditFilter.client_profile" type="text" class="mcp-input" data-filter="client_profile" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.workloadId') }}</span>
+            <input v-model="auditFilter.workload_id" type="text" class="mcp-input" data-filter="workload_id" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.team') }}</span>
+            <input v-model="auditFilter.team" type="text" class="mcp-input" data-filter="team" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.capability') }}</span>
+            <input v-model="auditFilter.capability" type="text" class="mcp-input" data-filter="capability" />
+          </label>
+          <label class="mcp-filter">
+            <span>{{ t('mcpGateway.analytics.work') }}</span>
+            <input v-model="auditFilter.work" type="text" class="mcp-input" data-filter="work" />
+          </label>
+        </div>
+        <p class="mcp-hint">{{ t('mcpGateway.analytics.exportHint') }}</p>
         <p v-if="auditStats" class="mcp-hint">
           {{ t('mcpGateway.analytics.auditTotal') }}: {{ auditStats.total }}
           <template v-if="auditStats.by_outcome">
@@ -1284,7 +1527,7 @@ function goKeysPage() {
             </span>
           </template>
         </p>
-        <p v-if="auditFailed" class="mcp-hint err">{{ t('mcpGateway.errors.loadFailed') }}</p>
+        <p v-if="auditFailed" class="mcp-hint err">{{ auditError || t('mcpGateway.errors.loadFailed') }}</p>
         <div v-else-if="!auditEvents.length" class="mcp-empty">{{ t('mcpGateway.emptyAudit') }}</div>
         <div v-else class="table-wrap">
           <table class="mcp-table">
@@ -1323,8 +1566,19 @@ function goKeysPage() {
         <h3>{{ t('mcpGateway.keys.createTitle') }}</h3>
         <label class="mcp-field">
           <span>{{ t('mcpGateway.keys.name') }}</span>
-          <input v-model="keyForm.name" type="text" :placeholder="t('mcpGateway.keys.namePlaceholder')" />
+          <input v-model="keyForm.name" type="text" data-key-field="name" :placeholder="t('mcpGateway.keys.namePlaceholder')" />
         </label>
+        <div class="mcp-field-row">
+          <label class="mcp-field">
+            <span>{{ t('mcpGateway.keys.agentId') }}</span>
+            <input v-model="keyForm.agent_id" type="text" data-key-field="agent_id" :placeholder="t('mcpGateway.keys.agentIdPlaceholder')" />
+          </label>
+          <label class="mcp-field">
+            <span>{{ t('mcpGateway.keys.expiresAt') }}</span>
+            <input v-model="keyForm.expires_at" type="datetime-local" data-key-field="expires_at" />
+          </label>
+        </div>
+        <p class="mcp-hint">{{ t('mcpGateway.keys.expiresAtHint') }}</p>
         <div class="mcp-field">
           <span>{{ t('mcpGateway.keys.scopes') }}</span>
           <div class="mcp-scope-grid">
@@ -1335,9 +1589,97 @@ function goKeysPage() {
           </div>
           <p class="mcp-hint">{{ t('mcpGateway.keys.scopesHint') }}</p>
         </div>
+        <div class="mcp-field">
+          <span>{{ t('mcpGateway.keys.acl') }}</span>
+          <div class="mcp-field-row">
+            <label class="mcp-field">
+              <span>{{ t('mcpGateway.keys.allowedTools') }}</span>
+              <input v-model="keyForm.allowedTools" type="text" data-key-field="allowed_tools" :placeholder="t('mcpGateway.keys.listPlaceholder')" />
+            </label>
+            <label class="mcp-field">
+              <span>{{ t('mcpGateway.keys.deniedTools') }}</span>
+              <input v-model="keyForm.deniedTools" type="text" data-key-field="denied_tools" :placeholder="t('mcpGateway.keys.listPlaceholder')" />
+            </label>
+            <label class="mcp-field">
+              <span>{{ t('mcpGateway.keys.allowedAdapters') }}</span>
+              <input v-model="keyForm.allowedAdapters" type="text" data-key-field="allowed_adapters" :placeholder="t('mcpGateway.keys.listPlaceholder')" />
+            </label>
+          </div>
+          <label class="mcp-check">
+            <input v-model="keyForm.toolAllowEnforce" type="checkbox" data-key-field="tool_allow_enforce" />
+            <span>{{ t('mcpGateway.keys.toolAllowEnforce') }}</span>
+          </label>
+          <p class="mcp-hint">{{ t('mcpGateway.keys.aclHint') }}</p>
+        </div>
         <div class="modal-actions">
           <button class="btn btn-ghost" @click="showKeyDialog = false">{{ t('common.button.cancel') }}</button>
           <button class="btn btn-primary" @click="submitKey">{{ t('common.button.save') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 适配器详情 -->
+    <div v-if="adapterDetail" class="modal-overlay" @click.self="adapterDetail = null">
+      <div class="modal-panel modal-panel-wide">
+        <div class="mcp-card-head">
+          <h3>{{ t('mcpGateway.manage.adapterDetailTitle', { name: adapterDetail.name }) }}</h3>
+          <button class="btn btn-ghost btn-sm" @click="adapterDetail = null">{{ t('common.button.close') }}</button>
+        </div>
+        <p v-if="adapterDetailLoading" class="mcp-hint">{{ t('common.loading') }}</p>
+        <p v-if="adapterDetailFailed" class="mcp-hint err">{{ t('mcpGateway.errors.loadFailed') }}</p>
+        <div class="mcp-kv">
+          <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterEndpoint') }}</span>
+          <code class="mcp-code mcp-wrap">{{ adapterDetail.endpoint || '—' }}</code>
+        </div>
+        <div class="mcp-kv">
+          <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterDisplayName') }}</span>
+          <span>{{ adapterDetail.display_name || '—' }}</span>
+        </div>
+        <div class="mcp-kv">
+          <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterDescription') }}</span>
+          <span class="mcp-wrap">{{ adapterDetail.description || '—' }}</span>
+        </div>
+        <div class="mcp-field-row">
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterCapability') }}</span>
+            <span>{{ adapterDetail.capability || '—' }}</span>
+          </div>
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterVisibility') }}</span>
+            <span>{{ adapterDetail.visibility || 'public' }}</span>
+          </div>
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterAuthMode') }}</span>
+            <span>{{ adapterDetail.auth_mode || 'none' }}</span>
+          </div>
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterEnabled') }}</span>
+            <span>{{ adapterDetail.enabled ? t('common.status.enabled') : t('common.status.disabled') }}</span>
+          </div>
+        </div>
+        <div class="mcp-field-row">
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterTimeoutMs') }}</span>
+            <span>{{ adapterDetail.timeout_ms ?? '—' }}</span>
+          </div>
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterMaxConcurrent') }}</span>
+            <span>{{ adapterDetail.max_concurrent ?? '—' }}</span>
+          </div>
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterRateLimit') }}</span>
+            <span>{{ adapterDetail.rate_limit_per_min ?? '—' }}</span>
+          </div>
+        </div>
+        <div class="mcp-field-row">
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.keys.createdAt') }}</span>
+            <span>{{ fmtTime(adapterDetail.created_at) }}</span>
+          </div>
+          <div class="mcp-kv">
+            <span class="mcp-metric-label">{{ t('mcpGateway.manage.adapterUpdatedAt') }}</span>
+            <span>{{ fmtTime(adapterDetail.updated_at) }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -1773,6 +2115,7 @@ function goKeysPage() {
 
 .mcp-select,
 .mcp-number,
+.mcp-input,
 .mcp-field input,
 .mcp-field textarea,
 .mcp-inline-form input {

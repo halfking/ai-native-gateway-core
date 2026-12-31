@@ -4,7 +4,8 @@
 //   由后端 super_admin 中间件校验后转发到 MCP 控制面并注入服务端令牌。
 //   因此本模块与其它 admin API 一样复用 `_core.ts` 的 req()。
 
-import { req } from './_core'
+import { req, headers, throttledFetch } from './_core'
+import { downloadSameOriginFile, exportFile } from '../utils/exportFile'
 
 const BASE = '/api/admin/mcp'
 
@@ -244,6 +245,12 @@ export function createMcpKey(body: {
   scopes?: string[]
   tenant_id?: string
   expires_at?: string
+  agent_id?: string
+  allowed_tools?: string[]
+  denied_tools?: string[]
+  allowed_adapters?: string[]
+  bindings?: Record<string, boolean>
+  tool_allow_enforce?: boolean
 }) {
   return req<McpKeySecret>('POST', `${BASE}/keys`, body)
 }
@@ -260,6 +267,10 @@ export function rotateMcpKey(id: string) {
 
 export function getMcpAdapters() {
   return req<{ adapters: McpAdapter[] }>('GET', `${BASE}/adapters`)
+}
+
+export function getMcpAdapter(name: string) {
+  return req<McpAdapter>('GET', `${BASE}/adapters/${encodeURIComponent(name)}`)
 }
 
 export function createMcpAdapter(body: McpAdapter) {
@@ -351,12 +362,66 @@ export function decideMcpApproval(id: string, decision: 'approved' | 'rejected',
 
 // ── 审计 / 分析 / 注册表 ─────────────────────────────────────────────────
 
-export function getMcpAudit(params: { limit?: number; outcome?: string; kind?: string } = {}) {
+/**
+ * Filters accepted by GET /audit, /analysis and /audit/export.
+ * Parameter names mirror mcp/control.go analysisFilterFromRequest verbatim.
+ * `since` / `until` must be RFC3339 timestamps; sensitivity is read|write|high.
+ */
+export interface McpAuditFilter {
+  limit?: number
+  outcome?: string
+  kind?: string
+  agent_id?: string
+  user_id?: string
+  org_id?: string
+  department?: string
+  key_id?: string
+  tool?: string
+  adapter?: string
+  application_code?: string
+  client_profile?: string
+  workload_id?: string
+  team?: string
+  capability?: string
+  work?: string
+  sensitivity?: string
+  since?: string
+  until?: string
+}
+
+const AUDIT_FILTER_KEYS = [
+  'outcome',
+  'kind',
+  'agent_id',
+  'user_id',
+  'org_id',
+  'department',
+  'key_id',
+  'tool',
+  'adapter',
+  'application_code',
+  'client_profile',
+  'workload_id',
+  'team',
+  'capability',
+  'work',
+  'sensitivity',
+  'since',
+  'until',
+] as const
+
+function auditQuery(params: McpAuditFilter, includeLimit: boolean): string {
   const q = new URLSearchParams()
-  if (params.limit) q.set('limit', String(params.limit))
-  if (params.outcome) q.set('outcome', params.outcome)
-  if (params.kind) q.set('kind', params.kind)
-  const qs = q.toString()
+  if (includeLimit && params.limit) q.set('limit', String(params.limit))
+  for (const key of AUDIT_FILTER_KEYS) {
+    const value = (params[key] || '').trim()
+    if (value) q.set(key, value)
+  }
+  return q.toString()
+}
+
+export function getMcpAudit(params: McpAuditFilter = {}) {
+  const qs = auditQuery(params, true)
   return req<{ events: McpAuditEvent[]; stats: McpAuditStats }>('GET', `${BASE}/audit${qs ? `?${qs}` : ''}`)
 }
 
@@ -370,6 +435,58 @@ export function getMcpAnalysis(params: { outcome?: string; kind?: string } = {})
 
 export function getMcpRegistryStatus() {
   return req<McpRegistryStatus>('GET', `${BASE}/registry/status`)
+}
+
+export interface McpRegistryServersResponse {
+  enabled: boolean
+  count: number
+  servers: NonNullable<McpRegistryStatus['entries']>
+}
+
+export function getMcpRegistryServers() {
+  return req<McpRegistryServersResponse>('GET', `${BASE}/registry/servers`)
+}
+
+/** Timestamped NDJSON filename for audit exports. */
+export function auditExportFilename(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  const stamp =
+    `${now.getUTCFullYear()}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}` +
+    `_${p(now.getUTCHours())}${p(now.getUTCMinutes())}${p(now.getUTCSeconds())}`
+  return `mcp_audit_${stamp}.ndjson`
+}
+
+/**
+ * Download the filtered NDJSON audit export (GET /audit/export).
+ * Same filters as /audit (limit is ignored: the export is always unbounded).
+ * Cookie sessions reuse the same-origin attachment download; bearer sessions
+ * fetch the attachment and hand it to the shared exportFile fallback chain.
+ */
+export async function exportMcpAudit(params: McpAuditFilter = {}): Promise<string> {
+  const qs = auditQuery(params, false)
+  const url = `${BASE}/audit/export${qs ? `?${qs}` : ''}`
+  const filename = auditExportFilename()
+  const auth = headers('GET')
+  if (!auth.Authorization) {
+    const ready = await throttledFetch(url, {
+      method: 'HEAD',
+      credentials: 'same-origin',
+      headers: auth,
+    })
+    if (ready.status === 200 || ready.status === 204) {
+      downloadSameOriginFile(url, filename)
+      return filename
+    }
+    if (ready.status !== 405) throw new Error(`audit export failed: HTTP ${ready.status}`)
+  }
+  const res = await throttledFetch(url, {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: auth,
+  })
+  if (!res.ok) throw new Error(`audit export failed: HTTP ${res.status}`)
+  await exportFile({ filename, blob: await res.blob() })
+  return filename
 }
 
 // Managed upstream credentials are outbound only. Secret fields are write-only.

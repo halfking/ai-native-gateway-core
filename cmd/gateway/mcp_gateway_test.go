@@ -192,3 +192,64 @@ func TestMCPControlAdminProxyWiredBehindSuperAdminSession(t *testing.T) {
 		t.Fatalf("super_admin GET /api/admin/mcp/tools = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestMCPControlAdminProxyAuditExportHEADPreflight — cookie 会话的审计导出
+// 下载链会先发 HEAD /api/admin/mcp/audit/export 预检（200 才触发同源下载）。
+// Go ServeMux 的 "GET" 路由模式同时匹配 HEAD ⇒ 预检必须 200、带 NDJSON
+// Content-Type 且真实 HTTP 响应无 body；未认证 HEAD 仍 401（预检不能放水）。
+func TestMCPControlAdminProxyAuditExportHEADPreflight(t *testing.T) {
+	t.Setenv("MCP_GATEWAY_ADMIN_TOKEN", "server-token")
+	mux := http.NewServeMux()
+	adminHandler := admin.NewHandler(nil, "test-secret", nil, nil)
+	if registerMCPGateway(mux, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, adminHandler) == nil {
+		t.Fatal("mcp gateway not mounted")
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// 无会话 HEAD ⇒ 401。
+	resp, err := http.Head(srv.URL + "/api/admin/mcp/audit/export")
+	if err != nil {
+		t.Fatalf("unauth HEAD: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth HEAD audit/export = %d, want 401", resp.StatusCode)
+	}
+
+	saToken, _, err := admin.SignToken(1, "default", "admin", "super_admin", "test-secret", false)
+	if err != nil {
+		t.Fatalf("SignToken super_admin: %v", err)
+	}
+
+	// 会话 HEAD ⇒ 200、无 body、NDJSON Content-Type。
+	req, _ := http.NewRequest(http.MethodHead, srv.URL+"/api/admin/mcp/audit/export", nil)
+	req.Header.Set("Authorization", "Bearer "+saToken)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("HEAD audit/export: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("HEAD audit/export = %d, want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "application/x-ndjson") {
+		t.Fatalf("HEAD audit/export Content-Type = %q, want application/x-ndjson", ct)
+	}
+	if len(body) != 0 {
+		t.Fatalf("HEAD audit/export returned %d body bytes, want 0", len(body))
+	}
+
+	// GET 同路径 ⇒ 200 + NDJSON（导出本体仍走 GET）。
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/api/admin/mcp/audit/export", nil)
+	req.Header.Set("Authorization", "Bearer "+saToken)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET audit/export: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET audit/export = %d, want 200", resp.StatusCode)
+	}
+}
