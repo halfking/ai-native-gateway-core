@@ -165,7 +165,7 @@ type Normalized struct {
 
 **语义**：一个资源可被多个包包含，租户只要获得其中任意一个包的授权即可访问（OR）；未被任何包纳入的资源不设限。多条规则按“覆盖包集合”判定，不做交集，避免组合爆炸。
 
-**执行点**：`internal/accesspackage.Checker` 缓存全量快照（TTL 60s，管理端写后 `Invalidate` 立即失效并调用 `provider.InvalidateAllCandidateCache()`）。`Invalidate` 同时递增代号 `gen`；加载前捕获 `gen`、落缓存前复核，若加载期间发生失效则不发布旧快照并重试，避免竞态把管理端授权/撤销隐藏一个 TTL（2027-01-01 审计修复）。`provider.Client` 候选加载末尾调用注入的门；DB 错误 fail-open 并告警（与 `modelpolicy` 一致）。
+**执行点**：`internal/accesspackage.Checker` 缓存全量快照（TTL 60s，管理端写后 `Invalidate` 立即失效并调用 `provider.InvalidateAllCandidateCache()`）。`Invalidate` 同时递增代号 `gen`；加载前捕获 `gen`、落缓存前复核，若加载期间发生失效则不发布旧快照并重试，避免竞态把管理端授权/撤销隐藏一个 TTL（2027-01-01 审计修复）。最多重试 3 次；若 3 次均与失效竞态，则把最后一次加载的快照仅返回给当前调用方而不写入缓存，下一次调用仍会重新加载。`provider.Client` 候选加载末尾调用注入的门；DB 错误 fail-open 并告警（与 `modelpolicy` 一致）。
 
 ### 4.3 统一计价策略
 
@@ -267,4 +267,4 @@ type Normalized struct {
   3. `Quote` 将 `remainingIncludedUSD` 始终夹紧到 `[0, includedUSD]`（`included_usd=0` 不再误抵扣）；
   4. 凭据 PATCH 清除 `balance_expiring_usd` 时同步清除 `balance_expires_at`（除非同请求显式给出新值），避免残留到期时间让 legacy 凭据继续命中新公式门控；
   5. 修复主干合并带入的 `cmd/gateway/tenant_budget_alert_wiring.go` 未使用 `time` 导入（编译阻断）。
-- **未执行**：211 真机部署与生产迁移 1017 验证（上一轮部署因 600s 超时未完成）；MaaS 钱包扣减接入仍为后续独立评审项。
+- **未执行**：211 真机部署与生产迁移 1017 验证（部署属于生产变更，需显式授权，本轮未执行）；MaaS 钱包扣减接入仍为后续独立迭代项（2027-01-01 已完成计费边界复核：钱包扣减仅来自 `model_credit_rates`，套餐 `Quote` 无生产调用方，不存在双重扣费，见 §4.3 与 `internal/accesspackage/billing_boundary_test.go`）。
