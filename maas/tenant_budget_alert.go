@@ -37,7 +37,7 @@ func SetTenantQuotaAlertSink(sink func(context.Context, TenantQuotaAlert)) {
 	quotaAlertSink = sink
 }
 
-// maybeEmitTenantQuotaAlert delivers one threshold-crossing alert. Delivery
+// MaybeEmitTenantQuotaAlert delivers one threshold-crossing alert. Delivery
 // failures are non-fatal and logged only: budget warnings must not turn a
 // billable request into a gateway failure.
 func MaybeEmitTenantQuotaAlert(ctx context.Context, verdict *MonthlyBudgetVerdict) {
