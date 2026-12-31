@@ -182,6 +182,7 @@ type Normalized struct {
 - 超额：`overage = max(0, listCost - remainingIncluded) * overage_multiplier`。
 - 报价 `Quote(usage, resolvedPrice, terms, remainingIncludedUSD)` 返回 `ListCostUSD`、`IncludedAppliedUSD`、`OverageCostUSD`、`ChargeUSD`（不含基础费）；`remainingIncludedUSD` 始终夹紧到 `[0, includedUSD]`（`included_usd=0` 时不抵扣，2027-01-01 审计修复）。
 - **与现有计费边界**：本轮把套餐价回写到候选 `PriceInPer1M/PriceOutPer1M/...`（用于路由成本维度和 `request_logs.cost_usd` 计算）；MaaS 积分扣减主链路仍走既有 `model_credit_rates` + `maas_settings`，后续通过 `cents_per_credit` 把 `ChargeUSD` 换算为 credits 接入扣减（需单独迁移/灰度，避免双重计费；本档登记为下一步）。
+- **计费边界复核（2027-01-01）**：确认钱包扣减的唯一来源是 `model_credit_rates`：`CalculateCredits` 与 `chargeTokensWithMultiplier` 都经 `modelRateValues`（SQL `LEFT JOIN model_credit_rates`）取费率，`CalculateCreditsInput`/`TokenUsage` 不含任何价格字段。套餐价只进入 `AssignRequestCost` → `request_logs.cost_usd`；`Quote` 目前没有生产调用方，因此不存在「套餐 Quote + model_credit_rates」双重扣费。接入套餐扣费时必须同时摘掉同一请求的 `model_credit_rates` 扣减。边界由 `internal/accesspackage/billing_boundary_test.go` 守卫（`Quote` 生产调用方为 0、`maas/` 与 `domains/streaming/` 不导入 `internal/accesspackage`、费率来源 SQL 与请求成本取值点断言）。
 
 ### 4.4 管理 API（super_admin）
 
