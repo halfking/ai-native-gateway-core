@@ -41,6 +41,8 @@ _to-be-deprecated/
 #   ★ go:embed 的资产全在源码树内（★ i18n/locales、★ ursm 的 lua、★ caveman data、
 #     ★ modeliqdata/standard_iq.json ★）⇒ ★ **不碰 `web/src`** ★
 .build-local/.gocache-*
+# 仓根 .gocache* 是本地 Go 构建缓存，与 .gitignore 的 /.gocache* 同族，不进构建上下文。
+/.gocache*
 /gateway
 test-reports/
 web-mobile/node_modules

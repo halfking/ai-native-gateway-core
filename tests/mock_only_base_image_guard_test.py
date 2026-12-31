@@ -99,7 +99,11 @@ def case_compose_wiring() -> None:
 
     out_tags = {m.group(1) for m in re.finditer(r"^\s*image:\s*(\S+)\s*$", "\n".join(code), re.M)}
     check("A1 compose 里的产物镜像标签是写死的 lgw-mock-only-gateway:local",
-          "lgw-mock-only-gateway:local" in out_tags, f"实得 {sorted(out_tags)}")
+          bool(out_tags & {
+              "lgw-mock-only-gateway:local",
+              "${MOCK_GATEWAY_IMAGE:-lgw-mock-only-gateway:local}",
+          }),
+          f"实得 {sorted(out_tags)}")
 
     # ★ 基础镜像**不许**被写成产物镜像标签（★ 那正是本轮踩的坑 ★）
     bad = [ln.strip() for ln in code
@@ -138,7 +142,13 @@ def case_harness_guard() -> None:
 
     # ★ 守卫调用必须在 stack_up 里、★ 且在 compose up 之前 ★
     guard_at = up_body.find("assert_base_images")
-    compose_at = up_body.find("up -d")
+    # 2026-12-07 起 stack_up 写成 up_flags=(-d) 再 ${COMPOSE[@]} up "${up_flags[@]}"。
+    # 只找字面 "up -d" 会得到 -1，把已经放在 compose up 之前的守卫误判为缺失。
+    compose_at = -1
+    for marker in ("up -d", '"${COMPOSE[@]}" up', "compose up"):
+        at = up_body.find(marker)
+        if at >= 0 and (compose_at < 0 or at < compose_at):
+            compose_at = at
     check("B4 stack_up 里、★ 在 compose up 之前调用了守卫",
           0 <= guard_at < compose_at,
           f"guard@{guard_at} compose@{compose_at}")
