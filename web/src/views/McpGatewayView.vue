@@ -248,6 +248,9 @@ const adapterForm = reactive({
   auth_mode: 'none',
   auth_secret: '',
   enabled: true,
+  timeout_ms: 0,
+  max_concurrent: 0,
+  rate_limit_per_min: 0,
 })
 
 const managedNames = ref<Set<string> | null>(null)
@@ -274,6 +277,9 @@ function openAdapterCreate() {
     auth_mode: 'none',
     auth_secret: '',
     enabled: true,
+    timeout_ms: 0,
+    max_concurrent: 0,
+    rate_limit_per_min: 0,
   })
   showAdapterDialog.value = true
 }
@@ -290,6 +296,9 @@ function openAdapterEdit(a: McpAdapter) {
     auth_mode: a.auth_mode || 'none',
     auth_secret: '',
     enabled: a.enabled !== false,
+    timeout_ms: a.timeout_ms || 0,
+    max_concurrent: a.max_concurrent || 0,
+    rate_limit_per_min: a.rate_limit_per_min || 0,
   })
   showAdapterDialog.value = true
 }
@@ -308,6 +317,12 @@ async function submitAdapter() {
     enabled: adapterForm.enabled,
   }
   if (adapterForm.auth_secret) payload.auth_secret = adapterForm.auth_secret
+  if (adapterForm.timeout_ms > 0) payload.timeout_ms = Math.trunc(adapterForm.timeout_ms)
+  else delete (payload as any).timeout_ms
+  if (adapterForm.max_concurrent > 0) payload.max_concurrent = Math.trunc(adapterForm.max_concurrent)
+  else delete (payload as any).max_concurrent
+  if (adapterForm.rate_limit_per_min > 0) payload.rate_limit_per_min = Math.trunc(adapterForm.rate_limit_per_min)
+  else delete (payload as any).rate_limit_per_min
   try {
     if (editingAdapter.value) await updateMcpAdapter(editingAdapter.value, payload)
     else await createMcpAdapter(payload)
@@ -346,6 +361,7 @@ const toolForm = reactive({
   class: 'read',
   require_approval: false,
   enabled: true,
+  rate_limit_per_min: 0,
 })
 
 async function loadTools() {
@@ -370,6 +386,7 @@ function openToolCreate() {
     class: 'read',
     require_approval: false,
     enabled: true,
+    rate_limit_per_min: 0,
   })
   showToolDialog.value = true
 }
@@ -386,6 +403,7 @@ function openToolEdit(tool: McpTool) {
     class: tool.class || 'read',
     require_approval: !!tool.require_approval,
     enabled: tool.enabled !== false,
+    rate_limit_per_min: tool.rate_limit_per_min || 0,
   })
   showToolDialog.value = true
 }
@@ -412,6 +430,8 @@ async function submitTool() {
     enabled: toolForm.enabled,
   }
   try {
+    if (!(toolForm.rate_limit_per_min > 0)) delete (payload as any).rate_limit_per_min
+    else payload.rate_limit_per_min = Math.trunc(toolForm.rate_limit_per_min)
     if (editingTool.value) await updateMcpTool(editingTool.value, payload)
     else await createMcpTool(payload)
     showToolDialog.value = false
@@ -1056,7 +1076,7 @@ function goKeysPage() {
             </div>
             <div class="mcp-metric">
               <span class="mcp-metric-label">{{ t('mcpGateway.manage.registryLastSync') }}</span>
-              <span class="mcp-metric-value">{{ fmtTime(registry.last_sync_at) }}</span>
+              <span class="mcp-metric-value">{{ fmtTime(registry.last_sync) }}</span>
             </div>
           </div>
           <p v-if="registry.last_error" class="mcp-hint err">{{ registry.last_error }}</p>
@@ -1067,14 +1087,16 @@ function goKeysPage() {
                 <tr>
                   <th>{{ t('mcpGateway.manage.adapterName') }}</th>
                   <th>{{ t('mcpGateway.manage.adapterEndpoint') }}</th>
-                  <th>{{ t('mcpGateway.analytics.source') }}</th>
+                  <th>{{ t('mcpGateway.manage.registryOutcome') }}</th>
+                  <th>{{ t('mcpGateway.manage.registrySkipped') }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(entry, idx) in registry.entries" :key="entry.adapter_name || idx">
-                  <td><code class="mcp-code">{{ entry.adapter_name || '—' }}</code></td>
+                <tr v-for="(entry, idx) in registry.entries" :key="entry.adapter_name || entry.id || idx">
+                  <td><code class="mcp-code">{{ entry.adapter_name || entry.name || '—' }}</code></td>
                   <td class="mcp-wrap">{{ entry.endpoint || '—' }}</td>
-                  <td>{{ entry.source || '—' }}</td>
+                  <td>{{ entry.outcome || '—' }}</td>
+                  <td class="mcp-wrap">{{ entry.skipped_reason || '—' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -1333,7 +1355,22 @@ function goKeysPage() {
           <input v-model="adapterForm.enabled" type="checkbox" />
           <span>{{ t('mcpGateway.manage.adapterEnabled') }}</span>
         </label>
-        <div class="modal-actions">
+                <div class="mcp-field-row">
+          <label class="mcp-field">
+            <span>{{ t('mcpGateway.manage.adapterTimeoutMs') }}</span>
+            <input v-model.number="adapterForm.timeout_ms" type="number" min="0" step="1" />
+          </label>
+          <label class="mcp-field">
+            <span>{{ t('mcpGateway.manage.adapterMaxConcurrent') }}</span>
+            <input v-model.number="adapterForm.max_concurrent" type="number" min="0" step="1" />
+          </label>
+          <label class="mcp-field">
+            <span>{{ t('mcpGateway.manage.adapterRateLimit') }}</span>
+            <input v-model.number="adapterForm.rate_limit_per_min" type="number" min="0" step="1" />
+          </label>
+        </div>
+        <p class="mcp-hint">{{ t('mcpGateway.manage.adapterLimitsHint') }}</p>
+<div class="modal-actions">
           <button class="btn btn-ghost" @click="showAdapterDialog = false">{{ t('common.button.cancel') }}</button>
           <button class="btn btn-primary" @click="submitAdapter">{{ t('common.button.save') }}</button>
         </div>
@@ -1399,7 +1436,12 @@ function goKeysPage() {
             <span>{{ t('mcpGateway.manage.toolEnabled') }}</span>
           </label>
         </div>
-        <div class="modal-actions">
+                <label class="mcp-field">
+          <span>{{ t('mcpGateway.manage.toolRateLimit') }}</span>
+          <input v-model.number="toolForm.rate_limit_per_min" type="number" min="0" step="1" />
+        </label>
+        <p class="mcp-hint">{{ t('mcpGateway.manage.toolRateLimitHint') }}</p>
+<div class="modal-actions">
           <button class="btn btn-ghost" @click="showToolDialog = false">{{ t('common.button.cancel') }}</button>
           <button class="btn btn-primary" @click="submitTool">{{ t('common.button.save') }}</button>
         </div>

@@ -1,3 +1,9 @@
+> **端点现状（2026-12-31）**
+>
+> - 本 Hook 默认 `kxmemory_url` 仍是 legacy kxmemory：`http://localhost:8000/api/sessions/ingest`。
+> - 仓库内真实 Memora v2 客户端在 `internal/prompt-optimizer/memora`，使用 `/api/v2/memories/ingest`、`/api/v2/session-analysis`、`/api/v2/agent-context`，并要求 service JWT 与 project scope。
+> - 两者契约不同。未确认环境侧有兼容接收器前，**不要盲目改默认值**；用配置覆盖 `kxmemory_url`，或单独规划迁移到 Memora v2 客户端。
+
 # Memora 自动沉淀 Hook
 
 ## 概述

@@ -203,13 +203,23 @@ export interface McpAnalysisReport {
 export interface McpRegistryStatus {
   enabled: boolean
   snapshot_count?: number
-  last_sync_at?: string
+  /** Backend field is last_sync (RFC3339), not last_sync_at. */
+  last_sync?: string
   last_error?: string
+  next_retry_after?: string
   entries?: {
-    tenant_id?: string
-    adapter_name?: string
+    id?: string
+    name?: string
+    transport?: string
+    auth_mode?: string
     endpoint?: string
-    source?: string
+    enabled?: boolean
+    outcome?: string
+    adapter_name?: string
+    tenant_id?: string
+    project_id?: string
+    skipped_reason?: string
+    credential_resolved?: boolean
   }[]
 }
 

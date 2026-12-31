@@ -167,6 +167,14 @@ export default {
     registryDisabled: "اتحادية السجلات غير مُفعَّلة",
     registryEntries: "المدخلات",
     registryLastSync: "آخر مزامنة",
+    registryOutcome: 'Sync outcome',
+    registrySkipped: 'Skip reason',
+    adapterTimeoutMs: 'Timeout (ms)',
+    adapterMaxConcurrent: 'Max concurrent',
+    adapterRateLimit: 'Rate limit / min',
+    adapterLimitsHint: 'Use 0 to keep the backend default; only positive integers are sent.',
+    toolRateLimit: 'Rate limit / min',
+    toolRateLimitHint: 'Use 0 to keep the backend default; only positive integers are sent.',
   },
 
   analytics: {

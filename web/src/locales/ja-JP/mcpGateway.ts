@@ -167,6 +167,14 @@ export default {
     registryDisabled: 'レジストリ連携は有効になっていません',
     registryEntries: '項目数',
     registryLastSync: '最終同期',
+    registryOutcome: 'Sync outcome',
+    registrySkipped: 'Skip reason',
+    adapterTimeoutMs: 'Timeout (ms)',
+    adapterMaxConcurrent: 'Max concurrent',
+    adapterRateLimit: 'Rate limit / min',
+    adapterLimitsHint: 'Use 0 to keep the backend default; only positive integers are sent.',
+    toolRateLimit: 'Rate limit / min',
+    toolRateLimitHint: 'Use 0 to keep the backend default; only positive integers are sent.',
   },
 
   analytics: {

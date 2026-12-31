@@ -1,9 +1,15 @@
 # Memora 自动沉淀 Hook 配置示例
+#
+# 重要：
+# - 下方默认 kxmemory_url 是历史 kxmemory 会话接收地址。
+# - 现网 Memora v2 写入面是 /api/v2/memories/ingest（需 service JWT + project scope），
+#   与本 Hook 当前 HTTP 客户端契约不同；在确认兼容接收器之前，不要把默认值改成 Memora v2 URL。
+# - 若环境仍跑 kxmemory 兼容接收，保持或覆盖为实际可达地址即可。
 
 # 是否启用 Hook
 enabled: true
 
-# kxmemory API 地址
+# 会话沉淀接收地址（legacy kxmemory 契约）
 kxmemory_url: "http://localhost:8000/api/sessions/ingest"
 
 # HTTP 请求超时时间
@@ -17,6 +23,3 @@ min_request_count: 3
 
 # 最大重试次数
 max_retries: 3
-
-# 重试退避基础时间（实际退避时间为 base * 2^attempt）
-retry_backoff: 1s

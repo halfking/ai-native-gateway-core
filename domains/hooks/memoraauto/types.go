@@ -50,12 +50,23 @@ type SessionIngestResponse struct {
 	JobID   string `json:"job_id,omitempty"`
 }
 
-// Config Memora 自动沉淀配置
+// Config Memora 自动沉淀配置。
+//
+// 注意：字段名与默认 URL 仍沿用历史 kxmemory 会话接收契约
+// （POST http://localhost:8000/api/sessions/ingest）。
+// 现网 Memora v2 写入面是另一套契约（service JWT + project scope）：
+//   POST /api/v2/memories/ingest
+//   POST /api/v2/session-analysis
+//   POST /api/v2/agent-context
+// 见 internal/prompt-optimizer/memora。
+// 未确认目标环境有兼容接收器之前，不要改本包默认 URL；
+// 应通过配置显式覆盖 kxmemory_url，或规划迁移到 Memora v2 客户端。
 type Config struct {
 	// Enabled 是否启用
 	Enabled bool `yaml:"enabled"`
 
-	// KxmemoryURL kxmemory API 地址
+	// KxmemoryURL 会话沉淀接收地址。
+	// 默认指向本地 kxmemory legacy ingest；生产/Memora 环境必须显式覆盖。
 	KxmemoryURL string `yaml:"kxmemory_url"`
 
 	// Timeout HTTP 请求超时时间
@@ -74,7 +85,9 @@ type Config struct {
 	RetryBackoff time.Duration `yaml:"retry_backoff"`
 }
 
-// DefaultConfig 返回默认配置
+// DefaultConfig 返回默认配置。
+// KxmemoryURL 默认值是 legacy kxmemory ingest，不是 Memora v2。
+// 保持该默认是为了不破坏既有本地/测试部署；接入 Memora 时请显式配置。
 func DefaultConfig() *Config {
 	return &Config{
 		Enabled:         true,

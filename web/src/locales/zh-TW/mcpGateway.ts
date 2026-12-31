@@ -167,6 +167,14 @@ export default {
     registryDisabled: '登錄表聯邦未啟用',
     registryEntries: '項目數',
     registryLastSync: '上次同步',
+    registryOutcome: '同步结果',
+    registrySkipped: '跳过原因',
+    adapterTimeoutMs: '超时 (ms)',
+    adapterMaxConcurrent: '最大并发',
+    adapterRateLimit: '每分钟限流',
+    adapterLimitsHint: '填 0 表示不覆盖后端默认值；仅正整数会写入。',
+    toolRateLimit: '每分钟限流',
+    toolRateLimitHint: '填 0 表示不覆盖后端默认值；仅正整数会写入。',
   },
 
   analytics: {
