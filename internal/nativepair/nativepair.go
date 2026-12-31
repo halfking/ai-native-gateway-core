@@ -122,3 +122,26 @@ func pairRuleFor(clientType string) *pairRule {
 	}
 	return nil
 }
+
+// IsZhipuGLMUpstream 判断候选是否为智谱原厂 GLM 上游：catalog code 属于
+// zcode 原厂对的原厂码集合（zhipu / glm / bigmodel / zai），且出站模型属于
+// glm 族（等于 glm 或以 glm- 开头，容忍 "vendor/name" 宿主前缀）。
+// nvidia、openrouter、siliconflow 等第三方托管的 glm 不在原厂码集合内。
+// 与 Match 不同，本判定不看客户端，也不受 LLM_GATEWAY_NATIVE_PASSTHROUGH 影响。
+func IsZhipuGLMUpstream(catalogCode, outboundModel string) bool {
+	rule := pairRuleFor("zcode")
+	if rule == nil {
+		return false
+	}
+	model := strings.ToLower(strings.TrimSpace(outboundModel))
+	if i := strings.LastIndexByte(model, '/'); i >= 0 {
+		model = model[i+1:]
+	}
+	if model == "" {
+		return false
+	}
+	if model != rule.modelPrefix && !strings.HasPrefix(model, rule.modelPrefix+"-") {
+		return false
+	}
+	return rule.homeCatalog[strings.ToLower(strings.TrimSpace(catalogCode))]
+}

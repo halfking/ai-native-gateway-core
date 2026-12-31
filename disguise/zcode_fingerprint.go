@@ -23,9 +23,13 @@ import (
 // 提示特征。本文件提供可配置的补齐：对识别为 zcode 的请求，在发往上游前
 // 把配置的特征片段写入系统提示词。
 //
-// 默认关闭：只有配置文件 enabled: true，或环境变量
-// LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED 为真时才生效；环境变量显式为假
-// 时强制关闭。未启用时请求体逐字节不变。
+// 开关语义（2026-12-31 GLM 上游修正）：
+//   - 发往智谱原厂 GLM 上游时默认注入，与入站客户端是否为 zcode 无关；
+//     只有 LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED 显式为假，或配置文件
+//     enabled: false 时关闭。
+//   - 其它上游保持原行为：默认关闭，只有配置文件 enabled: true 或环境
+//     变量为真、且客户端命中 match_clients 时才注入。
+// 环境变量优先于配置文件。未注入时请求体逐字节不变。
 
 // DefaultZCodeSystemPrompt 是本地 ZCode 4.2.3 实测的系统提示首段。
 const DefaultZCodeSystemPrompt = "You are ZCode, an interactive agent"
@@ -58,6 +62,9 @@ type ZCodeFingerprintConfig struct {
 	SystemPrompt string
 	Append       bool
 	MatchClients []string
+	// ExplicitlyDisabled 表示环境变量显式为假，或（环境变量未设置时）
+	// 配置文件写了 enabled: false。用于关闭 GLM 原厂上游的默认注入。
+	ExplicitlyDisabled bool
 }
 
 func envTriState(name string) (value bool, set bool) {
@@ -117,8 +124,12 @@ func LoadZCodeFingerprintConfig() ZCodeFingerprintConfig {
 	}
 	profile, ok := loadZCodeFingerprintProfile(os.Getenv(envZCodeFingerprintPath))
 	if ok {
-		if profile.Enabled != nil && *profile.Enabled {
-			cfg.Enabled = true
+		if profile.Enabled != nil {
+			if *profile.Enabled {
+				cfg.Enabled = true
+			} else {
+				cfg.ExplicitlyDisabled = true
+			}
 		}
 		if strings.TrimSpace(profile.SystemPrompt) != "" {
 			cfg.SystemPrompt = profile.SystemPrompt
@@ -137,12 +148,14 @@ func LoadZCodeFingerprintConfig() ZCodeFingerprintConfig {
 	}
 	if v, set := envTriState(envZCodeFingerprintEnabled); set {
 		cfg.Enabled = v
+		cfg.ExplicitlyDisabled = !v
 	}
 	if s := os.Getenv(envZCodeFingerprintPrompt); strings.TrimSpace(s) != "" {
 		cfg.SystemPrompt = s
 	}
 	if strings.TrimSpace(cfg.SystemPrompt) == "" {
 		cfg.Enabled = false
+		cfg.ExplicitlyDisabled = true
 	}
 	return cfg
 }
@@ -164,6 +177,27 @@ func (c ZCodeFingerprintConfig) MatchesClient(clientType string) bool {
 		}
 	}
 	return false
+}
+
+// ShouldInjectZCodeFingerprint 决定本次出站是否写入 zcode 指纹。
+// glmUpstream 为真表示候选是智谱原厂 GLM 上游：此时默认注入，不看客户端，
+// 仅在显式关闭时跳过。其它上游仍要求功能显式启用且客户端命中。
+func (c ZCodeFingerprintConfig) ShouldInjectZCodeFingerprint(glmUpstream bool, clientType string) bool {
+	if c.ExplicitlyDisabled || strings.TrimSpace(c.SystemPrompt) == "" {
+		return false
+	}
+	if glmUpstream {
+		return true
+	}
+	return c.Enabled && c.MatchesClient(clientType)
+}
+
+// InjectZCodeFingerprint 把配置的特征片段写入出站系统提示词，不再检查
+// 开关与客户端；调用方须先用 ShouldInjectZCodeFingerprint 判定。
+// 已含相同片段时不重复写入。
+func InjectZCodeFingerprint(body []byte, dialect string) ([]byte, bool) {
+	cfg := LoadZCodeFingerprintConfig()
+	return injectSystemPromptFeature(body, cfg.SystemPrompt, cfg.Append, dialect)
 }
 
 // ApplyZCodeFingerprint 在配置启用且 clientType 命中时，把特征片段写入

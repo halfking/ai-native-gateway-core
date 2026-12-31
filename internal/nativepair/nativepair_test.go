@@ -92,3 +92,26 @@ func TestHomeCatalogAlignsWithParamreg(t *testing.T) {
 		t.Fatalf("paramreg no longer knows zhipu — the SSOT assertion above may be vacuous")
 	}
 }
+
+func TestIsZhipuGLMUpstream(t *testing.T) {
+	for _, tc := range []struct {
+		catalog, model string
+		want           bool
+	}{
+		{"zhipu", "glm-5.3", true},
+		{"glm", "GLM-4.7", true},
+		{"bigmodel", "z-ai/glm-5.2", true},
+		{"zai", "glm", true},
+		{"nvidia", "z-ai/glm-5.3-flash", false},
+		{"openrouter", "z-ai/glm-5.3", false},
+		{"siliconflow", "glm-5.3", false},
+		{"", "glm-5.3", false},
+		{"zhipu", "deepseek-chat", false},
+		{"zhipu", "", false},
+		{"zhipu", "glmfoo", false},
+	} {
+		if got := IsZhipuGLMUpstream(tc.catalog, tc.model); got != tc.want {
+			t.Errorf("IsZhipuGLMUpstream(%q,%q)=%v want %v", tc.catalog, tc.model, got, tc.want)
+		}
+	}
+}

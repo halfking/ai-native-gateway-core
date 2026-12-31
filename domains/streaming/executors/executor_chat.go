@@ -3810,10 +3810,10 @@ func (e *Executor) applyOpenAITailTransformsNative(params *ExecParams, cand prov
 		bodyBytes, _ = injectCacheParams(bodyBytes, cand.CacheMode, params.SessionKey)
 	}
 	if nativePair {
-		return applyZCodeFingerprint(params, bodyBytes, "openai"), nil
+		return applyZCodeFingerprint(params, cand, bodyBytes, "openai"), nil
 	}
 	bodyBytes = e.applyParamguardLedger(params, bodyBytes, paramreg.Resolve(cand.CatalogCode, cand.Protocol))
-	return applyZCodeFingerprint(params, bodyBytes, "openai"), nil
+	return applyZCodeFingerprint(params, cand, bodyBytes, "openai"), nil
 }
 
 // prepareRequestBody builds the upstream request body from params and cand.

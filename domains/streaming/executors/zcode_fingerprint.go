@@ -7,6 +7,8 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/disguise"
 	"github.com/kaixuan/llm-gateway-go/internal/clienttype"
+	"github.com/kaixuan/llm-gateway-go/internal/nativepair"
+	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/telemetry"
 )
 
@@ -110,13 +112,29 @@ func rawTextOf(raw json.RawMessage) string {
 	return ""
 }
 
-// applyZCodeFingerprint 在发往上游前，对识别为 zcode 的请求按配置写入
-// 系统提示词特征。功能默认关闭，关闭时不做识别、不改写。
-func applyZCodeFingerprint(params *ExecParams, body []byte, dialect string) []byte {
-	if !disguise.ZCodeFingerprintEnabled() {
+// zcodeFingerprintGLMUpstream 判断本候选是否为智谱原厂 GLM 上游。
+// 依据 internal/nativepair 的 zcode 原厂对：catalog zhipu/glm/bigmodel/zai，
+// 出站模型为 glm 族。出站模型取 resolveOutboundModel，与实际发往上游的名字一致。
+func zcodeFingerprintGLMUpstream(params *ExecParams, cand provider.Candidate) bool {
+	return nativepair.IsZhipuGLMUpstream(cand.CatalogCode, resolveOutboundModel(params, cand))
+}
+
+// applyZCodeFingerprint 在发往上游前按配置写入 zcode 系统提示词特征。
+//
+// 智谱原厂 GLM 上游默认注入，即使入站客户端不是 zcode；只有环境变量
+// LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED 显式为假，或配置文件 enabled: false
+// 时关闭。其它上游保持原行为：默认不注入，仅在显式启用且客户端识别为
+// zcode（或 match_clients 命中）时注入。
+func applyZCodeFingerprint(params *ExecParams, cand provider.Candidate, body []byte, dialect string) []byte {
+	cfg := disguise.LoadZCodeFingerprintConfig()
+	glm := zcodeFingerprintGLMUpstream(params, cand)
+	ct := ""
+	if !glm {
+		ct = zcodeFingerprintClientType(params)
+	}
+	if !cfg.ShouldInjectZCodeFingerprint(glm, ct) {
 		return body
 	}
-	ct := zcodeFingerprintClientType(params)
-	out, _ := disguise.ApplyZCodeFingerprint(body, ct, dialect)
+	out, _ := disguise.InjectZCodeFingerprint(body, dialect)
 	return out
 }

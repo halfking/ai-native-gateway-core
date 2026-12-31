@@ -1,4 +1,9 @@
-# ZCode 指纹档案示例（默认关闭）
+# ZCode 指纹档案示例
+#
+# 智谱原厂 GLM 上游（catalog zhipu/glm/bigmodel/zai，模型族 glm-*）默认注入，
+# 与入站客户端是否为 zcode 无关。本文件 enabled: false，或环境变量
+# LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED=false，会关闭这次默认注入。
+# 其它上游默认关闭。
 #
 # 启用方式（二选一）：
 #   1. 设置 LLM_GATEWAY_ZCODE_FINGERPRINT_PATH 指向本文件，且 enabled: true

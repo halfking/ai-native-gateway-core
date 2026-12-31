@@ -1499,6 +1499,6 @@ func (e *Executor) finalizeGeminiUpstreamBody(params *ExecParams, cand provider.
 			StatusCode: 0,
 		}
 	}
-	// zcode 指纹档案：默认关闭；启用时对识别为 zcode 的请求补齐系统提示特征。
-	return applyZCodeFingerprint(params, serialized, "gemini"), nil
+	// zcode 指纹档案：智谱原厂 GLM 上游默认注入；其它上游默认关闭，显式启用且客户端为 zcode 时注入。
+	return applyZCodeFingerprint(params, cand, serialized, "gemini"), nil
 }
