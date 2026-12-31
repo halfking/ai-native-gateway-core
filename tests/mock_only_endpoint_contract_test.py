@@ -73,6 +73,17 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 
 
 # ── 产品路由表抽取 ────────────────────────────────────────────────
+def _skip_non_product_go(go: Path) -> bool:
+    """测试夹具里的 mux 注册不是产品路由表。
+
+    admin/testdata/arrive/arrival_test.go 注册了前缀 "/api/"。
+    抽取器会把它当成产品前缀路由，并按该夹具 handler 正文判断动作。
+    夹具只回固定 JSON，正文不含 reset-availability 等动作，
+    于是产品里真实存在的 /api/providers/ 路由被误判为不存在。
+    """
+    return "vendor" in go.parts or "testdata" in go.parts or go.name.endswith("_test.go")
+
+
 HANDLE_FUNC_RE = re.compile(r'mux\.HandleFunc\(\s*"([^"]+)"')
 CASE_RE = re.compile(r'^\tcase "([^"]+)":')
 
@@ -87,7 +98,7 @@ def literal_routes(product_dir: Path) -> set[str]:
     """全仓 `mux.HandleFunc("<字面量>")` 的路径集合（★ 去掉方法前缀 ★）。"""
     out: set[str] = set()
     for go in product_dir.parent.rglob("*.go"):
-        if "vendor" in go.parts:
+        if _skip_non_product_go(go):
             continue
         try:
             text = go.read_text(encoding="utf-8", errors="replace")
@@ -125,7 +136,7 @@ def literal_routes_with_handlers(product_dir: Path) -> dict[str, str]:
     """
     out: dict[str, str] = {}
     for go in product_dir.parent.rglob("*.go"):
-        if "vendor" in go.parts:
+        if _skip_non_product_go(go):
             continue
         try:
             text = go.read_text(encoding="utf-8", errors="replace")
