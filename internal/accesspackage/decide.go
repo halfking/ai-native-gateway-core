@@ -341,7 +341,9 @@ func Quote(usage Usage, p Price, includedUSD, overageMultiplier, remainingInclud
 	if remainingIncludedUSD < 0 || remainingIncludedUSD != remainingIncludedUSD {
 		remainingIncludedUSD = 0
 	}
-	if includedUSD > 0 && remainingIncludedUSD > includedUSD {
+	// Remaining included can never exceed the package's included amount. This
+	// also enforces remaining=0 when included_usd=0 (no included quota).
+	if remainingIncludedUSD > includedUSD {
 		remainingIncludedUSD = includedUSD
 	}
 	if overageMultiplier < 0 || overageMultiplier != overageMultiplier {

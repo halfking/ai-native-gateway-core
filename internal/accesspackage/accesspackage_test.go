@@ -334,6 +334,55 @@ func TestCheckerFilterCandidatesAppliesAccessAndPrice(t *testing.T) {
 	}
 }
 
+// TestQuoteZeroIncludedDoesNotApplyRemaining pins the included cap: when a
+// package has included_usd=0, a stray remainingIncludedUSD cannot discount
+// the list cost.
+func TestQuoteZeroIncludedDoesNotApplyRemaining(t *testing.T) {
+	q := Quote(Usage{InputTokens: 1_000_000}, Price{PriceInPer1M: f64(2)}, 0, 2.0, 5)
+	if q.ListCostUSD != 2 || q.IncludedAppliedUSD != 0 || q.OverageCostUSD != 4 || q.ChargeUSD != 4 {
+		t.Fatalf("zero included must not apply remaining, got %+v", q)
+	}
+}
+
+// racingInvalidatingLoader simulates an admin write (Invalidate) landing while
+// the first DB load is still in flight: the first Load returns the stale
+// snapshot (tenant-2 has no grant), the second returns the post-write one.
+type racingInvalidatingLoader struct {
+	checker *Checker
+	calls   int32
+}
+
+func (l *racingInvalidatingLoader) Load(ctx context.Context) (Snapshot, error) {
+	n := atomic.AddInt32(&l.calls, 1)
+	if n == 1 {
+		l.checker.Invalidate()
+		return baseSnapshot(), nil
+	}
+	snap := baseSnapshot()
+	snap.Grants = append(snap.Grants, Grant{
+		ID: 99, PackageID: 1, TenantID: "tenant-2", Status: GrantStatusActive,
+	})
+	return snap, nil
+}
+
+// TestCheckerInvalidateDuringLoadDoesNotPublishStaleSnapshot pins the
+// generation guard: a reload that raced with Invalidate must not be cached,
+// otherwise a revoked/granted change stays hidden for a full TTL.
+func TestCheckerInvalidateDuringLoadDoesNotPublishStaleSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	loader := &racingInvalidatingLoader{}
+	checker := newCheckerWithLoader(loader, time.Minute, func() time.Time { return now })
+	loader.checker = checker
+
+	dec := checker.Check(context.Background(), "tenant-2", iptr(100), 7, 55)
+	if !dec.Allowed {
+		t.Fatalf("caller must observe the post-invalidate snapshot, got %+v", dec)
+	}
+	if got := atomic.LoadInt32(&loader.calls); got != 2 {
+		t.Fatalf("expected retry after racing invalidate (2 loads), got %d", got)
+	}
+}
+
 func TestNilPoolCheckerFailsOpen(t *testing.T) {
 	checker := NewChecker(nil)
 	dec := checker.Check(context.Background(), "anyone", iptr(100), 7, 55)

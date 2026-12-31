@@ -75,6 +75,8 @@ type Normalized struct {
 
 **模式选择**：若存在金额余额（`TotalUSD != nil`）且不是纯计划窗口形态（`BillingRound != 1` 或没有百分比窗口），走 `monetary`；否则若有百分比（`PercentUsed != nil` 或 `Windows` 非空）走 `plan`；否则 `unknown`（fail-open）。
 
+**新公式门控（2026-12-21 12h 审计 F9）**：生产路径用 `Candidate.HasBalanceSemantics()` 决定是否启用新归一化——仅当候选带 1017 余额语义（`balance_expiring_usd` / `balance_expires_at` / `balance_period_value_usd` / `plan_quota_windows` / 非默认 `fast|deferred` 消耗类型）时启用。近 24h 花费统计（`AvgRequestUSD`/`DailySpendUSD`）**只是新公式的输入，不参与门控**；否则存量库 1017 四列为 NULL、花费统计却对任何有流量凭据回填，会导致 100% 存量凭据被切到新公式（`balance_usd=0` 被判耗尽并踢出首跳抽签、round-1 计划/免费豁免被绕过）。`HasBalanceMetadata()` 保留为观测口径但不用于切公式。
+
 **monetary**：
 
 - `total = max(0, TotalUSD)`
@@ -87,7 +89,7 @@ type Normalized struct {
 
 - 对每个窗口取剩余比例 `rem_i = clamp(1 - used_i/100, 0, 1)`；若无窗口则 `rem = clamp(1 - PercentUsed/100, 0, 1)`
 - `remainingFraction = min(rem_i)`（最紧窗口决定可用量）
-- `planNotional = PlanValueUSD`（缺失时回退 `TotalUSD`，仍缺失则 `Known=false`）
+- `planNotional = PlanValueUSD`（`balance_period_value_usd`；缺失或 ≤0 ⇒ `Known=false`、惩罚 0 fail-open。**不得回退 `TotalUSD`**：那是账户货币余额，与「100% 剩余窗口的名义美元值」量纲不同，2026-12-21 12h 审计 F10 已删除该兜底）
 - `planRemaining = remainingFraction * planNotional`，`usable = planRemaining`，`atRisk = planRemaining`
 - `deadline = min(reset_at_i)`（存在时）
 
@@ -101,7 +103,7 @@ type Normalized struct {
   - 无 `deadline` 或无 `atRisk` ⇒ 0
   - 有自然消耗 `natural > 0`：`projected = natural * days`；`shortfall = max(0, atRisk - projected)`；`urgency = clamp(shortfall / atRisk, 0, 1)`；当 `days <= 1` 时 `urgency = max(urgency, 0.5)`
   - 无自然消耗：`urgency = clamp(1 - days/7, 0, 1)`（7 天内线性抬升；越接近期限越急；极短期天然高）
-- **风险 `risk`**：`watermark = LLM_GATEWAY_ROUTING_BALANCE_WATERMARK`（默认 5 USD）；`risk = clamp(1 - usable/watermark, 0, 1)`；`usable <= 0` 且 `Known` ⇒ `risk = 1` 且 `Exhausted=true`
+- **风险 `risk`**：`watermark = LLM_GATEWAY_ROUTING_BALANCE_WATERMARK`（默认 5 USD）；`risk = clamp(1 - usable/watermark, 0, 1)`；`usable <= 0` 且 `Known` ⇒ `risk = 1` 且 `Exhausted=true`；`TotalUSD` 为 NaN/Inf 属「未知」（`Known=false`、惩罚 0），不得按 0 余额处理（F10）
 
 **消耗类型与惩罚 `Penalty`**（越小越优先；结果 clamp 到 `[-0.25, 1]`；负下限用于表达「限时余额/快速消耗应优先于健康非限时凭据」，否则两者都会夹到 0 而无法让限时余额赢得流量）：
 
@@ -109,7 +111,7 @@ type Normalized struct {
 - `fast`（快速消耗）：有余额且 `urgency>0` ⇒ `risk*(1-0.6*urgency) - 0.25*urgency`；有余额但无紧迫 ⇒ `risk - 0.10`；已耗尽 ⇒ `1`
 - `balanced`（默认）：`risk - 0.20*urgency`（有紧迫时温和提前消耗）
 - `deferred`（延后消耗）：有余额 ⇒ `risk + 0.25 + 0.25*urgency`（尽量保留到后面再用）；耗尽 ⇒ `1`
-- 兼容：当新字段全部缺失（旧测试/旧数据只带 `BalanceUSD` 与 `BillingMode`）⇒ 完全沿用旧公式（Round 2 且余额 < 水位时 `1 - bal/watermark`，Round 1 为 0）。
+- 兼容：当 `HasBalanceSemantics()` 为假（旧测试/旧数据只带 `BalanceUSD` 与 `BillingMode`，即使有 24h 花费统计）⇒ 完全沿用旧公式（Round 2 且余额 < 水位时 `1 - bal/watermark`，Round 1 为 0）。
 
 **解释**：
 
@@ -129,12 +131,12 @@ type Normalized struct {
 
 ## 三、路由接入
 
-1. **候选富化**：`provider/client.go` 在候选加载末尾（含半开候选）执行一次批量查询，取新余额列 + `plan_quota_windows`，并以 `LATERAL` 聚合 `session_turns_hot` 近 24h 平均成本/日消耗/请求数（查询按凭据 ID 列表批量执行；失败 fail-open 仅告警，不阻断候选返回）。
+1. **候选富化**：`provider/client.go` 在候选加载末尾（含半开候选）执行批量查询：先按凭据 ID 列表取新余额列 + `plan_quota_windows`；再按索引表达式谓词（`CASE WHEN credential_id ~ '^[0-9]+$' THEN credential_id::bigint END = ANY($1)` ＋ `ts >= NOW() - INTERVAL '24 hours'`）对 `session_turns_hot` 做 `GROUP BY` 聚合，得到近 24h 平均请求成本与日消耗（失败 fail-open 仅告警，不阻断候选返回）。半开候选查询与正常候选同源带出 `balance_usd` 与 `plan_quota_used_percent`（2026-12-21 审计补齐），保证两路候选的 `BalanceSnapshot()` 输入一致。
 2. **惩罚函数升级**：`domains/streaming/executors/router_scoring.go#balancePenaltyForCandidate` 调用 `balancenorm.Normalize/Penalty`；旧字段缺失路径保持逐字节一致。
 3. **首跳份额**：`firstHopLotteryWeights` 已经使用同一惩罚函数；`fast`/紧迫 `balanced` 惩罚更低 ⇒ 份额更高；`deferred` 惩罚更高 ⇒ 份额更低；优先级分层门（`lottoLen`）不变。
 4. **优先级与耗尽**：
    - `planByTier` 的 tier 分桶与 `partitionBySelectionLayer` 优先级分层语义保留。
-   - 归一化 `Exhausted` 的优先级候选归入兜底层 L3（与“满槽优先节点”同层），避免在常规节点可用时仍首跳撞耗尽节点；常规层内耗尽候选沉到该层尾部；有非耗尽候选时首跳抽签不抽耗尽者。
+   - 归一化 `Exhausted`（仅对有 1017 余额语义的候选计算；legacy 候选保持旧语义）的优先级候选归入兜底层 L3（与“满槽优先节点”同层），避免在常规节点可用时仍首跳撞耗尽节点；常规层内耗尽候选沉到该层尾部；有非耗尽候选时首跳抽签不抽耗尽者。
    - 真实上游返回余额/配额错误时沿用既有执行器故障转移与 `balance_floor_guard` 摘除/恢复机制，实现“余额用完自动调整到可用节点”。
 5. **粘性**：不改 `prioritizeSticky` 与 `StickyLoad` 逻辑；余额只在候选评分/份额中起作用，粘性命中仍在同一请求规划后优先。
 6. **可观测**：`LOAD_SCORE_V2` 日志继续输出 `balance_penalty`；新增 `balance_usable_usd`、`balance_urgency`、`balance_spend_mode` 字段便于取证。
@@ -163,7 +165,7 @@ type Normalized struct {
 
 **语义**：一个资源可被多个包包含，租户只要获得其中任意一个包的授权即可访问（OR）；未被任何包纳入的资源不设限。多条规则按“覆盖包集合”判定，不做交集，避免组合爆炸。
 
-**执行点**：`internal/accesspackage.Checker` 缓存全量快照（TTL 60s，管理端写后 `Invalidate` 立即失效并调用 `provider.InvalidateAllCandidateCache()`）。`provider.Client` 候选加载末尾调用注入的门；DB 错误 fail-open 并告警（与 `modelpolicy` 一致）。
+**执行点**：`internal/accesspackage.Checker` 缓存全量快照（TTL 60s，管理端写后 `Invalidate` 立即失效并调用 `provider.InvalidateAllCandidateCache()`）。`Invalidate` 同时递增代号 `gen`；加载前捕获 `gen`、落缓存前复核，若加载期间发生失效则不发布旧快照并重试，避免竞态把管理端授权/撤销隐藏一个 TTL（2027-01-01 审计修复）。`provider.Client` 候选加载末尾调用注入的门；DB 错误 fail-open 并告警（与 `modelpolicy` 一致）。
 
 ### 4.3 统一计价策略
 
@@ -178,7 +180,7 @@ type Normalized struct {
 - 订阅基础费：`base_price_cents` / `currency` / `billing_period`（按周期收取）。
 - 包含额度：`included_usd`（USD 等值用量，先行抵扣）。
 - 超额：`overage = max(0, listCost - remainingIncluded) * overage_multiplier`。
-- 报价 `Quote(usage, resolvedPrice, terms, remainingIncludedUSD)` 返回 `ListCostUSD`、`IncludedAppliedUSD`、`OverageCostUSD`、`ChargeUSD`（不含基础费）。
+- 报价 `Quote(usage, resolvedPrice, terms, remainingIncludedUSD)` 返回 `ListCostUSD`、`IncludedAppliedUSD`、`OverageCostUSD`、`ChargeUSD`（不含基础费）；`remainingIncludedUSD` 始终夹紧到 `[0, includedUSD]`（`included_usd=0` 时不抵扣，2027-01-01 审计修复）。
 - **与现有计费边界**：本轮把套餐价回写到候选 `PriceInPer1M/PriceOutPer1M/...`（用于路由成本维度和 `request_logs.cost_usd` 计算）；MaaS 积分扣减主链路仍走既有 `model_credit_rates` + `maas_settings`，后续通过 `cents_per_credit` 把 `ChargeUSD` 换算为 credits 接入扣减（需单独迁移/灰度，避免双重计费；本档登记为下一步）。
 
 ### 4.4 管理 API（super_admin）
@@ -195,7 +197,7 @@ type Normalized struct {
 
 - 扩展 `PATCH /api/providers/{pid}/credentials/{cid}`：`balance_spend_mode`、`balance_expiring_usd`、`balance_expires_at`、`balance_period_value_usd`；校验范围与一致性（限时 ≤ 总额，当同时给出时）。
 - 扩展凭据列表返回上述字段。
-- 新增 `GET /api/routing/balance-queue`（admin 鉴权）：按优先级组返回归一化余额、预计请求数、紧迫度、建议消耗类型、路由惩罚与同组排序。
+- 新增 `GET /api/routing/balance-queue`（admin 鉴权）：按优先级组返回归一化余额、预计请求数、紧迫度、建议消耗类型、路由惩罚与同组排序。供应商展示名取 `COALESCE(NULLIF(p.display_name,''), p.code, '')`（`providers` 表无 `name` 列；2026-12-21 211 真机 500 根修）。
 
 ---
 
@@ -230,7 +232,7 @@ type Normalized struct {
   - 租户 T2 无 grant：该模型/供应商/凭据候选全部被过滤；未打包的其它资源不受影响。
   - grant 过期（`valid_until < now`）⇒ 同 T2 被拒。
   - public 包 ⇒ 所有租户可用，无需 grant。
-  - 多个覆盖包时：租户获得任一包即允许；价格取“可访问包中最具体作用域”，同作用域取 effective_from 最新。
+  - 多个覆盖包时：租户获得任一包即允许；价格取“**覆盖该资源的**可访问包中最具体作用域”，同作用域取 effective_from 最新；包 `default` 价不泄漏到未纳入成员的资源。
 
 ### 场景 6：旧字段兼容
 
@@ -252,3 +254,16 @@ type Normalized struct {
 3. 百分比计划的名义价值 `balance_period_value_usd` 是折算锚点；未配置时无法得到可比金额，归一化 `Known=false` 保持 fail-open，不伪造余额。
 4. 包访问门 fail-open（DB 异常不造成全站不可用），与既有 `modelpolicy` 一致；管理端写失败不影响读缓存直到 TTL。
 5. 套餐定价目前作用于候选价格/成本口径与报价，不改写 MaaS 钱包扣减；后续以 `cents_per_credit` 换算接入需单独评审，避免与现行 `model_credit_rates` 双重计费。
+
+## 八、审计修订记录
+
+- **2026-12-21 12h 审计（F9/F10）**：新公式门控拆为 `HasBalanceSemantics()`（24h 花费统计只作输入不切公式）；计划名义值不得回退 `TotalUSD`；`TotalUSD=NaN/Inf` 视为未知 fail-open。
+- **2026-12-21 真机修复**：`/api/routing/balance-queue` 供应商展示名改 `providers.display_name`/`code`（原 `p.name` 列不存在导致 500）。
+- **2026-12-21 首次提交（`d77aedc2e6`）前修复**：`ResolvePrice` 仅从覆盖该资源的活跃套餐解析价格（防 `default` 价泄漏）；半开候选查询补带 `balance_usd` 与 `plan_quota_used_percent`。
+- **2027-01-01 批判式审计**：
+  1. `Checker.Invalidate` 增加代号 `gen`，并发加载与失效竞态时丢弃旧快照并重试（防止授权/撤销被缓存延迟一个 TTL）；
+  2. 套餐 PATCH 用复合后状态校验 `effective_to > effective_from`（原先仅 create 校验，且 update 未校验两者一起给出）；
+  3. `Quote` 将 `remainingIncludedUSD` 始终夹紧到 `[0, includedUSD]`（`included_usd=0` 不再误抵扣）；
+  4. 凭据 PATCH 清除 `balance_expiring_usd` 时同步清除 `balance_expires_at`（除非同请求显式给出新值），避免残留到期时间让 legacy 凭据继续命中新公式门控；
+  5. 修复主干合并带入的 `cmd/gateway/tenant_budget_alert_wiring.go` 未使用 `time` 导入（编译阻断）。
+- **未执行**：211 真机部署与生产迁移 1017 验证（上一轮部署因 600s 超时未完成）；MaaS 钱包扣减接入仍为后续独立评审项。

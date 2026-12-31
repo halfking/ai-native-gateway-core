@@ -142,6 +142,11 @@ type Checker struct {
 	mu       sync.RWMutex
 	idx      *Index
 	loadedAt time.Time
+	// gen is bumped by Invalidate. A load captures gen before reading the DB
+	// and only publishes its result when gen is unchanged — otherwise an
+	// admin write that landed while the load was in flight would be hidden
+	// behind the stale snapshot for a whole TTL.
+	gen uint64
 
 	loadMu sync.Mutex
 }
@@ -173,6 +178,7 @@ func (c *Checker) Invalidate() {
 		return
 	}
 	c.mu.Lock()
+	c.gen++
 	c.loadedAt = time.Time{}
 	c.mu.Unlock()
 }
@@ -194,31 +200,48 @@ func (c *Checker) index(ctx context.Context) (*Index, error) {
 	}
 	c.loadMu.Lock()
 	defer c.loadMu.Unlock()
-	// Double-check after acquiring the load lock.
-	now = c.now()
-	c.mu.RLock()
-	idx = c.idx
-	loadedAt = c.loadedAt
-	c.mu.RUnlock()
-	if idx != nil && !loadedAt.IsZero() && now.Sub(loadedAt) < c.ttl {
-		return idx, nil
-	}
-	snap, err := c.loader.Load(ctx)
-	if err != nil {
-		if idx != nil {
-			slog.Warn("access_package: reload failed, serving stale snapshot",
-				"error", err.Error())
+	var lastCompiled *Index
+	for attempt := 0; attempt < 3; attempt++ {
+		// Double-check after acquiring the load lock.
+		now = c.now()
+		c.mu.RLock()
+		idx = c.idx
+		loadedAt = c.loadedAt
+		gen := c.gen
+		c.mu.RUnlock()
+		if idx != nil && !loadedAt.IsZero() && now.Sub(loadedAt) < c.ttl {
 			return idx, nil
 		}
-		slog.Warn("access_package: snapshot load failed, failing open", "error", err.Error())
-		return nil, err
+		snap, err := c.loader.Load(ctx)
+		if err != nil {
+			if idx != nil {
+				slog.Warn("access_package: reload failed, serving stale snapshot",
+					"error", err.Error())
+				return idx, nil
+			}
+			slog.Warn("access_package: snapshot load failed, failing open", "error", err.Error())
+			return nil, err
+		}
+		compiled := Compile(snap)
+		lastCompiled = compiled
+		c.mu.Lock()
+		if c.gen != gen {
+			// Invalidate raced with the load: do not publish a snapshot that may
+			// predate the admin write. Retry once so the caller gets fresh data.
+			c.mu.Unlock()
+			continue
+		}
+		c.idx = compiled
+		c.loadedAt = now
+		c.mu.Unlock()
+		return compiled, nil
 	}
-	compiled := Compile(snap)
-	c.mu.Lock()
-	c.idx = compiled
-	c.loadedAt = now
-	c.mu.Unlock()
-	return compiled, nil
+	// Invalidation kept racing with all attempts; serve the last load to this
+	// caller without caching it so the next call reloads cleanly.
+	if lastCompiled != nil {
+		return lastCompiled, nil
+	}
+	return idx, nil
 }
 
 // Check returns the access decision for one resource. DB failures fail open.
