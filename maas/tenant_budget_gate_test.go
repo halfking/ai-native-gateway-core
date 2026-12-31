@@ -62,7 +62,7 @@ func TestEvaluateMonthlyBudgetModes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			v := evaluateMonthlyBudget("acme", tc.mode, tc.budget, tc.credits, tc.cps)
+			v := evaluateMonthlyBudget("acme", tc.mode, tc.budget, tc.credits, tc.cps, 0.8)
 			if v == nil {
 				t.Fatalf("verdict 不应为 nil（budget>0 由调用方保证）")
 			}
@@ -72,6 +72,9 @@ func TestEvaluateMonthlyBudgetModes(t *testing.T) {
 			}
 			if v.EnforcementMode != tc.mode || v.MonthlyBudgetCents != tc.budget || v.TenantID != "acme" {
 				t.Fatalf("verdict 字段回填不全: %+v", v)
+			}
+			if v.QuotaAlertPercent != 0.8 {
+				t.Fatalf("quota alert threshold 回读=%v, want 0.8", v.QuotaAlertPercent)
 			}
 		})
 	}

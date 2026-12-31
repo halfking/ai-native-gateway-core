@@ -2000,6 +2000,10 @@ func applyTenantMonthlyBudgetGate(ctx context.Context, w http.ResponseWriter, ch
 			"error", err)
 		return true
 	}
+	// quota_alert_threshold (938) must fire in both warn and hard modes: hard
+	// does not block until 100%, so operators otherwise miss the configured
+	// early warning before the first rejected request.
+	maas.MaybeEmitTenantQuotaAlert(ctx, verdict)
 	if verdict == nil || !verdict.Over {
 		return true
 	}
