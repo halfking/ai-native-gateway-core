@@ -72,6 +72,7 @@ type MonthlyBudgetVerdict struct {
 	EnforcementMode    string
 	MonthlyBudgetCents int64
 	SpentCents         int64
+	QuotaAlertPercent  float64
 	Over               bool // spent >= budget（budget>0 才可能有 verdict）
 }
 
@@ -103,14 +104,16 @@ func (s *Service) CheckMonthlyBudget(ctx context.Context, tenantID string) (*Mon
 	var budgetCents int64
 	var mode string
 	var centsPerCredit float64
+	var quotaAlertPercent float64
 	err := s.pool.QueryRow(ctx, `
 		SELECT b.monthly_budget_cents,
 		       COALESCE(NULLIF(b.enforcement_mode, ''), $2),
-		       COALESCE(ms.cents_per_credit::float8, 0)
+		       COALESCE(ms.cents_per_credit::float8, 0),
+		       COALESCE(b.quota_alert_threshold::float8, 0)
 		  FROM tenant_budgets b
 		  LEFT JOIN maas_settings ms ON ms.id = 1
 		 WHERE b.tenant_id = $1
-	`, tenantID, BudgetEnforcementWarn).Scan(&budgetCents, &mode, &centsPerCredit)
+	`, tenantID, BudgetEnforcementWarn).Scan(&budgetCents, &mode, &centsPerCredit, &quotaAlertPercent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil // 未配置预算 —— 不是 0 预算，也不是故障
 	}
@@ -129,19 +132,20 @@ func (s *Service) CheckMonthlyBudget(ctx context.Context, tenantID string) (*Mon
 	if err != nil {
 		return nil, &TenantBudgetCheckError{Mode: mode, Err: fmt.Errorf("sum month consumption: %w", err)}
 	}
-	return evaluateMonthlyBudget(tenantID, mode, budgetCents, cons.Credits, centsPerCredit), nil
+	return evaluateMonthlyBudget(tenantID, mode, budgetCents, cons.Credits, centsPerCredit, quotaAlertPercent), nil
 }
 
 // evaluateMonthlyBudget is the pure decision arithmetic of the gate
 // (same as IssueMonthlyBill's amount_cents: AmountCentsFromCredits).
 // budgetCents > 0 由调用方保证（0/负数预算在上游已短路为未设预算）。
-func evaluateMonthlyBudget(tenantID, mode string, budgetCents, monthCredits int64, centsPerCredit float64) *MonthlyBudgetVerdict {
+func evaluateMonthlyBudget(tenantID, mode string, budgetCents, monthCredits int64, centsPerCredit, quotaAlertPercent float64) *MonthlyBudgetVerdict {
 	spent := AmountCentsFromCredits(monthCredits, centsPerCredit)
 	v := &MonthlyBudgetVerdict{
 		TenantID:           tenantID,
 		EnforcementMode:    mode,
 		MonthlyBudgetCents: budgetCents,
 		SpentCents:         spent,
+		QuotaAlertPercent:  quotaAlertPercent,
 	}
 	v.Over = spent >= budgetCents
 	return v
