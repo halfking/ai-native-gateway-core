@@ -63,7 +63,8 @@ REQUIRED_INPUTS = [
     ("i18n/locales", True),
     ("config.example.yaml", True),
     ("web/src", True),
-    ("web/dist", True),
+    # web/dist 被 .gitignore 的 dist/ 忽略，干净检出里不存在；仍要求不被 .dockerignore 排除。
+    ("web/dist", False),
     (".build-local/llm-gateway-go", False),
 ]
 
