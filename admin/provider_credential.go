@@ -833,6 +833,13 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	if req.BalanceExpiringUSD != nil {
 		if *req.BalanceExpiringUSD <= 0 {
 			sets = append(sets, "balance_expiring_usd = NULL")
+			// Clearing the limited-time portion also clears a leftover expiry
+			// unless the caller set an explicit one in the same PATCH. Without
+			// this, balance_expires_at alone keeps HasBalanceSemantics() true
+			// and silently switches a legacy credential to the new formula.
+			if req.BalanceExpiresAt == nil {
+				sets = append(sets, "balance_expires_at = NULL")
+			}
 		} else {
 			sets = append(sets, "balance_expiring_usd = "+arg(*req.BalanceExpiringUSD))
 		}

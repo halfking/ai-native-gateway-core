@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/accesspackage"
 )
@@ -164,6 +165,23 @@ func TestBalanceQueueHandlerGuards(t *testing.T) {
 	h.handleRoutingBalanceQueue(rr, req)
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("nil DB expected 503, got %d", rr.Code)
+	}
+}
+
+func TestValidateAccessPackageWindow(t *testing.T) {
+	t1 := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+	if err := validateAccessPackageWindow(&t1, &t2); err != nil {
+		t.Fatalf("valid window rejected: %v", err)
+	}
+	if err := validateAccessPackageWindow(&t1, nil); err != nil {
+		t.Fatalf("open-ended window rejected: %v", err)
+	}
+	if err := validateAccessPackageWindow(&t1, &t1); err == nil {
+		t.Fatal("equal boundaries must be rejected")
+	}
+	if err := validateAccessPackageWindow(&t2, &t1); err == nil {
+		t.Fatal("inverted window must be rejected")
 	}
 }
 

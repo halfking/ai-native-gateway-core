@@ -3024,6 +3024,7 @@ func main() {
 	if dbConn != nil && dbConn.Enabled() {
 		maasSvc := maas.NewService(dbConn.Pool())
 		chatHandler.SetMaas(maasSvc)
+		setupTenantQuotaAlert()
 		if audioService != nil {
 			audioService.SetMaas(maasSvc)
 			audioService.SetTelemetry(telemetryClient)

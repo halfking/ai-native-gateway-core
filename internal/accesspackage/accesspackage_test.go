@@ -334,10 +334,122 @@ func TestCheckerFilterCandidatesAppliesAccessAndPrice(t *testing.T) {
 	}
 }
 
+// TestQuoteZeroIncludedDoesNotApplyRemaining pins the included cap: when a
+// package has included_usd=0, a stray remainingIncludedUSD cannot discount
+// the list cost.
+func TestQuoteZeroIncludedDoesNotApplyRemaining(t *testing.T) {
+	q := Quote(Usage{InputTokens: 1_000_000}, Price{PriceInPer1M: f64(2)}, 0, 2.0, 5)
+	if q.ListCostUSD != 2 || q.IncludedAppliedUSD != 0 || q.OverageCostUSD != 4 || q.ChargeUSD != 4 {
+		t.Fatalf("zero included must not apply remaining, got %+v", q)
+	}
+}
+
+// racingInvalidatingLoader simulates an admin write (Invalidate) landing while
+// the first DB load is still in flight: the first Load returns the stale
+// snapshot (tenant-2 has no grant), the second returns the post-write one.
+type racingInvalidatingLoader struct {
+	checker *Checker
+	calls   int32
+}
+
+func (l *racingInvalidatingLoader) Load(ctx context.Context) (Snapshot, error) {
+	n := atomic.AddInt32(&l.calls, 1)
+	if n == 1 {
+		l.checker.Invalidate()
+		return baseSnapshot(), nil
+	}
+	snap := baseSnapshot()
+	snap.Grants = append(snap.Grants, Grant{
+		ID: 99, PackageID: 1, TenantID: "tenant-2", Status: GrantStatusActive,
+	})
+	return snap, nil
+}
+
+// TestCheckerInvalidateDuringLoadDoesNotPublishStaleSnapshot pins the
+// generation guard: a reload that raced with Invalidate must not be cached,
+// otherwise a revoked/granted change stays hidden for a full TTL.
+func TestCheckerInvalidateDuringLoadDoesNotPublishStaleSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	loader := &racingInvalidatingLoader{}
+	checker := newCheckerWithLoader(loader, time.Minute, func() time.Time { return now })
+	loader.checker = checker
+
+	dec := checker.Check(context.Background(), "tenant-2", iptr(100), 7, 55)
+	if !dec.Allowed {
+		t.Fatalf("caller must observe the post-invalidate snapshot, got %+v", dec)
+	}
+	if got := atomic.LoadInt32(&loader.calls); got != 2 {
+		t.Fatalf("expected retry after racing invalidate (2 loads), got %d", got)
+	}
+}
+
 func TestNilPoolCheckerFailsOpen(t *testing.T) {
 	checker := NewChecker(nil)
 	dec := checker.Check(context.Background(), "anyone", iptr(100), 7, 55)
 	if !dec.Allowed || dec.Reason != "fail_open" {
 		t.Fatalf("nil pool must fail open, got %+v", dec)
+	}
+}
+
+// persistentRacingLoader keeps invalidating on every Load for the first
+// `racing` calls. After retries are exhausted the Checker must return the last
+// snapshot it loaded to this caller without caching it, so a later call still
+// reloads and admin writes are never hidden behind the uncached result.
+type persistentRacingLoader struct {
+	checker *Checker
+	calls   int32
+	racing  int32
+}
+
+func (l *persistentRacingLoader) Load(ctx context.Context) (Snapshot, error) {
+	n := atomic.AddInt32(&l.calls, 1)
+	snap := baseSnapshot()
+	if n > 1 {
+		snap.Grants = append(snap.Grants, Grant{
+			ID: 99, PackageID: 1, TenantID: "tenant-2", Status: GrantStatusActive,
+		})
+	}
+	if n <= atomic.LoadInt32(&l.racing) {
+		l.checker.Invalidate()
+	}
+	return snap, nil
+}
+
+// TestCheckerPersistentInvalidateRaceReturnsUncached pins the retry-exhaustion
+// path: three racing attempts return the last loaded snapshot to the caller
+// but never publish it to the cache.
+func TestCheckerPersistentInvalidateRaceReturnsUncached(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	loader := &persistentRacingLoader{racing: 3}
+	checker := newCheckerWithLoader(loader, time.Minute, func() time.Time { return now })
+	loader.checker = checker
+
+	dec := checker.Check(context.Background(), "tenant-2", iptr(100), 7, 55)
+	if !dec.Allowed {
+		t.Fatalf("caller should see the last loaded snapshot (granted), got %+v", dec)
+	}
+	if got := atomic.LoadInt32(&loader.calls); got != 3 {
+		t.Fatalf("expected 3 attempts then give up, got %d loads", got)
+	}
+	checker.mu.RLock()
+	loadedAt := checker.loadedAt
+	idx := checker.idx
+	checker.mu.RUnlock()
+	if idx != nil || !loadedAt.IsZero() {
+		t.Fatalf("uncached result after racing invalidations must not be published: idx=%v loadedAt=%v", idx, loadedAt)
+	}
+
+	// Next call (no longer racing) must reload and publish; a third call hits cache.
+	if dec := checker.Check(context.Background(), "tenant-2", iptr(100), 7, 55); !dec.Allowed {
+		t.Fatalf("subsequent call should reload and allow, got %+v", dec)
+	}
+	if got := atomic.LoadInt32(&loader.calls); got != 4 {
+		t.Fatalf("expected clean reload after race stopped, got %d loads", got)
+	}
+	if dec := checker.Check(context.Background(), "tenant-2", iptr(100), 7, 55); !dec.Allowed {
+		t.Fatalf("cached call should allow, got %+v", dec)
+	}
+	if got := atomic.LoadInt32(&loader.calls); got != 4 {
+		t.Fatalf("expected cache hit after successful publish, got %d loads", got)
 	}
 }

@@ -139,6 +139,15 @@ func validBillingPeriod(s string) bool {
 	return false
 }
 
+// validateAccessPackageWindow rejects an inverted effective window. A nil
+// boundary means "open-ended".
+func validateAccessPackageWindow(from, to *time.Time) error {
+	if from != nil && to != nil && !to.After(*from) {
+		return fmt.Errorf("effective_to must be after effective_from")
+	}
+	return nil
+}
+
 func validAccessPackageScope(s string) bool {
 	switch s {
 	case accesspackage.ScopeDefault, accesspackage.ScopeModel,
@@ -272,8 +281,8 @@ func (h *Handler) createAccessPackage(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	if effFrom != nil && effTo != nil && !effTo.After(*effFrom) {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "effective_to must be after effective_from", nil)
+	if winErr := validateAccessPackageWindow(effFrom, effTo); winErr != nil {
+		respPkg.WriteJSONError(w, http.StatusBadRequest, winErr.Error(), nil)
 		return
 	}
 
@@ -479,14 +488,43 @@ func (h *Handler) updateAccessPackage(w http.ResponseWriter, r *http.Request, pk
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	exists, err := h.accessPackageExists(ctx, pkgID)
+	var currentFrom, currentTo *time.Time
+	err := h.db.QueryRow(ctx, `
+		SELECT effective_from, effective_to
+		  FROM public.access_packages WHERE id = $1`, pkgID).Scan(&currentFrom, &currentTo)
 	if err != nil {
-		writeInternalErr(w, "check access package failed", err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			respPkg.WriteJSONError(w, http.StatusNotFound, "access package not found", nil)
+		} else {
+			writeInternalErr(w, "check access package failed", err)
+		}
 		return
 	}
-	if !exists {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "access package not found", nil)
-		return
+	// Validate the effective window against the *composite* post-PATCH state:
+	// setting only effective_to must still be compared with the stored
+	// effective_from (and vice versa), not just two fields sent together.
+	finalFrom, finalTo := currentFrom, currentTo
+	if req.EffectiveFrom != nil {
+		t, pErr := parseAccessPackageTime(req.EffectiveFrom, "effective_from")
+		if pErr != nil {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, pErr.Error(), nil)
+			return
+		}
+		finalFrom = t
+	}
+	if req.EffectiveTo != nil {
+		t, pErr := parseAccessPackageTime(req.EffectiveTo, "effective_to")
+		if pErr != nil {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, pErr.Error(), nil)
+			return
+		}
+		finalTo = t
+	}
+	if req.EffectiveFrom != nil || req.EffectiveTo != nil {
+		if winErr := validateAccessPackageWindow(finalFrom, finalTo); winErr != nil {
+			respPkg.WriteJSONError(w, http.StatusBadRequest, winErr.Error(), nil)
+			return
+		}
 	}
 
 	sets := make([]string, 0, 12)
@@ -564,27 +602,17 @@ func (h *Handler) updateAccessPackage(w http.ResponseWriter, r *http.Request, pk
 		sets = append(sets, "overage_multiplier = "+arg(*req.OverageMultiplier))
 	}
 	if req.EffectiveFrom != nil {
-		t, pErr := parseAccessPackageTime(req.EffectiveFrom, "effective_from")
-		if pErr != nil {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, pErr.Error(), nil)
-			return
-		}
-		if t == nil {
+		if finalFrom == nil {
 			sets = append(sets, "effective_from = NULL")
 		} else {
-			sets = append(sets, "effective_from = "+arg(*t))
+			sets = append(sets, "effective_from = "+arg(*finalFrom))
 		}
 	}
 	if req.EffectiveTo != nil {
-		t, pErr := parseAccessPackageTime(req.EffectiveTo, "effective_to")
-		if pErr != nil {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, pErr.Error(), nil)
-			return
-		}
-		if t == nil {
+		if finalTo == nil {
 			sets = append(sets, "effective_to = NULL")
 		} else {
-			sets = append(sets, "effective_to = "+arg(*t))
+			sets = append(sets, "effective_to = "+arg(*finalTo))
 		}
 	}
 	if len(sets) == 0 {
