@@ -50,6 +50,30 @@ type SessionIngestResponse struct {
 	JobID   string `json:"job_id,omitempty"`
 }
 
+// Backend 选择会话沉淀写入实现。
+const (
+	BackendKxmemory  = "kxmemory"   // 默认：legacy kxmemory sessions/ingest
+	BackendMemoraV2  = "memora_v2"  // 显式开启：Memora v2 memories/ingest（service JWT）
+)
+
+// MemoraV2Config 是可选的 Memora v2 写入配置。
+// 仅当 Backend=memora_v2 时必填；默认路径完全忽略这些字段。
+type MemoraV2Config struct {
+	// BaseURL Memora 服务根地址，例如 http://127.0.0.1:12113（不要带 /api/v2 后缀）。
+	BaseURL string `yaml:"base_url"`
+	// JWTSecret HS256 共享密钥（勿写入日志）。
+	JWTSecret string `yaml:"jwt_secret"`
+	// ProjectID 项目作用域（fail-closed）。
+	ProjectID string `yaml:"project_id"`
+	// TenantID 默认 default。
+	TenantID string `yaml:"tenant_id"`
+	// ActorID 授权主体，默认 local-ops。
+	ActorID string `yaml:"actor_id"`
+	// Issuer / Audience 与 Memora 部署一致；空则用客户端默认。
+	Issuer   string `yaml:"issuer"`
+	Audience string `yaml:"audience"`
+}
+
 // Config Memora 自动沉淀配置。
 //
 // 注意：字段名与默认 URL 仍沿用历史 kxmemory 会话接收契约
@@ -65,9 +89,16 @@ type Config struct {
 	// Enabled 是否启用
 	Enabled bool `yaml:"enabled"`
 
+	// Backend 写入后端：kxmemory（默认）或 memora_v2（显式开启）。
+	// 未设置或空字符串视为 kxmemory，保持历史行为。
+	Backend string `yaml:"backend"`
+
 	// KxmemoryURL 会话沉淀接收地址。
 	// 默认指向本地 kxmemory legacy ingest；生产/Memora 环境必须显式覆盖。
 	KxmemoryURL string `yaml:"kxmemory_url"`
+
+	// MemoraV2 仅 Backend=memora_v2 时使用；默认路径忽略。
+	MemoraV2 MemoraV2Config `yaml:"memora_v2"`
 
 	// Timeout HTTP 请求超时时间
 	Timeout time.Duration `yaml:"timeout"`
@@ -91,11 +122,28 @@ type Config struct {
 func DefaultConfig() *Config {
 	return &Config{
 		Enabled:         true,
+		Backend:         BackendKxmemory,
 		KxmemoryURL:     "http://localhost:8000/api/sessions/ingest",
 		Timeout:         10 * time.Second,
 		IdleThreshold:   1 * time.Hour,
 		MinRequestCount: 3,
 		MaxRetries:      3,
 		RetryBackoff:    1 * time.Second,
+	}
+}
+
+// ResolvedBackend 返回规范化后的后端名；空或未知值回落 kxmemory（安全默认）。
+func (c *Config) ResolvedBackend() string {
+	if c == nil {
+		return BackendKxmemory
+	}
+	switch c.Backend {
+	case BackendMemoraV2:
+		return BackendMemoraV2
+	case BackendKxmemory, "":
+		return BackendKxmemory
+	default:
+		// 未知后端不猜测走 v2，避免半配置误写。
+		return BackendKxmemory
 	}
 }

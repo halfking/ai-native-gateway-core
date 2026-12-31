@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/domain"
 	"github.com/kaixuan/llm-gateway-go/domains/pipeline"
@@ -19,7 +20,7 @@ import (
 type MemoraAutoHook struct {
 	config         *Config
 	idleDetector   *IdleDetector
-	kxmemoryClient *KxmemoryClient
+	ingester     SessionIngester
 	retryManager   *RetryManager
 	logger         *slog.Logger
 }
@@ -36,10 +37,24 @@ func NewMemoraAutoHook(config *Config, logger *slog.Logger) *MemoraAutoHook {
 	return &MemoraAutoHook{
 		config:         config,
 		idleDetector:   NewIdleDetector(config.IdleThreshold, config.MinRequestCount),
-		kxmemoryClient: NewKxmemoryClient(config.KxmemoryURL, config.Timeout),
+		ingester:     buildIngester(config, logger),
 		retryManager:   NewRetryManager(config.MaxRetries, config.RetryBackoff),
 		logger:         logger,
 	}
+}
+
+
+func buildIngester(config *Config, logger *slog.Logger) SessionIngester {
+	if config.ResolvedBackend() == BackendMemoraV2 {
+		client, err := NewMemoraV2Client(config.MemoraV2, config.Timeout)
+		if err != nil {
+			logger.Error("memoraauto: memora_v2 requested but config invalid; falling back to kxmemory", "error", err)
+			return NewKxmemoryClient(config.KxmemoryURL, config.Timeout)
+		}
+		logger.Info("memoraauto: using Memora v2 ingest backend", "base_url", strings.TrimRight(strings.TrimSpace(config.MemoraV2.BaseURL), "/"), "project_id", config.MemoraV2.ProjectID)
+		return client
+	}
+	return NewKxmemoryClient(config.KxmemoryURL, config.Timeout)
 }
 
 // Name 返回 Hook 名称
@@ -166,7 +181,7 @@ func (h *MemoraAutoHook) ingestSessionAsync(ctx context.Context, stats *SessionS
 			"session_key", stats.SessionKey,
 			"attempt", attempt+1)
 
-		resp, err := h.kxmemoryClient.IngestSession(ctx, req)
+		resp, err := h.ingester.IngestSession(ctx, req)
 		if err != nil {
 			h.logger.Warn("ingest attempt failed",
 				"session_key", stats.SessionKey,

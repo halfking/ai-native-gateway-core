@@ -1,3 +1,9 @@
+> **端点与后端（2026-12-31 续）**
+>
+> - 默认 `backend=kxmemory`，`kxmemory_url` 仍是 legacy ingest，**未改默认 URL**。
+> - 可选 `backend=memora_v2`：本包内同契约精简客户端（`domains/` 不能 import `internal/prompt-optimizer/memora`），写入 `/api/v2/memories/ingest` 的 `session_summary` **空闲触发面包屑**（不是完整 LLM 摘要）。
+> - `memora_v2` 配置不全时回落 kxmemory 并打错误日志。
+
 > **端点现状（2026-12-31）**
 >
 > - 本 Hook 默认 `kxmemory_url` 仍是 legacy kxmemory：`http://localhost:8000/api/sessions/ingest`。
