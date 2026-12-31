@@ -32,7 +32,8 @@ func (a TenantQuotaAlert) Message() string {
 var quotaAlertSink func(context.Context, TenantQuotaAlert)
 
 // SetTenantQuotaAlertSink installs the production alert delivery sink. It is
-// used once during gateway assembly; tests may replace and restore it.
+// used once during gateway assembly; tests may replace and restore it. nil
+// disables delivery, which is the zero-dependency default.
 func SetTenantQuotaAlertSink(sink func(context.Context, TenantQuotaAlert)) {
 	quotaAlertSink = sink
 }
