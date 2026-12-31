@@ -679,12 +679,21 @@ func TestTokenPlanEngine_MergeArmTriggerCondition_C10b(t *testing.T) {
 		// 本批 > 累计 ⇒ 合并 ⇒ totalUsed = 80 万。
 		// 键错位隔离：InMemory 的 RecordUsage 按当前真实月键写 ⇒
 		// 本批窗口取「本月内」让 GetUsage 与记账键对齐。
+		//
+		// ★ 2027-01-01 修正轮（12h 审计 F-01）：本臂原用
+		//   PeriodStart = time.Now().AddDate(0, 0, -1) 取「本月内」，
+		//   ★ 但该表达式在【每月 1 号】落在上月 ⇒ 记账键与账单周期键分属
+		//   不同月份 ⇒ GetUsage 读数恒 0、isSubPeriod 恒假 ⇒ 用例在每月
+		//   1 号当天必红（实测 2027-01-01：expected 800000 / actual 0）。
+		//   ⇒ 改用 localMonthStart(now)：窗口起点 = 本地自然月起点，
+		//     与 RecordUsage 的 buildKey（period.Start.Format("2006-01")）
+		//     建键口径逐字对齐 ⇒ 任何一天（含 1 号）恒同月。
 		qm := NewInMemoryQuotaManager()
 		qm.RecordUsage(ctx, "tenant_c10b_b", 300000)
 		engine := newEngine(qm)
 		r, err := engine.Calculate(ctx, &Consumption{
 			TenantID:       "tenant_c10b_b",
-			PeriodStart:    time.Now().AddDate(0, 0, -1), // 本月内
+			PeriodStart:    localMonthStart(time.Now()), // 本地月起点（与记账键同口径）
 			PeriodEnd:      time.Now(),
 			CreditsCharged: 500000,
 		})
@@ -736,4 +745,18 @@ func TestTokenPlanEngine_MergeArmTriggerCondition_C10b(t *testing.T) {
 		assert.Equal(t, int64(500000), r.Metadata["total_used"],
 			"本批 ≤ 累计 ⇒ 不合并（预判保守方向，勿改恒合并——见测试头注释）")
 	})
+}
+
+// localMonthStart 返回 t 所在【本地自然月】的起点。
+//
+// 建键口径对齐：InMemoryQuotaManager.RecordUsage 按 time.Now() 的
+// 「本地年月」建键（getCurrentPeriod → buildKey 取 period.Start.Format("2006-01")），
+// 而 Calculate 的账单周期 billCycle 按【consumption.PeriodStart】的年月建键
+// （见 token_plan_engine.go Calculate / billCycle）。
+// ⇒ 两侧口径必须同月，否则 GetUsage 读到 0 且 isSubPeriod 恒假。
+// ⇒ 用例构造窗口时必须用本地自然月起点，而不是「now 减一天」
+//
+//	（后者在每月 1 号落在上月 ⇒ 用例被日历击穿）。
+func localMonthStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
 }
