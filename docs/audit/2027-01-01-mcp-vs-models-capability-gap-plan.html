@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MCP 网关 vs 模型/供应商：能力缺口与优化方案</title>
+<style>
+:root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--accent:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(160deg,#0b1120,#0f172a 40%,#111827);color:var(--text);font:15px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:32px 20px}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:26px;margin:0 0 6px}
+.sub{color:var(--muted);margin:0 0 22px}
+h2{font-size:19px;margin:34px 0 12px;border-left:4px solid var(--accent);padding-left:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi{font-size:28px;font-weight:700}
+.kpi.ok{color:var(--ok)}.kpi.warn{color:var(--warn)}.kpi.bad{color:var(--bad)}
+.card .lbl{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+th{background:#172033;color:#cbd5e1;font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.t-ok{background:rgba(52,211,153,.15);color:var(--ok)}
+.t-part{background:rgba(251,191,36,.15);color:var(--warn)}
+.t-no{background:rgba(248,113,113,.15);color:var(--bad)}
+.p0{border-color:#7f1d1d}.p1{border-color:#78350f}.p2{border-color:#1e3a8a}
+code{background:#0b1220;border:1px solid #1f2a3d;border-radius:5px;padding:1px 5px;font-size:12.5px;color:#93c5fd}
+.plan{display:grid;gap:12px}
+.item{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:14px 16px}
+.item h3{margin:0 0 6px;font-size:15.5px}
+.item p{margin:4px 0}
+.meta{color:var(--muted);font-size:13px}
+ul{margin:6px 0 0 18px;padding:0}
+.foot{margin-top:30px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body><div class="wrap">
+<h1>MCP 网关 vs 模型/供应商：能力缺口与优化方案</h1>
+<p class="sub">只读对照产出 · 2027-01-01 · 对照文件：<code>web/src/api/mcp.ts</code>、<code>models.ts</code>、<code>providers.ts</code>、<code>McpGatewayView.vue</code>、<code>ModelsView.vue</code>、<code>ProvidersView.vue</code>、<code>mcp/control.go</code>、<code>mcp/auth.go</code></p>
+
+<div class="item" style="border-left-color:var(--warn)">
+<h3>⚠ 快照时效声明（本页结论写于 2027-01-01 00:25，<b>同日 00:31–00:33</b> 已被后续改动追平）</h3>
+<p>本页是<b>时点快照</b>，不是当前实现现状。写完后 <b>6–8 分钟</b>内，另一会话在
+<code>web/src/api/mcp.ts</code> 与 <code>web/src/views/McpGatewayView.vue</code> 上落地了改动，
+使本页「后端已有、前端未绑定」的 6 条断言中<b>5 条当日即已过时</b>。实测对拍如下：</p>
+<table>
+<thead><tr><th>本页断言（前端未绑定）</th><th>当前实测</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td><code>POST /adapters/{name}/health-check</code></td><td><code>web/src/views/McpGatewayView.vue</code> 已调用 <code>healthCheckMcpAdapter()</code></td><td><span class="tag t-ok">已追平</span></td></tr>
+<tr><td><code>GET /audit/export</code></td><td>已调用 <code>exportMcpAudit()</code>（NDJSON 全量导出）</td><td><span class="tag t-ok">已追平</span></td></tr>
+<tr><td><code>GET /registry/servers</code></td><td>已调用 <code>getMcpRegistryServers()</code></td><td><span class="tag t-ok">已追平</span></td></tr>
+<tr><td><code>GET /adapters/{name}</code>、<code>GET /tools/{name}</code></td><td>单条详情已绑定</td><td><span class="tag t-ok">已追平</span></td></tr>
+<tr><td><code>POST /keys</code> 透传 <code>allowed_tools</code> 等 ACL</td><td>已透传 <code>agent_id</code>／<code>allowed_tools</code>／<code>denied_tools</code>／<code>allowed_adapters</code>／<code>tool_allow_enforce</code>／<code>expires_at</code></td><td><span class="tag t-ok">已追平</span></td></tr>
+<tr><td><code>GET /routes</code>、<code>/capabilities</code>、<code>/recommend</code>、<code>/stats</code></td><td>视图仍无绑定</td><td><span class="tag t-part">仍成立</span></td></tr>
+</tbody>
+</table>
+<p>⇒ <b>本页的「能力矩阵」与「优先级分布」KPI 仍可作规划参考</b>（后端能力事实未变），
+但<b>「前端未绑定」一栏已不可直接当现状读</b>。落地前请以
+<code>web/src/views/McpGatewayView.vue</code> 的当前代码为准重新对拍。
+<b>本页行号引用取自写入时刻的树，后续提交会使部分行号漂移。</b></p>
+</div>
+、<code>ProvidersView.vue</code>、<code>mcp/control.go</code>、<code>mcp/auth.go</code></p>
+
+<div class="cards">
+  <div class="card"><div class="kpi ok">6</div><div class="lbl">后端已有、前端未绑定</div></div>
+  <div class="card"><div class="kpi warn">4</div><div class="lbl">仅字段级支持、缺入口/校验</div></div>
+  <div class="card"><div class="kpi bad">4</div><div class="lbl">后端确实没有</div></div>
+  <div class="card"><div class="kpi">P0 3 / P1 5 / P2 4</div><div class="lbl">优先级分布</div></div>
+</div>
+
+<h2>一、能力对照矩阵</h2>
+<table>
+<thead><tr><th>维度</th><th>MCP 网关</th><th>模型 / 供应商</th><th>判定</th></tr></thead>
+<tbody>
+<tr><td>列表 CRUD</td><td>适配器/工具/密钥/审批/上游资源齐全；智能体、技能<b>缺更新接口</b>（后端也只有 GET/POST/DELETE）</td><td>模型、供应商、凭据、Offer、别名齐全</td><td><span class="tag t-part">部分缺口</span></td></tr>
+<tr><td>健康探查</td><td><code>getMcpHealth()</code> 只读快照（整体 + 适配器 healthy/circuit）；后端已有 <code>POST /adapters/{name}/health-check</code> 未绑定</td><td>checkProvider / checkCredential / diagnoseProvider 三层，含脱敏请求响应</td><td><span class="tag t-part">前端未绑定</span></td></tr>
+<tr><td>连通测试</td><td>前端无入口；后端有适配器 health-check；无「改前试连 endpoint」</td><td>probeURL（创建前）、probeProviderURL（编辑时）、queryProviderModels（实测拉模型）</td><td><span class="tag t-part">部分缺口</span></td></tr>
+<tr><td>凭据</td><td>入站 Key 有前缀/过期/吊销/轮换；出站上游凭据 <code>upstreamApi</code>，<code>auth_secret</code> 只写</td><td>凭据 CRUD、密钥可读回、主密钥轮换、余额刷新、健康状态、配额重置、FP 槽位、生命周期</td><td><span class="tag t-part">MCP 偏薄</span></td></tr>
+<tr><td>ACL</td><td>后端 <code>KeySpec</code> 支持 allowed_tools / denied_tools / allowed_adapters / bindings / tool_allow_enforce；<b>前端 createMcpKey 只传 name/scopes/tenant_id/expires_at</b>；页面无编辑入口</td><td>API 层无 ACL，由 tenant/subject model policy 独立模块承担</td><td><span class="tag t-part">前端未绑定</span></td></tr>
+<tr><td>配额</td><td>只有 timeout / max_concurrent / rate_limit_per_min 字段；无配额查询/重置/用量窗口</td><td>windowQuota、凭据 quota 状态、resetCredentialQuota、routability</td><td><span class="tag t-no">MCP 缺</span></td></tr>
+<tr><td>发现同步</td><td>catalog + registry/status 只读；后端有 <code>/registry/servers</code> 未绑定；<b>无手动触发同步接口</b></td><td>异步 discoverModels + 运行状态轮询（租约/心跳/摘要）、refreshProviderModels、refreshCredentialModels、清空模型</td><td><span class="tag t-part">部分缺口</span></td></tr>
+<tr><td>批量</td><td>无任何批量接口</td><td>createModelAliasesBulk、batchRecoverCredentials、批量扫描发现</td><td><span class="tag t-no">MCP 缺</span></td></tr>
+<tr><td>审计</td><td>audit（过滤 + stats）、analysis（P50/P95/风险）；后端有 <code>/audit/export</code>（JSONL）未绑定</td><td>providers.ts 无通用审计，仅 getProviderLogs</td><td><span class="tag t-ok">MCP 领先</span></td></tr>
+</tbody>
+</table>
+
+<h2>二、关键纠正：多数「缺口」是前端未绑定，不是后端没有</h2>
+<div class="plan">
+<div class="item p0"><h3>后端已存在、前端只差 bind（低成本高收益）</h3>
+<ul>
+<li><code>POST /adapters/{name}/health-check</code> → 适配器主动健康探查（<code>mcp/control.go:149</code>）</li>
+<li><code>GET /audit/export</code> → 审计 JSONL 导出（<code>mcp/control.go:182</code>）</li>
+<li><code>GET /registry/servers</code> → 注册表条目视图（<code>mcp/control.go:140</code>）</li>
+<li><code>GET /routes</code>、<code>/capabilities</code>、<code>/recommend</code>、<code>/stats</code> → 管理页可用的只读诊断视图（<code>mcp/control.go:129-134</code>）</li>
+<li><code>GET /adapters/{name}</code>、<code>GET /tools/{name}</code> → 单条详情（<code>mcp/control.go:145,153</code>）</li>
+<li><code>POST /keys</code> 的 <code>KeySpec</code> 已支持 allowed_tools / denied_tools / allowed_adapters / bindings / tool_allow_enforce（<code>mcp/auth.go:509-516</code>），但前端未透传</li>
+</ul></div>
+</div>
+
+<h2>三、优化方案（按优先级）</h2>
+<div class="plan">
+<div class="item p0"><h3>P0-1 · 绑定适配器健康检查与详情</h3>
+<p><b>改动点：</b><code>web/src/api/mcp.ts</code> 新增 <code>checkMcpAdapter(name)</code> / <code>getMcpAdapter(name)</code>；<code>McpGatewayView.vue</code> 适配器行加「健康检查」按钮并刷新 health 快照。</p>
+<p class="meta">验收：按钮点击后单适配器返回 healthy/circuit 并有可见反馈；失败按既有降级风格提示；导航/冒烟通过。</p></div>
+
+<div class="item p0"><h3>P0-2 · 补齐 Key 的 ACL 透传与编辑入口</h3>
+<p><b>改动点：</b><code>createMcpKey()</code> 入参扩展到 allowed_tools / denied_tools / allowed_adapters / tool_allow_enforce（与 <code>KeySpec</code> 对齐）；密钥表单增加高级折叠区（工具/适配器多选、强制白名单开关），列表展示 ACL 摘要。</p>
+<p class="meta">验收：带 allowed_tools 创建的 Key 落盘并可回读；强制白名单开启时列外工具调用被拒；不改变既有默认档（省略时 scopes 回退 mcp.read/mcp.execute）。</p></div>
+
+<div class="item p0"><h3>P0-3 · 绑定审计导出与 registry 条目视图</h3>
+<p><b>改动点：</b><code>mcp.ts</code> 增 <code>exportMcpAudit()</code>（blob 下载，沿用现有会话代理）与 <code>getMcpRegistryServers()</code>；审计卡加导出按钮，registry 卡展示条目清单。</p>
+<p class="meta">验收：导出文件为 JSONL 且带当前过滤条件；未启用联邦时返回空清单不报错（后端已约定不 404）。</p></div>
+
+<div class="item p1"><h3>P1-1 · 智能体/技能支持更新</h3>
+<p><b>改动点：</b>后端在 <code>mcp/control.go</code> 增 <code>PUT /agents/{id}</code>、<code>PUT /skills/{id}</code>；前端 mcp.ts 同名绑定，列表加编辑入口；保持 ScopeManage 鉴权。</p>
+<p class="meta">验收：可修改名称/描述/工具清单/enabled；删除仍可用；越权角色被拒。</p></div>
+
+<div class="item p1"><h3>P1-2 · 适配器 endpoint 试连（创建前探测）</h3>
+<p><b>改动点：</b>参考 <code>probeURL</code> 模式，后端新增 <code>POST /adapters/probe</code> 或复用 health-check 的预检只读路径；前端适配器创建/编辑表单加「测试连接」按钮，返回状态码与耗时摘要。</p>
+<p class="meta">验收：不可达 / 鉴权失败 / 正常三态可区分；探测结果不落库、不改适配器状态。</p></div>
+
+<div class="item p1"><h3>P1-3 · 审计分析页绑定 recommend / stats / routes / capabilities</h3>
+<p><b>改动点：</b><code>mcp.ts</code> 增加只读调用；analytics 页签展示推荐、统计、路由与能力清单，全部限定 super_admin 会话。</p>
+<p class="meta">验收：四类数据正常渲染，空数据回退到「未启用/暂无」提示。</p></div>
+
+<div class="item p1"><h3>P1-4 · 批量操作（后端 + 前端）</h3>
+<p><b>改动点：</b>后端新增批量接口（如 <code>POST /keys/batch-revoke</code>、<code>POST /tools/batch-update</code>），返回逐条结果与失败原因；前端列表支持多选与结果弹层。</p>
+<p class="meta">验收：部分成功时逐条给出 status；批量操作写审计，单条失败不影响其余条目。</p></div>
+
+<div class="item p1"><h3>P1-5 · 注册表「手动触发同步」</h3>
+<p><b>改动点：</b>后端新增 <code>POST /registry/sync</code>（幂等、并发保护，返回 started/already_running 语义，参考 discoverModels 的 trigger 模式）；前端 registry 卡加按钮与 last_sync_at 刷新。</p>
+<p class="meta">验收：重复点击不产生并发同步；未启用联邦时返回明确错误；同步失败写 last_error 可见。</p></div>
+
+<div class="item p2"><h3>P2-1 · 配额与限流可观测</h3>
+<p><b>改动点：</b>基于现有 rate_limit_per_min / max_concurrent 字段增加只读用量视图（按适配器/工具聚合），提供窗口统计；不引入计费语义。</p>
+<p class="meta">验收：能看出哪个适配器/工具触发限流；无数据时显示 0 而非空白。</p></div>
+
+<div class="item p2"><h3>P2-2 · 模型/供应商侧补审计视图</h3>
+<p><b>改动点：</b>在系统审计或供应商页增加统一审计入口（复用后端既有审计存储），与 MCP 审计体验对齐。</p>
+<p class="meta">验收：可按时间/结果筛选并导出；不改 providers.ts 既有 CRUD 契约。</p></div>
+
+<div class="item p2"><h3>P2-3 · 出站上游凭据健康检查</h3>
+<p><b>改动点：</b>为 <code>upstreamApi('credentials'/'providers')</code> 增加只读健康/可连接状态展示，参照供应商凭据徽标。</p>
+<p class="meta">验收：凭据只写不读回；健康状态刷新可手动触发。</p></div>
+
+<div class="item p2"><h3>P2-4 · 统一错误与空态口径</h3>
+<p><b>改动点：</b>MCP 页面诊断类调用统一走现有 surfaceError 风格，区分 403 越权、503 未启用、网络失败三类。</p>
+<p class="meta">验收：三类错误提示文案可区分，不把「未启用」写成「失败」。</p></div>
+</div>
+
+<h2>四、实施约束与不做的事</h2>
+<ul>
+<li>本报告为只读分析产出，未修改任何源码；所有改动点均需另起实现轮。</li>
+<li>不改变现有权限边界：控制面调用仍需 super_admin 会话，浏览器不持有 MCP_GATEWAY_ADMIN_TOKEN。</li>
+<li>不引入配额计费、不改变 Key 默认 scopes 行为、不把出站凭据密钥做成可读回。</li>
+<li>批量与同步类接口必须幂等、带并发保护并写审计。</li>
+</ul>
+
+<div class="foot">依据：<code>mcp/control.go:116-185</code>（路由表）、<code>mcp/auth.go:497-516</code>（KeySpec）、<code>web/src/api/mcp.ts</code>、<code>web/src/api/providers.ts</code>、<code>web/src/api/models.ts</code>、<code>McpGatewayView.vue</code> / <code>ModelsView.vue</code> / <code>ProvidersView.vue</code>。未在真机验证，状态为代码级核对。</div>
+</div></body></html>
