@@ -605,6 +605,11 @@ FROM a;"
 #      新判据：**被测白名单租户自身发生降级 = FAIL**；其它租户按 reason 分类，
 #      设计内回落（not_whitelisted/observe_only/switch_off/org_blacklisted）只 WARN/INFO。
 #   ③ 计数器仍是进程内内存（重启清零）⇒ 历史判据见 §5b（Prometheus）。
+#   ④ **2026-12-31（R-L463-5）**：被测白名单租户的 `not_whitelisted` 累计单独分流为 WARN。
+#      原因：进程内计数器从进程启动累计，租户是在进程存活期间被加入白名单的 ⇒ 扩围前
+#      的 not_whitelisted 留在同一计数器里（实测 gwload-tenant-01 = 1895 次）⇒ 判 FAIL
+#      是假失败。白名单内降级（resolve_failed/no_org_wallet/no_user_wallet 等）仍判 FAIL；
+#      扩围后是否仍有新增看 §5b 的 24h 增量（进程内累计分不出扩围前后）。
 # ---------------------------------------------------------------------------
 METRICS_SLOTS=""
 
@@ -642,7 +647,7 @@ verify_metrics() {
   local observe_total=0
   local succ_total=0 fail_total=0 skip_total=0 degraded_total=0
   local cr_t=0 cr_o=0 cr_u=0
-  local deg_self=0 deg_self_reasons="" deg_other_notwl=0 deg_other_other=0
+  local deg_self_notwl=0 deg_self_notwl_reasons="" deg_self_real=0 deg_self_real_reasons="" deg_other_notwl=0 deg_other_other=0
   local no_sample_slots="" slot_count=0
 
   while IFS='|' read -r name port file; do
@@ -683,10 +688,18 @@ verify_metrics() {
     self_lines=$(printf '%s\n' "${lines}" | grep "^maas_three_tier_degradation_total{" | grep "tenant_id=\"${TENANT}\"" || true)
     other_lines=$(printf '%s\n' "${lines}" | grep "^maas_three_tier_degradation_total{" | grep -v "tenant_id=\"${TENANT}\"" || true)
     if [[ -n "${self_lines}" ]]; then
-      local v
-      v=$(printf '%s\n' "${self_lines}" | awk '{s+=$NF} END{print s+0}')
-      deg_self=$((deg_self + v))
-      deg_self_reasons="${deg_self_reasons}$(printf '%s\n' "${self_lines}" | sed -E 's/.*reason="([^"]+)".* ([0-9.eE+-]+)$/\1=\2/' | tr '\n' ' ')"
+      # ★ 2026-12-31（R-L463-5）：not_whitelisted 单独分流（进程内累计含扩围前计数）
+      local v_notwl v_real
+      v_notwl=$(printf '%s\n' "${self_lines}" | awk '/reason="not_whitelisted"/{s+=$NF} END{print s+0}')
+      v_real=$(printf '%s\n' "${self_lines}" | awk '!/reason="not_whitelisted"/{s+=$NF} END{print s+0}')
+      if [[ "${v_notwl}" != "0" ]]; then
+        deg_self_notwl=$((deg_self_notwl + v_notwl))
+        deg_self_notwl_reasons="${deg_self_notwl_reasons}$(printf '%s\n' "${self_lines}" | awk '/reason="not_whitelisted"/' | sed -E 's/.*reason="([^"]+)".* ([0-9.eE+-]+)$/\1=\2/' | tr '\n' ' ')"
+      fi
+      if [[ "${v_real}" != "0" ]]; then
+        deg_self_real=$((deg_self_real + v_real))
+        deg_self_real_reasons="${deg_self_real_reasons}$(printf '%s\n' "${self_lines}" | awk '!/reason="not_whitelisted"/' | sed -E 's/.*reason="([^"]+)".* ([0-9.eE+-]+)$/\1=\2/' | tr '\n' ' ')"
+      fi
     fi
     if [[ -n "${other_lines}" ]]; then
       deg_other_notwl=$((deg_other_notwl + $(printf '%s\n' "${other_lines}" | awk '/reason="not_whitelisted"/{s+=$NF} END{print s+0}')))
@@ -717,10 +730,15 @@ verify_metrics() {
   log_info "  three_tier_deduction_credits_total：tenant=${cr_t} org=${cr_o} user=${cr_u}"
 
   # ★ 被测白名单租户自身降级 = FAIL（三层扣减没按预期发生）
-  if [[ "${deg_self}" == "0" ]]; then
+  # ★ 2026-12-31（R-L463-5）：not_whitelisted 单独分流为 WARN —— 租户若在进程存活期间
+  #   扩围进白名单，扩围前的 not_whitelisted 会在同一进程内计数器里累计（实测 1895 次）
+  #   ⇒ 判 FAIL 属假失败。白名单内降级（其余 reason）仍判 FAIL。
+  if [[ "${deg_self_real}" == "0" && "${deg_self_notwl}" == "0" ]]; then
     pass "被测租户 ${TENANT} 的 degradation = 0（该租户未发生任何降级）"
+  elif [[ "${deg_self_real}" == "0" ]]; then
+    warn "被测租户 ${TENANT} 仅有 not_whitelisted 累计 ${deg_self_notwl} 次（${deg_self_notwl_reasons}）⇒ 该租户在未被白名单覆盖时回落租户单层（进程内累计：扩围前／白名单变更窗口的计数也会留在这里，不判 FAIL）；扩围后是否仍有新增看 §5b 的 24h 增量"
   else
-    fail "被测租户 ${TENANT} 发生降级 ${deg_self} 次（${deg_self_reasons}）⇒ 白名单内租户的组织/用户层未按预期扣减"
+    fail "被测租户 ${TENANT} 发生白名单内降级 ${deg_self_real} 次（${deg_self_real_reasons}）⇒ 白名单内租户的组织/用户层未按预期扣减"
   fi
 
   # ★ 其它租户：设计内回落只 WARN（灰度未扩围），不判 FAIL
