@@ -3796,8 +3796,14 @@ func (e *Executor) applyOpenAITailTransformsNative(params *ExecParams, cand prov
 			profileName = params.ClientID.Fingerprint.ClientProfile
 		}
 		if profileName != "" {
-			bodyBytes, _ = disguise.Apply(bodyBytes, nil, nil, profileName, 0)
-			slog.Debug("disguise layer applied", "profile", profileName)
+			if profile, ok := disguise.LoadProfiles("")[profileName]; ok {
+				applicationID := 0
+				if params.AppID != nil {
+					applicationID = *params.AppID
+				}
+				bodyBytes, _ = disguise.Apply(bodyBytes, nil, &profile, params.TenantID, applicationID)
+				slog.Debug("disguise layer applied", "profile", profileName)
+			}
 		}
 	}
 	if params.SessionKey != "" && cand.SupportsPromptCache {
