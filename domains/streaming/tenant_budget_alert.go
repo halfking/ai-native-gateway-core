@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
@@ -22,6 +23,28 @@ type TenantQuotaAlertEvent struct {
 // tenantQuotaAlertSink is assigned during gateway assembly. nil keeps the
 // pre-existing log-only behavior; the external router supplies dedupe.
 var tenantQuotaAlertSink atomic.Value
+
+// tenantQuotaAlertSlots bounds the number of quota-alert deliveries that may
+// run concurrently.
+//
+// ★ 2027-01-01 修正轮（P2-1，12h 审计独立复核发现）：告警投递是**出网 HTTP**
+// （alertrouter 的 sendChannel → postJSON → client.Do），而投递点位于**计费
+// 请求主路径**（domains/streaming/handler.go:2006 的预算闸内，在上游调用之前）
+// ⇒ 一个不可达的 webhook 会让**每一个跨阈值请求**同步等待至多
+// 5s×通道数（alertrouter 的 HTTPTimeout 默认 5s、通道串行、无 goroutine）。
+// 且投递失败**不写去重时间戳**（alertrouter 只在 anySent 时写）
+// ⇒ 下一个请求立即重投 ⇒ 延迟被逐请求放大。
+//
+// ⇒ 投递改为「有界异步」：信号量 + 满了就丢 + panic 守卫 + 有界超时。
+// 范式同 domains/streaming/executors/health_tracker.go 的 spawnHealthWrite。
+// 语义代价：投递失败不再阻塞请求（告警是警告，不是计费请求的前置条件）；
+// 被丢弃的告警不写去重时间戳 ⇒ 下一个跨阈值请求会重试。
+var tenantQuotaAlertSlots = make(chan struct{}, 16)
+
+// tenantQuotaAlertTimeout bounds a single delivery attempt.
+//
+// ★ 取 10s：alertrouter 的单通道 HTTPTimeout 默认 5s ⇒ 留一倍余量给多通道串行。
+const tenantQuotaAlertTimeout = 10 * time.Second
 
 // SetTenantQuotaAlertSink installs the production alert adapter.
 //
@@ -48,24 +71,54 @@ func SetTenantQuotaAlertSink(sink func(context.Context, TenantQuotaAlertEvent)) 
 	maas.SetTenantQuotaAlertSink(emitTenantQuotaAlert)
 }
 
+// emitTenantQuotaAlert 把一条 maas 层告警适配成 streaming 层事件并投递。
+//
+// ★ 投递是**有界异步**的（2027-01-01 修正轮 P2-1）：
+// 本函数在**计费请求主路径**上被调用，而 sink 的实现会做出网 HTTP
+// ⇒ 同步投递会让一个不可达的 webhook 把每个跨阈值请求拖慢 5s×通道数。
+// ⇒ 本函数只做「取信号量 + 起 goroutine」，立刻返回；
+// 真正的投递在 goroutine 里做，带 panic 守卫与有界超时。
+//
+// ★ ctx 语义：请求 ctx 在 handler 返回时即被取消 ⇒ goroutine 内**不能**直接
+// 用它（否则每次投递都是 "context canceled"）⇒ 用 context.WithoutCancel
+// 脱离取消、再加有界超时（同 domains/streaming/executors/health_tracker.go）。
 func emitTenantQuotaAlert(ctx context.Context, alert maas.TenantQuotaAlert) {
 	sink, _ := tenantQuotaAlertSink.Load().(func(context.Context, TenantQuotaAlertEvent))
 	if sink == nil {
 		return
 	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			slog.Warn("tenant quota alert sink panicked",
-				"tenant_id", alert.TenantID,
-				"panic", recovered)
-		}
-	}()
-	sink(ctx, TenantQuotaAlertEvent{
+	select {
+	case tenantQuotaAlertSlots <- struct{}{}:
+	default:
+		// ★ 满了就丢：告警是警告，不是请求的前置条件 ⇒
+		// 丢一条不能变成「拖慢/拒绝计费请求」。
+		slog.Warn("tenant quota alert delivery bound reached, alert dropped",
+			"tenant_id", alert.TenantID)
+		return
+	}
+	event := TenantQuotaAlertEvent{
 		TenantID:        alert.TenantID,
 		Message:         alert.Message(),
 		ThresholdText:   formatTenantQuotaThreshold(alert.ThresholdPercent),
 		EnforcementMode: alert.EnforcementMode,
-	})
+	}
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Warn("tenant quota alert sink panicked",
+					"tenant_id", alert.TenantID,
+					"panic", recovered)
+			}
+			<-tenantQuotaAlertSlots
+		}()
+		deliverCtx := ctx
+		if deliverCtx == nil {
+			deliverCtx = context.Background()
+		}
+		deliverCtx, cancel := context.WithTimeout(context.WithoutCancel(deliverCtx), tenantQuotaAlertTimeout)
+		defer cancel()
+		sink(deliverCtx, event)
+	}()
 }
 
 func formatTenantQuotaThreshold(percent float64) string {

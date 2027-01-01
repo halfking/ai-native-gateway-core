@@ -4,9 +4,15 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
+
+// tenantQuotaAlertWait 是「等一次异步投递落地」的统一等待上限。
+//
+// ★ 投递是**有界异步**的（2027-01-01 修正轮 P2-1）⇒ 用例不能假设「调完即到」。
+const tenantQuotaAlertWait = 5 * time.Second
 
 func TestTenantQuotaAlertSinkWiring(t *testing.T) {
 	previous := tenantQuotaAlertSink.Load()
@@ -17,11 +23,12 @@ func TestTenantQuotaAlertSinkWiring(t *testing.T) {
 		tenantQuotaAlertSink.Store(previous)
 	})
 
-	var calls atomic.Int32
-	var got TenantQuotaAlertEvent
+	type delivery struct {
+		event TenantQuotaAlertEvent
+	}
+	delivered := make(chan delivery, 4)
 	tenantQuotaAlertSink.Store(func(_ context.Context, event TenantQuotaAlertEvent) {
-		calls.Add(1)
-		got = event
+		delivered <- delivery{event: event}
 	})
 	emitTenantQuotaAlert(context.Background(), maas.TenantQuotaAlert{
 		TenantID:           "tenant-1",
@@ -30,20 +37,38 @@ func TestTenantQuotaAlertSinkWiring(t *testing.T) {
 		ThresholdPercent:   0.9,
 		EnforcementMode:    maas.BudgetEnforcementWarn,
 	})
-	if calls.Load() != 1 {
-		t.Fatalf("sink calls = %d, want 1", calls.Load())
-	}
-	if got.TenantID != "tenant-1" || got.Message != "tenant=tenant-1 spent=1800/2000 cents threshold=90.00% mode=warn" ||
-		got.ThresholdText != "90%" || got.EnforcementMode != maas.BudgetEnforcementWarn {
-		t.Fatalf("router event drifted: %+v", got)
+
+	select {
+	case got := <-delivered:
+		event := got.event
+		if event.TenantID != "tenant-1" || event.Message != "tenant=tenant-1 spent=1800/2000 cents threshold=90.00% mode=warn" ||
+			event.ThresholdText != "90%" || event.EnforcementMode != maas.BudgetEnforcementWarn {
+			t.Fatalf("router event drifted: %+v", event)
+		}
+	case <-time.After(tenantQuotaAlertWait):
+		t.Fatal("alert was not delivered within the wait window")
 	}
 }
 
 func TestTenantQuotaAlertSinkPanicIsContained(t *testing.T) {
 	previous := tenantQuotaAlertSink.Load()
 	t.Cleanup(func() { tenantQuotaAlertSink.Store(previous) })
-	tenantQuotaAlertSink.Store(func(context.Context, TenantQuotaAlertEvent) { panic("test sink panic") })
+
+	started := make(chan struct{})
+	tenantQuotaAlertSink.Store(func(context.Context, TenantQuotaAlertEvent) {
+		close(started)
+		panic("test sink panic")
+	})
 	emitTenantQuotaAlert(context.Background(), maas.TenantQuotaAlert{TenantID: "tenant-1"})
+
+	// ★ 投递在 goroutine 里 ⇒ panic 若没被兜住，**整个测试进程会死**
+	// ⇒ 这里能走到下一行，本身就是「panic 被兜住了」的证据。
+	select {
+	case <-started:
+	case <-time.After(tenantQuotaAlertWait):
+		t.Fatal("sink was not invoked within the wait window")
+	}
+	time.Sleep(100 * time.Millisecond)
 }
 
 // TestTenantQuotaAlertProductionAssemblyClosesMaasDeliveryPath 是 12h 审计
@@ -67,11 +92,12 @@ func TestTenantQuotaAlertProductionAssemblyClosesMaasDeliveryPath(t *testing.T) 
 		maas.SetTenantQuotaAlertSink(nil)
 	})
 
-	var delivered atomic.Int32
-	var got TenantQuotaAlertEvent
+	type delivery struct {
+		event TenantQuotaAlertEvent
+	}
+	delivered := make(chan delivery, 8)
 	record := func(_ context.Context, event TenantQuotaAlertEvent) {
-		delivered.Add(1)
-		got = event
+		delivered <- delivery{event: event}
 	}
 
 	verdict := &maas.MonthlyBudgetVerdict{
@@ -87,18 +113,101 @@ func TestTenantQuotaAlertProductionAssemblyClosesMaasDeliveryPath(t *testing.T) 
 	tenantQuotaAlertSink.Store(record)
 	maas.SetTenantQuotaAlertSink(nil)
 	maas.MaybeEmitTenantQuotaAlert(context.Background(), verdict)
-	if delivered.Load() != 0 {
-		t.Fatalf("pre-assembly delivery = %d, want 0 (maas sink must stay nil before assembly)", delivered.Load())
+	select {
+	case got := <-delivered:
+		t.Fatalf("pre-assembly must not deliver, got %+v", got.event)
+	case <-time.After(200 * time.Millisecond):
+		// 期望路径：什么都没投递。
 	}
 
 	// ── 正向：生产装配路径。cmd/gateway 只调用这一个函数。
 	SetTenantQuotaAlertSink(record)
 	maas.MaybeEmitTenantQuotaAlert(context.Background(), verdict)
-	if delivered.Load() != 1 {
-		t.Fatalf("post-assembly delivery = %d, want 1 (maas→streaming path must be closed)", delivered.Load())
+	select {
+	case got := <-delivered:
+		event := got.event
+		if event.TenantID != "tenant-loop" || event.ThresholdText != "80%" ||
+			event.EnforcementMode != maas.BudgetEnforcementWarn {
+			t.Fatalf("router event drifted: %+v", event)
+		}
+	case <-time.After(tenantQuotaAlertWait):
+		t.Fatal("post-assembly delivery did not arrive: maas→streaming path is not closed")
 	}
-	if got.TenantID != "tenant-loop" || got.ThresholdText != "80%" ||
-		got.EnforcementMode != maas.BudgetEnforcementWarn {
-		t.Fatalf("router event drifted: %+v", got)
+}
+
+// TestTenantQuotaAlertDeliveryDoesNotBlockRequestPath 是 12h 审计 P2-1 的
+// 回归门：告警投递必须在**请求主路径之外**完成。
+//
+// ★ 原始形态：投递同步执行，而投递点是出网 HTTP ⇒ 一个不可达的 webhook 会
+// 让每个跨阈值请求同步等待至多 5s×通道数（alertrouter 的 HTTPTimeout 默认
+// 5s、通道串行）⇒ 告警通道故障会放大成计费请求的延迟故障。
+func TestTenantQuotaAlertDeliveryDoesNotBlockRequestPath(t *testing.T) {
+	previous := tenantQuotaAlertSink.Load()
+	t.Cleanup(func() {
+		if previous == nil {
+			return
+		}
+		tenantQuotaAlertSink.Store(previous)
+	})
+
+	release := make(chan struct{})
+	var sinkCalls atomic.Int32
+	tenantQuotaAlertSink.Store(func(context.Context, TenantQuotaAlertEvent) {
+		sinkCalls.Add(1)
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+
+	start := time.Now()
+	emitTenantQuotaAlert(context.Background(), maas.TenantQuotaAlert{TenantID: "tenant-block"})
+	elapsed := time.Since(start)
+
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("emitTenantQuotaAlert blocked for %s ⇒ delivery is back on the request path", elapsed)
+	}
+	// 投递最终仍会发生（只是不在调用方线程上）。
+	deadline := time.Now().Add(tenantQuotaAlertWait)
+	for time.Now().Before(deadline) {
+		if sinkCalls.Load() > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("sink was never invoked ⇒ delivery was dropped instead of deferred")
+}
+
+// TestTenantQuotaAlertDeliveryIsBounded 钉死「有界」：并发投递数不得超过信号量
+// 容量，超出的部分被丢弃（而不是无限起 goroutine）。
+func TestTenantQuotaAlertDeliveryIsBounded(t *testing.T) {
+	previous := tenantQuotaAlertSink.Load()
+	t.Cleanup(func() {
+		if previous == nil {
+			return
+		}
+		tenantQuotaAlertSink.Store(previous)
+	})
+
+	release := make(chan struct{})
+	var sinkCalls atomic.Int32
+	tenantQuotaAlertSink.Store(func(context.Context, TenantQuotaAlertEvent) {
+		sinkCalls.Add(1)
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+
+	capSlots := cap(tenantQuotaAlertSlots)
+	for i := 0; i < capSlots+5; i++ {
+		emitTenantQuotaAlert(context.Background(), maas.TenantQuotaAlert{TenantID: "tenant-bound"})
+	}
+	// 等所有已启动的 goroutine 都进到 sink 里。
+	deadline := time.Now().Add(tenantQuotaAlertWait)
+	for time.Now().Before(deadline) && sinkCalls.Load() < int32(capSlots) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := sinkCalls.Load(); got > int32(capSlots) {
+		t.Fatalf("concurrent deliveries = %d, want <= %d ⇒ the bound is not enforced", got, capSlots)
+	}
+	if got := sinkCalls.Load(); got != int32(capSlots) {
+		t.Fatalf("concurrent deliveries = %d, want %d ⇒ slots were dropped while capacity was free", got, capSlots)
 	}
 }
