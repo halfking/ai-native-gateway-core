@@ -53,9 +53,16 @@ func classifyAdapterProbeStatus(status int) string {
 }
 
 // classifyAdapterProbeError 把探测阶段的网络/上下文错误归类。
+//
+// ★ 2027-01-02 审计 F-03：调用方取消（context.Canceled）与上游故障是两件事
+// —— 客户端断开不是"上游不可达"的证据。取消单列 canceled，避免把一次
+// 人工/客户端侧中断记成 network 故障并写进健康快照。
 func classifyAdapterProbeError(err error) string {
 	if err == nil {
 		return ""
+	}
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"
@@ -109,11 +116,15 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 	// ★ 2027-01-01 audit P3-1: resolve the allowlisted host and validate every
 	// resolved IP against the forbidden-probe ranges before any request; the
 	// probe client is then pinned to those validated IPs (no second DNS lookup).
-	// The lookup shares the probe's 3s budget so a slow resolver cannot stretch
-	// the request beyond adapterHealthCheckTimeout.
+	// ★ 2027-01-02 审计 F-01：解析与请求**共用同一份 3s 预算**——解析用掉的
+	//   时间从请求预算里扣，而不是再给请求一份新的 3s。此前解析用 rctx
+	//   （3s）后立刻取消，探测又用 r.Context() 另起 3s ⇒ 单次探测最长 ~6s，
+	//   与"解析共享探测预算"的声明不符。现在 rctx 贯穿解析与探测，
+	//   探测内部 WithTimeout 取更早的那个 deadline ⇒ 总时长封顶 3s。
 	rctx, rcancel := context.WithTimeout(r.Context(), adapterHealthCheckTimeout)
+	defer rcancel()
+	start := time.Now()
 	pinnedIPs, rerr := resolveProbeHostIPs(rctx, host)
-	rcancel()
 	if rerr != nil {
 		result.Error = rerr.Error()
 		if errors.Is(rerr, errForbiddenProbeAddr) {
@@ -122,7 +133,10 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 			result.ErrorKind = classifyAdapterProbeError(rerr)
 		}
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
-		c.recordProbeState(tenant, adapter.Name, result)
+		// ★ F-03：解析阶段被调用方取消 ⇒ 没有得到任何上游结论 ⇒ 不写健康快照。
+		if result.ErrorKind != "canceled" {
+			c.recordProbeState(tenant, adapter.Name, result)
+		}
 		if errors.Is(rerr, errForbiddenProbeAddr) {
 			// Security refusal: same 422 shape as a literally forbidden host.
 			_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
@@ -134,8 +148,8 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	start := time.Now()
-	status, probeErr := probeAdapterEndpoint(r.Context(), endpointURL, host, pinnedIPs, adapter)
+	status, probeErr := probeAdapterEndpoint(rctx, endpointURL, host, pinnedIPs, adapter)
+	// 延迟口径含解析（F-01）：对外报的是"这次探测花了多久"，不是"请求花了多久"。
 	result.LatencyMs = time.Since(start).Milliseconds()
 	result.StatusCode = status
 	if probeErr != nil {
@@ -146,7 +160,11 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 			result.ErrorKind = classifyAdapterProbeStatus(status)
 		}
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
-		c.recordProbeState(tenant, adapter.Name, result)
+		// ★ F-03：调用方取消 ⇒ 不是上游故障 ⇒ 不写健康快照（否则一次
+		//   人工中断会把适配器永久钉在 unhealthy，见 F-02 的失效期）。
+		if result.ErrorKind != "canceled" {
+			c.recordProbeState(tenant, adapter.Name, result)
+		}
 		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
 		return
 	}

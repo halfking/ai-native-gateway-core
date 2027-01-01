@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateAdapterProbeTargetRejectsMetadata(t *testing.T) {
@@ -404,6 +405,49 @@ func TestControlPlaneHealthConsumesLastProbeAndErrorKind(t *testing.T) {
 	}
 }
 
+// ★ 2027-01-02 审计 F-01：解析与请求共用同一份 3s 预算。
+// 解析慢 2.5s ＋ 上游慢 2s ⇒ 整体必须被 3s 预算截断（≤ ~3.5s），
+// 而不是"解析 3s ＋ 请求再 3s"（旧实现 ⇒ ~4.5s）。
+func TestAdapterHealthCheckSharesSingleTimeoutBudget(t *testing.T) {
+	orig := probeLookupIP
+	defer func() { probeLookupIP = orig }()
+	probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		select {
+		case <-time.After(2500 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+	}
+
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(2 * time.Second)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer up.Close()
+	// 用主机名（不是 IP 字面量）⇒ 解析路径才会被走到（IP 字面量跳过 DNS）。
+	host := strings.Replace(up.URL, "127.0.0.1", "budget-demo.test", 1)
+
+	_, srv := newTestGateway(t, nil)
+	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters",
+		"{\"name\":\"budget-demo\",\"endpoint\":\""+host+"\",\"enabled\":true}")
+	if status != http.StatusCreated {
+		t.Fatalf("create adapter status=%d raw=%s", status, raw)
+	}
+
+	start := time.Now()
+	_, probeBody, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/budget-demo/health-check", "")
+	elapsed := time.Since(start)
+	// 3s 预算 ＋ 进程内开销余量；旧实现（解析 3s ＋ 请求 3s）会超过 4s。
+	if elapsed > 4*time.Second {
+		t.Fatalf("probe took %v: the lookup must share the request's 3s budget (raw=%s)", elapsed, raw)
+	}
+	// 预算被解析吃掉 ⇒ 请求被截断 ⇒ 归类为 timeout（而不是拿满 2s 后成功）。
+	if probeBody["error_kind"] != "timeout" {
+		t.Fatalf("expected timeout after the shared budget was consumed, got %v (raw=%s)", probeBody, raw)
+	}
+}
+
 func findHealthAdapter(t *testing.T, body map[string]any, name string) map[string]any {
 	t.Helper()
 	list, _ := body["adapters"].([]any)
@@ -415,4 +459,95 @@ func findHealthAdapter(t *testing.T, body map[string]any, name string) map[strin
 	}
 	t.Fatalf("adapter %q not found in health body=%v", name, body)
 	return nil
+}
+
+// ★ 2027-01-02 审计 F-03：调用方取消不是上游故障 ⇒ 必须单列 canceled，
+// 不得与 network 混同（否则一次客户端中断会被记成"上游不可达"）。
+func TestClassifyAdapterProbeErrorDistinguishesCancel(t *testing.T) {
+	if got := classifyAdapterProbeError(context.Canceled); got != "canceled" {
+		t.Fatalf("canceled ⇒ %q, want canceled", got)
+	}
+	if got := classifyAdapterProbeError(context.DeadlineExceeded); got != "timeout" {
+		t.Fatalf("deadline ⇒ %q, want timeout", got)
+	}
+	if got := classifyAdapterProbeError(fmt.Errorf("boom: %w", context.Canceled)); got != "canceled" {
+		t.Fatalf("wrapped canceled ⇒ %q, want canceled", got)
+	}
+	if got := classifyAdapterProbeError(errors.New("connection refused")); got != "network" {
+		t.Fatalf("plain error ⇒ %q, want network", got)
+	}
+	if got := classifyAdapterProbeError(nil); got != "" {
+		t.Fatalf("nil ⇒ %q, want empty", got)
+	}
+}
+
+// ★ 2027-01-02 审计 F-02：探测快照有有效期。
+// 新鲜 ⇒ health_source=probe 且失败结论生效；
+// 过期 ⇒ 退回 passive（启用且未熔断）并显式标注 stale + age_seconds，
+// 避免"很久以前的一次失败"把适配器永久钉在 unhealthy。
+func TestControlPlaneHealthProbeSnapshotExpires(t *testing.T) {
+	g, _ := newTestGateway(t, nil)
+	if err := g.store.PutAdapter(context.Background(), Adapter{
+		Name:      "probe-demo",
+		Endpoint:  "http://127.0.0.1:1/mcp",
+		Enabled:   true,
+		TenantID:  "default",
+		CreatedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("put adapter: %v", err)
+	}
+	cp := NewControlPlane(g)
+
+	// 一次失败的主动探测（401）⇒ 快照落库。
+	cp.recordProbeState("default", "probe-demo", adapterHealthCheckResult{
+		OK: false, StatusCode: 401, ErrorKind: "auth", Error: "upstream status 401",
+	})
+
+	body := healthBody(t, cp)
+	adapter := findHealthAdapter(t, body, "probe-demo")
+	if adapter["healthy"] != false || adapter["health_source"] != "probe" {
+		t.Fatalf("fresh probe health=%v source=%v", adapter["healthy"], adapter["health_source"])
+	}
+	last, _ := adapter["last_probe"].(map[string]any)
+	if last["stale"] != false {
+		t.Fatalf("fresh snapshot must not be stale: %v", last)
+	}
+
+	// 把快照时间回拨到 TTL 之外 ⇒ 结论退场，健康口径退回 passive。
+	cp.probeMu.Lock()
+	key := probeStateKey("default", "probe-demo")
+	st := cp.probeStates[key]
+	st.CheckedAt = st.CheckedAt.Add(-2 * probeStateTTL)
+	cp.probeStates[key] = st
+	cp.probeMu.Unlock()
+
+	body = healthBody(t, cp)
+	adapter = findHealthAdapter(t, body, "probe-demo")
+	if adapter["healthy"] != true || adapter["health_source"] != "passive" {
+		t.Fatalf("stale probe health=%v source=%v (must fall back to passive)", adapter["healthy"], adapter["health_source"])
+	}
+	last, _ = adapter["last_probe"].(map[string]any)
+	if last["stale"] != true {
+		t.Fatalf("expired snapshot must be marked stale: %v", last)
+	}
+	if _, ok := last["age_seconds"]; !ok {
+		t.Fatalf("expired snapshot must expose age_seconds: %v", last)
+	}
+}
+
+// healthBody 直接调用控制面 /health 并解析响应体。
+func healthBody(t *testing.T, cp *ControlPlane) map[string]any {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/mcp/control/health", nil)
+	req.Header.Set("X-Admin-Token", "admin-token")
+	cp.handleHealth(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode health body: %v", err)
+	}
+	return body
 }

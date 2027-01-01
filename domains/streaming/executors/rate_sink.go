@@ -64,10 +64,20 @@ type rateSinkEntry struct {
 	expiresAt time.Time
 }
 
+// rateSinkSweepInterval 是过期条目全量清理的最小间隔（2027-01-02 审计 F-04）。
+//
+// ★ 此前每次 Put 都全表扫描一遍 map（持锁 O(n)）：条目数随 (credential, model)
+// 组合增长 ⇒ 写放大到 O(n²)，且 429 高发时每次写都要把全局锁按在 n 个条目上。
+// 现在扫描按时间摊销（最多每分钟一次），写路径回到 O(1)；单键过期仍由 Get
+// 惰性删除兜底 ⇒ "map 不长期累积"的原意不变。
+const rateSinkSweepInterval = time.Minute
+
 // MemoryRateSink 是 RateSinkStore 的进程内默认实现。
 type MemoryRateSink struct {
 	mu    sync.Mutex
 	items map[string]rateSinkEntry
+	// lastSweep 是最近一次全量清理的时刻（持锁访问）。
+	lastSweep time.Time
 }
 
 // NewMemoryRateSink 构造进程内沉底存储。
@@ -79,17 +89,24 @@ func rateSinkKey(credID int, model string) string {
 	return strconv.Itoa(credID) + "/" + strings.TrimSpace(model)
 }
 
-// Put 记一次沉底信号，并顺手清理已过期条目避免进程内 map 长期累积。
+// Put 记一次沉底信号，并按时间摊销地清理已过期条目，避免进程内 map 长期累积。
+//
+// ★ 2027-01-02 审计 F-04：全量清理从"每次写都扫"改为"最多每
+// rateSinkSweepInterval 扫一次"⇒ 写路径 O(1)，锁持有时间不再随
+// 条目数线性增长。单键过期由 Get 惰性删除 ⇒ 读到的结论始终是新的。
 func (s *MemoryRateSink) Put(_ context.Context, credID int, model string, at time.Time, ttl time.Duration) {
 	if s == nil {
 		return
 	}
 	now := time.Now()
 	s.mu.Lock()
-	for k, v := range s.items {
-		if now.After(v.expiresAt) {
-			delete(s.items, k)
+	if now.Sub(s.lastSweep) >= rateSinkSweepInterval {
+		for k, v := range s.items {
+			if now.After(v.expiresAt) {
+				delete(s.items, k)
+			}
 		}
+		s.lastSweep = now
 	}
 	s.items[rateSinkKey(credID, model)] = rateSinkEntry{at: at, expiresAt: at.Add(ttl)}
 	s.mu.Unlock()

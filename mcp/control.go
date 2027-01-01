@@ -53,6 +53,15 @@ type adapterProbeState struct {
 	CheckedAt  time.Time
 }
 
+// probeStateTTL 是一次主动探测结论的有效期（2027-01-02 审计 F-02）。
+//
+// 主动探测只在管理员显式触发时发生，仓库内没有后台探测器
+// （grep：mcp/ 与 cmd/gateway/ 内只有手动触发的 handleAdapterHealthCheck）
+// ⇒ 结论会无限期停留在 /health 上。超过该窗口后快照退场：健康口径退回
+// passive（启用且未熔断），并显式标注 stale 与 age_seconds，避免
+// "很久以前的一次失败"被当成当下事实把适配器永久钉在 unhealthy。
+const probeStateTTL = 10 * time.Minute
+
 func probeStateKey(tenant, name string) string { return tenant + "\x00" + name }
 
 func (c *ControlPlane) recordProbeState(tenant, name string, result adapterHealthCheckResult) {
@@ -64,16 +73,26 @@ func (c *ControlPlane) recordProbeState(tenant, name string, result adapterHealt
 	if c.probeStates == nil {
 		c.probeStates = map[string]adapterProbeState{}
 	}
+	now := time.Now().UTC()
+	// 过期快照清理：探测是低频动作，一次全量扫描成本可忽略，但保证
+	// map 不会随 tenant×adapter 组合无限增长。
+	for k, v := range c.probeStates {
+		if now.Sub(v.CheckedAt) > probeStateTTL {
+			delete(c.probeStates, k)
+		}
+	}
 	c.probeStates[probeStateKey(tenant, name)] = adapterProbeState{
 		OK:         result.OK,
 		StatusCode: result.StatusCode,
 		LatencyMs:  result.LatencyMs,
 		ErrorKind:  result.ErrorKind,
 		Error:      result.Error,
-		CheckedAt:  time.Now().UTC(),
+		CheckedAt:  now,
 	}
 }
 
+// lastProbeState 返回最近一次主动探测快照是否存在（不判断新鲜度）。
+// 新鲜度由调用方按 probeStateTTL 分层判断，避免"存在即新鲜"的误报。
 func (c *ControlPlane) lastProbeState(tenant, name string) (adapterProbeState, bool) {
 	if c == nil {
 		return adapterProbeState{}, false
@@ -362,11 +381,18 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"capability":    a.Capability,
 		}
 		if st, has := c.lastProbeState(tenant, a.Name); has {
-			source = "probe"
-			item["health_source"] = source
-			if !st.OK {
-				ok = false
-				item["healthy"] = false
+			// 新鲜度分层（2027-01-02 审计 F-02）：探测快照只在其 TTL 内
+			// 作为健康判据；过期后退回 passive 口径，但仍显式暴露
+			// stale/age_seconds，让运维看得见"结论有多旧"。
+			age := time.Since(st.CheckedAt)
+			fresh := age <= probeStateTTL
+			if fresh {
+				source = "probe"
+				item["health_source"] = source
+				if !st.OK {
+					ok = false
+					item["healthy"] = false
+				}
 			}
 			item["last_probe"] = map[string]any{
 				"ok":          st.OK,
@@ -375,6 +401,8 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 				"error_kind":  st.ErrorKind,
 				"error":       st.Error,
 				"checked_at":  st.CheckedAt.Format(time.RFC3339),
+				"stale":       !fresh,
+				"age_seconds": int(age.Seconds()),
 			}
 		}
 		if ok {

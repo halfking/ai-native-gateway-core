@@ -127,7 +127,9 @@ func TestNewRouterWiresRateSinkByDefault(t *testing.T) {
 	}
 }
 
-// 进程内存储淘汰：过期条目在 Get 和后续 Put 时会被删除，不无限累积。
+// 进程内存储淘汰：过期条目在 Get 时按键删除；全量清理按时间摊销
+// （★ 2027-01-02 审计 F-04：此前每次 Put 都全表扫描 ⇒ 写放大 O(n²)、
+// 锁持有时间随条目数线性增长；现在最多每 rateSinkSweepInterval 扫一次）。
 func TestMemoryRateSinkEvictsExpiredEntries(t *testing.T) {
 	store := NewMemoryRateSink()
 	expiredAt := time.Now().Add(-2 * RateSinkTTL)
@@ -145,13 +147,26 @@ func TestMemoryRateSinkEvictsExpiredEntries(t *testing.T) {
 		t.Fatal("expired entry 1/m must be evicted on Get")
 	}
 
-	// Put 新条目时应顺手清理其余已过期条目（2/m）。
+	// 摊销窗口内的 Put 不做全量扫描（写路径 O(1)）：2/m 仍在。
 	store.Put(context.Background(), 3, "m", time.Now(), RateSinkTTL)
 	store.mu.Lock()
 	_, still2 := store.items[rateSinkKey(2, "m")]
 	count := len(store.items)
 	store.mu.Unlock()
-	if still2 || count != 1 {
-		t.Fatalf("after Put prune: still2=%v count=%d, want false / 1", still2, count)
+	if !still2 || count != 2 {
+		t.Fatalf("inside sweep window: still2=%v count=%d, want true / 2 (no full scan)", still2, count)
+	}
+
+	// 窗口过去后，下一次 Put 触发全量清理 ⇒ 2/m 被淘汰，map 不累积。
+	store.mu.Lock()
+	store.lastSweep = time.Now().Add(-2 * rateSinkSweepInterval)
+	store.mu.Unlock()
+	store.Put(context.Background(), 4, "m", time.Now(), RateSinkTTL)
+	store.mu.Lock()
+	_, still2 = store.items[rateSinkKey(2, "m")]
+	count = len(store.items)
+	store.mu.Unlock()
+	if still2 || count != 2 {
+		t.Fatalf("after sweep: still2=%v count=%d, want false / 2", still2, count)
 	}
 }

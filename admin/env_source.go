@@ -524,8 +524,13 @@ func fileWritableByProcess(path string) bool {
 	if err != nil {
 		return false
 	}
-	uid := os.Geteuid()
-	owned := envFileOwnerUID(st) == uid
+	// ★ 2027-01-02 审计 F-05：Windows 上 os.Geteuid() 返回 -1，而
+	//   envFileOwnerUID 在 Windows 也返回 -1（无 POSIX UID 语义）⇒
+	//   旧写法 "-1 == -1" 恒真 ⇒ "非属主" 分支被跳过 ⇒ 权限位检查
+	//   形同虚设，"可写"判定在 Windows 上恒真，与 env_stat_windows.go
+	//   注释声明的"退化为权限位检查"不符。uid<0（无 UID 语义的平台）
+	//   显式判为"非属主"，让权限位检查真正生效。
+	owned := envFileOwnedByProcess(st)
 	if !owned && st.Mode().Perm()&0200 == 0 {
 		return false
 	}
@@ -534,8 +539,7 @@ func fileWritableByProcess(path string) bool {
 	if err != nil {
 		return false
 	}
-	duid := envFileOwnerUID(ds)
-	downed := duid == uid
+	downed := envFileOwnedByProcess(ds)
 	if !downed && ds.Mode().Perm()&0200 == 0 {
 		return false
 	}
