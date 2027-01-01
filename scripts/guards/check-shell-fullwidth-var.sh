@@ -78,7 +78,34 @@ fi
 # 判「是否未绑定」不能 grep 中文「未绑定的变量」—— bash 的报错文案随 locale 变，
 # 非 UTF-8 locale 下 grep 匹配不到，探针会假阴性、门直接 ABORT（我自己踩过）。
 # 改判稳定特征：报错里变量名后紧跟一个非 ASCII 字节。
+#
+# ★★★ 2027-01-01 修正轮（12h 审计 F-05，★ 上档遗留的「偶发 rc=139」★）：
+# ★★ **本函数被弃用，改为只看子 shell 的【退出码】**（★ `_probe_absorbs` ★）。
+# ★★ 原因（★ 实测拿到崩溃现场 ★）：★ 旧实现把子 shell 的**报错文本收进父 shell 的
+# ★★   变量**（`probe_out=$(...)`）⇒ ★★ 那个文本里含一个**被截断的多字节字符**
+# ★★   （bash 3.2 的「变量名并入全角标点」报错会把全角字符截成**首字节 0xEF**）
+# ★★   ⇒ ★★ 父 shell 在 UTF-8 locale 下拿这个**非法多字节串**做 printf / 模式匹配时
+# ★★   **偶发 SIGSEGV（退出码 139）** ⇒ ★★ 实测复现率约 1/5 ~ 1/11
+# ★★   ⇒ ★★ 后果：**门自检随机红 ⇒ 全量门随机红**（★ 而门自身的判据没有任何问题 ★）。
+# ★★ ⇒ 修法：★ **子 shell 的 stderr 一律丢弃、只看退出码** ⇒ ★ 父 shell 的变量里
+# ★★   再也不会出现非法多字节 ⇒ ★ 崩溃路径被根除，而**判据与三种结论一字未改** ★。
 _is_unbound() { printf '%s' "$1" | LC_ALL=C grep -qE 'pm[^ -~]'; }
+
+# ★ _probe_absorbs：★ 跑一次探针命令，★ 用【退出码】回答「该形态是否被并入变量名」。
+#
+# ★ 探针命令是固定的（`set -u; pm=X; printf "%s" "$pm<form>y"`）⇒
+# ★   退出码 0     = 展开成功 ⇒ ★ 该形态**没有**被并入变量名；
+# ★   退出码非 0   = `set -u` 触发 ⇒ ★ 该形态**被**并入变量名。
+# ★ ★ stderr 一律丢弃 ⇒ ★★ 非法多字节**永远进不了父 shell 的变量** ★
+# ★ （★ 代价：不再能区分「未绑定」与「别的失败」★ ⇒ ★ 但探针命令是确定性的，
+# ★   它只可能因未绑定而失败 ⇒ ★ 语义等价 ★）。
+_probe_absorbs() {
+	# $1 = 解释器；$2 = locale；$3 = 标点形态
+	if LC_ALL="$2" "$1" -c 'set -u; pm=X; printf "%s" "$pm'"$3"'y"' >/dev/null 2>&1; then
+		return 1   # 展开成功 ⇒ 没被并入
+	fi
+	return 0       # 退出码非 0 ⇒ 被并入（set -u 触发）
+}
 
 # 探针：先证明本门自己会咬（否则「0 命中」分不清是真干净还是门失效了）。
 #
@@ -148,16 +175,17 @@ for _interp in $(_probe_interps); do
   [ -x "$_interp" ] || continue
   for _loc in $(_probe_locales); do
     for _form in "${_probe_forms[@]}"; do
-      probe_out=$(LC_ALL="$_loc" "$_interp" -c 'set -u; pm=X; printf "%s" "$pm'"$_form"'y"' 2>&1 >/dev/null || true)
+      # ★★ 2027-01-01 修正轮（F-05）：★ **不再把子 shell 的报错文本收进变量** ★
+      #   （★ 那个文本含被截断的非法多字节 ⇒ ★ 父 shell 偶发 SIGSEGV ★）
+      #   ⇒ ★ 改用 `_probe_absorbs`（★ 只看退出码、★ stderr 一律丢弃 ★）。
       case " ${probe_tried} " in
         *" ${_interp}(LC_ALL=${_loc}) "*) : ;;
         *) probe_tried="${probe_tried}${_interp}(LC_ALL=${_loc}) " ;;
       esac
-      if _is_unbound "$probe_out"; then
+      if _probe_absorbs "$_interp" "$_loc" "$_form"; then
         # ★ 反向对照：★ 同一个解释器/locale 下 ASCII 标点必须**不**炸 ★
         #   （★ 否则说明我们对规则的理解错了、★ 不能按本门结论改代码 ★）
-        ctl_out=$(LC_ALL="$_loc" "$_interp" -c 'set -u; pm=X; printf "%s" "$pm, y"' 2>&1 >/dev/null || true)
-        if _is_unbound "$ctl_out"; then
+        if _probe_absorbs "$_interp" "$_loc" ","; then
           echo "ABORT: ASCII 标点在 ${_interp}(LC_ALL=${_loc}) 下也炸 —— 规则已失效，不要按本门结论改代码" >&2
           exit 2
         fi
