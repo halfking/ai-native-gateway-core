@@ -108,3 +108,50 @@ func TestSinkOrderByNoSignalUnchanged(t *testing.T) {
 		t.Fatal("no signal must be element-identical")
 	}
 }
+
+// 生产默认接线：NewRouter 构造的 Router 默认自带 RateSink，429 标记可立即生效。
+func TestNewRouterWiresRateSinkByDefault(t *testing.T) {
+	r := NewRouter(nil, nil)
+	if r.RateSink == nil {
+		t.Fatal("NewRouter must initialize RateSink by default")
+	}
+	r.MarkRateLimited(context.Background(), 2, "m")
+	in := []provider.Candidate{
+		{CredentialID: 1, RawModel: "m"},
+		{CredentialID: 2, RawModel: "m"},
+		{CredentialID: 3, RawModel: "m"},
+	}
+	out := r.applyRateSinkOrder(context.Background(), in)
+	if out[0].CredentialID != 1 || out[1].CredentialID != 3 || out[2].CredentialID != 2 {
+		t.Fatalf("order = %d,%d,%d want 1,3,2", out[0].CredentialID, out[1].CredentialID, out[2].CredentialID)
+	}
+}
+
+// 进程内存储淘汰：过期条目在 Get 和后续 Put 时会被删除，不无限累积。
+func TestMemoryRateSinkEvictsExpiredEntries(t *testing.T) {
+	store := NewMemoryRateSink()
+	expiredAt := time.Now().Add(-2 * RateSinkTTL)
+	store.Put(context.Background(), 1, "m", expiredAt, RateSinkTTL)
+	store.Put(context.Background(), 2, "m", expiredAt, RateSinkTTL)
+
+	// Get 命中过期条目后应返回 zero 并删除该键。
+	if got := store.Get(context.Background(), 1, "m"); !got.IsZero() {
+		t.Fatalf("expired Get = %v, want zero", got)
+	}
+	store.mu.Lock()
+	_, still1 := store.items[rateSinkKey(1, "m")]
+	store.mu.Unlock()
+	if still1 {
+		t.Fatal("expired entry 1/m must be evicted on Get")
+	}
+
+	// Put 新条目时应顺手清理其余已过期条目（2/m）。
+	store.Put(context.Background(), 3, "m", time.Now(), RateSinkTTL)
+	store.mu.Lock()
+	_, still2 := store.items[rateSinkKey(2, "m")]
+	count := len(store.items)
+	store.mu.Unlock()
+	if still2 || count != 1 {
+		t.Fatalf("after Put prune: still2=%v count=%d, want false / 1", still2, count)
+	}
+}

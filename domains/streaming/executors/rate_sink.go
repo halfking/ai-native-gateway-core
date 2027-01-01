@@ -79,25 +79,36 @@ func rateSinkKey(credID int, model string) string {
 	return strconv.Itoa(credID) + "/" + strings.TrimSpace(model)
 }
 
-// Put 记一次沉底信号。
+// Put 记一次沉底信号，并顺手清理已过期条目避免进程内 map 长期累积。
 func (s *MemoryRateSink) Put(_ context.Context, credID int, model string, at time.Time, ttl time.Duration) {
 	if s == nil {
 		return
 	}
+	now := time.Now()
 	s.mu.Lock()
+	for k, v := range s.items {
+		if now.After(v.expiresAt) {
+			delete(s.items, k)
+		}
+	}
 	s.items[rateSinkKey(credID, model)] = rateSinkEntry{at: at, expiresAt: at.Add(ttl)}
 	s.mu.Unlock()
 }
 
-// Get 返回最近一次沉底时刻；过期/miss ⇒ zero。
+// Get 返回最近一次沉底时刻；过期/miss ⇒ zero（过期条目顺手删除）。
 func (s *MemoryRateSink) Get(_ context.Context, credID int, model string) time.Time {
 	if s == nil {
 		return time.Time{}
 	}
+	key := rateSinkKey(credID, model)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.items[rateSinkKey(credID, model)]
-	if !ok || time.Now().After(e.expiresAt) {
+	e, ok := s.items[key]
+	if !ok {
+		return time.Time{}
+	}
+	if time.Now().After(e.expiresAt) {
+		delete(s.items, key)
 		return time.Time{}
 	}
 	return e.at

@@ -240,6 +240,7 @@ func NewRouter(sticky *StickyCache, lim *credential.Limiter) *Router {
 		LoadScoreWeights:       DefaultLoadScoreWeights(), // Phase 1: 使用默认权重
 		EnvWeights:             &ew,                       // R48 §3 A2：缓存到 Router
 		PriorityRoutingEnabled: true,
+		RateSink:               NewRateSink(nil), // B2（429 沉底排序）：默认进程内实现，零额外依赖
 	}
 }
 
