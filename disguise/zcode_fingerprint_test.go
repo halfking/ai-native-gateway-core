@@ -1,6 +1,7 @@
 package disguise
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -262,5 +263,44 @@ headers:
 	hdrs = cfg.RenderHeaders(in)
 	if hdrs["User-Agent"] != "ZCode/4.2.4" || hdrs["X-ZCode-App-Version"] != "4.2.4" || hdrs["X-ZCode-Agent"] != "glm-5" {
 		t.Fatalf("inbound headers=%v", hdrs)
+	}
+}
+
+
+func TestInjectZCodeFingerprintResponsesInstructions(t *testing.T) {
+	feature := "You are ZCode, an interactive agent"
+	body := []byte(`{"model":"glm-4","instructions":"be brief","input":[{"role":"user","content":"hi"}]}`)
+	out, ok := InjectZCodeFingerprint(body, "responses")
+	if !ok {
+		t.Fatal("expected Responses instructions injection")
+	}
+	if !bytes.Contains(out, []byte(feature)) {
+		t.Fatalf("feature missing in output: %s", out)
+	}
+	if !bytes.Contains(out, []byte(`"instructions"`)) {
+		t.Fatalf("instructions field missing: %s", out)
+	}
+	if bytes.Contains(out, []byte(`"messages"`)) {
+		t.Fatalf("must not invent messages on Responses body: %s", out)
+	}
+	out2, ok2 := InjectZCodeFingerprint(body, "openai")
+	if !ok2 || !bytes.Contains(out2, []byte(feature)) {
+		t.Fatalf("openai dialect on Responses body should inject instructions; ok=%v out=%s", ok2, out2)
+	}
+	_, ok3 := InjectZCodeFingerprint(out2, "openai")
+	if ok3 {
+		t.Fatal("second inject should be no-op when feature already present")
+	}
+}
+
+func TestInjectZCodeFingerprintResponsesEmptyInstructions(t *testing.T) {
+	feature := "You are ZCode, an interactive agent"
+	body := []byte(`{"model":"glm-4","input":[{"role":"user","content":"hi"}]}`)
+	out, ok := InjectZCodeFingerprint(body, "responses")
+	if !ok {
+		t.Fatal("expected injection into empty instructions")
+	}
+	if !bytes.Contains(out, []byte(feature)) {
+		t.Fatalf("feature missing: %s", out)
 	}
 }

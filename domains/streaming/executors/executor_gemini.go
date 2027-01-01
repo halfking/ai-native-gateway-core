@@ -1501,6 +1501,7 @@ func (e *Executor) finalizeGeminiUpstreamBody(params *ExecParams, cand provider.
 			StatusCode: 0,
 		}
 	}
+	serialized = applyDisguiseProfile(params, serialized)
 	// zcode 指纹档案：智谱原厂 GLM 上游默认注入；其它上游默认关闭，显式启用且客户端为 zcode 时注入。
 	return applyZCodeFingerprint(params, cand, serialized, "gemini"), nil
 }

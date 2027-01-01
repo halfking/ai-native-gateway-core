@@ -304,8 +304,14 @@ func injectSystemPromptFeature(body []byte, feature string, appendMode bool, dia
 		changed = injectAnthropicSystem(obj, feature, appendMode)
 	case "gemini":
 		changed = injectGeminiSystem(obj, feature, appendMode)
+	case "responses":
+		changed = injectResponsesInstructions(obj, feature, appendMode)
 	default:
-		changed = injectOpenAISystem(obj, feature, appendMode)
+		if isResponsesBody(obj) {
+			changed = injectResponsesInstructions(obj, feature, appendMode)
+		} else {
+			changed = injectOpenAISystem(obj, feature, appendMode)
+		}
 	}
 	if !changed {
 		return body, false
@@ -391,7 +397,8 @@ func injectOpenAISystem(obj map[string]json.RawMessage, feature string, appendMo
 			return false
 		}
 	} else if _, hasInput := obj["input"]; hasInput {
-		// Responses 形态出站体不在此处理，避免写入无效的 messages 字段。
+		// 有 input 但不是 Responses 数组形态：既不是 chat messages，也不是 Responses wire。
+		// 保持历史行为：不改写，避免给非法体发明 messages。
 		return false
 	}
 	systemIdx := []int{}
@@ -428,6 +435,29 @@ func injectOpenAISystem(obj map[string]json.RawMessage, feature string, appendMo
 		return false
 	}
 	obj["messages"] = out
+	return true
+}
+
+func isResponsesBody(obj map[string]json.RawMessage) bool {
+	raw, ok := obj["input"]
+	if !ok || len(raw) == 0 {
+		return false
+	}
+	// Responses input is an array (or empty array). A bare string "input" is not Responses wire.
+	var arr []json.RawMessage
+	return json.Unmarshal(raw, &arr) == nil
+}
+
+func injectResponsesInstructions(obj map[string]json.RawMessage, feature string, appendMode bool) bool {
+	raw := obj["instructions"]
+	if containsFeature(textOfContent(raw), feature) {
+		return false
+	}
+	out, ok := rewriteContent(raw, feature, appendMode)
+	if !ok {
+		return false
+	}
+	obj["instructions"] = out
 	return true
 }
 

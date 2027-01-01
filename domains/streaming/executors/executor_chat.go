@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
-	"github.com/kaixuan/llm-gateway-go/disguise"
 	"github.com/kaixuan/llm-gateway-go/domain" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/dispatch"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
@@ -3791,24 +3790,7 @@ func (e *Executor) applyOpenAITailTransformsNative(params *ExecParams, cand prov
 	if e.NormalizeOpenAITools != nil {
 		bodyBytes = e.NormalizeOpenAITools(bodyBytes)
 	}
-	if disguise.IsEnabled() && disguise.ShouldApply(bodyBytes) {
-		profileName := ""
-		if params.Transform != nil && params.Transform.DisguiseProfileID != "" {
-			profileName = params.Transform.DisguiseProfileID
-		} else if params.ClientID.Fingerprint.ClientProfile != "" {
-			profileName = params.ClientID.Fingerprint.ClientProfile
-		}
-		if profileName != "" {
-			if profile, ok := disguise.LoadProfiles("")[profileName]; ok {
-				applicationID := 0
-				if params.AppID != nil {
-					applicationID = *params.AppID
-				}
-				bodyBytes, _ = disguise.Apply(bodyBytes, nil, &profile, params.TenantID, applicationID)
-				slog.Debug("disguise layer applied", "profile", profileName)
-			}
-		}
-	}
+	bodyBytes = applyDisguiseProfile(params, bodyBytes)
 	if params.SessionKey != "" && cand.SupportsPromptCache {
 		bodyBytes, _ = injectCacheParams(bodyBytes, cand.CacheMode, params.SessionKey)
 	}

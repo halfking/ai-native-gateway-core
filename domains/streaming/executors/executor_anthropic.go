@@ -807,6 +807,7 @@ func (e *Executor) finalizeAnthropicRequestBody(params *ExecParams, cand provide
 		}
 		bodyBytes = e.reqprobeApplyLearned(bodyBytes, cand, providercatalog.ProtocolAnthropicMessages, requestID)
 	}
+	bodyBytes = applyDisguiseProfile(params, bodyBytes)
 	// zcode 指纹档案：智谱原厂 GLM 上游默认注入；其它上游默认关闭，显式启用且客户端为 zcode 时注入。
 	return applyZCodeFingerprint(params, cand, bodyBytes, "anthropic")
 }
