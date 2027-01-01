@@ -10,6 +10,13 @@
 > - 仓库内真实 Memora v2 客户端在 `internal/prompt-optimizer/memora`，使用 `/api/v2/memories/ingest`、`/api/v2/session-analysis`、`/api/v2/agent-context`，并要求 service JWT 与 project scope。
 > - 两者契约不同。未确认环境侧有兼容接收器前，**不要盲目改默认值**；用配置覆盖 `kxmemory_url`，或单独规划迁移到 Memora v2 客户端。
 
+> **生产挂载状态（2027-01-01，本波不挂载）**
+>
+> - 本包目前 **零生产导入方**（仓内没有任何生产代码 import `domains/hooks/memoraauto`）⇒ 本波**不挂载**到生产 `Pipeline`（审计 2027-01-01 P3-3）。
+> - 反向门禁 `scripts/ursmcheck/taskbus_g1_behavior_vs_declaration_test.go` 的 `taskbusG1V4Exempt` 仍把 `memoraauto/hook.go` 列为 `A4: production-unmounted; migrate only after wire-up` 例外。
+> - `config/hooks.yaml` 里的 `memora-auto-hook` 只是示例，其字段（`kxmemory_endpoint`、`batch_size`、`flush_interval`、`retry_count`、`retry_delay`）**与 `Config` 的 yaml 字段（`kxmemory_url`、`timeout`、`idle_threshold`、`min_request_count`、`max_retries`、`retry_backoff`、`backend`、`memora_v2`）不一致** ⇒ 按示例配置加载不会按预期生效。
+> - 要上线须：① 统一 `config/hooks.yaml` 字段名；② 把本包接入生产 Hook 注册并解除上述例外门禁；③ 否则维持本波口径「不挂载」。
+
 # Memora 自动沉淀 Hook
 
 ## 概述

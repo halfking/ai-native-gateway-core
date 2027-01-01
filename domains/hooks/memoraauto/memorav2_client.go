@@ -117,6 +117,21 @@ type memoraV2Envelope struct {
 	} `json:"error"`
 }
 
+// reservedMemoraMetaKeys are metadata keys owned by the gateway; caller
+// metadata cannot override them (2027-01-01 audit P3-4).
+var reservedMemoraMetaKeys = map[string]struct{}{
+	"session_key": {},
+	"task_id":     {},
+	"tenant_id":   {},
+	"source":      {},
+	"kind":        {},
+}
+
+func isReservedMemoraMetaKey(k string) bool {
+	_, ok := reservedMemoraMetaKeys[k]
+	return ok
+}
+
 func (c *MemoraV2Client) IngestSession(ctx context.Context, req *SessionIngestRequest) (*SessionIngestResponse, error) {
 	if req == nil {
 		return nil, fmt.Errorf("request is nil")
@@ -133,16 +148,22 @@ func (c *MemoraV2Client) IngestSession(ctx context.Context, req *SessionIngestRe
 		"llm-gateway memoraauto idle trigger: session=%s task=%s tenant=%s",
 		req.SessionKey, req.TaskID, tenant,
 	)
-	meta := map[string]any{
-		"session_key": req.SessionKey,
-		"task_id":     req.TaskID,
-		"tenant_id":   tenant,
-		"source":      "memoraauto",
-		"kind":        "idle_trigger",
-	}
+	// Caller-supplied metadata is merged first; the gateway-reserved keys are
+	// written afterwards so they can never be overwritten by req.Metadata
+	// (2027-01-01 audit P3-4: tenant_id / session_key / task_id / source / kind
+	// are owned by the gateway, not by callers).
+	meta := make(map[string]any, len(req.Metadata)+5)
 	for k, v := range req.Metadata {
+		if isReservedMemoraMetaKey(k) {
+			continue
+		}
 		meta[k] = v
 	}
+	meta["session_key"] = req.SessionKey
+	meta["task_id"] = req.TaskID
+	meta["tenant_id"] = tenant
+	meta["source"] = "memoraauto"
+	meta["kind"] = "idle_trigger"
 
 	body := memoraV2IngestBody{
 		ProjectID:    c.projectID,

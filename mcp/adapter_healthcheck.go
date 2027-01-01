@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -32,8 +33,10 @@ type adapterHealthCheckResult struct {
 // handleAdapterHealthCheck probes one *already registered* adapter by name.
 // The request MUST NOT carry a URL: the endpoint is loaded from the store.
 // Outbound calls go through safehttpclient with an allowlist limited to that
-// adapter host; cloud-metadata / link-local targets are refused even if
-// somehow registered.
+// adapter host, pinned to the host's resolved IPs after every resolved IP has
+// been checked against the forbidden-probe ranges (cloud metadata / link-local
+// / CGNAT-metadata); literal forbidden hosts are rejected before any DNS
+// lookup, and resolved forbidden IPs are rejected before any request.
 func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PathValue("name"))
 	if name == "" {
@@ -64,19 +67,30 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 		_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
 		return
 	}
-	// The per-host allowlist below makes SafeHTTPClient skip its blocked-IP
-	// checks for this exact host, so a hostname that resolves to a metadata /
-	// link-local IP (e.g. an internal alias or a trailing-dot FQDN) must be
-	// refused here before the probe is attempted.
-	if badIP := forbiddenResolvedProbeIP(r.Context(), host); badIP != "" {
-		result.Error = fmt.Sprintf("adapter endpoint host resolves to forbidden probe IP %s", badIP)
+	// ★ 2027-01-01 audit P3-1: resolve the allowlisted host and validate every
+	// resolved IP against the forbidden-probe ranges before any request; the
+	// probe client is then pinned to those validated IPs (no second DNS lookup).
+	// The lookup shares the probe's 3s budget so a slow resolver cannot stretch
+	// the request beyond adapterHealthCheckTimeout.
+	rctx, rcancel := context.WithTimeout(r.Context(), adapterHealthCheckTimeout)
+	pinnedIPs, rerr := resolveProbeHostIPs(rctx, host)
+	rcancel()
+	if rerr != nil {
+		result.Error = rerr.Error()
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
-		_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
+		if errors.Is(rerr, errForbiddenProbeAddr) {
+			// Security refusal: same 422 shape as a literally forbidden host.
+			_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
+			return
+		}
+		// Lookup failure is a probe failure (keeps the pre-existing 200 + ok=false
+		// contract that the console renders with the error detail).
+		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
 		return
 	}
 
 	start := time.Now()
-	status, probeErr := probeAdapterEndpoint(r.Context(), endpointURL, host, adapter)
+	status, probeErr := probeAdapterEndpoint(r.Context(), endpointURL, host, pinnedIPs, adapter)
 	result.LatencyMs = time.Since(start).Milliseconds()
 	result.StatusCode = status
 	if probeErr != nil {
@@ -152,9 +166,10 @@ func validateAdapterProbeTarget(raw string) (host string, endpoint string, err e
 	return host, u.String(), nil
 }
 
-// isForbiddenProbeHost blocks cloud-metadata and link-local targets.
-// Registered private/loopback MCP adapters are allowed (caller allowlists
-// that specific host); metadata must never be probed.
+// isForbiddenProbeHost blocks cloud-metadata and link-local targets by literal
+// host name or IP. Registered private/loopback MCP adapters are allowed (the
+// caller allowlists that specific host); hostnames must additionally pass
+// resolveProbeHostIPs so every resolved IP is checked before probing.
 func isForbiddenProbeHost(host string) bool {
 	// Trim trailing dots: FQDNs such as "metadata.google.internal." resolve
 	// to the same metadata endpoint as the unqualified name.
@@ -169,13 +184,23 @@ func isForbiddenProbeHost(host string) bool {
 		return true
 	}
 	if ip := net.ParseIP(h); ip != nil {
-		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-			return true
-		}
-		// Aliyun metadata lives in CGNAT 100.100.100.200.
-		if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] == 100 && v4[2] == 100 {
-			return true
-		}
+		return isForbiddenProbeIP(ip)
+	}
+	return false
+}
+
+// isForbiddenProbeIP reports whether ip is a cloud-metadata / link-local /
+// multicast / unspecified address that must never be probed.
+func isForbiddenProbeIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	// Aliyun metadata lives in CGNAT 100.100.100.200.
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] == 100 && v4[2] == 100 {
+		return true
 	}
 	return false
 }
@@ -186,32 +211,52 @@ var probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error)
 	return net.DefaultResolver.LookupIPAddr(ctx, host)
 }
 
-// forbiddenResolvedProbeIP returns a non-empty IP string when host (a
-// hostname, not a literal IP) resolves to a forbidden probe target. Lookup
-// errors return "" so the real probe connection reports the DNS failure.
-func forbiddenResolvedProbeIP(ctx context.Context, host string) string {
-	if net.ParseIP(host) != nil {
-		return ""
-	}
-	lookupCtx, cancel := context.WithTimeout(ctx, adapterHealthCheckTimeout)
-	defer cancel()
-	ips, err := probeLookupIP(lookupCtx, host)
-	if err != nil {
-		return ""
-	}
-	for _, ipAddr := range ips {
-		if isForbiddenProbeHost(ipAddr.IP.String()) {
-			return ipAddr.IP.String()
+// errForbiddenProbeAddr marks a target refused by the probe address blacklist
+// (as opposed to a transient DNS lookup failure).
+var errForbiddenProbeAddr = errors.New("adapter endpoint host is forbidden for probing")
+
+// resolveProbeHostIPs resolves host and validates every resolved IP. Literal
+// IPs are validated directly without a DNS lookup; any forbidden address in the
+// result fails the whole probe (a mixed answer with one metadata IP is refused).
+// Forbidden targets wrap errForbiddenProbeAddr.
+func resolveProbeHostIPs(ctx context.Context, host string) ([]net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		if isForbiddenProbeIP(ip) {
+			return nil, errForbiddenProbeAddr
 		}
+		return []net.IP{ip}, nil
 	}
-	return ""
+	addrs, err := probeLookupIP(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("adapter endpoint host lookup failed: %w", err)
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("adapter endpoint host resolved to no addresses")
+	}
+	ips := make([]net.IP, 0, len(addrs))
+	for _, a := range addrs {
+		if isForbiddenProbeIP(a.IP) {
+			return nil, fmt.Errorf("%w: resolves to forbidden address %s", errForbiddenProbeAddr, a.IP)
+		}
+		ips = append(ips, a.IP)
+	}
+	return ips, nil
 }
 
-func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, adapter *Adapter) (status int, err error) {
+func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinnedIPs []net.IP, adapter *Adapter) (status int, err error) {
 	if adapter == nil {
 		return 0, fmt.Errorf("adapter is nil")
 	}
-	client := safehttpclient.NewWithAllowlist(adapterHealthCheckTimeout, []string{allowHost})
+	// ★ 2027-01-01 audit P3-1/P3-2: allowlist only this host and pin it to the
+	// already-validated IPs (dialer makes no second DNS lookup); close idle
+	// connections when the probe returns so the per-probe transport does not
+	// leave goroutines behind.
+	client := safehttpclient.NewWithAllowlistAndPinnedIPs(
+		adapterHealthCheckTimeout,
+		[]string{allowHost},
+		map[string][]net.IP{allowHost: pinnedIPs},
+	)
+	defer client.CloseIdleConnections()
 
 	// Minimal MCP JSON-RPC ping; servers that only speak initialize may
 	// still return 2xx/JSON. We treat any completed HTTP exchange under

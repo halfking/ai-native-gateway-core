@@ -121,7 +121,7 @@ func (h *MemoraAutoHook) Execute(ctx context.Context, env *domain.PipelineReques
 			"request_count", stats.RequestCount)
 
 		// 在 goroutine 中异步执行，不阻塞响应
-		go h.ingestSessionAsync(context.Background(), stats)
+		h.startIngestAsync(stats)
 
 		// 空闲后不再跟踪新请求（已经开始沉淀流程）
 		return nil
@@ -158,6 +158,23 @@ func (h *MemoraAutoHook) OnError(ctx context.Context, env *domain.PipelineReques
 
 	// 吞掉错误，不影响主流程
 	return nil
+}
+
+// startIngestAsync launches the background ingest with a panic guard.
+// ★ 2027-01-01 审计 P3-5：后台 goroutine 必须自带 recover —— 异步入库里的 panic
+// 会终止整个网关进程（同 maas/tenant_budget_alert.go 与
+// domains/streaming/tenant_budget_alert.go 的既有写法）。
+func (h *MemoraAutoHook) startIngestAsync(stats *SessionStats) {
+	go func(st *SessionStats) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				h.logger.Error("memoraauto async ingest panicked",
+					"session_key", st.SessionKey,
+					"panic", recovered)
+			}
+		}()
+		h.ingestSessionAsync(context.Background(), st)
+	}(stats)
 }
 
 // ingestSessionAsync 异步发送会话数据到 kxmemory（带重试）

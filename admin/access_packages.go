@@ -488,10 +488,21 @@ func (h *Handler) updateAccessPackage(w http.ResponseWriter, r *http.Request, pk
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	// ★ 2027-01-01 audit P3-8: read-lock the row (SELECT ... FOR UPDATE) inside
+	// the same transaction as the UPDATE. The pre-flight SELECT used to be outside
+	// any transaction, so a concurrent PATCH could commit between the read and the
+	// write and make the validated composite window disagree with the stored row.
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		writeInternalErr(w, "begin access package update failed", err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	var currentFrom, currentTo *time.Time
-	err := h.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT effective_from, effective_to
-		  FROM public.access_packages WHERE id = $1`, pkgID).Scan(&currentFrom, &currentTo)
+		  FROM public.access_packages WHERE id = $1 FOR UPDATE`, pkgID).Scan(&currentFrom, &currentTo)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			respPkg.WriteJSONError(w, http.StatusNotFound, "access package not found", nil)
@@ -616,7 +627,7 @@ func (h *Handler) updateAccessPackage(w http.ResponseWriter, r *http.Request, pk
 		}
 	}
 	if len(sets) == 0 {
-		p, gErr := scanAccessPackageRow(h.db.QueryRow(ctx, `SELECT `+accessPackageCols+` FROM public.access_packages WHERE id = $1`, pkgID))
+		p, gErr := scanAccessPackageRow(tx.QueryRow(ctx, `SELECT `+accessPackageCols+` FROM public.access_packages WHERE id = $1`, pkgID))
 		if gErr != nil {
 			writeInternalErr(w, "reload access package failed", gErr)
 			return
@@ -628,13 +639,17 @@ func (h *Handler) updateAccessPackage(w http.ResponseWriter, r *http.Request, pk
 	args = append(args, pkgID)
 	query := "UPDATE public.access_packages SET " + strings.Join(sets, ", ") +
 		fmt.Sprintf(" WHERE id = $%d RETURNING ", len(args)) + accessPackageCols
-	p, err := scanAccessPackageRow(h.db.QueryRow(ctx, query, args...))
+	p, err := scanAccessPackageRow(tx.QueryRow(ctx, query, args...))
 	if err != nil {
 		if isUniqueViolation(err) {
 			respPkg.WriteJSONError(w, http.StatusConflict, "access package code already exists", nil)
 			return
 		}
 		writeInternalWriteErr(w, "update access package failed", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalWriteErr(w, "update access package commit failed", err)
 		return
 	}
 	h.invalidateAccessPackageCaches()

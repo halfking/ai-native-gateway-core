@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -197,3 +198,153 @@ func TestHandleAdapterHealthCheckNotFound(t *testing.T) {
 
 // Ensure json import used when decoding is needed in future helpers.
 var _ = json.Marshal
+
+// TestIsForbiddenProbeIP pins P3-1: resolved IPs are checked against the
+// metadata/link-local/multicast/unspecified ranges while private adapters stay
+// allowlistable.
+func TestIsForbiddenProbeIP(t *testing.T) {
+	cases := map[string]bool{
+		"169.254.169.254": true,
+		"100.100.100.200": true,
+		"fe80::1":         true,
+		"224.0.0.1":       true,
+		"0.0.0.0":         true,
+		"127.0.0.1":       false,
+		"10.0.0.5":        false,
+		"192.168.1.10":    false,
+	}
+	for raw, want := range cases {
+		if got := isForbiddenProbeIP(net.ParseIP(raw)); got != want {
+			t.Fatalf("isForbiddenProbeIP(%s)=%v want %v", raw, got, want)
+		}
+	}
+	if isForbiddenProbeIP(nil) {
+		t.Fatal("nil IP must not be reported forbidden")
+	}
+}
+
+func TestResolveProbeHostIPsChecksEveryResolvedIP(t *testing.T) {
+	orig := probeLookupIP
+	t.Cleanup(func() { probeLookupIP = orig })
+	probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		// Mixed answer: one private IP plus the AWS metadata address.
+		return []net.IPAddr{
+			{IP: net.ParseIP("10.0.0.7")},
+			{IP: net.ParseIP("169.254.169.254")},
+		}, nil
+	}
+	if _, err := resolveProbeHostIPs(context.Background(), "adapter.example"); err == nil || !strings.Contains(err.Error(), "forbidden") {
+		t.Fatalf("expected forbidden resolution error, got %v", err)
+	}
+}
+
+func TestResolveProbeHostIPsLiteralCases(t *testing.T) {
+	for _, ok := range []string{"127.0.0.1", "10.0.0.5", "192.168.1.10"} {
+		ips, err := resolveProbeHostIPs(context.Background(), ok)
+		if err != nil || len(ips) != 1 {
+			t.Fatalf("resolveProbeHostIPs(%s)=%v,%v want one ip", ok, ips, err)
+		}
+	}
+	for _, bad := range []string{"169.254.169.254", "100.100.100.200", "::1"} {
+		if bad == "::1" {
+			// ::1 is loopback, not forbidden by the probe blacklist.
+			if _, err := resolveProbeHostIPs(context.Background(), bad); err != nil {
+				t.Fatalf("loopback %s must stay allowlistable: %v", bad, err)
+			}
+			continue
+		}
+		if _, err := resolveProbeHostIPs(context.Background(), bad); err == nil {
+			t.Fatalf("literal %s must be rejected", bad)
+		}
+	}
+}
+
+func TestHandleAdapterHealthCheckRejectsHostResolvingToMetadata(t *testing.T) {
+	orig := probeLookupIP
+	t.Cleanup(func() { probeLookupIP = orig })
+	probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		if host == "evil-resolve.example" {
+			return []net.IPAddr{{IP: net.ParseIP("169.254.169.254")}}, nil
+		}
+		return orig(ctx, host)
+	}
+
+	_, srv := newTestGateway(t, nil)
+	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters",
+		"{\"name\":\"evil2\",\"endpoint\":\"http://evil-resolve.example/latest/meta-data/\",\"enabled\":true}")
+	if status != http.StatusCreated {
+		t.Fatalf("create adapter status=%d raw=%s", status, raw)
+	}
+	status, body, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/evil2/health-check", "")
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d raw=%s", status, raw)
+	}
+	errStr, _ := body["error"].(string)
+	if !strings.Contains(errStr, "forbidden") {
+		t.Fatalf("error=%q raw=%s", errStr, raw)
+	}
+}
+
+// TestHandleAdapterHealthCheckLookupFailureKeeps200 pins the pre-existing API
+// contract: a DNS lookup failure is a probe failure (200 + ok=false with the
+// error detail), not a 422 validation refusal.
+func TestHandleAdapterHealthCheckLookupFailureKeeps200(t *testing.T) {
+	orig := probeLookupIP
+	t.Cleanup(func() { probeLookupIP = orig })
+	probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return nil, errors.New("nxdomain sentinel")
+	}
+	_, srv := newTestGateway(t, nil)
+	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters",
+		"{\"name\":\"nx\",\"endpoint\":\"http://nx.example/mcp\",\"enabled\":true}")
+	if status != http.StatusCreated {
+		t.Fatalf("create adapter status=%d raw=%s", status, raw)
+	}
+	status, body, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/nx/health-check", "")
+	if status != http.StatusOK {
+		t.Fatalf("status=%d want 200 raw=%s", status, raw)
+	}
+	if ok, _ := body["ok"].(bool); ok {
+		t.Fatalf("ok must be false: %s", raw)
+	}
+	errStr, _ := body["error"].(string)
+	if !strings.Contains(errStr, "lookup failed") {
+		t.Fatalf("error=%q raw=%s", errStr, raw)
+	}
+}
+
+// TestHandleAdapterHealthCheckFallsBackAcrossResolvedIPs pins the P2 fix from
+// the second-opinion review: when the first resolved IP is unreachable the
+// probe must still reach a later resolved IP on the same host.
+func TestHandleAdapterHealthCheckFallsBackAcrossResolvedIPs(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"health-check","result":{}}`))
+	}))
+	defer up.Close()
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(up.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := probeLookupIP
+	t.Cleanup(func() { probeLookupIP = orig })
+	probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		if host == "multi.example" {
+			return []net.IPAddr{{IP: net.ParseIP("::1")}, {IP: net.ParseIP("127.0.0.1")}}, nil
+		}
+		return orig(ctx, host)
+	}
+	_, srv := newTestGateway(t, nil)
+	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters",
+		"{\"name\":\"multi\",\"endpoint\":\"http://multi.example:"+port+"/mcp\",\"enabled\":true}")
+	if status != http.StatusCreated {
+		t.Fatalf("create adapter status=%d raw=%s", status, raw)
+	}
+	status, body, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/multi/health-check", "")
+	if status != http.StatusOK {
+		t.Fatalf("status=%d raw=%s", status, raw)
+	}
+	if ok, _ := body["ok"].(bool); !ok {
+		t.Fatalf("ok=false raw=%s", raw)
+	}
+}

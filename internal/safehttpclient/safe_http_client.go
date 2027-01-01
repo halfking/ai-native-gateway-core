@@ -65,11 +65,28 @@ func New(timeout time.Duration) *SafeHTTPClient {
 //   - CIDR block: "10.0.0.0/8", "172.16.0.0/12"
 //   - Domain suffix: "*.internal.corp" (matches any subdomain)
 func NewWithAllowlist(timeout time.Duration, allowlistRules []string) *SafeHTTPClient {
+	return NewWithAllowlistAndPinnedIPs(timeout, allowlistRules, nil)
+}
+
+// NewWithAllowlistAndPinnedIPs is NewWithAllowlist plus per-host IP pinning.
+// For any host present in pinnedIPs (keys matched case-insensitively) the
+// dialer connects only to the supplied, caller-validated IPs with no second
+// DNS lookup — closing the DNS-rebinding window for allowlisted hosts. Hosts
+// not in pinnedIPs keep the standard allowlist + resolve-and-validate path.
+func NewWithAllowlistAndPinnedIPs(timeout time.Duration, allowlistRules []string, pinnedIPs map[string][]net.IP) *SafeHTTPClient {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 
 	allowlist := newAllowlist(allowlistRules)
+	pinned := make(map[string][]net.IP, len(pinnedIPs))
+	for host, ips := range pinnedIPs {
+		h := strings.ToLower(strings.TrimSpace(host))
+		if h == "" || len(ips) == 0 {
+			continue
+		}
+		pinned[h] = ips
+	}
 
 	// Custom dialer that validates resolved IPs before connecting (DNS rebinding defense)
 	dialer := &net.Dialer{
@@ -79,7 +96,7 @@ func NewWithAllowlist(timeout time.Duration, allowlistRules []string) *SafeHTTPC
 
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return dialWithValidation(ctx, dialer, network, addr, allowlist)
+			return dialWithValidation(ctx, dialer, network, addr, allowlist, pinned)
 		},
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: timeout,
@@ -106,6 +123,16 @@ func NewWithAllowlist(timeout time.Duration, allowlistRules []string) *SafeHTTPC
 		},
 		allowlist: allowlist,
 	}
+}
+
+// CloseIdleConnections closes idle connections kept alive by the client's
+// transport. Short-lived clients built per request should call this in a defer
+// so idle-connection goroutines are reclaimed immediately.
+func (c *SafeHTTPClient) CloseIdleConnections() {
+	if c == nil || c.client == nil {
+		return
+	}
+	c.client.CloseIdleConnections()
 }
 
 // Get performs a GET request with SSRF protection.
@@ -185,15 +212,20 @@ func validateURL(u *url.URL, allowlist *Allowlist) error {
 // DNS resolution (classic rebinding TOCTOU). TLS SNI and certificate
 // verification still use the original hostname because http.Transport derives
 // them from the request target, not from the dialed address.
-func dialWithValidation(ctx context.Context, dialer *net.Dialer, network, addr string, allowlist *Allowlist) (net.Conn, error) {
+func dialWithValidation(ctx context.Context, dialer *net.Dialer, network, addr string, allowlist *Allowlist, pinned map[string][]net.IP) (net.Conn, error) {
 	// addr format: "hostname:port"
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("ssrf: invalid address %q: %w", addr, err)
 	}
 
-	// Check allowlist
+	// Pinned hosts: only an allowlisted host may be pinned, and the dialer then
+	// connects only to the caller-validated IPs (no second DNS lookup). Pins
+	// narrow the allowlist for that host; they never widen it.
 	if allowlist.IsAllowed(host) {
+		if ips, ok := pinned[strings.ToLower(host)]; ok {
+			return dialPinnedIPs(ctx, dialer, network, port, ips)
+		}
 		return dialer.DialContext(ctx, network, addr)
 	}
 
@@ -246,6 +278,39 @@ func pickValidatedIP(ips []net.IPAddr, network string) (net.IP, error) {
 		}
 	}
 	return nil, fmt.Errorf("no compatible validated IP")
+}
+
+// dialPinnedIPs dials the pinned, caller-validated IPs in order and returns
+// the first successful connection. Sequential attempts preserve the resolver's
+// multi-address behavior (e.g. localhost = [::1, 127.0.0.1]) without any DNS
+// lookup, and never fall back to an address outside the pinned set.
+func dialPinnedIPs(ctx context.Context, dialer *net.Dialer, network, port string, ips []net.IP) (net.Conn, error) {
+	wantV4 := strings.HasSuffix(network, "4")
+	wantV6 := strings.HasSuffix(network, "6")
+	var lastErr error
+	tried := 0
+	for _, ip := range ips {
+		if ip == nil {
+			continue
+		}
+		isV4 := ip.To4() != nil
+		if !((wantV4 && isV4) || (wantV6 && !isV4) || (!wantV4 && !wantV6)) {
+			continue
+		}
+		tried++
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if tried == 0 {
+		return nil, fmt.Errorf("ssrf: pinned host has no validated IP matching network %q", network)
+	}
+	return nil, fmt.Errorf("ssrf: all %d pinned IPs failed: %w", tried, lastErr)
 }
 
 // isBlockedIP checks if an IP is in a blocked range.

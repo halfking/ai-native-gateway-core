@@ -547,6 +547,13 @@ type updateCredentialRequest struct {
 	//   balance_expires_at   — 限时部分到期时间（RFC3339；空串 = 清除）
 	//   balance_period_value_usd — 百分比计划 100% 剩余的名义 USD 价值（0 = 清除）
 	//   balance_spend_mode   — fast / balanced / deferred 消耗类型
+	//
+	// ★ 2027-01-01 审计 P3-7（有意为之的连带清除，已文档化）：本 PATCH 未点名
+	//   balance_expires_at，但同请求把 balance_expiring_usd 设为 0（清除限时部分）时，
+	//   会把 balance_expires_at 一并置 NULL。否则残留的到期时间会让 legacy 凭据的
+	//   HasBalanceSemantics() 仍为 true，被静默切到新余额公式（见下方 sets 分支注释）。
+	//   若调用方要在同一请求里指定新到期时间，显式携带 balance_expires_at 即可（优先）。
+	//   不带 balance_expiring_usd 的 PATCH 不会触碰 balance_expires_at。
 	BalanceExpiringUSD    *float64 `json:"balance_expiring_usd"`
 	BalanceExpiresAt      *string  `json:"balance_expires_at"`
 	BalancePeriodValueUSD *float64 `json:"balance_period_value_usd"`
@@ -837,6 +844,9 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 			// unless the caller set an explicit one in the same PATCH. Without
 			// this, balance_expires_at alone keeps HasBalanceSemantics() true
 			// and silently switches a legacy credential to the new formula.
+			// ★ Intentional (2027-01-01 audit P3-7): documented on the request
+			// struct fields above; a PATCH without balance_expiring_usd leaves
+			// balance_expires_at untouched.
 			if req.BalanceExpiresAt == nil {
 				sets = append(sets, "balance_expires_at = NULL")
 			}

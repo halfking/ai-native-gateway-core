@@ -312,7 +312,9 @@ func priceResolutionBetter(a, b PriceResolution) bool {
 // Quote computes list cost, prepaid included consumption, overage and total
 // usage charge for one usage slice. Base subscription fee is NOT included.
 // remainingIncludedUSD is the tenant's remaining prepaid included amount for
-// the period (clamped to [0, includedUSD] when includedUSD > 0).
+// the period. It is clamped unconditionally to [0, includedUSD]: a negative or
+// NaN value becomes 0, a value above includedUSD is capped, and when
+// includedUSD == 0 the remaining amount is forced to 0 (no included quota).
 func Quote(usage Usage, p Price, includedUSD, overageMultiplier, remainingIncludedUSD float64) QuoteBreakdown {
 	in := mathMax0(usage.InputTokens)
 	out := mathMax0(usage.OutputTokens)

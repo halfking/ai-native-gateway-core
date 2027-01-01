@@ -454,3 +454,74 @@ func TestAllowlist_Matching(t *testing.T) {
 		})
 	}
 }
+
+// TestSafeHTTPClient_PinnedHostDialsPinnedIP verifies that a pinned host skips
+// DNS and connects only to the caller-validated IP (2027-01-01 audit P3-1).
+func TestSafeHTTPClient_PinnedHostDialsPinnedIP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("pinned-ok"))
+	}))
+	defer srv.Close()
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewWithAllowlistAndPinnedIPs(5*time.Second,
+		[]string{"pinned.invalid"},
+		map[string][]net.IP{"pinned.invalid": {net.ParseIP("127.0.0.1")}})
+	resp, err := client.Get(context.Background(), "http://pinned.invalid:"+port+"/health")
+	if err != nil {
+		t.Fatalf("pinned host dial failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d want 200", resp.StatusCode)
+	}
+	client.CloseIdleConnections()
+}
+
+// TestSafeHTTPClient_PinnedHostFallsBackAcrossPinnedIPs pins the multi-address
+// behavior: the first pinned IP being unreachable must not fail the request when
+// a later pinned IP accepts (e.g. localhost = [::1, 127.0.0.1]).
+func TestSafeHTTPClient_PinnedHostFallsBackAcrossPinnedIPs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("fallback-ok"))
+	}))
+	defer srv.Close()
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewWithAllowlistAndPinnedIPs(5*time.Second,
+		[]string{"pinned-fallback.invalid"},
+		map[string][]net.IP{"pinned-fallback.invalid": {net.ParseIP("::1"), net.ParseIP("127.0.0.1")}})
+	resp, err := client.Get(context.Background(), "http://pinned-fallback.invalid:"+port+"/health")
+	if err != nil {
+		t.Fatalf("pinned fallback failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d want 200", resp.StatusCode)
+	}
+	client.CloseIdleConnections()
+}
+
+// TestSafeHTTPClient_PinsDoNotWidenAllowlist: a pinned host that is not on the
+// allowlist must not be dialed to the pinned IP.
+func TestSafeHTTPClient_PinsDoNotWidenAllowlist(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewWithAllowlistAndPinnedIPs(2*time.Second,
+		[]string{"allowed.invalid"},
+		map[string][]net.IP{"not-allowed.invalid": {net.ParseIP("127.0.0.1")}})
+	resp, err := client.Get(context.Background(), "http://not-allowed.invalid:"+port+"/")
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("pinned IP must not be used for a non-allowlisted host")
+	}
+	client.CloseIdleConnections()
+}

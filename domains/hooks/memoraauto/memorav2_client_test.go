@@ -113,3 +113,90 @@ func TestBuildIngesterSelectsV2(t *testing.T) {
 		t.Fatalf("want MemoraV2Client, got %T", ing)
 	}
 }
+
+// TestMemoraV2ClientIngestSessionReservedMetadataNotOverridden pins P3-4:
+// caller metadata must not override gateway-reserved metadata keys.
+func TestMemoraV2ClientIngestSessionReservedMetadataNotOverridden(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"data":{"accepted":1}}`))
+	}))
+	defer srv.Close()
+	client, err := NewMemoraV2Client(MemoraV2Config{
+		BaseURL:   srv.URL,
+		JWTSecret: "test-secret",
+		ProjectID: "proj-1",
+		TenantID:  "tenant-a",
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.IngestSession(context.Background(), &SessionIngestRequest{
+		SessionKey: "sess-1",
+		TaskID:     "task-9",
+		TenantID:   "tenant-a",
+		Metadata: map[string]interface{}{
+			"tenant_id":     "evil",
+			"session_key":   "evil",
+			"task_id":       "evil",
+			"source":        "evil",
+			"kind":          "evil",
+			"request_count": 4,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _ := gotBody["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items = %#v", gotBody["items"])
+	}
+	item, _ := items[0].(map[string]any)
+	meta, _ := item["metadata"].(map[string]any)
+	want := map[string]string{
+		"tenant_id":   "tenant-a",
+		"session_key": "sess-1",
+		"task_id":     "task-9",
+		"source":      "memoraauto",
+		"kind":        "idle_trigger",
+	}
+	for k, v := range want {
+		if meta[k] != v {
+			t.Fatalf("reserved metadata[%s] = %v, want %q (full=%#v)", k, meta[k], v, meta)
+		}
+	}
+	if meta["request_count"] == nil {
+		t.Fatalf("caller metadata dropped: %#v", meta)
+	}
+}
+
+type panicIngester struct{ started chan struct{} }
+
+func (p *panicIngester) IngestSession(context.Context, *SessionIngestRequest) (*SessionIngestResponse, error) {
+	close(p.started)
+	panic("boom")
+}
+
+// TestStartIngestAsyncRecoversPanic pins P3-5: a panic inside the background
+// ingest goroutine must be recovered (an escaping panic would crash this test
+// process, which is exactly the production failure mode being prevented).
+func TestStartIngestAsyncRecoversPanic(t *testing.T) {
+	pi := &panicIngester{started: make(chan struct{})}
+	h := &MemoraAutoHook{
+		config:       DefaultConfig(),
+		idleDetector: NewIdleDetector(time.Hour, 3),
+		ingester:     pi,
+		retryManager: NewRetryManager(1, time.Millisecond),
+		logger:       silentLogger(),
+	}
+	h.startIngestAsync(&SessionStats{SessionKey: "sess-panic", TaskID: "t", TenantID: "tenant-a"})
+	select {
+	case <-pi.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ingester was not invoked")
+	}
+	time.Sleep(50 * time.Millisecond)
+}
