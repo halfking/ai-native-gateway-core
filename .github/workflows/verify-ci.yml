@@ -26,7 +26,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       # ★★★ 2026-11-30 双周审计轮 A3：Setup pnpm 必须在 Setup Node **之前**。
@@ -86,7 +86,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: Setup Node
