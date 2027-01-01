@@ -66,6 +66,7 @@
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 862 行逐字保留，含人工改判）
 #gen_append	2026-12-24 补登 MCP 上游 5 条和免费模型 3 条，按处理函数区分读写。保留原 863 行，未追加探测观测。
 #gen_append	2026-12-24 三级额度工作区。登记两条管理路由，MCP 含 PUT，按写接口登记。
+#gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 875 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -88,6 +89,7 @@
 /adapters/{name}	PUT	mcp/control.go:119	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /adapters/{name}	PUT	mcp/control.go:119	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /adapters/{name}	PUT	mcp/control.go:119	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/adapters/{name}/health-check	POST	mcp/control.go:148	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /admin/api/v1/health-checks	GET	admin/health_check_handlers.go:207	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /admin/api/v1/health-checks/dismiss	POST	admin/health_check_handlers.go:208	write				not-probed-writes	★ 静态分级：写库
 /admin/api/v1/health-checks/fix	POST	admin/health_check_handlers.go:209	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
