@@ -221,7 +221,7 @@ The two modes share the same `storage` interfaces; per-store mapping table and c
 ## Technology Stack
 
 **Backend**:
-- Go 1.27.2
+- Go 1.27.5
 - PostgreSQL 14+ (with RLS)
 - Redis 7+ (optional in lite storage mode)
 

@@ -14,8 +14,8 @@
 >
 > - 本包目前 **零生产导入方**（仓内没有任何生产代码 import `domains/hooks/memoraauto`）⇒ 本波**不挂载**到生产 `Pipeline`（审计 2027-01-01 P3-3）。
 > - 反向门禁 `scripts/ursmcheck/taskbus_g1_behavior_vs_declaration_test.go` 的 `taskbusG1V4Exempt` 仍把 `memoraauto/hook.go` 列为 `A4: production-unmounted; migrate only after wire-up` 例外。
-> - `config/hooks.yaml` 里的 `memora-auto-hook` 只是示例，其字段（`kxmemory_endpoint`、`batch_size`、`flush_interval`、`retry_count`、`retry_delay`）**与 `Config` 的 yaml 字段（`kxmemory_url`、`timeout`、`idle_threshold`、`min_request_count`、`max_retries`、`retry_backoff`、`backend`、`memora_v2`）不一致** ⇒ 按示例配置加载不会按预期生效。
-> - 要上线须：① 统一 `config/hooks.yaml` 字段名；② 把本包接入生产 Hook 注册并解除上述例外门禁；③ 否则维持本波口径「不挂载」。
+> - ★ **2027-01-02 订正**：本条「示例字段与 `Config` 的 yaml 字段不一致 ⇒ 按示例配置加载不会按预期生效」**已失效**。`config/hooks.yaml` 的 `memora-auto-hook` 现用 `backend` / `kxmemory_url` / `max_retries` / `retry_backoff`，**与 `Config` 的 yaml 字段名一致**（`domains/hooks/memoraauto/types.go` 的 yaml tag）；且 `DecodeConfig`（`domains/hooks/memoraauto/config_decode.go`）在 `kxmemory_url` 缺失时会把历史字段 `kxmemory_endpoint` 映射到 `KxmemoryURL` ⇒ **旧写法同样能加载**。原文列举的 `batch_size` / `flush_interval` / `retry_count` / `retry_delay` 现已不在示例里，也不在 `Config` 的 yaml 字段里。
+> - 要上线须：① ~~统一 `config/hooks.yaml` 字段名~~（**已于 2027-01-02 完成**，见上）；② 把本包接入生产 Hook 注册并解除上述例外门禁；③ 否则维持本波口径「不挂载」。
 
 # Memora 自动沉淀 Hook
 
@@ -215,7 +215,7 @@ go tool cover -html=coverage.out
 
 - 架构组
 - 创建时间: 2026-07-04
-- Go 版本: 1.25+
+- Go 版本: 1.27.5+
 
 ## License
 

@@ -87,7 +87,7 @@ Windows 用户在 PowerShell 中执行 `./install.ps1`，在 CMD 中执行 `inst
 
 | 项目 | 要求 | 说明 |
 | --- | --- | --- |
-| Go | 1.27.4 | 源码构建与 Go 渠道安装需要 |
+| Go | 1.27.5 | 源码构建与 Go 渠道安装需要（源码构建按根 `go.mod` 的 `go 1.27.5`；Go 渠道安装的 `installer/go.mod` 声明 `go 1.27.4`） |
 | Node.js | 18 及以上 | 仅 npm 渠道需要 |
 | PostgreSQL | 14 及以上 | 完整模式的持久化存储 |
 | Redis | 7 及以上 | 完整模式的热点状态与限流 |
