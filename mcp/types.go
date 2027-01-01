@@ -573,6 +573,9 @@ const (
 	//   ⇒ success_rate 从 1 掉到 0.5）。
 	//   ⇒ 独立成一个 kind：既留痕，又不进调用分析口径。
 	AuditKindProtocol = "protocol"
+	// AuditKindAdapterHealthCheck 控制面主动探查适配器健康的事件类别。
+	// 与 call 分开：健康探查不是数据面工具调用，不能进调用成功率口径。
+	AuditKindAdapterHealthCheck = "adapter.health_check"
 
 	OutcomeAllowed = "allowed"
 	OutcomeDenied  = "denied"

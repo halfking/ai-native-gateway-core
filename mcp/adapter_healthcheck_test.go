@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,6 +52,62 @@ func TestIsForbiddenProbeHost(t *testing.T) {
 	}
 	if isForbiddenProbeHost("mcp.example.com") {
 		t.Fatal("public host must not be forbidden")
+	}
+}
+
+func TestIsForbiddenProbeHostNormalizesMetadataAliases(t *testing.T) {
+	for _, host := range []string{
+		"metadata.google.internal.",
+		"METADATA.GOOGLE.INTERNAL",
+		"instance-data.ec2.internal",
+		"instance-data.ec2.internal.",
+		"100.100.100.200",
+		"::ffff:169.254.169.254",
+		"fe80::1%eth0",
+	} {
+		if !isForbiddenProbeHost(host) {
+			t.Fatalf("%q must be forbidden", host)
+		}
+	}
+	if isForbiddenProbeHost("169.254.1.1.example.com") {
+		t.Fatal("public hostname that only embeds a link-local string must not be forbidden")
+	}
+}
+
+func TestValidateAdapterProbeTargetRejectsTrailingDotMetadata(t *testing.T) {
+	for _, raw := range []string{
+		"http://metadata.google.internal./latest/meta-data/",
+		"http://instance-data.ec2.internal/latest/meta-data/",
+	} {
+		if _, _, err := validateAdapterProbeTarget(raw); err == nil {
+			t.Fatalf("expected error for %q", raw)
+		}
+	}
+}
+
+func TestHandleAdapterHealthCheckRejectsHostnameResolvingToMetadata(t *testing.T) {
+	orig := probeLookupIP
+	t.Cleanup(func() { probeLookupIP = orig })
+	probeLookupIP = func(_ context.Context, host string) ([]net.IPAddr, error) {
+		if host == "evil.example.com" {
+			return []net.IPAddr{{IP: net.ParseIP("169.254.169.254")}}, nil
+		}
+		return nil, fmt.Errorf("unexpected lookup %s", host)
+	}
+
+	_, srv := newTestGateway(t, nil)
+	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters",
+		"{\"name\":\"evil-dns\",\"endpoint\":\"http://evil.example.com/mcp\",\"enabled\":true}")
+	if status != http.StatusCreated {
+		t.Fatalf("create adapter status=%d raw=%s", status, raw)
+	}
+	status, body, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/evil-dns/health-check", "")
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("health-check status=%d raw=%s", status, raw)
+	}
+	errStr, _ := body["error"].(string)
+	if !strings.Contains(errStr, "forbidden") || !strings.Contains(errStr, "169.254.169.254") {
+		t.Fatalf("error=%q raw=%s", errStr, raw)
 	}
 }
 

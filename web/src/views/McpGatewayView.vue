@@ -226,6 +226,7 @@ function keyAclSummary(k: McpKey): string {
   if (k.allowed_tools?.length) parts.push(`${t('mcpGateway.keys.allowedTools')}: ${k.allowed_tools.join(', ')}`)
   if (k.denied_tools?.length) parts.push(`${t('mcpGateway.keys.deniedTools')}: ${k.denied_tools.join(', ')}`)
   if (k.allowed_adapters?.length) parts.push(`${t('mcpGateway.keys.allowedAdapters')}: ${k.allowed_adapters.join(', ')}`)
+  if (k.tool_allow_enforce) parts.push(t('mcpGateway.keys.toolAllowEnforce'))
   return parts.join(' · ')
 }
 
@@ -752,6 +753,8 @@ async function loadAudit() {
     auditError.value = ''
   } catch (err) {
     auditFailed.value = true
+    auditEvents.value = []
+    auditStats.value = null
     auditError.value = surfaceError(err, { key: 'mcpGateway.errors.loadFailed' })
   }
 }
@@ -1429,6 +1432,8 @@ function goKeysPage() {
                 <option value="key">key</option>
                 <option value="admin">admin</option>
                 <option value="upstream">upstream</option>
+                <option value="protocol">protocol</option>
+                <option value="adapter.health_check">adapter.health_check</option>
               </select>
             </label>
             <label class="mcp-filter">

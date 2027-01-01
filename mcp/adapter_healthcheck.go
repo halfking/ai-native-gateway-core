@@ -64,6 +64,16 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 		_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
 		return
 	}
+	// The per-host allowlist below makes SafeHTTPClient skip its blocked-IP
+	// checks for this exact host, so a hostname that resolves to a metadata /
+	// link-local IP (e.g. an internal alias or a trailing-dot FQDN) must be
+	// refused here before the probe is attempted.
+	if badIP := forbiddenResolvedProbeIP(r.Context(), host); badIP != "" {
+		result.Error = fmt.Sprintf("adapter endpoint host resolves to forbidden probe IP %s", badIP)
+		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
+		_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
+		return
+	}
 
 	start := time.Now()
 	status, probeErr := probeAdapterEndpoint(r.Context(), endpointURL, host, adapter)
@@ -93,7 +103,7 @@ func (c *ControlPlane) recordAdapterHealthCheck(r *http.Request, adapterName str
 		outcome = "denied"
 	}
 	ev := AuditEvent{
-		Kind:    "adapter.health_check",
+		Kind:    AuditKindAdapterHealthCheck,
 		Outcome: outcome,
 		Adapter: adapterName,
 		Reason:  reason,
@@ -117,7 +127,8 @@ func validateAdapterProbeTarget(raw string) (host string, endpoint string, err e
 	if scheme != "http" && scheme != "https" {
 		return "", "", fmt.Errorf("adapter endpoint scheme must be http or https")
 	}
-	host = strings.ToLower(strings.TrimSpace(u.Hostname()))
+	rawHost := u.Hostname()
+	host = strings.TrimRight(strings.ToLower(strings.TrimSpace(rawHost)), ".")
 	if host == "" {
 		return "", "", fmt.Errorf("adapter endpoint host is empty")
 	}
@@ -127,6 +138,17 @@ func validateAdapterProbeTarget(raw string) (host string, endpoint string, err e
 	u.User = nil
 	u.RawQuery = ""
 	u.Fragment = ""
+	// Normalize the Host back to its canonical form (lowercase, no trailing
+	// dot) so the probe allowlist and SafeHTTPClient see the same host string.
+	if host != rawHost {
+		if port := u.Port(); port != "" {
+			u.Host = net.JoinHostPort(host, port)
+		} else if strings.Contains(host, ":") {
+			u.Host = "[" + host + "]"
+		} else {
+			u.Host = host
+		}
+	}
 	return host, u.String(), nil
 }
 
@@ -134,9 +156,16 @@ func validateAdapterProbeTarget(raw string) (host string, endpoint string, err e
 // Registered private/loopback MCP adapters are allowed (caller allowlists
 // that specific host); metadata must never be probed.
 func isForbiddenProbeHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
+	// Trim trailing dots: FQDNs such as "metadata.google.internal." resolve
+	// to the same metadata endpoint as the unqualified name.
+	h := strings.TrimRight(strings.ToLower(strings.TrimSpace(host)), ".")
+	// Strip an IPv6 zone suffix ("fe80::1%eth0"); net.ParseIP rejects zoned
+	// literals, which would otherwise skip the link-local check below.
+	if i := strings.IndexByte(h, '%'); i >= 0 {
+		h = h[:i]
+	}
 	switch h {
-	case "metadata.google.internal", "metadata", "instance-data":
+	case "metadata.google.internal", "metadata", "instance-data", "instance-data.ec2.internal":
 		return true
 	}
 	if ip := net.ParseIP(h); ip != nil {
@@ -149,6 +178,33 @@ func isForbiddenProbeHost(host string) bool {
 		}
 	}
 	return false
+}
+
+// probeLookupIP resolves adapter hostnames before probing. Overridable in
+// tests so resolution failures / metadata answers stay deterministic.
+var probeLookupIP = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+	return net.DefaultResolver.LookupIPAddr(ctx, host)
+}
+
+// forbiddenResolvedProbeIP returns a non-empty IP string when host (a
+// hostname, not a literal IP) resolves to a forbidden probe target. Lookup
+// errors return "" so the real probe connection reports the DNS failure.
+func forbiddenResolvedProbeIP(ctx context.Context, host string) string {
+	if net.ParseIP(host) != nil {
+		return ""
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, adapterHealthCheckTimeout)
+	defer cancel()
+	ips, err := probeLookupIP(lookupCtx, host)
+	if err != nil {
+		return ""
+	}
+	for _, ipAddr := range ips {
+		if isForbiddenProbeHost(ipAddr.IP.String()) {
+			return ipAddr.IP.String()
+		}
+	}
+	return ""
 }
 
 func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, adapter *Adapter) (status int, err error) {

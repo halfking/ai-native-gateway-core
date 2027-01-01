@@ -55,6 +55,7 @@ const KEYS = [
     allowed_tools: ['tool-a'],
     denied_tools: ['tool-b'],
     allowed_adapters: ['adapter-a'],
+    tool_allow_enforce: true,
     expires_at: '2027-02-01T00:00:00Z',
     created_at: '2027-01-01T00:00:00Z',
   },
@@ -120,6 +121,7 @@ describe('McpGatewayView key ACL and expiry', () => {
     expect(text).toContain('允许的工具: tool-a')
     expect(text).toContain('禁止的工具: tool-b')
     expect(text).toContain('允许的适配器: adapter-a')
+    expect(text).toContain('强制按允许清单过滤工具')
     expect(text).toContain('2027-02-01 00:00:00')
   })
 
@@ -222,5 +224,30 @@ describe('McpGatewayView audit filters and export', () => {
     const errors = wrapper.findAll('.mcp-hint.err').map((node) => node.text())
     expect(errors.length).toBeGreaterThan(0)
     expect(errors.join(' | ')).toContain('invalid sensitivity')
+  })
+
+  it('offers every audit kind emitted by the backend', async () => {
+    const wrapper = await render()
+    await openAnalytics(wrapper)
+
+    const kindValues = wrapper
+      .get('[data-filter="kind"]')
+      .findAll('option')
+      .map((option) => option.attributes('value') ?? '')
+    expect(kindValues).toEqual(expect.arrayContaining(['protocol', 'adapter.health_check']))
+  })
+
+  it('clears stale audit stats when the next query fails', async () => {
+    api.getMcpAudit.mockResolvedValueOnce({ events: [], stats: { total: 98765 } })
+    const wrapper = await render()
+    await openAnalytics(wrapper)
+    expect(wrapper.text()).toContain('98765')
+
+    api.getMcpAudit.mockRejectedValueOnce(new Error('until must not be before since'))
+    await wrapper.get('[data-action="refresh-audit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('98765')
+    expect(wrapper.text()).toContain('until must not be before since')
   })
 })

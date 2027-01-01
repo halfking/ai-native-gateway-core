@@ -64,6 +64,8 @@ export interface McpKey {
   allowed_tools?: string[]
   denied_tools?: string[]
   allowed_adapters?: string[]
+  bindings?: Record<string, boolean>
+  tool_allow_enforce?: boolean
   agent_id?: string
   expires_at?: string
   created_at?: string
