@@ -8,9 +8,8 @@ package admin
 // 而「检测不出来」与「确实是只读」不能混为一谈（见 unix 版注释），
 // ⇒ 这里选择**不阻断**，让真正的落笔失败去暴露问题。
 //
-// 注：admin 包因 env_source.go / system_config_env.go 使用 syscall.Stat_t
-// **本就不可在 Windows 编译**（实测 GOOS=windows go build ./admin/ 报
-// undefined: syscall.Stat_t）；本文件是为保持平台分派结构完整而存在。
+// 注：属主 UID/GID 查询已拆至 env_stat_unix.go / env_stat_windows.go，
+// 配合本文件使 admin 包在 GOOS=windows 下可直接交叉编译通过。
 func mountIsReadOnly(path string) bool {
 	return false
 }

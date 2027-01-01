@@ -47,7 +47,6 @@ import (
 
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -823,21 +822,6 @@ func writeEnvFileAtomic(path string, lines []string, st os.FileInfo) error {
 		return fmt.Errorf("atomic replace failed: %w", err)
 	}
 	return nil
-}
-
-// envFileOwnerUID/GID 取文件的属主（取不到就返回 -1＝交给 os.Chown 忽略）。
-func envFileOwnerUID(st os.FileInfo) int {
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-		return int(sys.Uid)
-	}
-	return -1
-}
-
-func envFileOwnerGID(st os.FileInfo) int {
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-		return int(sys.Gid)
-	}
-	return -1
 }
 
 // decodeEnvJSON 读取并解析请求体（带体积上限）。

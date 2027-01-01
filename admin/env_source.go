@@ -38,7 +38,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 )
 
 const (
@@ -526,7 +525,7 @@ func fileWritableByProcess(path string) bool {
 		return false
 	}
 	uid := os.Geteuid()
-	owned := int(st.Sys().(*syscall.Stat_t).Uid) == uid
+	owned := envFileOwnerUID(st) == uid
 	if !owned && st.Mode().Perm()&0200 == 0 {
 		return false
 	}
@@ -535,7 +534,7 @@ func fileWritableByProcess(path string) bool {
 	if err != nil {
 		return false
 	}
-	duid := int(ds.Sys().(*syscall.Stat_t).Uid)
+	duid := envFileOwnerUID(ds)
 	downed := duid == uid
 	if !downed && ds.Mode().Perm()&0200 == 0 {
 		return false
