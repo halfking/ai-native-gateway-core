@@ -17,13 +17,24 @@ go build -o "$SIM_GATEWAY_BIN" ./cmd/gateway
 (cd web && pnpm install --frozen-lockfile && pnpm build)
 python3 -c 'import openpyxl'
 maestro --version
-for suite in tier admin funds pressure wallet-pressure protocols access peers metering scope members
+for suite in tier admin funds pressure wallet-pressure protocols access peers metering quota-alerts scope members
 do
   export SCOPE_EVIDENCE="$work/$suite"
   python3 -u scripts/e2e/scope-usage/sandbox.py "$suite"
 done
 printf '验收文件保存在 %s\n' "$work"
 ```
+
+### 单独验证租户月度额度告警
+
+准备上述本机测试库、网关二进制、Python 依赖和 Redis 即可，无需启动管理台。仅在沙箱网关中启用通用 Webhook，接收器绑定 127.0.0.1，去重窗口为 5 分钟。另一个真库测试会在指定的专用测试库写入和清理临时租户预算及消费桶，缺少连接串时会跳过。
+
+```bash
+TEST_MAAS_BUDGET_GATE_DATABASE_URL="${SIM_DB_URL:?}" go test -count=1 -v ./maas -run '^TestTenantBudgetGate_RealDB$'
+SCOPE_EVIDENCE="$work/quota-alerts" python3 -u scripts/e2e/scope-usage/sandbox.py quota-alerts
+```
+
+沙箱设定 1 积分折合 1 分，每次成功的模拟模型调用扣 25 分。预算门在请求发往上游之前读取已结算的本月累计消费。达到阈值后，下一次请求触发告警。测试核对三个租户的未配置、零预算、零阈值、阈值边界、warn 放行、hard 429、提额恢复和按租户去重。每步校验回环 Webhook、路由计数、模拟上游调用数及数据库消费桶。结果保存在证据目录的 `quota-alerts.json`，失败即停止，后续场景标记为 `NOT_RUN`。
 
 每套流程使用独立且此前不存在的证据目录。脚本只从来源库导出结构，不复制用户数据。每次随机新建一个 llmgw_scope_qa_*_test 数据库，载入结构、来源库尚未应用的启动迁移和专用夹具，在退出时停止本套子进程并删除该临时库。启动迁移清单由 sql/schema/installed_startup_migrations.tsv（安装器登记的有序清单）对照来源库的 schema_migrations 台账自动派生，见 startup_migrations.py。新登记的启动迁移会自动进入沙箱，不需要改动脚本；若派生出的清单包含会删表或改名的迁移，脚本拒绝启动。测试环境通过白名单传递给子进程，网关和供应商仅监听回环地址。不要给子脚本直接传入业务库。不能用 Python 的优化模式运行，断言是验收条件。
 

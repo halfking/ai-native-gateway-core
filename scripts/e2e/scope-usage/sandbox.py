@@ -152,7 +152,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("suite", choices=["tier", "admin", "funds", "scope", "members", "pressure",
-                                          "wallet-pressure", "protocols", "access", "metering", "peers"])
+                                          "wallet-pressure", "protocols", "access", "metering", "peers", "quota-alerts"])
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Assertions must be enabled")
@@ -177,6 +177,9 @@ def main():
         ready(launch("mcp", [sys.executable, HERE / "mock_tools.py", "--port", str(tools)]), tools)
         # Only the newly-created, empty database is writable by this suite.
         seed = fixtures.build_seed_sql(model)
+        if args.suite == "quota-alerts":
+            seed += """INSERT INTO maas_settings(id,cents_per_credit) VALUES(1,1)
+                       ON CONFLICT(id) DO UPDATE SET cents_per_credit=1;"""
         if args.suite == "protocols":
             # This suite sends 24 probes through one key, above the default 20 RPM.
             seed += "UPDATE api_keys SET rate_limit_rpm=120 WHERE owner_user='sim3t-a1';"
@@ -204,6 +207,11 @@ def main():
             "URSM_V2_MODE": "off", "MCP_GATEWAY_STORE_FILE": str(out / "mcp.json"),
             "MCP_GATEWAY_ADMIN_TOKEN": secrets.token_hex(20), "LLM_GATEWAY_STATIC_DIR": str(ROOT / "web/dist"),
         }
+        if args.suite == "quota-alerts":
+            env["SIM_ALERT_PORT"] = str(port())
+            gateway_env.update(LLM_GATEWAY_ALERT_ROUTER_ENABLED="true",
+                               LLM_GATEWAY_ALERT_DEDUPE_WINDOW="5m",
+                               LLM_GATEWAY_ALERT_WEBHOOK_URL="http://127.0.0.1:" + env["SIM_ALERT_PORT"] + "/alerts")
         go = launch("gateway", [gateway], gateway_env, out)
         ready(go, url + "/healthz")
         env.update(SIM_GATEWAY_URL=url, SIM_SECRET_KEY=fixtures.SECRET_KEY, SIM_DB_URL=db, SIM_RESULT_JSON=str(out / "simulation.json"),
@@ -232,6 +240,8 @@ def main():
             env["SIM_PEER_PORT"] = str(peer_port)
             env["SIM_PRESSURE_MODE"] = args.suite
             test(HERE / ("peers.py" if args.suite == "peers" else "pressure.py"))
+        elif args.suite == "quota-alerts":
+            test(HERE / "quota_alerts.py")
         elif args.suite == "funds":
             test(HERE / "funds.py")
         elif args.suite in ("protocols", "access", "metering"):
