@@ -54,11 +54,13 @@ hooks:
     phase: post_response
     timeout: 10s
     config:
-      kxmemory_endpoint: "http://kxmemory:8080/api/sessions/ingest"
-      batch_size: 10
-      flush_interval: 30s
-      retry_count: 3
-      retry_delay: 1s
+      # 字段名对齐 domains/hooks/memoraauto.Config（历史笔误 kxmemory_endpoint 已废弃）。
+      # 主链路会话分析自动写入 Memora 是 domains/analysis/sessionpush（/api/v2/session-analysis），
+      # memoraauto 仍是可选空闲面包屑路径，且当前无生产 import。
+      backend: kxmemory
+      kxmemory_url: "http://kxmemory:8080/api/sessions/ingest"
+      max_retries: 3
+      retry_backoff: 1s
 
   # 示例Hook 5: 缓存Hook
   - name: cache-hook
