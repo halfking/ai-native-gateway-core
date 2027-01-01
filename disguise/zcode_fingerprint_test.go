@@ -2,6 +2,7 @@ package disguise
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,5 +221,46 @@ func TestZCodeFingerprintInvalidBodyUnchanged(t *testing.T) {
 		if out, changed := ApplyZCodeFingerprint([]byte(in), "zcode", "openai"); changed || string(out) != in {
 			t.Errorf("invalid/unsupported body changed: %q -> %q", in, out)
 		}
+	}
+}
+
+func TestZCodeFingerprintConfigurableSegmentsAndHeaders(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "zcode.yaml")
+	content := `enabled: true
+system_prompts:
+  - "You are ZCode, an interactive agent"
+  - "You are an agent working with the user."
+headers:
+  User-Agent: "ZCode/{{app_version}}"
+  X-ZCode-App-Version: "{{app_version}}"
+  X-ZCode-Agent: "{{agent}}"
+  X-Title: "Z Code@electron"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envZCodeFingerprintPath, path)
+	t.Setenv(envZCodeFingerprintEnabled, "")
+	t.Setenv(envZCodeFingerprintPrompt, "")
+
+	cfg := LoadZCodeFingerprintConfig()
+	wantPrompt := "You are ZCode, an interactive agent\nYou are an agent working with the user."
+	if cfg.SystemPrompt != wantPrompt {
+		t.Fatalf("prompt=%q want %q", cfg.SystemPrompt, wantPrompt)
+	}
+
+	// 缺省占位符值
+	hdrs := cfg.RenderHeaders(nil)
+	if hdrs["User-Agent"] != "ZCode/4.2.3" || hdrs["X-ZCode-Agent"] != "glm" || hdrs["X-Title"] != "Z Code@electron" {
+		t.Fatalf("default headers=%v", hdrs)
+	}
+	// 入站头优先
+	in := http.Header{}
+	in.Set("X-ZCode-App-Version", "4.2.4")
+	in.Set("X-ZCode-Agent", "glm-5")
+	hdrs = cfg.RenderHeaders(in)
+	if hdrs["User-Agent"] != "ZCode/4.2.4" || hdrs["X-ZCode-App-Version"] != "4.2.4" || hdrs["X-ZCode-Agent"] != "glm-5" {
+		t.Fatalf("inbound headers=%v", hdrs)
 	}
 }

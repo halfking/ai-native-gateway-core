@@ -265,3 +265,42 @@ func TestZCodeFingerprintGLMUpstreamDefault(t *testing.T) {
 		}
 	})
 }
+
+func TestZCodeFingerprintHeadersAppliedAfterDisguisePool(t *testing.T) {
+	profile := `enabled: true
+headers:
+  User-Agent: "ZCode/{{app_version}}"
+  X-ZCode-App-Version: "{{app_version}}"
+  X-ZCode-Agent: "{{agent}}"
+`
+	path := filepath.Join(t.TempDir(), "zcode.yaml")
+	if err := os.WriteFile(path, []byte(profile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LLM_GATEWAY_ZCODE_FINGERPRINT_PATH", path)
+	t.Setenv("LLM_GATEWAY_ZCODE_FINGERPRINT_ENABLED", "true")
+	t.Setenv("LLM_GATEWAY_ZCODE_FINGERPRINT_PROMPT", "")
+
+	cand := provider.Candidate{Protocol: "openai-completions", CatalogCode: "openai", RawModel: "gpt-4o"}
+	inbound, _ := http.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	inbound.Header.Set("X-ZCode-App-Version", "4.2.4")
+	params := &ExecParams{R: inbound, ClientType: "zcode"}
+
+	outbound, _ := http.NewRequest(http.MethodPost, "https://upstream.example/v1/chat/completions", nil)
+	outbound.Header.Set("User-Agent", "Mozilla/5.0")
+	applyZCodeFingerprintHeaders(outbound, params, cand)
+	if outbound.Header.Get("User-Agent") != "ZCode/4.2.4" {
+		t.Fatalf("User-Agent=%q want ZCode/4.2.4", outbound.Header.Get("User-Agent"))
+	}
+	if outbound.Header.Get("X-ZCode-Agent") != "glm" {
+		t.Fatalf("X-ZCode-Agent=%q", outbound.Header.Get("X-ZCode-Agent"))
+	}
+
+	// 未命中客户端（非 GLM、非 zcode）不改写
+	other, _ := http.NewRequest(http.MethodPost, "https://upstream.example/v1/chat/completions", nil)
+	other.Header.Set("User-Agent", "Mozilla/5.0")
+	applyZCodeFingerprintHeaders(other, &ExecParams{R: inbound, ClientType: "cursor"}, cand)
+	if other.Header.Get("User-Agent") != "Mozilla/5.0" {
+		t.Fatalf("non-matching client headers rewritten: %v", other.Header)
+	}
+}

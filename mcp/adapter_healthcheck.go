@@ -28,6 +28,43 @@ type adapterHealthCheckResult struct {
 	Endpoint   string `json:"endpoint,omitempty"`
 	Circuit    string `json:"circuit,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// ErrorKind 是错误归类枚举（2027-01-02 审计 P0-3，与模型侧
+	// provider_diagnose 的错误分类对齐）：config / timeout / network /
+	// auth / not_found / rate_limit / server / http_status。成功时为空。
+	ErrorKind string `json:"error_kind,omitempty"`
+}
+
+// classifyAdapterProbeStatus 把上游 HTTP 状态码归类为错误类别。
+func classifyAdapterProbeStatus(status int) string {
+	switch {
+	case status >= 200 && status < 300:
+		return ""
+	case status == 401 || status == 403:
+		return "auth"
+	case status == 404:
+		return "not_found"
+	case status == 429:
+		return "rate_limit"
+	case status >= 500:
+		return "server"
+	default:
+		return "http_status"
+	}
+}
+
+// classifyAdapterProbeError 把探测阶段的网络/上下文错误归类。
+func classifyAdapterProbeError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "timeout"
+	}
+	return "network"
 }
 
 // handleAdapterHealthCheck probes one *already registered* adapter by name.
@@ -63,7 +100,9 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 	host, endpointURL, verr := validateAdapterProbeTarget(adapter.Endpoint)
 	if verr != nil {
 		result.Error = verr.Error()
+		result.ErrorKind = "config"
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
+		c.recordProbeState(tenant, adapter.Name, result)
 		_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
 		return
 	}
@@ -77,7 +116,13 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 	rcancel()
 	if rerr != nil {
 		result.Error = rerr.Error()
+		if errors.Is(rerr, errForbiddenProbeAddr) {
+			result.ErrorKind = "config"
+		} else {
+			result.ErrorKind = classifyAdapterProbeError(rerr)
+		}
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
+		c.recordProbeState(tenant, adapter.Name, result)
 		if errors.Is(rerr, errForbiddenProbeAddr) {
 			// Security refusal: same 422 shape as a literally forbidden host.
 			_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
@@ -96,15 +141,22 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 	if probeErr != nil {
 		result.OK = false
 		result.Error = probeErr.Error()
+		result.ErrorKind = classifyAdapterProbeError(probeErr)
+		if result.ErrorKind == "network" && status != 0 {
+			result.ErrorKind = classifyAdapterProbeStatus(status)
+		}
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
+		c.recordProbeState(tenant, adapter.Name, result)
 		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
 		return
 	}
 	result.OK = status >= 200 && status < 300
 	if !result.OK {
 		result.Error = fmt.Sprintf("upstream status %d", status)
+		result.ErrorKind = classifyAdapterProbeStatus(status)
 	}
 	c.recordAdapterHealthCheck(r, adapter.Name, result.OK, result.Error)
+	c.recordProbeState(tenant, adapter.Name, result)
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
 }
 

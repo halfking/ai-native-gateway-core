@@ -1526,6 +1526,9 @@ func (e *Executor) executeOpenAI(
 				}
 				e.DisguisePool.MaybeRotate()
 			}
+			// ADE 指纹档案头（2027-01-02）：置于通用 UA 池之后，显式配置的
+			// User-Agent/XD 头优先于池。
+			applyZCodeFingerprintHeaders(req, params, cand)
 
 			var httpClient *http.Client
 			var poolUnavailable error

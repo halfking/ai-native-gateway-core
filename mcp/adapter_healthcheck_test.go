@@ -348,3 +348,71 @@ func TestHandleAdapterHealthCheckFallsBackAcrossResolvedIPs(t *testing.T) {
 		t.Fatalf("ok=false raw=%s", raw)
 	}
 }
+
+func TestControlPlaneHealthConsumesLastProbeAndErrorKind(t *testing.T) {
+	statusCode := http.StatusUnauthorized
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(statusCode)
+	}))
+	defer up.Close()
+
+	_, srv := newTestGateway(t, nil)
+	status, _, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters",
+		"{\"name\":\"probe-demo\",\"endpoint\":\""+up.URL+"\",\"enabled\":true}")
+	if status != http.StatusCreated {
+		t.Fatalf("create adapter status=%d raw=%s", status, raw)
+	}
+
+	// 探测前：被动口径，启用且未熔断 ⇒ healthy=true，health_source=passive。
+	_, body, _ := adminReq(t, srv.URL, http.MethodGet, "/mcp/control/health", "")
+	adapter := findHealthAdapter(t, body, "probe-demo")
+	if adapter["healthy"] != true || adapter["health_source"] != "passive" {
+		t.Fatalf("pre-probe health=%v source=%v", adapter["healthy"], adapter["health_source"])
+	}
+
+	// 401 ⇒ auth 归类、探测快照落库，/health 变为不健康且来源为 probe。
+	_, probeBody, raw := adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/probe-demo/health-check", "")
+	if probeBody["ok"] != false || probeBody["error_kind"] != "auth" {
+		t.Fatalf("probe body=%s", raw)
+	}
+	_, body, raw = adminReq(t, srv.URL, http.MethodGet, "/mcp/control/health", "")
+	adapter = findHealthAdapter(t, body, "probe-demo")
+	if adapter["healthy"] != false || adapter["health_source"] != "probe" {
+		t.Fatalf("post-probe health=%v source=%v raw=%s", adapter["healthy"], adapter["health_source"], raw)
+	}
+	last, _ := adapter["last_probe"].(map[string]any)
+	if last["error_kind"] != "auth" || last["status_code"] != float64(401) || last["checked_at"] == "" {
+		t.Fatalf("last_probe=%v", last)
+	}
+
+	// 恢复 200 ⇒ 探测结果刷新后 healthy 回到 true。
+	statusCode = http.StatusOK
+	_, probeBody, _ = adminReq(t, srv.URL, http.MethodPost, "/mcp/control/adapters/probe-demo/health-check", "")
+	if probeBody["ok"] != true || probeBody["error_kind"] != nil {
+		t.Fatalf("recover probe body=%v", probeBody)
+	}
+	_, body, _ = adminReq(t, srv.URL, http.MethodGet, "/mcp/control/health", "")
+	adapter = findHealthAdapter(t, body, "probe-demo")
+	if adapter["healthy"] != true || adapter["health_source"] != "probe" {
+		t.Fatalf("recovered health=%v source=%v", adapter["healthy"], adapter["health_source"])
+	}
+
+	for status, want := range map[int]string{429: "rate_limit", 404: "not_found", 503: "server", 418: "http_status"} {
+		if got := classifyAdapterProbeStatus(status); got != want {
+			t.Fatalf("classify(%d)=%q want %q", status, got, want)
+		}
+	}
+}
+
+func findHealthAdapter(t *testing.T, body map[string]any, name string) map[string]any {
+	t.Helper()
+	list, _ := body["adapters"].([]any)
+	for _, it := range list {
+		m, _ := it.(map[string]any)
+		if m["name"] == name {
+			return m
+		}
+	}
+	t.Fatalf("adapter %q not found in health body=%v", name, body)
+	return nil
+}

@@ -1213,6 +1213,8 @@ func (e *Executor) executeAnthropicOnce(
 		}
 		e.DisguisePool.MaybeRotate()
 	}
+	// ADE 指纹档案头（2027-01-02）：置于通用 UA 池之后。
+	applyZCodeFingerprintHeaders(req, params, cand)
 	// Stamp after configured egress headers so they cannot erase the validated
 	// marker-ownership signal on a recursive gateway call.
 	if nonce := sanitize.SanitizeHopForOutbound(params.R.Context()); nonce != "" {

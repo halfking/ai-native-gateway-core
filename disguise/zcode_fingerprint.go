@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -50,6 +51,19 @@ type ZCodeFingerprintProfile struct {
 	Enabled *bool `yaml:"enabled" json:"enabled"`
 	// SystemPrompt 是写入系统提示词的特征文本；为空时使用 DefaultZCodeSystemPrompt。
 	SystemPrompt string `yaml:"system_prompt" json:"system_prompt"`
+	// SystemPrompts 是可配置的多段特征文本（2027-01-02）：本地 ZCode 4.2.3
+	// 的请求含多条 system 消息（首句 "You are ZCode, an interactive agent"
+	// 及后续身份段）。非空时按顺序以换行拼接；同时设置 system_prompt 时
+	// 以 system_prompt 为准。
+	SystemPrompts []string `yaml:"system_prompts" json:"system_prompts"`
+	// Headers 是命中指纹注入时附带的出站请求头（可配置化）：键值支持
+	// {{app_version}} 与 {{agent}} 占位符，取值优先自入站 X-ZCode-App-Version /
+	// X-ZCode-Agent 头，否则回落到 app_version/agent 默认值。在通用 UA 池之后
+	// 应用，因此档案中显式配置的 User-Agent 不会被覆盖。
+	Headers map[string]string `yaml:"headers" json:"headers"`
+	// AppVersion / Agent 是 Headers 占位符的缺省值。
+	AppVersion string `yaml:"app_version" json:"app_version"`
+	Agent      string `yaml:"agent" json:"agent"`
 	// Position 为 prepend（默认，置于系统提示开头）或 append（追加到系统提示末尾）。
 	Position string `yaml:"position" json:"position"`
 	// MatchClients 是适用的客户端类型，默认仅 ["zcode"]。
@@ -62,9 +76,54 @@ type ZCodeFingerprintConfig struct {
 	SystemPrompt string
 	Append       bool
 	MatchClients []string
+	// Headers 为可配置出站头模板（占位符未展开）；空表示不改写请求头。
+	Headers map[string]string
+	// AppVersion / Agent 为头占位符缺省值。
+	AppVersion string
+	Agent      string
 	// ExplicitlyDisabled 表示环境变量显式为假，或（环境变量未设置时）
 	// 配置文件写了 enabled: false。用于关闭 GLM 原厂上游的默认注入。
 	ExplicitlyDisabled bool
+}
+
+const (
+	defaultZCodeAppVersion = "4.2.3"
+	defaultZCodeAgent      = "glm"
+)
+
+// RenderHeaders 展开头模板中的 {{app_version}} / {{agent}} 占位符。
+// 入站头中的 X-ZCode-App-Version / X-ZCode-Agent 优先，缺省用配置默认值。
+func (c ZCodeFingerprintConfig) RenderHeaders(inbound http.Header) map[string]string {
+	if len(c.Headers) == 0 {
+		return nil
+	}
+	appVersion := ""
+	agent := ""
+	if inbound != nil {
+		appVersion = strings.TrimSpace(inbound.Get("X-ZCode-App-Version"))
+		agent = strings.TrimSpace(inbound.Get("X-ZCode-Agent"))
+	}
+	if appVersion == "" {
+		appVersion = c.AppVersion
+	}
+	if appVersion == "" {
+		appVersion = defaultZCodeAppVersion
+	}
+	if agent == "" {
+		agent = c.Agent
+	}
+	if agent == "" {
+		agent = defaultZCodeAgent
+	}
+	out := make(map[string]string, len(c.Headers))
+	repl := strings.NewReplacer("{{app_version}}", appVersion, "{{agent}}", agent)
+	for k, v := range c.Headers {
+		if k = strings.TrimSpace(k); k == "" {
+			continue
+		}
+		out[k] = repl.Replace(v)
+	}
+	return out
 }
 
 func envTriState(name string) (value bool, set bool) {
@@ -133,7 +192,27 @@ func LoadZCodeFingerprintConfig() ZCodeFingerprintConfig {
 		}
 		if strings.TrimSpace(profile.SystemPrompt) != "" {
 			cfg.SystemPrompt = profile.SystemPrompt
+		} else if len(profile.SystemPrompts) > 0 {
+			var segs []string
+			for _, s := range profile.SystemPrompts {
+				if s = strings.TrimSpace(s); s != "" {
+					segs = append(segs, s)
+				}
+			}
+			if len(segs) > 0 {
+				cfg.SystemPrompt = strings.Join(segs, "\n")
+			}
 		}
+		if len(profile.Headers) > 0 {
+			cfg.Headers = make(map[string]string, len(profile.Headers))
+			for k, v := range profile.Headers {
+				if k = strings.TrimSpace(k); k != "" {
+					cfg.Headers[k] = v
+				}
+			}
+		}
+		cfg.AppVersion = strings.TrimSpace(profile.AppVersion)
+		cfg.Agent = strings.TrimSpace(profile.Agent)
 		if strings.EqualFold(strings.TrimSpace(profile.Position), "append") {
 			cfg.Append = true
 		}

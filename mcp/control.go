@@ -35,6 +35,53 @@ import (
 type ControlPlane struct {
 	gateway   *Gateway
 	bootstrap *BootstrapService
+
+	// probeMu 保护最近一次主动健康探测结果（按 tenant + adapter 名索引）。
+	// 2027-01-02 审计 P0-2/P0-3：/health 过去把「启用」当作「健康」，
+	// 且探测结果只进审计不落状态；这里保存轻量内存快照供 /health 消费。
+	probeMu     sync.Mutex
+	probeStates map[string]adapterProbeState
+}
+
+// adapterProbeState 是单个适配器最近一次主动探测的结果快照。
+type adapterProbeState struct {
+	OK         bool
+	StatusCode int
+	LatencyMs  int64
+	ErrorKind  string
+	Error      string
+	CheckedAt  time.Time
+}
+
+func probeStateKey(tenant, name string) string { return tenant + "\x00" + name }
+
+func (c *ControlPlane) recordProbeState(tenant, name string, result adapterHealthCheckResult) {
+	if c == nil || tenant == "" || name == "" {
+		return
+	}
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	if c.probeStates == nil {
+		c.probeStates = map[string]adapterProbeState{}
+	}
+	c.probeStates[probeStateKey(tenant, name)] = adapterProbeState{
+		OK:         result.OK,
+		StatusCode: result.StatusCode,
+		LatencyMs:  result.LatencyMs,
+		ErrorKind:  result.ErrorKind,
+		Error:      result.Error,
+		CheckedAt:  time.Now().UTC(),
+	}
+}
+
+func (c *ControlPlane) lastProbeState(tenant, name string) (adapterProbeState, bool) {
+	if c == nil {
+		return adapterProbeState{}, false
+	}
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	st, ok := c.probeStates[probeStateKey(tenant, name)]
+	return st, ok
 }
 
 // NewControlPlane 构造控制面。
@@ -299,18 +346,41 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 		if id := controlIdentity(r); id != nil && !id.Admin && !bindingEnabled(c.gateway.keyOf(id), a.Name) {
 			continue
 		}
-		ok := a.Enabled
+		circuit := c.gateway.breaker.State(a.Name)
+		// 健康口径（2027-01-02 审计 P0-2）：启用只是必要条件，熔断打开
+		// 或最近一次主动探测失败都判为不健康；无探测记录时退回被动口径
+		// （启用且未熔断），并用 health_source 显式标注来源。
+		ok := a.Enabled && circuit != circuitOpen
+		source := "passive"
+		item := map[string]any{
+			"name":          a.Name,
+			"endpoint":      safeEndpoint(a.Endpoint),
+			"enabled":       a.Enabled,
+			"healthy":       ok,
+			"circuit":       circuit,
+			"health_source": source,
+			"capability":    a.Capability,
+		}
+		if st, has := c.lastProbeState(tenant, a.Name); has {
+			source = "probe"
+			item["health_source"] = source
+			if !st.OK {
+				ok = false
+				item["healthy"] = false
+			}
+			item["last_probe"] = map[string]any{
+				"ok":          st.OK,
+				"status_code": st.StatusCode,
+				"latency_ms":  st.LatencyMs,
+				"error_kind":  st.ErrorKind,
+				"error":       st.Error,
+				"checked_at":  st.CheckedAt.Format(time.RFC3339),
+			}
+		}
 		if ok {
 			healthy++
 		}
-		items = append(items, map[string]any{
-			"name":       a.Name,
-			"endpoint":   safeEndpoint(a.Endpoint),
-			"enabled":    a.Enabled,
-			"healthy":    ok,
-			"circuit":    c.gateway.breaker.State(a.Name),
-			"capability": a.Capability,
-		})
+		items = append(items, item)
 	}
 	uptime := c.gateway.UptimeSeconds()
 	// ★ 刷新运行时长指标（口径见 mcp/metrics.go 的注释）：只声明不 Set ⇒

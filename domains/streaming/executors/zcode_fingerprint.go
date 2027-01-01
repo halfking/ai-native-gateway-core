@@ -138,3 +138,31 @@ func applyZCodeFingerprint(params *ExecParams, cand provider.Candidate, body []b
 	out, _ := disguise.InjectZCodeFingerprint(body, dialect)
 	return out
 }
+
+// applyZCodeFingerprintHeaders 在命中同一指纹判定时，把档案里配置的出站
+// 请求头（如 User-Agent / X-ZCode-*）写入 req。必须在通用 UA 池之后调用，
+// 否则档案显式配置的 User-Agent 会被池覆盖（2027-01-02 审计 G2/G9）。
+func applyZCodeFingerprintHeaders(req *http.Request, params *ExecParams, cand provider.Candidate) {
+	if req == nil {
+		return
+	}
+	cfg := disguise.LoadZCodeFingerprintConfig()
+	if len(cfg.Headers) == 0 {
+		return
+	}
+	glm := zcodeFingerprintGLMUpstream(params, cand)
+	ct := ""
+	if !glm {
+		ct = zcodeFingerprintClientType(params)
+	}
+	if !cfg.ShouldInjectZCodeFingerprint(glm, ct) {
+		return
+	}
+	var inbound http.Header
+	if params != nil && params.R != nil {
+		inbound = params.R.Header
+	}
+	for k, v := range cfg.RenderHeaders(inbound) {
+		req.Header.Set(k, v)
+	}
+}

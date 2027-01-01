@@ -23,3 +23,20 @@ enabled: false
 system_prompt: "You are ZCode, an interactive agent"
 position: prepend   # prepend | append
 match_clients: [zcode]
+
+# ── 可配置化扩展（2027-01-02）─────────────────────────────────────────────
+# 多段系统提示（本地 ZCode 4.2.3 实测含多条 system 消息）；设置后覆盖 system_prompt：
+# system_prompts:
+#   - "You are ZCode, an interactive agent"
+#   - "You are an agent working with the user."
+#
+# 出站请求头模板（命中指纹判定时在通用 UA 池之后写入，故此处 User-Agent 优先）：
+# 占位符 {{app_version}} / {{agent}} 优先取入站 X-ZCode-App-Version / X-ZCode-Agent，
+# 否则回落到 app_version / agent 默认值（4.2.3 / glm）：
+# app_version: "4.2.3"
+# agent: "glm"
+# headers:
+#   User-Agent: "ZCode/{{app_version}}"
+#   X-ZCode-App-Version: "{{app_version}}"
+#   X-ZCode-Agent: "{{agent}}"
+#   X-Title: "Z Code@electron"
