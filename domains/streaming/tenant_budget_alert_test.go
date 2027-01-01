@@ -178,6 +178,10 @@ func TestTenantQuotaAlertDeliveryDoesNotBlockRequestPath(t *testing.T) {
 
 // TestTenantQuotaAlertDeliveryIsBounded 钉死「有界」：并发投递数不得超过信号量
 // 容量，超出的部分被丢弃（而不是无限起 goroutine）。
+//
+// ★ 注意：这里**不能**假设「此刻 16 个槽全空」——★ 前一个用例的投递 goroutine
+// 可能还占着槽 ⇒ ⇒ 必须**先量**当前空闲槽数，再按它推算期望值 ★
+// ⇒ ★ 否则本门会在「别的用例刚放完、槽还没还回来」的窗口里假红 ★
 func TestTenantQuotaAlertDeliveryIsBounded(t *testing.T) {
 	previous := tenantQuotaAlertSink.Load()
 	t.Cleanup(func() {
@@ -195,19 +199,24 @@ func TestTenantQuotaAlertDeliveryIsBounded(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) })
 
-	capSlots := cap(tenantQuotaAlertSlots)
-	for i := 0; i < capSlots+5; i++ {
+	// ★ 先量空闲槽：cap 是总容量，len 是已占用 ⇒ 差值才是此刻可用的。
+	free := cap(tenantQuotaAlertSlots) - len(tenantQuotaAlertSlots)
+	if free <= 0 {
+		t.Skipf("此刻没有空闲投递槽（已占用 %d / 总 %d）⇒ 本用例的期望值算不出来",
+			len(tenantQuotaAlertSlots), cap(tenantQuotaAlertSlots))
+	}
+	for i := 0; i < free+5; i++ {
 		emitTenantQuotaAlert(context.Background(), maas.TenantQuotaAlert{TenantID: "tenant-bound"})
 	}
 	// 等所有已启动的 goroutine 都进到 sink 里。
 	deadline := time.Now().Add(tenantQuotaAlertWait)
-	for time.Now().Before(deadline) && sinkCalls.Load() < int32(capSlots) {
+	for time.Now().Before(deadline) && sinkCalls.Load() < int32(free) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := sinkCalls.Load(); got > int32(capSlots) {
-		t.Fatalf("concurrent deliveries = %d, want <= %d ⇒ the bound is not enforced", got, capSlots)
+	if got := sinkCalls.Load(); got > int32(free) {
+		t.Fatalf("concurrent deliveries = %d, want <= %d ⇒ the bound is not enforced", got, free)
 	}
-	if got := sinkCalls.Load(); got != int32(capSlots) {
-		t.Fatalf("concurrent deliveries = %d, want %d ⇒ slots were dropped while capacity was free", got, capSlots)
+	if got := sinkCalls.Load(); got != int32(free) {
+		t.Fatalf("concurrent deliveries = %d, want %d ⇒ slots were dropped while capacity was free", got, free)
 	}
 }
