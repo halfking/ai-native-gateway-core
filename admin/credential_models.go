@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -126,6 +127,14 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 		stdName = modelname.NormalizeRouteKey(strings.TrimSpace(*req.StandardizedName))
 	}
 
+	// ★ 2026-12-30 W4 ★ 非法 canonical_status 在 EnsureCanonicalAndAliases 之前
+	// 早返回 400 ⇒ 不写 canonical/别名/offer，也不触发候选缓存失效。
+	if err := validateCanonicalStatusPatch(req.CanonicalStatus); err != nil {
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"invalid canonical_status: must be one of active/disabled/deprecated/hidden", nil)
+		return
+	}
+
 	canonicalID := req.CanonicalID
 	if canonicalID == nil {
 		id, _, err := discovery.EnsureCanonicalAndAliases(ctx, h.refreshDB(), stdName, "manual")
@@ -143,6 +152,11 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if err := h.patchCanonicalCaps(ctx, *canonicalID, req); err != nil {
+		if errors.Is(err, errInvalidCanonicalStatus) {
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				"invalid canonical_status: must be one of active/disabled/deprecated/hidden", nil)
+			return
+		}
 		writeInternalWriteErr(w, "update canonical caps failed", err)
 		return
 	}

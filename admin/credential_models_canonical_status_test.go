@@ -10,6 +10,9 @@ package admin
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -238,12 +241,18 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 		t.Fatalf("row4 after blank = (%s,%+v), want unchanged", st, reason)
 	}
 
-	// 非法 status 由 CHECK 拒绝并上抛错误，行不变
-	if err := patch(4, strPtr("bogus")); err == nil {
-		t.Fatal("invalid canonical_status must be rejected by CHECK")
-	}
-	if st, reason := rowState(4); st != "disabled" || reason.Valid {
-		t.Fatalf("row4 after invalid = (%s,%+v), want unchanged", st, reason)
+	// 非法 status 在写库前被闭集校验拒绝（sentinel），不再落到 DB CHECK；行不变
+	for _, bad := range []string{"bogus", " bogus "} {
+		err := patch(4, strPtr(bad))
+		if err == nil {
+			t.Fatalf("invalid canonical_status %q must be rejected", bad)
+		}
+		if !errors.Is(err, errInvalidCanonicalStatus) {
+			t.Fatalf("invalid canonical_status %q error = %v, want errInvalidCanonicalStatus (pre-DB closed-set check)", bad, err)
+		}
+		if st, reason := rowState(4); st != "disabled" || reason.Valid {
+			t.Fatalf("row4 after invalid %q = (%s,%+v), want unchanged", bad, st, reason)
+		}
 	}
 
 	// modality 覆盖：落库 modality + modality_source='manual' + 清 verified_at
@@ -252,6 +261,21 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 	}
 	if m, src, verified := rowModality(5); m != "vision" || !src.Valid || src.String != "manual" || verified.Valid {
 		t.Fatalf("row5 = (%s,%+v,%+v), want (vision,manual,NULL)", m, src, verified)
+	}
+
+	// 同一请求同时带 modality 与非法 status：校验在任何分支写之前 ⇒ 不产生
+	// 部分写入（modality 保持 vision，status/disabled_reason 不变）。
+	if err := h.patchCanonicalCaps(ctx, 5, createCredentialModelReq{
+		Modality:        strPtr("audio"),
+		CanonicalStatus: strPtr("bogus"),
+	}); !errors.Is(err, errInvalidCanonicalStatus) {
+		t.Fatalf("modality+bogus status error = %v, want errInvalidCanonicalStatus", err)
+	}
+	if m, src, verified := rowModality(5); m != "vision" || !src.Valid || src.String != "manual" || verified.Valid {
+		t.Fatalf("row5 after rejected combo = (%s,%+v,%+v), want unchanged (vision,manual,NULL)", m, src, verified)
+	}
+	if st, reason := rowState(5); st != "active" || reason.Valid {
+		t.Fatalf("row5 status after rejected combo = (%s,%+v), want unchanged (active,NULL)", st, reason)
 	}
 
 	// 同一请求同时带 modality 与 canonical_status：两个分支都落库
@@ -267,5 +291,158 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 	}
 	if st, reason := rowState(6); st != "active" || reason.Valid {
 		t.Fatalf("row6 status = (%s,%+v), want (active,NULL)", st, reason)
+	}
+}
+
+// TestPatchCanonicalCapsStatusValidationOrder pins the closed-set check at the
+// top of patchCanonicalCaps — before any branch UPDATE (so a combo request with
+// modality + illegal status performs zero writes) — and pins invalidation after
+// the status UPDATE inside the canonical_status branch.
+func TestPatchCanonicalCapsStatusValidationOrder(t *testing.T) {
+	src, err := os.ReadFile("credential_models_dto.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sliceFuncBody(t, codeLinesOf(string(src)), "func (h *Handler) patchCanonicalCaps(")
+	text := strings.Join(body, "\n")
+	checkIdx := strings.Index(text, "validateCanonicalStatusPatch(req.CanonicalStatus)")
+	firstUpdateIdx := strings.Index(text, "UPDATE models_canonical SET")
+	statusBranchIdx := strings.Index(text, "if req.CanonicalStatus != nil {")
+	if checkIdx < 0 || firstUpdateIdx < 0 || statusBranchIdx < 0 {
+		t.Fatalf("patchCanonicalCaps markers missing: check=%d firstUpdate=%d statusBranch=%d",
+			checkIdx, firstUpdateIdx, statusBranchIdx)
+	}
+	if !(checkIdx < firstUpdateIdx && checkIdx < statusBranchIdx) {
+		t.Errorf("canonical_status validation must precede every branch UPDATE (check=%d firstUpdate=%d branch=%d)",
+			checkIdx, firstUpdateIdx, statusBranchIdx)
+	}
+	branch := text[statusBranchIdx:]
+	branchUpdateIdx := strings.Index(branch, "UPDATE models_canonical SET status = $1, updated_at = NOW() WHERE id = $2")
+	if branchUpdateIdx < 0 {
+		t.Fatalf("status branch UPDATE marker missing")
+	}
+	branchInvRel := strings.Index(branch[branchUpdateIdx:], "provider.InvalidateAllCandidateCache()")
+	if branchInvRel < 0 {
+		t.Errorf("status branch must invalidate candidate cache after its UPDATE")
+	}
+}
+
+// TestCreateCredentialModelCanonicalStatusValidationGate pins the handler side:
+// the same sentinel pre-check runs before EnsureCanonicalAndAliases (so a 400
+// performs zero writes) and a sentinel error from patchCanonicalCaps maps to
+// 400 rather than the generic 500 helper.
+func TestCreateCredentialModelCanonicalStatusValidationGate(t *testing.T) {
+	src, err := os.ReadFile("credential_models.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sliceFuncBody(t, codeLinesOf(string(src)), "func (h *Handler) createCredentialModel(")
+	text := strings.Join(body, "\n")
+	preIdx := strings.Index(text, "validateCanonicalStatusPatch(req.CanonicalStatus)")
+	ensureIdx := strings.Index(text, "discovery.EnsureCanonicalAndAliases(")
+	patchIdx := strings.Index(text, "h.patchCanonicalCaps(")
+	sentinelIdx := strings.Index(text, "errors.Is(err, errInvalidCanonicalStatus)")
+	writeErrIdx := strings.Index(text, `writeInternalWriteErr(w, "update canonical caps failed", err)`)
+	if preIdx < 0 || ensureIdx < 0 || patchIdx < 0 || sentinelIdx < 0 || writeErrIdx < 0 {
+		t.Fatalf("createCredentialModel markers missing: pre=%d ensure=%d patch=%d sentinel=%d writeErr=%d",
+			preIdx, ensureIdx, patchIdx, sentinelIdx, writeErrIdx)
+	}
+	if !(preIdx < ensureIdx && ensureIdx < patchIdx) {
+		t.Errorf("pre-validation must run before EnsureCanonicalAndAliases and patchCanonicalCaps (pre=%d ensure=%d patch=%d)",
+			preIdx, ensureIdx, patchIdx)
+	}
+	if !(sentinelIdx < writeErrIdx) {
+		t.Errorf("errInvalidCanonicalStatus must map to 400 before the generic 500 helper (sentinel=%d writeErr=%d)",
+			sentinelIdx, writeErrIdx)
+	}
+	if !strings.Contains(text, `http.StatusBadRequest,
+			"invalid canonical_status: must be one of active/disabled/deprecated/hidden"`) {
+		t.Error("createCredentialModel missing 400 invalid canonical_status response")
+	}
+}
+
+// TestCreateCredentialModelInvalidCanonicalStatusPostgres verifies real DB
+// behavior: invalid canonical_status is 400 with zero writes — both when
+// canonical_id is nil (pre-check before Ensure, proven by running before any
+// temp table exists) and when canonical_id points at an existing row.
+func TestCreateCredentialModelInvalidCanonicalStatusPostgres(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["search_path"] = "pg_temp"
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := &Handler{db: db}
+	post := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/providers/1/credentials/1/models", strings.NewReader(body))
+		req = SetAuthContext(req, &AuthContext{TenantID: "default", Username: "ops-admin", Role: RoleSuperAdmin, IsJWT: true})
+		rec := httptest.NewRecorder()
+		h.createCredentialModel(rec, req, ctx, 1)
+		return rec
+	}
+
+	// ① canonical_id nil + 非法 status：在 Ensure 之前 400（此刻 pg_temp 里
+	// 连 models_canonical 表都不存在 ⇒ 任何 DB 访问都会 500，400 即零写入证明）。
+	rec := post(`{"raw_model_name":"brand-new","canonical_status":"bogus"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("nil canonical_id + bogus status: status=%d want 400 body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "invalid canonical_status") {
+		t.Fatalf("missing invalid canonical_status explanation: %s", rec.Body.String())
+	}
+
+	// ② 建临时表后：canonical_id 指向既有行 + 非法/带空格非法 status ⇒ 400，
+	// 行不变且不进入 offer 插入（无 offer 表，若走到插入会是 500）。
+	if _, err := db.Exec(ctx, `
+		CREATE TEMP TABLE models_canonical (
+			id bigint PRIMARY KEY,
+			status text NOT NULL DEFAULT 'active',
+			disabled_reason text,
+			updated_at timestamptz DEFAULT now(),
+			CONSTRAINT models_canonical_status_check CHECK (status IN ('active','disabled','deprecated','hidden'))
+		);
+		INSERT INTO models_canonical (id, status, disabled_reason) VALUES (1, 'active', NULL);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"bogus", " bogus "} {
+		rec = post(`{"raw_model_name":"m","canonical_id":1,"canonical_status":"` + bad + `"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("canonical_id=1 bad=%q: status=%d want 400 body=%s", bad, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "invalid canonical_status") {
+			t.Fatalf("bad=%q missing explanation: %s", bad, rec.Body.String())
+		}
+	}
+	var count int
+	var status string
+	if err := db.QueryRow(ctx, `SELECT count(*), min(status) FROM models_canonical`).Scan(&count, &status); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || status != "active" {
+		t.Fatalf("models_canonical = count %d status %q, want count 1 status active (no writes on 400)", count, status)
+	}
+	// ③ nil canonical_id + 非法 status 在表已存在时仍 400 且不插入新 canonical 行。
+	rec = post(`{"raw_model_name":"brand-new","canonical_status":"bad"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("nil canonical_id bad status: status=%d want 400 body=%s", rec.Code, rec.Body.String())
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM models_canonical`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("models_canonical count = %d, want 1 (400 must not seed via Ensure)", count)
 	}
 }

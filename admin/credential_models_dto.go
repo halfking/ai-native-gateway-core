@@ -6,6 +6,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -254,7 +255,37 @@ func scanModelOfferDTO(scan func(dest ...any) error) (modelOfferDTO, error) {
 	return o, nil
 }
 
+// errInvalidCanonicalStatus is returned when canonical_status is outside the
+// closed vocabulary (validModelStatuses). createCredentialModel maps it to 400;
+// previously the DB CHECK failure surfaced as 500.
+var errInvalidCanonicalStatus = errors.New("invalid canonical_status")
+
+// validateCanonicalStatusPatch checks the optional canonical_status patch
+// field against validModelStatuses (same closed set as updateModel). nil and
+// blank-after-trim mean "leave unchanged" (existing no-op behavior). Trim is
+// preserved here, unlike PATCH /api/models/:id which does not trim.
+func validateCanonicalStatusPatch(raw *string) error {
+	if raw == nil {
+		return nil
+	}
+	st := strings.TrimSpace(*raw)
+	if st == "" {
+		return nil
+	}
+	if !validModelStatuses[st] {
+		return errInvalidCanonicalStatus
+	}
+	return nil
+}
+
 func (h *Handler) patchCanonicalCaps(ctx context.Context, canonicalID int, req createCredentialModelReq) error {
+	// ★ 2026-12-30 W4 ★ 闭集校验提到函数最开头（任何分支写之前）：非法
+	// canonical_status 返回 errInvalidCanonicalStatus（handler 映射 400），
+	// 即使同请求还带 modality/multimodal_caps/reasoning_caps 也不产生部分
+	// 写入，不再落到 DB CHECK 报 500。
+	if err := validateCanonicalStatusPatch(req.CanonicalStatus); err != nil {
+		return err
+	}
 	// 本请求是否已触发过整库候选缓存失效：modality 与 status 都可能命中同一
 	// 请求（两个字段都影响候选结果），按「首个写成功立即失效一次」收敛，
 	// 避免同一请求重复广播；一旦某次写后已失效，后续分支跳过。
