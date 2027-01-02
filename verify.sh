@@ -518,6 +518,16 @@ bash scripts/checks/maestro-flow-anchor-gate.sh
 echo "[verify] maestro users-role governance contract gate (fast gate: python3 only)"
 bash scripts/checks/maestro-users-role-gate.sh
 
+# ★ 2027-01-02：G8 脚本引用存在性契约门（快门 · 纯 python3）
+echo "[verify] script reference contract gate (fast gate: G8 refs existence + allowlist ratchet)"
+bash scripts/checks/script-ref-contract-gate.sh
+echo "[verify] script reference contract gate selftest (fast gate: 11 fixture arms)"
+bash scripts/checks/script-ref-contract-gate.test.sh
+
+# ★ 2027-01-02：G5/G6 部署健康断言脚本自测（快门 · 纯 python3）
+echo "[verify] deploy health assert selftest (fast gate: G5/G6 fixture arms)"
+bash scripts/checks/deploy-health-assert.test.sh
+
 echo "[verify] session storage audit gate decision contracts"
 bash tests/session_storage_audit_gate_test.sh
 echo "[verify] session storage audit integration suite (required coherence)"

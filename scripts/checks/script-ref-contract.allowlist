@@ -1,0 +1,16 @@
+# script-ref-contract.allowlist — G8「脚本引用存在性」契约门的基线白名单
+#
+# 格式：<相对仓库根的路径>  # <原因>
+# 纪律（棘轮）：
+#   · 只许从本表删条目，不许往里加新条目；修好一条就删一条；
+#   · 表里条目一旦不再断链（文件已补上或引用已删），门会判红，必须清理；
+#   · 原因必填（缺 `# 原因` 的条目门判红）。
+#
+# 2027-01-02 基线（只读扫描实测：go 仓 7 条 = Makefile 发版目标 3 条 + refresh-sessions 1 条 + 历史脚本缺失 3 条）：
+scripts/build-installer.sh  # Makefile build-installer 目标；R1 待 owner 决策（统一到 build-offline-packages.sh + installer 打包入口）
+scripts/build-release.sh  # Makefile build-release / build-release-skip-bump 目标；R1 待 owner 决策
+scripts/release-publish.sh  # Makefile release-publish 目标；R1 待 owner 决策
+scripts/extract_sessions_from_prod.py  # Makefile refresh-sessions 目标（会话回放抓取工具）；非发版链，待补齐或随 target 下线
+scripts/baseline-analysis.sh  # scripts/run-baseline-tests.sh 引用（./scripts/baseline-analysis.sh）；历史基线分析工具缺失，待补或删引用
+scripts/export_production_data.sh  # scripts/replay_auto_requests.sh 提示语引用；生产数据导出工具缺失，待补齐
+scripts/loadtest-gateway.sh  # scripts/start-phase1-implementation.sh 提示语引用；压测脚本缺失，待补齐

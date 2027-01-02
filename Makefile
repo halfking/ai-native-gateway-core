@@ -373,7 +373,7 @@ GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./int
 GUARD_PACKAGES_SLOW := ./scripts/ursmcheck ./admin ./domains/nodestatecache
 
 .PHONY: guards
-guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-maestro-flow-asset guards-sa-front-end-contracts guards-worktree-rollback ## 运行全部审计守卫（快速、无外部依赖；含 **工作树回滚探测门（★ L509 轮接进快门 ⇒ 守「索引/工作树整体回退到旧快照 + 版本回退」那个形态 ★）**；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
+guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-script-refs guards-deploy-health-assert guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-maestro-flow-asset guards-sa-front-end-contracts guards-worktree-rollback ## 运行全部审计守卫（快速、无外部依赖；含 **工作树回滚探测门（★ L509 轮接进快门 ⇒ 守「索引/工作树整体回退到旧快照 + 版本回退」那个形态 ★）**；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # ★★ 2026-11-09 r1050 轮复核：**快门预算由 120s 提到 600s**（★ `guards` 与
@@ -996,7 +996,7 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard guards-worktree-rollback nodestatecache-fast ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **工作树回滚探测门（★ L509 轮接进快门 ⇒ 守「索引/工作树整体回退到旧快照 + 版本回退」那个形态 ★）** + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）** + **nodestatecache 功能门（★ L455 轮接进快门 ⇒ 该包 1629 行测试此前在 CI 从不跑 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-script-refs guards-deploy-health-assert guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard guards-worktree-rollback nodestatecache-fast ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **工作树回滚探测门（★ L509 轮接进快门 ⇒ 守「索引/工作树整体回退到旧快照 + 版本回退」那个形态 ★）** + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）** + **nodestatecache 功能门（★ L455 轮接进快门 ⇒ 该包 1629 行测试此前在 CI 从不跑 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # nodestatecache-fast —— domains/nodestatecache 的**功能门**快门腿
@@ -1228,6 +1228,22 @@ guards-shell-vacuous: ## 「判据恒真」shell 门（★ `|| true` 落在 if/e
 # ★ ⇒ ★ 而本轮实测这类写法在仓里有 **5 处**（★ 含「空库新装烟测门」的 4 处 ★）
 # ★ ⇒ ★ ⇒ **在 macOS 上永远暴露不出、★ 只在生产上炸** ★★
 # ★ ⇒ ★ ⇒ 本门把「模板必须含 ≥3 个 X」钉成断言 ⇒ ★ 纯静态、★ 约 1~2s
+# ── G8 脚本引用存在性契约门（2027-01-02 新增 · 纯 python3 · 快门）────────────
+# 判据见 scripts/checks/script-ref-contract-gate.sh：Makefile / 根级 *.mk / 根级 *.sh /
+# scripts/**/*.sh 非注释行引用的 scripts|tools 路径与 Makefile.<name> 必须存在；缺失项
+# 逐条登记在 script-ref-contract.allowlist（原因必填、只降不升——修好即删）。
+.PHONY: guards-script-refs
+guards-script-refs: ## G8 脚本引用存在性契约门（Makefile/脚本引用的 scripts 路径与 Makefile.* 必须存在，白名单只降不升）
+	@bash scripts/checks/script-ref-contract-gate.sh
+	@bash scripts/checks/script-ref-contract-gate.test.sh
+
+# ── G5/G6 部署健康断言自测（2027-01-02 新增 · 纯 python3 · 快门）────────────
+# 断言脚本：scripts/checks/deploy-health-assert.sh（部署后 healthz git_sha 非 -dirty 且
+# 等于本次构建 SHA、status ok、ready true）；本目标只跑夹具自测，不访问网络。
+.PHONY: guards-deploy-health-assert
+guards-deploy-health-assert: ## G5/G6 部署健康断言夹具自测（healthz git_sha 非 -dirty 且等于构建 SHA）
+	@bash scripts/checks/deploy-health-assert.test.sh
+
 .PHONY: guards-shell-mktemp
 guards-shell-mktemp: ## 「mktemp 模板」跨平台门（★ GNU coreutils 要求 ≥3 个 X、★ macOS 不要求 ⇒ 只在 Linux 上暴露）
 	@bash scripts/guards/check-shell-mktemp-template.sh
