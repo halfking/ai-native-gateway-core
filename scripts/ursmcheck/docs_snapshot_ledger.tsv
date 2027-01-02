@@ -89,6 +89,7 @@ docs/12小时内修订审计-20261230-0705.md	d87f846951ea8463ca10a10f35670a6d59
 docs/12小时内修订审计-20261230-0718.md	5d9a703a6a39c6ce1a9332edd12b375d6a068195	2026-12-30	9	0	
 docs/12小时内修订审计-20261231-0720.md	ee6f7bc13594850a13812fac1e309f240f6d6e02	2027-01-01	9	0	
 docs/12小时内修订审计-20270101-0915.md	bb0f2197f29f39af9632158995097b72cbf9bff4	2027-01-01	38	1	
+docs/12小时内修订审计-20270102-0659.md	b39b81c5be7e3ed08d7279d9a8f64e2ad3c3ed9b	2027-01-02	11	0	
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
@@ -121,7 +122,7 @@ docs/adr/2026-09-09-ir-transport-layer-retirement.md	849c5d89b4c593bca09e42dd13c
 docs/adr/2026-11-02-userscript-capture-gateway-endpoint.md	065054fd9c99c788e300ac966fb5701fd57d89fa	2026-11-03	1	0	
 docs/agents/issue-tracker.md	83d8e71d3188fce2516f60714ae76e45e49ce6bd	2026-10-03	2	0	
 docs/architecture-diagrams.md	ee8f94b7aa639333cfdfa6e4bef1c3c03f6a3b84	2026-11-01	16	0	
-docs/architecture.md	57507aa87e85f6a0b978b03d6dce9c930f6d8f6e	2026-11-15	1	0	
+docs/architecture.md	5b3f057f5dacc263b96dd658413d906f772db0a1	2027-01-02	1	0	
 docs/architecture/FUNCTION-UI-MAP.md	7d2f4be71c3d2e3d60aba1cd351e3e8e13de26e7	2026-12-04	3	0	
 docs/architecture/P2-C-bg-worker-architecture-decision.md	5d68ab64580eddf973687e8f282f41beaa85e403	2026-09-07	5	0	
 docs/architecture/plugin-and-microfrontend-plan.md	803352c2e363a0c0128dcb9e96e2b782fdb62a46	2026-12-21	5	0	
@@ -1591,7 +1592,7 @@ docs/incident-reports/2026-09-16-apiclaude-apigpt-suyun-recovery-failure.md	93e0
 docs/incident-reports/2026-09-16-deployment-verification-715.md	93e0695ee92d4e655d258c28b44091870d57396f	2026-09-16	1	0	
 docs/installer-audit-completion-report.md	9906a47e19e0ac9d6278164f1df3e2b8db54e1b6	2026-12-05	1	0	
 docs/installer-audit-report.md	9906a47e19e0ac9d6278164f1df3e2b8db54e1b6	2026-12-05	2	0	
-docs/mcp-gateway/03-legacy-merge-map.md	6f26e8c360f9a16853898283d96f91edf8fccae3	2026-11-09	20	0	
+docs/mcp-gateway/03-legacy-merge-map.md	eee6b3c9ffbe208498aa7ef9ce53226e3053bf5f	2027-01-02	20	0	
 docs/mcp-gateway/05-verification-report.md	4d1eb505dd03c16b8500b35103adf3dd20c1594b	2026-11-28	6	0	
 docs/monitoring/claude-fable-5-2-enable-active-probe-guide.md	db8cec9259b39b734be1dea295442c67d5b551ef	2026-11-12	8	0	
 docs/operations/2026-11-23-211配置优化执行报告.md	5fd8cd0deeec7bfd8fe9bef65eb5b138f4c91fd8	2026-12-02	32	0	
