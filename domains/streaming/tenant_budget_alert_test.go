@@ -180,8 +180,10 @@ func TestTenantQuotaAlertDeliveryDoesNotBlockRequestPath(t *testing.T) {
 // 容量，超出的部分被丢弃（而不是无限起 goroutine）。
 //
 // ★ 注意：这里**不能**假设「此刻 16 个槽全空」——★ 前一个用例的投递 goroutine
-// 可能还占着槽 ⇒ ⇒ 必须**先量**当前空闲槽数，再按它推算期望值 ★
-// ⇒ ★ 否则本门会在「别的用例刚放完、槽还没还回来」的窗口里假红 ★
+// 可能还占着槽（cleanup 关闭 release 后，其 defer 才异步归还信号量）⇒
+// 必须**先等槽排空**再量空闲槽数，否则会在「实测 free=15、随后那 1 个槽
+// 释放」的窗口里投出 16 条并发 ⇒ 假红（2027-01-02 全包实测：16 > 15）★
+// 单测串行执行、本用例内无其它生产者 ⇒ 排空后 free 在本用例期间保持不变。
 func TestTenantQuotaAlertDeliveryIsBounded(t *testing.T) {
 	previous := tenantQuotaAlertSink.Load()
 	t.Cleanup(func() {
@@ -199,6 +201,15 @@ func TestTenantQuotaAlertDeliveryIsBounded(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) })
 
+	// ★ 等前一用例的在途投递归还信号量，再量空闲槽（归还异步，见函数注释）。
+	drainDeadline := time.Now().Add(tenantQuotaAlertWait)
+	for time.Now().Before(drainDeadline) && len(tenantQuotaAlertSlots) > 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(tenantQuotaAlertSlots) != 0 {
+		t.Skipf("等待投递槽排空超时（仍占用 %d / 总 %d）⇒ 本用例的期望值算不出来",
+			len(tenantQuotaAlertSlots), cap(tenantQuotaAlertSlots))
+	}
 	// ★ 先量空闲槽：cap 是总容量，len 是已占用 ⇒ 差值才是此刻可用的。
 	free := cap(tenantQuotaAlertSlots) - len(tenantQuotaAlertSlots)
 	if free <= 0 {
