@@ -169,3 +169,42 @@ func TestControlPlaneAdapterProbeHistoryEndpoint(t *testing.T) {
 		t.Fatalf("binding-disabled status=%d, want 404", status)
 	}
 }
+
+// 历史必须按 CheckedAt 排序（旧→新存储，端点最新在前）：并发探测下
+// CheckedAt 在锁外生成，入锁/追加顺序可能与时间顺序相反 ⇒ 不得按追加序
+// 展示"最新"。
+func TestAdapterProbeHistoryOrderedByCheckedAt(t *testing.T) {
+	g, srv := newTestGateway(t, nil)
+	putProbeTestAdapter(t, g.store, "default", "probe-demo")
+	ctx := context.Background()
+	now := time.Now().UTC()
+	newer := AdapterProbeState{OK: true, StatusCode: 200, LatencyMs: 11, CheckedAt: now}
+	older := AdapterProbeState{OK: false, StatusCode: 503, ErrorKind: "server", CheckedAt: now.Add(-time.Minute)}
+	// 故意先写新、再写旧（追加顺序与时间顺序相反）。
+	if err := g.store.PutAdapterProbeState(ctx, "default", "probe-demo", newer); err != nil {
+		t.Fatalf("put newer: %v", err)
+	}
+	if err := g.store.PutAdapterProbeState(ctx, "default", "probe-demo", older); err != nil {
+		t.Fatalf("put older: %v", err)
+	}
+	history, err := g.store.GetAdapterProbeHistory(ctx, "default", "probe-demo")
+	if err != nil {
+		t.Fatalf("get history: %v", err)
+	}
+	if len(history) != 2 || !history[0].CheckedAt.Equal(older.CheckedAt) || !history[1].CheckedAt.Equal(newer.CheckedAt) {
+		t.Fatalf("store history not ascending by CheckedAt: %+v", history)
+	}
+
+	status, body, raw := adminReq(t, srv.URL, http.MethodGet, "/mcp/control/adapters/probe-demo/probe-history", "")
+	if status != http.StatusOK {
+		t.Fatalf("probe-history status=%d body=%s", status, raw)
+	}
+	items, _ := body["history"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("history len=%d want 2: %s", len(items), raw)
+	}
+	first, _ := items[0].(map[string]any)
+	if first["ok"] != true || first["status_code"] != float64(200) || first["latency_ms"] != float64(11) {
+		t.Fatalf("newest-first violated: first=%v raw=%s", first, raw)
+	}
+}

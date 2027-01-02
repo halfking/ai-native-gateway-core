@@ -256,6 +256,10 @@ func (s *memoryStore) PutAdapterProbeState(_ context.Context, tenantID, name str
 		s.probeHistory = map[string][]AdapterProbeState{}
 	}
 	h := append(s.probeHistory[key], st)
+	// 并发探测下 CheckedAt 在锁外生成，入锁/追加顺序可能与时间顺序相反
+	// ⇒ 按 CheckedAt 稳定升序归一后再截窗，保证窗口淘汰的是最旧记录，
+	// 并与 /health 按 CheckedAt 取新的口径一致。
+	sort.SliceStable(h, func(i, j int) bool { return h[i].CheckedAt.Before(h[j].CheckedAt) })
 	if len(h) > maxAdapterProbeHistory {
 		h = append([]AdapterProbeState(nil), h[len(h)-maxAdapterProbeHistory:]...)
 	}
@@ -771,6 +775,8 @@ func (s *fileStore) PutAdapterProbeState(_ context.Context, tenantID, name strin
 		s.data.ProbeHistory = map[string][]AdapterProbeState{}
 	}
 	h := append(s.data.ProbeHistory[key], st)
+	// 同 memoryStore：按 CheckedAt 稳定升序归一后再截窗。
+	sort.SliceStable(h, func(i, j int) bool { return h[i].CheckedAt.Before(h[j].CheckedAt) })
 	if len(h) > maxAdapterProbeHistory {
 		h = append([]AdapterProbeState(nil), h[len(h)-maxAdapterProbeHistory:]...)
 	}
