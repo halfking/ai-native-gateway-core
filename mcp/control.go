@@ -466,6 +466,21 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 				"age_seconds": int(age.Seconds()),
 			}
 		}
+		// 被动面归类证据（2027-W01 R3）：最近一次真实 tools/call 的结果与
+		// error_kind（与 last_probe 同形）。只作证据展示，不改 healthy 判定。
+		if pst, has := c.gateway.passiveState(a.TenantID, a.Name); has {
+			pAge := time.Since(pst.CheckedAt)
+			item["last_passive_call"] = map[string]any{
+				"ok":          pst.OK,
+				"status_code": pst.StatusCode,
+				"latency_ms":  pst.LatencyMs,
+				"error_kind":  pst.ErrorKind,
+				"error":       pst.Error,
+				"checked_at":  pst.CheckedAt.Format(time.RFC3339),
+				"stale":       pAge > passiveStateTTL,
+				"age_seconds": int(pAge.Seconds()),
+			}
+		}
 		if ok {
 			healthy++
 		}
@@ -1286,6 +1301,7 @@ func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	c.gateway.invalidateToolCache(name)
+	c.gateway.clearPassiveState(tenant, name)
 	c.gateway.audit.Record(AuditEvent{
 		Kind:     AuditKindAdmin,
 		Outcome:  OutcomeAllowed,

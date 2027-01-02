@@ -278,7 +278,7 @@ key」。
 | 路由 | 所需 scope | 说明 |
 |---|---|---|
 | `GET /healthz` | — | 公开自检（不含任何拓扑信息） |
-| `GET /health` | `mcp.topology` | ★ 含上游端点与熔断态 ⇒ **单独口径**，比 `analyze` 更严 |
+| `GET /health` | `mcp.topology` | ★ 含上游端点与熔断态；`last_probe`（主动探测）/`last_passive_call`（最近一次 `tools/call`）同用 `error_kind` 归类 ⇒ **单独口径**，比 `analyze` 更严 |
 | `GET /routes` | `mcp.analyze` | 路由清单（适配器 + 工具） |
 | `GET /capabilities` | `mcp.analyze` | 能力目录与分层统计 |
 | `GET /recommend` | `mcp.analyze` | 工具检索推荐 |

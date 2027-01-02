@@ -986,7 +986,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | 控制面 404 | 路径写错（控制面挂在 `/mcp/control` 前缀下） |
 | 工具 404 | 工具未注册；控制面 `POST /mcp/control/tools` 注册，或开 `MCP_GATEWAY_AUTO_REGISTER` |
 | 工具 403 | 逐条查：scope → 可见性 → 允许表 → backend 绑定 → 审批凭据（审计 `reason` 会指明是哪一道） |
-| 上游 502/503 | 看 `/mcp/control/health` 的适配器状态与熔断态（该面需 `mcp.topology`）；熔断打开时返回 503 |
+| 上游 502/503 | 看 `/mcp/control/health` 的适配器状态与熔断态（该面需 `mcp.topology`）；熔断打开时返回 503；`last_passive_call.error_kind` 给出最近一次 `tools/call` 的归类（config/timeout/network/auth/not_found/rate_limit/server/http_status/protocol/canceled），审计 `reason=upstream_error` 的 Detail 同带 `error_kind`/`status_code` |
 | 转发面 502 | 全部上游都失败（`reason=forward to upstream failed`）⇒ 上游故障**不再**被伪装成空结果；查各上游的健康态与 `error` 字段 |
 | 转发面 403 `forward_target_forbidden` | `resources/read` 的 URI 归属到某个上游，但该上游对这把 key **不可见**（`bindings` 禁用／适配器停用／key 不允许）⇒ 无权访问，不是「资源不存在」 |
 | 转发面 403 `missing scope mcp.read` | 这把 key 既无 `mcp.read` 也无 `mcp.execute` ⇒ 转发面与工具面同口径拒绝 |

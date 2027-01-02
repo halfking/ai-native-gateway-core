@@ -250,8 +250,9 @@ func TestRound6SourceGates(t *testing.T) {
 	ledgerSrc := readSource(t, "ledger.go")
 	catalogSrc := readSource(t, "catalog.go")
 
-	// R6-1：日志面必须过脱敏器。
-	if !strings.Contains(serverSrc, `g.logger.Warn("mcp: tools/list failed", "adapter", a.Name, "error", maskUpstreamError(g.redactor, err))`) {
+	// R6-1：日志面必须过脱敏器（2027-W01 R3：同一行补 error_kind/status_code，
+	// 脱敏断言不改——错误文本仍必须走 maskUpstreamError）。
+	if !strings.Contains(serverSrc, `g.logger.Warn("mcp: tools/list failed", "adapter", a.Name, "error", maskUpstreamError(g.redactor, err), "error_kind", errKind, "status_code", upstreamStatus)`) {
 		t.Error("mcp/server.go writes the raw upstream error into the gateway log again (upstream PII leaks into the log trail)")
 	}
 	// R6-2：存量主体反推必须认**纯数字** KeyID 形状。

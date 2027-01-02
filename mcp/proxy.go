@@ -183,7 +183,7 @@ func (c *UpstreamClient) Call(ctx context.Context, cc CallContext) (*UpstreamRes
 		Params:  params,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("mcp: marshal upstream request: %w", err)
+		return nil, &upstreamConfigError{err: fmt.Errorf("mcp: marshal upstream request: %w", err)}
 	}
 
 	protocol := cc.ProtocolVersion
@@ -268,7 +268,7 @@ func (c *UpstreamClient) do(ctx context.Context, cc CallContext, body []byte, pr
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("mcp: build upstream request: %w", err)
+		return nil, &upstreamConfigError{err: fmt.Errorf("mcp: build upstream request: %w", err)}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -313,11 +313,11 @@ func (c *UpstreamClient) do(ctx context.Context, cc CallContext, body []byte, pr
 		// 凭据形态），scope 恒只读最小集；write 扩入由 writeGranted 决定
 		// （缺签发器 ⇒ 调用失败：该模式配置了就必须能签，静默降级=凭据黑洞）。
 		if c.jwtIssuer == nil {
-			return nil, fmt.Errorf("mcp: adapter %q auth_mode=%s but no service jwt issuer configured", cc.Adapter.Name, AuthModeLLMGateway)
+			return nil, &upstreamConfigError{err: fmt.Errorf("mcp: adapter %q auth_mode=%s but no service jwt issuer configured", cc.Adapter.Name, AuthModeLLMGateway)}
 		}
 		token, err := c.jwtIssuer.Issue(cc.Adapter.TenantID, cc.WriteGranted)
 		if err != nil {
-			return nil, fmt.Errorf("mcp: issue service jwt for adapter %q: %w", cc.Adapter.Name, err)
+			return nil, &upstreamConfigError{err: fmt.Errorf("mcp: issue service jwt for adapter %q: %w", cc.Adapter.Name, err)}
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		// 归因透传（ADR §4/§6）：tenant/账户维度只作归因记录，memora 鉴权
@@ -370,7 +370,7 @@ func (c *UpstreamClient) do(ctx context.Context, cc CallContext, body []byte, pr
 
 	var out jsonrpcResponse
 	if err := json.Unmarshal(payload, &out); err != nil {
-		return nil, fmt.Errorf("mcp: decode upstream response: %w", err)
+		return nil, &upstreamProtocolError{err: fmt.Errorf("mcp: decode upstream response: %w", err)}
 	}
 	// ★ 2026-12-26（第七轮批判式审计轮 R7-5）★：**校验响应的 id**。
 	//
@@ -396,6 +396,20 @@ func (c *UpstreamClient) do(ctx context.Context, cc CallContext, body []byte, pr
 	}
 	return &UpstreamResult{Result: out.Result, Status: resp.StatusCode, Latency: latency}, nil
 }
+
+// upstreamConfigError 标记调用装配阶段的本地失败（请求序列化、请求构造、
+// service JWT 签发）——被动错误归类映射为 config，与上游网络/响应失败区分。
+type upstreamConfigError struct{ err error }
+
+func (e *upstreamConfigError) Error() string { return e.err.Error() }
+func (e *upstreamConfigError) Unwrap() error { return e.err }
+
+// upstreamProtocolError 标记上游响应非法（JSON 解码失败等）——被动错误
+// 归类映射为 protocol，与传输层失败区分。
+type upstreamProtocolError struct{ err error }
+
+func (e *upstreamProtocolError) Error() string { return e.err.Error() }
+func (e *upstreamProtocolError) Unwrap() error { return e.err }
 
 // UpstreamHTTPError 表示上游返回了非 2xx 或非法响应。
 type UpstreamHTTPError struct {

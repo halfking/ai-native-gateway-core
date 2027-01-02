@@ -145,6 +145,12 @@ type Gateway struct {
 	// Serialize registration existence checks with their writes so concurrent
 	// register-only requests cannot turn a create into an unauthorized replacement.
 	registrationMu sync.Mutex
+
+	// passiveMu / passiveStates / lastPassiveSweep：被动 tools/call 的归类
+	// 状态（2027-W01 R3），/health 的 last_passive_call 从这里读。
+	passiveMu        sync.Mutex
+	passiveStates    map[string]PassiveProbeState
+	lastPassiveSweep time.Time
 }
 
 type toolCacheEntry struct {
@@ -1079,6 +1085,23 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 		//	  审计环与客户端（实测 PROBE-R5-T）。
 		//	⇒ 审计环是**长期留存**的 ⇒ 泄密面比响应体更宽。
 		safeErr := maskUpstreamError(g.redactor, err)
+		// 2027-W01 R3：被动面沿用主动探测的错误归类（error_kind）——写审计
+		// Detail，并记一次被动状态供 /health 的 last_passive_call 展示。
+		errKind, upstreamStatus := classifyUpstreamCallError(err)
+		g.recordPassiveState(adapter.TenantID, adapter.Name, PassiveProbeState{
+			OK:         false,
+			StatusCode: upstreamStatus,
+			ErrorKind:  errKind,
+			Error:      safeErr,
+			CheckedAt:  g.now(),
+		})
+		detail := map[string]any{"error": safeErr}
+		if errKind != "" {
+			detail["error_kind"] = errKind
+		}
+		if upstreamStatus != 0 {
+			detail["status_code"] = upstreamStatus
+		}
 		g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
 			Kind:      AuditKindUpstream,
 			Outcome:   OutcomeError,
@@ -1086,7 +1109,7 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 			Adapter:   adapter.Name,
 			RequestID: callID,
 			Reason:    "upstream_error",
-			Detail:    map[string]any{"error": safeErr},
+			Detail:    detail,
 		}))
 		// ★ 超时**不单列错误码**：既有的上游错误（含超时）统一是 -32000 ⇒
 		//   拆码会打断既有客户端的 -32000 分支。超时用 data.timeout 区分。
@@ -1102,6 +1125,13 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 		return nil, Errorf(CodeUpstreamError, "upstream call failed: %s", safeErr), http.StatusBadGateway
 	}
 	g.breaker.Success(adapter.Name)
+	// 被动面最近一次 tools/call 成功（/health 的 last_passive_call 随之翻回 ok）。
+	g.recordPassiveState(adapter.TenantID, adapter.Name, PassiveProbeState{
+		OK:         true,
+		StatusCode: res.Status,
+		LatencyMs:  res.Latency.Milliseconds(),
+		CheckedAt:  g.now(),
+	})
 
 	// ── 出参脱敏 ──
 	out := res.Result
@@ -1327,7 +1357,8 @@ func (g *Gateway) adapterTools(ctx context.Context, a Adapter) []ToolView {
 		//	★ 修法：日志里的错误文本走**同一个** `maskUpstreamError`
 		//	  ⇒ 日志面与客户端面、审计面**同口径**
 		//	  ⇒ 没有脱敏器时退化成「上游 HTTP 状态码」这一条元数据。
-		g.logger.Warn("mcp: tools/list failed", "adapter", a.Name, "error", maskUpstreamError(g.redactor, err))
+		errKind, upstreamStatus := classifyUpstreamCallError(err)
+		g.logger.Warn("mcp: tools/list failed", "adapter", a.Name, "error", maskUpstreamError(g.redactor, err), "error_kind", errKind, "status_code", upstreamStatus)
 		return nil
 	}
 	upstreamHealthy.WithLabelValues(a.Name).Set(1)
@@ -1632,6 +1663,14 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 			failed++
 			lastErr = err
 			lastAdapt = a.Name
+			fwdKind, fwdStatus := classifyUpstreamCallError(err)
+			fwdDetail := map[string]any{"error": maskUpstreamError(g.redactor, err)}
+			if fwdKind != "" {
+				fwdDetail["error_kind"] = fwdKind
+			}
+			if fwdStatus != 0 {
+				fwdDetail["status_code"] = fwdStatus
+			}
 			g.audit.Record(auditEventForTool(ctx, id, a, nil, AuditEvent{
 				Kind:    AuditKindUpstream,
 				Outcome: OutcomeError,
@@ -1639,7 +1678,7 @@ func (g *Gateway) handleForward(ctx context.Context, id *Identity, req jsonrpcRe
 				Adapter: a.Name,
 				Reason:  "forward_failed",
 				// ★ 2026-12-26（第五轮批判式审计轮 R5-4）★：错误面脱敏。
-				Detail: map[string]any{"error": maskUpstreamError(g.redactor, err)},
+				Detail: fwdDetail,
 			}))
 			continue
 		}

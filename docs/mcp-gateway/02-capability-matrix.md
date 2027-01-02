@@ -83,7 +83,7 @@
 
 - [x] Prometheus（沿用既有 `mcp_gateway_*` 指标名 + 21 个治理指标）
 - [x] 结构化审计日志
-- [x] 独立健康检查（`/health` 含上游适配器与熔断状态）
+- [x] 独立健康检查（`/health` 含上游适配器与熔断状态；`health_source`=probe/passive、`last_probe` 主动探测结果、`last_passive_call` 最近一次 `tools/call` 被动结果——两者共用同一 `error_kind` 枚举；被动单次失败不改 `healthy` 判定）
 - [x] 运营看板（`/mcp/admin`，自包含 HTML）
 - [ ] OpenTelemetry trace — **未做**（仓内已有 OTel 依赖，接入留待后续轮次）
 
@@ -101,6 +101,7 @@
 |---|---|---|
 | 注册面默认在内存（未配 `MCP_GATEWAY_STORE_FILE` 时） | 进程重启后凭证、注册项与最近探测快照丢失（文件存储模式探测快照持久化在 `probe_states`） | 生产必须配置文件路径或接外部账本（`MCP_GATEWAY_LEDGER_URL`） |
 | 适配器并发上限仅约束 `tools/call` | 列表/转发类上游调用不计入 `MaxConcurrent` | 2027-01-02 已接入 `tools/call`（与令牌桶同层，进程内计数；多实例需外部协调） |
+| 被动归类状态仅进程内（`last_passive_call`） | 进程重启即清空；不落盘（与熔断器同属运行期状态） | 主动探测快照可经 Store 持久化（`probe_states`）；被动状态只作 `/health` 归类证据 |
 | 工具结果缓存未实现 | 读类工具重复调用会打到上游 | 已登记（见 03-legacy-merge-map §5） |
 | 审批凭据通过请求头传递 | 需要客户端配合改造 | 与审批队列（RedClaw/ACC）集成后由 SDK 注入 |
 | 出参脱敏是模式匹配 | 非规范形态的凭据可能漏网 | 与仓内 `secretmask` 同级风险，已在代码注释中声明 |

@@ -30,8 +30,9 @@ type adapterHealthCheckResult struct {
 	Circuit    string `json:"circuit,omitempty"`
 	Error      string `json:"error,omitempty"`
 	// ErrorKind 是错误归类枚举（2027-01-02 审计 P0-3，与模型侧
-	// provider_diagnose 的错误分类对齐）：config / timeout / network /
-	// auth / not_found / rate_limit / server / http_status。成功时为空。
+	// provider_diagnose 的错误分类对齐；2027-W01 R3 起被动面共用同一套取值，
+	// 见 error_kind.go）：config / timeout / network / auth / not_found /
+	// rate_limit / server / http_status / protocol / canceled。成功时为空。
 	ErrorKind string `json:"error_kind,omitempty"`
 }
 
