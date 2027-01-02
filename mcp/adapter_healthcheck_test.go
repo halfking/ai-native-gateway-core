@@ -520,6 +520,11 @@ func TestControlPlaneHealthProbeSnapshotExpires(t *testing.T) {
 	st.CheckedAt = st.CheckedAt.Add(-2 * probeStateTTL)
 	cp.probeStates[key] = st
 	cp.probeMu.Unlock()
+	// 持久化快照同步回拨：/health 合并两层时按 CheckedAt 取较新者，
+	// 只回拨内存会被 store 里的新鲜快照压过。
+	if err := g.store.PutAdapterProbeState(context.Background(), "default", "probe-demo", st); err != nil {
+		t.Fatalf("backdate persisted probe state: %v", err)
+	}
 
 	body = healthBody(t, cp)
 	adapter = findHealthAdapter(t, body, "probe-demo")

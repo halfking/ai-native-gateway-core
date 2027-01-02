@@ -113,7 +113,9 @@ func (c *ControlPlane) recordProbeState(tenant, name string, result adapterHealt
 //   - Store 持久化的快照（文件存储模式下重启后仍可读回）：只采纳 TTL 内的
 //     新鲜条目 —— 过期结论不再作为健康判据，也不以 stale 形式从磁盘"复活"；
 //   - 进程内快照：保持既有语义（过期条目在下次探测写入前仍可见，并显式标注
-//     stale/age_seconds），且同键覆盖持久化层。
+//     stale/age_seconds）。同键与持久化层比较 CheckedAt 取较新者：同一
+//     Gateway 上可能挂多个 ControlPlane（数据面 Mount 与管理代理各自构造），
+//     A 的内存快照不得覆盖 B 已写库的更新结论。
 func (c *ControlPlane) probeStatesFor(ctx context.Context, tenant string) map[string]AdapterProbeState {
 	out := map[string]AdapterProbeState{}
 	if c == nil {
@@ -142,7 +144,9 @@ func (c *ControlPlane) probeStatesFor(ctx context.Context, tenant string) map[st
 		if tenant != "" && t != tenant {
 			continue
 		}
-		out[name] = st
+		if cur, exists := out[name]; !exists || st.CheckedAt.After(cur.CheckedAt) {
+			out[name] = st
+		}
 	}
 	return out
 }

@@ -245,3 +245,66 @@ func TestRecordProbeStateConcurrentPersistence(t *testing.T) {
 		t.Fatalf("persisted count=%d want %d: %v", len(persisted), n, persisted)
 	}
 }
+
+// 同一 Gateway 上多个 ControlPlane（数据面 Mount 与管理代理各自构造）共享
+// 同一 store：A 的旧内存快照不得覆盖 B 已写库的更新结论。
+func TestAdapterProbeStateNewerPersistedBeatsOlderMemory(t *testing.T) {
+	g, _ := newTestGateway(t, nil)
+	putProbeTestAdapter(t, g.store, "default", "probe-demo")
+	cpA := NewControlPlane(g)
+	cpB := NewControlPlane(g)
+	cpA.recordProbeState("default", "probe-demo", adapterHealthCheckResult{
+		OK: false, StatusCode: 401, ErrorKind: "auth", Error: "upstream status 401",
+	})
+	time.Sleep(5 * time.Millisecond)
+	cpB.recordProbeState("default", "probe-demo", adapterHealthCheckResult{
+		OK: true, StatusCode: 200, LatencyMs: 9,
+	})
+	body := healthBody(t, cpA)
+	adapter := findHealthAdapter(t, body, "probe-demo")
+	if adapter["healthy"] != true || adapter["health_source"] != "probe" {
+		t.Fatalf("cpA health=%v source=%v (must see newer cpB probe)", adapter["healthy"], adapter["health_source"])
+	}
+	last, _ := adapter["last_probe"].(map[string]any)
+	if last["ok"] != true {
+		t.Fatalf("cpA last_probe=%v (must see newer cpB probe)", last)
+	}
+}
+
+// 旧 store 文件不含 probe_states 字段：加载后应正常补空表并可写入探测快照。
+func TestFileStoreLegacyJSONWithoutProbeStates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-store.json")
+	legacy := `{"adapters":{},"tools":{},"keys":{},"agents":{},"skills":{},"approvals":{},"bootstrap":{}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write legacy store: %v", err)
+	}
+	store, err := NewFileStore(path)
+	if err != nil {
+		t.Fatalf("load legacy store: %v", err)
+	}
+	ctx := context.Background()
+	got, err := store.GetAdapterProbeStates(ctx, "default")
+	if err != nil {
+		t.Fatalf("get empty probe states: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("legacy store probe states=%v want empty", got)
+	}
+	putProbeTestAdapter(t, store, "default", "probe-demo")
+	if err := store.PutAdapterProbeState(ctx, "default", "probe-demo", AdapterProbeState{
+		OK: true, StatusCode: 200, CheckedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("put probe state on legacy store: %v", err)
+	}
+	reloaded, err := NewFileStore(path)
+	if err != nil {
+		t.Fatalf("reload legacy store: %v", err)
+	}
+	got, err = reloaded.GetAdapterProbeStates(ctx, "default")
+	if err != nil {
+		t.Fatalf("get probe states after reload: %v", err)
+	}
+	if len(got) != 1 || !got["probe-demo"].OK {
+		t.Fatalf("reloaded probe states=%v", got)
+	}
+}
