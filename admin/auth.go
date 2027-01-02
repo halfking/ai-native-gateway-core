@@ -24,7 +24,12 @@ import (
 	"github.com/kaixuan/llm-gateway-go/pkg/identity"
 )
 
-var errPasswordChangeRequired = errors.New("password change required before accessing other APIs")
+// PasswordChangeRequiredMessage is the client-facing message for the
+// must_change_password gate (rule 20 §6.2). Exported so the Echo JWT
+// middleware answers with the same wording as the ServeMux gate.
+const PasswordChangeRequiredMessage = "password change required before accessing other APIs"
+
+var errPasswordChangeRequired = errors.New(PasswordChangeRequiredMessage)
 
 type loginRequest struct {
 	Username string `json:"username"`
@@ -270,6 +275,18 @@ func isLocallyIssuedToken(providerName string) bool {
 	}
 }
 
+// MustChangePasswordForbidden reports whether claims is subject to the
+// must_change_password gate (rule 20 §6.2) and path is outside the
+// change-password whitelist (me / change-password / logout). Shared by the
+// ServeMux middlewares and the Echo JWT middleware so both transports use one
+// ruler.
+func MustChangePasswordForbidden(claims *JWTClaims, path string) bool {
+	if claims == nil || !claims.MustChangePassword {
+		return false
+	}
+	return !isPasswordChangeAllowedPath(path)
+}
+
 // enforceMustChangePassword applies rule 20 §6.2 — users with
 // MustChangePassword=true can only hit whitelisted paths (me,
 // change-password, logout). All other requests return 403. Returns
@@ -281,10 +298,7 @@ func isLocallyIssuedToken(providerName string) bool {
 // must_change_password=true could bypass the password-change requirement
 // via the Authorization: Bearer header path (C4.1 in weekly audit).
 func enforceMustChangePassword(w http.ResponseWriter, r *http.Request, claims *JWTClaims) bool {
-	if claims == nil || !claims.MustChangePassword {
-		return false
-	}
-	if isPasswordChangeAllowedPath(r.URL.Path) {
+	if !MustChangePasswordForbidden(claims, r.URL.Path) {
 		return false
 	}
 	respPkg.WriteJSONError(w, http.StatusForbidden, errPasswordChangeRequired.Error(), nil)

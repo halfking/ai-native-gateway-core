@@ -90,9 +90,27 @@ var jwtScopeActorRecheck = admin.RecheckActorForRequest
 //   - ★ 2026-10-27：补上**改密吊销探测**（见上）⇒ Echo 侧与 ServeMux 侧
 //     对「改密即踢出」这一既有策略**口径一致**。
 //
-// ★ 仍未对齐的**既有差异**（本轮**刻意不扩大**改动面，属安全策略变更，需单独裁决）：
-// ServeMux 侧的 AdminMiddleware 还带 `MustChangePassword` 闸
-// （必须改密的账号只能访问改密路径），Echo 侧**没有**这道闸。
+// ★ 2027-01-02（W9 R5 续片，Echo MustChangePassword 闸）：Echo 侧此前
+// **没有** ServeMux AdminMiddleware / SuperAdminMiddleware 的必须改密闸
+// （must_change_password=true 的账号仍可访问 Echo 注册的 /api/admin/* 与
+// /api/tenant/* 路由）。现在在改密吊销探测之后、请求期授权复核之前调用共享
+// 谓词 admin.MustChangePasswordForbidden（与 ServeMux 同一白名单：
+// /api/auth/me、/api/auth/change-password、/api/auth/logout），命中返回 403
+// 扁平 JSON {"error":"password change required before accessing other APIs"}
+// （ServeMux 侧经 respPkg 返回 {"error":{"detail":"…"}}，仅文案一致，body 形态
+// 不同）。口径与边界（事实，如实登记）：
+//   - 闸只读 token claim（MustChangePassword 签发时写入），与 ServeMux 侧同
+//     口径，不额外查库；
+//   - ServeMux SuperAdminMiddleware 顺序是 verify → 角色闸 → 吊销 → 改密闸 →
+//     范围复核；Echo 的角色闸在独立中间件 newRequireSuperAdminMiddleware（链上
+//     排在 newJWTMiddleware 之后）⇒ 非 super_admin 且 must_change_password=true
+//     打 /api/admin/* 时先拿到「password change required」（ServeMux 先拿角色
+//     403），两者都是 403，错误优先级不同；
+//   - 白名单三条 /api/auth/* 路由由 ServeMux 注册，Echo 未注册 ⇒ 生产上
+//     must_change_password 账号访问任何 Echo 路由均 403；测试自行注册白名单
+//     路由验证放行；
+//   - /api/tenant/*（tenantops 只读 license/autoupdate）只在 Echo 注册，此前无
+//     对应闸 ⇒ 本闸对 tenant 面是行为收紧（默认开启，无开关；待 owner 确认）。
 func newJWTMiddleware(secret string, db *pgxpool.Pool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -120,6 +138,13 @@ func newJWTMiddleware(secret string, db *pgxpool.Pool) echo.MiddlewareFunc {
 			}
 			if jwtRevocationProbe(c.Request().Context(), db, claims.UserID, issuedAt) {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "session revoked: password changed"})
+			}
+			// ★ 改密闸（rule 20 §6.2，与 ServeMux 侧同一谓词/白名单/文案）：
+			// must_change_password=true 的账号只能访问改密白名单，其它路由 403。
+			// 置于吊销探测之后、范围复核之前（与 ServeMux SuperAdminMiddleware
+			// 同序：verify → 吊销 → 改密 → 范围复核；角色闸顺序差异见文件顶部注释）。
+			if admin.MustChangePasswordForbidden(claims, c.Request().URL.Path) {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": admin.PasswordChangeRequiredMessage})
 			}
 			// ★ 请求期本地授权复核（与 ServeMux 侧 currentScopeActor 同一入口）：
 			// 注释见文件顶部 jwtScopeActorRecheck。db 为 nil / 非 JWT / 谓词判为
