@@ -1113,6 +1113,11 @@ func main() {
 			}
 		}
 		ursmV2Redis = ursmRedis.Client()
+		// R8（2027-W01）：429 累计升级退避器的跨实例载体——共享 ursm v2
+		// Redis 可用时注入 Redis 载体（键 gw:ratebackoff:{cred}/{model}，
+		// TTL=RateForget 30min）；无 Redis 部署保留进程内默认（与 slowrest
+		// 同款的单实例局限）。载体的读改写失败时 fail-open 回进程内镜像。
+		credential.SetDefaultRateBackoff(credential.NewRedisRateBackoffTracker(ursmV2Redis))
 		ursmV2Mgr = ursmv2.New(ursmv2.Dependencies{
 			Redis:  ursmV2Redis,
 			Config: ursmV2Cfg,
@@ -1605,6 +1610,13 @@ func main() {
 			stickyLoadTracker.SetStore(ursmcache.NewStickyLoadStore(ursmV2Redis))
 		}
 		router.StickyLoad = stickyLoadTracker
+
+		// R8（2027-W01）：429 沉底信号（B2）的跨实例载体——共享 ursm v2
+		// Redis 可用时改用 RedisRateSink（键 gw:sink:{cred}:{model}，
+		// TTL=RateSinkTTL 5min）；无 Redis 部署保留 NewRouter 默认的进程内实现。
+		if ursmV2Redis != nil {
+			router.RateSink = executors.NewRateSink(executors.NewRedisRateSink(ursmV2Redis))
+		}
 
 		// Connect FpSlots to Router for load-aware P2C selection
 		router.FpSlots = fpSlots

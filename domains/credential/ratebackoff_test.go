@@ -41,9 +41,9 @@ func newTestRateBackoff(t *testing.T) (*RateBackoffTracker, *time.Time) {
 	clock := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	tracker := NewRateBackoffTracker()
 	tracker.SetClock(func() time.Time { return clock })
-	prev := defaultRateBackoff
-	defaultRateBackoff = tracker
-	t.Cleanup(func() { defaultRateBackoff = prev })
+	prev := DefaultRateBackoff()
+	SetDefaultRateBackoff(tracker)
+	t.Cleanup(func() { SetDefaultRateBackoff(prev) })
 	return tracker, &clock
 }
 

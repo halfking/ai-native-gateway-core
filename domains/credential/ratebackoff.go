@@ -47,13 +47,13 @@ package credential
 // Retry-After 优先（信任上限 1h）与遗忘窗 30min 兜底均不变；refill=0 =
 // 逐字节回到本文件的遗留 A2 行为（Observe）。红线全部不动。
 //
-// # 载体（与 slowrest 同款的已知局限）
+// # 载体（2027-W01 R8 起支持 Redis 多实例载体）
 //
-// 计数是**进程内**的（慢启动休息器 slowrest.go 同款）。多实例部署时第 2 次的
-// 判定可能各实例各算一次 ⇒ 退避起点偏保守（少罚，不会多罚）。研究方案 §五 A2
-// 的首选载体是 Redis（SETEX 30min），但 writer.go 现在没有 Redis 依赖
-// （Writer 只持 DBQuerier），为「行为升级」单独引入跨域依赖的性价比不如
-// 慢启动同款的进程内实现——已知局限与 slowrest ② 一致，先落地再观测。
+// 默认仍是**进程内**（slowrest.go 同款）：多实例部署时第 2 次的判定可能各实例
+// 各算一份 ⇒ 退避起点偏保守（少罚，不会多罚）。共享 ursm v2 Redis 可用时 main
+// 通过 SetDefaultRateBackoff 注入 Redis 载体（ratebackoff_redis.go：键
+// gw:ratebackoff:{cred}/{model}，TTL=RateForget，Lua 原子推进）；载体失败时
+// fail-open 退回进程内镜像。无 Redis 部署（252 形态）保持进程内语义不变。
 //
 // # 引用
 //
@@ -62,13 +62,21 @@ package credential
 //	domains/credential/breaker.go —— 429 不进断路器的红线（本器不触碰）
 
 import (
+	"context"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
+
+// rateBackoffStoreTimeout 封顶一次载体往返（Observe/Load），防止慢 Redis
+// 拖住 429 失败处理路径。Observe 位于 writer 的 429 分支（其后本就有 DB
+// 写），50ms 对回环 Redis 是约两个数量级余量，超时即 fail-open 回进程内镜像。
+const rateBackoffStoreTimeout = 50 * time.Millisecond
 
 const (
 	// RateBackoffBase 是单次 429 的基准冷却（= coolingDuration 的现值）。
@@ -113,6 +121,17 @@ type RateBackoffDecision struct {
 	Escalated bool
 }
 
+// rateBackoffStore 是 RateBackoffTracker 的可选跨实例载体（2027-W01 R8，
+// Redis 实现见 ratebackoff_redis.go）。实现方必须把同一 key 的读-改-写做成
+// 原子操作（Redis 载体用 WATCH/MULTI），否则多实例并发 429 会丢失更新。
+type rateBackoffStore interface {
+	// Observe 读取 key 当前连败状态，按遗忘窗/节奏校准推进一次 429
+	//（等价于 advanceRateRun(prev, now, refill)），写回并返回更新后的状态。
+	Observe(ctx context.Context, key string, now time.Time, refill time.Duration) (RateRun, error)
+	// Load 读取 key 当前状态；miss ⇒ zero RateRun。
+	Load(ctx context.Context, key string) (RateRun, error)
+}
+
 // RateBackoffTracker 实现 magpie 的 rateRest（多实例版的本仓落地形态）。
 //
 // ★ 并发安全；零值不可用，请用 NewRateBackoffTracker。
@@ -122,6 +141,10 @@ type RateBackoffTracker struct {
 
 	// now 可注入时钟（测试用；生产用 time.Now）。
 	now func() time.Time
+
+	// store 可选跨实例载体（nil = 纯进程内）。配置后 ObserveWithPace 优先
+	// 走载体；载体失败时 fail-open 退回进程内镜像。
+	store rateBackoffStore
 }
 
 // NewRateBackoffTracker 构造一个 429 累计升级退避器。
@@ -181,10 +204,39 @@ func (t *RateBackoffTracker) ObserveWithPace(key string, refill time.Duration, t
 	if t == nil {
 		return RateBackoffDecision{}
 	}
+	if t.store != nil {
+		now := t.nowLocked()
+		ctx, cancel := context.WithTimeout(context.Background(), rateBackoffStoreTimeout)
+		run, err := t.store.Observe(ctx, key, now, refill)
+		cancel()
+		if err == nil {
+			return rateBackoffDecisionFor(run, refill, threshold)
+		}
+		// fail-open：载体失败退回进程内镜像，保证 429 仍有冷却判定
+		//（载体故障窗内的计数只留在本实例，恢复后偏保守——与 slowrest 同款
+		// 已知局限：少罚不多罚）。
+		slog.Debug("rate backoff store observe failed, falling back to in-process map",
+			"key", key, "error", err)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
-	run := t.runs[key]
+	run := advanceRateRun(t.runs[key], now, refill)
+	t.runs[key] = run
+	t.pruneLocked(now)
+	return rateBackoffDecisionFor(run, refill, threshold)
+}
+
+// nowLocked 读注入时钟（持锁：SetClock 可能并发调用）。
+func (t *RateBackoffTracker) nowLocked() time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.now()
+}
+
+// advanceRateRun 应用遗忘窗与节奏校准归零后推进一次 429 计数（纯函数；
+// 进程内路径与 Redis 载体共用同一口径，避免两处漂移）。
+func advanceRateRun(run RateRun, now time.Time, refill time.Duration) RateRun {
 	// 遗忘窗（判据③）仍是兜底：refill 再大也不超过 RateForget 的重置语义。
 	if !run.at.IsZero() && now.Sub(run.at) >= RateForget {
 		run.n = 0
@@ -197,9 +249,11 @@ func (t *RateBackoffTracker) ObserveWithPace(key string, refill time.Duration, t
 	}
 	run.n++
 	run.at = now
-	t.runs[key] = run
-	t.pruneLocked(now)
+	return run
+}
 
+// rateBackoffDecisionFor 由更新后的连败状态算出本次冷却判定（纯函数）。
+func rateBackoffDecisionFor(run RateRun, refill time.Duration, threshold int) RateBackoffDecision {
 	if refill <= 0 {
 		// 遗留 A2：3min 基准 + 无条件累计升级（6/12/24/30 封顶）。
 		d := RateBackoffBase
@@ -217,7 +271,6 @@ func (t *RateBackoffTracker) ObserveWithPace(key string, refill time.Duration, t
 		}
 		return RateBackoffDecision{Duration: d, Count: run.n, Escalated: escalated}
 	}
-
 	thr := threshold
 	if thr < 2 {
 		thr = 2
@@ -258,21 +311,44 @@ func (t *RateBackoffTracker) pruneLocked(now time.Time) {
 	}
 }
 
-// Count 返回某个键当前的 429 计数（测试与观测用）。
+// Count 返回某个键当前的 429 计数（测试与观测用）。配置了跨实例载体时
+// 优先读载体；载体失败退回进程内镜像。
 func (t *RateBackoffTracker) Count(key string) int {
 	if t == nil {
 		return 0
+	}
+	if t.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), rateBackoffStoreTimeout)
+		run, err := t.store.Load(ctx, key)
+		cancel()
+		if err == nil {
+			return run.n
+		}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.runs[key].n
 }
 
-// defaultRateBackoff 是进程级的默认退避器。
-var defaultRateBackoff = NewRateBackoffTracker()
+// defaultRateBackoff 是进程级的默认退避器（atomic：启动期可注入 Redis 载体，
+// 请求路径并发读取）。
+var defaultRateBackoff atomic.Pointer[RateBackoffTracker]
+
+func init() {
+	defaultRateBackoff.Store(NewRateBackoffTracker())
+}
 
 // DefaultRateBackoff 返回进程级的默认 429 退避器。
-func DefaultRateBackoff() *RateBackoffTracker { return defaultRateBackoff }
+func DefaultRateBackoff() *RateBackoffTracker { return defaultRateBackoff.Load() }
+
+// SetDefaultRateBackoff 替换进程级默认退避器（启动期装配用，例如 main 在
+// ursm v2 Redis 可用时注入 Redis 载体）。nil 忽略。
+func SetDefaultRateBackoff(t *RateBackoffTracker) {
+	if t == nil {
+		return
+	}
+	defaultRateBackoff.Store(t)
+}
 
 // RateBackoffKey 构造绑定粒度的退避键 "<credential_id>/<model>"。
 //

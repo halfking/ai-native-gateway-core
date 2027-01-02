@@ -21,10 +21,10 @@ package executors
 //
 // # 载体
 //
-// 默认载体是**进程内 map**（含 TTL 语义 + 与 slowrest 同款的多实例已知局限：
-// 多实例部署下各实例各记各的）。RateSinkStore 接口允许 main 注入 Redis 适配器
-// （键 gw:sink:{cred}:{model}，TTL 同值）——接口与 StickyRedisStore 同形的最小
-// 面（Put/Get），跨实例一致性按需升级，行为面（判据①~④）与载体无关。
+// 默认载体是**进程内 map**（含 TTL 语义；无 Redis 部署仍退回它——多实例
+// 各记各的已知局限）。共享 ursm v2 Redis 可用时 main 注入 RedisRateSink
+// （rate_sink_redis.go：键 gw:sink:{cred}:{model}，TTL 同值，GetBatch 一次
+// MGET，失败 fail-open）。行为面（判据①~④）与载体无关。
 //
 // # 引用
 //
@@ -56,6 +56,14 @@ type RateSinkStore interface {
 	Put(ctx context.Context, credID int, model string, at time.Time, ttl time.Duration)
 	// Get 返回该键最近一次沉底的时刻；miss ⇒ zero。
 	Get(ctx context.Context, credID int, model string) time.Time
+}
+
+// rateSinkBatchStore 是 RateSinkStore 的可选批量读面：规划热路径一次要查
+// 全部候选的沉底时刻，实现方可在一次往返里返回全部结果（Redis 适配器用
+// MGET）。未实现的存储退回逐候选 Get。
+type rateSinkBatchStore interface {
+	// GetBatch 返回 (credIDs[i], models[i]) 的沉底时刻；未命中/降级 ⇒ zero。
+	GetBatch(ctx context.Context, credIDs []int, models []string) []time.Time
 }
 
 // rateSinkEntry 是进程内 map 的条目。
@@ -179,19 +187,39 @@ func (r *Router) applyRateSinkOrder(ctx context.Context, cands []provider.Candid
 	if r == nil || r.RateSink == nil || len(cands) <= 1 {
 		return cands
 	}
-	times := make([]time.Time, len(cands))
+	times := r.RateSink.sinkTimesFor(ctx, cands)
 	any := false
-	for i, c := range cands {
-		at := r.RateSink.sinkAt(ctx, c.CredentialID, c.RawModel)
-		times[i] = at
+	for _, at := range times {
 		if !at.IsZero() {
 			any = true
+			break
 		}
 	}
 	if !any {
 		return cands
 	}
 	return sinkOrderBy(cands, times)
+}
+
+// sinkTimesFor 读取全部候选的沉底时刻。实现 rateSinkBatchStore 的存储
+// （RedisRateSink）一次往返取回整批；其余存储逐候选 Get。
+func (s *RateSink) sinkTimesFor(ctx context.Context, cands []provider.Candidate) []time.Time {
+	times := make([]time.Time, len(cands))
+	if bs, ok := s.store.(rateSinkBatchStore); ok {
+		ids := make([]int, len(cands))
+		models := make([]string, len(cands))
+		for i, c := range cands {
+			ids[i] = c.CredentialID
+			models[i] = c.RawModel
+		}
+		if got := bs.GetBatch(ctx, ids, models); len(got) == len(cands) {
+			return got
+		}
+	}
+	for i, c := range cands {
+		times[i] = s.store.Get(ctx, c.CredentialID, c.RawModel)
+	}
+	return times
 }
 
 // sinkOrderBy 把近期被 429 的候选沉到未被限流者之后（判据②③）。
