@@ -133,6 +133,13 @@ type ResponseContentBlock struct {
 	// without it the next turn is rejected with HTTP 400 and the
 	// model loses the prior tool_use context.
 	Signature string `json:"signature,omitempty"`
+
+	// ThoughtSignature carries Gemini 3's functionCall thoughtSignature
+	// (type=tool_use blocks parsed from Gemini). It is emitted back on the
+	// Gemini functionCall part so Gemini clients can echo it next turn. It
+	// is NOT folded into the tool call ID: real signatures reach several KB
+	// (Magpie #2411/#1536) and clients cap or index IDs by length.
+	ThoughtSignature string `json:"thought_signature,omitempty"`
 }
 
 // ResponseToolCall represents a tool call from the assistant.
@@ -152,6 +159,9 @@ type ResponseToolCall struct {
 	// that want a lossless wire-round-trip. May be empty if the upstream
 	// payload could not be parsed as a JSON object.
 	InputRaw json.RawMessage `json:"input_raw,omitempty"`
+	// ThoughtSignature mirrors ResponseContentBlock.ThoughtSignature for the
+	// ToolCalls fallback path (Gemini functionCall signatures).
+	ThoughtSignature string `json:"thought_signature,omitempty"`
 }
 
 // ResponseUsage holds token usage statistics.
@@ -1504,8 +1514,8 @@ func SerializeGeminiResponse(irResp *InternalResponse, clientModel string) ([]by
 				}
 				// Gemini 3 clients must receive thoughtSignature on the
 				// functionCall part to echo it on the next turn.
-				if _, sig, ok := geminiUnsignCallID(c.ID); ok {
-					functionCall["thoughtSignature"] = sig
+				if c.ThoughtSignature != "" {
+					functionCall["thoughtSignature"] = c.ThoughtSignature
 				}
 				parts = append(parts, map[string]any{
 					"functionCall": functionCall,
@@ -1572,8 +1582,8 @@ func SerializeGeminiResponse(irResp *InternalResponse, clientModel string) ([]by
 			"name": tc.Name,
 			"args": args,
 		}
-		if _, sig, ok := geminiUnsignCallID(tc.ID); ok {
-			fallbackCall["thoughtSignature"] = sig
+		if tc.ThoughtSignature != "" {
+			fallbackCall["thoughtSignature"] = tc.ThoughtSignature
 		}
 		parts = append(parts, map[string]any{
 			"functionCall": fallbackCall,

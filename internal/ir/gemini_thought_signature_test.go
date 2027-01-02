@@ -6,44 +6,7 @@ import (
 	"testing"
 )
 
-func TestGeminiSignCallIDRoundTrip(t *testing.T) {
-	const sig = "CiQBv+opaque/sig=="
-	signed := geminiSignCallID("call_abc", sig)
-	if signed == "call_abc" || !strings.Contains(signed, geminiSignatureMarker) {
-		t.Fatalf("signed ID = %q, want marker %q", signed, geminiSignatureMarker)
-	}
-	id, got, ok := geminiUnsignCallID(signed)
-	if !ok || id != "call_abc" || got != sig {
-		t.Fatalf("unsign = (%q, %q, %v), want (call_abc, %q, true)", id, got, ok, sig)
-	}
-
-	if geminiSignCallID("call_abc", "") != "call_abc" || geminiSignCallID("", sig) != "" {
-		t.Fatal("empty id/signature must be a no-op")
-	}
-
-	// An original ID that itself contains the marker still round-trips: the
-	// decoder skips the invalid first occurrence and accepts the real suffix.
-	if id, got, ok := geminiUnsignCallID(geminiSignCallID("call__ts9__x", sig)); !ok || id != "call__ts9__x" || got != sig {
-		t.Fatalf("marker in original id: unsigned = (%q, %q, %v)", id, got, ok)
-	}
-
-	// Truncated suffix (client clipped the ID) must be rejected, never decoded
-	// into a bogus signature.
-	if _, _, ok := geminiUnsignCallID(signed[:len(signed)-2]); ok {
-		t.Fatal("truncated signed ID must not decode")
-	}
-	if _, _, ok := geminiUnsignCallID("call_no_sig"); ok {
-		t.Fatal("unsigned ID must not decode")
-	}
-	if _, _, ok := geminiUnsignCallID("call_x__ts2__AAAA"); ok {
-		t.Fatal("length-mismatched suffix must not decode")
-	}
-	if _, _, ok := geminiUnsignCallID("call_x__ts3__!!!"); ok {
-		t.Fatal("invalid base64 payload must not decode")
-	}
-}
-
-func TestParseGeminiResponse_CarriesThoughtSignatureInToolCallID(t *testing.T) {
+func TestParseGeminiResponse_CarriesThoughtSignatureOnToolCall(t *testing.T) {
 	body := []byte(`{
 		"candidates": [{
 			"content": {"role": "model", "parts": [
@@ -61,18 +24,17 @@ func TestParseGeminiResponse_CarriesThoughtSignatureInToolCallID(t *testing.T) {
 	if len(resp.Content) != 2 || len(resp.ToolCalls) != 2 {
 		t.Fatalf("content=%d toolcalls=%d, want 2/2", len(resp.Content), len(resp.ToolCalls))
 	}
-	id, sig, ok := geminiUnsignCallID(resp.Content[0].ID)
-	if !ok || sig != "SIG-ONE" || id != "gemini_call_get_weather_0" {
-		t.Fatalf("tool_use id decode = (%q, %q, %v), want (gemini_call_get_weather_0, SIG-ONE, true)", id, sig, ok)
+	if resp.Content[0].ID != "gemini_call_get_weather_0" {
+		t.Errorf("signed call ID = %q, want plain gemini_call_get_weather_0 (never fold signature into ID)", resp.Content[0].ID)
 	}
-	if resp.ToolCalls[0].ID != resp.Content[0].ID {
-		t.Errorf("ToolCalls[0].ID = %q, want same signed carrier as Content[0].ID %q", resp.ToolCalls[0].ID, resp.Content[0].ID)
+	if resp.Content[0].ThoughtSignature != "SIG-ONE" {
+		t.Errorf("Content[0].ThoughtSignature = %q, want SIG-ONE", resp.Content[0].ThoughtSignature)
 	}
-	if _, _, ok := geminiUnsignCallID(resp.Content[1].ID); ok {
-		t.Errorf("unsigned functionCall must not carry a suffix: %q", resp.Content[1].ID)
+	if resp.ToolCalls[0].ThoughtSignature != "SIG-ONE" {
+		t.Errorf("ToolCalls[0].ThoughtSignature = %q, want SIG-ONE", resp.ToolCalls[0].ThoughtSignature)
 	}
-	if resp.Content[1].ID != "gemini_call_get_time_1" {
-		t.Errorf("unsigned id = %q, want gemini_call_get_time_1", resp.Content[1].ID)
+	if resp.Content[1].ThoughtSignature != "" || resp.Content[1].ID != "gemini_call_get_time_1" {
+		t.Errorf("unsigned call = (%q, %q), want (gemini_call_get_time_1, empty)", resp.Content[1].ID, resp.Content[1].ThoughtSignature)
 	}
 
 	raw, err := SerializeGeminiResponse(resp, "gemini-3-pro")
@@ -114,18 +76,84 @@ func TestParseGeminiResponse_CarriesThoughtSignatureInToolCallID(t *testing.T) {
 	if !seenSigned || !seenUnsigned {
 		t.Fatalf("functionCall parts missing: signed=%v unsigned=%v", seenSigned, seenUnsigned)
 	}
+
+	// The signature must NOT leak into OpenAI / Anthropic client serializers.
+	for name, fn := range map[string]func(*InternalResponse, string) ([]byte, error){
+		"openai":    SerializeOpenAIResponse,
+		"anthropic": SerializeAnthropicResponse,
+	} {
+		outBytes, err := fn(resp, "gemini-3-pro")
+		if err != nil {
+			t.Fatalf("%s serialize: %v", name, err)
+		}
+		if strings.Contains(string(outBytes), "SIG-ONE") {
+			t.Errorf("%s serializer leaked Gemini thoughtSignature: %s", name, outBytes)
+		}
+	}
 }
 
-func TestSerializeGeminiRequest_RestoresThoughtSignatureFromSignedCallID(t *testing.T) {
-	signed := geminiSignCallID("call_abc123", "SIG-CLIENT")
-	tc := ToolCall{ID: signed, Type: "function"}
-	tc.Function.Name = "get_weather"
-	tc.Function.Arguments = `{"city":"Beijing"}`
+// Large real-world Gemini signatures (several KB per Magpie #2411) must not
+// bloat the tool call ID — the ID stays short and the signature lives only on
+// the dedicated IR field.
+func TestGeminiThoughtSignature_LargeSignatureKeepsIDShort(t *testing.T) {
+	large := strings.Repeat("A", 3000)
+	body := []byte(`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"lookup","args":{}},"thoughtSignature":"` + large + `"}]},"finishReason":"STOP"}],"modelVersion":"gemini-3-pro"}`)
+	resp, err := ParseGeminiResponse(body)
+	if err != nil {
+		t.Fatalf("ParseGeminiResponse: %v", err)
+	}
+	if resp.Content[0].ID != "gemini_call_lookup_0" || len(resp.Content[0].ID) > 40 {
+		t.Errorf("call ID = %q (len %d), want short gemini_call_lookup_0", resp.Content[0].ID, len(resp.Content[0].ID))
+	}
+	if resp.Content[0].ThoughtSignature != large {
+		t.Errorf("large signature length = %d, want %d", len(resp.Content[0].ThoughtSignature), len(large))
+	}
+	raw, err := SerializeGeminiResponse(resp, "gemini-3-pro")
+	if err != nil {
+		t.Fatalf("SerializeGeminiResponse: %v", err)
+	}
+	if !strings.Contains(string(raw), `"thoughtSignature":"`+large+`"`) {
+		t.Error("serialized Gemini response lost the large thoughtSignature")
+	}
+}
+
+func TestSerializeGeminiResponse_ToolCallsFallbackEmitsThoughtSignature(t *testing.T) {
+	resp := &InternalResponse{
+		Role:  "assistant",
+		Model: "gemini-3-pro",
+		ToolCalls: []ResponseToolCall{{
+			ID:               "call_1",
+			Name:             "lookup",
+			Arguments:        `{"q":"x"}`,
+			ThoughtSignature: "SIG-FALLBACK",
+		}},
+	}
+	raw, err := SerializeGeminiResponse(resp, "gemini-3-pro")
+	if err != nil {
+		t.Fatalf("SerializeGeminiResponse: %v", err)
+	}
+	if !strings.Contains(string(raw), `"thoughtSignature":"SIG-FALLBACK"`) {
+		t.Errorf("fallback ToolCalls path lost thoughtSignature: %s", raw)
+	}
+}
+
+func TestSerializeGeminiRequest_EmitsThoughtSignatureFromToolUseField(t *testing.T) {
 	req := &InternalRequest{
 		Model: "gemini-3-pro",
 		Messages: []Message{
-			{Role: "assistant", ToolCalls: []ToolCall{tc}},
-			{Role: "tool", ToolCallID: signed, Content: []ContentBlock{{Type: "text", Text: "sunny"}}},
+			{Role: "assistant", Content: []ContentBlock{{
+				Type: "tool_use",
+				ToolUse: &ToolUse{
+					ID:               "gemini_call_get_weather_0",
+					Name:             "get_weather",
+					Input:            json.RawMessage(`{"city":"Beijing"}`),
+					ThoughtSignature: "SIG-CLIENT",
+				},
+			}}},
+			{Role: "tool", Content: []ContentBlock{{
+				Type:       "tool_result",
+				ToolResult: &ToolResult{ToolUseID: "gemini_call_get_weather_0", Content: []ContentBlock{{Type: "text", Text: "sunny"}}},
+			}}},
 		},
 	}
 	raw, err := SerializeGemini(req)
@@ -170,6 +198,31 @@ func TestSerializeGeminiRequest_RestoresThoughtSignatureFromSignedCallID(t *test
 	}
 }
 
+// Cross-protocol (OpenAI-style) history carries no Gemini signature: the
+// functionCall part must stay plain, no invented thoughtSignature.
+func TestSerializeGeminiRequest_UnsignedToolCallEmitsNoThoughtSignature(t *testing.T) {
+	tc := ToolCall{ID: "call_abc123", Type: "function"}
+	tc.Function.Name = "get_weather"
+	tc.Function.Arguments = `{"city":"Beijing"}`
+	req := &InternalRequest{
+		Model: "gemini-3-pro",
+		Messages: []Message{
+			{Role: "assistant", ToolCalls: []ToolCall{tc}},
+			{Role: "tool", ToolCallID: "call_abc123", Content: []ContentBlock{{Type: "text", Text: "sunny"}}},
+		},
+	}
+	raw, err := SerializeGemini(req)
+	if err != nil {
+		t.Fatalf("SerializeGemini: %v", err)
+	}
+	if strings.Contains(string(raw), "thoughtSignature") {
+		t.Errorf("unsigned history must not invent thoughtSignature: %s", raw)
+	}
+	if strings.Contains(string(raw), "call_abc123") {
+		t.Errorf("gemini functionCall part must not emit the OpenAI call id: %s", raw)
+	}
+}
+
 func TestParseGeminiRequest_ThoughtSignaturePreservedToUpstream(t *testing.T) {
 	body := []byte(`{"contents":[
 		{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Beijing"}},"thoughtSignature":"SIG-CLIENT"}]},
@@ -211,9 +264,12 @@ func TestGeminiStream_ThoughtSignatureCarriedAndSerialized(t *testing.T) {
 	if chunk.Delta == nil || len(chunk.Delta.ToolCalls) != 1 {
 		t.Fatalf("delta tool calls = %+v, want 1", chunk.Delta)
 	}
-	id, sig, ok := geminiUnsignCallID(chunk.Delta.ToolCalls[0].ID)
-	if !ok || sig != "SIG-STREAM" || id != "gemini_call_get_weather_0" {
-		t.Fatalf("stream id decode = (%q, %q, %v), want (gemini_call_get_weather_0, SIG-STREAM, true)", id, sig, ok)
+	tc := chunk.Delta.ToolCalls[0]
+	if tc.ID != "gemini_call_get_weather_0" {
+		t.Errorf("stream tool call ID = %q, want plain gemini_call_get_weather_0", tc.ID)
+	}
+	if tc.ThoughtSignature != "SIG-STREAM" {
+		t.Errorf("stream ThoughtSignature = %q, want SIG-STREAM", tc.ThoughtSignature)
 	}
 	out := chunk.SerializeGemini()
 	if !strings.Contains(out, `"thoughtSignature":"SIG-STREAM"`) {

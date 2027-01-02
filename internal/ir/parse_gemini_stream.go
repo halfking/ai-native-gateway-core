@@ -226,9 +226,9 @@ func ParseGeminiStreamChunk(line string) (*StreamChunk, error) {
 				// a single chunk by partIdx. The IR stream contract carries tool_call
 				// IDs across chunks; the caller stitches them via Index.
 				toolCall.ID = fmt.Sprintf("gemini_call_%s_%d", fc.Name, partIdx)
-				// Gemini 3 thoughtSignature rides in the ID (same carrier as the
-				// non-streaming parser) so the next turn can echo it back.
-				toolCall.ID = geminiSignCallID(toolCall.ID, p.ThoughtSignature)
+				// Gemini 3 thoughtSignature is carried on the delta field (not
+				// folded into the ID — real signatures reach several KB).
+				toolCall.ThoughtSignature = p.ThoughtSignature
 			}
 			chunk.Delta.ToolCalls = append(chunk.Delta.ToolCalls, toolCall)
 		case len(p.InlineData) > 0 && string(p.InlineData) != "null":

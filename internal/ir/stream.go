@@ -180,11 +180,12 @@ type StreamAudioDelta struct {
 
 // StreamToolCallDelta represents incremental tool call data.
 type StreamToolCallDelta struct {
-	Index     int    `json:"index"`               // Tool call array index (OpenAI convention)
-	ID        string `json:"id,omitempty"`        // Tool call ID (first chunk only)
-	Type      string `json:"type,omitempty"`      // "function" (OpenAI), "tool_use" (Anthropic maps to function)
-	Name      string `json:"name,omitempty"`      // Function name (first chunk only)
-	Arguments string `json:"arguments,omitempty"` // Incremental JSON arguments
+	Index            int    `json:"index"`                       // Tool call array index (OpenAI convention)
+	ID               string `json:"id,omitempty"`                // Tool call ID (first chunk only)
+	Type             string `json:"type,omitempty"`              // "function" (OpenAI), "tool_use" (Anthropic maps to function)
+	Name             string `json:"name,omitempty"`              // Function name (first chunk only)
+	Arguments        string `json:"arguments,omitempty"`         // Incremental JSON arguments
+	ThoughtSignature string `json:"thought_signature,omitempty"` // Gemini 3 functionCall signature (Gemini clients only)
 }
 
 // StreamUsage holds token usage statistics for a stream chunk.
@@ -1437,8 +1438,8 @@ func (c *StreamChunk) SerializeGemini() string {
 					if tc.Name != "" {
 						functionCall["name"] = tc.Name
 					}
-					if _, sig, ok := geminiUnsignCallID(tc.ID); ok {
-						functionCall["thoughtSignature"] = sig
+					if tc.ThoughtSignature != "" {
+						functionCall["thoughtSignature"] = tc.ThoughtSignature
 					}
 					if tc.Arguments != "" {
 						var args any

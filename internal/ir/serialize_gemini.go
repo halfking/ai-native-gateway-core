@@ -424,15 +424,10 @@ func buildGeminiContents(messages []Message) []map[string]any {
 				"args": args,
 			}
 			// Gemini 3: echo the thoughtSignature back on the historical
-			// functionCall part — from the parsed ToolUse field first, else
-			// decoded from the signed tool call ID carrier.
-			sig := thoughtSigs[call.ID]
-			if sig == "" {
-				if _, decoded, ok := geminiUnsignCallID(call.ID); ok {
-					sig = decoded
-				}
-			}
-			if sig != "" {
+			// functionCall part when it was received on a Gemini client request
+			// (ToolUse.ThoughtSignature). Cross-protocol clients only echo the
+			// call ID, so that path remains unsupported (see inventory §10).
+			if sig := thoughtSigs[call.ID]; sig != "" {
 				functionCall["thoughtSignature"] = sig
 			}
 			parts = append(parts, map[string]any{
