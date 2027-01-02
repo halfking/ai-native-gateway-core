@@ -274,6 +274,7 @@ func (c *ControlPlane) Handler() http.Handler {
 	mux.HandleFunc("POST /adapters/{name}/restore", c.scoped(ScopeManage, c.handleRestoreAdapter))
 	mux.HandleFunc("POST /adapters/{name}/health-check", c.scoped(ScopeManage, c.handleAdapterHealthCheck))
 	mux.HandleFunc("POST /adapters/health-check/batch", c.scoped(ScopeManage, c.handleAdapterHealthCheckBatch))
+	mux.HandleFunc("POST /adapters/state/batch", c.scoped(ScopeManage, c.handleAdapterBatchState))
 
 	mux.HandleFunc("GET /tools", c.scoped(ScopeRegister, c.handleListTools))
 	mux.HandleFunc("POST /tools", c.scoped(ScopeRegister, c.handleCreateTool))
