@@ -23,6 +23,7 @@ package maas
 // ★ 这个缺陷被**三层假绿**同时掩盖：
 //
 //	① **未接线**：CheckTeamMonthlyBudget 零调用点 ⇒ 查询永远不执行；
+//	   （2026-11-23 当时背景；2026-11-28 `e80f7b5d6f` 起四面已接线，见 team_budget_gate.go 接线现状）
 //	② **零测试**：连单测都没有 ⇒ 假 store 不会告诉你列不存在
 //	   （这正是 admin/analytics_schema_guard_test.go 记录的那条教训：
 //	    「单测的假 store 不会告诉你列不存在」）；

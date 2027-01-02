@@ -6,18 +6,20 @@ package maas
 //   warn（默认）= 仅告警不拦截；
 //   hard        = 当月团队花费达 monthly_limit_credits × cents_per_credit ⇒ 429
 //
-// ★★ ⚠ 本门**尚未接线**（2026-11-23 12h 修订审计轮登记）：
+// ★ 接线现状（2027-01-02 核实，订正 2026-11-23 旧登记「尚未接线/零调用点」）：
 //
-//	CheckTeamMonthlyBudget 当前**零调用点**（生产 0、测试 0）——
-//	⇒ 团队预算**不生效**，任何请求都不会被它拦下。
-//	⇒ 迁移 055-058（teams / user_teams / api_keys.team_id / team_budgets）
-//	  已上线 ⇒ 看到「团队预算表已建」就以为预算已生效，是**假保证**。
-//	⇒ 接线的前置条件（属产品裁决，不在本轮范围）：
-//	  ① 真源选择（见下「口径」段）需要 owner 拍板；
-//	  ② fail-open / fail-closed 语义要与租户门一致地落到四个协议面
-//	    （chat/completions + messages + responses + audio）；
-//	  ③ 需要一条「团队预算已生效」的端到端钉测。
-//	⇒ 在接线之前，任何依赖团队预算的承诺都不成立。
+//	CheckTeamMonthlyBudget 已于 2026-11-28 `e80f7b5d6f` 接入四个协议面
+//	（domains/streaming/handler.go:2741 / responses.go:401 / messages.go:357 /
+//	audio_service.go:1521，KeyInfo.TeamID 非 nil 且 > 0 时调用）及管理面只读
+//	预览（admin/team_handlers.go GET /api/admin/teams/budget）；
+//	写入/读取链已通：createKey 写 api_keys.team_id（admin/keys.go），
+//	KeyInfo.TeamID 由 domains/authentication 的密钥同步与懒加载查询填充；
+//	四面源码门：domains/streaming/tiered_exemption_wiring_test.go
+//	TestTeamBudgetGateWiredToFourSurfaces（2027-01-02 实测 PASS）。
+//	★ 仍未核实/待 owner 裁决：① 211 等部署库是否已应用 055-058 迁移并配置
+//	团队预算；② DB 错误时四个调用点当前一律 fail-open 放行，未按
+//	CheckTeamMonthlyBudget 下方注释声明的「Mode==hard 调用方 fail-closed」
+//	区分（租户门在 Mode==hard 时确为 503）——是否改 fail-closed 属策略变更。
 //
 // ★ 口径（2026-11-23 审计轮**订正**了原注释的错误声明）：
 //
@@ -89,8 +91,12 @@ func (e *TeamBudgetCheckError) Unwrap() error {
 //     verdict.EnforcementMode == hard 且 verdict.Over ⇒ 调用方拦 429；
 //   - (nil, nil)：未配置团队预算 或 teamID 无效；
 //   - (nil, *TeamBudgetCheckError)：DB 故障等
-//     Mode==hard 时调用方 fail-closed（与租户预算门同纪律）；
-//     Mode==""（预算行没读到）与 warn 模式故障由调用方吞掉 + 响亮记日志。
+//     ★ 2027-01-02 核实：原声明「Mode==hard 时调用方 fail-closed（与租户预算门
+//     同纪律）」与现有调用点不一致——四个协议面对任何 err 都 fail-open 放行
+//     并记日志，未按 Mode 区分（是否改 fail-closed 待 owner 裁决；
+//     若改，注意 Mode 只在「预算行读到、聚合花费失败」时才等于 hard，
+//     预算行查询失败时 Mode==""）。Mode=="" 与 warn 模式故障由调用方吞掉 +
+//     响亮记日志。
 func (s *Service) CheckTeamMonthlyBudget(ctx context.Context, teamID int64) (*TeamBudgetVerdict, error) {
 	if !s.Enabled() || teamID <= 0 {
 		return nil, nil
