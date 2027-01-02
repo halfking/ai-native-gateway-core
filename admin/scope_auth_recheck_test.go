@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -214,11 +215,54 @@ func TestCurrentScopeActorUsesRecheckPredicate(t *testing.T) {
 	if j := strings.Index(body[len(anchor):], "\nfunc "); j >= 0 {
 		body = body[:len(anchor)+j]
 	}
-	const wiring = "scopeActorRecheckRequired(r.Method, r.URL.Path)"
-	if !strings.Contains(body, wiring) {
-		t.Fatalf("scope_auth.go: currentScopeActor must call %s (request-time recheck predicate not wired)", wiring)
+	// currentScopeActor 必须委托共享入口 RecheckActorForRequest（Echo 中间件
+	// 走同一入口），且该入口必须调用谓词并重新读取本地 users 行。
+	const delegate = "RecheckActorForRequest(r.Context(), db, a, r.Method, r.URL.Path)"
+	if !strings.Contains(body, delegate) {
+		t.Fatalf("scope_auth.go: currentScopeActor must call %s (request-time recheck not wired)", delegate)
 	}
 	if strings.Contains(body, `[]string{"/api/users"`) {
 		t.Fatal("scope_auth.go: currentScopeActor must not inline the prefix allowlist again")
+	}
+	const helperAnchor = "func RecheckActorForRequest("
+	hi := strings.Index(src, helperAnchor)
+	if hi < 0 {
+		t.Fatal("scope_auth.go: RecheckActorForRequest not found")
+	}
+	helperBody := src[hi:]
+	if j := strings.Index(helperBody[len(helperAnchor):], "\nfunc "); j >= 0 {
+		helperBody = helperBody[:len(helperAnchor)+j]
+	}
+	if !strings.Contains(helperBody, "scopeActorRecheckRequired(method, path)") {
+		t.Fatal("scope_auth.go: RecheckActorForRequest must call scopeActorRecheckRequired(method, path)")
+	}
+	if !strings.Contains(helperBody, "verifyDirectoryActor(cctx, tx, a, false)") {
+		t.Fatal("scope_auth.go: RecheckActorForRequest must re-read local users via verifyDirectoryActor")
+	}
+}
+
+// TestRecheckActorForRequestNoOpPaths 钉住共享入口的零 DB 放行路径：
+// db/auth 缺失、非 JWT、以及谓词判为不需要复核的安全方法都不触碰连接池。
+// 用零值 *pgxpool.Pool 作哨兵：若提前路径误触查询会 panic，测试即失败。
+func TestRecheckActorForRequestNoOpPaths(t *testing.T) {
+	sentinel := new(pgxpool.Pool)
+	ctx := context.Background()
+	auth := &AuthContext{UserID: 7, TenantID: "acme", Username: "alice", Role: "super_admin", IsJWT: true}
+
+	cases := []struct {
+		name string
+		db   *pgxpool.Pool
+		a    *AuthContext
+		path string
+	}{
+		{"nil db", nil, auth, "/api/admin/licenses"},
+		{"nil auth", sentinel, nil, "/api/admin/licenses"},
+		{"non-JWT auth", sentinel, &AuthContext{UserID: 7, Role: "super_admin"}, "/api/admin/licenses"},
+		{"safe method outside prefixes", sentinel, auth, "/api/admin/licenses"},
+	}
+	for _, tc := range cases {
+		if err := RecheckActorForRequest(ctx, tc.db, tc.a, http.MethodGet, tc.path); err != nil {
+			t.Fatalf("%s: 期望放行，实际 %v", tc.name, err)
+		}
 	}
 }

@@ -8,6 +8,8 @@
 package main
 
 import (
+	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -37,6 +39,17 @@ func resolveJWTSecret(envValue, fallback string) string {
 // （ServeMux 侧同一时刻已经 401）。本轮只做**对齐**：Echo 侧按 ServeMux 侧**既有**
 // 策略执行，**不新增也不放宽任何撤销条件**。
 var jwtRevocationProbe = admin.RevokedByPasswordChange
+
+// jwtScopeActorRecheck 是测试缝；生产用 admin.RecheckActorForRequest——
+// 与 ServeMux 侧 currentScopeActor 同一个入口（同一谓词、同一 verifyDirectoryActor）。
+//
+// ★ 2027-01-02（W9 R5 续片）：Echo 侧此前**只**做改密吊销探测，
+// requireSuperAdmin 只看 token 里的 role claim ⇒ 本地账号被降权/停用/移出租户/
+// 删除后，未过期 token 仍可在 Echo 注册的 /api/admin/* 写面上继续操作
+// （ServeMux 侧同一时刻已按请求期复核 403）。本轮把复核入口接到 Echo 中间件，
+// 谓词与 ServeMux 完全一致（scopeActorRecheckRequired）：既有范围前缀读写恒复核
+// + 其余路径非安全方法复核。
+var jwtScopeActorRecheck = admin.RecheckActorForRequest
 
 // newJWTMiddleware returns an echo middleware that enforces a bearer-token
 // JWT signed with secret. On success it injects user_id / tenant_id /
@@ -107,6 +120,25 @@ func newJWTMiddleware(secret string, db *pgxpool.Pool) echo.MiddlewareFunc {
 			}
 			if jwtRevocationProbe(c.Request().Context(), db, claims.UserID, issuedAt) {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "session revoked: password changed"})
+			}
+			// ★ 请求期本地授权复核（与 ServeMux 侧 currentScopeActor 同一入口）：
+			// 注释见文件顶部 jwtScopeActorRecheck。db 为 nil / 非 JWT / 谓词判为
+			// 不需复核时入口直接放行（零 DB 访问，与既有快路径一致）。
+			authCtx := &admin.AuthContext{
+				UserID:   claims.UserID,
+				TenantID: claims.TenantID,
+				Username: claims.Username,
+				Role:     claims.Role,
+				Roles:    claims.EffectiveRoles(),
+				IsJWT:    true,
+			}
+			if err := jwtScopeActorRecheck(c.Request().Context(), db, authCtx, c.Request().Method, c.Request().URL.Path); err != nil {
+				if errors.Is(err, admin.ErrScopeActorDenied) {
+					return c.JSON(http.StatusForbidden, map[string]string{"error": "account or permissions changed; please sign in again"})
+				}
+				slog.Error("echo jwt middleware: verify current account failed",
+					"error", err, "user_id", claims.UserID, "path", c.Request().URL.Path)
+				return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to verify current account"})
 			}
 			// 将用户信息注入 Echo context
 			c.Set("user_id", claims.UserID)

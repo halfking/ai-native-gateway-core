@@ -88,22 +88,38 @@ func scopeActorRecheckRequired(method, path string) bool {
 	}
 }
 
-func currentScopeActor(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) bool {
-	a := GetAuthContext(r)
+// ErrScopeActorDenied 是请求期本地授权复核的拒绝哨兵（403 语义）：签名角色
+// 只是上界，本地账号已降权/停用/移出租户/被删除。调用方用 errors.Is 区分
+// 「明确拒绝（403）」与「后端/SQL 错误（500）」。
+var ErrScopeActorDenied = errWalletScope
+
+// RecheckActorForRequest 是对「请求级本地授权复核」的唯一入口（ServeMux 的
+// currentScopeActor 与 Echo 中间件共用），按 scopeActorRecheckRequired 谓词
+// 判定是否需要复核；不需要时零 DB 访问直接返回 nil。
+//
+// 语义与既有 currentScopeActor 内联实现逐字一致：db 为 nil、auth 为 nil 或
+// 非 JWT（admin_key/环境口令）时放行；需要复核时在 3s 超时内以只读事务（不带
+// FOR SHARE，只读部署无需 UPDATE 权限）重读本地 users 行。
+// 返回值：nil = 放行；ErrScopeActorDenied = 403；其它 error = 后端错误（500）。
+func RecheckActorForRequest(ctx context.Context, db *pgxpool.Pool, a *AuthContext, method, path string) error {
 	if db == nil || a == nil || !a.IsJWT {
-		return true
+		return nil
 	}
-	if !scopeActorRecheckRequired(r.Method, r.URL.Path) {
-		return true
+	if !scopeActorRecheckRequired(method, path) {
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	// A read-only deployment must not need UPDATE rights to validate a JWT.
-	err := withTenantTx(ctx, db, a.TenantID, func(tx pgx.Tx) error {
-		return verifyDirectoryActor(ctx, tx, a, false)
+	return withTenantTx(cctx, db, a.TenantID, func(tx pgx.Tx) error {
+		return verifyDirectoryActor(cctx, tx, a, false)
 	})
-	if err != nil {
-		if errors.Is(err, errWalletScope) {
+}
+
+func currentScopeActor(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) bool {
+	a := GetAuthContext(r)
+	if err := RecheckActorForRequest(r.Context(), db, a, r.Method, r.URL.Path); err != nil {
+		if errors.Is(err, ErrScopeActorDenied) {
 			respPkg.WriteJSONError(w, http.StatusForbidden, "account or permissions changed; please sign in again", nil)
 		} else {
 			writeInternalErr(w, "verify current account", err)
