@@ -175,3 +175,35 @@ func keysOf(h http.Header) []string {
 	}
 	return out
 }
+
+// Apply（map 版 billingStrip）必须与 StripHTTPHeaders 同口径跳过空/空白 extra 模式：
+// 否则一个空串会因 HasPrefix(lower,"") 恒真而删光全部 headers。
+func TestApplyBillingStripIgnoresBlankExtraPatterns(t *testing.T) {
+	in := map[string]string{
+		"Authorization":      "Bearer secret",
+		"x-api-key":          "sk-1",
+		"X-Custom-Telemetry": "t",
+		"X-Stainless-Os":     "darwin",
+		"X-Request-Id":       "r",
+	}
+	prof := &Profile{
+		BillingHeaderStrip: true,
+		ExtraStripHeaders:  []string{"", "   ", "x-custom-telemetry"},
+	}
+	_, kept := Apply([]byte(`{}`), in, prof, "t", 0)
+	if got, ok := kept["Authorization"]; !ok || got != "Bearer secret" {
+		t.Fatalf("Authorization 被空 extra 模式误删或改写：kept=%v", kept)
+	}
+	if _, ok := kept["x-api-key"]; !ok {
+		t.Fatalf("x-api-key 被空 extra 模式误删：kept=%v", kept)
+	}
+	if _, ok := kept["X-Request-Id"]; !ok {
+		t.Fatalf("无关头 X-Request-Id 被误删：kept=%v", kept)
+	}
+	if _, ok := kept["X-Custom-Telemetry"]; ok {
+		t.Fatalf("显式 extra 模式应命中 X-Custom-Telemetry：kept=%v", kept)
+	}
+	if _, ok := kept["X-Stainless-Os"]; ok {
+		t.Fatalf("内置 billing 模式应命中 X-Stainless-Os：kept=%v", kept)
+	}
+}

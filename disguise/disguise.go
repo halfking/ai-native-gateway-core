@@ -196,15 +196,20 @@ func clampMapValue(m map[string]any, key string, minVal, maxVal float64) {
 }
 
 func billingStrip(headers map[string]string, extra []string) map[string]string {
-	strip := billingStripHeaders
-	if len(extra) > 0 {
-		strip = append(strip, extra...)
-	}
+	// 新建 slice 再拼 extra，不直接 append 包级 billingStripHeaders。
+	strip := make([]string, 0, len(billingStripHeaders)+len(extra))
+	strip = append(strip, billingStripHeaders...)
+	strip = append(strip, extra...)
 	result := make(map[string]string, len(headers))
 	for k, v := range headers {
 		lower := strings.ToLower(k)
 		stripped := false
 		for _, s := range strip {
+			// 与 StripHTTPHeaders 同口径：空/纯空白模式会让 HasPrefix 恒真，
+			// 配一个空串 extra_strip_headers 就会删光全部头（含 Authorization）。
+			if strings.TrimSpace(s) == "" {
+				continue
+			}
 			if lower == s || strings.HasPrefix(lower, s) {
 				stripped = true
 				break
