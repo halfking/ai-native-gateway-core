@@ -50,6 +50,10 @@ type Store interface {
 	PutAdapter(ctx context.Context, a Adapter) error
 	// DeleteAdapter 删除适配器。
 	DeleteAdapter(ctx context.Context, tenantID, name string) error
+	// PutAdapterProbeState 保存适配器最近一次主动探测快照（覆盖旧值）。
+	PutAdapterProbeState(ctx context.Context, tenantID, name string, st AdapterProbeState) error
+	// GetAdapterProbeStates 返回该租户范围内全部适配器的最近主动探测快照（按适配器名索引）。
+	GetAdapterProbeStates(ctx context.Context, tenantID string) (map[string]AdapterProbeState, error)
 
 	// ListTools 列出工具（租户内 + 共享）。
 	ListTools(ctx context.Context, tenantID string) ([]Tool, error)
@@ -135,29 +139,31 @@ type Store interface {
 type memoryStore struct {
 	mu sync.RWMutex
 
-	managed   managedItems
-	adapters  map[string]Adapter
-	tools     map[string]Tool
-	keys      map[string]Key // id → key
-	keyHash   map[string]string
-	agents    map[string]Agent
-	skills    map[string]Skill
-	approvals map[string]Approval
-	bootstrap map[string]BootstrapRecord
+	managed    managedItems
+	adapters   map[string]Adapter
+	tools      map[string]Tool
+	keys       map[string]Key // id → key
+	keyHash    map[string]string
+	agents     map[string]Agent
+	skills     map[string]Skill
+	approvals  map[string]Approval
+	bootstrap  map[string]BootstrapRecord
+	probeState map[string]AdapterProbeState
 }
 
 // NewMemoryStore 构造内存注册面（默认实现；重启不保留）。
 func NewMemoryStore() Store {
 	return &memoryStore{
-		managed:   managedItems{},
-		adapters:  map[string]Adapter{},
-		tools:     map[string]Tool{},
-		keys:      map[string]Key{},
-		keyHash:   map[string]string{},
-		agents:    map[string]Agent{},
-		skills:    map[string]Skill{},
-		approvals: map[string]Approval{},
-		bootstrap: map[string]BootstrapRecord{},
+		managed:    managedItems{},
+		adapters:   map[string]Adapter{},
+		tools:      map[string]Tool{},
+		keys:       map[string]Key{},
+		keyHash:    map[string]string{},
+		agents:     map[string]Agent{},
+		skills:     map[string]Skill{},
+		approvals:  map[string]Approval{},
+		bootstrap:  map[string]BootstrapRecord{},
+		probeState: map[string]AdapterProbeState{},
 	}
 }
 
@@ -226,7 +232,41 @@ func (s *memoryStore) DeleteAdapter(_ context.Context, tenantID, name string) er
 		return ErrConflict
 	}
 	delete(s.adapters, storeKey(tenantID, name))
+	delete(s.probeState, storeKey(tenantID, name))
 	return nil
+}
+
+func (s *memoryStore) PutAdapterProbeState(_ context.Context, tenantID, name string, st AdapterProbeState) error {
+	if tenantID == "" || name == "" {
+		return fmt.Errorf("%w: probe state tenant and adapter name required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.probeState == nil {
+		s.probeState = map[string]AdapterProbeState{}
+	}
+	s.probeState[storeKey(tenantID, name)] = st
+	return nil
+}
+
+func (s *memoryStore) GetAdapterProbeStates(_ context.Context, tenantID string) (map[string]AdapterProbeState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]AdapterProbeState{}
+	prefix := tenantID + probeStateKeySep
+	for k, st := range s.probeState {
+		if tenantID != "" {
+			if !strings.HasPrefix(k, prefix) {
+				continue
+			}
+			out[strings.TrimPrefix(k, prefix)] = st
+			continue
+		}
+		if i := strings.IndexByte(k, 0); i >= 0 {
+			out[k[i+1:]] = st
+		}
+	}
+	return out, nil
 }
 
 func (s *memoryStore) ListTools(_ context.Context, tenantID string) ([]Tool, error) {
@@ -519,15 +559,16 @@ type fileStore struct {
 }
 
 type fileStoreData struct {
-	Managed   managedItems               `json:"managed,omitempty"`
-	Sealed    map[string][]byte          `json:"sealed,omitempty"`
-	Adapters  map[string]Adapter         `json:"adapters"`
-	Tools     map[string]Tool            `json:"tools"`
-	Keys      map[string]Key             `json:"keys"`
-	Agents    map[string]Agent           `json:"agents"`
-	Skills    map[string]Skill           `json:"skills"`
-	Approvals map[string]Approval        `json:"approvals"`
-	Bootstrap map[string]BootstrapRecord `json:"bootstrap"`
+	Managed    managedItems                 `json:"managed,omitempty"`
+	Sealed     map[string][]byte            `json:"sealed,omitempty"`
+	Adapters   map[string]Adapter           `json:"adapters"`
+	Tools      map[string]Tool              `json:"tools"`
+	Keys       map[string]Key               `json:"keys"`
+	Agents     map[string]Agent             `json:"agents"`
+	Skills     map[string]Skill             `json:"skills"`
+	Approvals  map[string]Approval          `json:"approvals"`
+	Bootstrap  map[string]BootstrapRecord   `json:"bootstrap"`
+	ProbeState map[string]AdapterProbeState `json:"probe_states,omitempty"`
 }
 
 // NewFileStore 构造文件持久化的注册面。
@@ -537,14 +578,15 @@ func NewFileStore(path string) (Store, error) {
 	s := &fileStore{
 		path: path,
 		data: fileStoreData{
-			Managed:   managedItems{},
-			Adapters:  map[string]Adapter{},
-			Tools:     map[string]Tool{},
-			Keys:      map[string]Key{},
-			Agents:    map[string]Agent{},
-			Skills:    map[string]Skill{},
-			Approvals: map[string]Approval{},
-			Bootstrap: map[string]BootstrapRecord{},
+			Managed:    managedItems{},
+			Adapters:   map[string]Adapter{},
+			Tools:      map[string]Tool{},
+			Keys:       map[string]Key{},
+			Agents:     map[string]Agent{},
+			Skills:     map[string]Skill{},
+			Approvals:  map[string]Approval{},
+			Bootstrap:  map[string]BootstrapRecord{},
+			ProbeState: map[string]AdapterProbeState{},
 		},
 	}
 	raw, err := os.ReadFile(path)
@@ -589,6 +631,9 @@ func (s *fileStore) ensureMaps() {
 	}
 	if s.data.Bootstrap == nil {
 		s.data.Bootstrap = map[string]BootstrapRecord{}
+	}
+	if s.data.ProbeState == nil {
+		s.data.ProbeState = map[string]AdapterProbeState{}
 	}
 }
 
@@ -674,7 +719,41 @@ func (s *fileStore) DeleteAdapter(_ context.Context, tenantID, name string) erro
 		return ErrConflict
 	}
 	delete(s.data.Adapters, storeKey(tenantID, name))
+	delete(s.data.ProbeState, storeKey(tenantID, name))
 	return s.persistLocked()
+}
+
+func (s *fileStore) PutAdapterProbeState(_ context.Context, tenantID, name string, st AdapterProbeState) error {
+	if tenantID == "" || name == "" {
+		return fmt.Errorf("%w: probe state tenant and adapter name required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.ProbeState == nil {
+		s.data.ProbeState = map[string]AdapterProbeState{}
+	}
+	s.data.ProbeState[storeKey(tenantID, name)] = st
+	return s.persistLocked()
+}
+
+func (s *fileStore) GetAdapterProbeStates(_ context.Context, tenantID string) (map[string]AdapterProbeState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]AdapterProbeState{}
+	prefix := tenantID + probeStateKeySep
+	for k, st := range s.data.ProbeState {
+		if tenantID != "" {
+			if !strings.HasPrefix(k, prefix) {
+				continue
+			}
+			out[strings.TrimPrefix(k, prefix)] = st
+			continue
+		}
+		if i := strings.IndexByte(k, 0); i >= 0 {
+			out[k[i+1:]] = st
+		}
+	}
+	return out, nil
 }
 
 func (s *fileStore) ListTools(_ context.Context, tenantID string) ([]Tool, error) {

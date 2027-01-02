@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -40,17 +41,20 @@ type ControlPlane struct {
 	// 2027-01-02 审计 P0-2/P0-3：/health 过去把「启用」当作「健康」，
 	// 且探测结果只进审计不落状态；这里保存轻量内存快照供 /health 消费。
 	probeMu     sync.Mutex
-	probeStates map[string]adapterProbeState
+	probeStates map[string]AdapterProbeState
 }
 
-// adapterProbeState 是单个适配器最近一次主动探测的结果快照。
-type adapterProbeState struct {
-	OK         bool
-	StatusCode int
-	LatencyMs  int64
-	ErrorKind  string
-	Error      string
-	CheckedAt  time.Time
+// AdapterProbeState 是单个适配器最近一次主动探测的结果快照。
+//
+// 2027-01-02 起经 Store 持久化（文件存储模式下重启后仍可读回 /health）；
+// 快照带 JSON 标签以便随 MCP store 文件落盘。
+type AdapterProbeState struct {
+	OK         bool      `json:"ok"`
+	StatusCode int       `json:"status_code,omitempty"`
+	LatencyMs  int64     `json:"latency_ms,omitempty"`
+	ErrorKind  string    `json:"error_kind,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
 }
 
 // probeStateTTL 是一次主动探测结论的有效期（2027-01-02 审计 F-02）。
@@ -62,26 +66,16 @@ type adapterProbeState struct {
 // "很久以前的一次失败"被当成当下事实把适配器永久钉在 unhealthy。
 const probeStateTTL = 10 * time.Minute
 
-func probeStateKey(tenant, name string) string { return tenant + "\x00" + name }
+const probeStateKeySep = "\x00"
+
+func probeStateKey(tenant, name string) string { return tenant + probeStateKeySep + name }
 
 func (c *ControlPlane) recordProbeState(tenant, name string, result adapterHealthCheckResult) {
 	if c == nil || tenant == "" || name == "" {
 		return
 	}
-	c.probeMu.Lock()
-	defer c.probeMu.Unlock()
-	if c.probeStates == nil {
-		c.probeStates = map[string]adapterProbeState{}
-	}
 	now := time.Now().UTC()
-	// 过期快照清理：探测是低频动作，一次全量扫描成本可忽略，但保证
-	// map 不会随 tenant×adapter 组合无限增长。
-	for k, v := range c.probeStates {
-		if now.Sub(v.CheckedAt) > probeStateTTL {
-			delete(c.probeStates, k)
-		}
-	}
-	c.probeStates[probeStateKey(tenant, name)] = adapterProbeState{
+	st := AdapterProbeState{
 		OK:         result.OK,
 		StatusCode: result.StatusCode,
 		LatencyMs:  result.LatencyMs,
@@ -89,18 +83,68 @@ func (c *ControlPlane) recordProbeState(tenant, name string, result adapterHealt
 		Error:      result.Error,
 		CheckedAt:  now,
 	}
+	c.probeMu.Lock()
+	if c.probeStates == nil {
+		c.probeStates = map[string]AdapterProbeState{}
+	}
+	// 过期快照清理：探测是低频动作，一次全量扫描成本可忽略，但保证
+	// map 不会随 tenant×adapter 组合无限增长。
+	for k, v := range c.probeStates {
+		if now.Sub(v.CheckedAt) > probeStateTTL {
+			delete(c.probeStates, k)
+		}
+	}
+	c.probeStates[probeStateKey(tenant, name)] = st
+	c.probeMu.Unlock()
+
+	// 落盘在 probeMu 锁外：批量探测并发 4，fileStore 落盘是临时文件 +
+	// fsync + rename，持锁写盘会把并发探测串行到 fsync 上。失败仅告警，
+	// 内存快照仍然生效（持久化是增强，不是健康判据的前置条件）。
+	if c.gateway != nil && c.gateway.store != nil {
+		if err := c.gateway.store.PutAdapterProbeState(context.Background(), tenant, name, st); err != nil {
+			slog.Warn("mcp: persist adapter probe state failed", "tenant", tenant, "adapter", name, "error", err)
+		}
+	}
 }
 
-// lastProbeState 返回最近一次主动探测快照是否存在（不判断新鲜度）。
-// 新鲜度由调用方按 probeStateTTL 分层判断，避免"存在即新鲜"的误报。
-func (c *ControlPlane) lastProbeState(tenant, name string) (adapterProbeState, bool) {
+// probeStatesFor 返回该租户在 /health 可见的最近探测快照（adapter 名 → 状态）。
+//
+// 数据来源两层：
+//   - Store 持久化的快照（文件存储模式下重启后仍可读回）：只采纳 TTL 内的
+//     新鲜条目 —— 过期结论不再作为健康判据，也不以 stale 形式从磁盘"复活"；
+//   - 进程内快照：保持既有语义（过期条目在下次探测写入前仍可见，并显式标注
+//     stale/age_seconds），且同键覆盖持久化层。
+func (c *ControlPlane) probeStatesFor(ctx context.Context, tenant string) map[string]AdapterProbeState {
+	out := map[string]AdapterProbeState{}
 	if c == nil {
-		return adapterProbeState{}, false
+		return out
+	}
+	if c.gateway != nil && c.gateway.store != nil {
+		persisted, err := c.gateway.store.GetAdapterProbeStates(ctx, tenant)
+		if err != nil {
+			slog.Warn("mcp: load persisted adapter probe states failed", "tenant", tenant, "error", err)
+		} else {
+			now := time.Now()
+			for name, st := range persisted {
+				if now.Sub(st.CheckedAt) <= probeStateTTL {
+					out[name] = st
+				}
+			}
+		}
 	}
 	c.probeMu.Lock()
 	defer c.probeMu.Unlock()
-	st, ok := c.probeStates[probeStateKey(tenant, name)]
-	return st, ok
+	for k, st := range c.probeStates {
+		t, name, ok := strings.Cut(k, probeStateKeySep)
+		if !ok || name == "" {
+			continue
+		}
+		if tenant != "" && t != tenant {
+			continue
+		}
+		out[name] = st
+	}
+	return out
 }
 
 // NewControlPlane 构造控制面。
@@ -354,6 +398,7 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]map[string]any, 0, len(adapters))
+	probeStates := c.probeStatesFor(r.Context(), tenant)
 	healthy := 0
 	for _, a := range adapters {
 		if id := controlIdentity(r); id != nil && !serviceVisible(&a, id) {
@@ -382,7 +427,7 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"health_source": source,
 			"capability":    a.Capability,
 		}
-		if st, has := c.lastProbeState(tenant, a.Name); has {
+		if st, has := probeStates[a.Name]; has {
 			// 新鲜度分层（2027-01-02 审计 F-02）：探测快照只在其 TTL 内
 			// 作为健康判据；过期后退回 passive 口径，但仍显式暴露
 			// stale/age_seconds，让运维看得见"结论有多旧"。
