@@ -1020,6 +1020,8 @@ func (e *Executor) executeGemini(
 	}
 	// ADE 指纹档案头（2027-01-02）：置于通用 UA 池与 HeaderProfiles 之后。
 	applyZCodeFingerprintHeaders(req, params, cand)
+	// disguise 头剥离（2027-01-02 R7 续片）：在注入头/指纹头之后、hop 标记之前。
+	applyDisguiseHeaders(params, bodyBytes, req.Header)
 	// Stamp after configured egress headers so they cannot erase the
 	// validated marker-ownership signal on a recursive gateway call.
 	if nonce := sanitize.SanitizeHopForOutbound(params.R.Context()); nonce != "" {

@@ -1505,12 +1505,6 @@ func (e *Executor) executeOpenAI(
 					}
 				}
 			}
-			// Stamp after client/header-profile transforms so they cannot erase
-			// the validated marker-ownership signal on a recursive gateway call.
-			if nonce := sanitize.SanitizeHopForOutbound(params.R.Context()); nonce != "" {
-				req.Header.Set(sanitize.SanitizeHopHeader, nonce)
-			}
-
 			// Apply disguise headers (User-Agent / Accept-Language).
 			// Slot-bound sessions get a stable UA per slot (no churn
 			// between requests). Stateless requests (no fpLease) fall
@@ -1528,6 +1522,16 @@ func (e *Executor) executeOpenAI(
 			// ADE 指纹档案头（2027-01-02）：置于通用 UA 池之后，显式配置的
 			// User-Agent/XD 头优先于池。
 			applyZCodeFingerprintHeaders(req, params, cand)
+			// disguise 头剥离（2027-01-02 R7 续片）：在注入头/指纹头之后、
+			// sanitize hop 标记之前把 billing_header_strip/extra_strip_headers
+			// 施加到真实出站请求头。
+			applyDisguiseHeaders(params, bodyBytes, req.Header)
+			// Stamp after every header injection (transform/header-profile/
+			// zcode/disguise strip) so none of them can erase the validated
+			// marker-ownership signal on a recursive gateway call.
+			if nonce := sanitize.SanitizeHopForOutbound(params.R.Context()); nonce != "" {
+				req.Header.Set(sanitize.SanitizeHopHeader, nonce)
+			}
 
 			var httpClient *http.Client
 			var poolUnavailable error

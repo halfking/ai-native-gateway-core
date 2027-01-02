@@ -1365,7 +1365,10 @@ type ExecParams struct {
 	// Responses envelope for an explicitly enabled native candidate.
 	BodyBytes          []byte
 	ResponsesBodyBytes []byte
-	IsStream           bool
+	// resolvedDisguise 由 applyDisguiseProfile 在 body 改写阶段写入（按 body
+	// 摘要），applyDisguiseHeaders 在出站头阶段复用，避免重复解析 profile 文件。
+	resolvedDisguise *resolvedDisguiseProfile
+	IsStream         bool
 	// ForceCompression bypasses only the auto-threshold gate for an already
 	// enabled strategy runner. It never enables a disabled compression policy.
 	ForceCompression bool
