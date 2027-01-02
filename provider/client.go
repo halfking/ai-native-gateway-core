@@ -1746,18 +1746,22 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 		-- 回退）。差别只有一点：主查询 JOIN model_aliases 可能一行变多行（外层
 		-- 再过滤/去重）；探测路径是 SELECT DISTINCT ON (c.id, mo.raw_model_name)，
 		-- 多行时只会留下任意一条（可能恰好是 disabled canonical 那条 ⇒ 整条
-		-- offer 被误过滤）⇒ 这里改用标量子查询 ORDER BY ma.canonical_id LIMIT 1
-		-- 保证确定性；该解析不带 client_profiles 过滤（过滤只属于下面的
-		-- EXISTS 匹配臂）。回退子查询保留 status != 'disabled'，与主查询
+		-- offer 被误过滤）⇒ 这里改用标量子查询，并优先非 disabled 的别名
+		-- canonical（ORDER BY 先按是否 disabled 再按 canonical_id LIMIT 1）：
+		-- 多别名里只要有一条指向非 disabled canonical 就保留该 offer，与主
+		-- 查询按行展开后状态闸保留的结果同义（若全部别名都指向 disabled 则
+		-- 仍被状态闸排除）。该解析不带 client_profiles 过滤（过滤只属于下面
+		-- 的 EXISTS 匹配臂）。回退子查询保留 status != 'disabled'，与主查询
 		-- 完全一致（canonical_id NULL 且只有 disabled canonical 按
 		-- standardized_name 命中时 mc 为 NULL、状态闸放行 ⇒ 主查询与探针
 		-- 共有的既有边界，本切片只登记不改）。
 		LEFT JOIN models_canonical mc ON mc.id = COALESCE(
 			mo.canonical_id,
 			(SELECT ma.canonical_id FROM model_aliases ma
+			  LEFT JOIN models_canonical mca ON mca.id = ma.canonical_id
 			  WHERE ma.raw_name = mo.canonical_raw_name
 			    AND COALESCE(ma.status, 'active') = 'active'
-			  ORDER BY ma.canonical_id
+			  ORDER BY (COALESCE(mca.status, 'active') = 'disabled'), ma.canonical_id
 			  LIMIT 1),
 			(SELECT mc2.id FROM models_canonical mc2
 			  WHERE mc2.canonical_name = mo.standardized_name

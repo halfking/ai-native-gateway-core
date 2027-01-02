@@ -101,7 +101,7 @@ func TestGetProbeCandidatesCanonicalStatusPostgres(t *testing.T) {
 		INSERT INTO providers (id, tenant_id, base_url, protocol, kind, code) VALUES
 			(1, 'default', 'https://api.example.com', 'openai', 'cloud', 'probe-prov');
 		INSERT INTO credentials (id, provider_id) VALUES
-			(101, 1), (102, 1), (103, 1), (104, 1), (105, 1), (106, 1), (107, 1), (108, 1), (109, 1);
+			(101, 1), (102, 1), (103, 1), (104, 1), (105, 1), (106, 1), (107, 1), (108, 1), (109, 1), (110, 1);
 		INSERT INTO models_canonical (id, canonical_name, status, residency) VALUES
 			(1, 'probe-active-model', 'active', 'local'),
 			(2, 'probe-disabled-model', 'disabled', 'public'),
@@ -109,7 +109,9 @@ func TestGetProbeCandidatesCanonicalStatusPostgres(t *testing.T) {
 			(4, 'probe-fallback-active', 'active', 'public'),
 			(5, 'probe-disabled-alias', 'disabled', 'public'),
 			(6, 'probe-mapped-model', 'active', 'public'),
-			(7, 'probe-deprecated-model', 'deprecated', 'public');
+			(7, 'probe-deprecated-model', 'deprecated', 'public'),
+			(8, 'probe-alias-disabled-min', 'disabled', 'public'),
+			(9, 'probe-alias-active-other', 'active', 'public');
 		INSERT INTO model_offers (credential_id, raw_model_name, canonical_id, canonical_raw_name, standardized_name) VALUES
 			(101, 'probe-active-model', 1, 'probe-active-model', 'probe-active-model'),
 			(102, 'probe-disabled-model', 2, 'probe-disabled-model', 'probe-disabled-model'),
@@ -119,9 +121,12 @@ func TestGetProbeCandidatesCanonicalStatusPostgres(t *testing.T) {
 			(106, 'probe-map-legacy', NULL, 'probe-map-legacy', NULL),
 			(107, 'probe-deprecated-model', 7, 'probe-deprecated-model', 'probe-deprecated-model'),
 			(108, 'probe-raw-disabled-other', 2, 'probe-raw-disabled-other', 'probe-raw-disabled-other'),
-			(109, 'probe-raw-active-other', 1, 'probe-raw-active-other', 'probe-raw-active-other');
+			(109, 'probe-raw-active-other', 1, 'probe-raw-active-other', 'probe-raw-active-other'),
+			(110, 'probe-multi-alias-raw', NULL, 'probe-multi-alias-raw', 'no-match-multi');
 		INSERT INTO model_aliases (canonical_id, raw_name, status, client_profiles) VALUES
-			(5, 'probe-alias-disabled-raw', 'active', NULL);
+			(5, 'probe-alias-disabled-raw', 'active', NULL),
+			(8, 'probe-multi-alias-raw', 'active', NULL),
+			(9, 'probe-multi-alias-raw', 'active', NULL);
 		INSERT INTO model_name_mapping (raw_model_name, standardized_name) VALUES
 			('probe-map-legacy', 'probe-mapped-model');
 	`); err != nil {
@@ -181,6 +186,16 @@ func TestGetProbeCandidatesCanonicalStatusPostgres(t *testing.T) {
 		t.Fatalf("alias-to-disabled-canonical offer 105 must not be probed: %+v", got[105])
 	}
 
+	// Multiple active aliases on the same raw_name: one points at a disabled
+	// canonical with the smaller id (8) and one at an active canonical (9).
+	// Alias resolution must prefer the non-disabled canonical, otherwise the
+	// deterministic LIMIT 1 would wrongly drop offer 110 (the main query's
+	// row expansion keeps it via the active alias row).
+	got = probe("probe-multi-alias-raw")
+	if _, ok := got[110]; !ok {
+		t.Fatalf("multi-alias offer 110 (min-id alias disabled, other active) missing from probe set: %v", got)
+	}
+
 	// mnm.standardized_name match arm (aligned with main query; behavior
 	// increment for the probe path).
 	got = probe("probe-mapped-model")
@@ -215,10 +230,11 @@ func TestGetProbeCandidatesCanonicalStatusSourceGate(t *testing.T) {
 		"OR lower(mc.canonical_name) = $1",
 		"COALESCE(\n\t\t\tmo.canonical_id,",
 		"SELECT ma.canonical_id FROM model_aliases ma",
+		"LEFT JOIN models_canonical mca ON mca.id = ma.canonical_id",
 		"AND COALESCE(ma.status, 'active') = 'active'",
 		"SELECT mc2.id FROM models_canonical mc2",
 		"WHERE mc2.canonical_name = mo.standardized_name",
-		"ORDER BY ma.canonical_id",
+		"ORDER BY (COALESCE(mca.status, 'active') = 'disabled'), ma.canonical_id",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("GetProbeCandidates SQL missing alignment marker %q", want)
