@@ -142,6 +142,8 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			h.getModel(w, r, id)
 		case http.MethodPatch:
 			h.updateModel(w, r, id)
+		case http.MethodDelete:
+			h.deleteModel(w, r, id)
 		default:
 			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
@@ -750,6 +752,20 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 			h.writeUpdateModelError(w, err)
 			return
 		}
+		// ★ 2026-12-30 W4：status 变更必须失效候选缓存 ★
+		// 主候选查询与别名解析 SQL 都以 COALESCE(mc.status,'active') 过滤 ⇒
+		// 写完不失效 ⇒ TTL 内（默认 30s）仍按旧状态路由（禁用后继续路由 /
+		// 恢复后仍不可用）。与 residency 分支及 provider 族写面同口径。
+		// 同时：从 DELETE 软删态恢复（status 写成非 disabled 值）时清掉删除
+		// 哨兵 disabled_reason，避免 active 行残留 disabled_reason，也让再次
+		// DELETE 能重新产出 model.deleted 审计（幂等判据 = disabled + 哨兵）。
+		if *req.Status != "disabled" {
+			if err := exec(`UPDATE models_canonical SET disabled_reason = NULL WHERE id = $1 AND disabled_reason = $2`, id, modelDeletedDisabledReason); err != nil {
+				h.writeUpdateModelError(w, err)
+				return
+			}
+		}
+		provider.InvalidateAllCandidateCache()
 	}
 	if req.ReleasedAt != nil {
 		if err := exec(`UPDATE models_canonical SET released_at = $1 WHERE id = $2`, *req.ReleasedAt, id); err != nil {
@@ -815,6 +831,145 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		}
 	}
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+}
+
+// modelDeletedDisabledReason marks a models_canonical row soft-deleted via
+// DELETE /api/models/:id. models_canonical has no deleted_at column, so
+// "status='disabled' AND disabled_reason=this sentinel" is the only durable
+// proof that the DELETE endpoint already ran. A row merely disabled via PATCH
+// is also status='disabled' but must still produce its UPDATE + model.deleted
+// audit on the first DELETE (otherwise the audit trail would be missing
+// exactly on the rows most likely to be deleted).
+const modelDeletedDisabledReason = "deleted_via_api"
+
+// modelDeleteDB is deleteModel's transaction + audit surface (nil ⇒ h.db).
+// Handler.db is a concrete *pgxpool.Pool, so pgxmock cannot be injected
+// without this narrow face; same pattern as usersDB / keyCreateDB.
+type modelDeleteDB interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func (h *Handler) modelDeleteQuerier() modelDeleteDB {
+	if h.modelDeleteOverride != nil {
+		return h.modelDeleteOverride
+	}
+	if h.db == nil {
+		return nil
+	}
+	return h.db
+}
+
+// deleteModel soft-deletes a canonical model (DELETE /api/models/:id).
+//
+// models_canonical has no deleted_at column; delete = status='disabled' +
+// disabled_reason='deleted_via_api'. Aliases/offers are intentionally left
+// untouched: routing reads already exclude disabled canonicals, and
+// PATCH {"status":"active"} restores routing (and clears the sentinel).
+//
+// Idempotent: a row already carrying the delete sentinel returns 200
+// "already deleted" without UPDATE, cache invalidation or a second audit row.
+// A row disabled via PATCH (empty/other disabled_reason) is NOT "already
+// deleted": it still gets the UPDATE + model.deleted audit.
+//
+// Narrower than deleteProvider: canonical rows have no credentials/sticky
+// bindings, so the only post-commit cleanup is the candidate-cache
+// invalidation (alias resolution results live in the same candCache).
+func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request, id int) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	db := h.modelDeleteQuerier()
+	if db == nil {
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
+		return
+	}
+
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		writeInternalErr(w, "begin delete model failed", err)
+		return
+	}
+	defer func() {
+		if rbErr := tx.Rollback(ctx); rbErr != nil && !strings.Contains(rbErr.Error(), "tx is closed") {
+			slog.Warn("deleteModel rollback failed", "model_id", id, "error", rbErr)
+		}
+	}()
+
+	var currentStatus, currentReason string
+	err = tx.QueryRow(ctx, `
+		SELECT status, COALESCE(disabled_reason, '')
+		FROM models_canonical
+		WHERE id = $1
+		FOR UPDATE
+	`, id).Scan(&currentStatus, &currentReason)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			respPkg.WriteJSONError(w, http.StatusNotFound, "model not found", nil)
+		} else {
+			writeInternalErr(w, "load model failed", err)
+		}
+		return
+	}
+
+	if currentStatus == "disabled" && currentReason == modelDeletedDisabledReason {
+		if err := tx.Commit(ctx); err != nil {
+			slog.Warn("deleteModel commit (already deleted) failed", "model_id", id, "error", err)
+		}
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+			"message":         "already deleted",
+			"model_id":        id,
+			"status":          currentStatus,
+			"disabled_reason": modelDeletedDisabledReason,
+		})
+		return
+	}
+
+	now := time.Now().UTC()
+	tag, err := tx.Exec(ctx, `
+		UPDATE models_canonical
+		SET status = 'disabled',
+		    disabled_reason = $1,
+		    updated_at = $2
+		WHERE id = $3
+	`, modelDeletedDisabledReason, now, id)
+	if err != nil {
+		writeInternalWriteErr(w, "delete model failed", err)
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		writeInternalErr(w, "delete model affected unexpected row count", fmt.Errorf("rows affected = %d", tag.RowsAffected()))
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalWriteErr(w, "commit delete model failed", err)
+		return
+	}
+
+	// 候选缓存（含别名解析结果）必须失效：主候选/别名 SQL 均按
+	// COALESCE(mc.status,'active') 过滤，否则 TTL 内仍会路由已删模型。
+	// 只在提交成功后失效，且幂等分支（already deleted）不调用。
+	provider.InvalidateAllCandidateCache()
+
+	previousReason := any(nil)
+	if currentReason != "" {
+		previousReason = currentReason
+	}
+	h.writeAuditLogTo(db, r, "model.deleted", "model", id, map[string]any{
+		"soft_deleted":             true,
+		"previous_status":          currentStatus,
+		"previous_disabled_reason": previousReason,
+		"disabled_reason":          modelDeletedDisabledReason,
+		"updated_at":               now,
+	})
+
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"message":         "deleted",
+		"model_id":        id,
+		"status":          "disabled",
+		"disabled_reason": modelDeletedDisabledReason,
+		"updated_at":      now,
+	})
 }
 
 // errFoldedConflict marks a 23505 on models_canonical — with 735 active this

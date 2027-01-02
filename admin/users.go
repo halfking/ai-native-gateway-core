@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
@@ -285,6 +286,20 @@ func (h *Handler) auditLog(actor, action, targetType string, targetID int, detai
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	auditLogExec(ctx, h.policyDB(), actor, action, targetType, targetID, details)
+}
+
+// auditExecer is the Exec surface auditLogExec needs (pgxpool.Pool,
+// orgPolicyDB, modelDeleteDB, pgx.Tx).
+type auditExecer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// auditLogExec performs the synchronous best-effort routing_audit_log insert
+// on an explicit Exec surface. Shared by auditLog and writeAuditLogTo so a
+// handler with a narrow DB injection face (deleteModel) can be tested for the
+// presence/absence of the audit row without a real pool.
+func auditLogExec(ctx context.Context, q auditExecer, actor, action, targetType string, targetID int, details any) {
 	var payload []byte
 	if details == nil {
 		payload = []byte("null")
@@ -298,7 +313,7 @@ func (h *Handler) auditLog(actor, action, targetType string, targetID int, detai
 	}
 	payload = sanitizeJSONBPayload(payload)
 	// 2026-07-16: Force text protocol to avoid pgx binary encoding issues (same fix as apihub/telemetry)
-	_, err := h.policyDB().Exec(ctx, `INSERT INTO routing_audit_log (actor, action, target_type, target_id, after_json) VALUES ($1, $2, $3, $4, $5::text::jsonb)`, actor, action, targetType, targetID, string(payload))
+	_, err := q.Exec(ctx, `INSERT INTO routing_audit_log (actor, action, target_type, target_id, after_json) VALUES ($1, $2, $3, $4, $5::text::jsonb)`, actor, action, targetType, targetID, string(payload))
 	if err != nil {
 		// Last-resort: PG still rejected (could be a transient type
 		// issue we cannot sanitize). Try inserting the raw text form
@@ -306,7 +321,7 @@ func (h *Handler) auditLog(actor, action, targetType string, targetID int, detai
 		// ::text to bypass JSONB validation.
 		if isJSONBValidationError(err) {
 			fallback := auditJSONBValidationFallback(payload)
-			if _, fbErr := h.policyDB().Exec(ctx,
+			if _, fbErr := q.Exec(ctx,
 				`INSERT INTO routing_audit_log (actor, action, target_type, target_id, after_json) VALUES ($1, $2, $3, $4, $5::text::jsonb)`,
 
 				actor, action, targetType, targetID, string(fallback)); fbErr != nil {
@@ -320,6 +335,21 @@ func (h *Handler) auditLog(actor, action, targetType string, targetID int, detai
 		}
 		slog.Warn("audit_log insert failed", "action", action, "actor", actor, "error", err)
 	}
+}
+
+// writeAuditLogTo is writeAuditLog on an explicit Exec surface. Context is
+// still detached from the request (3s background timeout) just like
+// writeAuditLog, so a completed write's audit row is not lost to client
+// cancellation.
+func (h *Handler) writeAuditLogTo(q auditExecer, r *http.Request, action, targetType string, targetID int, details any) {
+	auth := GetAuthContext(r)
+	actor := "unknown"
+	if auth != nil && auth.Username != "" {
+		actor = auth.Username
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	auditLogExec(ctx, q, actor, action, targetType, targetID, details)
 }
 
 // sanitizeJSONBPayload ensures payload parses as valid JSON and that

@@ -619,6 +619,11 @@ type Handler struct {
 	// nil ⇒ h.db（keyPatchQuerier）。让「owner_user 必须属于 key 所在租户，否则
 	// 400 且不写库」这条安全判据能被 pgxmock 单测钉住。
 	keyPatchOverride keyPatchDB
+
+	// modelDeleteOverride 是 deleteModel（W4 模型 DELETE）的事务 + 审计窄注入面：
+	// nil ⇒ h.db。同 usersDB / keyCreateDB 范式，让「404 / 已删幂等 200 不写审计 /
+	// FOR UPDATE / UPDATE 参数 / 提交后失效缓存」这些分支能被 pgxmock 直接钉住。
+	modelDeleteOverride modelDeleteDB
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model
