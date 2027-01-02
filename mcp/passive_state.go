@@ -8,7 +8,9 @@ package mcp
 //   - 被动面是数据面真实调用 tools/call 的上游结果。本文件把它也归一成同一
 //     结构（PassiveProbeState）并保留在 Gateway 内存里，/health 的适配器条目
 //     用 `last_passive_call` 暴露（ok / status_code / latency_ms / error_kind /
-//     error / checked_at / age_seconds / stale），与 last_probe 同形；
+//     checked_at / age_seconds / stale），与 last_probe 同形；
+//     ★ 不输出 error 文本（被动错误来自某个租户的具体调用，共享适配器的
+//     状态全租户共用；全文只留在有 scope 约束的审计 Detail 里）；
 //   - 被动状态**不落盘**（进程重启即清空；与熔断器同属运行期状态）。
 //
 // ★ 不改 healthy 判定：被动面健康仍以「启用且熔断未打开」为准（熔断阈值是

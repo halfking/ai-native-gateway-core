@@ -468,6 +468,10 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		// 被动面归类证据（2027-W01 R3）：最近一次真实 tools/call 的结果与
 		// error_kind（与 last_probe 同形）。只作证据展示，不改 healthy 判定。
+		//
+		// ★ 不输出 error 文本：被动错误来自某个租户的具体调用（可能回显该
+		//   租户的工具参数/上游上下文），而共享适配器（TenantID 为空）的被动
+		//   状态全租户共用 ⇒ 文本只留在有 scope 约束的审计 Detail 里。
 		if pst, has := c.gateway.passiveState(a.TenantID, a.Name); has {
 			pAge := time.Since(pst.CheckedAt)
 			item["last_passive_call"] = map[string]any{
@@ -475,7 +479,6 @@ func (c *ControlPlane) handleHealth(w http.ResponseWriter, r *http.Request) {
 				"status_code": pst.StatusCode,
 				"latency_ms":  pst.LatencyMs,
 				"error_kind":  pst.ErrorKind,
-				"error":       pst.Error,
 				"checked_at":  pst.CheckedAt.Format(time.RFC3339),
 				"stale":       pAge > passiveStateTTL,
 				"age_seconds": int(pAge.Seconds()),

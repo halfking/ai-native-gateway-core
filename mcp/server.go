@@ -1088,13 +1088,17 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 		// 2027-W01 R3：被动面沿用主动探测的错误归类（error_kind）——写审计
 		// Detail，并记一次被动状态供 /health 的 last_passive_call 展示。
 		errKind, upstreamStatus := classifyUpstreamCallError(err)
-		g.recordPassiveState(adapter.TenantID, adapter.Name, PassiveProbeState{
-			OK:         false,
-			StatusCode: upstreamStatus,
-			ErrorKind:  errKind,
-			Error:      safeErr,
-			CheckedAt:  g.now(),
-		})
+		// canceled（调用方取消）不是上游故障证据（与主动探测 F-03 同口径）：
+		// 仍记审计，但不写入 /health 的被动状态。
+		if errKind != "canceled" {
+			g.recordPassiveState(adapter.TenantID, adapter.Name, PassiveProbeState{
+				OK:         false,
+				StatusCode: upstreamStatus,
+				ErrorKind:  errKind,
+				Error:      safeErr,
+				CheckedAt:  g.now(),
+			})
+		}
 		detail := map[string]any{"error": safeErr}
 		if errKind != "" {
 			detail["error_kind"] = errKind

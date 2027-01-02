@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -130,6 +131,10 @@ func TestToolsCallPassiveErrorKindInAuditAndHealth(t *testing.T) {
 	}
 	if lp["ok"] != false || lp["error_kind"] != "auth" || lp["status_code"] != float64(401) || lp["checked_at"] == "" {
 		t.Fatalf("last_passive_call = %v", lp)
+	}
+	// 共享适配器的被动状态全租户共用 ⇒ /health 不输出 error 文本（审计里仍保留）。
+	if _, hasErr := lp["error"]; hasErr {
+		t.Fatalf("last_passive_call must not expose error text on /health: %v", lp)
 	}
 
 	// 上游恢复 ⇒ 成功调用后 last_passive_call 翻回 ok=true，error_kind 清空。
@@ -289,4 +294,83 @@ func TestPassiveStateKeyingAndDeleteCleanup(t *testing.T) {
 	if _, ok := g.passiveState("default", "del-demo"); ok {
 		t.Fatal("passive state must be cleared when adapter is deleted")
 	}
+}
+
+// canceled（调用方取消）不是上游故障证据：审计照记，但 /health 被动状态不更新
+// （与主动探测 F-03 同口径）。
+func TestCanceledToolsCallNotRecordedAsPassiveFailure(t *testing.T) {
+	received := make(chan struct{})
+	var once sync.Once
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 先读完请求体：Go 的 HTTP 服务器在请求体被读完后才启用后台读，
+		// 客户端断开（网关取消出站请求）才会取消 r.Context()。
+		_, _ = io.Copy(io.Discard, r.Body)
+		once.Do(func() { close(received) })
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer up.Close()
+
+	g, srv := newTestGateway(t, nil)
+	ctx := context.Background()
+	adapter := Adapter{
+		Name: "cancel-demo", Endpoint: up.URL, Enabled: true, Capability: "memory",
+		Sensitivity: SensitivityRead, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := g.store.PutAdapter(ctx, adapter); err != nil {
+		t.Fatalf("put adapter: %v", err)
+	}
+	secret := issueKey(t, g, KeySpec{TenantID: "default", Scopes: []string{ScopeRead, ScopeExecute}})
+
+	reqCtx, cancel := context.WithCancel(context.Background())
+	payload, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "cancel-demo__foo", "arguments": map[string]any{}},
+	})
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, srv.URL+"/mcp", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+secret)
+	go func() {
+		resp, _ := http.DefaultClient.Do(req)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	<-received
+	cancel()
+
+	// 等审计落一条 upstream_error（error_kind=canceled），随后确认被动状态为空。
+	var ev *AuditEvent
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if e := findAuditEventMaybe(g, "upstream_error"); e != nil {
+			ev = e
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ev == nil {
+		t.Fatal("canceled tools/call did not record an audit event")
+	}
+	if ev.Detail["error_kind"] != "canceled" {
+		t.Fatalf("audit detail = %v want error_kind=canceled", ev.Detail)
+	}
+	if _, ok := g.passiveState("", "cancel-demo"); ok {
+		t.Fatal("canceled call must not be recorded as a passive failure")
+	}
+}
+
+func findAuditEventMaybe(g *Gateway, reason string) *AuditEvent {
+	for _, ev := range g.Audit().Recent(100) {
+		if ev.Reason == reason {
+			e := ev
+			return &e
+		}
+	}
+	return nil
 }
