@@ -441,3 +441,61 @@ func TestDeleteModelWiringSourceGate(t *testing.T) {
 		t.Errorf("candidate cache must be invalidated after the main commit (commit marker %d, invalidate %d)", commitIdx, invIdx)
 	}
 }
+
+// TestUpdateModelCandidateInvalidationConvergesOnce pins the request-scoped
+// convergence in updateModel: status and residency both affect cached
+// candidates, but one request carrying both must broadcast the invalidation
+// once (first successful write triggers it; the other branch skips), while
+// each write still invalidates immediately after its own UPDATE.
+func TestUpdateModelCandidateInvalidationConvergesOnce(t *testing.T) {
+	src, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sliceFuncBody(t, codeLinesOf(string(src)), "func (h *Handler) updateModel(")
+	assertGuardedInvalidationOnce(t, body, 2)
+}
+
+// TestCreateModelInvalidatesCandidateCache pins the createModel path: the new
+// canonical row (modality/residency/status) is visible to name resolution and
+// candidate queries, so the candidate cache must be invalidated at function
+// top level after the INSERT returns an id and before the 200 response.
+func TestCreateModelInvalidatesCandidateCache(t *testing.T) {
+	src, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sliceFuncBody(t, codeLinesOf(string(src)), "func (h *Handler) createModel(")
+	text := strings.Join(body, "\n")
+
+	insertIdx := strings.Index(text, "INSERT INTO models_canonical")
+	scanIdx := strings.Index(text, "Scan(&id)")
+	invIdx := strings.Index(text, "provider.InvalidateAllCandidateCache()")
+	writeIdx := strings.Index(text, "respPkg.WriteJSON(w, http.StatusOK")
+	if insertIdx < 0 || scanIdx < 0 || invIdx < 0 || writeIdx < 0 {
+		t.Fatalf("createModel markers missing: insert=%d scan=%d inv=%d write=%d", insertIdx, scanIdx, invIdx, writeIdx)
+	}
+	if !(insertIdx < scanIdx && scanIdx < invIdx && invIdx < writeIdx) {
+		t.Errorf("createModel ordering wrong: insert (%d) < Scan(&id) (%d) < invalidate (%d) < 200 response (%d)",
+			insertIdx, scanIdx, invIdx, writeIdx)
+	}
+	calls := 0
+	invDepth, writeDepth := -1, -1
+	depth := 0
+	for _, line := range body {
+		if strings.Contains(line, "provider.InvalidateAllCandidateCache()") {
+			calls++
+			invDepth = depth
+		}
+		if strings.Contains(line, "respPkg.WriteJSON(w, http.StatusOK") {
+			writeDepth = depth
+		}
+		depth += strings.Count(line, "{") - strings.Count(line, "}")
+	}
+	if calls != 1 {
+		t.Errorf("createModel real invalidations = %d, want 1", calls)
+	}
+	if invDepth < 0 || writeDepth < 0 || invDepth != writeDepth || invDepth != 1 {
+		t.Errorf("createModel invalidation must sit at function top level next to the 200 response (invDepth=%d writeDepth=%d)", invDepth, writeDepth)
+	}
+}

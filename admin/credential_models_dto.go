@@ -255,6 +255,10 @@ func scanModelOfferDTO(scan func(dest ...any) error) (modelOfferDTO, error) {
 }
 
 func (h *Handler) patchCanonicalCaps(ctx context.Context, canonicalID int, req createCredentialModelReq) error {
+	// 本请求是否已触发过整库候选缓存失效：modality 与 status 都可能命中同一
+	// 请求（两个字段都影响候选结果），按「首个写成功立即失效一次」收敛，
+	// 避免同一请求重复广播；一旦某次写后已失效，后续分支跳过。
+	candidatesInvalidated := false
 	if req.Modality != nil {
 		mod := stringsTrimDefault(*req.Modality, "text")
 		// R42（825 Layer 3 盖章）：与 /api/models/{id}/modality 同一口径，
@@ -262,6 +266,12 @@ func (h *Handler) patchCanonicalCaps(ctx context.Context, canonicalID int, req c
 		// 空转、覆盖可被规则推断翻回（详见 admin/model_modality.go 注释）。
 		if _, err := h.db.Exec(ctx, `UPDATE models_canonical SET modality = $1, modality_source = 'manual', modality_verified_at = NULL, updated_at = NOW() WHERE id = $2`, mod, canonicalID); err != nil {
 			return err
+		}
+		// modality 影响候选接受臂（COALESCE(mc.modality,'text')）且缓存键含
+		// 请求模态 ⇒ 写成功后立即失效（不等函数末尾，避免后续分支失败漏失效）。
+		if !candidatesInvalidated {
+			provider.InvalidateAllCandidateCache()
+			candidatesInvalidated = true
 		}
 	}
 	if req.MultimodalCaps != nil {
@@ -289,7 +299,10 @@ func (h *Handler) patchCanonicalCaps(ctx context.Context, canonicalID int, req c
 			// 按 COALESCE(mc.status,'active') 过滤，否则 TTL 内旧状态继续生效）。
 			// 顺序：status 写成功后立即失效，置于清哨兵 UPDATE 之前 ⇒
 			// 即使清哨兵失败，已变更的 status 也不会配陈旧缓存。
-			provider.InvalidateAllCandidateCache()
+			if !candidatesInvalidated {
+				provider.InvalidateAllCandidateCache()
+				candidatesInvalidated = true
+			}
 			// 非 disabled 恢复时只清删除哨兵 disabled_reason，其它原因保留。
 			if st != "disabled" {
 				if _, err := h.db.Exec(ctx, `UPDATE models_canonical SET disabled_reason = NULL WHERE id = $1 AND disabled_reason = $2`, canonicalID, modelDeletedDisabledReason); err != nil {

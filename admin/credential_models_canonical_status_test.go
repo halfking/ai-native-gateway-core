@@ -67,6 +67,69 @@ func TestPatchCanonicalCapsStatusInvalidatesCandidateCache(t *testing.T) {
 	}
 }
 
+// TestPatchCanonicalCapsModalityInvalidatesCandidateCache pins the modality
+// branch of patchCanonicalCaps: the modality UPDATE changes what the
+// candidate accept arm reads (COALESCE(mc.modality,'text')) and the candidate
+// cache key embeds the request modality, so it must invalidate the candidate
+// cache inside `if req.Modality != nil` right after the UPDATE succeeds.
+func TestPatchCanonicalCapsModalityInvalidatesCandidateCache(t *testing.T) {
+	src, err := os.ReadFile("credential_models_dto.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := codeLinesOf(string(src))
+
+	anchor := -1
+	for i, line := range lines {
+		if strings.Contains(line, "UPDATE models_canonical SET modality = $1, modality_source = 'manual'") {
+			anchor = i
+			break
+		}
+	}
+	if anchor < 0 {
+		t.Fatal("credential_models_dto.go missing the modality UPDATE statement")
+	}
+	depthBefore := 0
+	for i := 0; i < anchor; i++ {
+		depthBefore += strings.Count(lines[i], "{") - strings.Count(lines[i], "}")
+	}
+	depth := depthBefore
+	invAt := -1
+	var branch []string
+	for i := anchor; i < len(lines); i++ {
+		if invAt < 0 && strings.Contains(lines[i], "provider.InvalidateAllCandidateCache()") {
+			invAt = i
+		}
+		branch = append(branch, lines[i])
+		after := depth + strings.Count(lines[i], "{") - strings.Count(lines[i], "}")
+		if after < depthBefore {
+			branch = branch[:len(branch)-1]
+			break
+		}
+		depth = after
+	}
+	if invAt < 0 {
+		t.Errorf("patchCanonicalCaps modality write must invalidate the candidate cache " +
+			"inside the `if req.Modality != nil` branch right after the UPDATE")
+	}
+	if len(branch) == 0 {
+		t.Fatal("modality branch slice empty")
+	}
+}
+
+// TestPatchCanonicalCapsInvalidationConvergesOnce pins the request-scoped
+// convergence: a single request that carries both modality and canonical_status
+// must not broadcast two whole-cache invalidations, while each write branch
+// still invalidates immediately after its own successful UPDATE.
+func TestPatchCanonicalCapsInvalidationConvergesOnce(t *testing.T) {
+	src, err := os.ReadFile("credential_models_dto.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sliceFuncBody(t, codeLinesOf(string(src)), "func (h *Handler) patchCanonicalCaps(")
+	assertGuardedInvalidationOnce(t, body, 2)
+}
+
 func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -88,16 +151,21 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 	if _, err := db.Exec(ctx, `
 		CREATE TEMP TABLE models_canonical (
 			id bigint PRIMARY KEY,
+			modality text NOT NULL DEFAULT 'text',
+			modality_source text,
+			modality_verified_at timestamptz,
 			status text NOT NULL DEFAULT 'active',
 			disabled_reason text,
 			updated_at timestamptz DEFAULT now(),
 			CONSTRAINT models_canonical_status_check CHECK (status IN ('active','disabled','deprecated','hidden'))
 		);
-		INSERT INTO models_canonical (id, status, disabled_reason) VALUES
-			(1, 'active', NULL),
-			(2, 'disabled', 'deleted_via_api'),
-			(3, 'disabled', 'manual-ops'),
-			(4, 'active', NULL);
+		INSERT INTO models_canonical (id, modality, modality_source, modality_verified_at, status, disabled_reason) VALUES
+			(1, 'text', 'inferred', now(), 'active', NULL),
+			(2, 'text', 'inferred', now(), 'disabled', 'deleted_via_api'),
+			(3, 'text', 'inferred', now(), 'disabled', 'manual-ops'),
+			(4, 'text', 'inferred', now(), 'active', NULL),
+			(5, 'text', 'inferred', now(), 'active', NULL),
+			(6, 'audio', 'inferred', now(), 'disabled', 'deleted_via_api');
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +173,9 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 	strPtr := func(s string) *string { return &s }
 	patch := func(id int, status *string) error {
 		return h.patchCanonicalCaps(ctx, id, createCredentialModelReq{CanonicalStatus: status})
+	}
+	patchModality := func(id int, mod *string) error {
+		return h.patchCanonicalCaps(ctx, id, createCredentialModelReq{Modality: mod})
 	}
 	rowState := func(id int) (string, sql.NullString) {
 		t.Helper()
@@ -114,6 +185,17 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		return status, reason
+	}
+	rowModality := func(id int) (string, sql.NullString, sql.NullTime) {
+		t.Helper()
+		var modality string
+		var source sql.NullString
+		var verified sql.NullTime
+		if err := db.QueryRow(ctx, `SELECT modality, modality_source, modality_verified_at FROM models_canonical WHERE id = $1`, id).
+			Scan(&modality, &source, &verified); err != nil {
+			t.Fatal(err)
+		}
+		return modality, source, verified
 	}
 
 	// active → deprecated
@@ -162,5 +244,28 @@ func TestPatchCanonicalCapsStatusPostgres(t *testing.T) {
 	}
 	if st, reason := rowState(4); st != "disabled" || reason.Valid {
 		t.Fatalf("row4 after invalid = (%s,%+v), want unchanged", st, reason)
+	}
+
+	// modality 覆盖：落库 modality + modality_source='manual' + 清 verified_at
+	if err := patchModality(5, strPtr("vision")); err != nil {
+		t.Fatal(err)
+	}
+	if m, src, verified := rowModality(5); m != "vision" || !src.Valid || src.String != "manual" || verified.Valid {
+		t.Fatalf("row5 = (%s,%+v,%+v), want (vision,manual,NULL)", m, src, verified)
+	}
+
+	// 同一请求同时带 modality 与 canonical_status：两个分支都落库
+	// （整库失效收敛为一次的 shape 由源码门守，真库只验证落库语义）。
+	if err := h.patchCanonicalCaps(ctx, 6, createCredentialModelReq{
+		Modality:        strPtr("text"),
+		CanonicalStatus: strPtr("active"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m, src, verified := rowModality(6); m != "text" || !src.Valid || src.String != "manual" || verified.Valid {
+		t.Fatalf("row6 modality = (%s,%+v,%+v), want (text,manual,NULL)", m, src, verified)
+	}
+	if st, reason := rowState(6); st != "active" || reason.Valid {
+		t.Fatalf("row6 status = (%s,%+v), want (active,NULL)", st, reason)
 	}
 }

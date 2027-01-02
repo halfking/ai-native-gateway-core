@@ -466,6 +466,10 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "create failed", err)
 		return
 	}
+	// 新建 canonical 行带 modality/residency/status 并对名称解析与候选查询可见
+	// （canonical_id 回退/standardized_name 回退 + 模态接受臂）⇒ 写成功后失效
+	// 候选缓存，避免 TTL 内仍按「无该 canonical」的旧结果服务。
+	provider.InvalidateAllCandidateCache()
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
 }
 
@@ -741,6 +745,11 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		return err
 	}
 
+	// 本请求是否已触发过整库候选缓存失效：status 与 residency 都可能命中同一
+	// 请求，按「首个写成功立即失效一次」收敛，避免同一请求重复广播；一旦某次
+	// 写后已失效，后续分支跳过（失效仍在各自写成功之后立即发生，不等函数末尾）。
+	candidatesInvalidated := false
+
 	if req.DisplayName != nil {
 		if err := exec(`UPDATE models_canonical SET display_name = $1 WHERE id = $2`, *req.DisplayName, id); err != nil {
 			h.writeUpdateModelError(w, err)
@@ -758,7 +767,10 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		// 恢复后仍不可用）。与 residency 分支及 provider 族写面同口径。
 		// ★ 顺序：status 写成功后立即失效，置于清哨兵 UPDATE 之前 ⇒
 		// 即使清哨兵失败（已返回 500），已变更的 status 也不会配陈旧缓存。
-		provider.InvalidateAllCandidateCache()
+		if !candidatesInvalidated {
+			provider.InvalidateAllCandidateCache()
+			candidatesInvalidated = true
+		}
 		// 同时：从 DELETE 软删态恢复（status 写成非 disabled 值）时清掉删除
 		// 哨兵 disabled_reason，避免 active 行残留 disabled_reason，也让再次
 		// DELETE 能重新产出 model.deleted 审计（幂等判据 = disabled + 哨兵）。
@@ -811,8 +823,12 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		//	在写 provider/endpoint 后都调 `provider.InvalidateAllCandidateCache()`
 		//	（因为候选载入把该表聚合进每个候选）⇒ residency 写面**此前是漏网的**。
 		//
-		//	★ 只在**确实写了** residency 时失效（其它字段变更不影响候选载荷）。
-		provider.InvalidateAllCandidateCache()
+		//	★ 只在**确实写了** residency 时失效（其它字段变更不影响候选载荷）；
+		//	同请求已由 status 分支失效过则跳过（收敛为一次）。
+		if !candidatesInvalidated {
+			provider.InvalidateAllCandidateCache()
+			candidatesInvalidated = true
+		}
 	}
 	// 2026-08-11: reasoning_caps 热更新（reasoncap tier-1）。
 	// 接受与 internal/reasoncap.Caps 相同的 JSONB 结构（不含 Source 字段）。

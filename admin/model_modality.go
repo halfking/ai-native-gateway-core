@@ -2,11 +2,13 @@ package admin
 
 import (
 	"context"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
+
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
 // validModalities is the canonical allow-list for models_canonical.modality.
@@ -101,6 +103,12 @@ func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id
 		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
+
+	// ★ 2026-12-30 W4：modality 变更必须失效候选缓存 ★
+	// 候选接受臂读 COALESCE(mc.modality,'text')（provider/modality_accept.go），
+	// 且候选缓存键含请求模态（provider/client.go）⇒ 写完不失效 ⇒ TTL 内
+	// 旧模态继续决定该模型能否入选（如 vision 改 text 后 vision 请求仍命中）。
+	provider.InvalidateAllCandidateCache()
 
 	// Structured audit log — surfaces in journald and correlates with any
 	// downstream routing anomalies triggered by the change.
