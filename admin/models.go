@@ -756,6 +756,9 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		// 主候选查询与别名解析 SQL 都以 COALESCE(mc.status,'active') 过滤 ⇒
 		// 写完不失效 ⇒ TTL 内（默认 30s）仍按旧状态路由（禁用后继续路由 /
 		// 恢复后仍不可用）。与 residency 分支及 provider 族写面同口径。
+		// ★ 顺序：status 写成功后立即失效，置于清哨兵 UPDATE 之前 ⇒
+		// 即使清哨兵失败（已返回 500），已变更的 status 也不会配陈旧缓存。
+		provider.InvalidateAllCandidateCache()
 		// 同时：从 DELETE 软删态恢复（status 写成非 disabled 值）时清掉删除
 		// 哨兵 disabled_reason，避免 active 行残留 disabled_reason，也让再次
 		// DELETE 能重新产出 model.deleted 审计（幂等判据 = disabled + 哨兵）。
@@ -765,7 +768,6 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 				return
 			}
 		}
-		provider.InvalidateAllCandidateCache()
 	}
 	if req.ReleasedAt != nil {
 		if err := exec(`UPDATE models_canonical SET released_at = $1 WHERE id = $2`, *req.ReleasedAt, id); err != nil {

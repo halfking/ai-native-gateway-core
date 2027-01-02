@@ -287,13 +287,15 @@ func (h *Handler) patchCanonicalCaps(ctx context.Context, canonicalID int, req c
 			// ★ 2026-12-30 W4：与 updateModel status 分支同口径 ★
 			// 写 models_canonical.status 后必须失效候选缓存（主候选/别名 SQL
 			// 按 COALESCE(mc.status,'active') 过滤，否则 TTL 内旧状态继续生效）。
+			// 顺序：status 写成功后立即失效，置于清哨兵 UPDATE 之前 ⇒
+			// 即使清哨兵失败，已变更的 status 也不会配陈旧缓存。
+			provider.InvalidateAllCandidateCache()
 			// 非 disabled 恢复时只清删除哨兵 disabled_reason，其它原因保留。
 			if st != "disabled" {
 				if _, err := h.db.Exec(ctx, `UPDATE models_canonical SET disabled_reason = NULL WHERE id = $1 AND disabled_reason = $2`, canonicalID, modelDeletedDisabledReason); err != nil {
 					return err
 				}
 			}
-			provider.InvalidateAllCandidateCache()
 		}
 	}
 	return nil

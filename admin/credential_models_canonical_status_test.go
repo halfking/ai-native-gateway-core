@@ -41,13 +41,15 @@ func TestPatchCanonicalCapsStatusInvalidatesCandidateCache(t *testing.T) {
 	}
 	depth := depthBefore
 	found := false
+	var branch []string
 	for i := anchor; i < len(lines); i++ {
 		if strings.Contains(lines[i], "provider.InvalidateAllCandidateCache()") {
 			found = true
-			break
 		}
+		branch = append(branch, lines[i])
 		after := depth + strings.Count(lines[i], "{") - strings.Count(lines[i], "}")
 		if after < depthBefore {
+			branch = branch[:len(branch)-1]
 			break
 		}
 		depth = after
@@ -56,6 +58,12 @@ func TestPatchCanonicalCapsStatusInvalidatesCandidateCache(t *testing.T) {
 		t.Errorf("patchCanonicalCaps status write must invalidate the candidate cache " +
 			"inside the `if req.CanonicalStatus != nil` branch (candidate/alias SQL " +
 			"filters on COALESCE(mc.status,'active'))")
+	}
+	text := strings.Join(branch, "\n")
+	inv := strings.Index(text, "provider.InvalidateAllCandidateCache()")
+	clear := strings.Index(text, "disabled_reason = NULL")
+	if inv < 0 || clear < 0 || inv > clear {
+		t.Errorf("cache invalidation must run right after the status UPDATE and before the sentinel-clear UPDATE (inv=%d clear=%d)", inv, clear)
 	}
 }
 
