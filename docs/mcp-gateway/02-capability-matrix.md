@@ -93,6 +93,7 @@
 - [x] 跨租户同名工具不泄露（`GetToolAnyTenant` 判定）
 - [x] Key 到期与最近使用治理视图（2027-W01 R3 收尾）：`GET /keys` 在原有脱敏字段上附加只读派生字段 `lifecycle`(active/expired/revoked/inactive，状态优先)、`active`/`expired`（与 `Key.Active(now)` 同口径）、`expiring_soon`（7 天窗口）、`never_used`、`expires_in_seconds`、`last_used_age_seconds`，并返回同口径 `summary` 与 `as_of`；`usage` 明确 `available=false`、`calls`/`tokens=null`、`source=unavailable`（按 Key 调用量/令牌计数无数据源：`TouchKey` 只写 `LastUsedAt`；不从 200 条内存审计环估算）；不落盘、不改授权、不改 `POST /keys` 等既有契约
 - [x] 适配器生命周期：硬删 `DELETE /adapters/{name}`（清墓碑与探测快照/历史）、软删归档 `POST /adapters/{name}/archive` 与恢复 `POST /adapters/{name}/restore`（需 `mcp.manage`；墓碑为独立 `archived` map，旧 store 文件缺该字段由 `ensureMaps` 兜底；归档后 `tools/list`、`tools/call`、`catalog`、`routes`、`health`、`upstreams`、健康检查、探测历史与 registry 同步（`skip_archived`）一律退场；归档态同名创建/更新 409，managed 连接 409；归档清理集与硬删对齐：工具缓存、熔断、被动状态、探测快照/历史；归档/恢复幂等且审计各记一次；归档保留名字占用：同名 legacy 重建与受管连接创建（`managedInput.apply` 按 legacy map 键判冲突）需先 restore 或硬删）
+- [x] 批量启停（2027-W01 R3 续片）：`POST /adapters/state/batch`（需 `mcp.manage`；请求 `{"names":[...],"enabled":true|false}`，`enabled` 缺省/null 400，names 去重/非空/上限 20，results `{name,ok,enabled?,changed,error?,error_kind?}`；逐项部分成功整体 200；归档/受管连接逐项 conflict，跨租户共享回退 `tenant_mismatch` 并留 Authz 审计；成功变更项只改 Enabled/UpdatedAt、保留 AuthSecret/CreatedAt、invalidateToolCache、审计 `adapter_enabled`/`adapter_disabled`，幂等不写库不记审计；无前端消费；未现网实测）
 - [x] 凭证吊销即时生效；离职回收的落点（吊销 API + 外部账本接管）
 - [ ] SCIM/HR 事件自动回收 — **未做**（需 IdP 侧）
 - [ ] Session 管理（无状态默认）— 本仓只提供无状态

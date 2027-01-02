@@ -101,6 +101,7 @@ curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters \
 - **恢复**：`POST /mcp/control/adapters/{name}/restore`（`mcp.manage`）清墓碑，适配器按原配置重新可见（归档时已清运行期状态，恢复后按新请求重新积累）。
 - **归档态约束**：`PUT /adapters/{name}` 与同名 `POST /adapters` 均 409（先 restore 或硬删，避免新记录落在墓碑下不可见）；**归档保留名字占用**：同名 legacy 适配器存在墓碑时，受管连接创建（`POST /connections`）仍按 legacy map 键判同名冲突而被拒（`managedInput.apply`），需先 restore 或硬删；`GET /adapters?include_archived=true` 可列归档条目（租户 key 会列出其可见范围内的共享归档条目，走脱敏视图不含 endpoint/headers），`GET /adapters/{name}` 对归档条目回 200 且带 `"archived":true`；archive/restore 幂等（重复调用 200，审计 `adapter_archived` / `adapter_restored` 各只记一次），managed 连接 409。
 - **持久化口径**：墓碑随 Store 落盘；未配 `MCP_GATEWAY_STORE_FILE`（内存模式）时重启后墓碑与注册项一并丢失。
+- **批量启停**（2027-W01 R3 续片）：`POST /mcp/control/adapters/state/batch`（`mcp.manage`），请求 `{"names":[...],"enabled":true|false}`（`enabled` 必填，缺失/null 400；names 去空去重非空、上限 20）；整体 200 逐项结果 `{total,succeeded,changed,failed,results:[{name,ok,enabled?,changed,error?,error_kind?}]}`；不存在项 `not_found`，归档/受管连接逐项 `conflict`，跨租户共享回退项 `tenant_mismatch`（记 Authz denied 审计）；已是目标状态幂等成功（`changed=false`，不写库、不刷新 `updated_at`、不记审计）；成功变更项只改 `enabled`/`updated_at`，保留 `AuthSecret` 与 `CreatedAt`，清工具缓存，并逐项记审计 `adapter_enabled`/`adapter_disabled`（注意：单条 `PUT /adapters/{name}` 更新不记审计）；无前端入口。
 
 ```bash
 curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters/memora/archive -H "X-Admin-Token: $MCP_GATEWAY_ADMIN_TOKEN"

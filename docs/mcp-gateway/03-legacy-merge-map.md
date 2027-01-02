@@ -288,6 +288,7 @@ key」。
 | `POST /adapters` `/tools` `/agents` `/skills` | `mcp.register` | 注册（创建） |
 | `PUT`/`DELETE /adapters/{name}` `/tools/{name}` `/agents/{id}` `/skills/{id}` | `mcp.manage` | 管理（变更/下线）；`DELETE /adapters/{name}` 保持硬删（清本体与归档墓碑，并清理运行期状态：工具缓存、熔断 `Reset`、被动状态、探测快照/历史含请求租户键位，与归档同一清理集） |
 | `POST /adapters/{name}/archive` `/restore` | `mcp.manage` | 软删归档 / 恢复（2027-W01 R3）：写/清独立墓碑；归档后数据面与默认控制面发现面退场、registry 同步 `skip_archived`；归档/恢复幂等（200，审计仅状态变化记一次），不存在 404，managed 连接 409 |
+| `POST /adapters/state/batch` | `mcp.manage` | 批量启用/停用（2027-W01 R3 续片）：`{"names":[...],"enabled":bool}`；缺省 `enabled` 400；names 去空去重非空、上限 20；逐项部分成功整体 200（`{total,succeeded,changed,failed,results}`）；归档/受管连接逐项 conflict，跨租户共享回退 `tenant_mismatch`（记 Authz denied 审计）；成功变更项审计 `adapter_enabled`/`adapter_disabled`（幂等项不记；单条 PUT 更新不记审计） |
 | `GET /keys` | `mcp.manage` | 凭证清单（含 scope 视图，属管理面）＋只读治理视图：逐条派生 `lifecycle`/`active`/`expired`/`expiring_soon`/`never_used`/`expires_in_seconds`/`last_used_age_seconds`、`summary`、`as_of`，`usage.available=false`（calls/tokens 无数据源 ⇒ null） |
 | `POST /keys` | `mcp.manage` | 签发凭证（另受 §6.7.5 权限放大收口） |
 | `POST /keys/{id}/revoke` | `mcp.manage` | 吊销 |
