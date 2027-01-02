@@ -14,6 +14,7 @@
 #   I --root 指向另一棵仓 → 按该仓判定
 #   J Makefile.release 断链 → FAIL 且点名（maintain/installer 形态）
 #   K Makefile.release 存在 → PASS
+#   L *_test.sh 夹具内断链不误报 → PASS
 #
 # 退出码：0 = 全部对照臂符合预期；1 = 有臂不符合预期；2 = 用法/环境错误。
 # =====================================================================
@@ -120,6 +121,14 @@ printf 'all:\n\t@$(MAKE) -f Makefile.release build\n' > "$K/Makefile"
 printf 'build:\n\t@echo ok\n' > "$K/Makefile.release"
 out="$(bash "$K/scripts/checks/script-ref-contract-gate.sh" 2>&1)"; rc=$?
 expect_rc "臂 K：Makefile.release 存在通过" 0 "$rc" "$out" "script-ref-contract: PASS"
+
+# 臂 L：*_test.sh 夹具内的断链不误报 → rc 0
+L="$WORK/armL"; mk_fixture "$L"; mkdir -p "$L/scripts/ci"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$L/scripts/tool.sh"
+printf 'all:\n\t@bash scripts/tool.sh\n' > "$L/Makefile"
+printf '#!/usr/bin/env bash\n# fixture: bash scripts/ghost-fixture.sh\n' > "$L/scripts/ci/check-sample_test.sh"
+out="$(bash "$L/scripts/checks/script-ref-contract-gate.sh" 2>&1)"; rc=$?
+expect_rc "臂 L：_test.sh 夹具断链不误报" 0 "$rc" "$out" "script-ref-contract: PASS"
 
 if [ "$FAIL" -ne 0 ]; then
   printf 'script-ref-contract-gate.test: FAIL（%d 条不满足）\n' "$FAIL" >&2

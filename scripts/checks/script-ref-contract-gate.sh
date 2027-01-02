@@ -4,7 +4,8 @@
 #
 # 判据：
 #   1. 扫描面 = Makefile / 根级 *.mk / 根级 *.sh / scripts/**/*.sh
-#      （跳过 vendor、node_modules、__pycache__、archive、.git）。
+#      （跳过 vendor、node_modules、__pycache__、archive、.git；
+#        跳过 *.test.sh 与 *_test.sh —— 夹具测试内含故意构造的断链样本）。
 #   2. 抽取非注释行里对 (scripts|tools)/... 下 .sh/.py/.mk/.js/.cjs 的引用，
 #      以及 Makefile.<name> 引用（按完整扩展名边界匹配：scripts/x.json、
 #      scripts/.foo.sha256 不算命中）；只在 token 起始处匹配仓库根相对路径。
@@ -67,6 +68,10 @@ MF_RE = re.compile(
 )
 
 
+def is_test_script(name):
+    return name.endswith(".test.sh") or name.endswith("_test.sh")
+
+
 def strip_comment(line):
     """'#' at line start or after whitespace begins a comment (Makefile / shell alike)."""
     for i, ch in enumerate(line):
@@ -84,15 +89,15 @@ def scan_files():
         full = os.path.join(root, name)
         if not os.path.isfile(full):
             continue
-        if name.endswith(".mk") or (name.endswith(".sh") and not name.endswith(".test.sh")):
+        if name.endswith(".mk") or (name.endswith(".sh") and not is_test_script(name)):
             files.append(full)
     scripts = os.path.join(root, "scripts")
     if os.path.isdir(scripts):
         for dp, dn, fn in os.walk(scripts):
             dn[:] = sorted(d for d in dn if d not in SKIP_DIRS)
             for f in sorted(fn):
-                # *.test.sh 是夹具测试（内含故意构造的断链样本）⇒ 不进契约门扫描面
-                if f.endswith(".sh") and not f.endswith(".test.sh"):
+                # *.test.sh / *_test.sh 是夹具测试（内含故意构造的断链样本）⇒ 不进契约门扫描面
+                if f.endswith(".sh") and not is_test_script(f):
                     files.append(os.path.join(dp, f))
     return files
 
