@@ -83,7 +83,7 @@
 
 - [x] Prometheus（沿用既有 `mcp_gateway_*` 指标名 + 21 个治理指标）
 - [x] 结构化审计日志
-- [x] 独立健康检查（`/health` 含上游适配器与熔断状态；`health_source`=probe/passive、`last_probe` 主动探测结果、`last_passive_call` 最近一次 `tools/call` 被动结果——两者共用同一 `error_kind` 枚举；被动单次失败不改 `healthy` 判定）
+- [x] 独立健康检查（`/health` 含上游适配器与熔断状态；`health_source`=probe/passive、`last_probe` 主动探测结果、`last_passive_call` 最近一次 `tools/call` 被动结果——两者共用同一 `error_kind` 枚举；被动单次失败不改 `healthy` 判定）；主动探测先发 JSON-RPC `ping`，仅当 ping 完成但 HTTP 非 2xx（且非 401/403/429）时回退发一次 `initialize`（`protocolVersion` 取适配器配置、缺省 `ProtocolVersion`；ping 与回退共用同一 3s 预算）；回退交换拿到确定 HTTP 状态码才覆盖 ping 的状态码，其传输失败（含预算耗尽）保留 ping 的确定状态码；不解析 JSON-RPC/SSE 响应体，也不建立完整会话）
 - [x] 运营看板（`/mcp/admin`，自包含 HTML）
 - [ ] OpenTelemetry trace — **未做**（仓内已有 OTel 依赖，接入留待后续轮次）
 
@@ -105,6 +105,7 @@
 | 注册面默认在内存（未配 `MCP_GATEWAY_STORE_FILE` 时） | 进程重启后凭证、注册项与最近探测快照丢失（文件存储模式探测快照持久化在 `probe_states`） | 生产必须配置文件路径或接外部账本（`MCP_GATEWAY_LEDGER_URL`） |
 | 适配器并发上限仅约束 `tools/call` | 列表/转发类上游调用不计入 `MaxConcurrent` | 2027-01-02 已接入 `tools/call`（与令牌桶同层，进程内计数；多实例需外部协调） |
 | 被动归类状态仅进程内（`last_passive_call`） | 进程重启即清空；不落盘（与熔断器同属运行期状态） | 主动探测快照可经 Store 持久化（`probe_states`）；被动状态只作 `/health` 归类证据 |
+| 主动探测仅判 HTTP 活性（`ping`，非 2xx 时回退一次 `initialize`） | 不解析 JSON-RPC/SSE 响应体（200+JSON-RPC error 仍算活）；只试一个 `protocolVersion`（适配器配置，缺省 `ProtocolVersion`），拒绝该版本的服务仍可能误判；不转发 `adapter.Headers` 静态头（仅带鉴权头）；`status_code` 为最终生效那次交换的状态码 | 状态型服务可判活；401/403/429 不回退（鉴权失败/限流不二次请求）；需完整会话握手或依赖静态头的上游仍需看 `last_probe.error_kind` 与 `probe-history` |
 | MCP Key 按 key 调用量/令牌计数无数据源 | `GET /keys` 的 `usage.available=false`、`calls`/`tokens` 为 null（只读治理视图只提供 `last_used_at`/`expires_at` 派生字段与生命周期汇总）；受管凭据（managed credentials）同样无 expires/last_used 字段 | 按 Key 用量台账口径待 owner 决策：新增 Store 计数字段（需评估写热路径/持久化/多实例）或接外部账本聚合；不得用内存审计环伪造用量数字 |
 | 适配器归档墓碑随 Store 持久化 | 未配 `MCP_GATEWAY_STORE_FILE` 时 Store 走内存：重启后墓碑与注册项一起丢失（已归档适配器的数据本体在文件模式 `archived` map 中保留，硬删才删数据）；归档保留名字占用（受管连接创建仍按 legacy map 键判同名冲突，需先 restore 或硬删）；`GET /adapters?include_archived=true` 租户 key 可见范围内共享归档条目（脱敏视图，不含 endpoint/headers）；fileStore 归档/恢复落盘失败时内存态先变（与既有 `PutAdapter` 同款） | 生产配置 `MCP_GATEWAY_STORE_FILE`；内存模式重启后需重新归档（211 当前未配 `MCP_*` ⇒ 实测仍为内存 Store） |
 | 工具结果缓存未实现 | 读类工具重复调用会打到上游 | 已登记（见 03-legacy-merge-map §5） |
