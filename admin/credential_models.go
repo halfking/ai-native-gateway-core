@@ -17,6 +17,7 @@ import (
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/modelcatalog"
 	"github.com/kaixuan/llm-gateway-go/modelname"
+	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
 func (h *Handler) assertCredentialBelongs(ctx context.Context, providerID, credentialID int) error {
@@ -174,6 +175,14 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 	}
 
 	InvalidateAvailableModelsCache()
+	// ★ 2026-12-30 W4 ★ 本处理器经 EnsureCanonicalAndAliases 写 canonical
+	// （含 modality）/别名（canonicalID 为 nil 时）、经 patchCanonicalCaps 写
+	// caps、经 InsertManualCredentialModel 写 offer ⇒ 无论请求是否携带
+	// modality/canonical_status，新建/变更的行都会影响候选查询；成功返回前
+	// 统一整库失效一次（patchCanonicalCaps 内分支失效可能因请求不带这两个
+	// 字段而未触发；InvalidateAvailableModelsCache 只清管理面目录缓存，不
+	// 清 provider 候选缓存）。
+	provider.InvalidateAllCandidateCache()
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":             bindingID,
 		"credential_id":  credentialID,

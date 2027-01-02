@@ -186,3 +186,50 @@ func TestUpdateModelModalityPostgres(t *testing.T) {
 		t.Fatalf("missing id status=%d want 404 body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestCreateCredentialModelInvalidatesCandidateCache pins the request-path
+// coverage for POST /api/providers/{id}/models: createCredentialModel writes
+// models_canonical (EnsureCanonicalAndAliases when canonical_id is nil),
+// canonical caps (patchCanonicalCaps) and the offer binding
+// (InsertManualCredentialModel), so it must invalidate the candidate cache at
+// function top level before the 201 response — even when the request carries
+// neither modality nor canonical_status (the branch invalidations inside
+// patchCanonicalCaps do not fire then, and InvalidateAvailableModelsCache
+// only clears the admin catalog cache).
+func TestCreateCredentialModelInvalidatesCandidateCache(t *testing.T) {
+	src, err := os.ReadFile("credential_models.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sliceFuncBody(t, codeLinesOf(string(src)), "func (h *Handler) createCredentialModel(")
+	text := strings.Join(body, "\n")
+
+	insertIdx := strings.Index(text, "InsertManualCredentialModel(")
+	invIdx := strings.Index(text, "provider.InvalidateAllCandidateCache()")
+	writeIdx := strings.Index(text, "respPkg.WriteJSON(w, http.StatusCreated")
+	if insertIdx < 0 || invIdx < 0 || writeIdx < 0 {
+		t.Fatalf("createCredentialModel markers missing: insert=%d inv=%d write=%d", insertIdx, invIdx, writeIdx)
+	}
+	if !(insertIdx < invIdx && invIdx < writeIdx) {
+		t.Errorf("createCredentialModel ordering wrong: insert (%d) < invalidate (%d) < 201 response (%d)", insertIdx, invIdx, writeIdx)
+	}
+	calls := 0
+	invDepth, writeDepth := -1, -1
+	depth := 0
+	for _, line := range body {
+		if strings.Contains(line, "provider.InvalidateAllCandidateCache()") {
+			calls++
+			invDepth = depth
+		}
+		if strings.Contains(line, "respPkg.WriteJSON(w, http.StatusCreated") {
+			writeDepth = depth
+		}
+		depth += strings.Count(line, "{") - strings.Count(line, "}")
+	}
+	if calls != 1 {
+		t.Errorf("createCredentialModel real invalidations = %d, want 1", calls)
+	}
+	if invDepth < 0 || writeDepth < 0 || invDepth != writeDepth || invDepth != 1 {
+		t.Errorf("createCredentialModel invalidation must sit at function top level before the 201 response (invDepth=%d writeDepth=%d)", invDepth, writeDepth)
+	}
+}

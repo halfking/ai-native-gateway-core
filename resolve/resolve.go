@@ -12,6 +12,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/discovery"
 	"github.com/kaixuan/llm-gateway-go/modelcatalog"
 	"github.com/kaixuan/llm-gateway-go/modelname"
+	"github.com/kaixuan/llm-gateway-go/provider"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -198,6 +199,10 @@ func (r *Resolver) missWithAutoSeed(ctx context.Context, clientModel, clientProf
 		)
 		return nil
 	}
+	// ★ 2026-12-30 W4 ★ 请求期 auto-seed 经 EnsureCanonicalAndAliases 写
+	// canonical（含 modality 升级）/别名，对候选缓存可见 ⇒ 写成功后立即
+	// 整库失效一次（本函数按 key 有 5 分钟去抖，广播频率可控）。
+	provider.InvalidateAllCandidateCache()
 	slog.Info("resolve: seeded canonical from same-named provider raw",
 		"model", clientModel,
 		"raw", rawName,
