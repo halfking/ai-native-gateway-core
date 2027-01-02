@@ -20,7 +20,7 @@ import (
 // 契约与 handleAdapterHealthCheckBatch 同形：
 //   - POST /adapters/state/batch，需 mcp.manage（c.scoped(ScopeManage, …)）；
 //   - 请求 {"names":[...],"enabled":true|false}，DisallowUnknownFields + 64 KiB
-//     读取上限（与批量健康检查同款，超出即解码失败 400）；
+//     截断读取上限（与批量健康检查同款；值落中间才 400）；
 //   - names 去重、去空白、非空、最多 20 个；
 //   - enabled 用 *bool：**缺省必须 400**（值类型会把缺失当成 false ⇒ 静默
 //     关闭整批适配器）；
