@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
@@ -81,6 +82,22 @@ func classifyAdapterProbeError(err error) string {
 // been checked against the forbidden-probe ranges (cloud metadata / link-local
 // / CGNAT-metadata); literal forbidden hosts are rejected before any DNS
 // lookup, and resolved forbidden IPs are rejected before any request.
+const (
+	maxAdapterBatchHealthCheck         = 20
+	adapterBatchHealthCheckConcurrency = 4
+)
+
+type adapterBatchHealthCheckRequest struct {
+	Names []string `json:"names"`
+}
+
+type adapterBatchHealthCheckResponse struct {
+	Total     int                        `json:"total"`
+	Succeeded int                        `json:"succeeded"`
+	Failed    int                        `json:"failed"`
+	Results   []adapterHealthCheckResult `json:"results"`
+}
+
 func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PathValue("name"))
 	if name == "" {
@@ -88,14 +105,103 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 		return
 	}
 	tenant := c.tenantOf(r)
-	adapter, err := c.gateway.store.GetAdapter(r.Context(), tenant, name)
-	if err != nil || adapter == nil {
+	httpStatus, result, notFound := c.probeAdapterByName(r.Context(), r, tenant, name)
+	if notFound {
 		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
 		return
 	}
-	if id := controlIdentity(r); id != nil && !serviceVisible(adapter, id) {
-		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+	_ = httpx.WriteJSON(w, httpStatus, "application/json", result)
+}
+
+// handleAdapterHealthCheckBatch probes a bounded list of *already registered*
+// adapters by name with bounded concurrency, reusing single-adapter SSRF
+// validation, DNS IP pinning, audit logging, and probe-state snapshots.
+func (c *ControlPlane) handleAdapterHealthCheckBatch(w http.ResponseWriter, r *http.Request) {
+	var req adapterBatchHealthCheckRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
+			"error": "invalid request body: only adapter names are allowed",
+		})
 		return
+	}
+	if len(req.Names) == 0 {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
+			"error": "names must be a non-empty list",
+		})
+		return
+	}
+	seen := make(map[string]struct{}, len(req.Names))
+	unique := make([]string, 0, len(req.Names))
+	for _, raw := range req.Names {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
+				"error": "adapter name must not be empty",
+			})
+			return
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		unique = append(unique, name)
+	}
+	if len(unique) > maxAdapterBatchHealthCheck {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{
+			"error": fmt.Sprintf("batch size %d exceeds maximum %d", len(unique), maxAdapterBatchHealthCheck),
+			"max":   maxAdapterBatchHealthCheck,
+		})
+		return
+	}
+
+	tenant := c.tenantOf(r)
+	results := make([]adapterHealthCheckResult, len(unique))
+	sem := make(chan struct{}, adapterBatchHealthCheckConcurrency)
+	var wg sync.WaitGroup
+	for i, name := range unique {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, adapterName string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			_, res, notFound := c.probeAdapterByName(r.Context(), r, tenant, adapterName)
+			if notFound {
+				results[idx] = adapterHealthCheckResult{
+					Name:      adapterName,
+					OK:        false,
+					Error:     "adapter not found",
+					ErrorKind: "not_found",
+				}
+				return
+			}
+			results[idx] = res
+		}(i, name)
+	}
+	wg.Wait()
+
+	succeeded := 0
+	for _, res := range results {
+		if res.OK {
+			succeeded++
+		}
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", adapterBatchHealthCheckResponse{
+		Total:     len(results),
+		Succeeded: succeeded,
+		Failed:    len(results) - succeeded,
+		Results:   results,
+	})
+}
+
+func (c *ControlPlane) probeAdapterByName(ctx context.Context, r *http.Request, tenant, name string) (int, adapterHealthCheckResult, bool) {
+	adapter, err := c.gateway.store.GetAdapter(ctx, tenant, name)
+	if err != nil || adapter == nil {
+		return http.StatusNotFound, adapterHealthCheckResult{Name: name}, true
+	}
+	if id := controlIdentity(r); id != nil && !serviceVisible(adapter, id) {
+		return http.StatusNotFound, adapterHealthCheckResult{Name: name}, true
 	}
 
 	result := adapterHealthCheckResult{
@@ -110,18 +216,10 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 		result.ErrorKind = "config"
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
 		c.recordProbeState(tenant, adapter.Name, result)
-		_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
-		return
+		return http.StatusUnprocessableEntity, result, false
 	}
-	// ★ 2027-01-01 audit P3-1: resolve the allowlisted host and validate every
-	// resolved IP against the forbidden-probe ranges before any request; the
-	// probe client is then pinned to those validated IPs (no second DNS lookup).
-	// ★ 2027-01-02 审计 F-01：解析与请求**共用同一份 3s 预算**——解析用掉的
-	//   时间从请求预算里扣，而不是再给请求一份新的 3s。此前解析用 rctx
-	//   （3s）后立刻取消，探测又用 r.Context() 另起 3s ⇒ 单次探测最长 ~6s，
-	//   与"解析共享探测预算"的声明不符。现在 rctx 贯穿解析与探测，
-	//   探测内部 WithTimeout 取更早的那个 deadline ⇒ 总时长封顶 3s。
-	rctx, rcancel := context.WithTimeout(r.Context(), adapterHealthCheckTimeout)
+
+	rctx, rcancel := context.WithTimeout(ctx, adapterHealthCheckTimeout)
 	defer rcancel()
 	start := time.Now()
 	pinnedIPs, rerr := resolveProbeHostIPs(rctx, host)
@@ -133,23 +231,16 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 			result.ErrorKind = classifyAdapterProbeError(rerr)
 		}
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
-		// ★ F-03：解析阶段被调用方取消 ⇒ 没有得到任何上游结论 ⇒ 不写健康快照。
 		if result.ErrorKind != "canceled" {
 			c.recordProbeState(tenant, adapter.Name, result)
 		}
 		if errors.Is(rerr, errForbiddenProbeAddr) {
-			// Security refusal: same 422 shape as a literally forbidden host.
-			_ = httpx.WriteJSON(w, http.StatusUnprocessableEntity, "application/json", result)
-			return
+			return http.StatusUnprocessableEntity, result, false
 		}
-		// Lookup failure is a probe failure (keeps the pre-existing 200 + ok=false
-		// contract that the console renders with the error detail).
-		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
-		return
+		return http.StatusOK, result, false
 	}
 
 	status, probeErr := probeAdapterEndpoint(rctx, endpointURL, host, pinnedIPs, adapter)
-	// 延迟口径含解析（F-01）：对外报的是"这次探测花了多久"，不是"请求花了多久"。
 	result.LatencyMs = time.Since(start).Milliseconds()
 	result.StatusCode = status
 	if probeErr != nil {
@@ -160,13 +251,10 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 			result.ErrorKind = classifyAdapterProbeStatus(status)
 		}
 		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
-		// ★ F-03：调用方取消 ⇒ 不是上游故障 ⇒ 不写健康快照（否则一次
-		//   人工中断会把适配器永久钉在 unhealthy，见 F-02 的失效期）。
 		if result.ErrorKind != "canceled" {
 			c.recordProbeState(tenant, adapter.Name, result)
 		}
-		_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
-		return
+		return http.StatusOK, result, false
 	}
 	result.OK = status >= 200 && status < 300
 	if !result.OK {
@@ -175,9 +263,8 @@ func (c *ControlPlane) handleAdapterHealthCheck(w http.ResponseWriter, r *http.R
 	}
 	c.recordAdapterHealthCheck(r, adapter.Name, result.OK, result.Error)
 	c.recordProbeState(tenant, adapter.Name, result)
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", result)
+	return http.StatusOK, result, false
 }
-
 func (c *ControlPlane) recordAdapterHealthCheck(r *http.Request, adapterName string, ok bool, reason string) {
 	if c == nil || c.gateway == nil || c.gateway.audit == nil {
 		return

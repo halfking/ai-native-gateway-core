@@ -576,6 +576,7 @@ const (
 	// AuditKindAdapterHealthCheck 控制面主动探查适配器健康的事件类别。
 	// 与 call 分开：健康探查不是数据面工具调用，不能进调用成功率口径。
 	AuditKindAdapterHealthCheck = "adapter.health_check"
+	AuditKindRegistrySync       = "registry.sync"
 
 	OutcomeAllowed = "allowed"
 	OutcomeDenied  = "denied"

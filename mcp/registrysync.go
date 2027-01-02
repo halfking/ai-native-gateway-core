@@ -113,6 +113,7 @@ type RegistrySyncer struct {
 		Error(msg string, args ...any)
 	}
 
+	syncMu      sync.Mutex
 	mu          sync.Mutex
 	lastSync    time.Time
 	lastError   string
@@ -186,6 +187,9 @@ func (s *RegistrySyncer) Run(ctx context.Context) {
 // 任何失败返回 error 且 **不改动 Store**（沿用上次快照语义）；
 // last_error 由本方法直接记录（Run 与手动触发同口径）。
 func (s *RegistrySyncer) SyncOnce(ctx context.Context) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+
 	servers, tenantID, err := s.fetch(ctx)
 	if err != nil {
 		s.setError(err)

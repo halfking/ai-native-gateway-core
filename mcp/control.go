@@ -203,6 +203,7 @@ func (c *ControlPlane) Handler() http.Handler {
 	// 返回空清单——不 404，让看板可以无条件探测。
 	mux.HandleFunc("GET /registry/status", c.scoped(ScopeAnalyze, c.handleRegistryStatus))
 	mux.HandleFunc("GET /registry/servers", c.scoped(ScopeAnalyze, c.handleRegistryServers))
+	mux.HandleFunc("POST /registry/sync", c.scoped(ScopeManage, c.handleRegistrySync))
 
 	// 注册面（需 mcp.register）：创建 + 查看。
 	mux.HandleFunc("GET /adapters", c.scoped(ScopeRegister, c.handleListAdapters))
@@ -212,6 +213,7 @@ func (c *ControlPlane) Handler() http.Handler {
 	mux.HandleFunc("PUT /adapters/{name}", c.scoped(ScopeManage, c.handleUpdateAdapter))
 	mux.HandleFunc("DELETE /adapters/{name}", c.scoped(ScopeManage, c.handleDeleteAdapter))
 	mux.HandleFunc("POST /adapters/{name}/health-check", c.scoped(ScopeManage, c.handleAdapterHealthCheck))
+	mux.HandleFunc("POST /adapters/health-check/batch", c.scoped(ScopeManage, c.handleAdapterHealthCheckBatch))
 
 	mux.HandleFunc("GET /tools", c.scoped(ScopeRegister, c.handleListTools))
 	mux.HandleFunc("POST /tools", c.scoped(ScopeRegister, c.handleCreateTool))
@@ -673,6 +675,66 @@ func (c *ControlPlane) handleRegistryStatus(w http.ResponseWriter, r *http.Reque
 		view.NextRetryAfter = time.Time{}
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", view)
+}
+
+// handleRegistrySync 管理员手动触发一次联邦 registry 同步（需 mcp.manage）。
+// 未启用联邦时返回 409；并发调用由 RegistrySyncer.syncMu 串行化；
+// 同步结果落入状态视图并写审计日志。
+func (c *ControlPlane) handleRegistrySync(w http.ResponseWriter, r *http.Request) {
+	syncer := c.gateway.RegistrySyncer()
+	if syncer == nil {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{
+			"enabled": false,
+			"error":   "registry sync is not enabled",
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	err := syncer.SyncOnce(ctx)
+	outcome := "allowed"
+	reason := ""
+	if err != nil {
+		outcome = "denied"
+		reason = err.Error()
+	}
+	if c.gateway != nil && c.gateway.audit != nil {
+		c.gateway.audit.Record(auditEventForIdentity(controlIdentity(r), AuditEvent{
+			Kind:    AuditKindRegistrySync,
+			Outcome: outcome,
+			Reason:  reason,
+		}))
+	}
+
+	var view *RegistrySyncStatus
+	if st := c.gateway.RegistrySyncStatus(); st != nil {
+		v := *st
+		v.Entries = c.registryEntriesFor(r, st.Entries)
+		v.SnapshotCount = len(v.Entries)
+		if id := controlIdentity(r); id != nil && !id.Admin {
+			v.LastError = ""
+			v.NextRetryAfter = time.Time{}
+		}
+		view = &v
+	}
+
+	if err != nil {
+		errMsg := err.Error()
+		if id := controlIdentity(r); id != nil && !id.Admin {
+			errMsg = "registry sync failed"
+		}
+		_ = httpx.WriteJSON(w, http.StatusBadGateway, "application/json", map[string]any{
+			"ok":     false,
+			"error":  errMsg,
+			"status": view,
+		})
+		return
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{
+		"ok":     true,
+		"status": view,
+	})
 }
 
 // handleRegistryServers 联邦条目视图（ADR §4 D2b）。未启用时空清单。
