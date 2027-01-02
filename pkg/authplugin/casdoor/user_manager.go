@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
+	rolepkg "github.com/kaixuan/llm-gateway-go/pkg/roles"
 )
 
 // CasdoorUserManager implements authplugin.UserManager using Casdoor API.
@@ -111,28 +112,17 @@ func (m *CasdoorUserManager) Name() string {
 //   - "content_auditor" ⇔ 网关 content_auditor（T-04 正文审计员）
 //   - "ops_readonly"    ⇔ 网关 ops_readonly（T-04 运维只读）
 //
-// ★ 必须覆盖 admin/users.go 角色闭集的全部可授权角色：漏掉的本地角色在
+// ★ 必须覆盖角色闭集的全部可授权角色：漏掉的本地角色在
 //
 //	casdoorRoleForLocalRole 返回 "" ⇒ syncRoleMembership 会把用户从全部受管
 //	角色移除，且目录同步/登录都读不回该角色（2026-12-30 审计 W2）。
-var casdoorManagedRoles = []string{"admin", "tenant_admin", "org_admin", "content_auditor", "ops_readonly"}
+//
+// 真源在 pkg/roles（2027-01 W9 R5 收口）；此处接一份副本。
+var casdoorManagedRoles = rolepkg.CasdoorManagedRoles()
 
 // casdoorRoleForLocalRole 把网关闭集角色映射为 Casdoor RBAC 角色名（"" = 无受管角色）。
 func casdoorRoleForLocalRole(role string) string {
-	switch role {
-	case "super_admin":
-		return "admin"
-	case "tenant_admin":
-		return "tenant_admin"
-	case "org_admin":
-		return "org_admin"
-	case "content_auditor":
-		return "content_auditor"
-	case "ops_readonly":
-		return "ops_readonly"
-	default:
-		return ""
-	}
+	return rolepkg.CasdoorRoleForLocal(role)
 }
 
 // casdoorUserMapping 是本地 users.id 对应的 Casdoor 映射（auth_id_mapping 行）。

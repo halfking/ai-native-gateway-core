@@ -40,6 +40,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
+
+	rolepkg "github.com/kaixuan/llm-gateway-go/pkg/roles"
 )
 
 // DirectoryOrganization 是同步视角下的一个 Casdoor 组织（= 本地租户）。
@@ -125,34 +127,21 @@ func (s *DirectorySyncer) SetOrgMapper(m *OrgMapper) {
 	s.orgMapper = m
 }
 
-// casdoorRoleAliases 是 Casdoor RBAC 角色名 → 网关闭集角色的唯一映射表。
+// casdoorRoleAliases 是 Casdoor RBAC 角色名 → 网关闭集角色的映射表。
+// 真源在 pkg/roles（2027-01 W9 R5 收口：此前四处字面量易漂移，见
+// pkg/roles/roles_test.go 的委托合同门）。此处接一份副本。
 //
-// ★ 覆盖 admin/users.go 的全部 6 个可指派角色：此前只认前三个（admin /
-// tenant_admin / org_admin），T-04（2026-12-25）新增的 content_auditor /
-// ops_readonly 既不在受管角色里、也不在映射表里 ⇒ 授予后被目录同步/登录
-// 都读成 user（写路径还会把用户从受管角色里摘掉）。两张表必须与
-// casdoorManagedRoles / admin 角色闭集同步演进。
-var casdoorRoleAliases = map[string]string{
-	"admin":           "super_admin",
-	"super_admin":     "super_admin",
-	"super-admin":     "super_admin",
-	"tenant_admin":    "tenant_admin",
-	"tenant-admin":    "tenant_admin",
-	"org_admin":       "org_admin",
-	"org-admin":       "org_admin",
-	"content_auditor": "content_auditor",
-	"content-auditor": "content_auditor",
-	"ops_readonly":    "ops_readonly",
-	"ops-readonly":    "ops_readonly",
-}
+// ★ 覆盖全部 6 个可指派角色：此前只认前三个（admin / tenant_admin /
+// org_admin），T-04（2026-12-25）新增的 content_auditor / ops_readonly
+// 既不在受管角色里、也不在映射表里 ⇒ 授予后被目录同步/登录都读成 user
+// （写路径还会把用户从受管角色里摘掉）。
+var casdoorRoleAliases = rolepkg.CasdoorAliases()
 
 // casdoorLocalRolePriority 是 Casdoor 多角色 → 本地主角色（roles[0]）的固定
 // 优先级：权限高者优先（super_admin > tenant_admin > org_admin >
 // content_auditor > ops_readonly）。不再依赖 Casdoor 角色数组的返回顺序
 // （同挂 admin + org_admin 时低角色在前会被误取成 org_admin）。
-var casdoorLocalRolePriority = []string{
-	"super_admin", "tenant_admin", "org_admin", "content_auditor", "ops_readonly",
-}
+var casdoorLocalRolePriority = rolepkg.CasdoorPriority()
 
 // mapCasdoorRoleList 把 Casdoor RBAC 角色名集合映射为本地 roles 数组
 // （主角色在首、按固定优先级、去重；无任何已知角色 ⇒ ["user"]）。

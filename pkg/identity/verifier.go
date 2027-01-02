@@ -25,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	rolepkg "github.com/kaixuan/llm-gateway-go/pkg/roles"
+
 	_ "github.com/lib/pq"
 
 	"github.com/kaixuan/llm-gateway-go/pkg/identity/shadow"
@@ -201,12 +203,7 @@ func effectiveRoles(claims []string, primary string) []string {
 // 若此处不放行，两者的 JWT 会被 Verify 直接拒掉（问题不是鉴权太松而是
 // 合法角色永远登不进管理面）。
 func supportedRole(role string) bool {
-	switch role {
-	case "user", "org_admin", "tenant_admin", "super_admin", "ops_readonly", "content_auditor":
-		return true
-	default:
-		return false
-	}
+	return rolepkg.Assignable(role)
 }
 
 // Missing or padded tenants cannot inherit the legacy default tenant.

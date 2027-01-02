@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
+	rolepkg "github.com/kaixuan/llm-gateway-go/pkg/roles"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -98,10 +99,10 @@ type updateUserRequest struct {
 //
 //	且 POST /api/users 对任意租户都接受 role=super_admin ⇒ 本轮收口。
 const (
-	RoleSuperAdmin  = "super_admin"
-	RoleTenantAdmin = "tenant_admin"
-	RoleOrgAdmin    = "org_admin"
-	RoleUser        = "user"
+	RoleSuperAdmin  = rolepkg.SuperAdmin
+	RoleTenantAdmin = rolepkg.TenantAdmin
+	RoleOrgAdmin    = rolepkg.OrgAdmin
+	RoleUser        = rolepkg.User
 
 	// T-04（2026-12-25，S-W4 P0）：正文查看分权的两个角色。
 	//
@@ -114,27 +115,21 @@ const (
 	//   对既有角色（super_admin/tenant_admin/org_admin/user）的表达；对它们
 	//   的授予/账号操作由 super_admin 专属（见 ValidateRoleGrant /
 	//   ValidateActorOverTarget）。
-	RoleOpsReadonly    = "ops_readonly"
-	RoleContentAuditor = "content_auditor"
+	RoleOpsReadonly    = rolepkg.OpsReadonly
+	RoleContentAuditor = rolepkg.ContentAuditor
 )
 
 // DefaultTenantCode 是唯一允许拥有 super_admin 的租户。
 const DefaultTenantCode = "default"
 
 // assignableRoles 是管理端可指派的角色闭集（闭集之外的字符串一律拒）。
-var assignableRoles = map[string]bool{
-	RoleSuperAdmin:     true,
-	RoleTenantAdmin:    true,
-	RoleOrgAdmin:       true,
-	RoleUser:           true,
-	RoleOpsReadonly:    true,
-	RoleContentAuditor: true,
-}
+// 真源在 pkg/roles；此处接一份副本（调用方无法污染真源）。
+var assignableRoles = rolepkg.AssignableSet()
 
 // exemptFromGrantChain 是「不在管理授权层级链上、由 super_admin 专属授予」
 // 的两个角色（T-04）。它们不进入 roleLevel，因此不参与 EffectiveTopRole。
 func exemptFromGrantChain(role string) bool {
-	return role == RoleOpsReadonly || role == RoleContentAuditor
+	return rolepkg.ExemptFromGrantChain(role)
 }
 
 // roleAllowedInTenant 判「角色能否落在这个租户」。
@@ -151,10 +146,7 @@ func roleAllowedInTenant(role, tenantID string) bool {
 
 // roleOptionsForTenant 返回某租户可用的角色闭集（前端下拉同源口径）。
 func roleOptionsForTenant(tenantID string) []string {
-	if tenantID == DefaultTenantCode {
-		return []string{RoleSuperAdmin, RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
-	}
-	return []string{RoleTenantAdmin, RoleOrgAdmin, RoleContentAuditor, RoleOpsReadonly, RoleUser}
+	return rolepkg.OptionsForTenant(tenantID, DefaultTenantCode)
 }
 
 // roleLevel 是授予层级链的秩（2026-12-02 用户综合信息轮，owner 诉求②：
@@ -162,12 +154,7 @@ func roleOptionsForTenant(tenantID string) []string {
 // 数值越大权限越大；同秩不可授（改同角色=无操作，不会走到校验）。
 // admin_key 是机器凭据档，不在人账号授予链里（assignableRoles 已排除）。
 // T-04 的 ops_readonly / content_auditor 同样不在此链上（exemptFromGrantChain）。
-var roleLevel = map[string]int{
-	RoleUser:        1,
-	RoleOrgAdmin:    2,
-	RoleTenantAdmin: 3,
-	RoleSuperAdmin:  4,
-}
+var roleLevel = rolepkg.Levels()
 
 // ValidateRoleGrant 判「actor 能否把 targetRole 授给某个账号」。
 // 层级不变量：只能授予**严格低于自己**的角色 —— tenant_admin 不能造另一个
