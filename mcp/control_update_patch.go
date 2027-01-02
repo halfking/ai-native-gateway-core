@@ -296,3 +296,84 @@ func decodeControlBody(w http.ResponseWriter, r *http.Request, dst any) (int, er
 	}
 	return 0, nil
 }
+
+// agentPatch 是 `PUT /mcp/control/agents/{id}` 的**局部更新**请求体。
+//
+// 与 toolPatch/adapterPatch 同口径：所有字段都是指针 ⇒ nil 表示「本次不改」；
+// ID / TenantID / CreatedAt 不可变，UpdatedAt 由服务端刷新。
+type agentPatch struct {
+	Name         *string   `json:"name"`
+	Description  *string   `json:"description"`
+	SystemPrompt *string   `json:"system_prompt"`
+	Model        *string   `json:"model"`
+	AllowedTools *[]string `json:"allowed_tools"`
+	KeyIDs       *[]string `json:"key_ids"`
+	Enabled      *bool     `json:"enabled"`
+}
+
+func (p agentPatch) apply(existing Agent) (Agent, error) {
+	out := existing
+	if p.Name != nil {
+		if *p.Name == "" {
+			return out, errors.New("name is required")
+		}
+		out.Name = *p.Name
+	}
+	if p.Description != nil {
+		out.Description = *p.Description
+	}
+	if p.SystemPrompt != nil {
+		out.SystemPrompt = *p.SystemPrompt
+	}
+	if p.Model != nil {
+		out.Model = *p.Model
+	}
+	if p.AllowedTools != nil {
+		out.AllowedTools = *p.AllowedTools
+	}
+	if p.KeyIDs != nil {
+		out.KeyIDs = *p.KeyIDs
+	}
+	if p.Enabled != nil {
+		out.Enabled = *p.Enabled
+	}
+	return out, nil
+}
+
+// skillPatch 是 `PUT /mcp/control/skills/{id}` 的**局部更新**请求体。
+//
+// 与 agentPatch 同口径：nil = 不改；ID / TenantID / CreatedAt 不可变。
+type skillPatch struct {
+	Name        *string          `json:"name"`
+	Description *string          `json:"description"`
+	Manifest    *json.RawMessage `json:"manifest"`
+	Tools       *[]string        `json:"tools"`
+	Entry       *string          `json:"entry"`
+	Enabled     *bool            `json:"enabled"`
+}
+
+func (p skillPatch) apply(existing Skill) (Skill, error) {
+	out := existing
+	if p.Name != nil {
+		if *p.Name == "" {
+			return out, errors.New("name is required")
+		}
+		out.Name = *p.Name
+	}
+	if p.Description != nil {
+		out.Description = *p.Description
+	}
+	if p.Manifest != nil {
+		out.Manifest = *p.Manifest
+	}
+	if p.Tools != nil {
+		out.Tools = *p.Tools
+	}
+	if p.Entry != nil {
+		out.Entry = *p.Entry
+	}
+	if p.Enabled != nil {
+		out.Enabled = *p.Enabled
+	}
+	return out, nil
+}

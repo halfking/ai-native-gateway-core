@@ -492,6 +492,12 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
       `rate_limit_per_min` / `manual`）
       ⇒ 并加**结构性配平门**（反射比对 patch 与资源模型的字段集合
       ⇒ 今后新增资源字段若忘了加进 patch ⇒ 门**立刻变红**）。
+    ★ 2027-01-02 扩展：`PUT /mcp/control/agents/{id}` 与
+      `PUT /mcp/control/skills/{id}` 同样采用指针字段局部更新
+      （`agentPatch` / `skillPatch`；`id` / `tenant_id` / `created_at`
+      不可变、`updated_at` 服务端刷新；空 `name` 返回 400，未知 ID 返回
+      404，需 `mcp.manage`；写响应面与读响应面同口径脱敏）⇒ 同一反射
+      配平门覆盖 tool/adapter/agent/skill 四类资源。
 49. **notification 形态的调用也不得进调用分析口径（2026-12-26 第七轮新增）**：
     第 44 条让 notification 不回响应体、审计改记 `kind=protocol`
     ⇒ 但那个判断发生在**派发之后** ⇒ 而**内层**的 `tools/call` 处理

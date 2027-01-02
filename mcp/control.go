@@ -213,9 +213,11 @@ func (c *ControlPlane) tenantOf(r *http.Request) string {
 //	DELETE /tools/{name}      删除工具（需 mcp.manage）
 //	GET    /agents            列出智能体（需 mcp.register）
 //	POST   /agents            注册智能体（需 mcp.register）
+//	PUT    /agents/{id}       局部更新智能体（需 mcp.manage）
 //	DELETE /agents/{id}       删除智能体（需 mcp.manage）
 //	GET    /skills            列出技能（需 mcp.register）
 //	POST   /skills            注册技能（需 mcp.register）
+//	PUT    /skills/{id}       局部更新技能（需 mcp.manage）
 //	DELETE /skills/{id}       删除技能（需 mcp.manage）
 //	GET    /keys              列出凭证（需 mcp.manage）
 //	POST   /keys              签发凭证（需 mcp.manage；不可签出超出自身的权限）
@@ -271,10 +273,12 @@ func (c *ControlPlane) Handler() http.Handler {
 
 	mux.HandleFunc("GET /agents", c.scoped(ScopeRegister, c.handleListAgents))
 	mux.HandleFunc("POST /agents", c.scoped(ScopeRegister, c.handleCreateAgent))
+	mux.HandleFunc("PUT /agents/{id}", c.scoped(ScopeManage, c.handleUpdateAgent))
 	mux.HandleFunc("DELETE /agents/{id}", c.scoped(ScopeManage, c.handleDeleteAgent))
 
 	mux.HandleFunc("GET /skills", c.scoped(ScopeRegister, c.handleListSkills))
 	mux.HandleFunc("POST /skills", c.scoped(ScopeRegister, c.handleCreateSkill))
+	mux.HandleFunc("PUT /skills/{id}", c.scoped(ScopeManage, c.handleUpdateSkill))
 	mux.HandleFunc("DELETE /skills/{id}", c.scoped(ScopeManage, c.handleDeleteSkill))
 
 	// 凭证与审批（需 mcp.manage）。
@@ -1501,6 +1505,50 @@ func (c *ControlPlane) handleCreateAgent(w http.ResponseWriter, r *http.Request)
 	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", c.gateway.maskAgentForControl(in))
 }
 
+func (c *ControlPlane) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
+	tenant := c.tenantOf(r)
+	id := r.PathValue("id")
+	existing, err := c.gateway.store.GetAgent(r.Context(), tenant, id)
+	if err != nil {
+		writeControlStoreError(w, err)
+		return
+	}
+	if existing == nil {
+		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "agent not found"})
+		return
+	}
+	if !c.controlOwnerOK(w, r, existing.TenantID) {
+		return
+	}
+	var in agentPatch
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	merged, err := in.apply(*existing)
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	merged.ID = existing.ID
+	merged.TenantID = existing.TenantID
+	merged.CreatedAt = existing.CreatedAt
+	merged.UpdatedAt = c.gateway.now()
+	if err := c.gateway.store.PutAgent(r.Context(), merged); err != nil {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	// 写响应面与读响应面同口径脱敏（与 create/list 一致）。
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", c.gateway.maskAgentForControl(merged))
+}
+
 func (c *ControlPlane) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	existing, err := c.gateway.store.GetAgent(r.Context(), c.tenantOf(r), r.PathValue("id"))
 	if err != nil {
@@ -1565,6 +1613,49 @@ func (c *ControlPlane) handleCreateSkill(w http.ResponseWriter, r *http.Request)
 	}
 	// ★ 第十一轮 R11-3 ★：写响应面与读响应面**同口径**（与第十轮 R10-2 同款）。
 	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", c.gateway.maskSkillForControl(in))
+}
+
+func (c *ControlPlane) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
+	tenant := c.tenantOf(r)
+	id := r.PathValue("id")
+	existing, err := c.gateway.store.GetSkill(r.Context(), tenant, id)
+	if err != nil {
+		writeControlStoreError(w, err)
+		return
+	}
+	if existing == nil {
+		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "skill not found"})
+		return
+	}
+	if !c.controlOwnerOK(w, r, existing.TenantID) {
+		return
+	}
+	var in skillPatch
+	status, err := decodeControlBody(w, r, &in)
+	if err != nil {
+		if status == http.StatusRequestEntityTooLarge {
+			_ = httpx.WriteJSON(w, http.StatusRequestEntityTooLarge, "application/json", map[string]any{
+				"error": "request body exceeds the control plane limit (65536 bytes)",
+			})
+			return
+		}
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	merged, err := in.apply(*existing)
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	merged.ID = existing.ID
+	merged.TenantID = existing.TenantID
+	merged.CreatedAt = existing.CreatedAt
+	merged.UpdatedAt = c.gateway.now()
+	if err := c.gateway.store.PutSkill(r.Context(), merged); err != nil {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", c.gateway.maskSkillForControl(merged))
 }
 
 func (c *ControlPlane) handleDeleteSkill(w http.ResponseWriter, r *http.Request) {
