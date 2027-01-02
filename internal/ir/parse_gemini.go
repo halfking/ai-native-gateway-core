@@ -284,9 +284,10 @@ func parseGeminiContents(raw json.RawMessage) ([]Message, error) {
 					msg.Content = append(msg.Content, ContentBlock{
 						Type: "tool_use",
 						ToolUse: &ToolUse{
-							ID:    fmt.Sprintf("gemini_call_%s_%d", fc.Name, partIdx),
-							Name:  fc.Name,
-							Input: fc.Args,
+							ID:               fmt.Sprintf("gemini_call_%s_%d", fc.Name, partIdx),
+							Name:             fc.Name,
+							Input:            fc.Args,
+							ThoughtSignature: p.ThoughtSignature,
 						},
 					})
 					_ = argsStr
@@ -691,4 +692,7 @@ type geminiPart struct {
 	FunctionCall     json.RawMessage `json:"functionCall"`
 	FunctionResponse json.RawMessage `json:"functionResponse"`
 	Thought          json.RawMessage `json:"thought"`
+	// ThoughtSignature rides on Gemini 3 functionCall parts; echoed back on
+	// the next turn by clients. Preserved on ToolUse.ThoughtSignature.
+	ThoughtSignature string `json:"thoughtSignature"`
 }

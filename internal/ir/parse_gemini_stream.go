@@ -61,10 +61,11 @@ func ParseGeminiStreamChunk(line string) (*StreamChunk, error) {
 			Content struct {
 				Role  string `json:"role"`
 				Parts []struct {
-					Text         string          `json:"text"`
-					Thought      json.RawMessage `json:"thought"` // Gemini 2.5+ thinking marker (bool on the real wire)
-					FunctionCall json.RawMessage `json:"functionCall"`
-					InlineData   json.RawMessage `json:"inlineData"`
+					Text             string          `json:"text"`
+					Thought          json.RawMessage `json:"thought"` // Gemini 2.5+ thinking marker (bool on the real wire)
+					FunctionCall     json.RawMessage `json:"functionCall"`
+					InlineData       json.RawMessage `json:"inlineData"`
+					ThoughtSignature string          `json:"thoughtSignature"`
 				} `json:"parts"`
 			} `json:"content"`
 			FinishReason string `json:"finishReason"`
@@ -225,6 +226,9 @@ func ParseGeminiStreamChunk(line string) (*StreamChunk, error) {
 				// a single chunk by partIdx. The IR stream contract carries tool_call
 				// IDs across chunks; the caller stitches them via Index.
 				toolCall.ID = fmt.Sprintf("gemini_call_%s_%d", fc.Name, partIdx)
+				// Gemini 3 thoughtSignature rides in the ID (same carrier as the
+				// non-streaming parser) so the next turn can echo it back.
+				toolCall.ID = geminiSignCallID(toolCall.ID, p.ThoughtSignature)
 			}
 			chunk.Delta.ToolCalls = append(chunk.Delta.ToolCalls, toolCall)
 		case len(p.InlineData) > 0 && string(p.InlineData) != "null":

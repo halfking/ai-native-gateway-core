@@ -1498,11 +1498,17 @@ func SerializeGeminiResponse(irResp *InternalResponse, clientModel string) ([]by
 						args = parsed
 					}
 				}
+				functionCall := map[string]any{
+					"name": c.Name,
+					"args": args,
+				}
+				// Gemini 3 clients must receive thoughtSignature on the
+				// functionCall part to echo it on the next turn.
+				if _, sig, ok := geminiUnsignCallID(c.ID); ok {
+					functionCall["thoughtSignature"] = sig
+				}
 				parts = append(parts, map[string]any{
-					"functionCall": map[string]any{
-						"name": c.Name,
-						"args": args,
-					},
+					"functionCall": functionCall,
 				})
 			}
 		case "thinking":
@@ -1562,11 +1568,15 @@ func SerializeGeminiResponse(irResp *InternalResponse, clientModel string) ([]by
 				args = parsed
 			}
 		}
+		fallbackCall := map[string]any{
+			"name": tc.Name,
+			"args": args,
+		}
+		if _, sig, ok := geminiUnsignCallID(tc.ID); ok {
+			fallbackCall["thoughtSignature"] = sig
+		}
 		parts = append(parts, map[string]any{
-			"functionCall": map[string]any{
-				"name": tc.Name,
-				"args": args,
-			},
+			"functionCall": fallbackCall,
 		})
 	}
 

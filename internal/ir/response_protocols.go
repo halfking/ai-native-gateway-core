@@ -137,6 +137,9 @@ func ParseGeminiResponse(body []byte) (*InternalResponse, error) {
 			// second-turn functionResponse.name of "<idx>_<name>" — not the
 			// real function name — breaking the tool loop on the next turn.
 			id := fmt.Sprintf("gemini_call_%s_%d", call.Name, index)
+			// Gemini 3 thoughtSignature must survive to the next turn; carry it
+			// in the tool call ID (clients echo the ID back on the tool result).
+			id = geminiSignCallID(id, part.ThoughtSignature)
 			resp.Content = append(resp.Content, ResponseContentBlock{Type: "tool_use", ID: id, Name: call.Name, Input: call.Args})
 			resp.ToolCalls = append(resp.ToolCalls, ResponseToolCall{ID: id, Name: call.Name, Arguments: string(call.Args), InputRaw: append(json.RawMessage(nil), call.Args...)})
 		case len(part.InlineData) > 0 && string(part.InlineData) != "null":

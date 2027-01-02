@@ -1437,6 +1437,9 @@ func (c *StreamChunk) SerializeGemini() string {
 					if tc.Name != "" {
 						functionCall["name"] = tc.Name
 					}
+					if _, sig, ok := geminiUnsignCallID(tc.ID); ok {
+						functionCall["thoughtSignature"] = sig
+					}
 					if tc.Arguments != "" {
 						var args any
 						if err := json.Unmarshal([]byte(tc.Arguments), &args); err != nil {

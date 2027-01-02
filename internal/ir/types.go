@@ -412,6 +412,12 @@ type ToolUse struct {
 	ID    string          `json:"id"`
 	Name  string          `json:"name"`
 	Input json.RawMessage `json:"input"` // Already serialized JSON object
+	// ThoughtSignature carries a Gemini thoughtSignature received on a
+	// functionCall part (Gemini client request). The Gemini serializer emits
+	// it back on the upstream functionCall part; other protocol serializers
+	// ignore it. Response-side signatures ride in the tool call ID instead
+	// (gemini_signature.go) because cross-protocol clients only echo IDs.
+	ThoughtSignature string `json:"thought_signature,omitempty"`
 }
 
 // ToolCall is OpenAI's representation of a tool call.

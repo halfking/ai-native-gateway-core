@@ -392,6 +392,15 @@ func buildGeminiContents(messages []Message) []map[string]any {
 
 		parts := make([]map[string]any, 0)
 
+		// Gemini thoughtSignature received on a client functionCall part
+		// (ToolUse.ThoughtSignature) — keyed by tool call ID for canonical calls.
+		thoughtSigs := make(map[string]string)
+		for _, block := range msg.Content {
+			if block.Type == "tool_use" && block.ToolUse != nil && block.ToolUse.ThoughtSignature != "" {
+				thoughtSigs[block.ToolUse.ID] = block.ToolUse.ThoughtSignature
+			}
+		}
+
 		// ★ 2026-11-11（协议转换审计轮 · D1）：工具调用改从**规范视图**取
 		//   （canonicalToolCalls）⇒ 同一调用在 IR 里的两种表示（内容块 tool_use /
 		//   消息级 ToolCalls）**只发一次**。
@@ -410,11 +419,24 @@ func buildGeminiContents(messages []Message) []map[string]any {
 					continue
 				}
 			}
+			functionCall := map[string]any{
+				"name": name,
+				"args": args,
+			}
+			// Gemini 3: echo the thoughtSignature back on the historical
+			// functionCall part — from the parsed ToolUse field first, else
+			// decoded from the signed tool call ID carrier.
+			sig := thoughtSigs[call.ID]
+			if sig == "" {
+				if _, decoded, ok := geminiUnsignCallID(call.ID); ok {
+					sig = decoded
+				}
+			}
+			if sig != "" {
+				functionCall["thoughtSignature"] = sig
+			}
 			parts = append(parts, map[string]any{
-				"functionCall": map[string]any{
-					"name": name,
-					"args": args,
-				},
+				"functionCall": functionCall,
 			})
 		}
 
