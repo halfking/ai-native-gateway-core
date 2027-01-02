@@ -401,6 +401,15 @@ func resolveProbeHostIPs(ctx context.Context, host string) ([]net.IP, error) {
 	return ips, nil
 }
 
+// probeAdapterEndpoint performs a minimal MCP JSON-RPC liveness exchange.
+//
+// ★ 2027-01-02 续：状态型 / 要求握手的 MCP 服务会对裸 ping 返回 4xx（缺会话、
+// 不支持该方法、缺 Accept 等）⇒ 只发 ping 会把可用上游误判成不健康。
+// 现在先发 ping；仅当 ping 完成但 HTTP 非 2xx（且不是 401/403/429 这类
+// 确定性拒绝）时回退发一次 initialize。initialize 拿到确定 HTTP 状态码才
+// 覆盖 ping 的状态码；它若传输失败（含共用的 3s 预算被耗尽）仍返回 ping
+// 的确定状态码，避免把已完成的 4xx 归类成 timeout/canceled。
+// 本探测只判断 HTTP 层活性，不解析 JSON-RPC/SSE 响应体，也不建立完整会话。
 func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinnedIPs []net.IP, adapter *Adapter) (status int, err error) {
 	if adapter == nil {
 		return 0, fmt.Errorf("adapter is nil")
@@ -416,21 +425,71 @@ func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinne
 	)
 	defer client.CloseIdleConnections()
 
-	// Minimal MCP JSON-RPC ping; servers that only speak initialize may
-	// still return 2xx/JSON. We treat any completed HTTP exchange under
-	// the SSRF client as the probe result.
-	body, _ := json.Marshal(map[string]any{
+	probeCtx, cancel := context.WithTimeout(ctx, adapterHealthCheckTimeout)
+	defer cancel()
+
+	pingBody, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      "health-check",
 		"method":  "ping",
 	})
-	reqCtx, cancel := context.WithTimeout(ctx, adapterHealthCheckTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
+	pingStatus, perr := doAdapterProbeExchange(probeCtx, client, endpoint, adapter, pingBody)
+	if perr != nil {
+		return pingStatus, perr
+	}
+	if pingStatus >= 200 && pingStatus < 300 {
+		return pingStatus, nil
+	}
+	if !shouldFallbackToInitializeProbe(pingStatus) {
+		return pingStatus, nil
+	}
+
+	protocol := adapter.ProtocolVersion
+	if protocol == "" {
+		protocol = ProtocolVersion
+	}
+	initBody, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      "health-check-init",
+		"method":  "initialize",
+		"params": map[string]any{
+			"protocolVersion": protocol,
+			"capabilities":    map[string]any{},
+			"clientInfo": map[string]any{
+				"name":    "llm-gateway-mcp-healthcheck",
+				"version": "1.0",
+			},
+		},
+	})
+	initStatus, ierr := doAdapterProbeExchange(probeCtx, client, endpoint, adapter, initBody)
+	if ierr != nil {
+		// 回退交换的传输错误（含预算耗尽/取消）不得覆盖 ping 已拿到的确定状态码。
+		return pingStatus, nil
+	}
+	return initStatus, nil
+}
+
+// shouldFallbackToInitializeProbe 决定 ping 的非 2xx 状态是否值得回退 initialize。
+// 401/403（鉴权拒绝）与 429（限流）对任何方法都会是同一结果，重试只会加重上游负担。
+func shouldFallbackToInitializeProbe(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		return false
+	default:
+		return true
+	}
+}
+
+// doAdapterProbeExchange sends one JSON-RPC probe request under the SSRF client.
+// Both ping and the initialize fallback share the same headers (including the
+// Streamable HTTP Accept pair) and static auth headers.
+func doAdapterProbeExchange(ctx context.Context, client *safehttpclient.SafeHTTPClient, endpoint string, adapter *Adapter, body []byte) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("User-Agent", "llm-gateway-mcp-healthcheck/1.0")
 	switch adapter.AuthMode {
 	case "bearer":
@@ -442,7 +501,6 @@ func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinne
 			req.Header.Set("X-Api-Key", adapter.AuthSecret)
 		}
 	}
-
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
