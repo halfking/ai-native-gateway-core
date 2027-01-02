@@ -205,7 +205,7 @@ var (
 	// registrySyncTotal 同步逐条处置计数（含跳过：stdio / api_key_ref 缺口）。
 	registrySyncTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "mcp_gateway_registry_sync_total",
-		Help: "Registry federation sync per-entry outcomes (ok/disabled/skip_stdio/skip_auth_ref/error).",
+		Help: "Registry federation sync per-entry outcomes (ok/disabled/skip_managed/skip_archived/skip_stdio/skip_auth_ref/error).",
 	}, []string{"outcome"})
 	// registrySyncErrorsTotal 同步整轮失败次数（fetch/落 Store 失败；退避重试前累计）。
 	registrySyncErrorsTotal = promauto.NewCounter(prometheus.CounterOpts{

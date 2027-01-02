@@ -67,11 +67,12 @@ type registryListResponse struct {
 
 // 同步条目处置结果（指标与 /mcp/control/registry/servers 展示用）。
 const (
-	SyncOutcomeSkipManaged = "skip_managed"
-	SyncOutcomeOK          = "ok"            // 已创建或更新
-	SyncOutcomeSkipStdio   = "skip_stdio"    // stdio 传输：网关不代理（ADR §5 D3c）
-	SyncOutcomeSkipAuthRef = "skip_auth_ref" // api_key_ref 且凭据未解析：登记缺口不注册
-	SyncOutcomeDisabled    = "disabled"      // registry 侧 disabled ⇒ 网关软删保位
+	SyncOutcomeSkipManaged  = "skip_managed"
+	SyncOutcomeOK           = "ok"            // 已创建或更新
+	SyncOutcomeSkipStdio    = "skip_stdio"    // stdio 传输：网关不代理（ADR §5 D3c）
+	SyncOutcomeSkipAuthRef  = "skip_auth_ref" // api_key_ref 且凭据未解析：登记缺口不注册
+	SyncOutcomeDisabled     = "disabled"      // registry 侧 disabled ⇒ 网关软删保位
+	SyncOutcomeSkipArchived = "skip_archived" // 适配器已归档（2027-W01 R3）：同步不复活、不改写墓碑
 )
 
 // RegistrySyncStatus 是同步器对外状态（/mcp/control/registry/status）。
@@ -210,16 +211,30 @@ func (s *RegistrySyncer) SyncOnce(ctx context.Context) error {
 			Endpoint:  rs.Endpoint,
 			Enabled:   rs.Enabled,
 		}
-		existing, err := s.store.GetAdapter(ctx, tenantID, adapterNameFor(rs))
+		entry, err := s.store.GetAdapterEntry(ctx, tenantID, adapterNameFor(rs), true)
 		if err != nil {
 			s.setError(err)
 			registrySyncErrorsTotal.Inc()
 			return err
 		}
+		var existing *Adapter
+		if entry != nil {
+			existing = &entry.Adapter
+		}
 		if existing != nil && existing.managed {
 			view.Outcome = SyncOutcomeSkipManaged
 			view.SkippedReason = "managed connection"
 			view.AdapterName = existing.Name
+			view.TenantID = tenantID
+			entries = append(entries, view)
+			continue
+		}
+		// 2027-W01 R3：已归档适配器显式跳过 —— 不能因为 GetAdapter 看不到而
+		// 当成"全新登记"重新 PutAdapter（会撞墓碑冲突/复活已下线服务）。
+		if entry != nil && entry.Archived {
+			view.Outcome = SyncOutcomeSkipArchived
+			view.SkippedReason = "adapter is archived"
+			view.AdapterName = entry.Adapter.Name
 			view.TenantID = tenantID
 			entries = append(entries, view)
 			continue

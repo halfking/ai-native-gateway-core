@@ -18,12 +18,17 @@ type managedStore interface {
 
 type managedItems map[string]managedItem
 
-func (items managedItems) snapshot(tenant string, adapters map[string]Adapter) ([]Adapter, map[string]managedItem) {
+func (items managedItems) snapshot(tenant string, adapters map[string]Adapter, archived map[string]AdapterArchive) ([]Adapter, map[string]managedItem) {
 	var legacy []Adapter
-	for _, a := range adapters {
-		if visible(tenant, a.TenantID) {
-			legacy = append(legacy, a)
+	for key, a := range adapters {
+		if !visible(tenant, a.TenantID) {
+			continue
 		}
+		// 已归档的 legacy 适配器与硬删同样不在上游视图中出现（2027-W01 R3）。
+		if _, ok := archived[key]; ok {
+			continue
+		}
+		legacy = append(legacy, a)
 	}
 	local := make(map[string]managedItem)
 	for id, item := range items {
@@ -55,7 +60,7 @@ func (items managedItems) appendAdapters(out []Adapter, tenant string) []Adapter
 func (s *memoryStore) inventory(tenant string) ([]Adapter, map[string]managedItem) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.managed.snapshot(tenant, s.adapters)
+	return s.managed.snapshot(tenant, s.adapters, s.archived)
 }
 
 func (s *memoryStore) mutateInventory(fn func(map[string]managedItem, map[string]Adapter) error) error {
@@ -72,7 +77,7 @@ func (s *memoryStore) mutateInventory(fn func(map[string]managedItem, map[string
 func (s *fileStore) inventory(tenant string) ([]Adapter, map[string]managedItem) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.data.Managed.snapshot(tenant, s.data.Adapters)
+	return s.data.Managed.snapshot(tenant, s.data.Adapters, s.data.Archived)
 }
 
 func (s *fileStore) mutateInventory(fn func(map[string]managedItem, map[string]Adapter) error) error {

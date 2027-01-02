@@ -36,20 +36,51 @@ type BootstrapRecord struct {
 	UpdatedAt time.Time         `json:"updated_at"`
 }
 
+// AdapterArchive 是适配器的归档墓碑（2027-W01 R3 软删/生命周期）。
+//
+// ★ 独立于 Adapter 本体存储（不是 Adapter 的字段）：归档是生命周期状态，
+// 不进入数据面的适配器快照；旧 store 文件没有该 map 时由 ensureMaps 兜底为空表。
+type AdapterArchive struct {
+	ArchivedAt time.Time `json:"archived_at"`
+}
+
+// AdapterEntry 是适配器及其归档状态。控制面/同步器需要区分「不存在」与
+// 「已归档」时使用；数据面 ListAdapters/GetAdapter 默认跳过已归档条目。
+type AdapterEntry struct {
+	Adapter    Adapter
+	Archived   bool
+	ArchivedAt time.Time
+}
+
 // Store 是网关注册面（控制面）的持久化抽象。
 //
 // 默认实现是内存实现（NewMemoryStore）；需要落盘时用 NewFileStore。
 // 之所以不直接落在 Postgres：注册面是低频写、高频读的小数据集，且网关需要
 // 能作为「独立部署」的轻量进程运行（不牵动数据库迁移链）。
 type Store interface {
-	// ListAdapters 列出适配器（租户内 + 共享）。
+	// ListAdapters 列出适配器（租户内 + 共享）；已归档条目默认排除。
 	ListAdapters(ctx context.Context, tenantID string) ([]Adapter, error)
-	// GetAdapter 按名取适配器；租户优先，回退共享。
+	// GetAdapter 按名取适配器；租户优先，回退共享；已归档条目视同不存在
+	// （跳过租户自有键回退共享，与硬删后的解析口径一致）。
 	GetAdapter(ctx context.Context, tenantID, name string) (*Adapter, error)
-	// PutAdapter 新增或更新适配器。
+	// PutAdapter 新增或更新适配器；已归档键位返回 ErrConflict（先恢复或硬删）。
 	PutAdapter(ctx context.Context, a Adapter) error
-	// DeleteAdapter 删除适配器。
+	// DeleteAdapter 删除适配器（同时清归档墓碑与探测快照/历史）。
 	DeleteAdapter(ctx context.Context, tenantID, name string) error
+	// ListAdapterEntries 列出适配器及其归档状态（租户内 + 共享）；
+	// includeArchived=false 时跳过已归档条目（与 ListAdapters 同口径）。
+	ListAdapterEntries(ctx context.Context, tenantID string, includeArchived bool) ([]AdapterEntry, error)
+	// GetAdapterEntry 按名取适配器及其归档状态；租户优先，回退共享。
+	// 返回 (nil, nil) 表示不存在；includeArchived=false 时已归档条目视同不存在。
+	GetAdapterEntry(ctx context.Context, tenantID, name string, includeArchived bool) (*AdapterEntry, error)
+	// ArchiveAdapter 写归档墓碑（数据本体保留）。不存在返回 ErrNotFound；
+	// 已归档返回 (false, nil)（幂等）；managed 连接返回 ErrConflict。
+	// 同时清理该键位的主动探测快照与历史（与 DeleteAdapter 的清理集对齐）。
+	ArchiveAdapter(ctx context.Context, tenantID, name string) (bool, error)
+	// RestoreAdapter 清除归档墓碑。不存在返回 ErrNotFound；未归档返回 (false, nil)。
+	RestoreAdapter(ctx context.Context, tenantID, name string) (bool, error)
+	// ClearAdapterProbeState 清除某键位的主动探测快照与历史。
+	ClearAdapterProbeState(ctx context.Context, tenantID, name string) error
 	// PutAdapterProbeState 保存适配器最近一次主动探测快照（覆盖旧值）。
 	PutAdapterProbeState(ctx context.Context, tenantID, name string, st AdapterProbeState) error
 	// GetAdapterProbeStates 返回该租户范围内全部适配器的最近主动探测快照（按适配器名索引）。
@@ -143,6 +174,7 @@ type memoryStore struct {
 
 	managed      managedItems
 	adapters     map[string]Adapter
+	archived     map[string]AdapterArchive
 	tools        map[string]Tool
 	keys         map[string]Key // id → key
 	keyHash      map[string]string
@@ -159,6 +191,7 @@ func NewMemoryStore() Store {
 	return &memoryStore{
 		managed:      managedItems{},
 		adapters:     map[string]Adapter{},
+		archived:     map[string]AdapterArchive{},
 		tools:        map[string]Tool{},
 		keys:         map[string]Key{},
 		keyHash:      map[string]string{},
@@ -186,32 +219,80 @@ func visible(tenantID, owner string) bool {
 	return owner == "" || owner == tenantID
 }
 
-func (s *memoryStore) ListAdapters(_ context.Context, tenantID string) ([]Adapter, error) {
+func (s *memoryStore) ListAdapters(ctx context.Context, tenantID string) ([]Adapter, error) {
+	entries, err := s.ListAdapterEntries(ctx, tenantID, false)
+	if err != nil {
+		return nil, err
+	}
+	return adapterEntriesToAdapters(entries), nil
+}
+
+func adapterEntriesToAdapters(entries []AdapterEntry) []Adapter {
+	out := make([]Adapter, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Adapter)
+	}
+	return out
+}
+
+func (s *memoryStore) ListAdapterEntries(_ context.Context, tenantID string, includeArchived bool) ([]AdapterEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]Adapter, 0, len(s.adapters))
-	for _, a := range s.adapters {
-		if visible(tenantID, a.TenantID) {
-			out = append(out, a)
+	out := make([]AdapterEntry, 0, len(s.adapters))
+	for key, a := range s.adapters {
+		if !visible(tenantID, a.TenantID) {
+			continue
 		}
+		arch, archived := s.archived[key]
+		if archived && !includeArchived {
+			continue
+		}
+		out = append(out, AdapterEntry{Adapter: a, Archived: archived, ArchivedAt: arch.ArchivedAt})
 	}
-	out = s.managed.appendAdapters(out, tenantID)
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	managed := s.managed.appendAdapters(nil, tenantID)
+	for _, a := range managed {
+		out = append(out, AdapterEntry{Adapter: a})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Adapter.Name < out[j].Adapter.Name })
 	return out, nil
 }
 
-func (s *memoryStore) GetAdapter(_ context.Context, tenantID, name string) (*Adapter, error) {
+func (s *memoryStore) GetAdapter(ctx context.Context, tenantID, name string) (*Adapter, error) {
+	entry, err := s.GetAdapterEntry(ctx, tenantID, name, false)
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	a := entry.Adapter
+	return &a, nil
+}
+
+func (s *memoryStore) GetAdapterEntry(_ context.Context, tenantID, name string, includeArchived bool) (*AdapterEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if item, ok := s.managed.connection(tenantID, name); ok {
 		a := item.adapter(s.managed)
-		return &a, nil
+		return &AdapterEntry{Adapter: a}, nil
+	}
+	if includeArchived {
+		if a, ok := s.adapters[storeKey(tenantID, name)]; ok {
+			arch, archived := s.archived[storeKey(tenantID, name)]
+			return &AdapterEntry{Adapter: a, Archived: archived, ArchivedAt: arch.ArchivedAt}, nil
+		}
+		if a, ok := s.adapters[storeKey("", name)]; ok {
+			arch, archived := s.archived[storeKey("", name)]
+			return &AdapterEntry{Adapter: a, Archived: archived, ArchivedAt: arch.ArchivedAt}, nil
+		}
+		return nil, nil
 	}
 	if a, ok := s.adapters[storeKey(tenantID, name)]; ok {
-		return &a, nil
+		if _, archived := s.archived[storeKey(tenantID, name)]; !archived {
+			return &AdapterEntry{Adapter: a}, nil
+		}
 	}
 	if a, ok := s.adapters[storeKey("", name)]; ok {
-		return &a, nil
+		if _, archived := s.archived[storeKey("", name)]; !archived {
+			return &AdapterEntry{Adapter: a}, nil
+		}
 	}
 	return nil, nil
 }
@@ -225,7 +306,11 @@ func (s *memoryStore) PutAdapter(_ context.Context, a Adapter) error {
 	if s.managed.conflicts(a) {
 		return ErrConflict
 	}
-	s.adapters[storeKey(a.TenantID, a.Name)] = a
+	key := storeKey(a.TenantID, a.Name)
+	if _, archived := s.archived[key]; archived {
+		return fmt.Errorf("%w: adapter %q is archived", ErrConflict, a.Name)
+	}
+	s.adapters[key] = a
 	return nil
 }
 
@@ -235,9 +320,65 @@ func (s *memoryStore) DeleteAdapter(_ context.Context, tenantID, name string) er
 	if _, ok := s.managed.connection(tenantID, name); ok {
 		return ErrConflict
 	}
-	delete(s.adapters, storeKey(tenantID, name))
-	delete(s.probeState, storeKey(tenantID, name))
-	delete(s.probeHistory, storeKey(tenantID, name))
+	key := storeKey(tenantID, name)
+	delete(s.adapters, key)
+	delete(s.archived, key)
+	delete(s.probeState, key)
+	delete(s.probeHistory, key)
+	return nil
+}
+
+func (s *memoryStore) ArchiveAdapter(_ context.Context, tenantID, name string) (bool, error) {
+	if name == "" {
+		return false, fmt.Errorf("%w: adapter name required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.managed.connection(tenantID, name); ok {
+		return false, ErrConflict
+	}
+	key := storeKey(tenantID, name)
+	if _, ok := s.adapters[key]; !ok {
+		return false, ErrNotFound
+	}
+	if s.archived == nil {
+		s.archived = map[string]AdapterArchive{}
+	}
+	if _, already := s.archived[key]; already {
+		return false, nil
+	}
+	s.archived[key] = AdapterArchive{ArchivedAt: time.Now().UTC()}
+	delete(s.probeState, key)
+	delete(s.probeHistory, key)
+	return true, nil
+}
+
+func (s *memoryStore) RestoreAdapter(_ context.Context, tenantID, name string) (bool, error) {
+	if name == "" {
+		return false, fmt.Errorf("%w: adapter name required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := storeKey(tenantID, name)
+	if _, ok := s.adapters[key]; !ok {
+		return false, ErrNotFound
+	}
+	if _, archived := s.archived[key]; !archived {
+		return false, nil
+	}
+	delete(s.archived, key)
+	return true, nil
+}
+
+func (s *memoryStore) ClearAdapterProbeState(_ context.Context, tenantID, name string) error {
+	if tenantID == "" || name == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := storeKey(tenantID, name)
+	delete(s.probeState, key)
+	delete(s.probeHistory, key)
 	return nil
 }
 
@@ -593,6 +734,7 @@ type fileStoreData struct {
 	Managed      managedItems                   `json:"managed,omitempty"`
 	Sealed       map[string][]byte              `json:"sealed,omitempty"`
 	Adapters     map[string]Adapter             `json:"adapters"`
+	Archived     map[string]AdapterArchive      `json:"archived,omitempty"`
 	Tools        map[string]Tool                `json:"tools"`
 	Keys         map[string]Key                 `json:"keys"`
 	Agents       map[string]Agent               `json:"agents"`
@@ -612,6 +754,7 @@ func NewFileStore(path string) (Store, error) {
 		data: fileStoreData{
 			Managed:      managedItems{},
 			Adapters:     map[string]Adapter{},
+			Archived:     map[string]AdapterArchive{},
 			Tools:        map[string]Tool{},
 			Keys:         map[string]Key{},
 			Agents:       map[string]Agent{},
@@ -646,6 +789,9 @@ func (s *fileStore) ensureMaps() {
 	}
 	if s.data.Adapters == nil {
 		s.data.Adapters = map[string]Adapter{}
+	}
+	if s.data.Archived == nil {
+		s.data.Archived = map[string]AdapterArchive{}
 	}
 	if s.data.Tools == nil {
 		s.data.Tools = map[string]Tool{}
@@ -705,32 +851,72 @@ func (s *fileStore) persistLocked() error {
 	return nil
 }
 
-func (s *fileStore) ListAdapters(_ context.Context, tenantID string) ([]Adapter, error) {
+func (s *fileStore) ListAdapters(ctx context.Context, tenantID string) ([]Adapter, error) {
+	entries, err := s.ListAdapterEntries(ctx, tenantID, false)
+	if err != nil {
+		return nil, err
+	}
+	return adapterEntriesToAdapters(entries), nil
+}
+
+func (s *fileStore) ListAdapterEntries(_ context.Context, tenantID string, includeArchived bool) ([]AdapterEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]Adapter, 0, len(s.data.Adapters))
-	for _, a := range s.data.Adapters {
-		if visible(tenantID, a.TenantID) {
-			out = append(out, a)
+	out := make([]AdapterEntry, 0, len(s.data.Adapters))
+	for key, a := range s.data.Adapters {
+		if !visible(tenantID, a.TenantID) {
+			continue
 		}
+		arch, archived := s.data.Archived[key]
+		if archived && !includeArchived {
+			continue
+		}
+		out = append(out, AdapterEntry{Adapter: a, Archived: archived, ArchivedAt: arch.ArchivedAt})
 	}
-	out = s.data.Managed.appendAdapters(out, tenantID)
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	managed := s.data.Managed.appendAdapters(nil, tenantID)
+	for _, a := range managed {
+		out = append(out, AdapterEntry{Adapter: a})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Adapter.Name < out[j].Adapter.Name })
 	return out, nil
 }
 
-func (s *fileStore) GetAdapter(_ context.Context, tenantID, name string) (*Adapter, error) {
+func (s *fileStore) GetAdapter(ctx context.Context, tenantID, name string) (*Adapter, error) {
+	entry, err := s.GetAdapterEntry(ctx, tenantID, name, false)
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	a := entry.Adapter
+	return &a, nil
+}
+
+func (s *fileStore) GetAdapterEntry(_ context.Context, tenantID, name string, includeArchived bool) (*AdapterEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if item, ok := s.data.Managed.connection(tenantID, name); ok {
 		a := item.adapter(s.data.Managed)
-		return &a, nil
+		return &AdapterEntry{Adapter: a}, nil
+	}
+	if includeArchived {
+		if a, ok := s.data.Adapters[storeKey(tenantID, name)]; ok {
+			arch, archived := s.data.Archived[storeKey(tenantID, name)]
+			return &AdapterEntry{Adapter: a, Archived: archived, ArchivedAt: arch.ArchivedAt}, nil
+		}
+		if a, ok := s.data.Adapters[storeKey("", name)]; ok {
+			arch, archived := s.data.Archived[storeKey("", name)]
+			return &AdapterEntry{Adapter: a, Archived: archived, ArchivedAt: arch.ArchivedAt}, nil
+		}
+		return nil, nil
 	}
 	if a, ok := s.data.Adapters[storeKey(tenantID, name)]; ok {
-		return &a, nil
+		if _, archived := s.data.Archived[storeKey(tenantID, name)]; !archived {
+			return &AdapterEntry{Adapter: a}, nil
+		}
 	}
 	if a, ok := s.data.Adapters[storeKey("", name)]; ok {
-		return &a, nil
+		if _, archived := s.data.Archived[storeKey("", name)]; !archived {
+			return &AdapterEntry{Adapter: a}, nil
+		}
 	}
 	return nil, nil
 }
@@ -744,7 +930,11 @@ func (s *fileStore) PutAdapter(_ context.Context, a Adapter) error {
 	if s.data.Managed.conflicts(a) {
 		return ErrConflict
 	}
-	s.data.Adapters[storeKey(a.TenantID, a.Name)] = a
+	key := storeKey(a.TenantID, a.Name)
+	if _, archived := s.data.Archived[key]; archived {
+		return fmt.Errorf("%w: adapter %q is archived", ErrConflict, a.Name)
+	}
+	s.data.Adapters[key] = a
 	return s.persistLocked()
 }
 
@@ -754,9 +944,76 @@ func (s *fileStore) DeleteAdapter(_ context.Context, tenantID, name string) erro
 	if _, ok := s.data.Managed.connection(tenantID, name); ok {
 		return ErrConflict
 	}
-	delete(s.data.Adapters, storeKey(tenantID, name))
-	delete(s.data.ProbeState, storeKey(tenantID, name))
-	delete(s.data.ProbeHistory, storeKey(tenantID, name))
+	key := storeKey(tenantID, name)
+	delete(s.data.Adapters, key)
+	delete(s.data.Archived, key)
+	delete(s.data.ProbeState, key)
+	delete(s.data.ProbeHistory, key)
+	return s.persistLocked()
+}
+
+func (s *fileStore) ArchiveAdapter(_ context.Context, tenantID, name string) (bool, error) {
+	if name == "" {
+		return false, fmt.Errorf("%w: adapter name required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.data.Managed.connection(tenantID, name); ok {
+		return false, ErrConflict
+	}
+	key := storeKey(tenantID, name)
+	if _, ok := s.data.Adapters[key]; !ok {
+		return false, ErrNotFound
+	}
+	if s.data.Archived == nil {
+		s.data.Archived = map[string]AdapterArchive{}
+	}
+	if _, already := s.data.Archived[key]; already {
+		return false, nil
+	}
+	s.data.Archived[key] = AdapterArchive{ArchivedAt: time.Now().UTC()}
+	delete(s.data.ProbeState, key)
+	delete(s.data.ProbeHistory, key)
+	if err := s.persistLocked(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *fileStore) RestoreAdapter(_ context.Context, tenantID, name string) (bool, error) {
+	if name == "" {
+		return false, fmt.Errorf("%w: adapter name required", ErrConflict)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := storeKey(tenantID, name)
+	if _, ok := s.data.Adapters[key]; !ok {
+		return false, ErrNotFound
+	}
+	if _, archived := s.data.Archived[key]; !archived {
+		return false, nil
+	}
+	delete(s.data.Archived, key)
+	if err := s.persistLocked(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *fileStore) ClearAdapterProbeState(_ context.Context, tenantID, name string) error {
+	if tenantID == "" || name == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := storeKey(tenantID, name)
+	_, hasState := s.data.ProbeState[key]
+	_, hasHistory := s.data.ProbeHistory[key]
+	if !hasState && !hasHistory {
+		return nil
+	}
+	delete(s.data.ProbeState, key)
+	delete(s.data.ProbeHistory, key)
 	return s.persistLocked()
 }
 

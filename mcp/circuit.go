@@ -107,6 +107,13 @@ func (c *CircuitBreaker) State(name string) string {
 	return circuitClosed
 }
 
+// Reset 清除某适配器的熔断记录（删除/归档适配器时调用，避免同名重建沿用旧的打开态）。
+func (c *CircuitBreaker) Reset(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.states, name)
+}
+
 // Snapshot 返回全部适配器的熔断状态（运维面板用）。
 func (c *CircuitBreaker) Snapshot() map[string]string {
 	c.mu.Lock()

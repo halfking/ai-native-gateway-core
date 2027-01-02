@@ -205,12 +205,14 @@ func (c *ControlPlane) tenantOf(r *http.Request) string {
 //	GET    /catalog           面向智能体的 MCP 服务目录（需 mcp.analyze）
 //	GET    /analysis          多维使用与安全分析（需 mcp.analyze）
 //	GET    /stats             MCP 网关指标快照（需 mcp.analyze）
-//	GET    /adapters          列出适配器（需 mcp.register）
+//	GET    /adapters          列出适配器（默认排除已归档；?include_archived=true 含归档）（需 mcp.register）
 //	POST   /adapters          注册适配器（需 mcp.register）
-//	GET    /adapters/{name}   适配器详情（需 mcp.register）
+//	GET    /adapters/{name}   适配器详情（含已归档，响应带 archived 标记）（需 mcp.register）
 //	GET    /adapters/{name}/probe-history 最近主动探测记录（需 mcp.topology）
 //	PUT    /adapters/{name}   更新适配器（需 mcp.manage）
-//	DELETE /adapters/{name}   删除适配器（需 mcp.manage）
+//	DELETE /adapters/{name}   删除适配器（硬删，同时清墓碑与探测快照/历史）（需 mcp.manage）
+//	POST   /adapters/{name}/archive 归档适配器（软删：写墓碑、数据面退场、可恢复）（需 mcp.manage）
+//	POST   /adapters/{name}/restore 恢复已归档适配器（清墓碑）（需 mcp.manage）
 //	GET    /tools             列出工具（需 mcp.register）
 //	POST   /tools             注册工具（需 mcp.register）
 //	GET    /tools/{name}      工具详情（需 mcp.register）
@@ -268,6 +270,8 @@ func (c *ControlPlane) Handler() http.Handler {
 	// 管理面（需 mcp.manage）：变更 + 删除。
 	mux.HandleFunc("PUT /adapters/{name}", c.scoped(ScopeManage, c.handleUpdateAdapter))
 	mux.HandleFunc("DELETE /adapters/{name}", c.scoped(ScopeManage, c.handleDeleteAdapter))
+	mux.HandleFunc("POST /adapters/{name}/archive", c.scoped(ScopeManage, c.handleArchiveAdapter))
+	mux.HandleFunc("POST /adapters/{name}/restore", c.scoped(ScopeManage, c.handleRestoreAdapter))
 	mux.HandleFunc("POST /adapters/{name}/health-check", c.scoped(ScopeManage, c.handleAdapterHealthCheck))
 	mux.HandleFunc("POST /adapters/health-check/batch", c.scoped(ScopeManage, c.handleAdapterHealthCheckBatch))
 
@@ -933,16 +937,29 @@ func metricSampleValue(m *dto.Metric, kind dto.MetricType) float64 {
 // 适配器
 // ---------------------------------------------------------------------------
 
+func queryBool(r *http.Request, key string) bool {
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *ControlPlane) handleListAdapters(w http.ResponseWriter, r *http.Request) {
 	tenant := c.tenantOf(r)
-	adapters, err := c.gateway.store.ListAdapters(r.Context(), tenant)
+	// 2027-W01 R3：默认排除已归档适配器（与数据面同口径）；
+	// ?include_archived=true 时一并列出并逐条带 archived 标记。
+	includeArchived := queryBool(r, "include_archived")
+	entries, err := c.gateway.store.ListAdapterEntries(r.Context(), tenant, includeArchived)
 	if err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
 	id := controlIdentity(r)
-	visible := make([]any, 0, len(adapters))
-	for _, adapter := range adapters {
+	visible := make([]any, 0, len(entries))
+	for _, entry := range entries {
+		adapter := entry.Adapter
 		if id != nil && !serviceVisible(&adapter, id) {
 			continue
 		}
@@ -958,7 +975,7 @@ func (c *ControlPlane) handleListAdapters(w http.ResponseWriter, r *http.Request
 		// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：适配器的**自由文本**
 		//   （`Description` / `Instructions`）来自上游自述 ⇒ 不可信
 		//   ⇒ 与工具描述**同款**脱敏 ⇒ 与 `GET /tools` 的口径**一致**。
-		visible = append(visible, controlAdapterView(c.gateway.maskAdapterForControl(adapter), id))
+		visible = append(visible, controlAdapterViewWithState(c.gateway.maskAdapterForControl(adapter), entry.Archived, id))
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"adapters": visible})
 }
@@ -991,10 +1008,22 @@ func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Reques
 	}
 	c.gateway.registrationMu.Lock()
 	defer c.gateway.registrationMu.Unlock()
-	existing, err := c.gateway.store.GetAdapter(r.Context(), in.TenantID, in.Name)
+	entry, err := c.gateway.store.GetAdapterEntry(r.Context(), in.TenantID, in.Name, true)
 	if err != nil {
 		writeControlStoreError(w, err)
 		return
+	}
+	if entry != nil && entry.Archived {
+		// 2027-W01 R3：已归档键位不可直接重建（否则新记录会落在墓碑下不可见）；
+		// 先 restore 或硬删后再创建。
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]any{
+			"error": "adapter is archived; restore or delete it before re-creating",
+		})
+		return
+	}
+	var existing *Adapter
+	if entry != nil {
+		existing = &entry.Adapter
 	}
 	if existing != nil && !c.canReplaceRegistration(w, r, existing.TenantID) {
 		return
@@ -1078,15 +1107,16 @@ func (c *ControlPlane) handleAdapterProbeHistory(w http.ResponseWriter, r *http.
 
 func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) {
 	tenant := c.tenantOf(r)
-	adapter, err := c.gateway.store.GetAdapter(r.Context(), tenant, r.PathValue("name"))
+	entry, err := c.gateway.store.GetAdapterEntry(r.Context(), tenant, r.PathValue("name"), true)
 	if err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	if adapter == nil {
+	if entry == nil {
 		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
 		return
 	}
+	adapter := &entry.Adapter
 	if id := controlIdentity(r); id != nil {
 		if !serviceVisible(adapter, id) || (!id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name)) {
 			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
@@ -1103,8 +1133,10 @@ func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) 
 	}
 	// ★ 2026-12-26（第九轮批判式审计轮 R9-1）★：单条适配器视图**同样**脱敏
 	//   ⇒ 与列表面（`GET /adapters`）**同口径**。
+	// 2027-W01 R3：详情按 includeArchived 查找 ⇒ 已归档条目回 200 且带
+	// archived 标记（列表面默认不列归档，按名查询仍可见其状态，供 restore 判断）。
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json",
-		controlAdapterView(c.gateway.maskAdapterForControl(*adapter), controlIdentity(r)))
+		controlAdapterViewWithState(c.gateway.maskAdapterForControl(*adapter), entry.Archived, controlIdentity(r)))
 }
 
 // controlAdapterView keeps registration identities from receiving upstream
@@ -1112,8 +1144,21 @@ func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) 
 // scope, while static forwarding headers are reserved for the management
 // token because they may contain credentials even when AuthSecret is empty.
 func controlAdapterView(adapter Adapter, id *Identity) any {
+	return controlAdapterViewWithState(adapter, false, id)
+}
+
+// controlAdapterViewWithState 在 controlAdapterView 基础上标注归档状态
+// （2027-W01 R3）：只在 archived=true 时附加 `"archived": true` ⇒ 未归档
+// 响应形状与旧契约逐字段一致。
+func controlAdapterViewWithState(adapter Adapter, archived bool, id *Identity) any {
 	if id == nil || id.Admin {
-		return adapter
+		if !archived {
+			return adapter
+		}
+		return struct {
+			Adapter
+			Archived bool `json:"archived"`
+		}{Adapter: adapter, Archived: true}
 	}
 	view := map[string]any{
 		"name":               adapter.Name,
@@ -1139,6 +1184,9 @@ func controlAdapterView(adapter Adapter, id *Identity) any {
 		"rate_limit_per_min": adapter.RateLimitPerMin,
 		"created_at":         adapter.CreatedAt,
 		"updated_at":         adapter.UpdatedAt,
+	}
+	if archived {
+		view["archived"] = true
 	}
 	if id.HasScope(ScopeTopology) {
 		view["endpoint"] = safeEndpoint(adapter.Endpoint)
@@ -1211,16 +1259,24 @@ func validateAdapterPolicy(adapter Adapter) error {
 func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Request) {
 	tenant := c.tenantOf(r)
 	name := r.PathValue("name")
-	existing, err := c.gateway.store.GetAdapter(r.Context(), tenant, name)
+	entry, err := c.gateway.store.GetAdapterEntry(r.Context(), tenant, name, true)
 	if err != nil {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	if existing == nil {
+	if entry == nil {
 		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
 		return
 	}
+	existing := &entry.Adapter
 	if !c.controlOwnerOK(w, r, existing.TenantID) {
+		return
+	}
+	if entry.Archived {
+		// 2027-W01 R3：已归档适配器不可直接改写（先 restore）。
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{
+			"error": "adapter is archived; restore it before updating",
+		})
 		return
 	}
 	if existing.managed {
@@ -1281,13 +1337,46 @@ func (c *ControlPlane) handleUpdateAdapter(w http.ResponseWriter, r *http.Reques
 	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", controlAdapterView(c.gateway.maskAdapterForControl(merged), controlIdentity(r)))
 }
 
+// cleanupAdapterRuntime 清理某适配器的运行期状态（工具缓存、熔断、被动状态、
+// 主动探测快照/历史）。删除与归档共用同一清理集（2027-W01 R3），避免同名重建/
+// 恢复后沿用旧证据或旧熔断态。
+func (c *ControlPlane) cleanupAdapterRuntime(r *http.Request, ownerTenant, reqTenant, name string) {
+	c.gateway.invalidateToolCache(name)
+	c.gateway.breaker.Reset(name)
+	c.gateway.clearPassiveState(ownerTenant, name)
+	c.clearProbeState(ownerTenant, name)
+	if reqTenant != "" && reqTenant != ownerTenant {
+		c.clearProbeState(reqTenant, name)
+		// 共享适配器的主动探测快照按请求租户键位落盘（recordProbeState），
+		// 与 owner 键位不同 ⇒ 需单独清请求租户那条。
+		if err := c.gateway.store.ClearAdapterProbeState(r.Context(), reqTenant, name); err != nil {
+			slog.Warn("mcp: clear adapter probe state failed", "tenant", reqTenant, "adapter", name, "error", err)
+		}
+	}
+}
+
+// clearProbeState 清除进程内最近一次主动探测快照（/health 消费的内存层）。
+func (c *ControlPlane) clearProbeState(tenant, name string) {
+	if c == nil || name == "" {
+		return
+	}
+	c.probeMu.Lock()
+	delete(c.probeStates, probeStateKey(tenant, name))
+	c.probeMu.Unlock()
+}
+
 func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Request) {
-	tenant := c.tenantOf(r)
+	reqTenant := c.tenantOf(r)
+	tenant := reqTenant
 	name := r.PathValue("name")
-	existing, err := c.gateway.store.GetAdapter(r.Context(), tenant, name)
+	entry, err := c.gateway.store.GetAdapterEntry(r.Context(), reqTenant, name, true)
 	if err != nil {
 		writeControlStoreError(w, err)
 		return
+	}
+	var existing *Adapter
+	if entry != nil {
+		existing = &entry.Adapter
 	}
 	if existing != nil && !c.controlOwnerOK(w, r, existing.TenantID) {
 		return
@@ -1303,8 +1392,7 @@ func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Reques
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	c.gateway.invalidateToolCache(name)
-	c.gateway.clearPassiveState(tenant, name)
+	c.cleanupAdapterRuntime(r, tenant, reqTenant, name)
 	c.gateway.audit.Record(AuditEvent{
 		Kind:     AuditKindAdmin,
 		Outcome:  OutcomeAllowed,
@@ -1313,6 +1401,126 @@ func (c *ControlPlane) handleDeleteAdapter(w http.ResponseWriter, r *http.Reques
 		Reason:   "adapter_deleted",
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleArchiveAdapter 归档适配器（软删，2027-W01 R3）。
+//
+// 语义：
+//   - 写独立墓碑（Store.archived，不是 Adapter 字段）并清该键位的探测快照/历史；
+//   - 数据面（tools/list、tools/call、catalog、upstreams、bootstrap、健康检查、
+//     探测历史）与默认列表按 GetAdapter/ListAdapters 口径自动退场；
+//   - 运行期状态清理集与硬删对齐（工具缓存、熔断、被动状态、主动探测内存层）；
+//   - 幂等：已归档再 archive 返回 200 + archived 视图（不重复记审计）；
+//   - managed 连接不可归档（409，与硬删同口径）。
+func (c *ControlPlane) handleArchiveAdapter(w http.ResponseWriter, r *http.Request) {
+	reqTenant := c.tenantOf(r)
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": "adapter name required"})
+		return
+	}
+	entry, err := c.gateway.store.GetAdapterEntry(r.Context(), reqTenant, name, true)
+	if err != nil {
+		writeControlStoreError(w, err)
+		return
+	}
+	if entry == nil {
+		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+		return
+	}
+	owner := entry.Adapter.TenantID
+	if !c.controlOwnerOK(w, r, owner) {
+		return
+	}
+	if entry.Adapter.managed {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{"error": "managed connection"})
+		return
+	}
+	if entry.Archived {
+		_ = httpx.WriteJSON(w, http.StatusOK, "application/json",
+			controlAdapterViewWithState(c.gateway.maskAdapterForControl(entry.Adapter), true, controlIdentity(r)))
+		return
+	}
+	changed, err := c.gateway.store.ArchiveAdapter(r.Context(), owner, name)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrConflict):
+			_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{"error": "managed connection"})
+		case errors.Is(err, ErrNotFound):
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+		default:
+			writeControlStoreError(w, err)
+		}
+		return
+	}
+	if changed {
+		c.cleanupAdapterRuntime(r, owner, reqTenant, name)
+		c.gateway.audit.Record(AuditEvent{
+			Kind:     AuditKindAdmin,
+			Outcome:  OutcomeAllowed,
+			TenantID: owner,
+			Adapter:  name,
+			Reason:   "adapter_archived",
+		})
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json",
+		controlAdapterViewWithState(c.gateway.maskAdapterForControl(entry.Adapter), true, controlIdentity(r)))
+}
+
+// handleRestoreAdapter 取消归档（清墓碑，2027-W01 R3）。
+//
+// 幂等：未归档的现有适配器返回 200 + 未归档视图（不重复记审计）；
+// 归档墓碑不存在（或不是归档态）返回 404；managed 连接不可 restore（409）。
+func (c *ControlPlane) handleRestoreAdapter(w http.ResponseWriter, r *http.Request) {
+	reqTenant := c.tenantOf(r)
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": "adapter name required"})
+		return
+	}
+	entry, err := c.gateway.store.GetAdapterEntry(r.Context(), reqTenant, name, true)
+	if err != nil {
+		writeControlStoreError(w, err)
+		return
+	}
+	if entry == nil {
+		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+		return
+	}
+	owner := entry.Adapter.TenantID
+	if !c.controlOwnerOK(w, r, owner) {
+		return
+	}
+	if entry.Adapter.managed {
+		_ = httpx.WriteJSON(w, http.StatusConflict, "application/json", map[string]string{"error": "managed connection"})
+		return
+	}
+	if !entry.Archived {
+		_ = httpx.WriteJSON(w, http.StatusOK, "application/json",
+			controlAdapterViewWithState(c.gateway.maskAdapterForControl(entry.Adapter), false, controlIdentity(r)))
+		return
+	}
+	changed, err := c.gateway.store.RestoreAdapter(r.Context(), owner, name)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+			return
+		}
+		writeControlStoreError(w, err)
+		return
+	}
+	if changed {
+		c.gateway.invalidateToolCache(name)
+		c.gateway.audit.Record(AuditEvent{
+			Kind:     AuditKindAdmin,
+			Outcome:  OutcomeAllowed,
+			TenantID: owner,
+			Adapter:  name,
+			Reason:   "adapter_restored",
+		})
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json",
+		controlAdapterViewWithState(c.gateway.maskAdapterForControl(entry.Adapter), false, controlIdentity(r)))
 }
 
 // ---------------------------------------------------------------------------
