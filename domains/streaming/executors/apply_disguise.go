@@ -10,9 +10,13 @@ import (
 // resolvedDisguiseProfile 记录本次尝试 body 改写阶段解析到的 disguise profile，
 // 供随后的出站头剥离复用（同一请求只解析一次 profile YAML）。
 //
-// 并发口径：ExecParams 在单次尝试内串行使用；并发/异步分支在进入前复制
-// params 值（ExecuteAttempt 的 attemptParams、dispatch 的 paramsCopy、
-// sync_no_candidate 回退的 subParams）⇒ 该指针字段不会被跨 goroutine 共享写。
+// 并发口径（代码阅读结论，非 race 实测证据）：ExecParams 在单次尝试内串行
+// 使用；并发/异步分支在进入前复制 params 值（ExecuteAttempt 的
+// attemptParams、dispatch 的 paramsCopy、sync_no_candidate 回退的 subParams）；
+// 其余 goroutine 点（gemini 流桥、context_summarize 异步更新、
+// responses_stream_bridge、nodehealth flash-blip confirm、sticky_load
+// observe/refresh）均未捕获 params。全包 -race 默认未开启 disguise（env 未设），
+// 未覆盖该字段写入路径 ⇒ 不能把全包 race 结果当作并发证据。
 type resolvedDisguiseProfile struct {
 	name    string
 	profile disguise.Profile
