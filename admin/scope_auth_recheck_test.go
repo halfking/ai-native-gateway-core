@@ -12,6 +12,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -192,4 +194,31 @@ func TestVerifyDirectoryActor_DBErrorPropagates(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, errWalletScope), "non-scope errors must not be mapped to 403")
 	assert.True(t, errors.Is(err, boom))
+}
+
+// TestCurrentScopeActorUsesRecheckPredicate 是源码合同门：谓词与 verifyDirectoryActor
+// 各自有单测还不够——中间件接线若退回内联白名单，单测仍全绿。断言 currentScopeActor
+// 函数体确实调用 scopeActorRecheckRequired(r.Method, r.URL.Path)，且不再内联前缀表。
+func TestCurrentScopeActorUsesRecheckPredicate(t *testing.T) {
+	raw, err := os.ReadFile("scope_auth.go")
+	if err != nil {
+		t.Fatalf("read scope_auth.go: %v", err)
+	}
+	src := string(raw)
+	const anchor = "func currentScopeActor("
+	i := strings.Index(src, anchor)
+	if i < 0 {
+		t.Fatal("scope_auth.go: currentScopeActor not found")
+	}
+	body := src[i:]
+	if j := strings.Index(body[len(anchor):], "\nfunc "); j >= 0 {
+		body = body[:len(anchor)+j]
+	}
+	const wiring = "scopeActorRecheckRequired(r.Method, r.URL.Path)"
+	if !strings.Contains(body, wiring) {
+		t.Fatalf("scope_auth.go: currentScopeActor must call %s (request-time recheck predicate not wired)", wiring)
+	}
+	if strings.Contains(body, `[]string{"/api/users"`) {
+		t.Fatal("scope_auth.go: currentScopeActor must not inline the prefix allowlist again")
+	}
 }
