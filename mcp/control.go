@@ -226,7 +226,7 @@ func (c *ControlPlane) tenantOf(r *http.Request) string {
 //	POST   /skills            注册技能（需 mcp.register）
 //	PUT    /skills/{id}       局部更新技能（需 mcp.manage）
 //	DELETE /skills/{id}       删除技能（需 mcp.manage）
-//	GET    /keys              列出凭证（需 mcp.manage）
+//	GET    /keys              列出凭证与只读治理视图（生命周期/到期/最近使用派生字段 + summary；usage 调用量/令牌计数无数据源 ⇒ available=false）（需 mcp.manage）
 //	POST   /keys              签发凭证（需 mcp.manage；不可签出超出自身的权限）
 //	POST   /keys/{id}/revoke  吊销凭证（需 mcp.manage）
 //	POST   /keys/{id}/rotate  轮换凭证（需 mcp.manage；不可轮换更高权限的凭证）
@@ -1979,17 +1979,30 @@ func (c *ControlPlane) handleListKeys(w http.ResponseWriter, r *http.Request) {
 		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
 		return
 	}
-	// 列表不暴露哈希与明文。
+	// 2027-W01 R3 收尾：只读治理视图（派生生命周期/到期/最近使用 + 汇总 +
+	// 明确的 usage 不可用口径），不改 Key 存储结构、不增热路径写、不改授权。
+	now := c.gateway.now()
+	views := make([]KeyGovernanceView, 0, len(keys))
+	var summary KeyGovernanceSummary
 	for i := range keys {
+		// 列表不暴露哈希与明文。
 		keys[i].Hash = ""
 		// ★ 2026-12-26（第十三轮批判式审计轮 R13-8）★：凭证的六个
 		//   **用户自填**自由文本位（`Scopes` / `AllowedTools` /
 		//   `DeniedTools` / `AllowedAdapters` / `Name` / `AgentID` /
 		//   `Bindings` 的键名）⇒ 列表面必须脱敏。
 		//   ⇒ 授权判定**读注册面**、不读这份响应 ⇒ 零行为变化。
-		keys[i] = c.gateway.maskKeyForControl(keys[i])
+		masked := c.gateway.maskKeyForControl(keys[i])
+		view := buildKeyGovernanceView(masked, now)
+		summary.accumulate(view)
+		views = append(views, view)
 	}
-	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{"keys": keys})
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{
+		"keys":    views,
+		"summary": summary,
+		"usage":   newUnavailableKeyUsage(),
+		"as_of":   now.UTC().Format(time.RFC3339),
+	})
 }
 
 func (c *ControlPlane) handleCreateKey(w http.ResponseWriter, r *http.Request) {

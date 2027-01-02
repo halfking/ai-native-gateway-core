@@ -126,6 +126,15 @@ curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters/memora/restore -H "X-
 
 分析明确标注 `source`、`retained_events` 和 `matched_events`。默认审计只有最近 200 条内存环，重启后不会保留历史数据。配置 `MCP_GATEWAY_AUDIT_FILE` 时会同时标注 JSONL 落盘，但分析接口仍以当前进程环为聚合边界，长期历史应由外部日志或 SIEM 查询。
 
+### 2.1.4 MCP Key 到期与最近使用视图（只读，2027-W01 R3 收尾）
+
+`GET /mcp/control/keys`（需 `mcp.manage`）在原有脱敏 Key 字段之上返回只读治理视图（不落盘、不改授权判定、不改 `POST /keys` 等既有响应形状）：
+
+- 逐条派生字段：`lifecycle`（`active` / `expired` / `revoked` / `inactive`，状态优先于到期）、`active` 与 `expired`（过期口径与 `Key.Active(now)` 一致：`now` 晚于 `expires_at` 才算过期）、`expiring_soon`（有效且 7 天内到期）、`never_used`（从未经 `TouchKey` 记录）、`expires_in_seconds`（已过期为负；无到期时间则省略）、`last_used_age_seconds`（时钟偏差致负值按 0 夹取；从未使用则省略）。
+- 信封：`summary`（`total`/`active`/`expired`/`revoked`/`inactive`/`expiring_soon`/`never_used`，分区之和等于 `total`，与 `keys` 同口径）、`as_of`（本次视图使用的网关时钟，RFC3339）、`usage`。
+- **`usage` 的诚实口径**：按 Key 的调用量/令牌计数**无数据源**（`mcp/key_usage_store.go` 只经 `TouchKey` 写 `LastUsedAt`）⇒ 返回 `{"available":false,"calls":null,"tokens":null,"source":"unavailable","note":"..."}`；**不从** 200 条内存审计环估算用量（重启丢失、样本不全）。按 Key 用量台账口径待 owner 决策（新增 Store 计数字段或接外部账本聚合）；受管凭据（managed credentials）同样无 expires/last_used 字段。
+- 视图仍走 `maskKeyForControl` 脱敏、不输出 hash/明文；业务 key 只能看自己租户（`tenantOf`），需要 `mcp.manage`（仅 `mcp.register` 403）。
+
 ### 2.2 独立进程（边缘 / 工具面专用）
 
 ```bash
@@ -1045,6 +1054,8 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | 归档后 `POST /mcp/control/adapters` 同名返回 409 `adapter is archived` | 预期：墓碑存在时不允许同名重建（否则新记录落在墓碑下不可见）⇒ 先 `POST /adapters/{name}/restore` 或 `DELETE /adapters/{name}` 再创建 |
 | 归档后创建同名**受管连接**（`POST /mcp/control/connections`）报名称冲突 | 预期：归档只写墓碑不删 legacy 键 ⇒ `managedInput.apply` 仍判同名占用 ⇒ 先 `POST /adapters/{name}/restore` 或 `DELETE /adapters/{name}` 硬删 |
 | registry 同步条目出现 `outcome=skip_archived` | 预期：已归档适配器不被同步复活/改写（`GET /mcp/control/registry/status` 的 `entries` 可见）⇒ 需要由 registry 继续管理则先 `POST /adapters/{name}/restore` |
+| `GET /mcp/control/keys` 里 `usage.available=false`、`calls`/`tokens` 为 null | 预期行为：按 Key 调用量/令牌计数无数据源（Store 只记 `last_used_at`），不从内存审计环估算 ⇒ 到期/最近使用治理看每条 key 的 `lifecycle`/`expires_in_seconds`/`last_used_age_seconds`/`never_used` 与 `summary` ⇒ 需要真实用量台账须先由 owner 定口径（Store 计数字段或外部账本聚合） |
+| `GET /mcp/control/keys` 里某把已过期 key 仍显示 `status=active` | 预期行为：`status` 是落库状态（未改），是否过期看派生字段 `lifecycle=expired` / `active=false` / `expired=true` 与 `expires_in_seconds`（负值）⇒ 授权判定仍以 `Key.Active(now)` 为准（过期 key 不可用） |
 | 归档后的适配器在 211/进程重启后**又出现**（或归档记录丢失） | 未配 `MCP_GATEWAY_STORE_FILE` ⇒ Store 走内存，重启后墓碑与注册项一并丢失 ⇒ 生产配置 `MCP_GATEWAY_STORE_FILE`（文件模式墓碑持久化在 `archived` map）⇒ 否则重启后需重新归档 |
 | 控制面写入返回 **413** | 第七轮起控制面写路径有 **64 KiB** 请求体上限（超限不落库）⇒ 拆分请求或改用受管资源写入面 |
 | 上游返回 4xx 时**上游被打了两遍** | 第七轮修复前：`Fatal`（不可重试）标记到不了重试决策点 ⇒ 第七轮起 4xx **不重试** ⇒ 仍复现 ⇒ 检查网关版本 |
