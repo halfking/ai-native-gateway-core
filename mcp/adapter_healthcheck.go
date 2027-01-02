@@ -220,6 +220,18 @@ func (c *ControlPlane) probeAdapterByName(ctx context.Context, r *http.Request, 
 		return http.StatusUnprocessableEntity, result, false
 	}
 
+	// 2027-01-02 续：auth_mode=llm_gateway 的适配器在数据面由网关动态签
+	// service JWT；探测此前不带任何鉴权头 ⇒ 这类上游会被 401 误判。无签发器
+	// 时按配置错误 fail-closed（与数据面一致，不静默降级成无凭据探测）。
+	serviceToken, terr := c.probeLLMGatewayToken(adapter)
+	if terr != nil {
+		result.Error = terr.Error()
+		result.ErrorKind = "config"
+		c.recordAdapterHealthCheck(r, adapter.Name, false, result.Error)
+		c.recordProbeState(tenant, adapter.Name, result)
+		return http.StatusUnprocessableEntity, result, false
+	}
+
 	rctx, rcancel := context.WithTimeout(ctx, adapterHealthCheckTimeout)
 	defer rcancel()
 	start := time.Now()
@@ -241,7 +253,7 @@ func (c *ControlPlane) probeAdapterByName(ctx context.Context, r *http.Request, 
 		return http.StatusOK, result, false
 	}
 
-	status, probeErr := probeAdapterEndpoint(rctx, endpointURL, host, pinnedIPs, adapter)
+	status, probeErr := probeAdapterEndpoint(rctx, endpointURL, host, pinnedIPs, adapter, serviceToken)
 	result.LatencyMs = time.Since(start).Milliseconds()
 	result.StatusCode = status
 	if probeErr != nil {
@@ -410,7 +422,7 @@ func resolveProbeHostIPs(ctx context.Context, host string) ([]net.IP, error) {
 // 覆盖 ping 的状态码；它若传输失败（含共用的 3s 预算被耗尽）仍返回 ping
 // 的确定状态码，避免把已完成的 4xx 归类成 timeout/canceled。
 // 本探测只判断 HTTP 层活性，不解析 JSON-RPC/SSE 响应体，也不建立完整会话。
-func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinnedIPs []net.IP, adapter *Adapter) (status int, err error) {
+func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinnedIPs []net.IP, adapter *Adapter, serviceToken string) (status int, err error) {
 	if adapter == nil {
 		return 0, fmt.Errorf("adapter is nil")
 	}
@@ -433,7 +445,7 @@ func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinne
 		"id":      "health-check",
 		"method":  "ping",
 	})
-	pingStatus, perr := doAdapterProbeExchange(probeCtx, client, endpoint, adapter, pingBody)
+	pingStatus, perr := doAdapterProbeExchange(probeCtx, client, endpoint, adapter, pingBody, serviceToken)
 	if perr != nil {
 		return pingStatus, perr
 	}
@@ -461,7 +473,7 @@ func probeAdapterEndpoint(ctx context.Context, endpoint, allowHost string, pinne
 			},
 		},
 	})
-	initStatus, ierr := doAdapterProbeExchange(probeCtx, client, endpoint, adapter, initBody)
+	initStatus, ierr := doAdapterProbeExchange(probeCtx, client, endpoint, adapter, initBody, serviceToken)
 	if ierr != nil {
 		// 回退交换的传输错误（含预算耗尽/取消）不得覆盖 ping 已拿到的确定状态码。
 		return pingStatus, nil
@@ -482,8 +494,10 @@ func shouldFallbackToInitializeProbe(status int) bool {
 
 // doAdapterProbeExchange sends one JSON-RPC probe request under the SSRF client.
 // Both ping and the initialize fallback share the same headers (including the
-// Streamable HTTP Accept pair) and static auth headers.
-func doAdapterProbeExchange(ctx context.Context, client *safehttpclient.SafeHTTPClient, endpoint string, adapter *Adapter, body []byte) (int, error) {
+// Streamable HTTP Accept pair), the adapter's static Headers (set after the
+// defaults, so operator-configured values win — same order as the data plane),
+// and the auth header for bearer / apikey / llm_gateway mode.
+func doAdapterProbeExchange(ctx context.Context, client *safehttpclient.SafeHTTPClient, endpoint string, adapter *Adapter, body []byte, serviceToken string) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, fmt.Errorf("build request: %w", err)
@@ -491,6 +505,9 @@ func doAdapterProbeExchange(ctx context.Context, client *safehttpclient.SafeHTTP
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("User-Agent", "llm-gateway-mcp-healthcheck/1.0")
+	for k, v := range adapter.Headers {
+		req.Header.Set(k, v)
+	}
 	switch adapter.AuthMode {
 	case "bearer":
 		if adapter.AuthSecret != "" {
@@ -500,6 +517,10 @@ func doAdapterProbeExchange(ctx context.Context, client *safehttpclient.SafeHTTP
 		if adapter.AuthSecret != "" {
 			req.Header.Set("X-Api-Key", adapter.AuthSecret)
 		}
+	case AuthModeLLMGateway:
+		if serviceToken != "" {
+			req.Header.Set("Authorization", "Bearer "+serviceToken)
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -508,4 +529,21 @@ func doAdapterProbeExchange(ctx context.Context, client *safehttpclient.SafeHTTP
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, nil
+}
+
+// probeLLMGatewayToken 为 auth_mode=llm_gateway 的适配器签发只读 service JWT。
+// 与数据面同源：tenant 取适配器所属租户（proxy.go 的 Issue(cc.Adapter.TenantID, …)），
+// 但探测恒只读（writeGranted=false）⇒ 探测不会带写权限。
+func (c *ControlPlane) probeLLMGatewayToken(adapter *Adapter) (string, error) {
+	if adapter == nil || adapter.AuthMode != AuthModeLLMGateway {
+		return "", nil
+	}
+	if c == nil || c.gateway == nil || c.gateway.upstream == nil || c.gateway.upstream.jwtIssuer == nil {
+		return "", fmt.Errorf("adapter auth_mode=%s requires a configured service jwt issuer", AuthModeLLMGateway)
+	}
+	tok, err := c.gateway.upstream.jwtIssuer.Issue(adapter.TenantID, false)
+	if err != nil {
+		return "", err
+	}
+	return tok, nil
 }
