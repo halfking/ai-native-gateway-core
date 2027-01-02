@@ -102,6 +102,16 @@ func runCasdoorDirectorySyncCycle(db *pgxpool.Pool, registry *authplugin.Registr
 	}
 	source := casdoorprovider.NewDirectoryHTTPSource(cfg.Casdoor.Endpoint, cfg.Casdoor.ClientID, cfg.Casdoor.ClientSecret)
 	syncer := casdoorprovider.NewDirectorySyncer(db, source)
+	// 组织映射（与登录路径同一配置与判据）：启用时，同步新建的本地镜像行按规则写
+	// org_id（既有行不覆盖）；未启用 ⇒ orgMapper=nil，新建行 org_id 由 1004B 触发器
+	// 分配租户默认组织（默认行为不变）。
+	if cfg.Casdoor.OrgMappingEnabled && cfg.Casdoor.OrgMappingSource != "" && cfg.Casdoor.OrgMappingSource != "disabled" {
+		syncer.SetOrgMapper(casdoorprovider.NewOrgMapper(db, &casdoorprovider.OrgMapperConfig{
+			Enabled:  true,
+			Source:   casdoorprovider.OrgMappingSource(cfg.Casdoor.OrgMappingSource),
+			FailOpen: cfg.Casdoor.OrgMappingFailOpen,
+		}))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), casdoorDirectorySyncTimeout)
 	defer cancel()
 	rep, err := syncer.SyncOnce(ctx)

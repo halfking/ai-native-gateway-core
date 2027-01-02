@@ -171,7 +171,7 @@ func TestDirectorySync_CreatesMirrorUser(t *testing.T) {
 
 	// INSERT users：role=super_admin（RBAC admin），roles=[super_admin]
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("built-in", "alice", pgxmock.AnyArg(), "Alice", "a@example.com", "super_admin", []string{"super_admin"}, true, pgxmock.AnyArg()).
+		WithArgs("built-in", "alice", pgxmock.AnyArg(), "Alice", "a@example.com", "super_admin", []string{"super_admin"}, true, pgxmock.AnyArg(), nil).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(501))
 
 	// 回写 metadata.users_id
@@ -235,7 +235,7 @@ func TestDirectorySync_CreatesDefaultOrganizationWhenMissing(t *testing.T) {
 
 	// 触发器 ensure_user_has_org 现在能取到默认组织 ⇒ INSERT users 成功
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("redclaw", "alice", pgxmock.AnyArg(), "", "", "user", []string{"user"}, true, pgxmock.AnyArg()).
+		WithArgs("redclaw", "alice", pgxmock.AnyArg(), "", "", "user", []string{"user"}, true, pgxmock.AnyArg(), nil).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(601))
 	mock.ExpectExec(`UPDATE auth_id_mapping`).
 		WithArgs(9007, 601).
@@ -290,7 +290,7 @@ func TestDirectorySync_CreatesMirrorUserInTransaction(t *testing.T) {
 		WithArgs(77, "built-in").
 		WillReturnResult(pgxmock.NewResult("INSERT", 0))
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("built-in", "alice", pgxmock.AnyArg(), "Alice", "a@example.com", "super_admin", []string{"super_admin"}, true, pgxmock.AnyArg()).
+		WithArgs("built-in", "alice", pgxmock.AnyArg(), "Alice", "a@example.com", "super_admin", []string{"super_admin"}, true, pgxmock.AnyArg(), nil).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(501))
 	mock.ExpectExec(`UPDATE auth_id_mapping`).
 		WithArgs(9001, 501).
@@ -521,7 +521,7 @@ func TestDirectorySync_UsernameConflictRecorded(t *testing.T) {
 		WithArgs(77, "built-in").
 		WillReturnResult(pgxmock.NewResult("INSERT", 0))
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("built-in", "taken", pgxmock.AnyArg(), "", "", "user", []string{"user"}, true, pgxmock.AnyArg()).
+		WithArgs("built-in", "taken", pgxmock.AnyArg(), "", "", "user", []string{"user"}, true, pgxmock.AnyArg(), nil).
 		WillReturnError(&pgConflict{msg: "duplicate key value violates unique constraint \"users_username_key\""})
 
 	rep, err := syncer.SyncOnce(context.Background())

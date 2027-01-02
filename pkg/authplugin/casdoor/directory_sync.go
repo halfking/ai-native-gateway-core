@@ -21,7 +21,9 @@ package casdoor
 //	· **只有整轮完整**（组织列表与每个组织的用户列表都成功且完整性可证）才做
 //	  「缺席停用」⇒ ⇒ 部分失败的一轮**绝不**做出破坏性结论；
 //	· 只写 Casdoor 拥有的列（display_name / email / enabled / role / roles）——
-//	  **不覆盖**本地业务列（钱包、用量、org_id、租户 status、created_at）；
+//	  **不覆盖**既有行的本地业务列（钱包、用量、org_id、租户 status、created_at）；
+//	  新建行时若 CASDOOR_ORG_MAPPING_* 启用且命中规则，按登录物化同口径写
+//	  org_id（未启用/未命中 ⇒ NULL，由 1004B 触发器分配租户默认组织）；
 //	· 永不物理删除；用户名撞 users.username 全局唯一键 ⇒ 记冲突数、下一轮重试，
 //	  不静默改名（统计口径的 username 必须与 Casdoor 一致）。
 
@@ -61,6 +63,11 @@ type DirectoryUser struct {
 	CreatedTime string
 	// RoleNames 是 Casdoor RBAC 角色名（user.Roles[].Name），与登录路径同源。
 	RoleNames []string
+	// Affiliation / Tag / UserType 是 Casdoor 用户上的组织映射候选键
+	// （OrgMappingSource affiliation/tag/type 分别取其一；仅新建镜像行时用于写 org_id）。
+	Affiliation string
+	Tag         string
+	UserType    string
 }
 
 // DirectorySource 抽象 Casdoor 目录读面（生产走 HTTP；单测注入假实现）。
@@ -96,6 +103,9 @@ type DirectorySyncer struct {
 	idMapper        *IDMapper
 	now             func() time.Time
 	roleListMapping func([]string) []string
+	// orgMapper 为 nil ⇒ 不启用组织映射（新建行不写 org_id，由触发器分配默认组织）。
+	// 非 nil 时仅影响「新建本地镜像行」的 org_id；既有行（已物化）不覆盖 org_id。
+	orgMapper *OrgMapper
 }
 
 // NewDirectorySyncer 组装同步器。db 需满足包内 DB 接口（*pgxpool.Pool 满足）。
@@ -107,6 +117,12 @@ func NewDirectorySyncer(db DB, source DirectorySource) *DirectorySyncer {
 		now:             time.Now,
 		roleListMapping: mapCasdoorRoleList,
 	}
+}
+
+// SetOrgMapper 装配组织映射器（与登录路径同款 OrgMapper 配置；nil = 关闭）。
+// 仅影响随后 SyncOnce 新建的本地镜像行的 org_id，既有行不覆盖。
+func (s *DirectorySyncer) SetOrgMapper(m *OrgMapper) {
+	s.orgMapper = m
 }
 
 // casdoorRoleAliases 是 Casdoor RBAC 角色名 → 网关闭集角色的唯一映射表。
@@ -376,13 +392,28 @@ func (s *DirectorySyncer) upsertUser(ctx context.Context, orgName string, u Dire
 	if createdAt.IsZero() {
 		createdAt = s.now()
 	}
+
+	// 组织映射（仅新建行；既有行在 UPDATE 分支不改 org_id）：
+	//   - 未装配 orgMapper / 未启用 / 未命中规则 ⇒ orgID=0 ⇒ 传 NULL，由 1004B
+	//     触发器分配租户默认组织（既有行为不变）；
+	//   - 命中 ⇒ orgID>0（resolveOrgIDByKey 已按同租户 + enabled=TRUE 解析）；
+	//   - FailOpen=false 且本地组织缺失 ⇒ 返回失败（不建行，下一轮重试）。
+	orgID := 0
+	if s.orgMapper != nil {
+		mappedOrgID, mErr := s.orgMapper.MapDirectoryUserToOrg(ctx, u, tenantID)
+		if mErr != nil {
+			return 0, false, false, mErr
+		}
+		orgID = mappedOrgID
+	}
+
 	var newID int
 	insertUser := func(q DB) error {
 		return q.QueryRow(ctx, `
-			INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, enabled, must_change_password, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, FALSE, $9, now())
+			INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, roles, enabled, must_change_password, created_at, updated_at, org_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, FALSE, $9, now(), $10)
 			RETURNING id
-		`, tenantID, u.Name, string(hash), u.DisplayName, u.Email, role, roles, enabled, createdAt).Scan(&newID)
+		`, tenantID, u.Name, string(hash), u.DisplayName, u.Email, role, roles, enabled, createdAt, nullableInt(orgID)).Scan(&newID)
 	}
 	wrapInsertErr := func(err error) error {
 		if isUniqueViolation(err) {
@@ -593,6 +624,10 @@ type directoryUserJSON struct {
 	Email       string `json:"email"`
 	IsForbidden bool   `json:"isForbidden"`
 	CreatedTime string `json:"createdTime"`
+	// 组织映射候选键（Casdoor User JSON 字段名：affiliation/tag/type）。
+	Affiliation string `json:"affiliation"`
+	Tag         string `json:"tag"`
+	Type        string `json:"type"`
 	Roles       []struct {
 		Name string `json:"name"`
 	} `json:"roles"`
@@ -742,6 +777,9 @@ func (s *DirectoryHTTPSource) fetchUsers(ctx context.Context, org string) ([]Dir
 				IsForbidden: u.IsForbidden,
 				CreatedTime: u.CreatedTime,
 				RoleNames:   names,
+				Affiliation: u.Affiliation,
+				Tag:         u.Tag,
+				UserType:    u.Type,
 			})
 		}
 		if total >= 0 && len(out) >= total {
