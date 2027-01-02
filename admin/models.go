@@ -693,6 +693,17 @@ func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
+// validModelStatuses mirrors models_canonical_status_check
+// (sql/objects/tables/models_canonical.sql: active/disabled/deprecated/hidden).
+// PATCH /api/models/:id validates before any write so an invalid status is a
+// clean 400 rather than a DB CHECK failure surfaced as 500.
+var validModelStatuses = map[string]bool{
+	"active":     true,
+	"disabled":   true,
+	"deprecated": true,
+	"hidden":     true,
+}
+
 func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 	var req struct {
 		DisplayName *string    `json:"display_name"`
@@ -728,6 +739,28 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 			return
 		}
 		residency = normalized
+	}
+
+	// Validate status against the closed vocabulary before any partial update
+	// runs (illegal values previously reached the DB CHECK and surfaced as 500).
+	// No trimming: exact match only (" active " is rejected with 400).
+	if req.Status != nil && !validModelStatuses[*req.Status] {
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"invalid status: must be one of active/disabled/deprecated/hidden", nil)
+		return
+	}
+
+	// Unknown id ⇒ 404 (previously every UPDATE matched 0 rows and returned
+	// 200). Runs after field validation and before any write.
+	var exists bool
+	if err := h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM models_canonical WHERE id = $1)`, id).Scan(&exists); err != nil {
+		slog.Error("admin updateModel existence check failed", "error", err, "id", id)
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
+		return
+	}
+	if !exists {
+		respPkg.WriteJSONError(w, http.StatusNotFound, "model not found", nil)
+		return
 	}
 
 	// R52：exec 失败必须浮出——此前整链 //nolint:errcheck 裸吞，735 的
