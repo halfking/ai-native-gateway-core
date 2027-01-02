@@ -284,6 +284,7 @@ key」。
 | `GET /recommend` | `mcp.analyze` | 工具检索推荐 |
 | `GET /stats` | `mcp.analyze` | ★ **本轮新增**的统计出口（MCP 指标快照，JSON） |
 | `GET /adapters` `/adapters/{name}` | `mcp.register` | 注册面只读视图（没有它就无法知道注册了什么） |
+| `GET /adapters/{name}/probe-history` | `mcp.topology` | 最近主动探测时间线（最新在前，最多 `maxAdapterProbeHistory`=20 条；与 `/health` 同口径） |
 | `POST /adapters` `/tools` `/agents` `/skills` | `mcp.register` | 注册（创建） |
 | `PUT`/`DELETE /adapters/{name}` `/tools/{name}` `/agents/{id}` `/skills/{id}` | `mcp.manage` | 管理（变更/下线） |
 | `GET /keys` | `mcp.manage` | 凭证清单（含 scope 视图，属管理面） |

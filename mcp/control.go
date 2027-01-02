@@ -44,6 +44,10 @@ type ControlPlane struct {
 	probeStates map[string]AdapterProbeState
 }
 
+// maxAdapterProbeHistory 是每个适配器保留的最近主动探测记录条数上限（时间线）。
+// 超出后按最旧优先淘汰（环形窗口），避免探测历史无限增长。
+const maxAdapterProbeHistory = 20
+
 // AdapterProbeState 是单个适配器最近一次主动探测的结果快照。
 //
 // 2027-01-02 起经 Store 持久化（文件存储模式下重启后仍可读回 /health）；
@@ -204,6 +208,7 @@ func (c *ControlPlane) tenantOf(r *http.Request) string {
 //	GET    /adapters          列出适配器（需 mcp.register）
 //	POST   /adapters          注册适配器（需 mcp.register）
 //	GET    /adapters/{name}   适配器详情（需 mcp.register）
+//	GET    /adapters/{name}/probe-history 最近主动探测记录（需 mcp.topology）
 //	PUT    /adapters/{name}   更新适配器（需 mcp.manage）
 //	DELETE /adapters/{name}   删除适配器（需 mcp.manage）
 //	GET    /tools             列出工具（需 mcp.register）
@@ -259,6 +264,7 @@ func (c *ControlPlane) Handler() http.Handler {
 	mux.HandleFunc("GET /adapters", c.scoped(ScopeRegister, c.handleListAdapters))
 	mux.HandleFunc("POST /adapters", c.scoped(ScopeRegister, c.handleCreateAdapter))
 	mux.HandleFunc("GET /adapters/{name}", c.scoped(ScopeRegister, c.handleGetAdapter))
+	mux.HandleFunc("GET /adapters/{name}/probe-history", c.scoped(ScopeTopology, c.handleAdapterProbeHistory))
 	// 管理面（需 mcp.manage）：变更 + 删除。
 	mux.HandleFunc("PUT /adapters/{name}", c.scoped(ScopeManage, c.handleUpdateAdapter))
 	mux.HandleFunc("DELETE /adapters/{name}", c.scoped(ScopeManage, c.handleDeleteAdapter))
@@ -995,6 +1001,61 @@ func (c *ControlPlane) handleCreateAdapter(w http.ResponseWriter, r *http.Reques
 	})
 	// ★ 第十轮审计 ★：写响应面与读出面同口径脱敏（此前原样回出注册面原文）。
 	_ = httpx.WriteJSON(w, http.StatusCreated, "application/json", controlAdapterView(c.gateway.maskAdapterForControl(in), controlIdentity(r)))
+}
+
+// handleAdapterProbeHistory 返回某个适配器最近的主动探测记录（时间线，最新在前）。
+//
+// 数据来自 Store 持久化的探测历史（PutAdapterProbeState 同步追加，最多
+// maxAdapterProbeHistory 条，跨重启保留在文件存储模式下）；可见性/允许表/
+// 绑定禁用门控与单适配器详情、/health 同口径（不可见一律 404）。
+func (c *ControlPlane) handleAdapterProbeHistory(w http.ResponseWriter, r *http.Request) {
+	tenant := c.tenantOf(r)
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		_ = httpx.WriteJSON(w, http.StatusBadRequest, "application/json", map[string]any{"error": "adapter name required"})
+		return
+	}
+	adapter, err := c.gateway.store.GetAdapter(r.Context(), tenant, name)
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	if adapter == nil {
+		_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+		return
+	}
+	if id := controlIdentity(r); id != nil {
+		if !serviceVisible(adapter, id) || (!id.Admin && !keyAllowsAdapter(c.gateway.keyOf(id), adapter.Name)) {
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+			return
+		}
+		if !id.Admin && !bindingEnabled(c.gateway.keyOf(id), adapter.Name) {
+			_ = httpx.WriteJSON(w, http.StatusNotFound, "application/json", map[string]any{"error": "adapter not found"})
+			return
+		}
+	}
+	history, err := c.gateway.store.GetAdapterProbeHistory(r.Context(), tenant, adapter.Name)
+	if err != nil {
+		_ = httpx.WriteJSON(w, http.StatusInternalServerError, "application/json", map[string]any{"error": err.Error()})
+		return
+	}
+	items := make([]map[string]any, 0, len(history))
+	for i := len(history) - 1; i >= 0; i-- {
+		st := history[i]
+		items = append(items, map[string]any{
+			"ok":          st.OK,
+			"status_code": st.StatusCode,
+			"latency_ms":  st.LatencyMs,
+			"error_kind":  st.ErrorKind,
+			"error":       st.Error,
+			"checked_at":  st.CheckedAt.Format(time.RFC3339),
+		})
+	}
+	_ = httpx.WriteJSON(w, http.StatusOK, "application/json", map[string]any{
+		"name":    adapter.Name,
+		"history": items,
+		"total":   len(items),
+	})
 }
 
 func (c *ControlPlane) handleGetAdapter(w http.ResponseWriter, r *http.Request) {
