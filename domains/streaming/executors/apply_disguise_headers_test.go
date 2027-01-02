@@ -153,30 +153,35 @@ func TestApplyDisguiseHeadersRespectsGates(t *testing.T) {
 	})
 }
 
-func TestApplyDisguiseHeadersBodyChangedFallsBackToFreshResolve(t *testing.T) {
+func TestApplyDisguiseHeadersReusesCachedProfileAcrossBodyRewrites(t *testing.T) {
 	path := writeDisguiseProfiles(t)
 	t.Setenv("LLM_GATEWAY_ENABLE_DISGUISE", "true")
 	t.Setenv("LLM_GATEWAY_DISGUISE_PROFILES_PATH", path)
 
 	body1 := []byte(`{"messages":[{"role":"user","content":"<env>one</env>"}]}`)
-	body2 := []byte(`{"messages":[{"role":"user","content":"<env>two</env>"}]}`)
+	// 下游变换（paramguard/zcode/repair）改写后的最终 body：仍满足 ShouldApply。
+	body2 := []byte(`{"messages":[{"role":"user","content":"<env>two</env>"}],"stream":true}`)
 	params := disguiseStripParams("strip")
 	applyDisguiseProfile(params, body1)
 
+	// profile 文件删除后：body 被改写仍应复用 body 阶段缓存的 profile（单次
+	// YAML 解析，不按 body 摘要失效）。
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	// 同 body（摘要一致）复用 body 阶段缓存成功剥离（文件已删，证明未重读）。
-	h2 := http.Header{"X-Anthropic-Billing-Header": {"b"}}
-	if got := applyDisguiseHeaders(params, body1, h2); len(got) != 1 {
-		t.Fatalf("body 未变应复用缓存剥离，实际 %v", got)
+	h2 := http.Header{"X-Anthropic-Billing-Header": {"b"}, "Authorization": {"Bearer x"}}
+	if got := applyDisguiseHeaders(params, body2, h2); len(got) != 1 {
+		t.Fatalf("最终 body 改写后应复用缓存 profile 剥离，实际 %v", got)
+	}
+	if h2.Get("Authorization") != "Bearer x" {
+		t.Fatal("无关头被误删")
 	}
 
-	// body 在校验后被重试改写 ⇒ 摘要不匹配，按当前 body 重新解析（此时文件
-	// 已被删除 ⇒ 解析失败 ⇒ fail-open 不剥离）。
-	h1 := http.Header{"X-Anthropic-Billing-Header": {"b"}}
-	if got := applyDisguiseHeaders(params, body2, h1); got != nil {
-		t.Fatalf("body 变更且 profile 缺失时应 fail-open，实际剥离 %v", got)
+	// 最终 body 不再满足 ShouldApply ⇒ 即使有缓存也不剥离。
+	h3 := http.Header{"X-Anthropic-Billing-Header": {"b"}}
+	body3 := []byte(`{"messages":[{"role":"user","content":"hi"}],"stream":true}`)
+	if got := applyDisguiseHeaders(params, body3, h3); got != nil || h3.Get("X-Anthropic-Billing-Header") != "b" {
+		t.Fatalf("最终 body 不满足 ShouldApply 时不应剥离：%v %v", got, h3)
 	}
 }
 

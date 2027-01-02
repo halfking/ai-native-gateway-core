@@ -1,20 +1,21 @@
 package executors
 
 import (
-	"crypto/sha256"
 	"log/slog"
 	"net/http"
 
 	"github.com/kaixuan/llm-gateway-go/disguise"
 )
 
-// resolvedDisguiseProfile 记录某次 body 改写阶段命中的 disguise profile
-// （含解析时 body 的 sha256），使随后的出站头剥离复用同一份解析结果，
-// 不在热路径对同一请求重复读取/解析 profile YAML。
+// resolvedDisguiseProfile 记录本次尝试 body 改写阶段解析到的 disguise profile，
+// 供随后的出站头剥离复用（同一请求只解析一次 profile YAML）。
+//
+// 并发口径：ExecParams 在单次尝试内串行使用；并发/异步分支在进入前复制
+// params 值（ExecuteAttempt 的 attemptParams、dispatch 的 paramsCopy、
+// sync_no_candidate 回退的 subParams）⇒ 该指针字段不会被跨 goroutine 共享写。
 type resolvedDisguiseProfile struct {
 	name    string
 	profile disguise.Profile
-	bodySum [32]byte
 }
 
 // resolveDisguiseProfile 是 body 改写与出站头剥离共用的 profile 解析：
@@ -47,7 +48,7 @@ func resolveDisguiseProfile(params *ExecParams, bodyBytes []byte) (string, disgu
 // Anthropic/Gemini bodies usually lack OpenAI metadata and remain unchanged,
 // while env-block regex normalization can still take effect.
 //
-// 命中时把解析结果按 body 摘要缓存在 params 上，供 applyDisguiseHeaders 复用。
+// 命中时把解析结果缓存在 params 上，供 applyDisguiseHeaders 复用（不再读 YAML）。
 func applyDisguiseProfile(params *ExecParams, bodyBytes []byte) []byte {
 	name, profile, ok := resolveDisguiseProfile(params, bodyBytes)
 	if !ok {
@@ -57,11 +58,7 @@ func applyDisguiseProfile(params *ExecParams, bodyBytes []byte) []byte {
 		return bodyBytes
 	}
 	if params != nil {
-		params.resolvedDisguise = &resolvedDisguiseProfile{
-			name:    name,
-			profile: profile,
-			bodySum: sha256.Sum256(bodyBytes),
-		}
+		params.resolvedDisguise = &resolvedDisguiseProfile{name: name, profile: profile}
 	}
 	applicationID := 0
 	if params.AppID != nil {
@@ -76,26 +73,24 @@ func applyDisguiseProfile(params *ExecParams, bodyBytes []byte) []byte {
 // extra_strip_headers 施加到真实出站请求头（在注入头/指纹头之后、
 // sanitize hop 标记之前调用）。
 //
-// 解析结果优先复用 applyDisguiseProfile 在同一次尝试里缓存的 profile：
-// body 摘要一致 ⇒ 零额外 YAML 读取；body 在两次之间被重试改写 ⇒ 按当前
-// body 重新解析一次（与 body 版触发条件一致）。返回被剥离的 header 名。
+// 解析结果优先复用 applyDisguiseProfile 缓存的 profile（profile 名来自 params，
+// 同一次尝试内不变），仅用最终出站 body 重新评估 ShouldApply；body 在两次
+// 之间被重试改写（如 paramguard/zcode/repair）不会造成二次 YAML 读取。
+// 无缓存时按当前 body 解析一次。返回被剥离的 header 名。
 func applyDisguiseHeaders(params *ExecParams, bodyBytes []byte, headers http.Header) []string {
 	if params == nil || headers == nil || len(bodyBytes) == 0 {
 		return nil
 	}
-	sum := sha256.Sum256(bodyBytes)
 	name := ""
 	var profile disguise.Profile
 	ok := false
-	if r := params.resolvedDisguise; r != nil && r.bodySum == sum {
-		name, profile, ok = r.name, r.profile, true
-	} else {
-		name, profile, ok = resolveDisguiseProfile(params, bodyBytes)
-		if ok {
-			params.resolvedDisguise = &resolvedDisguiseProfile{name: name, profile: profile, bodySum: sum}
-		} else {
-			params.resolvedDisguise = nil
+	if r := params.resolvedDisguise; r != nil {
+		if disguise.IsEnabled() && disguise.ShouldApply(bodyBytes) {
+			name, profile, ok = r.name, r.profile, true
 		}
+	} else if n, p, found := resolveDisguiseProfile(params, bodyBytes); found {
+		name, profile, ok = n, p, true
+		params.resolvedDisguise = &resolvedDisguiseProfile{name: n, profile: p}
 	}
 	if !ok {
 		return nil

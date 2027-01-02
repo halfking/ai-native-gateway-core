@@ -238,6 +238,12 @@ func StripHTTPHeaders(headers http.Header, profile *Profile) []string {
 	for k := range headers {
 		lower := strings.ToLower(k)
 		for _, s := range patterns {
+			// 跳过空/纯空白模式：strings.HasPrefix(lower, "") 恒真，
+			// 配置里一个空串 extra_strip_headers 会删光全部出站头（含
+			// Authorization / x-api-key）。
+			if strings.TrimSpace(s) == "" {
+				continue
+			}
 			if lower == s || strings.HasPrefix(lower, s) {
 				delete(headers, k)
 				removed = append(removed, k)

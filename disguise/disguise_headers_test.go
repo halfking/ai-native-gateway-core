@@ -102,6 +102,32 @@ func TestStripHTTPHeaders(t *testing.T) {
 		}
 	})
 
+	t.Run("empty or whitespace extra patterns are ignored", func(t *testing.T) {
+		h := http.Header{
+			"Authorization":      {"Bearer secret"},
+			"x-api-key":          {"sk-1"},
+			"X-Custom-Telemetry": {"t"},
+			"X-Stainless-Os":     {"darwin"},
+		}
+		removed := StripHTTPHeaders(h, &Profile{
+			BillingHeaderStrip: true,
+			ExtraStripHeaders:  []string{"", "   ", "x-custom-telemetry"},
+		})
+		want := []string{"X-Custom-Telemetry", "X-Stainless-Os"}
+		if !reflect.DeepEqual(removed, want) {
+			t.Fatalf("空/空白 extra 模式不应扩大剥离范围：removed=%v 期望 %v", removed, want)
+		}
+		if h.Get("Authorization") != "Bearer secret" || len(h["x-api-key"]) != 1 || h["x-api-key"][0] != "sk-1" {
+			t.Fatalf("空模式删掉了鉴权头：%v", h)
+		}
+
+		// 只配空/空白 extra 且不碰 billing 头 ⇒ 什么都不删。
+		h2 := http.Header{"Authorization": {"Bearer secret"}}
+		if got := StripHTTPHeaders(h2, &Profile{BillingHeaderStrip: true, ExtraStripHeaders: []string{"", "  "}}); got != nil || len(h2) != 1 {
+			t.Fatalf("只有空模式不应删除任何头：removed=%v headers=%v", got, h2)
+		}
+	})
+
 	t.Run("no match returns nil", func(t *testing.T) {
 		h := http.Header{"Authorization": {"Bearer x"}}
 		if got := StripHTTPHeaders(h, &Profile{BillingHeaderStrip: true}); got != nil {
