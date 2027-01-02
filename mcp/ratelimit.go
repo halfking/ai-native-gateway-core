@@ -86,3 +86,56 @@ func (l *Limiter) Size() int {
 	defer l.mu.Unlock()
 	return len(l.buckets)
 }
+
+// ConcurrencyLimiter 按适配器限制同时在途的上游工具调用数（进程内，非阻塞准入）。
+//
+// 与 Limiter（令牌桶）同层：在进入上游前 TryAcquire，已满直接拒绝、不排队，
+// 避免高并发下在网关里堆积等待 goroutine。limit<=0 表示不限。
+type ConcurrencyLimiter struct {
+	mu     sync.Mutex
+	active map[string]int
+}
+
+// NewConcurrencyLimiter 构造适配器并发上限计数器。
+func NewConcurrencyLimiter() *ConcurrencyLimiter {
+	return &ConcurrencyLimiter{active: map[string]int{}}
+}
+
+// TryAcquire 尝试为 key 占用一个在途名额。
+//
+// limit<=0 视为不限（返回 no-op release）。成功返回的 release 幂等且必须调用；
+// 已满时返回 false，调用方不得进入上游。
+func (l *ConcurrencyLimiter) TryAcquire(key string, limit int) (func(), bool) {
+	if limit <= 0 {
+		return func() {}, true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.active == nil {
+		l.active = map[string]int{}
+	}
+	if l.active[key] >= limit {
+		return nil, false
+	}
+	l.active[key]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if l.active[key] > 0 {
+				l.active[key]--
+			}
+			if l.active[key] == 0 {
+				delete(l.active, key)
+			}
+		})
+	}, true
+}
+
+// InFlight 返回当前在途调用数（运维面与测试断言）。
+func (l *ConcurrencyLimiter) InFlight(key string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.active[key]
+}

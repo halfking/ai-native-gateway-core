@@ -98,6 +98,7 @@ type Gateway struct {
 	audit            *AuditLog
 	capability       *CapabilityRouter
 	limiter          *Limiter
+	concurrency      *ConcurrencyLimiter
 	breaker          *CircuitBreaker
 	redactor         *Redactor
 	upstream         *UpstreamClient
@@ -242,6 +243,7 @@ func NewGateway(cfg Config) (*Gateway, error) {
 		audit:          cfg.Audit,
 		capability:     cfg.Capability,
 		limiter:        cfg.Limiter,
+		concurrency:    NewConcurrencyLimiter(),
 		breaker:        cfg.Breaker,
 		redactor:       cfg.Redactor,
 		upstream:       cfg.Upstream,
@@ -1000,6 +1002,33 @@ func (g *Gateway) handleToolsCall(ctx context.Context, id *Identity, r *http.Req
 					"adapter":        adapter.Name,
 				}), http.StatusTooManyRequests
 		}
+	}
+
+	// ── 适配器并发上限（MaxConcurrent；2027-01-02 R3）──
+	//
+	// 与上面的令牌桶同层、非阻塞准入：已满直接 429，不排队堆积。
+	// 失败不记熔断 Failure（本地闸门拒绝不是上游故障）。
+	// 沿用 429 契约（-32002 + data.retry_after_ms，供 Retry-After 推导），
+	// 并给出 max_concurrent/adapter 供客户端区分并发闸与速率闸。
+	if adapter.MaxConcurrent > 0 {
+		release, ok := g.concurrency.TryAcquire(adapter.Name, adapter.MaxConcurrent)
+		if !ok {
+			rateLimitedTotal.Inc()
+			g.audit.Record(auditEventForTool(ctx, id, adapter, tool, AuditEvent{
+				Kind:    AuditKindRate,
+				Outcome: OutcomeDenied,
+				Tool:    params.Name,
+				Reason:  "adapter_concurrency_limited",
+				Detail:  map[string]any{"max_concurrent": adapter.MaxConcurrent},
+			}))
+			return nil, Errorf(CodeRateLimited, "Adapter concurrency limit exceeded").
+				WithData(map[string]any{
+					"retry_after_ms": 1000,
+					"max_concurrent": adapter.MaxConcurrent,
+					"adapter":        adapter.Name,
+				}), http.StatusTooManyRequests
+		}
+		defer release()
 	}
 
 	// ── 熔断 ──
