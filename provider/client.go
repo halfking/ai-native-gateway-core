@@ -1739,7 +1739,31 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 		FROM model_offers mo
 		JOIN credentials c ON c.id = mo.credential_id
 		JOIN providers p ON p.id = c.provider_id
-		LEFT JOIN models_canonical mc ON mc.id = mo.canonical_id
+		LEFT JOIN model_name_mapping mnm
+		       ON mnm.raw_model_name = mo.canonical_raw_name
+		-- ★ 2026-12-30 W4 ★ canonical 解析与主查询 candidateQuerySQLBaseTemplate
+		-- 同源（mo.canonical_id → 该 offer 的 active 别名 → standardized_name
+		-- 回退）。差别只有一点：主查询 JOIN model_aliases 可能一行变多行（外层
+		-- 再过滤/去重）；探测路径是 SELECT DISTINCT ON (c.id, mo.raw_model_name)，
+		-- 多行时只会留下任意一条（可能恰好是 disabled canonical 那条 ⇒ 整条
+		-- offer 被误过滤）⇒ 这里改用标量子查询 ORDER BY ma.canonical_id LIMIT 1
+		-- 保证确定性；该解析不带 client_profiles 过滤（过滤只属于下面的
+		-- EXISTS 匹配臂）。回退子查询保留 status != 'disabled'，与主查询
+		-- 完全一致（canonical_id NULL 且只有 disabled canonical 按
+		-- standardized_name 命中时 mc 为 NULL、状态闸放行 ⇒ 主查询与探针
+		-- 共有的既有边界，本切片只登记不改）。
+		LEFT JOIN models_canonical mc ON mc.id = COALESCE(
+			mo.canonical_id,
+			(SELECT ma.canonical_id FROM model_aliases ma
+			  WHERE ma.raw_name = mo.canonical_raw_name
+			    AND COALESCE(ma.status, 'active') = 'active'
+			  ORDER BY ma.canonical_id
+			  LIMIT 1),
+			(SELECT mc2.id FROM models_canonical mc2
+			  WHERE mc2.canonical_name = mo.standardized_name
+			    AND COALESCE(mc2.status, 'active') != 'disabled'
+			  ORDER BY mc2.id
+			  LIMIT 1))
 		WHERE p.tenant_id = $2
 		  AND p.enabled = TRUE
 		  AND COALESCE(p.manual_disabled, FALSE) = FALSE
@@ -1753,7 +1777,8 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 		  AND (
 		    mo.canonical_raw_name = $1
 		    OR mo.standardized_name = $1
-		    OR mc.canonical_name = $1
+		    OR mnm.standardized_name = $1
+		    OR lower(mc.canonical_name) = $1
 		    OR EXISTS (
 		        SELECT 1 FROM model_aliases ma
 		        WHERE ma.raw_name = $1
@@ -1770,6 +1795,9 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 		          )
 		    )
 		  )
+		  -- ★ 2026-12-30 W4 ★ 与主查询同款的 canonical 停用闸：禁用/软删
+		  -- （status='disabled'）的 canonical 不得进入无候选探针候选集。
+		  AND COALESCE(mc.status, 'active') != 'disabled'
 		ORDER BY c.id, mo.raw_model_name, p.id
 	`, canonical, tenantID, profile)
 	if err != nil {
