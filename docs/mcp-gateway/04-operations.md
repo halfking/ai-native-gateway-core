@@ -96,10 +96,10 @@ curl -s -X POST http://127.0.0.1:8089/mcp/control/adapters \
 
 ### 2.1.2 适配器生命周期（硬删 / 归档 / 恢复）
 
-- **硬删**：`DELETE /mcp/control/adapters/{name}`（`mcp.manage`）删除适配器本体、归档墓碑、探测快照与历史；同名可重建。
+- **硬删**：`DELETE /mcp/control/adapters/{name}`（`mcp.manage`）删除适配器本体与归档墓碑；清理集与归档对齐：工具缓存、熔断 `Reset`、被动状态、主动探测快照/历史（含请求租户键位）；删除后同名可重建。
 - **归档（软删）**：`POST /mcp/control/adapters/{name}/archive`（`mcp.manage`）写独立墓碑（store 文件 `archived` map，不是 Adapter 字段）并清理运行期状态（工具缓存、熔断、被动状态、主动探测快照/历史）；数据本体保留。归档后该适配器从 `tools/list`、`tools/call`、`/catalog`、`/routes`、`/health`、`/upstreams`（connections/providers/credentials）、单条/批量健康检查、`probe-history` 与默认 `GET /adapters` 列表退场；registry 同步对其记 `skip_archived` 且不改写墓碑。
 - **恢复**：`POST /mcp/control/adapters/{name}/restore`（`mcp.manage`）清墓碑，适配器按原配置重新可见（归档时已清运行期状态，恢复后按新请求重新积累）。
-- **归档态约束**：`PUT /adapters/{name}` 与同名 `POST /adapters` 均 409（先 restore 或硬删，避免新记录落在墓碑下不可见）；`GET /adapters?include_archived=true` 可列归档条目，`GET /adapters/{name}` 对归档条目回 200 且带 `"archived":true`；archive/restore 幂等（重复调用 200，审计 `adapter_archived` / `adapter_restored` 各只记一次），managed 连接 409。
+- **归档态约束**：`PUT /adapters/{name}` 与同名 `POST /adapters` 均 409（先 restore 或硬删，避免新记录落在墓碑下不可见）；**归档保留名字占用**：同名 legacy 适配器存在墓碑时，受管连接创建（`POST /connections`）仍按 legacy map 键判同名冲突而被拒（`managedInput.apply`），需先 restore 或硬删；`GET /adapters?include_archived=true` 可列归档条目（租户 key 会列出其可见范围内的共享归档条目，走脱敏视图不含 endpoint/headers），`GET /adapters/{name}` 对归档条目回 200 且带 `"archived":true`；archive/restore 幂等（重复调用 200，审计 `adapter_archived` / `adapter_restored` 各只记一次），managed 连接 409。
 - **持久化口径**：墓碑随 Store 落盘；未配 `MCP_GATEWAY_STORE_FILE`（内存模式）时重启后墓碑与注册项一并丢失。
 
 ```bash
@@ -1043,6 +1043,7 @@ export MCP_GATEWAY_ADMIN_TOKEN="***"
 | `PUT /mcp/control/adapters/{name}` 之后该适配器的工具**全部 502** | 第七轮修复前：PUT 把 `endpoint` 清空 ⇒ 调用报 `unsupported protocol scheme ""` ⇒ 第七轮起是局部更新 ⇒ 仍复现 ⇒ 检查网关版本 ⇒ ★ 已被清空的适配器需**重新 PUT 回 `endpoint`**（并核对 `auth_mode`） |
 | `POST /mcp/control/adapters/{name}/archive` 后适配器从列表/`/health`/`tools/list` 消失 | 预期行为：归档写墓碑并清运行期状态（工具缓存/熔断/被动状态/探测快照历史），数据面与默认发现面退场 ⇒ 首查 `GET /mcp/control/adapters?include_archived=true` 或 `GET /mcp/control/adapters/{name}`（`"archived":true`）⇒ 恢复用 `POST /adapters/{name}/restore`；彻底删除用 `DELETE /adapters/{name}`（同时清墓碑） |
 | 归档后 `POST /mcp/control/adapters` 同名返回 409 `adapter is archived` | 预期：墓碑存在时不允许同名重建（否则新记录落在墓碑下不可见）⇒ 先 `POST /adapters/{name}/restore` 或 `DELETE /adapters/{name}` 再创建 |
+| 归档后创建同名**受管连接**（`POST /mcp/control/connections`）报名称冲突 | 预期：归档只写墓碑不删 legacy 键 ⇒ `managedInput.apply` 仍判同名占用 ⇒ 先 `POST /adapters/{name}/restore` 或 `DELETE /adapters/{name}` 硬删 |
 | registry 同步条目出现 `outcome=skip_archived` | 预期：已归档适配器不被同步复活/改写（`GET /mcp/control/registry/status` 的 `entries` 可见）⇒ 需要由 registry 继续管理则先 `POST /adapters/{name}/restore` |
 | 归档后的适配器在 211/进程重启后**又出现**（或归档记录丢失） | 未配 `MCP_GATEWAY_STORE_FILE` ⇒ Store 走内存，重启后墓碑与注册项一并丢失 ⇒ 生产配置 `MCP_GATEWAY_STORE_FILE`（文件模式墓碑持久化在 `archived` map）⇒ 否则重启后需重新归档 |
 | 控制面写入返回 **413** | 第七轮起控制面写路径有 **64 KiB** 请求体上限（超限不落库）⇒ 拆分请求或改用受管资源写入面 |

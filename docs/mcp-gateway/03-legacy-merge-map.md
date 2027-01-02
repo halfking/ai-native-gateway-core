@@ -286,7 +286,7 @@ key」。
 | `GET /adapters` `/adapters/{name}` | `mcp.register` | 注册面只读视图（没有它就无法知道注册了什么）；默认排除已归档，`GET /adapters?include_archived=true` 含归档；`GET /adapters/{name}` 含归档且响应带 `archived:true` |
 | `GET /adapters/{name}/probe-history` | `mcp.topology` | 最近主动探测时间线（最新在前，最多 `maxAdapterProbeHistory`=20 条；与 `/health` 同口径） |
 | `POST /adapters` `/tools` `/agents` `/skills` | `mcp.register` | 注册（创建） |
-| `PUT`/`DELETE /adapters/{name}` `/tools/{name}` `/agents/{id}` `/skills/{id}` | `mcp.manage` | 管理（变更/下线）；`DELETE /adapters/{name}` 保持硬删（同时清归档墓碑与探测快照/历史） |
+| `PUT`/`DELETE /adapters/{name}` `/tools/{name}` `/agents/{id}` `/skills/{id}` | `mcp.manage` | 管理（变更/下线）；`DELETE /adapters/{name}` 保持硬删（清本体与归档墓碑，并清理运行期状态：工具缓存、熔断 `Reset`、被动状态、探测快照/历史含请求租户键位，与归档同一清理集） |
 | `POST /adapters/{name}/archive` `/restore` | `mcp.manage` | 软删归档 / 恢复（2027-W01 R3）：写/清独立墓碑；归档后数据面与默认控制面发现面退场、registry 同步 `skip_archived`；归档/恢复幂等（200，审计仅状态变化记一次），不存在 404，managed 连接 409 |
 | `GET /keys` | `mcp.manage` | 凭证清单（含 scope 视图，属管理面） |
 | `POST /keys` | `mcp.manage` | 签发凭证（另受 §6.7.5 权限放大收口） |

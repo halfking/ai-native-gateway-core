@@ -91,7 +91,7 @@
 
 - [x] 多租户隔离（租户维资源归属 + 共享资源回退）
 - [x] 跨租户同名工具不泄露（`GetToolAnyTenant` 判定）
-- [x] 适配器生命周期：硬删 `DELETE /adapters/{name}`（清墓碑与探测快照/历史）、软删归档 `POST /adapters/{name}/archive` 与恢复 `POST /adapters/{name}/restore`（需 `mcp.manage`；墓碑为独立 `archived` map，旧 store 文件缺该字段由 `ensureMaps` 兜底；归档后 `tools/list`、`tools/call`、`catalog`、`routes`、`health`、`upstreams`、健康检查、探测历史与 registry 同步（`skip_archived`）一律退场；归档态同名创建/更新 409，managed 连接 409；归档清理集与硬删对齐：工具缓存、熔断、被动状态、探测快照/历史；归档/恢复幂等且审计各记一次）
+- [x] 适配器生命周期：硬删 `DELETE /adapters/{name}`（清墓碑与探测快照/历史）、软删归档 `POST /adapters/{name}/archive` 与恢复 `POST /adapters/{name}/restore`（需 `mcp.manage`；墓碑为独立 `archived` map，旧 store 文件缺该字段由 `ensureMaps` 兜底；归档后 `tools/list`、`tools/call`、`catalog`、`routes`、`health`、`upstreams`、健康检查、探测历史与 registry 同步（`skip_archived`）一律退场；归档态同名创建/更新 409，managed 连接 409；归档清理集与硬删对齐：工具缓存、熔断、被动状态、探测快照/历史；归档/恢复幂等且审计各记一次；归档保留名字占用：同名 legacy 重建与受管连接创建（`managedInput.apply` 按 legacy map 键判冲突）需先 restore 或硬删）
 - [x] 凭证吊销即时生效；离职回收的落点（吊销 API + 外部账本接管）
 - [ ] SCIM/HR 事件自动回收 — **未做**（需 IdP 侧）
 - [ ] Session 管理（无状态默认）— 本仓只提供无状态
@@ -103,7 +103,7 @@
 | 注册面默认在内存（未配 `MCP_GATEWAY_STORE_FILE` 时） | 进程重启后凭证、注册项与最近探测快照丢失（文件存储模式探测快照持久化在 `probe_states`） | 生产必须配置文件路径或接外部账本（`MCP_GATEWAY_LEDGER_URL`） |
 | 适配器并发上限仅约束 `tools/call` | 列表/转发类上游调用不计入 `MaxConcurrent` | 2027-01-02 已接入 `tools/call`（与令牌桶同层，进程内计数；多实例需外部协调） |
 | 被动归类状态仅进程内（`last_passive_call`） | 进程重启即清空；不落盘（与熔断器同属运行期状态） | 主动探测快照可经 Store 持久化（`probe_states`）；被动状态只作 `/health` 归类证据 |
-| 适配器归档墓碑随 Store 持久化 | 未配 `MCP_GATEWAY_STORE_FILE` 时 Store 走内存：重启后墓碑与注册项一起丢失（已归档适配器的数据本体在文件模式 `archived` map 中保留，硬删才删数据） | 生产配置 `MCP_GATEWAY_STORE_FILE`；内存模式重启后需重新归档（211 当前未配 `MCP_*` ⇒ 实测仍为内存 Store） |
+| 适配器归档墓碑随 Store 持久化 | 未配 `MCP_GATEWAY_STORE_FILE` 时 Store 走内存：重启后墓碑与注册项一起丢失（已归档适配器的数据本体在文件模式 `archived` map 中保留，硬删才删数据）；归档保留名字占用（受管连接创建仍按 legacy map 键判同名冲突，需先 restore 或硬删）；`GET /adapters?include_archived=true` 租户 key 可见范围内共享归档条目（脱敏视图，不含 endpoint/headers）；fileStore 归档/恢复落盘失败时内存态先变（与既有 `PutAdapter` 同款） | 生产配置 `MCP_GATEWAY_STORE_FILE`；内存模式重启后需重新归档（211 当前未配 `MCP_*` ⇒ 实测仍为内存 Store） |
 | 工具结果缓存未实现 | 读类工具重复调用会打到上游 | 已登记（见 03-legacy-merge-map §5） |
 | 审批凭据通过请求头传递 | 需要客户端配合改造 | 与审批队列（RedClaw/ACC）集成后由 SDK 注入 |
 | 出参脱敏是模式匹配 | 非规范形态的凭据可能漏网 | 与仓内 `secretmask` 同级风险，已在代码注释中声明 |
